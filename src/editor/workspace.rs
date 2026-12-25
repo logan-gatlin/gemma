@@ -374,13 +374,13 @@ impl Workspace {
         Ok(())
     }
 
-    pub fn adopt_files(&mut self, catalog: &Catalog) {
+    pub fn each_file(&mut self, catalog: &Catalog, mut name: impl FnMut(&str, bool) -> String) {
         for node in &mut self.graph.nodes {
-            for (key, _) in named_files(node, &catalog.entries[&node.kind].display) {
+            for (key, wanted) in named_files(node, &catalog.entries[&node.kind].display) {
                 if let Some(Value::String(path)) = node.config.get_mut(&key)
                     && Path::new(path).is_absolute()
                 {
-                    *path = home::within(&catalog.sources.project.root, Path::new(path));
+                    *path = name(path, wanted);
                 }
             }
         }

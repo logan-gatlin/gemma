@@ -108,11 +108,9 @@ export default {
     return { image };
   },
   actions: {
-    stretch({ start, shift, dx, dy }) {
-      if (!dx && !dy) return {};
-      const pull = 26 * (dx * way[0] + dy * way[1]) / (way[0] ** 2 + way[1] ** 2) * (shift ? 0.1 : 1);
-      const part = max(0, min(1, share(start.duration) + pull));
-      return { duration: Number(((201 ** part - 1) / 20).toPrecision(shift ? 3 : 2)) };
+    stretch({ start: { duration }, dx, dy, moved }) {
+      const long = hypot(...way), part = pull => max(0, min(1, share(duration) + pull / long));
+      return { duration: moved(duration, (dx * way[0] + dy * way[1]) / long, pull => (201 ** part(pull) - 1) / 20) };
     },
   },
   display(context) {

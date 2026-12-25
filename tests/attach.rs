@@ -1,5 +1,8 @@
+use crate::common::{library_node, node_file};
+use crate::hand::Hand;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 type Vec3 = [f64; 3];
@@ -17,17 +20,15 @@ const TOOLS: &str = r#"
     import * as d from "ROOT/libraries/graphics/index.js";
     import { transforms } from "@gemma/core";
     import { surfacePoints } from "ROOT/libraries/scene/surface.js";
-    import mesh from "ROOT/libraries/scene/mesh.js";
-    import pinned from "ROOT/libraries/scene/attach-to-surface.js";
+    import { surfaceOf } from "ROOT/libraries/scene/primitives.js";
+    import pinned from "PINNED";
     import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.js";
     import { chain, still } from "ROOT/libraries/graphics/drawing.js";
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
-    const solid = (settings = {}) => {
-        const made = mesh.execute({
-            inputs: { width: 1, height: 1, depth: 1, divisions: settings.shape === "Sphere" ? 32 : 4, ...settings }, config: { shape: "Box", ...settings },
-        });
-        return { ...made, faces: made.mesh.faces };
+    const solid = ({ shape = "Box", width = 1, height = 1, depth = 1, divisions = shape === "Sphere" ? 32 : 4 } = {}) => {
+        const mesh = surfaceOf(shape, [width, height, shape === "Plane" ? 0 : depth], divisions);
+        return { mesh, faces: mesh.faces };
     };
     let seed = 7;
     const random = (from = 0, to = 1) => from + (to - from) * (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -53,7 +54,11 @@ const TOOLS: &str = r#"
 
 async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
-    let source = TOOLS.replace("ROOT", ROOT).replace("CODE", code);
+    let pinned = node_file("attach-to-surface").to_str().unwrap();
+    let source = TOOLS
+        .replace("ROOT", ROOT)
+        .replace("PINNED", pinned)
+        .replace("CODE", code);
     engine.register("probe", source).await.unwrap();
     let none = Values::new();
     engine.execute("probe", &none, &none).unwrap()["result"].clone()
@@ -353,31 +358,42 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
 
 #[tokio::test]
 async fn a_pin_on_the_solid_follows_the_pointer() {
-    let result = library(
-        r#"
-        const drag = (action, start, dx, dy, more) => pinned.actions[action]({
-            config: start, start, inputs: {}, connected: [], dx: dx / 22, dy: dy / 22, ...more,
-        });
-        const front = { face: 0, u: 0.5, v: 0.5, rotation: 0, view: [0, 0] }, across = 1.6 * 115 / Math.sqrt(3);
-        const { mesh } = solid(), wired = { inputs: { mesh, face: 0, v: 0.2 }, connected: ["mesh", "face", "v"] };
-        return [
-            drag("pin", front, 0.25 * across, -0.3 * across), drag("pin", front, 9 * across, 0),
-            drag("pin", { ...front, view: [45, 0] }, across * Math.SQRT2 / 2, 0),
-            drag("pin", front, 0.25 * across, -0.3 * across, wired),
-            drag("turn", front, -40, -40), drag("turn", { ...front, rotation: 350 }, 0, 30), drag("pin", front, 0, 0),
-        ];"#,
-    )
-    .await;
-    assert_eq!(
-        result,
-        json!([
-            {"face": 0, "u": 0.75, "v": 0.8},
-            {"face": 0, "u": 1, "v": 0.5},
-            {"face": 1, "u": 0.5, "v": 0.5},
-            {"u": 0.75},
-            {"rotation": 90},
-            {"rotation": 317},
-            {}
-        ])
-    );
+    let prelude = include_str!("../src/prelude.js");
+    let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
+    for kind in ["attach-to-surface", "fixed"] {
+        engine.register(kind, library_node(kind)).await.unwrap();
+    }
+    let place = json!({"face":0,"u":0.5,"v":0.5,"rotation":0,"view":[0,0]});
+    let graph = json!({"nodes":[
+        {"id":"a","kind":"attach-to-surface","config":place},
+        {"id":"face","kind":"fixed","config":{"value":0}},
+        {"id":"v","kind":"fixed","config":{"value":0.2}},
+    ]});
+    let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
+    let across = 1.6 * 115. / 3_f64.sqrt();
+    let aside = [0.25 * across, -0.3 * across];
+    for (from, action, way, found) in [
+        (json!({}), "pin", aside, json!({"u":0.75,"v":0.8})),
+        (json!({}), "pin", [9. * across, 0.], json!({"u":1})),
+        (
+            json!({"view":[45,0]}),
+            "pin",
+            [across / 2_f64.sqrt(), 0.],
+            json!({"face":1}),
+        ),
+        (json!({}), "turn", [-40., -40.], json!({"rotation":90})),
+        (
+            json!({"rotation":350}),
+            "turn",
+            [0., 20.],
+            json!({"rotation":326}),
+        ),
+        (json!({}), "pin", [0., 0.], json!({})),
+    ] {
+        hand.set(place.clone());
+        hand.set(from);
+        assert_eq!(hand.drag(action, [0., 0.], &[way]), found);
+    }
+    hand.wire(&[["face", "value", "a", "face"], ["v", "value", "a", "v"]]);
+    assert_eq!(hand.drag("pin", [0., 0.], &[aside]), json!({"u":0.75}));
 }

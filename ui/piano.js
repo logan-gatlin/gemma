@@ -30,8 +30,8 @@ function pianos() {
   }
 
   function keyAt(x, y, width) {
-    const at = (x * width - rim) / (width - 2 * rim) * whites.length;
-    const black = y * high < short && keys.find(key => key.black && Math.abs(key.at - at) < half);
+    const at = (x - rim) / (width - 2 * rim) * whites.length;
+    const black = y < short && keys.find(key => key.black && Math.abs(key.at - at) < half);
     return (black || whites[Math.max(0, Math.min(whites.length - 1, Math.floor(at)))]).pitch;
   }
 

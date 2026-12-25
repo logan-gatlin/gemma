@@ -2,13 +2,15 @@ import { instruments } from "@gemma/core";
 import { grip, pin } from "./board.js";
 
 const { abs, atan2, hypot, max, min, PI, round, sqrt } = Math;
-export const width = 266, height = 154, middle = [width / 2, height / 2];
-const arm = width / 2 - 14;
-export const largest = image => max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
-export const armOf = (radius, image) => arm * sqrt(max(0, min(1, radius / largest(image))));
-export const tidy = radius => Number(radius.toFixed(radius < 10 ? 1 : 0));
-export const radiusOf = (length, image) => tidy(largest(image) * max(0, min(1, length / arm)) ** 2);
-export const slack = "#0b1013a0";
+const width = 266, height = 154;
+export const middle = [width / 2, height / 2], slack = "#0b1013a0";
+const largest = image => max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
+const armed = (least, most) => ({
+  armOf: (radius, image) => least + (most - least) * sqrt(max(0, min(1, radius / largest(image)))),
+  radiusOf: (long, image) => largest(image) * max(0, min(1, (long - least) / (most - least))) ** 2,
+});
+const beam = armed(0, width / 2 - 14);
+export const lever = armed(16, height / 2 - 14);
 
 export function polar(old, to) {
   const long = hypot(...old), grown = hypot(...to) - long, turned = atan2(to[1], to[0]) - atan2(old[1], old[0]);
@@ -16,15 +18,15 @@ export function polar(old, to) {
   return { grown: abs(grown) < 0.3 * along ? 0 : grown, angle: along < 0.3 * abs(grown) ? 0 : angle };
 }
 
-export function pull({ start, inputs, dx, shift }) {
-  if (!dx) return {};
-  return { radius: radiusOf(armOf(start.radius, inputs.image) + dx * 26 * (shift ? 0.1 : 1), inputs.image) };
+export function pull({ start: { radius }, inputs: { image }, dx, moved }) {
+  const long = beam.armOf(radius, image);
+  return { radius: moved(radius, dx, way => beam.radiusOf(long + way, image)) };
 }
 
 export function ring(ports, radii) {
   const image = ports.image.value, locked = ports.radius.connected, color = locked ? instruments.ivory : instruments.amber;
   if (!radii || !image) return {};
-  const [x, y] = middle, [across, up] = radii.map(n => armOf(n, image));
+  const [x, y] = middle, [across, up] = radii.map(n => beam.armOf(n, image));
   return {
     paint(p) {
       const oval = `M${x - across} ${y}a${across} ${up} 0 0 1 ${2 * across} 0a${across} ${up} 0 0 1 ${-2 * across} 0Z`;

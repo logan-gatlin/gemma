@@ -231,7 +231,7 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
 async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("toggle", library_node("toggle"))
+        .register("fixed", library_node("fixed"))
         .await
         .unwrap();
     engine
@@ -267,10 +267,10 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     let mut g = graph(
         1000,
         json!([
-            {"id":"lever","kind":"toggle"},{"id":"n","kind":"sometimes"},
+            {"id":"lever","kind":"fixed","config":{"value":false}},{"id":"n","kind":"sometimes"},
             {"id":"after","kind":"after"},{"id":"still","kind":"still"}
         ]),
-        &[["lever", "on", "n", "on"], ["n", "now", "after", "x"]],
+        &[["lever", "value", "n", "on"], ["n", "now", "after", "x"]],
     );
     let ids = ["n", "after", "still"].map(str::to_owned);
     let mut live = engine.live(&g).unwrap();
@@ -292,14 +292,14 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     };
     assert_eq!(run(&mut live, &g, 10), (-1, [1, 1, 1], false));
     assert_eq!(run(&mut live, &g, 20), (-1, [1, 1, 1], false));
-    g.nodes[0].config.insert("on".into(), json!(true));
+    g.nodes[0].config.insert("value".into(), json!(true));
     let (now, calls, awake) = run(&mut live, &g, 40);
     assert_eq!((now, awake), (40, true));
     assert_eq!(calls, [21, 21, 1]);
-    g.nodes[0].config.insert("on".into(), json!(false));
+    g.nodes[0].config.insert("value".into(), json!(false));
     assert_eq!(run(&mut live, &g, 50), (-1, [22, 22, 1], false));
     assert_eq!(run(&mut live, &g, 90), (-1, [22, 22, 1], false));
-    g.nodes[0].config.insert("on".into(), json!(true));
+    g.nodes[0].config.insert("value".into(), json!(true));
     assert_eq!(run(&mut live, &g, 91), (91, [23, 23, 1], true));
 }
 
@@ -339,16 +339,13 @@ const FACE: &str = r#"export default {
 async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
     let mut engine = editor();
     engine.register("face", FACE).await.unwrap();
-    engine
-        .register("clock", library_node("clock"))
-        .await
-        .unwrap();
+    engine.register("now", library_node("now")).await.unwrap();
     let ids = ["n".to_owned()];
     for (hz, text) in [
         (60, "33.333333333333336 33 33.333333333333336"),
         (1000, "39 39 39"),
     ] {
-        let nodes = json!([{"id":"n","kind":"face"},{"id":"run","kind":"clock"}]);
+        let nodes = json!([{"id":"n","kind":"face"},{"id":"run","kind":"now"}]);
         let mut live = engine.live(&graph(hz, nodes, &[])).unwrap();
         let mut presenter = Presenter::default();
         let shown = |display: &Value| {
@@ -372,27 +369,24 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         }
         engine = editor();
         engine.register("face", FACE).await.unwrap();
-        engine
-            .register("clock", library_node("clock"))
-            .await
-            .unwrap();
+        engine.register("now", library_node("now")).await.unwrap();
     }
 }
 
 #[tokio::test]
 async fn traces_scroll_in_whole_ticks() {
     let mut engine = editor();
-    for kind in ["toggle", "rising-edge"] {
+    for kind in ["fixed", "rising-edge"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let mut g = graph(
         10,
-        json!([{"id":"lever","kind":"toggle"},{"id":"n","kind":"rising-edge"}]),
-        &[["lever", "on", "n", "signal"]],
+        json!([{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"n","kind":"rising-edge"}]),
+        &[["lever", "value", "n", "signal"]],
     );
     let mut live = engine.live(&g).unwrap();
     live.advance_to(Duration::from_secs(1), 100).unwrap();
-    g.nodes[0].config.insert("on".into(), json!(true));
+    g.nodes[0].config.insert("value".into(), json!(true));
     live.update(&g).unwrap();
     live.advance_to(Duration::from_secs(2), 100).unwrap();
     let mut presenter = Presenter::default();
@@ -411,12 +405,12 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     let mut engine = editor();
     engine.register("face", FACE).await.unwrap();
     engine
-        .register("number", library_node("number"))
+        .register("fixed", library_node("fixed"))
         .await
         .unwrap();
     let mut g = graph(
         1000,
-        json!([{"id":"n","kind":"number"},{"id":"face","kind":"face"}]),
+        json!([{"id":"n","kind":"fixed"},{"id":"face","kind":"face"}]),
         &[],
     );
     let mut live = engine.live(&g).unwrap();

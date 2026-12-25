@@ -3,7 +3,7 @@ import { grip, pin } from "./board.js";
 import { polar, slack } from "./ring.js";
 import { smearer } from "./smear.js";
 
-const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math;
+const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
 const swirl = smearer(`fn moved(at: vec2f, t: f32) -> vec2f {
   let angle = t * settings.spin;
   let p = (at - settings.center) * exp(t * settings.zoom);
@@ -17,8 +17,8 @@ function stage(image, center, spin, zoom) {
   const scale = scaleOf(image.texture), point = [face.width / 2 + center[0] * scale, face.height / 2 - center[1] * scale];
   const middle = point.map((n, i) => max(9, min([face.width, face.height][i] - 9, n))), side = middle[0] > face.width * 0.62 ? -1 : 1;
   const at = (angle, reach) => [middle[0] + side * reach * cos(angle), middle[1] - side * reach * sin(angle)];
-  const long = rest * (1 + max(0, zoom)), angle = spin * PI / 180;
-  return { scale, middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
+  const long = rest * (1 + max(0, zoom)), angle = spin / degrees;
+  return { middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
 }
 
 export default {
@@ -34,29 +34,24 @@ export default {
   pixels: ["image"],
   execute({ inputs: { image, center, spin, zoom } }) {
     if ([image, center, spin, zoom].includes(null)) return null;
-    const { width, height } = image.texture, angle = spin * PI / 180, grown = log(1 + max(0, zoom));
+    const { width, height } = image.texture, angle = spin / degrees, grown = log(1 + max(0, zoom));
     const far = hypot(width / 2 + abs(center[0]), height / 2 + abs(center[1]));
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + center[0], height / 2 - center[1]], spin: angle, zoom: grown }) };
   },
   actions: {
-    move({ start, inputs, shift, dx, dy }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const scale = scaleOf(inputs.image.texture), moved = [dx * 26, -dy * 26];
-      const center = start.center.map((n, i) => {
-        const next = n + moved[i] / scale * (shift ? 0.1 : 1);
-        return moved[i] ? !shift && abs(next) * scale < 4 ? 0 : round(next) : n;
-      });
-      return { center };
+    move({ start, inputs: { image }, dx, dy, moved }) {
+      if (!image) return {};
+      const unit = 1 / scaleOf(image.texture);
+      return { center: [dx, -dy].map((way, i) => moved(start.center[i], way, unit, { stops: [0] })) };
     },
-    pull({ start, inputs, connected, shift, dx, dy }) {
+    pull({ config, start, inputs, connected, dx, dy, moved, turned }) {
       if (!inputs.image || !dx && !dy) return {};
       const { center, spin, zoom } = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
-      const { side, long, angle } = stage(inputs.image, center, spin, zoom), by = 26 * (shift ? 0.1 : 1);
-      const old = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx * by, old[1] - side * dy * by]);
-      const next = spin + way.angle * 180 / PI, grown = zoom + way.grown / rest;
+      const { side, long, angle } = stage(inputs.image, center, spin, zoom);
+      const old = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx, old[1] - side * dy]);
       return {
-        ...!connected.includes("spin") && { spin: !shift && abs(next) < 3 ? 0 : round(next) },
-        ...!connected.includes("zoom") && { zoom: !shift && grown < 0.06 ? 0 : max(0, round(100 * grown) / 100) },
+        ...!connected.includes("spin") && way.angle && { spin: turned(spin + way.angle * degrees, config.spin) },
+        ...!connected.includes("zoom") && { zoom: moved(zoom, way.grown, 1 / rest, { stops: [0], min: 0 }) },
       };
     },
   },

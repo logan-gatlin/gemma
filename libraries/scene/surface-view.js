@@ -4,7 +4,7 @@ import { grip, pin as peg } from "@gemma/graphics/board.js";
 import { memo } from "@gemma/graphics/drawing.js";
 import { along, distance, inverse, locate, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
-import { behind, orbit, shade, turned } from "./orbit.js";
+import { behind, lookAround, orbit, shade } from "./orbit.js";
 import { previewBox } from "./primitives.js";
 
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
@@ -217,11 +217,9 @@ export function start({ start, inputs, connected }) {
   const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null;
   return { mesh, spot, face, u, v, rotation, free: keys.filter(key => !connected.includes(key)) };
 }
-export const settle = (n, pixels, fine) => (fine ? undefined : [0, 0.5, 1].find(stop => abs(n - stop) * pixels < 3)) ?? Number(n.toFixed(fine ? 3 : 2));
-export function turn({ config, dx, dy, shift }, ways, tip) {
-  const [x, y] = along(inverse([...ways, 0, 0]), [tip[0] + dx * 2 * reach, tip[1] - dy * 2 * reach]), step = shift ? 15 : 1;
-  const degrees = round(atan2(y, x) / degree / step) * step;
-  return Number.isFinite(degrees) ? { rotation: degrees + 360 * round((config.rotation - degrees) / 360) } : {};
+export function turn({ config, dx, dy, turned }, ways, tip) {
+  const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;
+  return Number.isFinite(degrees) ? { rotation: turned(degrees, config.rotation) } : {};
 }
 
 function* triangles({ parts, on }, faces, only) {
@@ -268,14 +266,14 @@ function struck(scene, faces, hand, only) {
 }
 
 export const actions = height => ({
-  look: drag => turned(drag, [width, height]),
+  look: lookAround,
   pin(drag) {
-    const { start: { view }, dx, dy, shift } = drag, { mesh, spot, face, free } = start(drag), placed = spot && pose(mesh, spot, 0);
+    const { start: { view }, dx, dy, settled } = drag, { mesh, spot, face, free } = start(drag), placed = spot && pose(mesh, spot, 0);
     if (!placed || !dx && !dy) return {};
-    const scene = stage(mesh, view, height), hand = plus(scene.on(placed.origin).slice(0, 2), [dx, -dy], 2 * reach * (shift ? 0.1 : 1));
+    const scene = stage(mesh, view, height), hand = plus(scene.on(placed.origin).slice(0, 2), [dx, -dy]);
     const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
     if (!best) return {};
-    const [u, v] = best.uv.map((n, i) => settle(n, best.size[i] * scene.scale, shift)), found = { face: best.id, u, v };
+    const [u, v] = best.uv.map((n, i) => settled(n, 1 / (best.size[i] * scene.scale), 0.5)), found = { face: best.id, u, v };
     return Object.fromEntries(free.map(key => [key, found[key]]));
   },
   turn(drag) {

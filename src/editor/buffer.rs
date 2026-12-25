@@ -352,6 +352,10 @@ impl Buffer {
         self.changed(&previous, range, end);
     }
 
+    pub fn undoes(&self, redo: bool) -> bool {
+        !if redo { &self.redo } else { &self.undo }.is_empty()
+    }
+
     pub fn undo(&mut self, redo: bool) {
         let (src, dst) = if redo {
             (&mut self.redo, &mut self.undo)

@@ -591,6 +591,10 @@ impl History {
         }
     }
 
+    pub fn forget_undone(&mut self) {
+        self.future.clear();
+    }
+
     fn record(&mut self, step: u64, name: &'static str, before: State) {
         self.record_with(step, name, before, Aside::default());
     }

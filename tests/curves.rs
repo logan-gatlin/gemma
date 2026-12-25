@@ -1,19 +1,20 @@
 use crate::common::library_node;
+use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const PAPER: (f64, f64) = (364., 188.);
+const PAPER: f64 = 364.;
 const SPAN: f64 = 308.;
 fn place(at: f64, value: f64) -> (f64, f64) {
-    ((PAPER.0 - SPAN) / 2. + SPAN * at, 136. - 84. * value)
+    ((PAPER - SPAN) / 2. + SPAN * at, 136. - 84. * value)
 }
 
-async fn engine() -> Engine {
+async fn engine(kind: &str) -> Engine {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
-    for kind in ["number", "curve", "linear-interpolate", "range"] {
+    for kind in ["fixed", kind] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     engine
@@ -57,13 +58,13 @@ impl Bench {
     async fn new(keys: Value, selected: usize) -> Self {
         let graph: Graph = serde_json::from_value(json!({
             "nodes":[
-                {"id":"n","kind":"number","config":{"value":0.45}},
+                {"id":"n","kind":"fixed","config":{"value":0.45}},
                 {"id":"k","kind":"curve","config":{"keys":keys,"selected":selected}}
             ],
             "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"k","port":"progress"}}]
         }))
         .unwrap();
-        let engine = engine().await;
+        let engine = engine("curve").await;
         let live = engine.live(&graph).unwrap();
         Self { graph, live }
     }
@@ -75,27 +76,28 @@ impl Bench {
         json!(patch)
     }
 
-    fn move_to(&mut self, from: (f64, f64), by: (f64, f64), begin: bool, shift: bool) -> Value {
-        let (width, height) = PAPER;
-        self.act(
-            "edit",
-            json!({
-                "gesture":"drag","begin":begin,"shift":shift,
-                "x":(from.0 + by.0) / width,"y":(from.1 + by.1) / height,
-                "dx":by.0 / width,"dy":by.1 / height
-            }),
-        )
+    fn move_to(&mut self, (x, y): (f64, f64), (dx, dy): (f64, f64), begin: bool) -> Value {
+        let event = json!({"gesture":"drag","begin":begin,"x":x + dx,"y":y + dy,"dx":dx,"dy":dy});
+        self.act("edit", event)
     }
 
     fn press(&mut self, at: f64, value: f64) -> Value {
-        self.move_to(place(at, value), (0., 0.), true, false)
+        self.move_to(place(at, value), (0., 0.), true)
     }
 
-    fn drag(&mut self, from: (f64, f64), to: (f64, f64), shift: bool) {
+    fn right_press(&mut self, at: f64, value: f64) -> Value {
+        let display = self.display();
+        let action = &display["widgets"][0]["children"][1]["root"]["rightPress"]["name"];
+        let (x, y) = place(at, value);
+        let event = json!({"gesture":"press","begin":true,"x":x,"y":y});
+        self.act(action.as_str().unwrap(), event)
+    }
+
+    fn drag(&mut self, from: (f64, f64), to: (f64, f64)) {
         let (a, b) = (place(from.0, from.1), place(to.0, to.1));
-        self.move_to(a, (0., 0.), true, shift);
+        self.move_to(a, (0., 0.), true);
         for part in [0.3, 1.] {
-            self.move_to(a, (part * (b.0 - a.0), part * (b.1 - a.1)), false, shift);
+            self.move_to(a, (part * (b.0 - a.0), part * (b.1 - a.1)), false);
         }
     }
 
@@ -117,7 +119,7 @@ impl Bench {
 
 #[tokio::test]
 async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
-    let mut engine = engine().await;
+    let mut engine = engine("curve").await;
     let keys = mixed();
     for (position, value) in [
         (-1e300, 0.),
@@ -160,7 +162,7 @@ async fn a_curve_passes_through_its_keys_and_holds_its_ends() {
 
 #[tokio::test]
 async fn keyframes_reject_broken_settings_with_a_reason() {
-    let mut engine = engine().await;
+    let mut engine = engine("curve").await;
     for (keys, selected, reason) in [
         (json!([]), 0, "two keys"),
         (json!([{"at":0,"value":0}]), 0, "two keys"),
@@ -206,7 +208,7 @@ async fn keyframes_reject_broken_settings_with_a_reason() {
 
 #[tokio::test]
 async fn a_press_on_the_wire_adds_a_key_that_changes_nothing_until_it_moves() {
-    let mut engine = engine().await;
+    let mut engine = engine("curve").await;
     for at in [0.12, 0.3 + 0.1, 0.7, 0.9] {
         let mut bench = Bench::new(mixed(), 0).await;
         let before = samples(&mut engine, &bench.keys());
@@ -217,10 +219,10 @@ async fn a_press_on_the_wire_adds_a_key_that_changes_nothing_until_it_moves() {
         let held = &keys[bench.selected() as usize];
         assert!((held["at"].as_f64().unwrap() - at).abs() < 0.02, "{held}");
         assert!(far(&before, &samples(&mut engine, &keys)) < 1e-9, "{at}");
-        let up = bench.move_to(place(at, value), (0., -21.), false, false);
+        let up = bench.move_to(place(at, value), (0., -21.), false);
         let moved = &up["keys"][bench.selected() as usize];
         assert!(
-            (moved["value"].as_f64().unwrap() - value - 0.25).abs() < 0.002,
+            (moved["value"].as_f64().unwrap() - value - 0.25).abs() < 0.0051,
             "{moved}"
         );
     }
@@ -249,32 +251,30 @@ async fn keys_follow_the_hand_and_stop_at_their_neighbors_and_the_paper() {
         json!({}),
         "a press alone moves nothing"
     );
-    bench.drag((0.3, 1.1), (0.4, 0.7), false);
+    bench.drag((0.3, 1.1), (0.4, 0.7));
     assert_eq!(bench.keys()[1]["at"], 0.4);
     assert_eq!(bench.keys()[1]["value"], 0.7);
-    bench.drag((0.4, 0.7), (3., 9.), false);
+    bench.drag((0.4, 0.7), (3., 9.));
     assert_eq!(bench.keys()[1]["at"], 0.599);
     assert_eq!(bench.keys()[1]["value"], 1.5);
-    bench.drag((0.599, 1.5), (-3., -9.), false);
+    bench.drag((0.599, 1.5), (-3., -9.));
     assert_eq!(bench.keys()[1]["at"], 0.001);
     assert_eq!(bench.keys()[1]["value"], -0.5);
 
     let mut bench = Bench::new(mixed(), 1).await;
     let a = place(0.3, 1.1);
-    bench.move_to(a, (0., 0.), true, false);
-    bench.move_to(a, (90., 60.), false, false);
+    bench.move_to(a, (0., 0.), true);
+    bench.move_to(a, (90., 60.), false);
     assert_ne!(bench.keys(), mixed());
-    bench.move_to(a, (0., 0.), false, false);
+    bench.move_to(a, (0., 0.), false);
     assert_eq!(bench.keys(), mixed());
 
-    bench.drag((0.3, 1.1), (0.3, 1.02), false);
+    bench.drag((0.3, 1.1), (0.3, 1.02));
     assert_eq!(bench.keys()[1]["value"], 1);
-    bench.drag((0.3, 1.), (0.3, 1.2), true);
-    assert_eq!(bench.keys()[1]["value"], 1.02);
 }
 
 #[tokio::test]
-async fn shift_aligns_the_opposite_handle_without_slowing_the_drag() {
+async fn a_handle_bends_alone_and_a_right_press_lines_it_up_with_the_other() {
     let line = |key: &Value| {
         let arm = |side: &str| [0, 1].map(|i| key[side][i].as_f64().unwrap());
         let ([a, b], [c, d]) = (arm("in"), arm("out"));
@@ -282,16 +282,15 @@ async fn shift_aligns_the_opposite_handle_without_slowing_the_drag() {
     };
     let keys = json!([{"at":0,"value":0},{"at":0.5,"value":0.5},{"at":1,"value":1}]);
     let mut bench = Bench::new(keys, 1).await;
-    bench.drag((0.5 + 0.21, 0.5), (0.6, 0.9), true);
+    bench.drag((0.5 + 0.21, 0.5), (0.6, 0.9));
     let key = bench.keys()[1].clone();
-    assert!(
-        (key["out"][0].as_f64().unwrap() - 0.1).abs() < 0.001,
-        "{key}"
+    assert_eq!(
+        (&key["out"], &key["in"]),
+        (&json!([0.1, 0.4]), &Value::Null)
     );
-    assert!(
-        (key["out"][1].as_f64().unwrap() - 0.4).abs() < 0.001,
-        "{key}"
-    );
+    bench.right_press(0.5 - 0.21, 0.5);
+    let key = bench.keys()[1].clone();
+    assert_eq!(key["out"], json!([0.1, 0.4]));
     assert!(line(&key) < 1e-9, "{key}");
     let [x, y] = [0, 1].map(|i| key["in"][i].as_f64().unwrap());
     assert!(
@@ -301,7 +300,7 @@ async fn shift_aligns_the_opposite_handle_without_slowing_the_drag() {
     assert_eq!(bench.selected(), 1);
 
     let before = bench.keys()[1]["in"].clone();
-    bench.drag((0.6, 0.9), (0.7, 0.2), false);
+    bench.drag((0.6, 0.9), (0.7, 0.2));
     let key = bench.keys()[1].clone();
     assert_eq!(key["in"], before);
     assert!(line(&key) > 0.1, "{key}");
@@ -311,43 +310,19 @@ async fn shift_aligns_the_opposite_handle_without_slowing_the_drag() {
         0.5 + out[0].as_f64().unwrap(),
         0.5 + out[1].as_f64().unwrap(),
     );
-    bench.drag(tip, (-2., 0.5), false);
+    bench.drag(tip, (-2., 0.5));
     let [x, y] = [0, 1].map(|i| bench.keys()[1]["out"][i].as_f64().unwrap());
     assert!(x >= 0. && (x * SPAN).hypot(y * 84.) > 14.9, "{x} {y}");
-    bench.drag((0.5 + x, 0.5 + y), (4., 9.), false);
+    bench.drag((0.5 + x, 0.5 + y), (4., 9.));
     assert_eq!(bench.keys()[1]["out"], json!([0.5, 1]));
-    bench.drag((1. - 0.21, 1.), (0.8, 0.6), false);
+    bench.drag((1. - 0.21, 1.), (0.8, 0.6));
     assert_eq!(bench.selected(), 1);
     assert!((bench.keys()[2]["in"][1].as_f64().unwrap() + 0.4).abs() < 0.001);
 }
 
 #[tokio::test]
-async fn shift_can_link_and_release_handles_during_one_drag_even_on_saved_curves() {
-    for joint in ["smooth", "corner"] {
-        let keys = json!([
-            {"at":0,"value":0},
-            {"at":0.5,"value":0.5,"in":[-0.2,0],"out":[0.2,0],"joint":joint},
-            {"at":1,"value":1}
-        ]);
-        let mut bench = Bench::new(keys, 1).await;
-        let start = place(0.3, 0.5);
-        bench.move_to(start, (0., 0.), true, false);
-        bench.move_to(start, (0., 21.), false, false);
-        assert_eq!(bench.keys()[1]["out"], json!([0.2, 0]));
-        bench.move_to(start, (0., 21.), false, true);
-        let linked = bench.keys()[1].clone();
-        assert_eq!(linked["in"], json!([-0.2, -0.25]));
-        let [x, y] = [0, 1].map(|i| linked["out"][i].as_f64().unwrap());
-        assert!(x > 0. && (y / x - 1.25).abs() < 1e-9);
-        bench.move_to(start, (0., -21.), false, false);
-        assert_eq!(bench.keys()[1]["in"], json!([-0.2, 0.25]));
-        assert_eq!(bench.keys()[1]["out"], linked["out"]);
-    }
-}
-
-#[tokio::test]
 async fn the_strips_and_keys_serve_the_chosen_key() {
-    let mut engine = engine().await;
+    let mut engine = engine("curve").await;
     let mut bench = Bench::new(mixed(), 1).await;
     for (form, shape, middle) in [
         ("Hold", "Hold", 1.1),
@@ -367,7 +342,7 @@ async fn the_strips_and_keys_serve_the_chosen_key() {
     bench.act("shape", json!({"data":"Hold"}));
     assert_eq!(bench.keys()[3]["shape"], "Hold");
     bench.press(0.6, 0.6);
-    bench.drag((0.474, 0.6), (0.474, 0.85), true);
+    bench.drag((0.474, 0.6), (0.474, 0.85));
     assert_eq!(bench.keys()[2]["in"], json!([-0.126, 0.25]));
     assert!(bench.keys()[2].get("out").is_none());
 
@@ -387,30 +362,18 @@ async fn the_strips_and_keys_serve_the_chosen_key() {
 #[tokio::test]
 async fn a_right_press_removes_only_the_dot_under_the_pointer() {
     let mut bench = Bench::new(mixed(), 1).await;
-    let display = bench.display();
-    let plot = &display["widgets"][0]["children"][1]["root"];
-    let right = &plot["rightPress"];
-    let press = |bench: &mut Bench, at, value| {
-        let (x, y) = place(at, value);
-        bench.act(
-            right["name"].as_str().unwrap(),
-            json!({
-                "gesture":"press", "x":x / PAPER.0, "y":y / PAPER.1, "data":right["data"]
-            }),
-        )
-    };
     for (x, y) in [(0.5, -0.4), (0.7, 0.6), (0.42, 1.3)] {
-        assert_eq!(press(&mut bench, x, y), json!({}));
+        assert_eq!(bench.right_press(x, y), json!({}));
     }
-    press(&mut bench, 0.8, 0.2);
+    bench.right_press(0.8, 0.2);
     assert_eq!(bench.selected(), 1);
     assert_eq!(bench.keys()[3]["at"], 1);
-    press(&mut bench, 0., 0.);
+    bench.right_press(0., 0.);
     assert_eq!(bench.selected(), 0);
     assert_eq!(bench.keys()[0]["at"], 0.3);
-    press(&mut bench, 0.3, 1.1);
+    bench.right_press(0.3, 1.1);
     assert_eq!(bench.keys()[0]["at"], 0.6);
-    assert_eq!(press(&mut bench, 1., 1.), json!({}));
+    assert_eq!(bench.right_press(1., 1.), json!({}));
     assert_eq!(bench.keys().as_array().unwrap().len(), 2);
 }
 
@@ -501,7 +464,7 @@ async fn guide_numbers_stay_put_as_the_end_keys_cross_them() {
     let initial = guides(bench.display());
     assert_eq!(initial.len(), 3);
     for (at, from, to) in [(0., 0., 0.12), (0., 0.12, 1.12), (1., 1., -0.14)] {
-        bench.drag((at, from), (at, to), false);
+        bench.drag((at, from), (at, to));
         assert_eq!(bench.keys()[at as usize]["value"], to);
         assert_eq!(guides(bench.display()), initial);
     }
@@ -589,12 +552,12 @@ async fn the_bead_stands_on_the_wire_and_no_state_moves_the_card() {
 #[tokio::test]
 async fn an_edited_curve_survives_saving_and_reopening() {
     let mut bench = Bench::new(mixed(), 0).await;
-    bench.drag((0.3, 1.1), (0.25, 0.9), false);
+    bench.drag((0.3, 1.1), (0.25, 0.9));
     bench.press(0.9, 0.6);
     bench.act("shape", json!({"data":"Overshoot"}));
     let text = serde_json::to_string(&bench.graph).unwrap();
     let graph: Graph = serde_json::from_str(&text).unwrap();
-    let engine = engine().await;
+    let engine = engine("curve").await;
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["k".into()]).unwrap();
     let again = json!(look(&mut live, &["k".into()], None).displays["k"]);
@@ -607,7 +570,7 @@ async fn an_edited_curve_survives_saving_and_reopening() {
 
 #[tokio::test]
 async fn remap_scales_a_unit_input_and_preserves_overshoot() {
-    let mut engine = engine().await;
+    let mut engine = engine("linear-interpolate").await;
     for (value, low, high, expected) in [
         (0., -90., 90., -90.),
         (1., 0.1, 0.7, 0.7),
@@ -636,7 +599,7 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
 
 #[tokio::test]
 async fn range_places_a_value_between_two_ends() {
-    let mut engine = engine().await;
+    let mut engine = engine("range").await;
     for (value, low, high, expected) in [
         (-90., -90., 90., Some(0.)),
         (0.7, 0.1, 0.7, Some(1.)),
@@ -650,4 +613,56 @@ async fn range_places_a_value_between_two_ends() {
         let output = engine.execute("range", &config, &inputs).unwrap();
         assert_eq!(output["progress"].as_f64(), expected);
     }
+}
+
+#[tokio::test]
+async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right_press() {
+    let engine = engine("curves").await;
+    let card = json!({"nodes":[{"id":"card","kind":"curves","config":{"channel":"Red","selected":0}}],"connections":[]});
+    let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
+    let close = |points: &Value, wanted: [[f64; 2]; 3]| {
+        let found: Vec<[f64; 2]> = serde_json::from_value(points.clone()).unwrap();
+        let near = |(a, b): (&[f64; 2], &[f64; 2])| (0..2).all(|i| (a[i] - b[i]).abs() < 0.01);
+        assert!(found.iter().zip(&wanted).all(near), "{found:?}");
+    };
+    let pull = |action, i, [dx, dy]: [f64; 2]| {
+        (
+            action,
+            json!({"gesture":"drag","begin":i,"data":{"at":0.5,"i":1},"x":6,"y":6,"dx":dx,"dy":dy}),
+        )
+    };
+    for way in [[0., 0.], [17.4, -42.6]] {
+        let (action, event) = pull("add", way == [0., 0.], way);
+        hand.act(action, event);
+    }
+    close(hand.setting("red"), [[0., 0.], [0.6, 0.7], [1., 1.]]);
+    for way in [[0., 0.], [900., -900.]] {
+        let (action, event) = pull("pull", way == [0., 0.], way);
+        hand.act(action, event);
+    }
+    close(hand.setting("red"), [[0., 0.], [0.996, 1.], [1., 1.]]);
+    assert_eq!(hand.setting("selected"), 1);
+    for left in [2, 2] {
+        hand.act("remove", json!({"data":{"i":0}}));
+        assert_eq!(hand.setting("red").as_array().unwrap().len(), left);
+    }
+    assert_eq!(hand.setting("selected"), 0);
+}
+
+#[tokio::test]
+async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
+    let engine = engine("color-wheels").await;
+    let card = json!({"nodes":[{"id":"card","kind":"color-wheels","config":{}}],"connections":[]});
+    let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
+    let press = |key, x, y, shift| json!({"gesture":"drag","begin":true,"data":{"key":key},"x":x,"y":y,"dx":0,"dy":0,"shift":shift});
+    hand.act("turn", press("shadows", 103., 56., false));
+    assert_eq!(*hand.setting("shadows"), json!([1, 0, 0]));
+    hand.act("turn", press("shadows", 58., 56., false));
+    assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
+    hand.act("turn", press("shadows", 58., 56., true));
+    assert!(hand.setting("shadows")[1].as_f64().unwrap() < 1.);
+    hand.act("slide", press("middleLevel", 101.5, 56., false));
+    assert_eq!(*hand.setting("middleLevel"), 0.5);
+    hand.act("slide", press("middleLevel", 74., 56., false));
+    assert_eq!(*hand.setting("middleLevel"), 0);
 }

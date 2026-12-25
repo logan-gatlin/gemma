@@ -55,12 +55,11 @@ export default {
     return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: clamp(resonance, least, most) }) };
   },
   actions: {
-    bend({ start, connected, dx, dy, shift }) {
-      const fine = shift ? 0.1 : 1, at = clamp(place(max(1, start.frequency))) + dx * width / span * fine;
-      const level = 20 * log10(clamp(start.resonance, least, most)) - dy * height / (foot - top) * range * fine;
+    bend({ start, dx, dy, moved }) {
+      const at = clamp(place(max(1, start.frequency))), level = 20 * log10(clamp(start.resonance, least, most));
       return {
-        ...dx && !connected.includes("frequency") && { frequency: Number(pitch(clamp(at)).toPrecision(3)) },
-        ...dy && !connected.includes("resonance") && { resonance: Number(clamp(10 ** (level / 20), least, most).toPrecision(2)) },
+        frequency: moved(start.frequency, dx, way => pitch(clamp(at + way / span))),
+        resonance: moved(start.resonance, -dy, way => clamp(10 ** ((level + way * range / (foot - top)) / 20), least, most)),
       };
     },
   },

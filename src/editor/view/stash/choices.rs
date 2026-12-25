@@ -4,58 +4,59 @@ use crate::editor::{
     stash::nodes::{self, Own, Twins},
     view::{
         files::Errand,
-        menu::{Choice, Item, Line, paragraphs, title},
+        menu::{Choice, Item, Page},
     },
 };
 
 impl Editor {
-    pub(in crate::editor::view) fn thing_lines(&self, thing: &Thing, cx: &gpui::App) -> Vec<Line> {
+    pub(in crate::editor::view) fn thing_choices(
+        &self,
+        thing: &Thing,
+        cx: &gpui::App,
+    ) -> Vec<Choice> {
         let place = match &self.picker {
             Some(Picker::Swap(_)) => "Replace",
             _ => "Place",
         };
         let place = Choice::new(Item::Place(thing.clone()), place);
-        let (mut use_it, mut more, mut kept, mut fixed) = (vec![], vec![], None, None);
+        let (mut list, mut kept, mut fixed) = (vec![], None, None);
         match thing {
             Thing::Node(kind) => {
-                use_it.push(place.into());
-                use_it.push(self.code_choice(kind).into());
+                list.extend([place, self.code_choice(kind)]);
                 if self.has_variants(kind) {
-                    use_it.push(Choice::new(Item::Browse(kind.clone()), "Show variants").into());
+                    list.push(Choice::new(Item::Browse(kind.clone()), "Variants"));
                 }
                 if let Some(own) = self.worker.library.get(kind).filter(|_| self.owns(kind)) {
-                    more.extend(self.bond_lines(kind).into_iter().skip(1));
-                    more.extend(self.move_lines(kind, &own.stem));
+                    list.extend(self.bond_choices(kind));
+                    list.extend(self.move_choices(kind, &own.stem));
                 }
                 kept = self.used_here(kind).then_some(IN_USE);
             }
-            Thing::Saved(saved) => {
-                let trouble = self.kinds().trouble(saved);
-                use_it.push(place.unless(trouble).into());
-            }
+            Thing::Saved(saved) => list.push(place.unless(self.kinds().trouble(saved))),
             Thing::Project(project) => {
-                more.push(Choice::new(Item::Copy(project.clone()), "Duplicate").into());
+                list.push(Choice::new(Item::Copy(project.clone()), "Duplicate"));
                 fixed = self.project_lock(project, false, cx);
                 kept = self.project_lock(project, true, cx);
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);
         let folder = path.map(|path| Choice::new(Item::Folder(path), "Show its folder"));
-        let folder: Vec<Line> = folder.map(Line::from).into_iter().collect();
         if !self.owns_thing(thing) {
-            let own = !matches!(thing, Thing::Project(_));
-            return if own { use_it } else { folder };
+            return match thing {
+                Thing::Project(_) => folder.into_iter().collect(),
+                _ => list,
+            };
         }
-        let rename = Choice::new(Item::Rename(thing.clone()), "Rename…").keys("F2");
+        list.extend(folder);
+        let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
+        list.push(rename.unless(fixed.map(str::to_owned)));
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         let remove = match thing {
             Thing::Project(_) => remove,
             _ => remove.keys("Del"),
         };
-        let mut own = vec![rename.unless(fixed.map(str::to_owned)).into()];
-        own.extend(folder);
-        own.push(remove.unless(kept.map(str::to_owned)).into());
-        paragraphs([use_it, more, own])
+        list.push(remove.unless(kept.map(str::to_owned)));
+        list
     }
 
     fn code_choice(&self, kind: &str) -> Choice {
@@ -73,94 +74,95 @@ impl Editor {
         self.stash.list.iter().any(home)
     }
 
-    fn bond_lines(&self, kind: &str) -> Vec<Line> {
+    fn bond_choices(&self, kind: &str) -> Vec<Choice> {
         let own = self.worker.library.get(kind);
         let Some(own) = own.filter(|own| own.listed && !own.stem.contains('#')) else {
             return vec![];
         };
-        let twin = Twins::of(&self.worker.library).of_kind(own);
+        let name = &own.metadata.name;
         let put = Choice::new(Item::Put(kind.to_owned()), "Put in library");
-        match twin {
-            None => vec![
-                title(format!("{} is only in this project", own.metadata.name)),
-                put.into(),
-            ],
+        match Twins::of(&self.worker.library).of_kind(own) {
+            None => vec![put.under(format!("{name} is only in this project"))],
             Some(twin) if twin.same => vec![],
-            Some(_) => vec![
-                title(format!("The library has another {}", own.metadata.name)),
-                put.into(),
-                Choice::new(Item::Take(kind.to_owned()), "Take from library").into(),
-            ],
+            Some(_) => {
+                let other = format!("The library has another {name}");
+                let take = Choice::new(Item::Take(kind.to_owned()), "Take from library");
+                vec![put.under(other.clone()), take.under(other)]
+            }
         }
     }
 
-    fn order_lines(&self, card: &str, at: Pos) -> Vec<Line> {
+    pub(in crate::editor::view) fn export_choices(&self, cards: &[String], at: Pos) -> Vec<Choice> {
+        let [card] = cards else {
+            return vec![];
+        };
         let given = self.picture_given(card, at);
         let order = |errand, text: &str| {
             let (from, name) = given.clone()?;
             Some(Choice::new(Item::Order(errand, from), text).side(name))
         };
         let film = match &self.reel {
-            None => order(Errand::Film, "Save film…"),
+            None => order(Errand::Film, "Save film"),
             Some(reel) => {
                 let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
-                let stop = || Choice::new(Item::StopFilm, format!("Stop saving {}", reel.name()));
+                let stop =
+                    Choice::new(Item::StopFilm, "Stop saving").under(reel.name().to_string());
                 let wait = || {
-                    let film = order(Errand::Film, "Save film…")?.able(false);
-                    Some(film.side(Some("One at a time".into())))
+                    order(Errand::Film, "Save film")
+                        .map(|film| film.unless(Some("One at a time".into())))
                 };
-                if here { Some(stop()) } else { wait() }
+                if here { Some(stop) } else { wait() }
             }
         };
-        let orders = [order(Errand::Picture, "Save picture…"), film];
-        orders.into_iter().flatten().map(Line::from).collect()
+        let orders = [order(Errand::Picture, "Save picture"), film];
+        orders.into_iter().flatten().collect()
     }
 
-    pub(in crate::editor::view) fn card_lines(&self, cards: &[String], at: Pos) -> Vec<Line> {
-        let cards = cards.iter().filter(|id| self.place_of(id).is_some());
-        let cards: Vec<_> = cards.cloned().collect();
-        if cards.is_empty() {
+    fn card_node<'a>(&'a self, cards: &'a [String]) -> Option<(&'a String, &'a str)> {
+        let [card] = cards else {
+            return None;
+        };
+        Some((card, self.node_kind(card)?))
+    }
+
+    pub(in crate::editor::view) fn card_choices(&self, cards: &[String], at: Pos) -> Vec<Choice> {
+        let there = |id: &String| self.place_of(id).is_some();
+        if !cards.iter().any(there) {
             return vec![];
         }
         let graph = &self.worker.snapshot.graph;
-        let groups = cards.iter().any(|id| graph.group(id).is_some());
-        let one = cards.first().filter(|_| cards.len() == 1);
-        let node = one.and_then(|id| Some((id, self.node_kind(id)?)));
-        let mut own: Vec<Line> = vec![];
-        if let Some((_, kind)) = node {
-            let kept = self.worker.library.get(kind);
-            if kept.is_some_and(|kept| kept.listed) {
-                own.push(self.code_choice(kind).into());
-            }
-            let replace = Choice::new(Item::Replace, "Replace…");
-            own.push(replace.keys("Shift+Tab").into());
-        } else if let Some(group) = one {
-            let open = Choice::new(Item::Open(group.clone()), "Open").keys("Enter");
-            let rename = Choice::new(Item::Name(group.clone()), "Rename").keys("F2");
-            own.extend([open.into(), rename.into()]);
-        } else {
-            own.push(Choice::new(Item::Group, "Group").keys("Ctrl+G").into());
-        }
-        if groups {
-            let ungroup = Choice::new(Item::Ungroup, "Ungroup");
-            own.push(ungroup.keys("Ctrl+Shift+G").into());
-        }
-        let edits = [
-            (Item::Transfer(Transfer::Cut), "Cut", "Ctrl+X"),
-            (Item::Transfer(Transfer::Copy), "Copy", "Ctrl+C"),
-            (Item::Duplicate, "Duplicate", "Ctrl+D"),
-            (Item::Frame(true), "Frame", "F"),
-            (Item::Delete, "Delete", "Del"),
+        let mut list = vec![
+            Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
+            Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
+            Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
+            Choice::new(Item::Frame(true), "Frame").keys("F"),
+            Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
-        let edits = edits.map(|(item, text, keys)| Choice::new(item, text).keys(keys).into());
-        let bond = node.map_or(vec![], |(_, kind)| self.bond_lines(kind));
-        let settings = self.setting_lines(&cards, node);
-        let orders = one.map_or(vec![], |card| self.order_lines(card, at));
-        paragraphs([own, edits.into(), orders, settings, bond])
+        let settings = Choice::new(Item::Turn(Page::Settings), "Settings");
+        list.push(settings.able(!self.setting_choices(cards).is_empty()));
+        let export = Choice::new(Item::Turn(Page::Export), "Export");
+        let export = export.able(!self.export_choices(cards, at).is_empty());
+        let groups = cards.iter().any(|id| graph.group(id).is_some());
+        let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
+        if let Some((_, kind)) = self.card_node(cards) {
+            let kept = self.worker.library.get(kind);
+            let kept = kept.is_some_and(|kept| kept.listed);
+            list.push(self.code_choice(kind).able(kept));
+            list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
+            list.push(export);
+        } else if let [group] = cards {
+            list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
+            list.push(Choice::new(Item::Name(group.clone()), "Rename").keys("F2"));
+            list.push(ungroup);
+        } else {
+            list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
+            list.push(ungroup.able(groups));
+        }
+        list
     }
 
-    fn setting_lines(&self, cards: &[String], node: Option<(&String, &str)>) -> Vec<Line> {
-        let mut lines = vec![];
+    pub(in crate::editor::view) fn setting_choices(&self, cards: &[String]) -> Vec<Choice> {
+        let mut list = vec![];
         let graph = &self.worker.snapshot.graph;
         let nodes = graph.nodes.iter().filter(|node| cards.contains(&node.id));
         let set = nodes.filter(|node| {
@@ -170,36 +172,38 @@ impl Editor {
         });
         let set: Vec<_> = set.map(|node| node.id.clone()).collect();
         if !set.is_empty() {
-            lines.push(Choice::new(Item::Factory(set), "Factory settings").into());
+            list.push(Choice::new(Item::Factory(set), "Factory settings"));
         }
+        let node = self.card_node(cards);
         if !self.mains(cards).is_empty() {
             let group = cards.len() == 1 && node.is_none();
             let text = if group {
-                "Save group…"
+                "Save group"
             } else {
-                "Save as variant…"
+                "Save as variant"
             };
-            lines.push(Choice::new(Item::Save(cards.to_vec()), text).into());
+            list.push(Choice::new(Item::Save(cards.to_vec()), text));
         }
         let Some((id, kind)) = node else {
-            return lines;
+            return list;
         };
+        list.extend(self.bond_choices(kind));
         let kinds = self.kinds();
         let saved = self.stash.list.iter();
-        let mut saved = saved
-            .filter(|saved| kinds.home(saved) == Some(kind))
-            .peekable();
-        if saved.peek().is_none() {
-            return lines;
-        }
-        lines.push(title("Variants"));
-        lines.extend(saved.map(|saved| {
+        let saved = saved.filter(|saved| kinds.home(saved) == Some(kind));
+        let before = list.len();
+        list.extend(saved.map(|saved| {
             let guests = (saved.guests > 0).then(|| format!("+{}", saved.guests));
             let wear = Choice::new(Item::Wear(id.clone(), saved.clone()), &*saved.name);
-            wear.side(guests).unless(kinds.trouble(saved)).into()
+            wear.side(guests).unless(kinds.trouble(saved))
         }));
-        lines.push(Choice::new(Item::Browse(kind.to_owned()), "Show in library").into());
-        lines
+        if list.len() > before {
+            list.push(Choice::new(
+                Item::Browse(kind.to_owned()),
+                "Show in library",
+            ));
+        }
+        list
     }
 
     pub(in crate::editor::view) fn put_in_library(

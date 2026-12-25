@@ -23,11 +23,6 @@ export function around(box, size, rim) {
   return view({ ...size, center: [(left + right) / 2, (bottom + top) / 2], scale: Number.isFinite(scale) ? scale : 1 });
 }
 
-export function settle(value, square, fine) {
-  const step = square / (fine ? 200 : 20);
-  return Number((Math.round(value / step) * step).toFixed(6)) || 0;
-}
-
 export const blank = ({ draw }, { width, height }) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
 export function paper(p, { width, height }) {
   const { path } = p;

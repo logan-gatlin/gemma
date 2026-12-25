@@ -1,6 +1,6 @@
 import { array, createTexture, endings, gp, input, instruments, mesh, optional, plural, readBuffer, string, struct, ui, vector, vectors } from "@gemma/core";
 import { readModel, stampOf } from "./model-file.js";
-import { angles, home, orbit, scaleBar, turned } from "./orbit.js";
+import { angles, home, lookAround, orbit, scaleBar } from "./orbit.js";
 import { portrait } from "./portrait.js";
 import { rigShape } from "./rig.js";
 import { materialShape, placement } from "./shapes.js";
@@ -54,7 +54,7 @@ export default {
     }
     return { objects };
   },
-  actions: { look: drag => turned(drag, [width, height]) },
+  actions: { look: lookAround },
   display(context) {
     const { report, busy, error } = context, seen = context.output("objects") && report, fault = seen?.fault ?? (seen || busy ? null : error);
     const panel = instruments.face(width, height, p => {

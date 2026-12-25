@@ -7,7 +7,7 @@ use super::surface;
 use super::typing::Typist;
 use super::worker::EDIT_ACTION;
 use super::*;
-use gpui::{ClipboardItem, KeyDownEvent, Size};
+use gpui::{ClipboardItem, KeyDownEvent};
 use serde_json::{Value, json};
 use std::{borrow::Cow, cell::Cell, ops::Range, rc::Rc};
 
@@ -353,26 +353,6 @@ impl Flick {
 }
 
 #[derive(Clone, Copy, Default)]
-pub struct Grip {
-    press: Option<Pos>,
-    moved: bool,
-}
-
-impl Grip {
-    fn travel(&mut self, pointer: Pos, part: Size<Pixels>) -> (f64, f64) {
-        let way = pointer - *self.press.get_or_insert(pointer);
-        self.moved |= way.magnitude() >= 3.;
-        if !self.moved {
-            return (0., 0.);
-        }
-        (
-            f64::from(way.x / part.width),
-            f64::from(way.y / part.height),
-        )
-    }
-}
-
-#[derive(Clone, Copy, Default)]
 pub struct Pull {
     at: f64,
     coarse: f64,
@@ -380,14 +360,61 @@ pub struct Pull {
 }
 
 impl Pull {
-    fn to(&mut self, at: f64, fine: bool) -> f64 {
+    fn to(&mut self, at: f64, fine: bool) -> Self {
         let way = at - std::mem::replace(&mut self.at, at);
         *(if fine {
             &mut self.fine
         } else {
             &mut self.coarse
         }) += way;
+        *self
+    }
+
+    fn way(self) -> f64 {
+        self.coarse + self.fine / 10.
+    }
+
+    fn pixels(self) -> f64 {
         self.coarse.round() + self.fine.round() / 10.
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Grip {
+    scale: f32,
+    press: Option<Pos>,
+    pulls: [Pull; 2],
+    moved: bool,
+}
+
+impl Grip {
+    pub fn new(scale: f32) -> Self {
+        Self {
+            scale,
+            press: None,
+            pulls: Default::default(),
+            moved: false,
+        }
+    }
+
+    fn travel(&mut self, pointer: Pos, fine: bool) -> [f64; 2] {
+        let way = pointer - *self.press.get_or_insert(pointer);
+        self.moved |= way.magnitude() >= 3.;
+        let [x, y] = &mut self.pulls;
+        [x.to(way.x.into(), fine), y.to(way.y.into(), fine)].map(|pull| {
+            if self.moved {
+                pull.way() / f64::from(self.scale)
+            } else {
+                0.
+            }
+        })
+    }
+
+    fn place(&self, [x, y]: [f64; 2], part: Bounds<Pixels>) -> [f64; 2] {
+        let press = self.press.unwrap_or(part.origin) - part.origin;
+        let (from, size) = (press / self.scale, part.size / self.scale);
+        [(from.x, x, size.width), (from.y, y, size.height)]
+            .map(|(from, way, most)| (f64::from(from) + way).clamp(0., most.into()))
     }
 }
 
@@ -397,7 +424,10 @@ pub enum Gesture {
         target: Target,
         state: Flick,
     },
-    Slide(Field),
+    Slide {
+        field: Field,
+        grip: Grip,
+    },
     Action {
         target: Target,
         data: Value,
@@ -435,7 +465,7 @@ impl Gesture {
 
     pub fn target(&self) -> &Target {
         match self {
-            Self::Slide(field) | Self::Scrub { field, .. } => &field.target,
+            Self::Slide { field, .. } | Self::Scrub { field, .. } => &field.target,
             Self::Action { target, .. } | Self::Flick { target, .. } => target,
         }
     }
@@ -496,9 +526,16 @@ impl Worker {
         self.edit_value(field, event);
     }
 
-    fn drag_number(&mut self, field: &Field, key: &str, n: f64, sent: &mut Option<f64>) {
+    fn drag_number(
+        &mut self,
+        field: &Field,
+        key: &str,
+        n: f64,
+        fine: bool,
+        sent: &mut Option<f64>,
+    ) {
         if *sent != Some(n) {
-            let event = json!({"gesture": "drag", "begin": sent.is_none(), key: n});
+            let event = json!({"gesture": "drag", "begin": sent.is_none(), key: n, "shift": fine});
             if self.edit_value(field, event) {
                 *sent = Some(n);
             }
@@ -553,9 +590,6 @@ impl Editor {
         if drag.bounds.size.width <= px(0.) || drag.bounds.size.height <= px(0.) {
             return;
         }
-        let relative = pointer - drag.bounds.origin;
-        let x = f64::from(relative.x / drag.bounds.size.width);
-        let y = f64::from(relative.y / drag.bounds.size.height);
         match &mut drag.gesture {
             Gesture::Flick { target, state } => {
                 if let Some(value) = state.move_to(pointer.y, drag.bounds.size.height) {
@@ -571,10 +605,10 @@ impl Editor {
                 grip,
             } => {
                 let begin = grip.press.is_none();
-                let (dx, dy) = grip.travel(pointer, drag.bounds.size);
+                let way = grip.travel(pointer, fine);
+                let ([x, y], [dx, dy]) = (grip.place(way, drag.bounds), way);
                 let event = json!({
-                    "x":x.clamp(0.,1.),"y":y.clamp(0.,1.),"shift":fine,
-                    "dx":dx,"dy":dy,"begin":begin,
+                    "x":x,"y":y,"dx":dx,"dy":dy,"zoom":grip.scale,"shift":fine,"begin":begin,
                     "gesture":if press.is_some() {"press"} else {"drag"},
                     "data":data,
                 });
@@ -586,9 +620,12 @@ impl Editor {
                     worker.action(&target.node, &target.key, event);
                 });
             }
-            Gesture::Slide(field) => {
-                let at = x.clamp(0., 1.);
-                self.worker.drag_number(field, "at", at, &mut drag.sent);
+            Gesture::Slide { field, grip } => {
+                let way = grip.travel(pointer, fine);
+                let [x, _] = grip.place(way, drag.bounds);
+                let at = x * f64::from(grip.scale / f32::from(drag.bounds.size.width));
+                let sent = &mut drag.sent;
+                self.worker.drag_number(field, "at", at.min(1.), fine, sent);
             }
             Gesture::Scrub {
                 field,
@@ -608,9 +645,9 @@ impl Editor {
                 }
                 *click = None;
                 self.controls.entry = None;
-                let pixels = pull.to(drag.travel.distance(way), fine) * speed;
+                let pixels = pull.to(drag.travel.distance(way), fine).pixels() * speed;
                 self.worker
-                    .drag_number(field, "pixels", pixels, &mut drag.sent);
+                    .drag_number(field, "pixels", pixels, fine, &mut drag.sent);
             }
         }
     }
@@ -1034,15 +1071,24 @@ mod tests {
     }
 
     #[test]
-    fn a_held_part_ignores_a_trembling_press_and_then_follows_every_pixel() {
-        let (mut grip, part) = (Grip::default(), size(px(64.), px(128.)));
-        let mut to = |x, y| grip.travel(point(px(x), px(y)), part);
-        for (x, y) in [(70., 30.), (72., 31.), (70., 27.5)] {
-            assert_eq!(to(x, y), (0., 0.));
+    fn a_held_part_ignores_a_trembling_press_then_follows_every_pixel_and_slows_with_shift() {
+        let mut grip = Grip::new(2.);
+        let part = Bounds::new(point(px(50.), px(20.)), size(px(64.), px(128.)));
+        for (x, y, fine, way, place) in [
+            (70., 30., false, [0., 0.], [10., 5.]),
+            (72., 31., false, [0., 0.], [10., 5.]),
+            (70., 27.5, false, [0., 0.], [10., 5.]),
+            (86., 50., false, [8., 10.], [18., 15.]),
+            (86., 50., true, [8., 10.], [18., 15.]),
+            (106., 30., true, [9., 9.], [19., 14.]),
+            (106., 30., false, [9., 9.], [19., 14.]),
+            (206., 30., false, [59., 9.], [32., 14.]),
+            (86., 50., true, [53., 10.], [32., 15.]),
+            (70., 10., false, [45., -10.], [32., 0.]),
+        ] {
+            assert_eq!(grip.travel(point(px(x), px(y)), fine), way);
+            assert_eq!(grip.place(way, part), place);
         }
-        assert_eq!(to(86., -2.), (0.25, -0.25));
-        assert_eq!(to(71., 30.), (1. / 64., 0.));
-        assert_eq!(to(70., 30.), (0., 0.));
     }
 
     #[test]
@@ -1055,7 +1101,7 @@ mod tests {
             (59.9, false, 42.),
             (30., false, 12.),
         ] {
-            assert_eq!(pull.to(at, fine), pixels);
+            assert_eq!(pull.to(at, fine).pixels(), pixels);
         }
     }
 }

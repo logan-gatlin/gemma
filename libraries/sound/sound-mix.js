@@ -44,10 +44,10 @@ export default {
     return channels.some(({ played }) => played) ? { sound: createSound("mix", { from: channels.map(({ sound }) => sound) }) } : null;
   },
   actions: {
-    fade({ start: { levels }, connected, data: name, dx, shift }) {
+    fade({ start: { levels }, connected, data: name, dx, moved }) {
       if (!dx) return {};
-      const t = instruments.slideFader(placeOf(levels[name] ?? 1), { dx, shift });
-      const level = !shift && abs(t - whole) < 0.015 ? 1 : Number(levelAt(t).toFixed(shift ? 3 : 2));
+      const held = levels[name] ?? 1, from = placeOf(held);
+      const level = moved(held, dx, way => levelAt(max(0, min(1, from + way / instruments.faderTravel))), { stops: [1] });
       return { levels: { ...Object.fromEntries(Object.entries(levels).filter(([key]) => connected.includes(key))), [name]: level } };
     },
   },

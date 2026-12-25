@@ -1,4 +1,4 @@
-use crate::common::{graphics, needs_graphics, shipped};
+use crate::common::{graphics, library_node, needs_graphics};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -79,7 +79,7 @@ impl Picture {
 struct Wire(&'static str, &'static str, Value);
 
 fn number(value: f64) -> Wire {
-    Wire("@gemma/basics#number", "value", json!({ "value": value }))
+    Wire("fixed", "value", json!({ "value": value }))
 }
 
 fn nothing(port: &'static str) -> Wire {
@@ -89,11 +89,11 @@ fn nothing(port: &'static str) -> Wire {
 struct Bench(Engine);
 
 impl Bench {
-    async fn new() -> Self {
-        let kinds = [COMPOSITE, MASK, "@gemma/basics#number"];
-        let nodes = kinds.map(|kind| json!({"id": kind, "kind": kind}));
-        let graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
-        let mut engine = shipped().engine(&graph).unwrap();
+    async fn new(kind: &str) -> Self {
+        let mut engine = Engine::new().unwrap();
+        for kind in [kind, "fixed"] {
+            engine.register(kind, library_node(kind)).await.unwrap();
+        }
         engine.register("picture", PICTURE).await.unwrap();
         engine.register("nothing", NOTHING).await.unwrap();
         Self(engine)
@@ -175,8 +175,8 @@ impl Bench {
     }
 }
 
-const COMPOSITE: &str = "@gemma/graphics#composite";
-const MASK: &str = "@gemma/graphics#mask";
+const COMPOSITE: &str = "composite";
+const MASK: &str = "mask";
 
 fn bytes(buffer: MediaBuffer) -> Vec<u8> {
     match buffer {
@@ -233,7 +233,7 @@ fn blended(mode: &str, opacity: f64, front: [u8; 4], back: [u8; 4]) -> [f64; 4] 
 
 #[tokio::test]
 async fn every_mode_blends_light_in_the_frame_of_the_background() {
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new(COMPOSITE).await;
     let (front, back) = (Picture::noise(31, 48, 1), Picture::noise(64, 33, 2));
     for mode in [
         "Over",
@@ -275,7 +275,7 @@ async fn every_mode_blends_light_in_the_frame_of_the_background() {
 
 #[tokio::test]
 async fn composite_says_what_an_empty_input_means() {
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new(COMPOSITE).await;
     let picture = Picture::noise(5, 4, 7);
     let wires = vec![("background", picture.node())];
     let (results, out) = bench.run(COMPOSITE, json!({"opacity": 0.3}), wires);
@@ -302,7 +302,7 @@ async fn composite_says_what_an_empty_input_means() {
 
 #[tokio::test]
 async fn a_mask_scales_light_by_its_alpha_or_brightness() {
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new(MASK).await;
     let (image, matte) = (Picture::noise(40, 30, 8), Picture::noise(20, 36, 9));
     let gray = Picture::gray(20, 36, |x, y| matte.at(x, y)[0]);
     for (mask, channel) in [(&matte, "Alpha"), (&matte, "Luminance"), (&gray, "Alpha")] {
@@ -340,7 +340,7 @@ async fn a_mask_scales_light_by_its_alpha_or_brightness() {
 
 #[tokio::test]
 async fn mask_says_what_an_empty_input_means() {
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new(MASK).await;
     let picture = Picture::noise(5, 4, 12);
     let config = json!({"invert": true});
     let (results, out) = bench.run(MASK, config.clone(), vec![("image", picture.node())]);
@@ -363,62 +363,10 @@ async fn mask_says_what_an_empty_input_means() {
     }
 }
 
-#[tokio::test]
-async fn faces_show_every_kind_of_picture_without_an_error() {
-    let one = Picture::new(1, 1, |_, _| [9, 8, 7, 0]);
-    let line = Picture::noise(400, 1, 13);
-    let noise = Picture::noise(150, 100, 14);
-    let gray = Picture::gray(300, 40, |x, y| (x * y) as u8);
-    let states = [
-        (COMPOSITE, json!({}), vec![]),
-        (
-            COMPOSITE,
-            json!({}),
-            vec![
-                ("foreground", nothing("image")),
-                ("opacity", nothing("value")),
-            ],
-        ),
-        (
-            COMPOSITE,
-            json!({"mode": "Add"}),
-            vec![("foreground", one.node()), ("background", line.node())],
-        ),
-        (
-            COMPOSITE,
-            json!({}),
-            vec![("foreground", noise.node()), ("background", one.node())],
-        ),
-        (
-            COMPOSITE,
-            json!({}),
-            vec![("background", noise.node()), ("opacity", number(-1e300))],
-        ),
-        (MASK, json!({}), vec![]),
-        (
-            MASK,
-            json!({}),
-            vec![("mask", noise.node()), ("invert", nothing("pressed"))],
-        ),
-        (
-            MASK,
-            json!({}),
-            vec![("image", one.node()), ("mask", noise.node())],
-        ),
-        (
-            MASK,
-            json!({"channel": "Luminance"}),
-            vec![("image", noise.node()), ("mask", line.node())],
-        ),
-        (
-            MASK,
-            json!({"invert": true}),
-            vec![("image", line.node()), ("mask", gray.node())],
-        ),
-    ];
-    let mut live = Bench::new().await.0.live(&Graph::default()).unwrap();
+async fn shows_without_an_error(node: &str, states: Vec<(Value, Vec<(&str, Wire)>)>) {
+    let mut live = Bench::new(node).await.0.live(&Graph::default()).unwrap();
     let mut presenter = gemma::Presenter::default();
-    for (i, (node, config, wires)) in states.into_iter().enumerate() {
+    for (i, (config, wires)) in states.into_iter().enumerate() {
         live.update(&Bench::graph(node, config, wires)).unwrap();
         live.refresh(&["n".into()]).unwrap();
         let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
@@ -429,7 +377,74 @@ async fn faces_show_every_kind_of_picture_without_an_error() {
 }
 
 #[tokio::test]
-async fn a_failed_picture_leaves_the_controls_and_comes_back_when_it_is_repaired() {
+async fn composite_shows_every_kind_of_picture_without_an_error() {
+    let one = Picture::new(1, 1, |_, _| [9, 8, 7, 0]);
+    let line = Picture::noise(400, 1, 13);
+    let noise = Picture::noise(150, 100, 14);
+    let states = vec![
+        (json!({}), vec![]),
+        (
+            json!({}),
+            vec![
+                ("foreground", nothing("image")),
+                ("opacity", nothing("value")),
+            ],
+        ),
+        (
+            json!({"mode": "Add"}),
+            vec![("foreground", one.node()), ("background", line.node())],
+        ),
+        (
+            json!({}),
+            vec![("foreground", noise.node()), ("background", one.node())],
+        ),
+        (
+            json!({}),
+            vec![("background", noise.node()), ("opacity", number(-1e300))],
+        ),
+    ];
+    shows_without_an_error(COMPOSITE, states).await;
+}
+
+#[tokio::test]
+async fn mask_shows_every_kind_of_picture_without_an_error() {
+    let one = Picture::new(1, 1, |_, _| [9, 8, 7, 0]);
+    let line = Picture::noise(400, 1, 13);
+    let noise = Picture::noise(150, 100, 14);
+    let gray = Picture::gray(300, 40, |x, y| (x * y) as u8);
+    let states = vec![
+        (json!({}), vec![]),
+        (
+            json!({}),
+            vec![("mask", noise.node()), ("invert", nothing("pressed"))],
+        ),
+        (
+            json!({}),
+            vec![("image", one.node()), ("mask", noise.node())],
+        ),
+        (
+            json!({"channel": "Luminance"}),
+            vec![("image", noise.node()), ("mask", line.node())],
+        ),
+        (
+            json!({"invert": true}),
+            vec![("image", line.node()), ("mask", gray.node())],
+        ),
+    ];
+    shows_without_an_error(MASK, states).await;
+}
+
+#[tokio::test]
+async fn composite_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_repaired() {
+    survives_a_failed_picture(COMPOSITE, ["foreground", "background"], ["opacity", "mode"]).await;
+}
+
+#[tokio::test]
+async fn mask_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_repaired() {
+    survives_a_failed_picture(MASK, ["image", "mask"], ["invert", "channel"]).await;
+}
+
+async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], controls: [&str; 2]) {
     const INK: &str = r#"export default {
         config: { torn: false }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 4, height: 4 }, () => {
@@ -437,36 +452,31 @@ async fn a_failed_picture_leaves_the_controls_and_comes_back_when_it_is_repaired
             return new Uint8Array(64).fill(255);
         }) }),
     }"#;
-    for (node, ports, controls) in [
-        (COMPOSITE, ["foreground", "background"], ["opacity", "mode"]),
-        (MASK, ["image", "mask"], ["invert", "channel"]),
-    ] {
-        let mut engine = Bench::new().await.0;
-        engine.register("ink", INK).await.unwrap();
-        let graph = |torn: [bool; 2]| {
-            let wire = |i: usize| (ports[i], Wire("ink", "image", json!({"torn": torn[i]})));
-            Bench::graph(node, json!({}), vec![wire(0), wire(1)])
-        };
-        let mut live = engine.live(&graph([false, false])).unwrap();
-        let mut presenter = gemma::Presenter::default();
-        for torn in [[true, false], [false, true], [true, true], [false, false]] {
-            live.update(&graph(torn)).unwrap();
-            live.refresh(&["n".into()]).unwrap();
-            let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
-            let card = &frame.displays["n"];
-            assert_eq!(card["error"], Value::Null, "{node} {torn:?}: {card}");
-            let drawn = card.to_string();
-            for control in controls {
-                assert!(drawn.contains(&format!("\"{control}\"")), "{node}: {drawn}");
-            }
-            let failed = torn.iter().filter(|torn| **torn).count();
-            assert_eq!(
-                drawn.matches("\"Failed\"").count(),
-                failed,
-                "{node} {torn:?}: {drawn}"
-            );
-            let reason = card["media_error"].as_str().unwrap_or_default();
-            assert_eq!(reason.contains("torn ink"), failed > 0, "{node}: {reason}");
+    let mut engine = Bench::new(node).await.0;
+    engine.register("ink", INK).await.unwrap();
+    let graph = |torn: [bool; 2]| {
+        let wire = |i: usize| (ports[i], Wire("ink", "image", json!({"torn": torn[i]})));
+        Bench::graph(node, json!({}), vec![wire(0), wire(1)])
+    };
+    let mut live = engine.live(&graph([false, false])).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for torn in [[true, false], [false, true], [true, true], [false, false]] {
+        live.update(&graph(torn)).unwrap();
+        live.refresh(&["n".into()]).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let card = &frame.displays["n"];
+        assert_eq!(card["error"], Value::Null, "{node} {torn:?}: {card}");
+        let drawn = card.to_string();
+        for control in controls {
+            assert!(drawn.contains(&format!("\"{control}\"")), "{node}: {drawn}");
         }
+        let failed = torn.iter().filter(|torn| **torn).count();
+        assert_eq!(
+            drawn.matches("\"Failed\"").count(),
+            failed,
+            "{node} {torn:?}: {drawn}"
+        );
+        let reason = card["media_error"].as_str().unwrap_or_default();
+        assert_eq!(reason.contains("torn ink"), failed > 0, "{node}: {reason}");
     }
 }

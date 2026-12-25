@@ -4,13 +4,8 @@ const width = 252, height = 192;
 const left = 13, right = width - 13, top = 30, bottom = height - 35, scale = height - 14;
 const rowsMost = 34;
 
-export function adjust({ start, dx, shift, data: { key, units } }) {
-  if (!dx) return {};
-  const step = shift ? 0.0001 : 0.001;
-  const delta = Math.round(dx * units / step) * step;
-  const value = Number((start[key] + delta).toPrecision(12));
-  return { [key]: key === "duration" ? Math.max(0, value) : value };
-}
+export const adjust = ({ start, dx, moved, data: { key, unit } }) =>
+  ({ [key]: moved(start[key], dx, unit, { min: key === "duration" ? 0 : undefined }) });
 
 export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview }) {
   const { face, ink, legend, formatNumber } = instruments, { linear } = gp;
@@ -73,7 +68,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       const w = end - begin;
       root.child(gp.div().absolute().left(begin).top(y - pitch / 2).size(w, pitch).rounded(2)
         .hover({ bg: "#ffc06b45" }).cursor(key === "duration" ? "ew-resize" : "grab")
-        .onDrag(ui.action("adjust", { key, units: w * unit / slope })));
+        .onDrag(ui.action("adjust", { key, unit: unit / slope })));
     };
     const cut = Math.max(start + 2, end - 10);
     grip("delay", start - 7, cut, factor);

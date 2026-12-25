@@ -186,8 +186,7 @@ radar.height = height;
 const knob = 22;
 function mountHandles(root, field, view, section, free) {
   const { amber, face, glass } = instruments;
-  const hub = view.screen(section.center), way = section.way ?? (field.normal ? null : [1, 0]);
-  const world = knob / view.scale;
+  const hub = view.screen(section.center), way = section.way ?? (field.normal ? null : [1, 0]), unit = 1 / view.scale;
   const mount = ([x, y], action) => root.child(gp.div().absolute().left(plot.x + x - knob / 2).top(plot.y + y - knob / 2)
     .size(knob).rounded(knob / 2).hover({ bg: gp.fade(amber, 0.2) }).cursor("grab").onDrag(action));
   const distance = section.at(field.reach), shown = Math.abs(distance) * view.scale < 18 ? 18 / view.scale : Math.abs(distance);
@@ -223,53 +222,38 @@ function mountHandles(root, field, view, section, free) {
   })));
   const { right, up, through } = view;
   if (square && free.soft) mount(square, ui.action("soften", {
-    world, direction, outer, reach: field.reach, below: section.below, slope: section.slope, round: !field.normal,
+    unit, direction, outer, reach: field.reach, below: section.below, slope: section.slope, round: !field.normal,
   }));
-  if (free.center) mount(seat, ui.action("center", { right, up, world }));
+  if (free.center) mount(seat, ui.action("center", { right, up, unit }));
   if (tip) mount(tip, ui.action("front", {
-    right, up, through, world, grip, side, distance, free,
+    right, up, through, unit, grip, side, distance, free,
     slope: section.slope, rise: section.rise ?? 0, below: section.below, round: !field.normal,
   }));
 }
 
-function settle(value, world) {
-  const step = 10 ** Math.round(Math.log10(world / knob));
-  return Number((Math.round(value / step) * step).toPrecision(12));
-}
-
-export function pullCenter({ start, dx, dy, data: { right, up, world } }) {
+export function pullCenter({ start, dx, dy, moved, data: { right, up, unit } }) {
   const center = [...start.center];
-  for (const [[axis, sign], move] of [[right, dx], [up, -dy]])
-    if (move) center[axis] = settle((center[axis] ?? 0) + sign * move * world, world);
+  for (const [[axis, sign], way] of [[right, dx], [up, -dy]]) if (way) center[axis] = moved(center[axis] ?? 0, sign * way, unit);
   return { center };
 }
 
-export function pullFront({ dx, dy, data }) {
-  const { right, up, through, world, grip, side, distance, slope, rise, below, round, free } = data;
+export function pullFront({ config, start, dx, dy, moved, settled, turned, data }) {
+  const { right, up, through, unit, grip, side, distance, slope, rise, below, round, free } = data;
   if (!dx && !dy) return {};
-  const held = Math.hypot(...grip), pulled = [grip[0] + dx * world, grip[1] - dy * world], length = Math.hypot(...pulled);
-  if (round) {
-    return { reach: settle(Math.hypot(Math.max(0, distance + length - held), below), world) };
-  }
-  const next = {};
-  const travel = free.angle ? side * (length - held) : side * dot([dx * world, -dy * world], grip) / held;
-  if (free.reach) next.reach = settle((distance + travel) * slope + rise * below, world);
+  const by = [dx * unit, -dy * unit], held = Math.hypot(...grip), pulled = plus(grip, by), length = Math.hypot(...pulled);
+  if (round) return { reach: moved(start.reach, (length - held) / unit, way => Math.hypot(Math.max(0, distance + way * unit), below)) };
+  const next = {}, travel = side * (free.angle ? length - held : dot(by, grip) / held);
+  if (free.reach) next.reach = settled((distance + travel) * slope + rise * below, slope * unit);
   if (free.angle && length > 0) {
-    const normal = [0, 0, 0];
-    normal[right[0]] = right[1] * side * pulled[0] / length * slope;
-    normal[up[0]] = up[1] * side * pulled[1] / length * slope;
+    const normal = [0, 0, 0], degrees = n => n * 180 / Math.PI;
+    for (const [[axis, sign], n] of [[right, pulled[0]], [up, pulled[1]]]) normal[axis] = sign * side * n / length * slope;
     normal[through] = rise;
-    const degrees = n => Math.round(n * 180 / Math.PI) || 0;
-    next.tilt = degrees(Math.asin(Math.max(-1, Math.min(1, normal[2]))));
-    if (Math.hypot(normal[0], normal[1]) > 1e-9) next.rotation = degrees(Math.atan2(normal[1], normal[0]));
+    next.tilt = turned(degrees(Math.asin(Math.max(-1, Math.min(1, normal[2])))), config.tilt);
+    next.rotation = Math.hypot(normal[0], normal[1]) > 1e-9 ? turned(degrees(Math.atan2(normal[1], normal[0])), config.rotation) : config.rotation;
   }
   return next;
 }
 
-export function pullSoft({ start, dx, dy, data }) {
-  const { world, direction, outer, reach, below, slope, round } = data;
-  const travel = dot([dx, -dy], direction) * world;
-  if (!travel) return {};
-  const next = round ? Math.hypot(Math.max(0, outer + travel), below) - reach : start.softness + travel * slope;
-  return { softness: Math.max(0, settle(next, world)) };
-}
+export const pullSoft = ({ start, dx, dy, moved, data: { unit, direction, outer, reach, below, slope, round } }) => ({
+  softness: moved(start.softness, dot([dx, -dy], direction), round ? way => Math.hypot(Math.max(0, outer + way * unit), below) - reach : slope * unit, { min: 0 }),
+});

@@ -1,3 +1,4 @@
+mod art;
 mod authoring;
 mod backdrop;
 mod bar;
@@ -7,6 +8,7 @@ mod controls;
 mod device;
 mod diagnostics;
 mod files;
+mod flower;
 mod glimpse;
 mod group;
 mod hands;
@@ -16,8 +18,11 @@ mod kit;
 mod library;
 mod marks;
 mod menu;
+mod nine;
+mod note;
 pub(super) mod paper;
 mod pictures;
+mod plant;
 mod popup;
 mod print;
 mod remark;
@@ -52,7 +57,8 @@ pub(super) use haul::Haul;
 use kit::*;
 pub(super) use library::Tray;
 use marks::Dim;
-pub(super) use marks::{Pen, plate};
+pub(super) use marks::Pen;
+pub(super) use nine::Flowers;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 pub(super) use remark::Remark;
@@ -749,9 +755,7 @@ impl Editor {
                     }
                 });
                 window.paint_layer(|window| {
-                    for (flow, trail) in &lights {
-                        flow.paint(trail, bounds.origin + pan, window);
-                    }
+                    Flow::paint(&lights, bounds.origin + pan, window);
                 });
             },
         )
@@ -963,7 +967,7 @@ impl Render for Editor {
         let cards = self.cards(viewport, ports, window, cx);
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
-        let workspace = workspace.children(ghosts);
+        let workspace = workspace.children(ghosts).children(self.empty_note(cx));
         self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;
@@ -972,6 +976,7 @@ impl Render for Editor {
         let flying = self.flying(now, cx);
         let shut = 1. - self.library_travel(now).max(raised);
         let file_panel = self.file_bar.update(cx, |bar, cx| bar.panel(cx));
+        let folding = self.folding(window, cx);
         let popup = self.popup(view, window, cx);
         let above = self.authoring.editing() || raised > 0.;
         let (cover, file_panel) = if above {
@@ -1001,6 +1006,7 @@ impl Render for Editor {
             .text_size(px(14.))
             .on_mouse_move(cx.listener(Self::hover))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish))
+            .on_mouse_up(MouseButton::Right, cx.listener(Self::let_go_of_tile))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::finish))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::finish))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::finish))
@@ -1075,10 +1081,9 @@ impl Render for Editor {
             .children(gallery)
             .children(browser)
             .when(self.file().is_some() || files, |s| {
-                s.child(self.add_button(now, cx))
+                s.children(self.leave_button(now, cx))
             })
             .children(flying)
-            .children(popup)
             .children(self.remark(view, cx))
             .child(Self::haulage(cx))
             .when_some(self.film.as_ref(), |s, film| {
@@ -1097,6 +1102,8 @@ impl Render for Editor {
             .when_some(self.draft_panel().filter(|_| !files), |s, panel| {
                 s.child(panel)
             })
+            .children(folding)
+            .children(popup)
             .children(cover)
             .children(last)
             .map(|s| {

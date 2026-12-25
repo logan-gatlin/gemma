@@ -672,6 +672,7 @@ impl Editor {
         if self.fold_strip() || self.inspector.take().is_some() {
         } else if self.wire_source.is_some() {
             self.cancel_wire();
+        } else if self.empty_hand(cx).is_some() {
         } else if self.drag.is_some() {
             if let Some(Drag::Move(group)) = &self.drag {
                 self.positions.extend(group.origins.clone());

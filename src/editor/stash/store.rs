@@ -480,7 +480,7 @@ pub fn bring_files(saved: &Path, graph: &mut Graph, root: &Path) -> Result<(), S
                 continue;
             };
             if !known.contains_key(path) {
-                let to = bring(&from, root).map_err(|error| {
+                let (to, _) = bring(&from, root).map_err(|error| {
                     let name = from.file_name().unwrap_or_default().to_string_lossy();
                     format!("Could not copy {name} into the project. {error}")
                 })?;
@@ -492,7 +492,7 @@ pub fn bring_files(saved: &Path, graph: &mut Graph, root: &Path) -> Result<(), S
     Ok(())
 }
 
-fn bring(from: &Path, root: &Path) -> io::Result<String> {
+pub fn bring(from: &Path, root: &Path) -> io::Result<(String, bool)> {
     let assets = root.join("assets");
     fs::create_dir_all(&assets)?;
     let size = fs::metadata(from)?.len();
@@ -501,16 +501,17 @@ fn bring(from: &Path, root: &Path) -> io::Result<String> {
         like && equal(from, other).unwrap_or(false)
     };
     let to = free(&assets, from, same);
-    if fs::symlink_metadata(&to).is_err() {
+    let new = fs::symlink_metadata(&to).is_err();
+    if new {
         let mut draft = blank(&assets)?;
         io::copy(&mut fs::File::open(from)?, draft.as_file_mut())?;
         draft.as_file().sync_all()?;
         draft.persist_noclobber(&to).map_err(|e| e.error)?;
     }
-    Ok(home::within(root, &to))
+    Ok((home::within(root, &to), new))
 }
 
-fn equal(a: &Path, b: &Path) -> io::Result<bool> {
+pub fn equal(a: &Path, b: &Path) -> io::Result<bool> {
     use io::BufRead as _;
     let open =
         |path| Ok::<_, io::Error>(io::BufReader::with_capacity(1 << 16, fs::File::open(path)?));

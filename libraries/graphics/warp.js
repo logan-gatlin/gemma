@@ -131,15 +131,9 @@ export default {
     return { image: pass({ width, height, images: [image, pushOf(map)], code: code(edges), settings: { amount: [across, -up] } }) };
   },
   actions: {
-    push({ start, inputs, shift, dx, dy }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const scale = scaleOf(inputs.image.texture);
-      const amount = [dx * 26, -dy * 26].map((moved, i) => {
-        if (!moved) return start.amount[i];
-        const next = start.amount[i] + moved / scale * (shift ? 0.1 : 1);
-        return !shift && abs(next) * scale < 4 ? 0 : round(next);
-      });
-      return { amount };
+    push({ start, inputs: { image }, dx, dy, moved }) {
+      if (!image) return {};
+      return { amount: [dx, -dy].map((way, i) => moved(start.amount[i], way, 1 / scaleOf(image.texture), { stops: [0] })) };
     },
   },
   display(context) {

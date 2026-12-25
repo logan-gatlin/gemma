@@ -1,75 +1,53 @@
 import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
-import {
-  coordinates, drags, free, hold, mark, neighbors, shrink, sizeFor, sizes, snap, tidy, windowHeight, wound, zoomKeys,
-} from "./table.js";
+import { coordinates, free, hold, mark, neighbors, shrink, sizeFor, snap, windowHeight, zoomKeys } from "./table.js";
 
 const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 32;
-const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5];
+const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5], { minus, plus } = vectors;
 const wheel = 63, plate = [width - 58, height - 32], largest = 2.5;
 
 const heading = degrees => [Math.cos(degrees * Math.PI / 180), -Math.sin(degrees * Math.PI / 180)];
-const travel = ({ dx, dy }, w, h) => [dx * w, -dy * h];
 
-const parts = {
-  measure({ start, dx, dy, data: { i, axis, unit } }) {
-    const scale = [...start.scale];
-    scale[i] = snap(scale[i] + (dx * 30 * axis[0] + dy * 18 * axis[1]) / unit, 0.01);
-    return { scale };
-  },
-  dial: event => turning(event, 0, 36, 18),
-  turn: event => turning(event, 0),
-  swing: event => turning(event, 180),
-  stretch({ start, shift, ...event }) {
-    const [across, up] = travel(event, 16, 16), angle = start.rotation * Math.PI / 180;
-    const c = Math.cos(angle), s = Math.sin(angle), size = sizeFor(start, reach);
-    const pull = [across * c + up * s, up * c - across * s];
-    const unit = square * shrink(start.scale, largest), arm = start.pivot.map(v => 1 - v / size);
-    const scale = start.scale.map((n, i) => {
-      const lever = Math.abs(arm[i]) < 0.25 ? (arm[i] < 0 ? -0.25 : 0.25) : arm[i];
-      return n + pull[i] / unit / lever;
-    });
-    if (!shift) return { scale: scale.map(n => snap(n, 0.01)) };
-    const i = Math.abs(start.scale[0]) >= Math.abs(start.scale[1]) ? 0 : 1;
-    if (!start.scale[i]) return { scale: scale.map(() => snap(scale[i], 0.01)) };
-    return { scale: start.scale.map(n => snap(n * scale[i] / start.scale[i], 0.01)) };
-  },
+const turning = offset => ({ config, start, dx, dy, turned }) => {
+  if (!dx && !dy) return {};
+  const [x, y] = plus([dx, dy], heading(start.rotation + offset), wheel);
+  return { rotation: turned(Math.atan2(-y, x) * 180 / Math.PI - offset, config.rotation) };
 };
 
-function turning({ config, start, shift, ...event }, offset, w = 22, h = 22) {
-  const [across, up] = travel(event, w, h), [x, y] = heading(start.rotation + offset);
-  const degrees = Math.atan2(-y * wheel + up, x * wheel + across) * 180 / Math.PI - offset;
-  return { rotation: snap(wound(degrees, config.rotation), shift ? 15 : 1) };
+function swept({ start: { position, pivot }, dx, dy, data: size }) {
+  const unit = size / square;
+  return { unit, way: [dx, -dy].map((n, i) => {
+    const at = position[i] + pivot[i], limit = reach[i] * size;
+    return n && (clamp(at + n * unit, -limit, limit) - at) / unit;
+  }) };
 }
+const slide = axes => event => {
+  const { start: { position }, dx, dy, moved, data: size } = event, { unit, way } = swept(event);
+  return !dx && !dy ? {} : { position: position.map((n, i) => axes.includes(i) ? moved(n, way[i], unit) : n), square: size };
+};
 
-for (const size of sizes) {
-  const slide = (axes, w, h) => ({ start, shift, ...event }) => {
-    const moved = travel(event, w, h);
-    const position = start.position.map((n, i) => {
-      if (!axes.includes(i) || !moved[i]) return n;
-      const limit = reach[i] * size, pin = clamp(n + start.pivot[i] + moved[i] / square * size, -limit, limit);
-      return snap(pin - start.pivot[i], shift ? size : size / 20);
-    });
-    return { position, square: size };
-  };
-  parts["slide " + size] = slide([0, 1], width, height);
-  parts["across " + size] = slide([0], 22, 20);
-  parts["up " + size] = slide([1], 24, 22);
-  parts["pin " + size] = ({ start, shift, connected, ...event }) => {
-    const moved = travel(event, 20, 20);
-    const by = moved.map((n, i) => {
-      if (!n) return 0;
-      const at = start.position[i] + start.pivot[i], limit = reach[i] * size;
-      return snap(clamp(at + n / square * size, -limit, limit) - at, shift ? size : size / 20);
-    });
-    const angle = start.rotation * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
-    const held = ["position", "rotation", "scale"].every(key => free(connected, key)) && start.scale.every(Boolean);
-    if (!held) return { pivot: start.pivot.map((n, i) => tidy(n + by[i])), square: size };
-    const shifted = [(by[0] * c + by[1] * s) / start.scale[0], (by[1] * c - by[0] * s) / start.scale[1]];
-    const fine = size / 1e6, pivot = start.pivot.map((n, i) => snap(n + shifted[i], fine));
-    return { pivot, position: start.position.map((n, i) => snap(n + by[i] - (pivot[i] - start.pivot[i]), fine)), square: size };
-  };
-}
-export const actions = drags(parts);
+export const actions = {
+  slide: slide([0, 1]), across: slide([0]), up: slide([1]), turn: turning(0), swing: turning(180),
+  measure({ start, dx, dy, moved, data: { i, axis, unit } }) {
+    const scale = [...start.scale];
+    scale[i] = moved(scale[i], dx * axis[0] + dy * axis[1], 1 / unit);
+    return { scale };
+  },
+  stretch({ start: { scale }, dx, dy, moved, data: { way, far } }) {
+    if (!dx && !dy) return {};
+    const from = Math.abs(scale[0]) >= Math.abs(scale[1]) ? scale[0] : scale[1], to = moved(from, dx * way[0] + dy * way[1], (from || 1) / far);
+    return { scale: scale.map(n => !from || n === from ? to : snap(n * to / from, 1e-6)) };
+  },
+  pin(event) {
+    const { start: { position, rotation, scale, pivot }, connected, dx, dy, moved, data: size } = event, { unit, way } = swept(event);
+    if (!dx && !dy) return {};
+    if (!["position", "rotation", "scale"].every(key => free(connected, key)) || !scale.every(Boolean))
+      return { pivot: pivot.map((n, i) => moved(n, way[i], unit)), square: size };
+    const [c, s] = heading(-rotation), local = [way[0] * c + way[1] * s, way[1] * c - way[0] * s];
+    const next = pivot.map((n, i) => moved(n, local[i], unit / scale[i])), [x, y] = next.map((n, i) => (n - pivot[i]) * scale[i]);
+    const by = [x * c - y * s, x * s + y * c];
+    return { pivot: next, position: position.map((n, i) => snap(n + by[i] - next[i] + pivot[i], size / 1e6)), square: size };
+  },
+};
 
 export function sheet({ position, rotation, scale, pivot, connected, square: chosen, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
@@ -83,7 +61,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const px = ([x, y]) => [origin[0] + x / size * square, origin[1] - y / size * square];
   const { axisInk } = instruments, { linear } = gp;
   const locked = Object.fromEntries(["position", "rotation", "scale", "pivot"].map(key => [key, !free(connected, key)]));
-  const hub = present ? px(vectors.plus(position, pivot)) : null;
+  const hub = present ? px(plus(position, pivot)) : null;
   const [ux, uy] = present ? heading(rotation) : [1, 0];
   const k = present ? shrink(uniform, largest) * square : square;
   const card = ([x, y]) => {
@@ -98,7 +76,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const dimensions = present && [[0, -1], [-1, 0]].map((edge, i) => {
     const sign = Math.sign(uniform[1 - i]) || 1;
     const outward = i ? [-ux * sign, -uy * sign] : [-uy * sign, ux * sign];
-    return { center: vectors.plus(card(edge), outward, 18), outward };
+    return { center: plus(card(edge), outward, 18), outward };
   });
 
   function hang(p) {
@@ -212,29 +190,30 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const board = gp.div().sizeFull().relative().child(paper.absolute().left(0).top(0).size(width, height));
   if (present) board.child(inside().child(instruments.face(width, height, hang).absolute().left(-left).top(-top).size(width, height)));
   board.child(frame.absolute().inset(0));
-  const grips = inside(), handle = (key, x, y, w, h, cursor, action, part = grips) => {
+  const grips = inside(), handle = (key, x, y, w, h, cursor, action, data, part = grips) => {
     const grip = gp.div().absolute().size(w, h)
       .left(x - w / 2 - (part === grips ? left : 0)).top(y - h / 2 - (part === grips ? top : 0));
-    part.child(locked[key] ? hold(grip, key) : grip.cursor(cursor).onDrag(ui.action(action)));
+    part.child(locked[key] ? hold(grip, key) : grip.cursor(cursor).onDrag(ui.action(action, data)));
   };
   if (present) {
     const [x, y] = hub;
-    if (!locked.position) handle("position", width / 2, height / 2, width, height, "grab", "slide " + size);
-    if (!locked.scale) dimensions.forEach(({ center }, j) => {
-      const i = j, unit = k;
-      if (Math.hypot(center[0] - x, center[1] - y) <= 16) return;
-      grips.child(gp.div().absolute().size(30, 18).left(center[0] - left - 15).top(center[1] - top - 9)
-        .cursor("grab").onDrag(ui.action("measure", { i, axis: i ? [uy, -ux] : [ux, uy], unit })));
+    if (!locked.position) handle("position", width / 2, height / 2, width, height, "grab", "slide", size);
+    if (!locked.scale) dimensions.forEach(({ center }, i) => {
+      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", ...center, 30, 18, "grab", "measure", { i, axis: i ? [uy, -ux] : [ux, uy], unit: k });
     });
-    handle("rotation", ...angleTag, 36, 18, "grab", "dial");
+    handle("rotation", ...angleTag, 36, 18, "grab", "turn");
     handle("rotation", x - ux * wheel, y - uy * wheel, 22, 22, "grab", "swing");
     handle("rotation", x + ux * wheel, y + uy * wheel, 22, 22, "grab", "turn");
-    if (!locked.scale) handle("scale", ...card([1, 1]), 16, 16, "crosshair", "stretch");
-    handle("pivot", x, y, 20, 20, "crosshair", "pin " + size);
+    if (!locked.scale) {
+      const corner = card([1, 1]), arm = minus(corner, hub), far = Math.hypot(...arm);
+      const way = far > k / 2 ? arm : minus(corner, card([-1, -1])), long = Math.hypot(...way);
+      handle("scale", ...corner, 16, 16, "crosshair", "stretch", { way: long ? way.map(n => n / long) : heading(rotation + 45), far: Math.max(far, k / 2) });
+    }
+    handle("pivot", x, y, 20, 20, "crosshair", "pin", size);
     board.child(grips);
     if (!locked.position) {
-      handle("position", x, 11, 22, 20, "ew-resize", "across " + size, board);
-      handle("position", left - 12, y, 24, 22, "ns-resize", "up " + size, board);
+      handle("position", x, 11, 22, 20, "ew-resize", "across", size, board);
+      handle("position", left - 12, y, 24, 22, "ns-resize", "up", size, board);
     }
   }
   zoomKeys.mount(board, ...plate, steps);

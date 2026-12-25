@@ -11,7 +11,7 @@ use super::{
 };
 use check::Checker;
 use gemma::project::moved;
-use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
+use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, Keystroke, RenderImage};
 use gpui_component::input::RopeExt;
 use search::{Search, Tool};
 use std::{
@@ -83,6 +83,7 @@ pub(super) enum DraftEvent {
     Stop,
     Close,
     Quit,
+    Menu(Pos),
 }
 
 pub(super) struct Title {
@@ -648,6 +649,35 @@ impl Draft {
             2 => self.buffer.word(offset).into(),
             _ => self.buffer.line_with_break(self.buffer.row(offset)).into(),
         }
+    }
+
+    fn point(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if !self.can_edit() {
+            return;
+        }
+        self.surface.ensure_layout(&self.buffer, window);
+        let offset = self.surface.hit(&self.buffer, e.position, false);
+        let marked = self.buffer.selection.range();
+        if offset < marked.start || offset > marked.end {
+            self.buffer.select(offset..offset);
+            self.interact(false, cx);
+        }
+        cx.emit(DraftEvent::Menu(e.position));
+    }
+
+    pub fn strike(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let press = KeyDownEvent {
+            keystroke: Keystroke {
+                modifiers: gpui::Modifiers::secondary_key(cx),
+                key: key.to_owned(),
+                ..Default::default()
+            },
+            is_held: false,
+            prefer_character_input: false,
+        };
+        self.focus.focus(window, cx);
+        self.key(&press, window, cx);
     }
 
     fn press(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {

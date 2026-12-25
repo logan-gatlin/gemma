@@ -56,10 +56,10 @@ export default {
     return { mixed: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
   },
   actions: {
-    fade({ start: { weights }, inputs, data: name, dx, shift }) {
+    fade({ start: { weights }, inputs, data: name, dx, moved }) {
       const names = numbered(inputs, "color"), shares = sharesOf(inputs, names, weights), at = names.indexOf(name);
       if (!dx || shares[at] === null) return {};
-      const share = instruments.slideFader(shares[at], { dx, shift }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
+      const share = moved(shares[at], dx, 1 / instruments.faderTravel, { min: 0, max: 1 }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
       return { weights: Object.fromEntries(names.map((other, i) => [other, shares[i] === null ? weights[other] ?? 1
         : i === at ? share : (1 - share) * (rest ? shares[i] / rest : 1 / others)])) };
     },

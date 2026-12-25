@@ -3,7 +3,7 @@ import { dash, markup, polyline } from "@gemma/graphics";
 import { grip, pin as peg } from "@gemma/graphics/board.js";
 import { chain } from "@gemma/graphics/drawing.js";
 import { along, at, axes, inverse, nearest, plan } from "./attachment.js";
-import { mark, reach, settle, start, tag, turn } from "./surface-view.js";
+import { mark, reach, start, tag, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
 const { ceil, hypot, log10, max, min } = Math, { plus, times } = vectors;
@@ -24,11 +24,11 @@ function planted(faces, spot, { places, scale }) {
 
 export const actions = {
   pin(drag) {
-    const { dx, dy, shift } = drag, { mesh, spot, face, u, v, free } = start(drag);
+    const { dx, dy, settled } = drag, { mesh, spot, face, u, v, free } = start(drag);
     if (!spot || !dx && !dy) return {};
     const { faces } = mesh, sheet = arrange(faces), { cells, sheets, index } = plan(faces), { foot, ways } = planted(faces, spot, sheet);
-    const by = [dx, -dy].map(n => n * 2 * reach / sheet.scale * (shift ? 0.1 : 1));
-    const place = (point, { size }) => point.map((n, i) => settle(n / size[i], size[i] * sheet.scale, shift));
+    const by = [dx, -dy].map(n => n / sheet.scale);
+    const place = (point, { size }) => point.map((n, i) => settled(n / size[i], 1 / (size[i] * sheet.scale), 0.5));
     if (free.length === 3) {
       const hand = plus(foot, by);
       let best = { away: Infinity };

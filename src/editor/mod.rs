@@ -9,12 +9,13 @@ mod document;
 mod files;
 mod film;
 mod groups;
+mod guests;
 mod held_key;
 mod helper;
 mod history;
 mod layout;
 mod lists;
-mod motion;
+pub mod motion;
 mod packages;
 mod parts;
 mod placement;
@@ -24,6 +25,8 @@ mod profiling;
 mod project_preview;
 mod projects;
 mod reel;
+#[cfg(test)]
+mod samples;
 mod sources;
 mod speaker;
 mod stash;
@@ -162,7 +165,6 @@ const BAR: f32 = 34.;
 const ADD_INSET: f32 = 16.;
 const ADD_TOP: f32 = BAR + ADD_INSET;
 const ADD_SIZE: f32 = 40.;
-const MENU_LEFT: f32 = ADD_INSET + ADD_SIZE + 10.;
 
 enum Picker {
     Add { aim: Option<Pos> },
@@ -288,6 +290,7 @@ enum Drag {
     },
     Pan {
         offset: Pos,
+        still: bool,
     },
     Wire {
         again: bool,
@@ -385,6 +388,7 @@ pub struct Editor {
     picker: Option<Picker>,
     tray: view::Tray,
     popup: Option<view::Popup>,
+    flowers: view::Flowers,
     stash: view::Stash,
     strip: view::Strip,
     authoring: view::Authoring,
@@ -403,18 +407,10 @@ pub struct Editor {
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
     hidden: bool,
+    hand: Option<clipboard::Handful>,
 }
 
 impl Editor {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut editor = Self::with_worker(Worker::start(), window, cx);
-        editor.rescan_stash(cx);
-        if editor.homeless() {
-            editor.browse(window, cx);
-        }
-        editor
-    }
-
     fn home(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::with_worker(Worker::start_home(), window, cx);
         editor.hidden = true;
@@ -422,8 +418,15 @@ impl Editor {
         editor
     }
 
-    fn at(file: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with_worker(Worker::start_on(file), window, cx)
+    fn at(
+        paths: sources::Paths,
+        file: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut editor = Self::with_worker(Worker::start_file(paths, file), window, cx);
+        editor.rescan_stash(cx);
+        editor
     }
 
     fn homeless(&self) -> bool {
@@ -499,6 +502,7 @@ impl Editor {
                         let change = editor.receive(reply, cx);
                         let more = editor.worker.dispatch_controls();
                         editor.show(change, setting && more, window, cx);
+                        editor.finish_edits(cx);
                         if editor.files.running.is_none() {
                             editor.worker.sleep();
                         }
@@ -565,6 +569,7 @@ impl Editor {
             picker: None,
             tray: view::Tray::new(window, cx),
             popup: None,
+            flowers: view::Flowers::default(),
             stash: Default::default(),
             strip: view::Strip::default(),
             authoring: view::Authoring::default(),
@@ -583,6 +588,7 @@ impl Editor {
             album: Default::default(),
             faces: Default::default(),
             hidden: false,
+            hand: None,
         }
     }
 
@@ -643,7 +649,7 @@ impl Editor {
         } else if old.flowing != new.flowing
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
-            || self.shows_menu() && self.worker.status.position != status.position
+            || self.shows_clock() && self.worker.status.position != status.position
         {
             Change::Panels
         } else {
@@ -877,6 +883,9 @@ impl Editor {
         {
             self.move_drafts(&from, &to, cx);
             self.history.move_to(&from, &to);
+        }
+        if let Reply::Edited(Edited { returned: true, .. }) = &reply {
+            self.history.forget_undone();
         }
         let mut dissolved = Vec::new();
         let mut grouped = None;
@@ -1409,7 +1418,10 @@ impl Editor {
             self.selected_wire = None;
         }
         if e.button == MouseButton::Middle {
-            self.drag = Some(Drag::Pan { offset: p });
+            self.drag = Some(Drag::Pan {
+                offset: p,
+                still: true,
+            });
         } else if self.wire_source.is_some() {
             match self.node_at(p) {
                 Some((_, Some(end))) if self.grips(&end) => {
@@ -1501,12 +1513,10 @@ impl Editor {
     fn update_hover(&mut self) -> bool {
         let mut port = None;
         let mut wire = None;
-        let launcher = Bounds::new(pos(ADD_INSET, ADD_TOP), size(px(ADD_SIZE), px(ADD_SIZE)));
         if self.drag.is_none()
             && self.wire_source.is_none()
             && self.picker.is_none()
             && !self.authoring.editing()
-            && !launcher.contains(&self.pointer)
         {
             if let Some((_, socket)) = self.node_at(self.camera.unproject(self.pointer)) {
                 port = socket;
@@ -1530,6 +1540,9 @@ impl Editor {
     }
 
     fn hover(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_choices() {
+            return self.point_at_tile(e.position, e.pressed_button, cx);
+        }
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
         if !held && self.picker.is_none() && (self.update_hover() | self.resighted(window, cx)) {
@@ -1583,8 +1596,13 @@ impl Editor {
                 }
             }
             Some(Drag::Move(_)) => self.move_selection(),
-            Some(Drag::Pan { offset }) => {
-                self.camera.pan = self.pointer - *offset * self.camera.scale()
+            &Some(Drag::Pan { offset, still }) => {
+                let pan = self.pointer - offset * self.camera.scale();
+                if !still || (pan - self.camera.pan).magnitude() >= 4. {
+                    self.camera.pan = pan;
+                    let still = false;
+                    self.drag = Some(Drag::Pan { offset, still });
+                }
             }
             &Some(Drag::Item {
                 level,
@@ -1603,6 +1621,20 @@ impl Editor {
         self.redraw(cx);
     }
 
+    fn press_middle(&mut self) {
+        let Some(Drag::Pan {
+            offset,
+            still: true,
+        }) = self.drag
+        else {
+            return;
+        };
+        let card = self.node_at(offset).map(|(id, _)| id.to_owned());
+        if let Some(id) = card.filter(|id| !self.selected.remove(id)) {
+            self.select_card(&id, true);
+        }
+    }
+
     fn finish(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.act_at(e.position);
         if e.button == MouseButton::Left {
@@ -1619,13 +1651,23 @@ impl Editor {
             return;
         }
         self.pointer = e.position;
+        self.press_middle();
         if self.marquee().is_some() {
             let cards = self.order.iter();
             let cards = cards.filter(|id| self.here(id) && self.marks(id, || self.card_bounds(id)));
             self.selected = cards.cloned().collect();
         }
         self.move_selection();
-        let Some(drag) = self.drag.take() else { return };
+        if self.carries() && e.position.y < px(BAR) {
+            self.drop_on_bar();
+            self.save_workspace(cx);
+            cx.notify();
+            return;
+        }
+        let Some(drag) = self.drag.take() else {
+            self.hand = None;
+            return;
+        };
         if let Drag::Move(group) = &drag {
             self.record_move(group);
         }
@@ -1683,31 +1725,22 @@ impl Editor {
         }
         if self.wire_source.is_some() {
             self.cancel_wire();
-        } else if self.drag.is_none() {
-            let edit = match self.node_at(self.camera.unproject(e.position)) {
-                Some((_, Some(socket))) => match self.port_click(&socket) {
-                    Some((_, Some(edit))) => edit,
-                    Some((_, None)) => {
-                        self.toggle_port(socket, cx);
-                        return cx.notify();
-                    }
-                    None => return,
-                },
+        } else if self.drag.is_some() {
+            self.escape(cx);
+        } else {
+            let end = match self.node_at(self.camera.unproject(e.position)) {
+                Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,
+                Some((_, Some(socket))) => Ok(socket),
                 Some((id, None)) => {
                     let id = id.to_owned();
                     return self.open_card_menu(&id, e.position, window, cx);
                 }
-                None => {
-                    let Some(wire) = self.wire_at(e.position) else {
-                        return self.open_canvas_menu(e.position, window, cx);
-                    };
-                    Edit::Disconnect(Socket {
-                        endpoint: wire.to.clone(),
-                        input: true,
-                    })
-                }
+                None => match self.wire_at(e.position) {
+                    Some(wire) => Err(wire.clone()),
+                    None => return self.open_canvas_menu(e.position, window, cx),
+                },
             };
-            self.worker.queue(edit);
+            self.open_plug_menu(e.position, end, window, cx);
         }
         cx.notify();
     }

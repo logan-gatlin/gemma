@@ -115,7 +115,7 @@ export default {
       const seen = image && glance(image);
       if (!seen) return {};
       const { width, height, data } = seen, scale = min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-      const [left, top] = [(x - 0.5) * face.width / scale + width / 2, (y - 0.5) * face.height / scale + height / 2].map(Math.floor);
+      const [left, top] = [(x - face.width / 2) / scale + width / 2, (y - face.height / 2) / scale + height / 2].map(Math.floor);
       const sum = [0, 0, 0, 0];
       for (let y = max(0, top - 1); y <= min(height - 1, top + 1); y++) for (let x = max(0, left - 1); x <= min(width - 1, left + 1); x++) {
         const at = 4 * (y * width + x), alpha = data[at + 3];
@@ -124,15 +124,15 @@ export default {
       }
       return sum[3] ? { color: sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000) } : {};
     },
-    slide({ start, inputs, connected, from, dx, shift }) {
+    slide({ start, inputs, connected, from, dx, moved }) {
       const { tolerance, softness } = { ...start, ...inputs };
       if (!dx || tolerance === null || softness === null) return {};
-      const spot = [from.x * chart.width, from.y * chart.height], ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
-      const away = key => hypot(room.x + clamp(ends[key][0]) * room.w - spot[0], (room.y + ends[key][1] * room.h - spot[1]) / 2);
+      const ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
+      const away = key => hypot(room.x + clamp(ends[key][0]) * room.w - from.x, (room.y + ends[key][1] * room.h - from.y) / 2);
       const key = Object.keys(ends).filter(key => !connected.includes(key)).sort((a, b) => away(a) - away(b))[0];
       if (!key) return {};
-      const moved = clamp(ends[key][0]) + dx * chart.width / room.w * (shift ? 0.1 : 1);
-      return { [key]: round(1000 * (key === "tolerance" ? clamp(moved) : max(0, min(1, moved) - tolerance))) / 1000 };
+      const zero = key === "softness" ? tolerance : 0;
+      return { [key]: moved(clamp(ends[key][0]) - zero, dx, 1 / room.w, { min: 0, max: max(0, 1 - zero) }) };
     },
   },
   display(context) {

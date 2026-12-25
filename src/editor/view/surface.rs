@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::{Controls, Field, Gesture, Input, Target},
+    controls::{Controls, Field, Gesture, Grip, Input, Target},
     display::{Display, legible},
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
@@ -194,7 +194,7 @@ impl Tree<'_> {
                         data: data.clone(),
                         press: Some(button),
                         joins: *joins,
-                        grip: Default::default(),
+                        grip: Grip::new(scale),
                     },
                     cx,
                 );
@@ -332,7 +332,7 @@ impl Tree<'_> {
                     data: data.clone(),
                     press: None,
                     joins: 0.,
-                    grip: Default::default(),
+                    grip: Grip::new(scale),
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
                     field: field(binding, "", rules),
@@ -345,7 +345,10 @@ impl Tree<'_> {
                     binding,
                     path,
                     rules,
-                } => Gesture::Slide(field(binding, path, rules)),
+                } => Gesture::Slide {
+                    field: field(binding, path, rules),
+                    grip: Grip::new(scale),
+                },
             };
             el = controls::draggable(el, gesture, cx);
         }

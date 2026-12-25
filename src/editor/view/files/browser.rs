@@ -19,6 +19,9 @@ use gpui_component::input::{self, InputEvent};
 use places::{Place, around};
 use std::{ffi::OsString, process::Stdio, time::SystemTime};
 
+const LENGTHS: [f64; 14] = [
+    1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
+];
 const TRAIL: f32 = 40.;
 const MORE: f32 = 44.;
 const SAVE: f32 = 68.;
@@ -225,6 +228,20 @@ impl Browser {
 
     pub(in crate::editor::view) fn seconds(&self, cx: &gpui::App) -> Option<f64> {
         names::seconds(&self.length.read(cx).value())
+    }
+
+    fn stretch(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut lengths = LENGTHS.into_iter();
+        let next = match (self.seconds(cx), longer) {
+            (None, _) => Some(10.),
+            (Some(now), true) => lengths.find(|length| *length > now),
+            (Some(now), false) => lengths.rfind(|length| *length < now),
+        };
+        if let Some(next) = next {
+            let text = names::length(next);
+            self.length
+                .update(cx, |field, cx| field.set_value(text, window, cx));
+        }
     }
 
     fn change_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -984,7 +1001,19 @@ impl Browser {
         let length = self.films().then(|| {
             let field = paper::patch(wall::named("Length", &self.length, live, cx));
             let sound = self.sound.then(|| muted("with sound").text_size(px(14.)));
-            row().gap(px(12.)).child(field).children(sound)
+            let step = |text, longer| {
+                button(text, false, cx, move |this: &mut Self, window, cx| {
+                    this.stretch(longer, window, cx);
+                })
+                .size(px(36.))
+                .px_0()
+            };
+            row()
+                .gap(px(8.))
+                .child(field)
+                .child(step("−", false))
+                .child(step("+", true))
+                .children(sound.map(|sound| sound.pl(px(4.))))
         });
         row()
             .absolute()

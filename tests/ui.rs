@@ -1,4 +1,4 @@
-use crate::{common, shown::look};
+use crate::{common, hand::Hand, shown::look};
 use gemma::{Engine, Graph, embedded_ui};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -227,7 +227,7 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
     );
     let color = |binding: &str, path: &str, text: &str| json!({"gesture":"type","begin":true,"binding":binding,"path":path,"rules":null,"text":text});
     for (path, text, patch) in [
-        ("tint", "", json!({"tint":null})),
+        ("tint", "", json!({})),
         ("tint", "#F00", json!({"tint":[1,0,0]})),
         ("tints/1", "#0F0", json!({"tints":[null,[0,1,0]]})),
         ("tints/0", "", json!({"tints":[null]})),
@@ -1051,17 +1051,19 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         .unwrap();
     let face = "export default {display: () => [ui.field(gp.text(String(performance.now())))]}";
     engine.register("face", face).await.unwrap();
-    for kind in ["toggle", "rising-edge"] {
-        engine
-            .register(kind, common::library_node(kind))
-            .await
-            .unwrap();
-    }
+    let lever =
+        "export default {config:{on:false}, outputs:{on:boolean()}, execute: ({config}) => config,
+        display: ({config}) => [ui.field(gp.text(String(config.on)))]}";
+    engine.register("lever", lever).await.unwrap();
+    engine
+        .register("rising-edge", common::library_node("rising-edge"))
+        .await
+        .unwrap();
     let mut graph: Graph = serde_json::from_value(json!({
         "nodes":[
             {"id":"gauge","kind":"gauge"},
             {"id":"twin","kind":"gauge"},
-            {"id":"lever","kind":"toggle"},
+            {"id":"lever","kind":"lever"},
             {"id":"edge","kind":"rising-edge"},
         ],
         "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"edge","port":"signal"}}]
@@ -1160,14 +1162,18 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
 }
 
 #[tokio::test]
-async fn detectors_scroll_both_edges_even_when_no_frame_saw_the_pulse() {
+async fn changed_scrolls_both_edges_even_when_no_frame_saw_the_pulse() {
     scrolls_both_edges("changed").await;
+}
+
+#[tokio::test]
+async fn rising_edge_scrolls_both_edges_even_when_no_frame_saw_the_pulse() {
     scrolls_both_edges("rising-edge").await;
 }
 
 async fn scrolls_both_edges(detector: &str) {
     let mut engine = editor();
-    for kind in ["toggle", detector] {
+    for kind in ["fixed", detector] {
         engine
             .register(kind, common::library_node(kind))
             .await
@@ -1176,12 +1182,12 @@ async fn scrolls_both_edges(detector: &str) {
     let marked = detector != "changed";
     let input = if marked { "signal" } else { "value" };
     let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"toggle","config":{"on":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
-        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"d","port":input}}]
+        "nodes":[{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
+        "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":input}}]
     })).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::from_millis(999), 1000).unwrap();
-    graph.nodes[0].config.insert("on".into(), json!(true));
+    graph.nodes[0].config.insert("value".into(), json!(true));
     live.update(&graph).unwrap();
     let done = live.advance_to(Duration::from_secs(2), 1001).unwrap();
     assert!(done.reached);
@@ -1239,57 +1245,64 @@ async fn scrolls_both_edges(detector: &str) {
 }
 
 #[tokio::test]
-async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
-    for (detector, input) in [("changed", "value"), ("rising-edge", "signal")] {
-        let mut engine = editor();
-        for kind in ["toggle", "number", detector] {
-            engine
-                .register(kind, common::library_node(kind))
-                .await
-                .unwrap();
-        }
-        let mut graph: Graph = serde_json::from_value(json!({
-            "simulation_hz": 1000,
-            "nodes":[
-                {"id":"lever","kind":"toggle","config":{"on":false}},
-                {"id":"length","kind":"number","config":{"value":0.75}},
-                {"id":"d","kind":detector,"config":{"duration":0.75}}
-            ],
-            "connections":[
-                {"from":{"node":"lever","port":"on"},"to":{"node":"d","port":input}},
-                {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"duration"}}
-            ]
-        }))
-        .unwrap();
-        let cables = graph.connections.clone();
-        let mut live = engine.live(&graph).unwrap();
-        live.advance_to(Duration::from_millis(999), 1000).unwrap();
-        graph.nodes[0].config.insert("on".into(), json!(true));
+async fn changed_keeps_its_history_when_a_cable_comes_or_goes() {
+    keeps_its_history("changed", "value").await;
+}
+
+#[tokio::test]
+async fn rising_edge_keeps_its_history_when_a_cable_comes_or_goes() {
+    keeps_its_history("rising-edge", "signal").await;
+}
+
+async fn keeps_its_history(detector: &str, input: &str) {
+    let mut engine = editor();
+    for kind in ["fixed", detector] {
+        engine
+            .register(kind, common::library_node(kind))
+            .await
+            .unwrap();
+    }
+    let mut graph: Graph = serde_json::from_value(json!({
+        "simulation_hz": 1000,
+        "nodes":[
+            {"id":"lever","kind":"fixed","config":{"value":false}},
+            {"id":"length","kind":"fixed","config":{"value":0.75}},
+            {"id":"d","kind":detector,"config":{"duration":0.75}}
+        ],
+        "connections":[
+            {"from":{"node":"lever","port":"value"},"to":{"node":"d","port":input}},
+            {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"duration"}}
+        ]
+    }))
+    .unwrap();
+    let cables = graph.connections.clone();
+    let mut live = engine.live(&graph).unwrap();
+    live.advance_to(Duration::from_millis(999), 1000).unwrap();
+    graph.nodes[0].config.insert("value".into(), json!(true));
+    live.update(&graph).unwrap();
+    live.advance_to(Duration::from_secs(2), 1001).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let edits = [&cables[..1], &cables[..], &cables[1..], &[], &cables[..]];
+    for (i, kept) in edits.into_iter().enumerate() {
+        graph.connections = kept.to_vec();
         live.update(&graph).unwrap();
-        live.advance_to(Duration::from_secs(2), 1001).unwrap();
-        let mut presenter = gemma::Presenter::default();
-        let edits = [&cables[..1], &cables[..], &cables[1..], &[], &cables[..]];
-        for (i, kept) in edits.into_iter().enumerate() {
-            graph.connections = kept.to_vec();
-            live.update(&graph).unwrap();
-            let now = 2000 + 100 * i as u64;
-            for ms in [now, now + 90] {
-                let time = Duration::from_millis(ms);
-                live.advance_to(time, 1000).unwrap();
-                let frame =
-                    live.prepare_preview_at(&["d".into()], None, false, Some(time))(&mut presenter)
-                        .unwrap();
-                let data = frame.displays["d"].to_string();
-                for (edge, traces) in [(1000, 2), (1750, 1)] {
-                    let step = if detector == "changed" { 0.046 } else { 0.041 };
-                    let x = 198. - (ms - edge) as f64 * step;
-                    let paths = data.matches(&format!("H{x:.2}V")).count();
-                    assert_eq!(
-                        paths,
-                        2 * traces,
-                        "{detector}, edit {i}, {edge} ms at {ms} ms"
-                    );
-                }
+        let now = 2000 + 100 * i as u64;
+        for ms in [now, now + 90] {
+            let time = Duration::from_millis(ms);
+            live.advance_to(time, 1000).unwrap();
+            let frame =
+                live.prepare_preview_at(&["d".into()], None, false, Some(time))(&mut presenter)
+                    .unwrap();
+            let data = frame.displays["d"].to_string();
+            for (edge, traces) in [(1000, 2), (1750, 1)] {
+                let step = if detector == "changed" { 0.046 } else { 0.041 };
+                let x = 198. - (ms - edge) as f64 * step;
+                let paths = data.matches(&format!("H{x:.2}V")).count();
+                assert_eq!(
+                    paths,
+                    2 * traces,
+                    "{detector}, edit {i}, {edge} ms at {ms} ms"
+                );
             }
         }
     }
@@ -1309,10 +1322,7 @@ async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
         export default {
             inputs: { level: input(number(), 0) },
             outputs: {}, execute: () => ({}),
-            actions: { slide({ start, dx, config, connected }) {
-                const level = Math.max(0, Math.min(100, start.level + 100 * dx));
-                return connected.includes("level") || level === config.level ? {} : { level };
-            } }
+            actions: { slide: ({ start, dx }) => ({ level: Math.max(0, Math.min(100, start.level + 100 * dx)) }) },
         }"#,
         )
         .await
@@ -1356,6 +1366,57 @@ async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
     pull(&mut live, "other", "slide", (true, 0., 0.));
     assert_eq!(pull(&mut live, "d", "slide", (false, 0.5, 0.)), json!({}));
     assert_eq!(pull(&mut live, "d", "slide", (false, 0.25, 0.)), moved);
+}
+
+#[tokio::test]
+async fn a_hand_moves_by_round_steps_and_lets_go_of_what_it_no_longer_names() {
+    let mut engine = editor();
+    engine
+        .register(
+            "hand",
+            r#"export default {
+                config: { a: 0, b: 0 },
+                actions: {
+                    pull: ({ dx, moved, data: [from, by, limits] }) => ({ a: moved(from, dx, by, limits) }),
+                    turn: ({ dx, turned, data }) => ({ a: turned(dx, data) }),
+                    pick: ({ dx }) => dx ? { [dx < 0 ? "a" : "b"]: dx } : {},
+                },
+            }"#,
+        )
+        .await
+        .unwrap();
+    let mut hand = Hand::new(engine, single("hand"));
+    for (action, way, shift, zoom, data, found) in [
+        ("pull", 10., false, 1., json!([0.13, 0.35]), 3.5),
+        ("pull", 10., false, 0.5, json!([0.13, 0.35]), 4.),
+        ("pull", 10., false, 4., json!([0.13, 0.35]), 3.6),
+        ("pull", 10., true, 1., json!([0.13, 0.35]), 3.65),
+        ("pull", 0., false, 1., json!([0.1234567, 0.35]), 0.1234567),
+        ("pull", 2., false, 1., json!([0, 1, {"stops":[0, 5]}]), 0.),
+        ("pull", 3., false, 1., json!([0, 1, {"stops":[0, 5]}]), 5.),
+        ("pull", 2., true, 1., json!([0, 1, {"stops":[0, 5]}]), 2.),
+        ("pull", -44., false, 1., json!([0, 1, {"stops":45}]), -45.),
+        ("pull", -90., false, 1., json!([0, 1, {"min":-7.7}]), -7.7),
+        ("pull", 90., false, 1., json!([0, 1, {"max":7.7}]), 7.7),
+        ("turn", -91., false, 1., json!(350), 270.),
+        ("turn", 10.4, false, 1., json!(721), 730.),
+    ] {
+        let mut event =
+            json!({"gesture":"drag","begin":true,"zoom":zoom,"shift":shift,"data":data});
+        hand.act(action, event.clone());
+        event["begin"] = false.into();
+        event["dx"] = way.into();
+        hand.act(action, event.clone());
+        assert_eq!(hand.setting("a").as_f64(), Some(found), "{event}");
+    }
+    for (way, a, b) in [([-5., 0.], -5, 2), ([5., 0.], 1, 5), ([0., 0.], 1, 2)] {
+        hand.set(json!({"a":1,"b":2}));
+        hand.drag("pick", [0., 0.], &[[-3., 0.], [3., 0.], way]);
+        assert_eq!(
+            [hand.setting("a"), hand.setting("b")],
+            [&json!(a), &json!(b)]
+        );
+    }
 }
 
 #[tokio::test]
@@ -1536,14 +1597,14 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
 #[tokio::test]
 async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
     let mut engine = editor();
-    for kind in ["number", "delay"] {
+    for kind in ["fixed", "delay"] {
         engine
             .register(kind, common::library_node(kind))
             .await
             .unwrap();
     }
     let graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"source","kind":"number","config":{"value":1}},
+        "nodes":[{"id":"source","kind":"fixed","config":{"value":1}},
             {"id":"d","kind":"delay","config":{"delay":2.1}},
             {"id":"idle","kind":"delay","config":{"delay":0}}],
         "connections":[{"from":{"node":"source","port":"value"},"to":{"node":"d","port":"value"}},
@@ -1713,7 +1774,7 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
             gesture["begin"] = true.into();
             gesture["rules"] = json!({"profile":"duration","min":0.00001});
             let changed = live.ui_action("n", "$gemma.edit", &gesture);
-            changed.map(|patch| patch["time"].as_f64().unwrap())
+            changed.map(|patch| patch.get("time").map_or(time, |n| n.as_f64().unwrap()))
         };
         assert_eq!(edit(json!({"text":shown[2]})).unwrap(), time);
         assert_eq!(edit(json!({"pixels":0})).unwrap(), time);
@@ -1822,7 +1883,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
       config:{level:1.2345678901234567,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789]},
       display:[
         ui.number("level"), ui.number("ratio",{format:"percentage"}),
-        ui.number("time",{format:"duration"}), ui.number("count",{format:"integer"}),
+        ui.number("time",{format:"duration"}), ui.number("count",{format:"integer",span:[0,50]}),
         ui.number("big"), ui.number("tiny"), ui.number("items",{path:[0]})
       ]
     }"#).await.unwrap();
@@ -1836,15 +1897,17 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
         assert_eq!(figure(&w[i])[0], text);
     }
     assert_eq!(figure(&w[1]), ["29", "%", "29"]);
-    for (i, value) in [1.2345678901234567, 0.29, 0.000001, 32., 1e120, -1e-110]
-        .into_iter()
-        .enumerate()
-    {
+    for i in 0..shown.len() {
         let typed = &w[i]["root"]["edit"];
-        let key = typed["binding"].as_str().unwrap();
-        let result = live.ui_action("n", "$gemma.edit", typed).unwrap();
-        assert_eq!(result[key].as_f64(), Some(value));
+        let changed = live.ui_action("n", "$gemma.edit", typed).unwrap();
+        assert!(changed.is_empty(), "{changed:?}");
     }
+    let parts = w[3]["root"]["children"].as_array().unwrap();
+    let mut ruler = parts.last().unwrap()["drag"].clone();
+    ruler["at"] = json!(0.4637);
+    ruler["shift"] = json!(true);
+    let changed = live.ui_action("n", "$gemma.edit", &ruler).unwrap();
+    assert_eq!(json!(changed), json!({"count":23}));
 }
 
 #[tokio::test]

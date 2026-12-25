@@ -60,7 +60,7 @@ export default (api) => {
 
   function idsOf(ports, inputs, known) {
     for (const port of ports) {
-      const list = inputs[port], ids = isPacked(list) ? list.column("id") : list?.length && idOf(list[0]) !== undefined ? list.map(idOf) : null;
+      const list = inputs[port]?.rows ?? inputs[port], ids = isPacked(list) ? list.column("id") : list?.length && idOf(list[0]) !== undefined ? list.map(idOf) : null;
       if (!ids) continue;
       if (known?.length === ids.length && ids.every((id, i) => id === known[i])) return known;
       if (rises(ids) || ids.every(id => id === id && id != null) && new Set(ids).size === ids.length) return ids;

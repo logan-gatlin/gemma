@@ -453,10 +453,12 @@ impl Editor {
             self.end_drag();
             self.save_workspace(cx);
         }
+        self.hand = None;
         self.store_workspace();
         self.hidden = true;
         if !self.homeless() {
             self.worker.dispatch_controls();
+            self.finish_edits(cx);
             self.part_with_picture(cx);
             self.worker.retire();
             self.worker.sleep();

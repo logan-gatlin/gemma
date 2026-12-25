@@ -57,7 +57,9 @@ impl Editor {
 
     pub(in crate::editor) fn record_move(&mut self, group: &GroupMove) {
         let mut cards = group.origins.iter();
-        if cards.any(|(id, from)| self.positions.get(id).is_some_and(|at| at != from)) {
+        if self.hand.take().is_none()
+            && cards.any(|(id, from)| self.positions.get(id).is_some_and(|at| at != from))
+        {
             self.record_step("move", Some(group));
         }
     }

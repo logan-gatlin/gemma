@@ -367,7 +367,7 @@ impl Mark {
 const SMALL: f32 = 64.;
 const FINE: f32 = 1024.;
 
-pub(in crate::editor) fn plate(mut quad: PaintQuad, window: &mut Window) {
+pub(super) fn plate(mut quad: PaintQuad, window: &mut Window) {
     let side = quad.bounds.size.width.max(quad.bounds.size.height);
     let small = side * window.scale_factor() <= px(SMALL);
     if small && quad.border_widths == Edges::default() && quad.corner_radii != Corners::default() {

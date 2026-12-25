@@ -1,22 +1,23 @@
 import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
-import { around, blank, board, grip, hairline, picture, pin, settle, view } from "@gemma/graphics/board.js";
+import { around, blank, board, grip, hairline, picture, pin, view } from "@gemma/graphics/board.js";
 import { memo } from "@gemma/graphics/drawing.js";
-import { lookAround, solidScreen } from "./copies-screen.js";
+import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { drawnAt, moved, outsize, part, placeOf, placesOf, point, spots, whole } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
 import { glass } from "./rows.js";
 
-const { ceil, floor, hypot, log10, log2, max, min } = Math;
+const { ceil, floor, hypot, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"];
 
 const drawingsOf = given => Array.isArray(given) ? given : [given];
 const changeOf = ({ move, rotation, scale, color, opacity }) => placeOf({ position: move, rotation, scale, color, opacity });
+const lacks = (values, connected) => settings.some(key => values[key] === null && (key !== "color" || connected.includes(key)));
 const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
 const isDrawn = shape => kindsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
@@ -150,21 +151,21 @@ export default {
   },
   pixels: [],
   execute({ inputs, shapes, connected, config, report }) {
-    if (["items", ...settings].some(key => inputs[key] == null && (key !== "color" || connected.includes(key)))) return null;
+    if (inputs.items === null || lacks(inputs, connected)) return null;
     const drawn = isDrawn(shapes.items), made = arrange(inputs, drawn), { fault, places, items, drawing } = made;
     if (!drawn) report(() => solid(made, inputs.items, config.view));
     return fault ? null : places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
   },
   actions: {
     look: lookAround,
-    move({ start, inputs, connected, dx, dy, shift }) {
+    move({ start, inputs, connected, dx, dy, settled }) {
       const given = connected.includes("items") ? inputs.items : specimen();
       const values = Object.fromEntries(settings.map(key => [key, connected.includes(key) ? inputs[key] : start[key]]));
-      if (!given || !dx && !dy || settings.some(key => values[key] === null)) return {};
-      const from = piecesOf(given), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], reach = 22 / at.scale, way = shift ? 0.1 : 1;
-      const [x, y] = [dx * reach * way, -dy * reach * way].map((n, axis) => {
-        const half = ([width, height][axis] / 2 - 8) / at.scale, low = at.center[axis] - half - own[axis];
-        return settle(max(low, min(low + 2 * half, start.move[axis] + n)), 10 ** floor(log10(reach)), shift);
+      if (!given || !dx && !dy || lacks(values, connected)) return {};
+      const from = piecesOf(given), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], unit = 1 / at.scale;
+      const [x, y] = [dx, -dy].map((way, axis) => {
+        const half = ([width, height][axis] / 2 - 8) * unit, low = at.center[axis] - half - own[axis];
+        return way ? settled(max(low, min(low + 2 * half, start.move[axis] + way * unit)), unit) : start.move[axis];
       });
       return { move: [x, y, start.move[2]] };
     },
@@ -172,7 +173,7 @@ export default {
   display(context) {
     const { ports, report, error } = context, preview = !ports.items.connected, given = preview ? specimen() : ports.items.value;
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { strength } = values;
-    const drawn = preview || isDrawn(ports.items.shape), missing = !given || settings.some(key => ports[key].connected && values[key] === null);
+    const drawn = preview || isDrawn(ports.items.shape), missing = !given || lacks(values, settings.filter(key => ports[key].connected));
     const made = missing || !drawn ? {} : arrange({ ...values, items: given }, drawn);
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
     const told = preview || !given ? null : given.layers ? "Drawing"

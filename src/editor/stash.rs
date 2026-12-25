@@ -15,8 +15,8 @@ pub use cast::Cast;
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
-    Draft, NODES, Refusal, Setup, alike, folder, list, picture, relocate, remove, rename, save,
-    title,
+    Draft, NODES, Refusal, Setup, alike, bring, equal, folder, list, picture, relocate, remove,
+    rename, save, title,
 };
 pub use trash::{Manifest, Note, Trashed, discard};
 

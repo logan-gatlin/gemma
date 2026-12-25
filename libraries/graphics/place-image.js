@@ -13,7 +13,7 @@ const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 const still = transforms.identity(2);
-const { abs, atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math;
+const { atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math;
 
 function place(image, through, edges) {
   const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
@@ -36,6 +36,7 @@ const scaleOf = ({ width, height }) => min(...[width, height].map((n, i) => 2 * 
 const flipped = ({ x, y }) => x[0] * y[1] < x[1] * y[0];
 const angleOf = through => (flipped(through) ? atan2(-through.y[0], through.y[1]) : atan2(through.x[1], through.x[0])) * 180 / PI;
 const tidy = n => Number(n.toFixed(6)) || 0;
+const shaped = (through, by) => ({ ...through, x: by(through.x).map(tidy), y: by(through.y).map(tidy) });
 
 function stage(size, through) {
   const scale = scaleOf(size), at = point => transforms.point(through, point).map((n, i) => center[i] + (i ? -1 : 1) * n * scale);
@@ -48,8 +49,6 @@ function stage(size, through) {
   const reach = hypot(...corners[0].map((n, i) => n - at([0, 0])[i])), on = away => [middle[0] + away * cos(angle), middle[1] - away * sin(angle)];
   return { scale, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? reach + 3 : 0), knob: on(ring) };
 }
-
-const travel = ({ dx, dy }, side) => [dx * side, dy * side];
 
 export default {
   name: "Place Image",
@@ -69,31 +68,23 @@ export default {
     return { image: same ? image : place(image, through, edges) };
   },
   actions: {
-    move({ start, inputs, shift, dx, dy }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const scale = scaleOf(inputs.image.texture), moved = [dx * face.width, -dy * face.height];
-      const origin = start.transform.origin.map((n, i) => {
-        if (!moved[i]) return n;
-        const next = n + moved[i] / scale * (shift ? 0.1 : 1);
-        return !shift && abs(next) * scale < 4 ? 0 : round(next);
-      });
-      return { transform: { ...start.transform, origin } };
+    move({ start: { transform }, inputs: { image }, dx, dy, moved }) {
+      if (!image) return {};
+      const ways = [dx, -dy], unit = 1 / scaleOf(image.texture);
+      return { transform: { ...transform, origin: transform.origin.map((n, i) => moved(n, ways[i], unit, { stops: [0] })) } };
     },
-    grow({ start, inputs, shift, data: { i }, ...event }) {
-      if (!inputs.image) return {};
-      const through = start.transform, { middle, pins } = stage(inputs.image.texture, through);
-      const arm = pins[i].map((n, k) => n - middle[k]), length = hypot(...arm), pull = travel(event, 26);
-      const by = max(0, 1 + (pull[0] * arm[0] + pull[1] * arm[1]) / length ** 2 * (shift ? 0.1 : 1)), old = hypot(...through.x);
-      if (by === 1 || !old) return {};
-      const wanted = max(0.01, old * by), size = shift ? wanted : abs(wanted - 1) < 0.03 ? 1 : round(100 * wanted) / 100;
-      return { transform: { ...through, x: through.x.map(n => tidy(n * size / old)), y: through.y.map(n => tidy(n * size / old)) } };
+    grow({ start: { transform }, inputs: { image }, data: { i }, dx, dy, moved }) {
+      const old = hypot(...transform.x);
+      if (!image || !old || !dx && !dy) return {};
+      const { middle, pins } = stage(image.texture, transform), arm = pins[i].map((n, k) => n - middle[k]), length = hypot(...arm);
+      const size = moved(old, (dx * arm[0] + dy * arm[1]) / length, old / length, { stops: [1], min: 0.01 });
+      return { transform: shaped(transform, axis => axis.map(n => n * size / old)) };
     },
-    turn({ start, shift, ...event }) {
-      const through = start.transform, old = angleOf(through), pull = travel(event, 26), step = shift ? 15 : 1;
-      if (!pull.some(Boolean)) return {};
-      const next = atan2(ring * sin(old * PI / 180) - pull[1], ring * cos(old * PI / 180) + pull[0]) * 180 / PI;
-      const by = transforms.from({ rotation: round(next / step) * step - old });
-      return { transform: { ...through, x: transforms.direction(by, through.x).map(tidy), y: transforms.direction(by, through.y).map(tidy) } };
+    turn({ start: { transform }, dx, dy, settled }) {
+      if (!dx && !dy) return {};
+      const old = angleOf(transform), at = old * PI / 180, next = atan2(ring * sin(at) - dy, ring * cos(at) + dx) * 180 / PI;
+      const by = transforms.from({ rotation: settled(next, 1, 45) - old });
+      return { transform: shaped(transform, axis => transforms.direction(by, axis)) };
     },
   },
   display(context) {

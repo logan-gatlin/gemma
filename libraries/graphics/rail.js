@@ -26,11 +26,7 @@ export function pull({ length, ring, at }, from, now, [dx, dy], scale) {
   return ring ? share + round(now - share) : share;
 }
 
-export function rest(value, pixels, fine) {
-  if (!fine && abs(value - round(value)) * pixels < 4) return round(value) + 0;
-  return neat(value, fine ? 1e4 : 1e3);
-}
-export const neat = (value, parts = 1e4) => round(value * parts) / parts + 0;
+export const neat = value => round(value * 1e6) / 1e6 + 0;
 
 export function stand({ length, at }, fraction, side, view) {
   const { position, tangent: [x, y] } = at(fraction * length + side * 1e-6 * length);

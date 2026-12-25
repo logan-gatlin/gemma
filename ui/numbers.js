@@ -26,9 +26,33 @@ function decimals(value) {
 }
 const sum = (a, b) => rounded(a + b, Math.max(decimals(a), decimals(b)));
 const scrubbed = (initial, pixels, rate) => sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
-function placed(at, { min, max, step }) {
-  const by = step ?? (max - min) / 1000;
+function placed(at, { min, max, step }, fine) {
+  const by = (step ?? (max - min) / 1000) / (fine ? 10 : 1);
   return sum(min, rounded(Math.round((max - min) * at / by) * by, decimals(by)));
+}
+
+const grain = unit => Number((1 / gp.roundUp(1 / unit)).toPrecision(1));
+function hand({ shift, zoom = 1 }) {
+  const pixel = (shift ? 0.1 : 1) / zoom;
+  function settled(value, unit, stops = []) {
+    const least = unit * pixel, near = typeof stops === "number" ? [stops * Math.round(value / stops) || 0] : stops;
+    const stop = near.find(stop => Math.abs(stop - value) < 3 * least);
+    if (stop !== undefined && !shift) return stop;
+    if (!least) return Number(value.toPrecision(12));
+    const step = grain(1.5 * least);
+    return rounded(Math.round(value / step) * step, decimals(step));
+  }
+  function moved(from, way, by, { stops, min = -Infinity, max = Infinity } = {}) {
+    if (!way) return from;
+    const at = typeof by === "function" ? by : way => from + way * by, value = at(way);
+    const unit = Math.max(Math.abs(at(way + 1) - value), Math.abs(value - at(way - 1)));
+    return Math.max(min, Math.min(max, settled(value, unit, stops)));
+  }
+  const turned = (degrees, near) => {
+    const at = settled(degrees, 1, 45);
+    return at + 360 * Math.round((near - at) / 360);
+  };
+  return { settled, moved, turned };
 }
 
 function increment({ step, min, max, integer }) {

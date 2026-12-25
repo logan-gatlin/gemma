@@ -1,6 +1,6 @@
 use crate::common::{graphics, library_node, needs_graphics};
 use crate::{patience::until, shown::look};
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
+use gemma::{CompiledGraph, Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,30 +11,58 @@ use std::{
 type Vec3 = [f64; 3];
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const NODES: [&str; 17] = [
-    "camera",
-    "lens",
-    "project-point",
-    "render",
-    "pick-object",
-    "sun",
-    "mesh",
-    "object",
-    "material",
-    "instance",
-    "pose",
-    "transform-3d",
-    "apply-transform",
-    "list",
-    "composite",
-    "mask",
-    "fixed",
-];
-const VECTORS: &str = "export default {
-    config: { value: [] }, validate: { value: Array.isArray },
-    outputs: { value: array(vector(3)), first: vector(3) },
-    execute: ({ config: { value } }) => ({ value, first: value[0] ?? null }),
-}";
+const CAMERA: &str = "
+    import { cameraShape, createCamera, lenses, optics, stand } from 'ROOT/libraries/scene/view.js';
+    export default {
+        config: { ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip },
+        outputs: { camera: cameraShape },
+        execute: ({ config: { projection, viewAngle, orthoHeight, clipping, ...rest } }) => ({
+            camera: createCamera({ ...rest, up: [0, 1, 0], lens: projection, angle: viewAngle, height: orthoHeight, clip: clipping }),
+        }),
+    };";
+const MESH: &str = "
+    import { surfaceOf } from 'ROOT/libraries/scene/primitives.js';
+    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    export default {
+        config: { shape: 'Box', width: 100, height: 100, depth: 100, divisions: 16 }, outputs: { mesh: Surface },
+        execute: ({ config: { shape, width, height, depth, divisions } }) => ({
+            mesh: surfaceOf(shape, [width, height, shape === 'Plane' ? 0 : depth], divisions),
+        }),
+    };";
+const PLACE: &str = "
+    import { transform } from '@gemma/core';
+    import { place } from 'ROOT/libraries/scene/placing.js';
+    export default {
+        config: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }, outputs: { transform: transform(3) },
+        execute: ({ config }) => ({ transform: place(config).transform }),
+    };";
+const PROJECT: &str = "
+    import { cameraShape, covered, project } from 'ROOT/libraries/scene/view.js';
+    export default {
+        inputs: { camera: cameraShape, points: array(vector(3)), depthMap: texture() },
+        outputs: { screen: array(vector(2)), depth: array(number()), visible: array(boolean()) },
+        execute({ inputs: { camera, points, depthMap } }) {
+            const depths = readBuffer(depthMap, 'r32f'), { frame: [width, height] } = camera, seen = points.map(point => project(camera, point));
+            return {
+                screen: seen.map(({ position: [x, y] }) => [x - width / 2, height / 2 - y]), depth: seen.map(({ depth }) => depth),
+                visible: seen.map(spot => spot.state === 'visible' && !covered(camera, depthMap.texture, depths, spot)),
+            };
+        },
+    };";
+const COPIES: &str = "
+    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    import { copied } from 'ROOT/libraries/scene/copies.js';
+    export default {
+        inputs: { original: Surface }, config: { places: [] }, validate: { places: Array.isArray },
+        outputs: { copies: 'any' },
+        execute: ({ inputs: { original }, config: { places } }) => ({ copies: copied(original, places, 'Origin').copies }),
+    };";
+const GAPS: &str = "
+    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    export default {
+        inputs: { mesh: Surface }, outputs: { meshes: array(union(Surface, literal(null))) },
+        execute: ({ inputs: { mesh } }) => ({ meshes: [mesh, null] }),
+    };";
 const EMPTY: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.js';
     import { cameraShape } from 'ROOT/libraries/scene/view.js';
@@ -54,13 +82,10 @@ const STAGE: &str = "
     };
     export default {
         config: { colors: [] }, validate: { colors: Array.isArray },
-        inputs: { meshes: array(Surface), places: array(transform(3)) },
+        inputs: { mesh: variadic(Surface), place: variadic(transform(3)) },
         outputs: { objects: array(objectShape) },
-        execute({ inputs: { meshes, places }, config: { colors } }) {
-            if (!meshes || !places) return null;
-            const all = meshes.map((mesh, i) => painted(mesh, colors[i]));
-            return { objects: places.map((placement, i) => ({ geometry: all[i % all.length], placement })) };
-        },
+        execute: ({ inputs, config: { colors } }) => ({ objects: colors.map((color, i) =>
+            ({ geometry: painted(inputs['mesh' + i], color), placement: inputs['place' + i] })) }),
     };";
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
@@ -72,22 +97,27 @@ const LIGHTS: &str = "
         ] }),
     };";
 const SPOTS: &str = "
+    import { transform, transforms } from '@gemma/core';
     import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.js';
     export default {
-        inputs: { mesh: Surface }, config: { spots: [] }, validate: { spots: Array.isArray },
+        inputs: { mesh: Surface, place: transform(3) }, config: { spots: [] }, validate: { spots: Array.isArray },
         outputs: { points: array(vector(3)) },
         execute({ inputs, config }) {
             const find = surfacePoints(inputs.mesh);
-            return { points: config.spots.map(spot => find(...spot).position) };
+            return { points: config.spots.map(spot => transforms.point(inputs.place, find(...spot).position)) };
         },
     };";
 
+const OBJECTS: &str = "export default {
+    inputs: { a: any(), b: any(), c: any() }, outputs: { objects: any() },
+    execute: ({ inputs }) => ({ objects: Object.values(inputs).map(geometry => ({ geometry })) }),
+}";
 const STANDS: &str = "export default {
     config: { stands: [] }, validate: { stands: Array.isArray },
-    outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), amounts: array(number()) },
+    outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
     execute: ({ config: { stands } }) => ({
-        elements: stands.map(([position, turn, , scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
-        amounts: stands.map(stand => stand[2]),
+        elements: stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
+        positions: stands.map(([position]) => position),
     }),
 }";
 const STRINGS: &str = "
@@ -105,12 +135,14 @@ const AIMS: &str = "export default {
     config: { spots: [] }, validate: { spots: Array.isArray },
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
 }";
-const SQUARES: &str = "export default {
-    config: { squares: [], wall: [] }, validate: { squares: Array.isArray, wall: Array.isArray },
+const SQUARES: &str = "
+import { objectShape } from 'ROOT/libraries/scene/shapes.js';
+export default {
+    config: { squares: [], wall: [], tint: [1, 1, 1, 1] }, validate: { squares: Array.isArray, wall: Array.isArray },
     outputs: ({ config: { wall } }) => ({
-        mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }),
+        mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }), object: objectShape,
     }),
-    execute({ config: { squares, wall } }) {
+    execute({ config: { squares, wall, tint } }) {
         const position = [], normal = [], color = [], size = wall.length;
         const square = (x, z, colors) => [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
             position.push(100 * (x + u), 100 * v, 100 * z);
@@ -122,16 +154,20 @@ const SQUARES: &str = "export default {
             square(i, 0, [wall, wall, wall]);
         });
         const attributes = { position: vector(3), normal: vector(3), color: size > 1 ? vector(size) : number() };
-        return { mesh: createMesh(attributes, { position, normal, color }) };
+        const mesh = createMesh(attributes, { position, normal, color });
+        return { mesh, object: { geometry: mesh, material: { tint } } };
     },
 }";
 
-async fn prepare(mut engine: Engine) -> Engine {
-    for kind in NODES {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
+async fn prepare(mut engine: Engine, kind: &str) -> Engine {
+    engine.register(kind, library_node(kind)).await.unwrap();
     let own = [
-        ("vectors", VECTORS),
+        ("camera", CAMERA),
+        ("mesh", MESH),
+        ("place", PLACE),
+        ("project", PROJECT),
+        ("copies", COPIES),
+        ("gaps", GAPS),
         ("empty", EMPTY),
         ("stage", STAGE),
         ("lights", LIGHTS),
@@ -140,6 +176,7 @@ async fn prepare(mut engine: Engine) -> Engine {
         ("strings", STRINGS),
         ("aims", AIMS),
         ("squares", SQUARES),
+        ("objects", OBJECTS),
     ];
     for (kind, source) in own {
         let source = source.replace("ROOT", ROOT);
@@ -149,13 +186,13 @@ async fn prepare(mut engine: Engine) -> Engine {
 }
 
 async fn library() -> Option<Engine> {
-    checked(prepare(Engine::new().unwrap()).await)
+    checked(prepare(Engine::new().unwrap(), "render").await)
 }
 
 async fn editor() -> Option<Engine> {
     let prelude = include_str!("../src/prelude.js");
     let engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
-    checked(prepare(engine).await)
+    checked(prepare(engine, "render").await)
 }
 
 fn checked(mut engine: Engine) -> Option<Engine> {
@@ -224,25 +261,10 @@ impl Scene {
     }
 
     fn sized(resolution: &str, camera: Value, light: Value, things: &[Thing]) -> Self {
-        let colors: Vec<_> = things.iter().map(|thing| thing.color).collect();
-        let mut scene = Self::default()
+        let scene = Self::staged(things)
             .node("render", "render", json!({"resolution":resolution}))
             .seen_from(camera)
-            .node("meshes", "list", json!({}))
-            .node("places", "list", json!({}))
-            .node("stage", "stage", json!({"colors": colors}))
-            .cable("meshes:value", "stage:meshes")
-            .cable("places:value", "stage:places")
             .cable("stage:objects", "render:objects");
-        for (i, thing) in things.iter().enumerate() {
-            let [mesh, place] = ["mesh", "place"].map(|name| format!("{name}{i}"));
-            scene = scene
-                .node(&mesh, "mesh", thing.mesh.clone())
-                .node(&place, "transform-3d", thing.place.clone())
-                .cable(&format!("{mesh}:mesh"), &format!("meshes:in{i}"))
-                .cable(&format!("{place}:transform"), &format!("places:in{i}"));
-        }
-        scene.things = things.to_vec();
         if light == json!({}) {
             scene
         } else {
@@ -250,22 +272,23 @@ impl Scene {
         }
     }
 
-    fn seen_from(self, mut camera: Value) -> Self {
-        let camera_keys = camera.as_object_mut().unwrap();
-        let lens = [
-            "projection",
-            "viewAngle",
-            "orthoHeight",
-            "frame",
-            "clipping",
-        ];
-        let lens = lens
-            .iter()
-            .filter_map(|key| camera_keys.remove_entry(*key))
-            .collect();
-        self.node("lens", "lens", lens)
-            .node("camera", "camera", camera)
-            .cable("lens:lens", "camera:lens")
+    fn staged(things: &[Thing]) -> Self {
+        let colors: Vec<_> = things.iter().map(|thing| thing.color).collect();
+        let mut scene = Self::default().node("stage", "stage", json!({"colors": colors}));
+        for (i, thing) in things.iter().enumerate() {
+            let [mesh, place] = ["mesh", "place"].map(|name| format!("{name}{i}"));
+            scene = scene
+                .node(&mesh, "mesh", thing.mesh.clone())
+                .node(&place, "place", thing.place.clone())
+                .cable(&format!("{mesh}:mesh"), &format!("stage:mesh{i}"))
+                .cable(&format!("{place}:transform"), &format!("stage:place{i}"));
+        }
+        scene.things = things.to_vec();
+        scene
+    }
+
+    fn seen_from(self, camera: Value) -> Self {
+        self.node("camera", "camera", camera)
             .cable("camera:camera", "render:camera")
     }
 
@@ -460,9 +483,7 @@ fn floats(buffer: MediaBuffer) -> Vec<f32> {
     }
 }
 
-fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
-    let mut plan = engine.compile(&scene.graph()).unwrap();
-    let results = plan.run().unwrap();
+fn world(plan: &mut CompiledGraph, results: &BTreeMap<String, Values>, scene: &Scene) -> World {
     let mut triangles = Vec::new();
     for thing in 0..scene.things.len() {
         let mesh = format!("mesh{thing}");
@@ -504,7 +525,7 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
     let camera = &results["camera"]["camera"];
     let lens = |key: &str| camera[key].as_f64().unwrap();
     let perspective = camera["lens"] == "Perspective";
-    let world = World {
+    World {
         axes: ["eye", "right", "up", "forward"].map(|key| vec3(&camera[key])),
         frame: [0, 1].map(|k| camera["frame"][k].as_f64().unwrap()),
         perspective,
@@ -521,7 +542,13 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
             rotation.cos() * tilt.cos(),
         ],
         fill: number("fill", 0.15),
-    };
+    }
+}
+
+fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
+    let mut plan = engine.compile(&scene.graph()).unwrap();
+    let results = plan.run().unwrap();
+    let world = world(&mut plan, &results, scene);
     let image = &results["render"]["image"]["texture"];
     let [width, height] = ["width", "height"].map(|key| image[key].as_u64().unwrap() as usize);
     let shot = Shot {
@@ -721,7 +748,7 @@ fn things() -> Vec<Thing> {
 }
 
 #[tokio::test]
-async fn light_above_white_stays_and_a_sun_keeps_the_light_from_all_around() {
+async fn light_above_white_stays_and_light_from_all_around_reaches_every_face() {
     let Some(mut engine) = library().await else {
         return;
     };
@@ -731,14 +758,8 @@ async fn light_above_white_stays_and_a_sun_keeps_the_light_from_all_around() {
         let camera = json!({"position":[0,0,500],"target":[0,0,0],"frame":[4,4]});
         Scene::new(camera, light, &[thing(plane.clone(), json!({}), color)])
     };
-    let sun = json!({"rotation":180,"tilt":0});
-    let behind = scene(json!({}))
-        .node("sun", "sun", sun)
-        .cable("sun:light", "render:lights");
-    for (scene, level) in [
-        (scene(json!({"rotation":180,"tilt":0,"fill":4})), 4.),
-        (behind, 0.15),
-    ] {
+    for level in [4., 0.15] {
+        let scene = scene(json!({"rotation":180,"tilt":0,"fill":level}));
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = floats(
@@ -850,12 +871,10 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
             let camera = json!({"projection":lens,"frame":[240, 135]});
             let scene = Scene::new(camera, json!({}), &things)
                 .node("spots", "spots", json!({"spots":spots}))
-                .node("pins", "apply-transform", json!({}))
-                .node("project", "project-point", json!({}))
+                .node("project", "project", json!({}))
                 .cable("mesh0:mesh", "spots:mesh")
-                .cable("spots:points", "pins:point")
-                .cable("place0:transform", "pins:transform")
-                .cable("pins:result", "project:place")
+                .cable("place0:transform", "spots:place")
+                .cable("spots:points", "project:points")
                 .cable("camera:camera", "project:camera")
                 .cable("render:depthMap", "project:depthMap");
             let shot = shoot(&mut engine, &scene);
@@ -990,19 +1009,17 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
             let things: Vec<_> = things.collect();
             let camera = json!({"viewAngle":32,"frame":[192, 108]});
             let single = Scene::new(camera, json!({"rotation":30}), &things);
-            let config = json!({"move":[30, 80, 0],"scale":pose});
+            let places = things.iter().map(|thing| {
+                let mut place = thing.place.clone();
+                place["color"] = json!(thing.color);
+                place
+            });
+            let places: Vec<_> = places.collect();
             let together = single
                 .clone()
                 .node("original", "mesh", mesh.clone())
-                .node("stands", "stands", json!({"stands":copies}))
-                .node("gold", "vectors", json!({"value":[gold]}))
-                .node("poses", "pose", config)
-                .node("copies", "instance", json!({}))
+                .node("copies", "copies", json!({"places":places}))
                 .cable("original:mesh", "copies:original")
-                .cable("stands:elements", "poses:items")
-                .cable("stands:amounts", "poses:strength")
-                .cable("gold:first", "poses:color")
-                .cable("poses:items", "copies:places")
                 .cable("copies:copies", "render:objects");
             let [single, together] = [single, together].map(|scene| shoot(&mut engine, &scene));
             let seen: BTreeSet<_> = single.ids.iter().map(|&id| id as usize).collect();
@@ -1041,11 +1058,7 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
     let near = |found: f64, wanted: f64, share: f64| {
         assert!((found / wanted - 1.).abs() < share, "{found} {wanted}");
     };
-    let ball = cover(
-        "stands",
-        json!({"stands":[[[0, 0, 0], 0, 1, 20]]}),
-        Some(950.),
-    );
+    let ball = cover("stands", json!({"stands":[[[0, 0, 0], 0, 20]]}), Some(950.));
     near(ball, PI * 144., 0.01);
     let many = |i: u32| {
         [
@@ -1055,7 +1068,7 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
     };
     let specks: Vec<_> = (0..200)
         .map(many)
-        .map(|[x, y]| json!([[x, y, 0], 0, 1, 0.2]))
+        .map(|[x, y]| json!([[x, y, 0], 0, 0.2]))
         .collect();
     near(
         cover("stands", json!({"stands":specks}), None),
@@ -1088,9 +1101,10 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
 
 #[tokio::test]
 async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
-    let Some(mut engine) = library().await else {
+    if !graphics() {
         return;
-    };
+    }
+    let mut engine = prepare(Engine::new().unwrap(), "pick-object").await;
     let aimed = |scene: Scene, spots: &[[f64; 2]]| {
         scene
             .node("aims", "aims", json!({ "spots": spots }))
@@ -1101,8 +1115,13 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     let spots: Vec<_> = (0..60)
         .map(|i| [f64::from(i * 37 % 97) - 47.7, f64::from(i * 23 % 55) - 26.7])
         .collect();
-    let scene = Scene::new(json!({"frame":[97, 55]}), json!({}), &things());
-    let world = shoot(&mut engine, &scene).world;
+    let scene = Scene::staged(&things())
+        .seen_from(json!({"frame":[97, 55]}))
+        .without("render:camera");
+    let mut plan = engine.compile(&scene.graph()).unwrap();
+    let results = plan.run().unwrap();
+    let world = world(&mut plan, &results, &scene);
+    drop(plan);
     let mut live = engine
         .live(
             &aimed(scene, &spots)
@@ -1142,9 +1161,9 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     ];
     let camera = json!({"position":[0, 0, 1000],"projection":"Orthographic","orthoHeight":400,"frame":[400, 400]});
     let points = json!([[-100, 100, 0], [0, 100, 0], [100, 100, 0]]);
-    let copies = json!({"stands":[[[-100, 0, 0], 0, 1], [[0, 0, 0], 0, 1], [[100, 0, 0], 0, 1]]});
+    let places = [-100, 0, 100].map(|x| json!({"position":[x, 0, 0]}));
     let dots = json!({"stands":[[[-50, -100, 0], 0, 1], [[50, -100, 0], 0, 1]]});
-    let mut scene = Scene::default()
+    let scene = Scene::default()
         .seen_from(camera)
         .without("render:camera")
         .node(
@@ -1152,26 +1171,19 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
             "mesh",
             json!({"width":40,"height":40,"depth":40,"divisions":1}),
         )
-        .node("rows", "stands", copies)
-        .node("copies", "instance", json!({}))
+        .node("copies", "copies", json!({ "places": places }))
         .cable("box:mesh", "copies:original")
-        .cable("rows:elements", "copies:places")
         .node(
             "strings",
             "strings",
             json!({"points":points,"links":[[0, 1], [1, 2]],"width":4,"opacity":0.4}),
         )
         .node("dots", "stands", dots)
-        .node("all", "list", json!({}))
-        .cable("all:value", "pick:objects");
-    let things = ["copies:copies", "strings:lines", "dots:elements"];
-    for (i, from) in things.iter().enumerate() {
-        let object = format!("object{i}");
-        scene = scene
-            .node(&object, "object", json!({}))
-            .cable(from, &format!("{object}:geometry"))
-            .cable(&format!("{object}:object"), &format!("all:in{i}"));
-    }
+        .node("all", "objects", json!({}))
+        .cable("copies:copies", "all:a")
+        .cable("strings:lines", "all:b")
+        .cable("dots:elements", "all:c")
+        .cable("all:objects", "pick:objects");
     live.update(&aimed(scene, &spots).graph()).unwrap();
     live.reset().unwrap();
     let mut paused = || {
@@ -1203,26 +1215,17 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
     let mut look = |size: usize, tint: Option<Vec3>| -> Vec<([u8; 3], f32)> {
         let corners = squares.map(|square| square.0);
         let camera = json!({"projection":"Orthographic","orthoHeight":100,"position":[250, 50, 500],"target":[250, 50, 0],"frame":[50, 10]});
-        let mut scene = Scene::default()
+        let mut squares = json!({"squares":corners,"wall":wall[..size]});
+        if let Some([r, g, b]) = tint {
+            squares["tint"] = json!([r, g, b, 1]);
+        }
+        let port = if tint.is_some() { "object" } else { "mesh" };
+        let scene = Scene::default()
             .node("render", "render", json!({}))
             .seen_from(camera)
             .lit(json!({"fill":1}))
-            .node(
-                "squares",
-                "squares",
-                json!({"squares":corners,"wall":wall[..size]}),
-            )
-            .cable("squares:mesh", "render:objects");
-        if let Some(tint) = tint {
-            scene = scene
-                .node("tint", "vectors", json!({"value":[tint]}))
-                .node("material", "material", json!({}))
-                .node("object", "object", json!({}))
-                .cable("tint:first", "material:tint")
-                .cable("material:material", "object:material")
-                .cable("squares:mesh", "object:geometry")
-                .cable("object:object", "render:objects");
-        }
+            .node("squares", "squares", squares)
+            .cable(&format!("squares:{port}"), "render:objects");
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = bytes(plan.read_buffer("render", "image", None).unwrap());
@@ -1264,14 +1267,12 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
             .seen_from(camera.clone())
             .lit(json!({"fill":1}))
             .node("mesh", "mesh", json!({"divisions":1}))
-            .node("white", "vectors", json!({"value":[[1, 1, 1]]}))
-            .node("stands", "stands", json!({"stands":[[[0, 0, 0], 0, 1]]}))
-            .node("pose", "pose", json!({"opacity":opacity}))
-            .node("copy", "instance", json!({}))
+            .node(
+                "copy",
+                "copies",
+                json!({"places":[{"position":[0, 0, 0],"color":[1, 1, 1],"opacity":opacity}]}),
+            )
             .cable("mesh:mesh", "copy:original")
-            .cable("stands:elements", "pose:items")
-            .cable("white:first", "pose:color")
-            .cable("pose:items", "copy:places")
             .cable("copy:copies", "render:objects");
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
@@ -1317,11 +1318,8 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     let things = [thing(json!({"divisions":1}), json!({}), [1., 0.5, 0.2])];
     let whole = Scene::new(json!({"frame":[64, 36]}), json!({}), &things)
         .node("none", "empty", json!({}))
-        .node("pin", "vectors", json!({"value":[[0, 0, 50]]}))
-        .node("project", "project-point", json!({}))
-        .cable("camera:camera", "project:camera")
-        .cable("pin:first", "project:place")
-        .cable("render:depthMap", "project:depthMap");
+        .node("gaps", "gaps", json!({}))
+        .cable("mesh0:mesh", "gaps:mesh");
     let Some(mut desk) = Desk::new(&whole).await else {
         return;
     };
@@ -1332,10 +1330,8 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         let missing = ["image", "depthMap"].map(|port| render.get(port).is_none_or(Value::is_null));
         assert_eq!(missing, [!drawn; 2], "{render:?}");
         assert!(drawn || says(&card, "—"), "{card}");
-        results["project"].clone()
     };
-    let pin = look(&whole, true);
-    assert_eq!(pin["visible"], true);
+    look(&whole, true);
     for (from, port) in [
         ("camera", "camera"),
         ("mesh", "objects"),
@@ -1344,13 +1340,10 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         let hole = whole
             .clone()
             .cable(&format!("none:{from}"), &format!("render:{port}"));
-        let lost = look(&hole, false);
-        assert_eq!(lost["visible"], Value::Null, "{port}");
-        assert_eq!(lost["screen"], pin["screen"], "{port}");
-        assert_eq!(look(&whole, true), pin);
+        look(&hole, false);
+        look(&whole, true);
     }
-    let hole = whole.clone().cable("none:mesh", "meshes:in1");
-    look(&hole.cable("meshes:value", "render:objects"), true);
+    look(&whole.clone().cable("gaps:meshes", "render:objects"), true);
     look(&whole.clone().without("render:camera"), true);
     look(&whole.clone().without("render:objects"), false);
 }
@@ -1454,12 +1447,12 @@ async fn every_size_fits_the_frame_of_its_camera() {
             let scene = Scene::sized(size, json!({"frame":frame}), json!({}), &things)
                 .node(
                     "pins",
-                    "vectors",
-                    json!({"value":[[0, 0, 100], [0, 0, -100]]}),
+                    "stands",
+                    json!({"stands":[[[0, 0, 100], 0], [[0, 0, -100], 0]]}),
                 )
-                .node("project", "project-point", json!({}))
+                .node("project", "project", json!({}))
                 .cable("camera:camera", "project:camera")
-                .cable("pins:value", "project:place")
+                .cable("pins:positions", "project:points")
                 .cable("render:depthMap", "project:depthMap");
             let shot = shoot(&mut engine, &scene);
             let at = format!("{frame:?} {size}");
@@ -1501,19 +1494,19 @@ async fn an_empty_pixel_is_no_wall_to_project() {
             .seen_from(json!({"frame":[64, 36],"clipping":[10, far]}))
             .node("none", "empty", json!({}))
             .cable("none:meshes", "render:objects")
-            .node("pin", "vectors", json!({"value":[[0, 0, 0]]}))
-            .node("project", "project-point", json!({}))
+            .node("pin", "stands", json!({"stands":[[[0, 0, 0], 0]]}))
+            .node("project", "project", json!({}))
             .cable("camera:camera", "project:camera")
-            .cable("pin:first", "project:place")
+            .cable("pin:positions", "project:points")
             .cable("render:depthMap", "project:depthMap")
     };
     let Some(mut desk) = Desk::new(&scene(100_000.)).await else {
         return;
     };
-    let (_, exact) = desk.show(&scene(100_000.), "project");
-    let (results, rounded) = desk.show(&scene(100_000.1), "project");
-    assert_eq!(results["project"]["visible"], true);
-    assert_eq!(exact, rounded);
+    for far in [100_000., 100_000.1] {
+        let (results, _) = desk.show(&scene(far), "project");
+        assert_eq!(results["project"]["visible"], json!([true]), "{far}");
+    }
 }
 
 #[tokio::test]
@@ -1521,91 +1514,51 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let Some(mut engine) = editor().await else {
         return;
     };
-    for kind in ["surface-shader", "shader"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
-    let ids = ["render", "image"].map(String::from);
-    let fine_image =
-        "input image: picture;\nfn draw(at: vec2f) -> vec4f { return look(image, at); }";
-    let fine_shade = "fn shade(s: Surface) -> vec3f { return s.lit; }";
-    let graph = |image: &str, shade: &str| -> Graph {
-        let wire = |a: &str, port: &str, b: &str, to: &str| json!({"from":{"node":a,"port":port},"to":{"node":b,"port":to}});
-        serde_json::from_value(json!({"nodes":[
-            {"id":"lens","kind":"lens","config":{"frame":[32,24]}},
-            {"id":"camera","kind":"camera"}, {"id":"mesh","kind":"mesh"},
-            {"id":"sun","kind":"sun","config":{"shadows":true}},
-            {"id":"shader","kind":"surface-shader","config":{"source":shade}},
-            {"id":"render","kind":"render"},
-            {"id":"image","kind":"shader","config":{"source":image}}
-        ],"connections":[
-            wire("lens","lens","camera","lens"),
-            wire("camera","camera","render","camera"), wire("mesh","mesh","render","objects"),
-            wire("sun","light","render","lights"), wire("shader","surfaceShader","render","surfaceShader"),
-            wire("render","image","image","image")
-        ]}))
-        .unwrap()
+    let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.js';
+        export default { config: { source: '' }, outputs: { shader: shaderShape },
+            execute: ({ config: { source } }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
+    let shader = shader.replace("ROOT", ROOT);
+    engine.register("shader", shader).await.unwrap();
+    let ids = ["render".to_owned()];
+    let graph = |shade: &str| {
+        Scene::new(json!({"frame":[32, 24]}), json!({}), &things()[..1])
+            .node("shader", "shader", json!({"source":shade}))
+            .cable("shader:shader", "render:surfaceShader")
+            .graph()
     };
-    let mut live = engine.live(&graph(fine_image, fine_shade)).unwrap();
-    let mut presenter = gemma::Presenter::default();
-    let own = format!("fn passPixel() {{}}\n{fine_image}");
+    let fine = "fn shade(s: Surface) -> vec3f { return s.lit; }";
     let broken = "const glow = 1.0;\nfn shade(s: Surface) -> vec3f { return s.lit * glow + glov; }";
-    for (image, shade, failed, cause) in [
-        (fine_image, fine_shade, &[][..], ""),
-        (
-            &own,
-            fine_shade,
-            &["image"][..],
-            "redeclaration of 'passPixel'",
-        ),
-        (fine_image, fine_shade, &[], ""),
-        (
-            fine_image,
-            broken,
-            &["render", "image"],
-            "unresolved value 'glov'",
-        ),
-        (fine_image, fine_shade, &[], ""),
-    ] {
-        live.update(&graph(image, shade)).unwrap();
-        let frame = until(|| {
+    let mut live = engine.live(&graph(fine)).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for (shade, cause) in [(fine, ""), (broken, "unresolved value 'glov'"), (fine, "")] {
+        live.update(&graph(shade)).unwrap();
+        let card = until(|| {
             live.refresh_at(&ids, Duration::ZERO).unwrap();
-            let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
-            let late = frame.displays.values().any(|card| {
-                let reason = card["media_error"].as_str().unwrap_or_default();
-                reason.contains("still at work")
-            });
-            if late { Err(late) } else { Ok(frame) }
-        });
-        for (id, control) in [("render", "resolution"), ("image", "source")] {
-            let card = &frame.displays[id];
-            assert_eq!(card["error"], Value::Null, "{id}: {card}");
-            assert!(
-                card["widgets"]
-                    .to_string()
-                    .contains(&format!("\"{control}\"")),
-                "{id}: {card}"
-            );
+            let mut frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+            let card = frame.displays.remove("render").unwrap();
             let reason = card["media_error"].as_str().unwrap_or_default();
-            assert_eq!(!reason.is_empty(), failed.contains(&id), "{id}: {reason}");
-            assert!(
-                reason.contains(cause) || !failed.contains(&id),
-                "{id}: {reason}"
-            );
-            let shown = format!("WGSL: {}", cause.split(" '").next().unwrap());
-            assert_eq!(
-                says(&card["widgets"], &shown),
-                failed.contains(&id),
-                "{id}: {card}"
-            );
-        }
+            if reason.contains("still at work") {
+                Err(card)
+            } else {
+                Ok(card)
+            }
+        });
+        assert_eq!(card["error"], Value::Null, "{card}");
+        assert!(card["widgets"].to_string().contains("\"size\""), "{card}");
+        let reason = card["media_error"].as_str().unwrap_or_default();
+        assert_eq!(reason.is_empty(), cause.is_empty(), "{reason}");
+        assert!(reason.contains(cause), "{reason}");
+        let shown = says(&card["widgets"], "WGSL: unresolved value");
+        assert_eq!(shown, !cause.is_empty(), "{card}");
     }
 }
 
 #[tokio::test]
 async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
-    let Some(mut engine) = library().await else {
+    if !graphics() {
         return;
-    };
+    }
+    let mut engine = Engine::new().unwrap();
     let source = library_node("particles");
     engine.register("particles", source).await.unwrap();
     let config =

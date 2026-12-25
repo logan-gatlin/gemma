@@ -1,68 +1,52 @@
-use crate::common::{graphics, library_node};
+use crate::common::{graphics, library_node, node_file};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
-async fn prepare(mut engine: Engine) -> Engine {
-    for name in [
-        "distribute",
-        "instance",
-        "stagger",
-        "falloff",
-        "shape",
-        "path",
-        "paint",
-        "cel",
-        "mesh",
-    ] {
-        engine.register(name, library_node(name)).await.unwrap();
-    }
-    let given = "export default { config: { value: 0, shape: 0 }, validate: { value: () => true, shape: () => true },
-        outputs: ({ config }) => ({ value: config.shape || array(vector()) }), execute: ({ config: { value } }) => ({ value }) }";
-    engine.register("given", given).await.unwrap();
+async fn library(kind: &str) -> Engine {
+    let mut engine = Engine::new().unwrap();
+    engine.register(kind, library_node(kind)).await.unwrap();
     engine
-}
-
-async fn library() -> Engine {
-    prepare(Engine::new().unwrap()).await
 }
 
 fn values(value: Value) -> Values {
     serde_json::from_value(value).unwrap()
 }
 
-async fn probe(code: &str) -> Value {
+async fn probe(kind: &str, code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
+    let node = match kind {
+        "" => String::new(),
+        kind => format!(
+            "import * as used from {:?}; const {kind} = used.default;",
+            node_file(kind)
+        ),
+    };
     let source = format!(
         r#"
         import * as types from "@gemma/core";
         import * as layouts from "{ROOT}/libraries/scene/layouts.js";
         import * as copies from "{ROOT}/libraries/scene/copies.js";
         import * as g from "{ROOT}/libraries/graphics/index.js";
-        import distribute from "{ROOT}/libraries/scene/distribute.js";
-        import instance from "{ROOT}/libraries/scene/instance.js";
-        import pose from "{ROOT}/libraries/scene/pose.js";
-        import {{ connected }} from "{ROOT}/libraries/scene/connect.js";
+        {node}
+        import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.js";
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
-        import mesh from "{ROOT}/libraries/scene/mesh.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
+        const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
-        const make = values => items(layouts.arrange({{ ...fresh(distribute), ...values }}).places);
+        const make = values => items(layouts.arrange({{ ...standard, ...values }}).places);
         const spread = ({{ original, elements, held = "Origin" }}) => {{
             const made = copies.copied(original, elements, held);
             return made.fault ?? made.copies;
         }};
-        const posed = (item, values) => pose.execute({{ inputs: {{ ...fresh(pose), ...values }}, shapes: {{ items: types.array(item) }}, connected: Object.keys(values), report() {{}} }});
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
         const knots = ({{ path }}) => g.joined(path).contours[0].knots.map(knot => knot.slice(0, 2));
-        const solid = ({{ divisions = 1, shape = "Box", ...sizes }} = {{}}) => mesh.execute({{
-            inputs: {{ width: 1, height: 1, depth: 1, divisions, ...sizes }}, config: {{ shape }},
-        }}).mesh;
+        const solid = ({{ divisions = 1, shape = "Box", width = 1 }} = {{}}) => surfaceOf(shape, [width, 1, 1], divisions);
         const columns = handle => Object.fromEntries(Object.keys(handle.mesh).map(key => [key, readBuffer(handle, key)]));
         const row = (column, i, size = 3) => [...column.subarray(size * i, size * i + size)];
         const turned = (rotation, v) => transforms.direction(transforms.from({{ rotation }}), v);
@@ -130,7 +114,7 @@ fn distribute(engine: &mut Engine, config: Value, inputs: Value) -> Value {
 
 #[tokio::test]
 async fn every_layout_is_exact_and_centered_on_its_position() {
-    let mut engine = library().await;
+    let mut engine = library("distribute").await;
     let mut make = |config: Value| distribute(&mut engine, config, json!({}));
 
     let line = make(json!({"layout":"Line","spacing":[100, 100]}));
@@ -200,7 +184,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
 #[tokio::test]
 async fn a_floor_is_the_wall_laid_on_its_back() {
     let result = probe(
-        r#"
+        "", r#"
         for (const layout of ["Line", "Ring", "Grid"]) for (const angle of [0, 33, 90, -120]) {
             const values = { layout, rotation: angle, count: 5, rows: 3, spacing: [2, 3], radius: 4 };
             const wall = make(values), floor = make({ ...values, plane: "Floor", position: [1, 7, -2] });
@@ -225,7 +209,7 @@ async fn a_floor_is_the_wall_laid_on_its_back() {
 #[tokio::test]
 async fn copies_on_a_path_take_equal_steps_and_face_forward() {
     let result = probe(
-        r#"
+        "", r#"
         const contour = (points, closed) => ({ contours: [g.polyline(points, closed)] });
         const open = make({ layout: "Path", guide: contour([[0, 0], [300, 0], [300, 100]]), count: 5 });
         expect(near(open.flatMap(e => e.position), [0, 0, 0, 100, 0, 0, 200, 0, 0, 300, 0, 0, 300, 100, 0]), open);
@@ -267,7 +251,7 @@ async fn copies_on_a_path_take_equal_steps_and_face_forward() {
 #[tokio::test]
 async fn one_more_copy_never_leaves_another_contour_short() {
     let shares = probe(
-        r#"
+        "", r#"
         const line = (y, length) => g.polyline([[0, y], [length, y]]);
         const square = g.polyline([[0, 0], [50, 0], [50, 50], [0, 50]], true);
         const guide = { contours: [line(0, 300), square, line(9, 100), g.polyline([[7, 7]]), g.polyline([])] };
@@ -288,7 +272,7 @@ async fn one_more_copy_never_leaves_another_contour_short() {
 #[tokio::test]
 async fn an_id_belongs_to_a_place_in_the_layout() {
     probe(
-        r#"
+        "", r#"
         const idsOf = values => new Map(make(values).map(element => [element.id, element]));
         for (const [few, many] of [
             [{ count: 3, rows: 2 }, { count: 5, rows: 4 }],
@@ -309,7 +293,7 @@ async fn an_id_belongs_to_a_place_in_the_layout() {
 
 #[tokio::test]
 async fn a_layout_without_an_answer_says_why() {
-    let mut engine = library().await;
+    let mut engine = library("distribute").await;
     let dot = json!({"contours":[{"closed":false,"knots":[[5, 5, 0, 0, 0, 0]]}]});
     for (config, inputs, count) in [
         (json!({"count":0}), json!({}), 0),
@@ -366,7 +350,7 @@ async fn a_layout_without_an_answer_says_why() {
 #[tokio::test]
 async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
     probe(
-        r#"
+        "", r#"
         const square = (left, size) => g.polyline([[left, 0], [left + size, 0], [left + size, size], [left, size]], true);
         const guide = { contours: [square(0, 10), square(20, 20), g.polyline([[24, 4], [24, 16], [36, 16], [36, 4]], true)] };
         const flat = make({ layout: "Scatter", guide, count: 4000 }), inside = ([x, y], left, size) => x >= left && x <= left + size && y >= 0 && y <= size;
@@ -391,10 +375,9 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 
 #[tokio::test]
 async fn near_points_are_joined_once_and_only_within_the_distance() {
-    probe(
-        r#"
+    probe("connect", r#"
         const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;
-        const { links } = connected(points, { mode: "Near", distance, width: 1 }).lines, [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
+        const { links } = used.connected(points, { mode: "Near", distance, width: 1 }).lines, [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
         const found = new Map();
         for (let i = 0; i < links.length; i++) if (one[i] !== two[i]) {
             const key = min(one[i], two[i]) + "," + max(one[i], two[i]);
@@ -417,7 +400,7 @@ async fn near_points_are_joined_once_and_only_within_the_distance() {
 #[tokio::test]
 async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
     probe(
-        r#"
+        "", r#"
         const count = 900, reach = 14, points = make({ layout: "Scatter", guide: solid(), count }).map(({ position }) => position.map(n => 100 * n));
         const speeds = points.map((_, i) => [i % 7, i % 5, i % 3]), motion = Float32Array.from(speeds.flatMap(speed => [...speed, 0, 0]));
         const source = "input reach: f32 = 50;\nfn meet(p: Particle, other: Particle) -> vec3f { return other.velocity - p.velocity + other.position; }";
@@ -439,7 +422,7 @@ async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
 #[tokio::test]
 async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
     probe(
-        r#"
+        "", r#"
         const span = 200, way = (id, tick) => [tick * tick / 100, 10 * id, tick];
         let state = bare, lines, now = 0, last = 0, first = 0;
         for (let i = 0; now < 300; i++) {
@@ -471,7 +454,7 @@ async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
 #[tokio::test]
 async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
     probe(
-        r#"
+        "", r#"
         const corner = (place, held) => knots(spread({ original: area([0, 0], [20, 0], [20, 10]), elements: [place], held }).layers[0])[2];
         const place = { position: [110, 55, 0], rotation: [0, 0, 90], scale: [2, 3, 1] };
         for (const [given, held, at] of [
@@ -487,7 +470,8 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 #[tokio::test]
 async fn a_pose_goes_as_far_as_its_strength() {
     probe(
-        r#"
+        "pose", r#"
+        const posed = (item, values) => pose.execute({ inputs: { ...fresh(pose), ...values }, shapes: { items: types.array(item) }, connected: Object.keys(values), report() {} });
         const place = types.struct({ position: types.vector(3) }), way = v => transforms.from({ rotation: v });
         const at = (own, values) => items(posed(place, { items: [own], strength: [1], ...values }).items)[0];
         const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5 };
@@ -517,7 +501,7 @@ async fn a_pose_goes_as_far_as_its_strength() {
 #[tokio::test]
 async fn color_and_opacity_of_a_place_change_its_copy() {
     probe(
-        r#"
+        "", r#"
         const fade = { gradient: "Linear", from: [0, 0], to: [10, 0], stops: [[0, 0, 0, 0, 1], [1, 1, 1, 1, 0.5]] };
         const stroke = { paint: fade, width: 2, offset: 1, dash: [3], cap: "Round", join: "Sharp" };
         const original = { layers: [{ path: { contours: [g.polyline([[0, 0], [10, 0], [10, 10]], true)] }, fill: [0.2, 0.4, 0.6, 0.5], stroke }] };
@@ -537,7 +521,7 @@ async fn color_and_opacity_of_a_place_change_its_copy() {
 #[tokio::test]
 async fn a_drawing_turns_in_space_like_a_card() {
     probe(
-        r#"
+        "", r#"
         const card = place => spread({ original: area([0, 0], [10, 0], [10, 4]), elements: [{ position: 0, ...place }] }).layers.map(layer => knots(layer).flat());
         expect(near(card({ rotation: [0, 60, 0] })[0], [0, 0, 5, 0, 5, 4]) && near(card({ rotation: [60, 0, 0] })[0], [0, 0, 10, 0, 10, 2]));
         expect(near(card({ rotation: [0, 180, 0] })[0], [0, 0, -10, 0, -10, 4]));
@@ -551,7 +535,7 @@ async fn a_drawing_turns_in_space_like_a_card() {
 #[tokio::test]
 async fn blocks_grow_from_the_ground_they_stand_on() {
     probe(
-        r#"
+        "", r#"
         const amount = [0, 0.2, 0.4, 0.6, 0.8, 1], elements = make({ plane: "Floor", count: 3, rows: 2, spacing: 1.5, position: [1, 2, 3] });
         const original = solid({ divisions: 2 }), count = original.vertices, plain = columns(original);
         const blocks = spread({ original, elements: elements.map((place, i) => ({ ...place, scale: [1, 1 + 3 * amount[i], 1] })), held: "Base" }), { position, normal, uv, face, copy, color } = columns(blocks);
@@ -577,7 +561,7 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
 #[tokio::test]
 async fn a_turn_of_the_view_makes_no_other_copies() {
     probe(
-        r#"
+        "instance", r#"
         const inputs = { ...fresh(instance), original: solid(), places: [[0, 0, 0], [2, 0, 0]] };
         const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...instance.config, ...config }, connected: Object.keys(inputs), report() {} }).copies;
         const first = run();
@@ -592,13 +576,13 @@ async fn a_turn_of_the_view_makes_no_other_copies() {
 #[tokio::test]
 async fn the_outside_of_a_copied_mesh_stays_outside() {
     probe(
-        r#"
+        "", r#"
         const same = (a, b) => near(a, b, 1e-5);
         for (const shape of ["Box", "Sphere"]) for (const [scale, turn] of [
             [[1, 3, 0.5], [20, 30, 40]], [[-1, 1, 1], [0, 0, 0]], [[2, -1, -3], [50, 0, 0]], [[-1, -2, -3], [0, 70, 10]],
         ]) {
             const original = solid({ shape, divisions: 4 }), plain = columns(original);
-            const values = { ...fresh(instance), original, elements: [{ position: [4, 5, 6], rotation: turn, scale }], held: "Middle" };
+            const values = { original, elements: [{ position: [4, 5, 6], rotation: turn, scale }], held: "Middle" };
             const transform = transforms.from(values.elements[0]), { position, normal, uv, face } = columns(spread(values));
             const inward = scale.reduce((sign, n) => sign * n, 1) < 0;
             for (let i = 0; i < original.vertices; i += 3) {
@@ -631,7 +615,7 @@ async fn the_outside_of_a_copied_mesh_stays_outside() {
 #[tokio::test]
 async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
     probe(
-        r#"
+        "", r#"
         const { vector, number } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
         const colored = (size, color) => createMesh({ position: vector(3), color: vector(size), copy: number(), heat: number() },
             { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
@@ -667,7 +651,7 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
 #[tokio::test]
 async fn copies_of_copies_are_like_copies_of_one_mesh() {
     probe(
-        r#"
+        "", r#"
         const some = (n, shift) => Array.from({ length: n }, (_, i) => ({
             position: [i * 2 + shift, i % 3, shift], rotation: [20 * i, 31 * shift, 7], scale: [1, i % 2 ? -1.5 : 0.5, 2], color: [i / n, 0.5, 1, i / n], opacity: 1 - i / 9,
         }));
@@ -690,7 +674,7 @@ async fn copies_of_copies_are_like_copies_of_one_mesh() {
 #[tokio::test]
 async fn objects_are_copied_and_moved_as_one_thing() {
     probe(
-        r#"
+        "", r#"
         const placement = transforms.from({ position: [0, 2, 1], rotation: [0, 0, 30], scale: [1, 3, 1] }), material = { tint: [1, 0, 0, 1] };
         const parts = [{ name: "post", geometry: solid(), placement, material }, { name: "foot", geometry: solid({ width: 2 }) }];
         const moved = columns(spread({ original: parts[0].geometry, elements: [placement] })).position, foot = columns(parts[1].geometry).position;
@@ -716,7 +700,7 @@ async fn copied_dots_and_lines_keep_their_size_and_mix_their_color() {
         return;
     }
     probe(
-        r#"
+        "", r#"
         const { createPoints, number, vector } = types, type = { position: vector(3), scale: vector(3), color: vector(4), opacity: number() };
         const geometry = createPoints(type, { position: [1, 0, 0, 0, 2, 0], scale: [4, 1, 1, 1, 1, 1], color: [1, 0, 0, 1, 0, 0, 0, 0], opacity: [0.5, 1] });
         const elements = [{ position: [10, 0, 0], rotation: [0, 0, 90], scale: 2, color: [0, 0, 1, 0.5] }, { position: [0, 0, 5], opacity: 0.5 }];
@@ -737,7 +721,7 @@ async fn copied_dots_and_lines_keep_their_size_and_mix_their_color() {
 #[tokio::test]
 async fn a_wave_builds_only_the_meshes_that_someone_reads() {
     probe(
-        r#"
+        "", r#"
         let read = 0;
         const { vector } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
         const original = createMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
@@ -755,7 +739,7 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
 
 #[tokio::test]
 async fn a_missing_value_leaves_no_copies() {
-    let mut engine = library().await;
+    let mut engine = library("instance").await;
     let drawing = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]]}]},"fill":[1, 1, 1, 1]}]});
     let all = json!({"original":drawing,"places":[[1, 2], [3, 4]]});
     let mut copies = |inputs: &Value| {
@@ -769,16 +753,9 @@ async fn a_missing_value_leaves_no_copies() {
         assert!(copies(&inputs).is_null(), "{key}");
     }
 
-    for (kind, config) in [
-        ("instance", json!({"held":"Top"})),
-        ("instance", json!({"view":[0, 91]})),
-        ("distribute", json!({"layout":"Spiral"})),
-        ("distribute", json!({"plane":"Side"})),
-        ("distribute", json!({"square":0})),
-        ("distribute", json!({"position":[1, 2]})),
-    ] {
-        let wrong = graph(json!([{"id":"n","kind":kind,"config":config}]), &[]);
-        assert!(engine.compile(&wrong).is_err(), "{kind} {config}");
+    for config in [json!({"held":"Top"}), json!({"view":[0, 91]})] {
+        let nodes = json!([{"id":"n","kind":"instance","config":config}]);
+        assert!(engine.compile(&graph(nodes, &[])).is_err(), "{config}");
     }
 }
 

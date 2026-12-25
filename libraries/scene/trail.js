@@ -1,6 +1,6 @@
 import { array, createPoints, input, number, plural, ui, union, vector } from "@gemma/core";
-import { lookAround, solidScreen } from "./copies-screen.js";
-import { angles, home } from "./orbit.js";
+import { solidScreen } from "./copies-screen.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { spot, spots } from "./places.js";
 import { portrait, width } from "./portrait.js";
 import { linesShape } from "./shapes.js";

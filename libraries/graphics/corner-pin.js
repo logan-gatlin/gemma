@@ -21,7 +21,7 @@ ${Array.from({ length: count }, (_, i) => `    ${i === count - 1 ? "default" : `
     }`).join("\n")}
   }
 }`;
-const { abs, ceil, hypot, log2, max, min, round } = Math;
+const { ceil, hypot, log2, max, min } = Math;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }) => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -71,14 +71,6 @@ function pinned(image, points) {
 const face = { width: 266, height: 182 }, margin = 26, near = 26, center = [face.width / 2, face.height / 2];
 const scaleOf = ({ width, height }) => min((face.width - 2 * margin) / width, (face.height - 2 * margin) / height);
 
-function moved(point, { dx, dy, shift }, scale, corner) {
-  return [dx * 26, -dy * 26].map((away, i) => {
-    if (!away) return point[i];
-    const next = point[i] + away / scale * (shift ? 0.1 : 1);
-    return !shift && corner && abs(next - corner[i]) * scale < 4 ? corner[i] : round(next);
-  });
-}
-
 export default {
   name: "Corner Pin",
   description: "Pull a picture into place by its four corners, to project it onto a wall or an object",
@@ -99,14 +91,14 @@ export default {
     return { image: `${points}` === `${own(image.texture)}` ? image : pinned(image, points) };
   },
   actions: {
-    pull({ start, inputs: { image }, data: { i }, ...event }) {
-      if (!image) return {};
-      const points = cornersOf(start.corners, image.texture), still = !event.dx && !event.dy;
-      return { selected: i, ...!still && { corners: points.with(i, moved(points[i], event, scaleOf(image.texture), own(image.texture)[i])) } };
+    pull({ start, inputs: { image }, data: { i }, dx, dy, moved }) {
+      if (!image || !dx && !dy) return { selected: i };
+      const points = cornersOf(start.corners, image.texture), home = own(image.texture)[i], unit = 1 / scaleOf(image.texture);
+      return { selected: i, corners: points.with(i, [dx, -dy].map((way, k) => moved(points[i][k], way, unit, { stops: [home[k]] }))) };
     },
-    move({ start, inputs: { image }, dx, dy, shift }) {
+    move({ start, inputs: { image }, dx, dy, moved }) {
       if (!image || !dx && !dy) return {};
-      const by = moved([0, 0], { dx: dx * face.width / 26, dy: dy * face.height / 26, shift }, scaleOf(image.texture));
+      const by = [dx, -dy].map(way => moved(0, way, 1 / scaleOf(image.texture)));
       return { corners: cornersOf(start.corners, image.texture).map(point => point.map((n, i) => n + by[i])) };
     },
     place({ config, inputs: { image }, path: [i, axis], value }) {

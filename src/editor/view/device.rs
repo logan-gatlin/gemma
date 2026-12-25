@@ -1,7 +1,7 @@
 use super::{
     super::controls::Target,
     super::surface::Outlet,
-    menu::{Choice, Item, Line, Whose, paragraphs},
+    menu::{Choice, Item, Whose},
     *,
 };
 
@@ -69,18 +69,26 @@ impl Editor {
         config.get(&target.key)?.as_str()
     }
 
-    pub(super) fn device_lines(&self, target: &Target, of: Outlet, found: &[String]) -> Vec<Line> {
+    pub(super) fn device_choices(
+        &self,
+        target: &Target,
+        of: Outlet,
+        found: &[String],
+    ) -> Vec<Choice> {
         let device = self.device(target).unwrap_or_default();
         let choice = |name: &str, text: &str| {
             let item = Item::Device(target.clone(), name.to_owned());
-            let choice = Choice::new(item, text);
-            if name == device {
-                choice.icon("check.svg")
-            } else {
-                choice
+            Choice {
+                chosen: name == device,
+                ..Choice::new(item, text)
             }
         };
-        let mut names: Vec<Line> = found.iter().map(|name| choice(name, name).into()).collect();
+        let usual = match of {
+            Outlet::Sound | Outlet::Microphone => "System default",
+            Outlet::Camera | Outlet::Midi | Outlet::Serial => "No device",
+        };
+        let mut list = vec![choice("", usual)];
+        list.extend(found.iter().map(|name| choice(name, name)));
         let screen = of == Outlet::Camera && screen_kind(device).is_some();
         if !device.is_empty() && !screen && !found.iter().any(|name| name == device) {
             let trouble = match of {
@@ -89,20 +97,15 @@ impl Editor {
                 }
                 Outlet::Camera | Outlet::Midi | Outlet::Serial => "Not connected",
             };
-            names.push(choice(device, device).unless(Some(trouble.into())).into());
+            list.push(choice(device, device).unless(Some(trouble.into())));
         }
-        let usual = match of {
-            Outlet::Sound | Outlet::Microphone => "System default",
-            Outlet::Camera | Outlet::Midi | Outlet::Serial => "No device",
-        };
-        let mut screens = vec![];
         if of == Outlet::Camera && cfg!(target_os = "linux") {
             if let Some(kind) = screen_kind(device) {
-                screens.push(choice(device, kind).into());
+                list.push(choice(device, kind));
             }
             let item = Item::Screen(target.clone());
-            screens.push(Choice::new(item, "Screen or window…").into());
+            list.push(Choice::new(item, "Screen or window"));
         }
-        paragraphs([vec![choice("", usual).into()], names, screens])
+        list
     }
 }

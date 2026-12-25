@@ -28,15 +28,11 @@ function fit(settings) {
 }
 
 function slide(key, along) {
-  return ({ start, inputs, connected, dx, dy }) => {
+  return ({ start, inputs, connected, dx, dy, moved }) => {
     const settings = settingsOf(start, inputs, connected);
-    if ((key === "target" && settings.oriented) || connected.includes(key)) return {};
-    const reach = Math.max(start.reach, fit(settings)), snap = reach / 200;
-    const move = { 0: dx, 1: -dy, 2: dy }, place = [...start[key]];
-    for (const i of along) {
-      const moved = place[i] + move[i] * grip * reach / throwOf;
-      place[i] = Number((Math.round(moved / snap) * snap).toPrecision(10));
-    }
+    if (!dx && !dy || key === "target" && settings.oriented || connected.includes(key)) return {};
+    const reach = Math.max(start.reach, fit(settings)), place = [...start[key]], way = [dx, -dy, dy];
+    for (const i of along) place[i] = moved(place[i], way[i], reach / throwOf);
     return { [key]: place, reach: Math.max(reach, gp.roundUp(Math.max(closest, ...place.map(Math.abs)))) };
   };
 }
@@ -49,15 +45,15 @@ function zoom(factor) {
 }
 
 function orbit({ start, inputs, connected, dx, dy }) {
-  if (connected.includes("position")) return {};
+  if (!dx && !dy || connected.includes("position")) return {};
   const { position, target, up } = settingsOf(start, inputs, connected);
   if (!target) return {};
   const offset = minus(position, target), distance = Math.hypot(...offset);
   if (!distance) return {};
   const { right, up: ahead } = aim([0, 0, 0], up, [0, 0, -1]);
-  const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI;
+  const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI / width;
   const limit = 89.5 * Math.PI / 180;
-  const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
+  const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2 / glass, -limit, limit);
   const flat = distance * Math.cos(height), snap = 10 ** (Math.floor(Math.log10(distance)) - 3);
   return { position: target.map((n, i) => {
     const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i];

@@ -2546,7 +2546,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), other);
 
             drop(desk);
-            let desk = Desk::on(Worker::start_on(file.clone())).await;
+            let desk = Desk::on(Worker::start_file(Paths::of(&file, None), file.clone())).await;
             at_home(&desk, &one);
             assert_eq!((desk.project(), desk.value()), ("One", 5));
             fs::remove_file(two.join("nodes/extra.js")).unwrap();

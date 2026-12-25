@@ -5947,6 +5947,43 @@ impl Window {
         Ok(())
     }
 
+    /// Paint pieces of an alpha mask that `draw` makes the first time it is needed, one byte
+    /// for each pixel. Each piece is a part of the mask, moved by a transformation in device
+    /// pixels that starts from the mask lying at the origin of the window.
+    pub fn paint_mask(
+        &mut self,
+        name: SharedString,
+        size: Size<DevicePixels>,
+        draw: impl Fn() -> Vec<u8>,
+        pieces: impl IntoIterator<Item = (Bounds<DevicePixels>, TransformationMatrix, Hsla)>,
+    ) -> Result<()> {
+        self.invalidator.debug_assert_paint();
+
+        let key = RenderSvgParams { path: name, size }.into();
+        let Some(tile) = self
+            .sprite_atlas
+            .get_or_insert_with(key, &mut || Ok(Some((size, Cow::Owned(draw())))))?
+        else {
+            return Ok(());
+        };
+        let content_mask = self.snapped_content_mask();
+        let opacity = self.element_opacity();
+        for (part, transformation, color) in pieces {
+            let mut tile = tile;
+            tile.bounds = part + tile.bounds.origin;
+            self.next_frame.scene.insert_primitive(MonochromeSprite {
+                order: 0,
+                animation: SpriteAnimationId::NONE,
+                bounds: part.map(Into::into),
+                content_mask,
+                color: color.opacity(opacity),
+                tile,
+                transformation,
+            });
+        }
+        Ok(())
+    }
+
     /// Paint an image into the scene for the next frame at the current z-index.
     /// This method will panic if the frame_index is not valid
     ///

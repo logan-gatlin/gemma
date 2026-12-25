@@ -1,13 +1,13 @@
 import { choice, clamp, input, instruments, number, plural, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { joins, knot, path, rectangle } from "@gemma/graphics";
-import { grasp, lookAround, solidGlass } from "./solid-view.js";
+import { solidGlass } from "./solid-view.js";
 import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
 
-const { PI, abs, atan2, floor, hypot, log10, max, min, round } = Math;
+const { PI, abs, atan2, hypot, max, min } = Math;
 
 const bend = { contours: [{ closed: false, knots: [
   knot([-180, -80]), knot([-40, -80], [0, 0], [0, 105]), knot([100, 80], [-95, 0]), knot([180, 80]),
@@ -23,22 +23,20 @@ function faultOf(path, profile) {
   return profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
 }
 
-const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
+const slide = name => ({ start, config, connected, inputs, dx, dy, settled }) => {
   const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : inputs;
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
   const { at, right, up } = lookAt({ ...start, curveSteps: inputs.curveSteps }, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
-  const ends = { start: clamp(inputs.start ?? 0), end: clamp(inputs.end ?? 1) }, travel = [dx, dy].map(n => n * grasp * (shift ? 0.1 : 1));
-
+  const ends = { start: clamp(inputs.start ?? 0), end: clamp(inputs.end ?? 1) };
   const spots = { start: spot(ends.start), end: spot(ends.end) };
-  const both = !["start", "end"].some(key => connected.includes(key)) && hypot(spots.start[0] - spots.end[0], spots.start[1] - spots.end[1]) < 4;
   let held = name;
-  if (both) {
-    const [x, y] = way.at(ends.end * way.length).tangent, forward = travel[0] * (x * right[0] + y * right[1]) - travel[1] * (x * up[0] + y * up[1]);
+  if (!["start", "end"].some(key => connected.includes(key)) && hypot(spots.start[0] - spots.end[0], spots.start[1] - spots.end[1]) < 4) {
+    const [x, y] = way.at(ends.end * way.length).tangent, forward = dx * (x * right[0] + y * right[1]) - dy * (x * up[0] + y * up[1]);
     held = forward > 0 === ends.end - ends.start > 0.5 ? "start" : "end";
   }
 
-  const [from, to] = held === "start" ? [0, ends.end] : [ends.start, 1], hand = vectors.plus(spots[held], travel), count = 400;
+  const [from, to] = held === "start" ? [0, ends.end] : [ends.start, 1], hand = vectors.plus(spots[held], [dx, dy]), count = 400;
   const points = Array.from({ length: count + 1 }, (_, i) => spot(from + (to - from) * i / count));
   const strides = points.slice(1).map(([x, y], i) => hypot(x - points[i][0], y - points[i][1])), long = strides.reduce((sum, n) => sum + n, 0);
   if (!long) return {};
@@ -50,15 +48,14 @@ const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
   const now = held === name ? clamp(config[held]) : ends[held], pace = long / (to - from), cost = ({ share, off }) => off + 0.15 * abs(share - now) * pace;
   let best = near.reduce((best, spot, i) => cost(spot) < cost(near[best]) ? i : best, 0);
   for (const way of [-1, 1]) while (near[best + way]?.off < near[best].off) best += way;
-  const step = 10 ** floor(log10((shift ? 0.2 : 2) / pace)), value = max(from, min(to, Number((round(near[best].share / step) * step).toPrecision(12))));
-  return both ? { ...ends, [held]: value } : { [held]: value };
+  const value = max(from, min(to, settled(near[best].share, 1 / pace)));
+  return { [held]: value };
 };
 
-function turnDie({ start, config, from, dx, dy, shift }) {
-  const [x, y] = [from.x - 0.5, 0.5 - from.y], [a, b] = [x + dx, y - dy], step = shift ? 15 : 1;
-  if (!dx && !dy || hypot(a, b) < 0.05) return {};
-  const turn = atan2(b * x - a * y, a * x + b * y) * 180 / PI, rotation = round((start.rotation + turn) / step) * step;
-  return { rotation: rotation + 360 * round((config.rotation - rotation) / 360) };
+function turnDie({ start, config, from, dx, dy, turned }) {
+  const [x, y] = [from.x - die / 2, die / 2 - from.y], [a, b] = [x + dx, y - dy];
+  if (!dx && !dy || hypot(a, b) < 3) return {};
+  return { rotation: turned(start.rotation + atan2(b * x - a * y, a * x + b * y) * 180 / PI, config.rotation) };
 }
 
 export default {

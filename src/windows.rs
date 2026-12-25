@@ -18,9 +18,11 @@ mod direct {
         None
     }
 }
+mod mark;
 mod pages;
 mod paint;
 
+use mark::ROUND;
 use paint::{Gpu, Link};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,7 +30,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     io::{self, Write},
     path::PathBuf,
-    sync::{Arc, PoisonError, atomic::Ordering::Relaxed, mpsc},
+    sync::{Arc, MutexGuard, PoisonError, atomic::Ordering::Relaxed, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -152,17 +154,68 @@ struct Shown {
     pressed: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Menu {
+    from: [f64; 2],
+    middle: [f64; 2],
+    scale: f64,
+    open: bool,
+    lit: bool,
+}
+
+impl Menu {
+    fn new(from: [f64; 2], room: [f64; 2], scale: f64) -> Self {
+        let edge = (ROUND + 10.) * scale;
+        let inside = |n: usize| from[n].min(room[n] - edge).max(edge);
+        Self {
+            from,
+            middle: [inside(0), inside(1)],
+            scale,
+            open: true,
+            lit: true,
+        }
+    }
+
+    fn holds(&self, [x, y]: [f64; 2]) -> bool {
+        let near = |to: [f64; 2], far: f64| (x - to[0]).hypot(y - to[1]) < far * self.scale;
+        self.open && (near(self.middle, ROUND) || near(self.from, 4.))
+    }
+}
+
 impl Shown {
+    fn room(&self) -> [f64; 2] {
+        let room = self.window.surface_size();
+        [room.width, room.height].map(f64::from)
+    }
+
+    fn menu(&self) -> MutexGuard<'_, Menu> {
+        self.link
+            .menu
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake(&mut self) {
+        if self.rests.is_none() {
+            self.window.set_cursor_visible(true);
+        }
+        self.rests = Some(Instant::now() + REST);
+    }
+
+    fn sleep(&mut self) {
+        self.rests = None;
+        self.window.set_cursor_visible(false);
+        self.menu().open = false;
+    }
+
     fn point(&mut self, to: PhysicalPosition<f64>, pressed: bool) {
         (self.pointer, self.pressed) = ([to.x, to.y], pressed);
-        let room = self.window.surface_size();
-        let room = [room.width, room.height].map(f64::from);
         let picture = *self
             .link
             .picture
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let (at, size) = placed(self.pointer, room, picture);
+        let (at, size) = placed(self.pointer, self.room(), picture);
         say(&Word::Pointed { at, size, pressed });
     }
 }
@@ -374,8 +427,7 @@ impl ApplicationHandler for Windows {
         let now = Instant::now();
         for shown in self.shown.values_mut() {
             if shown.rests.is_some_and(|rests| rests <= now) {
-                shown.rests = None;
-                shown.window.set_cursor_visible(false);
+                shown.sleep();
             }
         }
         let rests = self.shown.values().filter_map(|shown| shown.rests).min();
@@ -402,20 +454,41 @@ impl ApplicationHandler for Windows {
                 ..
             } => {
                 shown.point(position, shown.pressed);
-                if shown.rests.is_none() {
-                    shown.window.set_cursor_visible(true);
-                }
-                shown.rests = Some(Instant::now() + REST);
+                shown.wake();
+                let mut menu = shown.menu();
+                menu.lit = menu.holds(position.into());
                 return;
             }
             WindowEvent::PointerButton {
                 state,
                 position,
                 primary: true,
-                button: ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. },
+                button,
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
+                let right = match button {
+                    ButtonSource::Mouse(MouseButton::Right) => true,
+                    ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. } => false,
+                    _ => return,
+                };
+                let open = shown.menu().open;
+                if pressed && shown.menu().holds(position.into()) {
+                    let monitor = monitor.clone();
+                    return self.close(monitor, Word::Closed);
+                }
+                if pressed && (open || right) {
+                    if right {
+                        let scale = shown.window.scale_factor();
+                        *shown.menu() = Menu::new(position.into(), shown.room(), scale);
+                    } else {
+                        shown.menu().open = false;
+                    }
+                    return shown.wake();
+                }
+                if right {
+                    return;
+                }
                 if pressed {
                     shown.window.focus_window();
                 }
@@ -445,6 +518,17 @@ fn the_mouse_counts_in_pixels_of_the_picture() {
         placed([1500., 1080.], room, square),
         ([270., -270.], [540., 540.])
     );
+}
+
+#[test]
+fn one_right_click_never_closes_and_two_in_one_place_do() {
+    let room = [1920., 1080.];
+    let corner = [1., 1079.];
+    assert!(!Menu::default().holds(corner));
+    let menu = Menu::new(corner, room, 1.);
+    assert_eq!(menu.middle, [57., 1023.]);
+    assert!(menu.holds(corner) && menu.holds([90., 1000.]));
+    assert!(!menu.holds([20., 1060.]) && !menu.holds([200., 900.]));
 }
 
 #[test]

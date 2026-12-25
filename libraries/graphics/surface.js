@@ -113,12 +113,12 @@ export function surface(image, radius, edge) {
   if (!(radius > 0) || !(edge > 0)) return image;
   const { width, height } = image.texture, tone = pass({ width, height, images: [image], code: tones });
   if (radius <= near) return pass({ width, height, images: [image, tone], code: direct, settings: { radius, edge: 2.5 * edge } });
-  const count = min(32, max(2, ceil(1 / edge) + 1)), longest = max(width, height), wide = min(radius, 2 * longest);
+  const count = min(32, max(6, ceil(1 / edge) + 1)), apart = 1 / (count - 1), longest = max(width, height), wide = min(radius, 2 * longest);
   const by = max(2, wide / 6, (sqrt(count) + 2) * longest / 8192), small = [width, height].map(n => max(2, round(n / by)));
   const across = ceil(sqrt(count * small[1] / small[0])), tiles = [across, ceil(count / across)], also = { mass: { format: "rgba16f", value: "vec4f(mass, 1)" } };
   const steps = floor(log2(max(1, min(by / 2, 8192 / max(small[0] * tiles[0], small[1] * tiles[1])))));
   const atlas = by => ({ width: by * small[0] * tiles[0], height: by * small[1] * tiles[1], also });
-  let left = steps, { image: sum, mass } = passes({ ...atlas(2 ** steps), images: [image, tone], code: sort, settings: { small: small.map(n => 2 ** steps * n), tiles, count, edge: max(2 * edge, 1 / (count - 1)) } });
+  let left = steps, { image: sum, mass } = passes({ ...atlas(2 ** steps), images: [image, tone], code: sort, settings: { small: small.map(n => 2 ** steps * n), tiles, count, edge: sqrt(max(apart * apart, 6.25 * edge * edge - apart * apart)) } });
   while (left > 0) {
     const by = min(2, left);
     left -= by;

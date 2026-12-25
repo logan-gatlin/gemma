@@ -1,7 +1,6 @@
 import { choice, input, transform, transforms, ui, union, vector } from "@gemma/core";
 import { depths } from "./placing.js";
 import { project } from "./stage.js";
-import { snap } from "./table.js";
 import { scope } from "./scope.js";
 
 const kinds = ["Point", "Direction", "Normal"], ways = ["To world", "To local"];
@@ -43,13 +42,9 @@ export default {
     return { result: convert({ through, point, kind, to }).value };
   },
   actions: {
-    move({ start, dx, dy, shift, data: { unit, solid } }) {
-      if (!dx && !dy) return {};
-      const [u, v] = solid ? project([1, 0, 0]) : [1, 0];
-      const sy = solid ? project([0, 1, 0])[1] : -1;
-      const x = dx * unit / u, y = (dy * unit - x * v) / sy;
-      const step = shift ? unit / 24 : unit / 480;
-      return { point: [x ? snap(start.point[0] + x, step) : start.point[0], y ? snap(start.point[1] + y, step) : start.point[1], start.point[2]] };
+    move({ start: { point }, dx, dy, moved, data: { unit, solid } }) {
+      const [u, v] = solid ? project([1, 0, 0]) : [1, 0], sy = solid ? project([0, 1, 0])[1] : -1, across = dx / u;
+      return { point: [moved(point[0], across, unit), moved(point[1], (dy - across * v) / sy, unit), point[2]] };
     },
   },
   display(context) {

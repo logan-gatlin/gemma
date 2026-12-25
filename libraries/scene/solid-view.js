@@ -1,13 +1,11 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
-import { behind, counts, orbit, scaleBar, shade, turned } from "./orbit.js";
+import { behind, counts, orbit, scaleBar, shade } from "./orbit.js";
 import { digits } from "./viewer.js";
 import { grip } from "@gemma/graphics/board.js";
 
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 const width = 322, height = 228, center = [width / 2, 106], radius = 94;
 const jacks = { path: 24, mesh: 109 };
-export const grasp = 18;
-export const lookAround = drag => turned(drag, [width, height]);
 const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5;
 
 const spanOf = ({ stops }) => [stops[0].u, stops.at(-1).u];
@@ -264,6 +262,6 @@ export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], 
   });
   const glass = gp.div().sizeFull().relative()
     .child(gp.div().absolute().inset(0).child(panel).cursor("grab").onDrag(ui.action("look")))
-    .children(handles.map(({ at, action }) => grip(at, action, grasp / 2)));
+    .children(handles.map(({ at, action }) => grip(at, action, 9)));
   return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

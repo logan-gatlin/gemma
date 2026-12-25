@@ -1,15 +1,13 @@
 use crate::common::library_node;
-use crate::shown::look;
+use crate::hand::Hand;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
-async fn prepare(mut engine: Engine) -> Engine {
-    for kind in ["camera", "lens", "project-point"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
+async fn prepare(mut engine: Engine, kind: &str) -> Engine {
+    engine.register(kind, library_node(kind)).await.unwrap();
     let points = "export default {
         config: { value: [] }, validate: { value: array(vector(3)) },
         outputs: { value: array(vector(3)), first: vector(3) },
@@ -18,38 +16,41 @@ async fn prepare(mut engine: Engine) -> Engine {
     engine.register("points", points).await.unwrap();
     let balls = format!("export {{ default }} from '{ROOT}/tests/fixtures/balls.js';");
     engine.register("balls", balls).await.unwrap();
+    let view = format!(
+        "import {{ role }} from '@gemma/core';
+        import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.js';
+        export default {{
+            inputs: {{ lens: role('optional', lensShape) }},
+            config: {{ ...stand, ...optics, projection: 'Perspective' }}, outputs: {{ camera: cameraShape }},
+            execute({{ inputs, connected, config }}) {{
+                const lens = connected.includes('lens') ? inputs.lens : config;
+                return {{ camera: createCamera({{ ...stand, up: [0, 1, 0], ...config, ...lens, lens: lens.projection }}) }};
+            }},
+        }}"
+    );
+    engine.register("view", view).await.unwrap();
     engine
 }
 
-async fn library() -> Engine {
-    prepare(Engine::new().unwrap()).await
+async fn library(kind: &str) -> Engine {
+    prepare(Engine::new().unwrap(), kind).await
 }
 
-async fn editor() -> Engine {
+async fn editor(kind: &str) -> Engine {
     let prelude = include_str!("../src/prelude.js");
-    prepare(Engine::for_editor(prelude, Duration::from_secs(5)).unwrap()).await
+    prepare(
+        Engine::for_editor(prelude, Duration::from_secs(5)).unwrap(),
+        kind,
+    )
+    .await
 }
 
 fn values(value: Value) -> Values {
     serde_json::from_value(value).unwrap()
 }
 
-fn camera(engine: &mut Engine, mut config: Value) -> Value {
-    let lens = [
-        "projection",
-        "viewAngle",
-        "orthoHeight",
-        "frame",
-        "clipping",
-    ];
-    let settings = config.as_object_mut().unwrap();
-    let lens = lens.iter().filter_map(|key| settings.remove_entry(*key));
-    let lens = engine.execute("lens", &lens.collect(), &Values::new());
-    let result = engine.execute(
-        "camera",
-        &values(config),
-        &lens.unwrap().into_iter().collect(),
-    );
+fn camera(engine: &mut Engine, kind: &str, config: Value, inputs: Value) -> Value {
+    let result = engine.execute(kind, &values(config), &values(inputs));
     result.unwrap()["camera"].clone()
 }
 
@@ -77,11 +78,8 @@ fn close(a: &Value, b: &Value) -> bool {
 
 #[tokio::test]
 async fn every_wired_input_takes_over_its_setting() {
-    let mut engine = library().await;
-    let mut view = |inputs: Value| {
-        let result = engine.execute("camera", &Values::new(), &values(inputs));
-        result.unwrap()["camera"].clone()
-    };
+    let mut engine = library("camera").await;
+    let mut view = |inputs: Value| camera(&mut engine, "camera", json!({}), inputs);
     assert_eq!(
         view(json!({"position": [1, 2, 3]}))["eye"],
         json!([1, 2, 3])
@@ -100,14 +98,14 @@ async fn every_wired_input_takes_over_its_setting() {
 
 fn front(lens: &str) -> Value {
     json!({
-        "position": [0, 0, 10], "target": [0, 0, 0], "projection": lens, "viewAngle": 90, "orthoHeight": 20,
-        "frame": [200, 100], "clipping": [1, 100],
+        "position": [0, 0, 10], "target": [0, 0, 0], "projection": lens, "angle": 90, "height": 20,
+        "frame": [200, 100], "clip": [1, 100],
     })
 }
 
 #[tokio::test]
 async fn landmarks_fall_where_the_lens_puts_them() {
-    let mut engine = library().await;
+    let mut engine = library("project-point").await;
     let shared = [
         ([0., 0., 0.], [0., 0.], 10., true),
         ([10., 5., 0.], [50., 25.], 10., true),
@@ -136,7 +134,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
         ("Perspective", &perspective[..]),
         ("Orthographic", &orthographic),
     ] {
-        let view = camera(&mut engine, front(lens));
+        let view = camera(&mut engine, "view", front(lens), json!({}));
         assert!(close(&view["height"], &json!(20)), "{view}");
         for &(point, position, depth, visible) in shared.iter().chain(own) {
             let seen = project(&mut engine, &view, json!(point));
@@ -145,17 +143,18 @@ async fn landmarks_fall_where_the_lens_puts_them() {
             assert!(close(&found, &expected), "{lens} {point:?}: {found}");
         }
     }
-    let view = camera(&mut engine, front("Perspective"));
-    let missing = project(&mut engine, &view, Value::Null);
-    assert_eq!(
-        json!(missing),
-        json!({"screen": null, "depth": null, "visible": null})
-    );
+    let view = camera(&mut engine, "view", front("Perspective"), json!({}));
+    for (view, point) in [(&view, Value::Null), (&Value::Null, json!([0, 0, 0]))] {
+        assert_eq!(
+            json!(project(&mut engine, view, point)),
+            json!({"screen": null, "depth": null, "visible": null})
+        );
+    }
 }
 
 #[tokio::test]
 async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
-    let mut engine = library().await;
+    let mut engine = Engine::new().unwrap();
     let source = r#"
         import { createCamera, lenses, project, projectLine, unproject } from "VIEW";
         let seed = 1;
@@ -199,7 +198,7 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
 
 #[tokio::test]
 async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
-    let mut engine = library().await;
+    let mut engine = library("camera").await;
     let axes = |view: &Value| json!([view["right"], view["up"], view["forward"]]);
     for (config, expected) in [
         (
@@ -211,12 +210,18 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
             json!([[1, 0, 0], [0, 0, 1], [0, 1, 0]]),
         ),
     ] {
-        let view = camera(&mut engine, config.clone());
+        let view = camera(&mut engine, "camera", config.clone(), json!({}));
         assert!(close(&axes(&view), &expected), "{config}: {}", axes(&view));
     }
-    assert!(camera(&mut engine, json!({"position":[1,2,3],"target":[1,2,3]})).is_null());
-    let unseen = project(&mut engine, &Value::Null, json!([0, 0, 0]));
-    assert_eq!(unseen["depth"], Value::Null);
+    let on_target = json!({"position":[1,2,3],"target":[1,2,3]});
+    assert!(camera(&mut engine, "camera", on_target, json!({})).is_null());
+    let reach = engine.resolve("camera", &values(json!({"reach":0})));
+    assert!(reach.is_err());
+}
+
+#[tokio::test]
+async fn every_lens_makes_a_camera() {
+    let mut engine = library("lens").await;
     for config in [
         json!({"viewAngle":0}),
         json!({"viewAngle":180}),
@@ -225,13 +230,11 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         json!({"clipping":[0,10]}),
         json!({"clipping":[10,10]}),
     ] {
-        assert!(!camera(&mut engine, config.clone()).is_null(), "{config}");
+        let result = engine.execute("lens", &values(config.clone()), &Values::new());
+        let lens = json!({"lens": result.unwrap()["lens"]});
+        let view = camera(&mut engine, "view", json!({}), lens);
+        assert!(!view.is_null(), "{config}");
     }
-    assert!(
-        engine
-            .resolve("camera", &values(json!({"reach":0})))
-            .is_err()
-    );
 }
 
 fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
@@ -246,11 +249,11 @@ fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
 
 #[tokio::test]
 async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
-    let mut engine = library().await;
+    let mut engine = library("project-point").await;
     for (tolerance, visible) in [(0., false), (70., false), (101., true)] {
         let graph = graph(
             json!([
-                {"id":"camera","kind":"camera"}, {"id":"balls","kind":"balls"},
+                {"id":"camera","kind":"view"}, {"id":"balls","kind":"balls"},
                 {"id":"project","kind":"project-point","config":{"tolerance":tolerance}},
             ]),
             &[
@@ -278,7 +281,7 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
 
 #[tokio::test]
 async fn points_on_a_surface_are_visible_at_any_slope() {
-    let mut engine = library().await;
+    let mut engine = library("project-point").await;
     let ground: Vec<_> = (0..400)
         .map(|i| {
             [
@@ -305,17 +308,13 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
         {
             let nodes = |points: Value, frame: Value| {
                 json!([
-                    {"id":"lens","kind":"lens","config":{"projection":lens}},
-                    {"id":"frame","kind":"lens","config":{"projection":lens,"frame":frame}},
-                    {"id":"camera","kind":"camera","config":{"position":eye}},
-                    {"id":"other","kind":"camera","config":{"position":eye}},
+                    {"id":"camera","kind":"view","config":{"projection":lens,"position":eye}},
+                    {"id":"other","kind":"view","config":{"projection":lens,"position":eye,"frame":frame}},
                     {"id":"balls","kind":"balls"}, {"id":"points","kind":"points","config":{"value":points}},
                     {"id":"project","kind":"project-point"}, {"id":"free","kind":"project-point"},
                 ])
             };
             let wires = [
-                ["lens", "lens", "camera", "lens"],
-                ["frame", "lens", "other", "lens"],
                 ["camera", "camera", "project", "camera"],
                 ["camera", "camera", "free", "camera"],
                 ["other", "camera", "balls", "camera"],
@@ -356,123 +355,59 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
     }
 }
 
-fn part<'a>(tree: &'a Value, action: &str) -> Option<&'a Value> {
-    match tree {
-        Value::Object(map) => {
-            let named = |key| map.get(key).is_some_and(|a: &Value| a["name"] == action);
-            if named("drag") || named("press") {
-                return Some(tree);
-            }
-            map.values().find_map(|value| part(value, action))
-        }
-        Value::Array(list) => list.iter().find_map(|value| part(value, action)),
-        _ => None,
-    }
-}
-
-fn place(face: &Value, action: &str) -> [f64; 2] {
-    let inset = &part(face, action).unwrap()["style"]["inset"];
-    ["left", "top"].map(|side| {
-        let text = inset[side].as_str().unwrap();
-        text.trim_end_matches("px").parse().unwrap()
-    })
-}
-
 #[tokio::test]
 async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
-    let engine = editor().await;
-    let mut g = graph(
-        json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[900,200,-300]]}}]),
-        &[],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["c".to_string()];
-    let mut drag = |g: &mut Graph, action: &str, dx: f64, dy: f64| {
-        live.update(g).unwrap();
-        live.refresh_at(&ids, Duration::ZERO).unwrap();
-        let face = look(&mut live, &ids, None).displays["c"].clone();
-        assert!(face["error"].is_null(), "{face}");
-        let mut patch = Values::new();
-        for (begin, share) in [(true, 0.), (false, 0.3), (false, 1.)] {
-            let event = json!({"gesture":"drag","x":0.5,"y":0.5,"dx":dx * share,"dy":dy * share,"begin":begin});
-            let Value::Object(moved) = json!(live.ui_action("c", action, &event).unwrap()) else {
-                unreachable!()
-            };
-            patch = moved.into_iter().collect();
-            g.nodes[0].config.extend(patch.clone());
-            live.update(g).unwrap();
-        }
-        live.refresh_at(&ids, Duration::ZERO).unwrap();
-        (
-            face,
-            patch,
-            look(&mut live, &ids, None).displays["c"].clone(),
-        )
-    };
-
-    for (action, dx, dy) in [
-        ("movePosition", 0.6, -1.3),
-        ("moveTarget", -1.1, 0.4),
-        ("raisePosition", 0., 0.7),
-        ("raiseTarget", 0., -0.9),
+    let still = [0., 0.];
+    let nodes = json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[900,200,-300]]}}]);
+    let mut hand = Hand::new(editor("camera").await, graph(nodes, &[]));
+    for (action, way) in [
+        ("movePosition", [17., -36.]),
+        ("moveTarget", [-31., 11.]),
+        ("raisePosition", [0., 20.]),
+        ("raiseTarget", [0., -25.]),
     ] {
-        let (before, patch, after) = drag(&mut g, action, dx, dy);
-        assert!(!patch.is_empty());
-        let ([x0, y0], [x1, y1]) = (place(&before, action), place(&after, action));
-        assert!((x1 - x0 - 28. * dx).abs() < 0.3, "{action}: {x0} to {x1}");
-        assert!((y1 - y0 - 28. * dy).abs() < 0.3, "{action}: {y0} to {y1}");
+        let from = hand.grip(action).unwrap();
+        hand.drag(action, still, &[way]);
+        let to = hand.grip(action).unwrap();
+        for i in [0, 1] {
+            let off = to[i] - from[i] - way[i];
+            assert!(off.abs() < 0.8, "{action}: {from:?} to {to:?}");
+        }
     }
-    let (_, patch, _) = drag(&mut g, "movePosition", 40., 40.);
-    let reach = patch["reach"].as_f64().unwrap();
+    hand.drag("movePosition", still, &[[1120., 1120.]]);
+    let reach = hand.setting("reach").as_f64().unwrap();
     for axis in [0, 2] {
-        let moved = patch["position"][axis].as_f64().unwrap();
-        assert!(moved > 1000. && moved <= reach, "{patch:?}");
+        let place = hand.setting("position")[axis].as_f64().unwrap();
+        assert!(place > 1000. && place <= reach, "{place} {reach}");
     }
 
-    g.nodes[0]
-        .config
-        .extend(values(json!({"position":[1,2,8],"target":[1,2,3]})));
-    let (_, patch, _) = drag(&mut g, "orbit", 0.1, 0.1);
-    let mut engine = library().await;
-    let view = camera(
-        &mut engine,
-        json!({"position":patch["position"],"target":[1,2,3]}),
-    );
-    let seen = project(&mut engine, &view, json!([1, 2, 4]))["screen"].clone();
-    assert!(
-        seen[0].as_f64() > Some(40.) && seen[1].as_f64() < Some(-20.),
-        "{seen}"
-    );
-    g.nodes[0]
-        .config
-        .extend(values(json!({"position":[1,2,8]})));
-    let (_, patch, _) = drag(&mut g, "orbit", -0.5, 0.);
-    assert!(close(&patch["position"], &json!([6, 2, 3])), "{patch:?}");
-    let (_, patch, _) = drag(&mut g, "orbit", 0., 30.);
-    let eye: [f64; 3] = serde_json::from_value(patch["position"].clone()).unwrap();
+    hand.set(json!({"position":[1,2,8],"target":[1,2,3]}));
+    hand.drag("orbit", still, &[[28., 16.]]);
+    let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
+    assert!(eye[0] < 0. && eye[1] > 2.5, "{eye:?}");
+    hand.set(json!({"position":[1,2,8]}));
+    hand.drag("orbit", still, &[[-142., 0.]]);
+    let eye = hand.setting("position");
+    assert!(close(eye, &json!([6, 2, 3])), "{eye}");
+    hand.drag("orbit", still, &[[0., 4000.]]);
+    let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
     assert!(eye[1] > 6.99 && eye[0] > 1., "{eye:?}");
 
-    g.nodes[0]
-        .config
-        .extend(values(json!({"position":[0,0,30000]})));
-    let (_, patch, _) = drag(&mut g, "closer", 0., 0.);
-    assert_eq!(patch["reach"], 50_000);
-    let (_, patch, _) = drag(&mut g, "wider", 0., 0.);
-    assert_eq!(patch["reach"], 500_000);
-    g.nodes[0]
-        .config
-        .extend(values(json!({"position":[0,0,3],"reach":5})));
-    let before = g.nodes[0].config.clone();
-    let (_, patch, _) = drag(&mut g, "raisePosition", 0., 0.);
-    assert_eq!(patch["position"], before["position"]);
+    hand.set(json!({"position":[0,0,30000]}));
+    for (action, reach) in [("closer", 50_000), ("wider", 100_000)] {
+        hand.act(action, json!({"gesture":"press"}));
+        assert_eq!(*hand.setting("reach"), reach);
+    }
+    hand.set(json!({"position":[0,0,3],"reach":5}));
+    assert_eq!(hand.drag("raisePosition", still, &[]), json!({}));
 
-    g = graph(
-        serde_json::to_value(&g).unwrap()["nodes"].clone(),
-        &[["p", "first", "c", "position"]],
-    );
+    hand.wire(&[["p", "first", "c", "position"]]);
     for action in ["movePosition", "raisePosition", "orbit"] {
-        let (face, patch, _) = drag(&mut g, action, 0.5, 0.5);
-        assert!(patch.is_empty(), "{action}: {patch:?}");
-        assert!(part(&face, action).unwrap()["drag"].is_null());
+        assert_eq!(
+            hand.drag(action, still, &[[14., 14.]]),
+            json!({}),
+            "{action}"
+        );
+        assert_eq!(hand.grip(action), None);
     }
 }

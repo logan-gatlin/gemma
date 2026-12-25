@@ -266,7 +266,6 @@ const instruments = (() => {
     });
     return ui.fixed(width, height, live ? panel.cursor("OperationNotAllowed") : drag ? panel.cursor("ew-resize").onDrag(drag) : panel);
   }
-  const slideFader = (at, { dx, shift }) => clamp(at + dx * track.width / track.w * (shift ? 0.1 : 1));
 
   const edge = paneEdge, grounds = {
     glass: { cut: well, ink: mint, quiet: low, axes: axisGlow, marks: ["#48605e", low], needle: mint },
@@ -340,12 +339,13 @@ const instruments = (() => {
     children.unshift(...layers);
     if (press && field) children.push(sideKey(press, height));
     if (ruled && field) {
+      const [min, max] = span, whole = look.format === "integer";
       children.push({
         style: {
           position: "Absolute", inset: { left: 100 * from / width + "%", top: length(0), bottom: length(0) },
           size: { width: 100 * (to - from) / width + "%" }, mouse_cursor: "ResizeLeftRight",
         },
-        drag: { ...ui.slide(field.binding, { min: span[0], max: span[1], step: field.rules.step ?? (look.format === "integer" ? 1 : (span[1] - span[0]) / 100) }), path: field.path },
+        drag: { ...ui.slide(field.binding, { min, max, step: field.rules.step ?? (whole ? 1 : (max - min) / 100), ...whole && { format: "integer" } }), path: field.path },
       });
     }
     return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...face, ...text, children } };
@@ -401,6 +401,6 @@ const instruments = (() => {
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, slideFader, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

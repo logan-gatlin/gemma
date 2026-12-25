@@ -1,17 +1,14 @@
-import { input, instruments, number, texture, ui, union, vector } from "@gemma/core";
+import { input, instruments, number, texture, ui, union, vector, vectors } from "@gemma/core";
 import { grip, pin } from "./board.js";
-import { height, largest, middle, slack } from "./ring.js";
+import { lever, middle, slack } from "./ring.js";
 import { smearer } from "./smear.js";
 import { stream } from "./stream.js";
 import { pushOf, reachOf } from "./warp.js";
 
-const { abs, atan2, cos, hypot, max, min, PI, round, sin, sqrt } = Math;
-const arm = height / 2 - 14, full = 100;
+const { atan2, cos, hypot, sin } = Math, full = 100;
 const line = smearer("fn moved(at: vec2f, t: f32) -> vec2f { return at + t * settings.motion; }\n");
-const armOf = (length, image) => arm * sqrt(min(1, length / largest(image)));
-const lengthOf = (long, image) => largest(image) * min(1, long / arm) ** 2;
 const tipOf = ([x, y], image) => {
-  const length = hypot(x, y), long = max(12, armOf(length, image)), way = length ? [x / length, -y / length] : [1, 0];
+  const length = hypot(x, y), long = lever.armOf(length, image), way = length ? [x / length, -y / length] : [1, 0];
   return way.map(n => n * long);
 };
 
@@ -37,12 +34,10 @@ export default {
     return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
   },
   actions: {
-    aim({ start, inputs, shift, dx, dy }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const by = 26 * (shift ? 0.1 : 1), [x, y] = tipOf(start.motion, inputs.image).map((n, i) => n + [dx, dy][i] * by);
-      const long = hypot(x, y), angle = atan2(-y, x), square = round(angle / (PI / 2)) * PI / 2;
-      const way = !shift && abs(angle - square) < 0.06 ? square : angle, length = long < 6 ? 0 : lengthOf(long, inputs.image);
-      return { motion: [cos(way), sin(way)].map(n => round(n * length) || 0) };
+    aim({ start, inputs: { image }, dx, dy, settled }) {
+      if (!image || !dx && !dy) return {};
+      const [x, y] = vectors.plus(tipOf(start.motion, image), [dx, dy]), long = hypot(x, y), unit = lever.radiusOf(long, image) / long;
+      return { motion: unit ? [x, -y].map(n => settled(n * unit, unit, [0])) : [0, 0] };
     },
   },
   display(context) {

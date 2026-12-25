@@ -72,12 +72,13 @@ export default {
     }) };
   },
   actions: {
-    wall({ start, dx, shift }) {
-      return dx ? { size: Number(sizeAt(part(start.size) + 2 * dx * plan.width / (plan.most - plan.least) * (shift ? 0.1 : 1)).toPrecision(3)) } : {};
+    wall({ start, dx, moved }) {
+      const from = part(start.size);
+      return { size: moved(start.size, dx, way => sizeAt(from + 2 * way / (plan.most - plan.least))) };
     },
-    end({ start, dx, shift }) {
+    end({ start, dx, moved }) {
       const view = viewOf(start.decay, 4);
-      return dx ? { decay: Number(clamp(start.decay + dx * fade.width / span * view * (shift ? 0.1 : 1), briefest, view).toFixed(2)) } : {};
+      return { decay: moved(start.decay, dx, view / span, { min: briefest, max: view }) };
     },
   },
   display(context) {

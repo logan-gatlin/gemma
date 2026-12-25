@@ -566,7 +566,7 @@ impl Editor {
                 this.submit_name(window, cx);
             }
         });
-        panel(WIDTH)
+        panel(300.)
             .children(heading.map(|heading: String| label(heading)))
             .children(choice)
             .child(field(&naming.field, submit))

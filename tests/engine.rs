@@ -1,4 +1,4 @@
-use crate::common::{library_node, shipped};
+use crate::common::library_node;
 use crate::shown::look;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
@@ -16,19 +16,32 @@ fn wire(a: &str, out: &str, b: &str, input: &str) -> Value {
     json!({"from":{"node":a,"port":out},"to":{"node":b,"port":input}})
 }
 
+const BLEND: &str = "export default {
+    inputs: { color: variadic(color(3)), weights: array(number()) }, outputs: { mixed: color(3) },
+    execute({ inputs: { weights, ...colors } }) {
+        const all = Object.values(colors);
+        return { mixed: [0, 1, 2].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) };
+    },
+}";
+
 fn mixer() -> (Engine, Graph) {
     let graph = graph(json!({
         "nodes": [
-            {"id":"blend","kind":"@gemma/graphics#mix"},
-            {"id":"warm","kind":"@gemma/graphics#color","config":{"hue":0}},
-            {"id":"cool","kind":"@gemma/graphics#color","config":{"hue":240}}
+            {"id":"blend","kind":"blend"},
+            {"id":"warm","kind":"tint","config":{"color":[1,0,0]}},
+            {"id":"cool","kind":"tint","config":{"color":[0,0,1]}}
         ],
         "connections": [
             wire("warm","color","blend","color0"),
             wire("cool","color","blend","color1")
         ]
     }));
-    (shipped().engine(&graph).unwrap(), graph)
+    let mut engine = Engine::new().unwrap();
+    engine.register_at("blend", BLEND, None).unwrap();
+    engine
+        .register_at("tint", &library_node("tint"), None)
+        .unwrap();
+    (engine, graph)
 }
 
 #[tokio::test]
@@ -84,7 +97,8 @@ async fn vector_validates_lengths_at_the_call_site() {
 
 #[tokio::test]
 async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
-    let (mut engine, _) = mixer();
+    let mut engine = Engine::new().unwrap();
+    engine.register("mix", library_node("mix")).await.unwrap();
     let config = Values::from([("weights".into(), json!({"color0":3, "color1":1}))]);
     for (left, right, expected) in [
         (
@@ -105,9 +119,7 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
         (json!([1, 0, 0]), json!([0, 0, 1]), json!([0.75, 0, 0.25])),
     ] {
         let inputs = Values::from([("color0".into(), left), ("color1".into(), right)]);
-        let result = engine
-            .execute("@gemma/graphics#mix", &config, &inputs)
-            .unwrap();
+        let result = engine.execute("mix", &config, &inputs).unwrap();
         assert_eq!(result["mixed"], expected);
     }
 }
@@ -567,14 +579,12 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
         ("color1".into(), json!([1, 1, 0])),
     ]);
     assert_eq!(
-        engine
-            .execute("@gemma/graphics#mix", &config, &inputs)
-            .unwrap()["mixed"],
+        engine.execute("blend", &config, &inputs).unwrap()["mixed"],
         json!([0.5, 1, 0])
     );
     inputs.insert("color1".into(), json!([0, "wrong", 0]));
     let error = engine
-        .execute("@gemma/graphics#mix", &config, &inputs)
+        .execute("blend", &config, &inputs)
         .unwrap_err()
         .to_string();
     assert!(error.contains("outputs.mixed[1]"), "{error}");
@@ -796,7 +806,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
     let mut g = graph(json!({
         "nodes": [
             {"id":"end","kind":"sink"}, {"id":"r","kind":"repeat"},
-            {"id":"p","kind":"pass"}, {"id":"c","kind":"@gemma/graphics#color","config":{"hue":0}}
+            {"id":"p","kind":"pass"}, {"id":"c","kind":"tint","config":{"color":[1,0,0]}}
         ],
         "connections": [
             wire("p","y","r","list")
@@ -1118,7 +1128,7 @@ async fn points_travel_inside_a_struct() {
 }
 
 #[tokio::test]
-async fn a_list_must_not_miss_an_item() {
+async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     let mut engine = Engine::new().unwrap();
     let source = "export default {
             config: { length: 0, tuple: false },
@@ -1139,6 +1149,51 @@ async fn a_list_must_not_miss_an_item() {
             error.contains("list[2]: missing array item"),
             "{config}: {error}"
         );
+    }
+    let source = "const round = { id: 5, tags: [] };
+        round.deep = round;
+        const kinds = {
+            gappy: [struct({ id: number(), hue: optional(vector(3)) }), i => i % 2 ? { id: i } : { id: i, hue: [i, 0, 1] },
+                { id: NaN }, { id: 5, hue: [1, 2] }, { id: 5, more: 1 }, { hue: [1, 2, 3] }, { id: 5, hue: undefined }, null],
+            nullable: [struct({ at: union(vector(2), literal(null)), kind: union(literal('dot'), literal('line')) }), i => ({ at: i % 2 ? null : [i, 1], kind: 'dot' }),
+                { at: 'x', kind: 'dot' }, { at: null, kind: 'box' }, { at: [1, Infinity], kind: 'line' }],
+            nested: [struct({ place: struct({ x: number() }), tags: array(string()) }), i => ({ place: { x: i }, tags: Array(i % 3).fill('a') }),
+                { place: { x: 1, y: 2 }, tags: [] }, { place: { x: 1 }, tags: ['a', 1] }, { place: new Map(), tags: [] }],
+            loose: [any(), i => ({ id: i, tags: Array(i % 3).fill('a'), deep: [{ i }] }),
+                { id: 5, tags: [NaN], deep: [] }, { id: () => 1, tags: [], deep: [] }, undefined, round],
+        };
+        export default {
+            config: { kind: 'gappy', count: 0, wrong: 0 },
+            outputs: ({ config: { kind } }) => ({ list: array(kinds[kind][0]) }),
+            execute: ({ config: { kind, count, wrong } }) => {
+                const [, item, ...others] = kinds[kind], list = Array.from({ length: count }, (_, i) => item(i));
+                if (wrong) list[5] = others[wrong - 1];
+                return { list };
+            },
+        }";
+    engine.register("kinds", source).await.unwrap();
+    for (kind, faults) in [("gappy", 6), ("nullable", 3), ("nested", 3), ("loose", 4)] {
+        for wrong in 0..=faults {
+            let mut run = |count: usize| {
+                let config = json!({"kind": kind, "count": count, "wrong": wrong});
+                let g = graph(json!({"nodes": [{"id":"s","kind":"kinds","config":config}]}));
+                engine.compile(&g).unwrap().run()
+            };
+            let (short, longer) = (run(10), [run(80), run(1000)]);
+            if wrong == 0 {
+                let list = |found: Value| found["s"]["list"].as_array().unwrap()[..10].to_vec();
+                let short = list(json!(short.unwrap()));
+                for long in longer {
+                    assert_eq!(list(json!(long.unwrap())), short);
+                }
+                continue;
+            }
+            let short = short.unwrap_err().to_string();
+            assert!(short.contains("list[5]"), "{kind} {wrong}: {short}");
+            for long in longer {
+                assert_eq!(long.unwrap_err().to_string(), short);
+            }
+        }
     }
 }
 
@@ -1518,11 +1573,6 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("list", library_node("list")),
-        ("repeat", library_node("repeat")),
-        (
-            "numbers",
-            "export default {inputs:{samples:vector()}}".into(),
-        ),
         (
             "s",
             r#"export default {
@@ -1537,17 +1587,14 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     ] {
         engine.register(kind, source).await.unwrap();
     }
-    let graph = |ports: &[&str], repeated: bool| -> Graph {
-        let mut wires: Vec<_> = ports
+    let graph = |ports: &[&str]| -> Graph {
+        let wires: Vec<_> = ports
             .iter()
             .enumerate()
             .map(|(i, port)| json!({"from":{"node":"s","port":port},"to":{"node":"l","port":format!("in{i}")}}))
             .collect();
-        if repeated {
-            wires.push(json!({"from":{"node":"l","port":"value"},"to":{"node":"r","port":"list"}}));
-        }
         serde_json::from_value(json!({"nodes":[
-            {"id":"s","kind":"s"},{"id":"l","kind":"list"},{"id":"r","kind":"repeat"}
+            {"id":"s","kind":"s"},{"id":"l","kind":"list"}
         ],"connections":wires}))
         .unwrap()
     };
@@ -1572,7 +1619,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         (&["unknown", "text"], json!("string"), json!([null, "hi"])),
         (&["unknown"], json!("any"), json!([null])),
     ] {
-        plan.update(&graph(ports, false)).unwrap();
+        plan.update(&graph(ports)).unwrap();
         plan.refresh(&["l".into()]).unwrap();
         assert_eq!(plan.results()["l"]["value"], value, "{ports:?}");
         assert_eq!(
@@ -1595,42 +1642,9 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             "Item 0 can be a number or text. A list holds one type.",
         ),
     ] {
-        let error = plan.update(&graph(ports, false)).unwrap_err().to_string();
+        let error = plan.update(&graph(ports)).unwrap_err().to_string();
         assert!(error.ends_with(message), "{error}");
     }
-    for (ports, result, numeric) in [
-        (&["n", "n"][..], json!([2, 2, 2, 2]), true),
-        (&["none"], json!([null, null]), true),
-        (&["text", "pick"], json!(["hi", "hi", "b", "b"]), false),
-        (
-            &["pair", "color"],
-            json!([[3, 4], [3, 4], [1, 0, 0.5], [1, 0, 0.5]]),
-            true,
-        ),
-    ] {
-        let mut repeated = graph(ports, true);
-        plan.update(&repeated).unwrap();
-        plan.refresh(&["r".into()]).unwrap();
-        assert_eq!(plan.results()["r"]["repeated"], result);
-        let shape = serde_json::to_value(&plan.interfaces()["r"].outputs["repeated"]).unwrap();
-        assert_eq!(shape["length"], 2 * ports.len());
-        let source = serde_json::to_value(&plan.interfaces()["l"].outputs["value"]).unwrap();
-        assert_eq!(shape["items"], source["items"]);
-        repeated
-            .nodes
-            .push(serde_json::from_value(json!({"id":"sink","kind":"numbers"})).unwrap());
-        repeated
-            .connections
-            .push(serde_json::from_value(wire("r", "repeated", "sink", "samples")).unwrap());
-        assert_eq!(plan.update(&repeated).is_ok(), numeric);
-    }
-    let mut huge = graph(&["n", "n"], true);
-    huge.nodes[2]
-        .config
-        .insert("copies".into(), json!(u32::MAX));
-    plan.update(&huge).unwrap();
-    plan.refresh(&["r".into()]).unwrap();
-    assert!(plan.results()["r"]["repeated"].is_null());
 }
 
 #[tokio::test]

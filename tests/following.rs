@@ -145,42 +145,39 @@ async fn history_reads_the_past_between_the_ticks() {
     }
 }
 
+async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Values {
+    let mut engine = Engine::new().unwrap();
+    let source = format!(
+        "export default {{ outputs: {{ value: number() }}, execute: () => ({{ value: {value} }}) }}"
+    );
+    engine.register("source", source).await.unwrap();
+    engine.register(kind, library_node(kind)).await.unwrap();
+    let graph: Graph = serde_json::from_value(json!({
+        "simulation_hz": 120,
+        "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":kind,"config":config}],
+        "connections": [{"from":{"node":"source","port":"value"},"to":{"node":"node","port":port}}],
+    }))
+    .unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let [half, two] = [0.5, 2.].map(Duration::from_secs_f64);
+    live.advance_to(half, 1000).unwrap();
+    live.leap_to(two).unwrap();
+    live.refresh_at(&["node".into()], two).unwrap();
+    live.results()["node"].clone()
+}
+
 #[tokio::test]
-async fn accumulate_and_history_count_the_ticks_that_a_leap_left_out() {
-    for (kind, port, out, config) in [
-        ("accumulate", "rate", "total", json!({})),
-        (
-            "history",
-            "value",
-            "history",
-            json!({"duration":1,"count":3}),
-        ),
-    ] {
-        let mut engine = Engine::new().unwrap();
-        let source = "export default { outputs: { t: number(), two: number() },
-            execute: () => ({ t: performance.now() / 1000, two: 2 }) }";
-        engine.register("source", source).await.unwrap();
-        engine.register("node", library_node(kind)).await.unwrap();
-        let from = if kind == "history" { "t" } else { "two" };
-        let graph: Graph = serde_json::from_value(json!({
-            "simulation_hz": 120,
-            "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":"node","config":config}],
-            "connections": [{"from":{"node":"source","port":from},"to":{"node":"node","port":port}}],
-        }))
-        .unwrap();
-        let mut live = engine.live(&graph).unwrap();
-        let [half, two] = [0.5, 2.].map(Duration::from_secs_f64);
-        live.advance_to(half, 1000).unwrap();
-        live.leap_to(two).unwrap();
-        live.refresh_at(&["node".into()], two).unwrap();
-        let found = &live.results()["node"][out];
-        if kind == "history" {
-            for (i, expected) in [1., 1.5, 2.].into_iter().enumerate() {
-                near(&found[i], expected, "history");
-            }
-        } else {
-            near(found, 4., "total");
-        }
+async fn accumulate_counts_the_ticks_that_a_leap_left_out() {
+    let found = after_a_leap("accumulate", "rate", "2", json!({})).await;
+    near(&found["total"], 4., "total");
+}
+
+#[tokio::test]
+async fn history_reads_the_ticks_that_a_leap_left_out() {
+    let config = json!({"duration":1,"count":3});
+    let found = after_a_leap("history", "value", "performance.now() / 1000", config).await;
+    for (i, expected) in [1., 1.5, 2.].into_iter().enumerate() {
+        near(&found["history"][i], expected, "history");
     }
 }
 

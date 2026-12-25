@@ -123,6 +123,9 @@ export default () => {
       if (this.far) return [[0, this.layout.read(this.held.map((column, f) => column.desk ? new Float64Array(sizeOf(this.layout.widths[f])) : column), 0)]];
       return this.places().map(i => [i, this.at(i)]);
     }
+    get rows() {
+      return this.layout.rows ? this.columns[0] : null;
+    }
     places() {
       if (!this.layout.loose) {
         let i = 0;
@@ -150,7 +153,8 @@ export default () => {
       return list.length === this.length && this.layout.holds(this.columns, list);
     }
     equals(other) {
-      if (other.layout !== this.layout) return !this.far && !other.far && !this.layout.bare && !other.layout.bare && this.holds(other.open());
+      if (!this.rows && other.rows) return other.equals(this);
+      if (this.rows || other.layout !== this.layout) return !this.far && !other.far && !this.layout.bare && !other.layout.bare && this.holds(other.rows ?? other.open());
       return other.length === this.length && this.held.every((column, c) => same(column, other.held[c]));
     }
     matches(i, other, j) {
@@ -162,7 +166,7 @@ export default () => {
   const isHoled = value => value !== null && typeof value === "object" && holes.has(value);
   const isNested = value => value !== null && typeof value === "object" && nests.has(value);
 
-  function pack(list, empties = holes.has(list)) {
+  function pack(list, empties = holes.has(list), more = () => []) {
     const { length } = list;
     if (length < LONG) return;
     const owner = owners.get(list);
@@ -173,7 +177,14 @@ export default () => {
       const { columns, skip, done } = grow(layout, length);
       return layout.fill(columns, list, i => empties && skip(i)) ? done() : undefined;
     }
-    return filled(layoutFor(first)) ?? filled(looseFor(list, first));
+    let made = filled(layoutFor(first)) ?? filled(looseFor(list, first));
+    if (!made && first != null) for (const layout of more(list)) made ??= filled(layout);
+    return made;
+  }
+
+  function again(value, layout, wide) {
+    const { columns, skip, done } = grow(layout, value.length), list = value.rows ?? value.open();
+    if (layout.fill(columns, list, skip, wide)) return !value.rows && layout.holds(columns, list) ? value : done();
   }
 
   function grow(layout, length) {
@@ -192,6 +203,7 @@ export default () => {
 
   function adopt(list, prior) {
     if (!isPacked(list) || !isPacked(prior) || list.layout !== prior.layout || list.length !== prior.length) return list;
+    if (list.rows) return list.equals(prior) ? prior : list;
     const columns = list.held.map((column, c) => same(column, prior.held[c]) ? prior.held[c] : column);
     if (columns.every((column, c) => column === prior.held[c])) return prior;
     return columns.every((column, c) => column === list.held[c]) ? list : new Packed(columns, list.layout, list.length, holes.has(list));
@@ -238,7 +250,7 @@ export default () => {
   function table(value, blanks) {
     if (tables.has(value)) return tables.get(value);
     let entries;
-    if (isPacked(value) && !(value.layout.loose && holes.has(value))) {
+    if (isPacked(value) && !value.rows && !(value.layout.loose && holes.has(value))) {
       entries = value.layout.fields.map((field, f) => [...field, value.held[f]]);
       if (value.layout.loose) for (const column of value.held) if (column.some(none)) gaps.add(column);
       if (holes.has(value)) for (const column of value.held) gaps.add(column);
@@ -251,7 +263,7 @@ export default () => {
   }
 
   function columnOf(value, name, type = "any") {
-    if (!isPacked(value)) return Array.isArray(value) ? pluck(value, name, type) : null;
+    if (!isPacked(value) || value.rows) return isPacked(value) || Array.isArray(value) ? pluck(value, name, type) : null;
     const { held, layout: { bare, fields, loose }, length } = value, holed = holes.has(value), f = fields.findIndex(([known]) => known === name);
     if (bare || f < 0) return null;
     const width = fields[f][1];
@@ -262,8 +274,8 @@ export default () => {
   }
 
   function pluck(value, name, type) {
-    const column = Array.from({ length: value.length }, (_, i) => {
-      const item = at(value, i), x = item && typeof item === "object" && !Array.isArray(item) && Object.hasOwn(item, name) ? item[name] : null;
+    const { rows } = value, column = Array.from({ length: value.length }, (_, i) => {
+      const item = rows ? rows[i] : at(value, i), x = item && typeof item === "object" && !Array.isArray(item) && Object.hasOwn(item, name) ? item[name] : null;
       return type === "any" || typeof x === type ? x : null;
     });
     return column.some(x => x !== null) ? gather(column) : null;
@@ -385,6 +397,13 @@ export default () => {
     return isPacked(value) ? value.open() : isNested(value) ? nest(value, open) : value;
   }
 
+  const solids = new WeakMap();
+  function solid(value) {
+    if (!isPacked(value) || !value.rows) return value;
+    if (!solids.has(value)) solids.set(value, seal(value.open()));
+    return solids.get(value);
+  }
+
   function lend(value) {
     if (isPacked(value)) {
       let list = views.get(value);
@@ -430,7 +449,7 @@ export default () => {
   }
 
   return {
-    LONG, freezeTree, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
+    LONG, freezeTree, isPacked, isHoled, isNested, isMarked: value => holes.has(value) || nests.has(value), bytes, pack, again, solid, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),

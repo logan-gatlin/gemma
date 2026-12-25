@@ -41,4 +41,4 @@ export function terrain(context, { place, start, ...look }) {
   if (!driven) window.cursor("grab").onDrag(ui.action("slide"));
   return ui.ports(ui.fixed(width, height, window), { input: "place", output: "value" });
 }
-terrain.slide = ({ start, dx, shift }) => ({ place: Math.round((start.place - dx * width / unit * (shift ? 0.1 : 1)) * 1000) / 1000 });
+terrain.slide = ({ start, dx, moved }) => ({ place: moved(start.place, -dx, 1 / unit) });

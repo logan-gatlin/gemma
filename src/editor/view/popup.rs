@@ -1,9 +1,4 @@
-use super::{
-    menu::{Choices, Whose},
-    stash::Naming,
-    surface::Tree,
-    *,
-};
+use super::{menu::Choices, stash::Naming, surface::Tree, *};
 use crate::editor::{
     clipboard::Transfer,
     controls::{Field, Target},
@@ -22,7 +17,7 @@ pub(in crate::editor) struct Popup {
 }
 
 pub(super) enum Face {
-    Choices(Choices),
+    Choices(Box<Choices>),
     Naming(Naming),
     Question(Action, usize),
     Panel(Target, Bounds<Pixels>),
@@ -45,8 +40,11 @@ impl Editor {
     }
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.fold(None, cx);
         self.popup = None;
-        if self.file_bar.read(cx).choosing() {
+        if self.authoring.editing() {
+            self.authoring.refocus();
+        } else if self.file_bar.read(cx).choosing() {
             self.browser
                 .update(cx, |browser, cx| browser.focus(window, cx));
         } else if self.file_bar.read(cx).browsing() {
@@ -235,19 +233,22 @@ impl Editor {
     pub(super) fn popup(
         &mut self,
         view: gpui::Size<Pixels>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
+        if self.choices().is_some() {
+            let layer = self.choices_layer(view, window, cx);
+            if layer.is_none() {
+                self.popup = None;
+            }
+            return layer;
+        }
         let popup = self.popup.as_ref()?;
         let at = self
             .panel_place(view)
             .map_or(popup.at, |place| place.origin);
-        let most = view.height - px(BAR + 2. * MARGIN);
         let (ring, panel) = match &popup.face {
-            Face::Choices(choices) if matches!(choices.whose, Whose::Main) => {
-                (None, self.choices_panel(most - at.y, window, cx))
-            }
-            Face::Choices(_) => (None, self.choices_panel(most, window, cx)),
+            Face::Choices(_) => return None,
             Face::Naming(naming) => (self.ring(naming), Some(self.naming_panel(naming, cx))),
             Face::Question(action, at) => {
                 let question = self.package_question(action, *at, cx);

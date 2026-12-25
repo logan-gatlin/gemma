@@ -44,48 +44,13 @@ impl Lasting {
 impl Editor {
     pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let bar = self.file_bar.read(cx);
-        let clear = !self.shows_menu() && !bar.asks();
+        let clear = !bar.asks();
         let trouble = self.trouble_panel(cx).filter(|_| clear);
-        let trouble = trouble.map(|panel| {
-            div()
-                .absolute()
-                .right(px(ADD_INSET))
-                .top(px(BAR + 8.))
-                .child(panel)
-        });
         div()
             .absolute()
-            .inset_0()
-            .child(self.menu_button(cx))
+            .right(px(ADD_INSET))
+            .top(px(BAR + 8.))
             .children(trouble)
-    }
-
-    fn menu_button(&self, cx: &Context<Self>) -> Div {
-        let open =
-            |this: &mut Self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
-                cx.stop_propagation();
-                this.open_menu(window, cx);
-                cx.notify();
-            };
-        let lit = rgb(library::blend(paper::PATCH, paper::INK, 0.14));
-        paper::patch(row())
-            .absolute()
-            .left(px(MENU_LEFT))
-            .top(px(ADD_TOP))
-            .size(px(ADD_SIZE))
-            .justify_center()
-            .rounded_full()
-            .border_1()
-            .occlude()
-            .cursor_pointer()
-            .when(self.shows_menu(), |s| s.bg(lit))
-            .hover(move |s| s.bg(lit))
-            .child(symbol("menu.svg", px(16.), TEXT))
-            .when(self.popup.is_none(), |s| {
-                let area = div().absolute().inset_0();
-                s.child(tipped(area, "menu".into(), "Menu (F10)"))
-            })
-            .on_mouse_down(MouseButton::Left, cx.listener(open))
     }
 
     pub(super) fn state_of_things(&self, cx: &mut Context<Self>) -> Div {

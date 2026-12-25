@@ -249,14 +249,16 @@ fn run(args: Vec<String>) -> Result<bool, String> {
             println!("  {}", problem.trim_end().replace('\n', "\n  "));
         }
     }
-    let drawn: Vec<_> = takes.iter().filter(|take| take.size.is_some()).collect();
+    let drawn: Vec<_> = takes
+        .iter()
+        .filter_map(|take| Some((take.name.as_str(), take.size?)))
+        .collect();
     if drawn.len() > 1 {
-        let names: Vec<_> = drawn.iter().map(|take| take.name.as_str()).collect();
-        sheet::save(folder, &names, &out)?;
+        sheet::save(folder, &drawn, &out)?;
         println!(
             "{}  all {} together",
             shown.join("sheet.png").display(),
-            names.len()
+            drawn.len()
         );
     }
     let failed = takes.iter().filter(|take| !take.problems.is_empty());

@@ -1,12 +1,12 @@
 import { input, instruments, number, ui } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { path, polygon } from "@gemma/graphics";
-import { grasp, lookAround, paintSolid, sight, solidGlass } from "./solid-view.js";
+import { paintSolid, sight, solidGlass } from "./solid-view.js";
 import { capId, extrude, kept, sections, wallId } from "./solids.js";
 import { fits } from "./trace.js";
 
-const { ceil, floor, hypot, log, log10, max, min, round } = Math;
+const { ceil, hypot, log, max, min } = Math;
 
 const example = { contours: [polygon({ width: 255, height: 255, sides: 6, cornerRadius: 18 })] };
 const solids = kept(extrude, 2);
@@ -53,13 +53,10 @@ function measured({ path, text }, { back, front, beside, ends }, free) {
   text(x, y + 4, "D", ivory, 12);
 }
 
-const pull = side => ({ start, inputs, connected, dx, dy, shift }) => {
+const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
   const path = connected.includes("path") ? inputs.path : example;
   const box = path && sections(path, shown(inputs.curveSteps)).box, axis = box && along(lookAt(start.view, box, start.depth));
-  if (!axis || !dx && !dy) return {};
-  const travel = (dx * axis.way[0] + dy * axis.way[1]) * grasp / axis.unit * (shift ? 0.1 : 1);
-  const step = 10 ** floor(log10((shift ? 0.2 : 2) / axis.unit));
-  return { depth: Number((max(0, round((start.depth + 2 * side * travel) / step)) * step).toPrecision(12)) };
+  return axis ? { depth: moved(start.depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
 };
 
 export default {

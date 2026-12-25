@@ -8,7 +8,6 @@ const meter = { width: 280, height: 34, steps: 26, room: 206 }, chart = { width:
 const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 
 const part = hz => max(0, min(1, hz > 0 ? place(hz) : 0));
-const neat = hz => Number(max(lowest, min(highest, hz)).toPrecision(3));
 
 function scope(band, free, shown) {
   const { mint, amber, low } = instruments, foot = room.y + room.h;
@@ -59,16 +58,15 @@ export default {
     return { level: levels(heard, [min(low, high), max(low, high)])[0] };
   },
   actions: {
-    slide({ start, connected, inputs, from, dx, shift }) {
-      if (!dx) return {};
+    slide({ start, connected, inputs, from, dx, moved }) {
       const values = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
       if (keys.some(key => values[key] === null)) return {};
-      const press = (from.x * chart.width - room.x) / room.w, places = keys.map(key => part(values[key]));
+      const press = (from.x - room.x) / room.w, places = keys.map(key => part(values[key]));
       const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1;
       const inside = press > min(...places) && press < max(...places) && away[near] > min(0.06, abs(places[1] - places[0]) / 4);
-      const travel = dx * chart.width / room.w * (shift ? 0.1 : 1), held = (inside ? keys : [keys[near]]).filter(key => !connected.includes(key));
-      const ends = held.map(key => places[keys.indexOf(key)]), step = max(-min(...ends), min(1 - max(...ends), travel));
-      return Object.fromEntries(held.map((key, i) => [key, neat(pitch(ends[i] + step))]));
+      const held = (inside ? keys : [keys[near]]).filter(key => !connected.includes(key)), ends = held.map(key => places[keys.indexOf(key)]);
+      const step = way => max(-min(...ends), min(1 - max(...ends), way / room.w));
+      return Object.fromEntries(held.map((key, i) => [key, moved(start[key], dx, way => pitch(ends[i] + step(way)))]));
     },
   },
   display(context) {

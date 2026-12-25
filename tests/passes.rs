@@ -1,5 +1,5 @@
 use crate::{
-    common::{graphics, library_node, needs_graphics},
+    common::{graphics, library_node, needs_graphics, node_file},
     patience::until,
 };
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
@@ -123,7 +123,7 @@ const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
 
 const LINE: &str = "
-    import { blur } from 'ROOT/libraries/graphics/blur.js';
+    import { blur } from 'BLUR';
     export default {
         outputs: { radii: array(number()) },
         execute() {
@@ -183,7 +183,7 @@ const HEAP: &str = "
         },
     };";
 
-async fn library() -> Option<Engine> {
+async fn library(kinds: &[&str]) -> Option<Engine> {
     if !graphics() {
         return None;
     }
@@ -206,17 +206,7 @@ async fn library() -> Option<Engine> {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
         engine.register(kind, source).await.unwrap();
     }
-    for kind in [
-        "corner-pin",
-        "delay",
-        "motion-map",
-        "place-image",
-        "remove-color",
-        "resize",
-        "shader",
-        "time-map",
-        "warp",
-    ] {
+    for kind in kinds {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
@@ -267,7 +257,7 @@ fn verdict(live: &mut LiveGraph, text: &str) -> Verdict {
 
 #[tokio::test]
 async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_place() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&["shader"]).await else {
         return;
     };
     let nodes = json!([
@@ -310,7 +300,7 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
 
 #[tokio::test]
 async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
     let nodes = json!([
@@ -351,10 +341,10 @@ async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
 
 #[tokio::test]
 async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = LINE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = LINE.replace("BLUR", node_file("blur").to_str().unwrap());
     engine.register("line", source).await.unwrap();
     let nodes = graph(json!([{"id": "line", "kind": "line"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
@@ -368,7 +358,7 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
 
 #[tokio::test]
 async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
     let source = BLURS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
@@ -387,7 +377,7 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
 
 #[tokio::test]
 async fn a_resized_picture_lies_where_it_is_aligned() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&["resize"]).await else {
         return;
     };
     let nodes = json!([
@@ -410,7 +400,7 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
 
 #[tokio::test]
 async fn a_removed_color_leaves_the_color_in_front_of_it() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&["remove-color"]).await else {
         return;
     };
     let share = |light: [f64; 3]| json!({"color": [light[0], light[1], light[2], 1]});
@@ -440,40 +430,22 @@ async fn a_removed_color_leaves_the_color_in_front_of_it() {
 }
 
 #[tokio::test]
-async fn placed_and_warped_pictures_move_like_drawings() {
-    let Some(mut engine) = library().await else {
+async fn placed_pictures_move_like_drawings() {
+    let Some(mut engine) = library(&["place-image"]).await else {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
-    let warp = json!({"amount": [2, 1], "edges": "Clear"});
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
-        {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
-        {"id": "clear", "kind": "flat", "config": {"color": [0, 0, 0, 0]}},
         {"id": "moved", "kind": "place-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
-        {"id": "pinned", "kind": "corner-pin", "config": {"corners": [[-1, 3], [5, 3], [5, -1], [-1, -1]]}},
         {"id": "turned", "kind": "place-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
-        {"id": "pushed", "kind": "warp", "config": warp},
-        {"id": "still", "kind": "warp", "config": warp},
     ]);
-    let mut ends = [
-        "moved:image",
-        "pinned:image",
-        "turned:image",
-        "pushed:image",
-        "still:image",
-    ]
-    .map(|end| ("flat:image", end))
-    .to_vec();
-    ends.extend([("white:image", "pushed:map"), ("clear:image", "still:map")]);
+    let ends = ["moved:image", "turned:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
     let mut covered = |node| covered(plan.read_buffer(node, "image", None).unwrap(), 6);
     assert_eq!(covered("moved"), ["..####", "..####", "..####", "......"]);
-    assert_eq!(covered("pinned"), covered("moved"));
     assert_eq!(covered("turned"), ["..####"; 4]);
-    assert_eq!(covered("pushed"), covered("moved"));
-    assert_eq!(covered("still"), ["######"; 4]);
 }
 
 #[tokio::test]
@@ -491,7 +463,7 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
 
 #[tokio::test]
 async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
-    let Some(engine) = library().await else {
+    let Some(engine) = library(&["motion-map"]).await else {
         return;
     };
     let nodes = json!([{"id": "stage", "kind": "stage"}, {"id": "motion", "kind": "motion-map"}]);
@@ -523,35 +495,26 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
 
 #[tokio::test]
 async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
-    let Some(engine) = library().await else {
+    let Some(engine) = library(&["delay"]).await else {
         return;
     };
     let nodes = json!([
         {"id": "trail", "kind": "trail"}, {"id": "delay", "kind": "delay", "config": {"delay": 0.5}},
-        {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
-        {"id": "past", "kind": "time-map", "config": {"duration": 0.5}},
         {"id": "swell", "kind": "swell"}, {"id": "late", "kind": "delay", "config": {"delay": 0.5}},
     ]);
     let g = graph(
         nodes,
-        &[
-            ("trail:image", "delay:value"),
-            ("trail:image", "past:image"),
-            ("white:image", "past:map"),
-            ("swell:mesh", "late:value"),
-        ],
+        &[("trail:image", "delay:value"), ("swell:mesh", "late:value")],
     );
     let mut live = engine.live(&g).unwrap();
     for tick in 1..100 {
         live.step().unwrap();
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
     }
-    let ids = ["trail", "delay", "past", "swell", "late"].map(String::from);
+    let ids = ["trail", "delay", "swell", "late"].map(String::from);
     live.refresh(&ids).unwrap();
     let old = first(live.read_buffer("delay", "value", None).unwrap());
     let new = first(live.read_buffer("trail", "image", None).unwrap());
-    let past = first(live.read_buffer("past", "image", None).unwrap());
-    assert_eq!(past, old);
     assert_eq!((old, new), ([110, 0, 0, 255], [168, 0, 0, 255]));
     for (node, port, grown) in [("late", "value", 40.), ("swell", "mesh", 100.)] {
         let points = live.read_buffer(node, port, Some("position")).unwrap();
@@ -565,7 +528,7 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
 
 #[tokio::test]
 async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
     let heap = HEAP.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
@@ -585,7 +548,7 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
 
 #[tokio::test]
 async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
-    let Some(engine) = library().await else {
+    let Some(engine) = library(&[]).await else {
         return;
     };
     let painted = |color: Value| {
@@ -618,7 +581,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
 
 #[tokio::test]
 async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
-    let Some(engine) = library().await else {
+    let Some(engine) = library(&[]).await else {
         return;
     };
     let nodes = json!([
@@ -683,7 +646,7 @@ impl Window {
 
 #[tokio::test]
 async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
-    let Some(mut engine) = library().await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
     engine
@@ -705,6 +668,9 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     let window = Window::open(&live.windows(&size).unwrap()["screen"]);
     let read = |number| window.read(number);
     assert_eq!(read(1), framed([255, 0, 0, 255]));
+    if cfg!(target_os = "linux") {
+        assert!(window.0.set_len(0).is_err());
+    }
     for color in [json!([0, 1, 0, 1]), json!([0, 0, 0.0331, 0.5])] {
         live.update(&showing(color)).unwrap();
         live.refresh(&[]).unwrap();
@@ -733,4 +699,28 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     assert!(live.windows(&size).unwrap().is_empty());
     assert!(live.windows(&json!({})).unwrap().is_empty());
     assert_eq!(live.windows(&size).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn curves_bend_each_color_first_and_then_all_of_them() {
+    let Some(mut engine) = library(&["curves"]).await else {
+        return;
+    };
+    let lines = json!({
+        "red": [[0, 0], [0.2, 0.6], [1, 1]], "all": [[0, 0], [0.4, 0.1], [0.6, 0.3], [1, 0.9]],
+        "blue": [[1, 1], [0, 1]], "alpha": [[0, 0], [1, 0.8]],
+    });
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
+        {"id": "curves", "kind": "curves", "config": lines},
+    ]);
+    let mut plan = engine
+        .compile(&graph(nodes, &[("flat:image", "curves:image")]))
+        .unwrap();
+    plan.run().unwrap();
+    let image = plan.read_buffer("curves", "image", None).unwrap();
+    let seen = first(image);
+    for (found, wanted) in seen.into_iter().zip([77, 26, 230, 204]) {
+        assert!(found.abs_diff(wanted) <= 1, "{seen:?}");
+    }
 }

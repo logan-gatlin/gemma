@@ -8,37 +8,40 @@ use std::{
     sync::mpsc,
 };
 
-async fn reader() -> Engine {
+async fn reader(kind: &str) -> Engine {
     let mut engine = Engine::new().unwrap();
-    for kind in ["text", "parse", "pick"] {
+    for kind in ["fixed", kind] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     engine
 }
 
-fn read(engine: &mut Engine, text: &str, picks: Value) -> Result<Values, String> {
+fn read(
+    engine: &mut Engine,
+    kind: &str,
+    port: &str,
+    value: Value,
+    config: Value,
+) -> Result<Values, String> {
     let graph: Graph = serde_json::from_value(json!({
         "nodes": [
-            {"id": "text", "kind": "text", "config": {"text": text}},
-            {"id": "parse", "kind": "parse"},
-            {"id": "pick", "kind": "pick", "config": {"picks": picks}},
+            {"id": "source", "kind": "fixed", "config": {"value": value}},
+            {"id": "node", "kind": kind, "config": config},
         ],
-        "connections": [
-            {"from": {"node": "text", "port": "text"}, "to": {"node": "parse", "port": "text"}},
-            {"from": {"node": "parse", "port": "data"}, "to": {"node": "pick", "port": "data"}},
-        ],
+        "connections": [{"from": {"node": "source", "port": "value"}, "to": {"node": "node", "port": port}}],
     }))
     .unwrap();
-    let mut plan = engine.compile(&graph).unwrap();
-    let mut results = plan.run().map_err(|error| error.to_string())?;
-    let mut values = results.remove("pick").unwrap();
-    values.extend(results.remove("parse").unwrap());
-    Ok(values)
+    let mut results = engine
+        .compile(&graph)
+        .unwrap()
+        .run()
+        .map_err(|error| error.to_string())?;
+    Ok(results.remove("node").unwrap())
 }
 
 #[tokio::test]
 async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
-    let mut engine = reader().await;
+    let mut engine = reader("parse").await;
     for (text, data) in [
         (
             r#"{"a": [1, null], "b": "x"}"#,
@@ -61,7 +64,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             json!({"v": 1, "i": [{"n": "a", "text": "5 & 6"}, {"n": null, "text": "<b>"}], "t": null}),
         ),
     ] {
-        let values = read(&mut engine, text, json!([])).unwrap();
+        let values = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap();
         assert_eq!(values["data"], data, "{text}");
     }
     for (text, sentence) in [
@@ -77,7 +80,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
         ("<a>\n<b></a>", "Line 2: </a> closes the <b> of line 2."),
         ("Hello", "This text is neither JSON nor CSV nor XML."),
     ] {
-        let error = read(&mut engine, text, json!([])).unwrap_err();
+        let error = read(&mut engine, "parse", "text", json!(text), json!({})).unwrap_err();
         assert!(error.contains(sentence), "{text}: {error}");
     }
 }
@@ -85,7 +88,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
 #[tokio::test]
 async fn pick_gives_a_list_for_each_list_on_the_way() {
     let pick = |port: &str, path: Value, kind: &str, lists: u8| json!({"port": port, "path": path, "type": kind, "lists": lists});
-    let text = r#"{"name": 5, "rows": [{"t": 1, "at": [2, 3]}, {"t": "x"}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]}"#;
+    let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3]}, {"t": "x"}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
     let picks = json!([
         pick("name", json!(["name"]), "string", 0),
         pick("t", json!(["rows", true, "t"]), "number", 0),
@@ -94,7 +97,14 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("n", json!(["rows", true, "in", true, "n"]), "number", 0),
         pick("gone", json!(["old", "name"]), "any", 0),
     ]);
-    let values = read(&mut reader().await, text, picks).unwrap();
+    let values = read(
+        &mut reader("pick").await,
+        "pick",
+        "data",
+        data,
+        json!({"picks": picks}),
+    )
+    .unwrap();
     for (port, value) in [
         ("name", json!(null)),
         ("t", json!([1, null, null])),
@@ -108,12 +118,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
 }
 
 #[tokio::test]
-async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_a_block() {
-    let place = tempfile::tempdir().unwrap();
-    for file in ["b10.PNG", "b2.png", ".b3.png", "a.txt"] {
-        std::fs::write(place.path().join(file), "").unwrap();
-    }
-    std::fs::create_dir(place.path().join("c.png")).unwrap();
+async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}/", server.local_addr().unwrap());
     let (tell, asked) = mpsc::channel();
@@ -148,17 +153,10 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
     std::fs::create_dir_all(&texts).unwrap();
     std::fs::write(last(&gone), "before").unwrap();
     let mut engine = Engine::new().unwrap();
-    for kind in ["load", "folder", "table", "record"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
-    let mut graph: Graph = serde_json::from_value(json!({"nodes": [
-        {"id": "table", "kind": "table"},
-        {"id": "record", "kind": "record"},
+    engine.register("load", library_node("load")).await.unwrap();
+    let graph: Graph = serde_json::from_value(json!({"nodes": [
         {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
         {"id": "gone", "kind": "load", "config": {"from": gone}},
-        {"id": "folder", "kind": "folder", "config": {"folder": place.path(), "kind": "Images"}},
-    ], "connections": [
-        {"from": {"node": "folder", "port": "files"}, "to": {"node": "record", "port": "field1"}},
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -177,9 +175,8 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
     assert_eq!(requests, [false, true, true]);
     until(|| {
         live.step().unwrap();
-        live.refresh(&["load".into(), "gone".into(), "folder".into()])
-            .unwrap();
-        !live.results()["folder"]["files"].is_null()
+        live.refresh(&["load".into(), "gone".into()]).unwrap();
+        !live.results()["gone"]["text"].is_null()
     });
     assert_eq!(live.results()["load"]["text"], "one");
     assert_eq!(live.results()["gone"]["text"], "before");
@@ -190,38 +187,5 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
     for source in [&address, &gone] {
         std::fs::remove_file(last(source)).unwrap();
     }
-    let found = &live.results()["folder"];
-    let whole = |name| place.path().join(name);
-    let files = json!([whole("b2.png"), whole("b10.PNG")]);
-    assert_eq!(
-        json!(found),
-        json!({"files": files, "folders": [whole("c.png")]})
-    );
-    for (node, path, text) in [
-        (0, "/names/1", "size\tok\na\t1,5\tTRUE\n\"b\nc\"\t2"),
-        (0, "/rows/2/0", "1,234"),
-        (1, "/0/name", "city\t1,5\nfile\tgone\ncity"),
-    ] {
-        let event = json!({"gesture": "paste", "begin": true, "path": path, "text": text});
-        let patch = live.ui_action(&graph.nodes[node].id, "fill", &event);
-        graph.nodes[node].config.extend(patch.unwrap());
-        live.update(&graph).unwrap();
-    }
-    live.refresh(&["table".into(), "record".into()]).unwrap();
-    assert_eq!(
-        json!(live.results()["table"]["data"]),
-        json!([
-            {"Name": null, "size": "a", "ok": 1.5, "Column 3": true},
-            {"Name": null, "size": "b\nc", "ok": 2, "Column 3": null},
-            {"Name": "1,234", "size": null, "ok": null, "Column 3": null},
-        ])
-    );
-    assert_eq!(
-        json!(live.results()["record"]["record"]),
-        json!([
-            {"city": 1.5, "file": whole("b2.png"), "city 1": null},
-            {"city": 1.5, "file": whole("b10.PNG"), "city 1": null},
-        ])
-    );
     assert!(live.errors().is_empty());
 }

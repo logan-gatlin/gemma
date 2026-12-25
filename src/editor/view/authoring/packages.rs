@@ -3,7 +3,7 @@ use crate::editor::{
     packages::{Action, module_path},
     sources::{editable, split},
     view::{
-        menu::{Choice, Item, Line, Whose, paragraphs},
+        menu::{Choice, Item, Whose},
         popup::Face,
         stash::Thing,
     },
@@ -240,7 +240,7 @@ impl Editor {
         cx.notify();
     }
 
-    pub(in crate::editor::view) fn package_lines(&self, owner: &str, name: &str) -> Vec<Line> {
+    pub(in crate::editor::view) fn package_choices(&self, owner: &str, name: &str) -> Vec<Choice> {
         let project = &self.worker.snapshot.project;
         let package = project.packages.get(name);
         let (root, own) = (name.is_empty(), editable(project, name));
@@ -257,21 +257,21 @@ impl Editor {
                 false => Destination::NewIn(name.to_owned()),
             };
             new.push(Choice::new(Item::NewNode(home), "New node"));
-            new.push(ask(Want::File, "New file…"));
-            new.push(ask(Want::Dependency, "Add package…"));
+            new.push(ask(Want::File, "New file"));
+            new.push(ask(Want::Dependency, "Add package"));
         }
         if root {
-            new.push(ask(Want::Package, "New package…"));
+            new.push(ask(Want::Package, "New package"));
             ways.push(run(Action::Tree, "Show what uses what"));
             ways.push(run(Action::Restore, "Restore packages"));
         } else if let Some(package) = package {
             if own {
-                let version = ask(Want::Version, "Version…").side(Some(package.version.clone()));
+                let version = ask(Want::Version, "Version").side(Some(package.version.clone()));
                 ways.push(version);
                 ways.push(run(Action::Pack(name.to_owned()), "Export"));
-                ways.push(sure(Action::Publish(name.to_owned()), "Publish…"));
+                ways.push(sure(Action::Publish(name.to_owned()), "Publish"));
             } else {
-                ways.push(ask(Want::Copy, "Make a copy to edit…"));
+                ways.push(ask(Want::Copy, "Make a copy to edit"));
             }
             ways.push(run(Action::Why(name.to_owned()), "Show what uses it"));
         } else {
@@ -291,7 +291,7 @@ impl Editor {
             if !version.starts_with("workspace:") {
                 last.push(run(update, "Update"));
             }
-            last.push(sure(Action::Remove { owner, dependency }, "Remove…"));
+            last.push(sure(Action::Remove { owner, dependency }, "Remove"));
         } else if owner.is_empty() && project.workspaces.contains_key(name) {
             let add = Action::Install {
                 owner: String::new(),
@@ -299,22 +299,21 @@ impl Editor {
             };
             last.push(run(add, "Add to project"));
         }
-        let lines = |part: Vec<Choice>| part.into_iter().map(Line::from).collect();
-        paragraphs([new, ways, last].map(lines))
+        [new, ways, last].into_iter().flatten().collect()
     }
 
-    pub(in crate::editor::view) fn move_lines(&self, kind: &str, stem: &str) -> Vec<Line> {
+    pub(in crate::editor::view) fn move_choices(&self, kind: &str, stem: &str) -> Vec<Choice> {
         let packages = self.worker.snapshot.project.packages.iter();
         let others = packages.filter(|(name, package)| package.editable && **name != split(stem).0);
-        let lines = others.map(|(name, _)| {
+        let choices = others.map(|(name, _)| {
             let action = Action::Move {
                 kind: kind.to_owned(),
                 target: name.clone(),
             };
             let choice = Choice::new(Item::Package(action), format!("Move to {name}"));
-            choice.able(!self.worker.managing()).into()
+            choice.able(!self.worker.managing())
         });
-        lines.collect()
+        choices.collect()
     }
 
     fn package_contents(&self, owner: &str, cx: &Context<Self>) -> Div {

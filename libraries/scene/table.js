@@ -5,13 +5,7 @@ for (let power = -6; power < 10; power++) for (const n of [1, 2, 5]) sizes.push(
 
 export const tidy = n => Number(n.toPrecision(12)) || 0;
 export const snap = (n, step) => tidy(Math.round(n / step) * step);
-export const wound = (degrees, near) => degrees + 360 * Math.round((near - degrees) / 360);
 export const free = (connected, key) => !connected.includes(key);
-
-export const drags = actions => Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, event => {
-  const patch = act(event);
-  return event.dx || event.dy ? patch : Object.fromEntries(Object.keys(patch).map(key => [key, event.start[key]]));
-}]));
 
 export const hold = (grip, key) => grip.onPress(ui.set(key, null));
 

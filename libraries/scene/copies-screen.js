@@ -1,10 +1,9 @@
 import { gp, instruments, mediaError, ui, vectors } from "@gemma/core";
 import { picture } from "@gemma/graphics/board.js";
-import { front, orbit, scaleBar, turned } from "./orbit.js";
+import { front, orbit, scaleBar } from "./orbit.js";
 import { frameOf, height, width } from "./portrait.js";
 
 const { ceil, floor, max } = Math, { dot, minus } = vectors;
-export const lookAround = drag => turned(drag, [width, height]);
 
 const layer = paint => instruments.face(width, height, paint).absolute().inset(0);
 const glass = (...layers) => ui.fixed(width, height, gp.div().sizeFull().relative().children(layers.filter(Boolean)));

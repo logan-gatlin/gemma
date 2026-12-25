@@ -1,19 +1,22 @@
 use crate::{
-    common::{graphics, shipped},
+    common::{graphics, library_node},
     patience::until,
 };
-use gemma::{Graph, LiveGraph, MediaBuffer, Presenter};
+use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const WHITE: &str = r#"export default {
-    outputs: { image: texture() },
-    execute: () => ({ image: createTexture({ width: 40, height: 20 }, new Uint8Array(40 * 20 * 4).fill(255)) }),
-}"#;
-
-const COMPOSITE: &str = "@gemma/graphics#composite";
-const MASK: &str = "@gemma/graphics#mask";
-const DELAY: &str = "@gemma/signals#delay";
+const CUT: &str = "
+    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    export default {
+        inputs: { image: texture(), mask: texture() }, outputs: { image: texture() },
+        execute: ({ inputs: { image, mask } }) => ({ image: pass({ ...image.texture, images: [image, mask], code: `fn draw(at: vec2f) -> vec4f {
+            return textureLoad(image0, vec2i(at), 0) * select(0, textureLoad(image1, vec2i(0), 0).a, i32(at.x) == 1); }` }) }),
+    };";
+const WAIT: &str = "export default {
+    delay: 'delay', inputs: { value: texture(), delay: input(number(), 0.001) }, outputs: { value: texture() },
+    execute: ({ forward }) => forward('value'),
+};";
 
 const INK: &str = r#"globalThis.painted = 0;
 export default {
@@ -62,17 +65,15 @@ async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
         .collect();
     let whole = json!({"simulation_hz": 1000, "nodes": nodes, "connections": connections});
     let graph: Graph = serde_json::from_value(whole).unwrap();
-    let mut own = Graph::default();
-    let nodes = graph.nodes.iter().filter(|n| n.kind.starts_with('@'));
-    own.nodes.extend(nodes.cloned());
-    let mut engine = shipped().engine(&own).unwrap();
-    let own = [
-        ("white", WHITE),
-        ("ink", INK),
-        ("tally", TALLY),
-        ("size", SIZE),
-    ];
-    for (kind, source) in own {
+    let mut engine = Engine::new().unwrap();
+    for (kind, source) in [
+        ("composite", library_node("composite")),
+        ("cut", CUT.replace("ROOT", env!("CARGO_MANIFEST_DIR"))),
+        ("wait", WAIT.into()),
+        ("ink", INK.into()),
+        ("tally", TALLY.into()),
+        ("size", SIZE.into()),
+    ] {
         engine.register(kind, source).await.unwrap();
     }
     engine.live(&graph).unwrap()
@@ -99,7 +100,7 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     }
     let nodes = json!([
         {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":3}},
-        {"id":"over","kind":COMPOSITE}, {"id":"cut","kind":MASK}
+        {"id":"over","kind":"composite"}, {"id":"cut","kind":"cut"}
     ]);
     let wires = [
         "front.image over.foreground",
@@ -129,19 +130,16 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     }
 }
 
-const TRAIL: [&str; 5] = [
+const TRAIL: [&str; 3] = [
     "tally.image over.foreground",
     "wait.value over.background",
-    "over.image cut.image",
-    "white.image cut.mask",
-    "cut.image wait.value",
+    "over.image wait.value",
 ];
 
 fn trail(fails: i64) -> Value {
     json!([
-        {"id":"tally","kind":"tally","config":{"fails":fails}}, {"id":"white","kind":"white"},
-        {"id":"over","kind":COMPOSITE,"config":{"mode":"Add"}}, {"id":"cut","kind":MASK},
-        {"id":"wait","kind":DELAY,"config":{"delay":0.001}}
+        {"id":"tally","kind":"tally","config":{"fails":fails}},
+        {"id":"over","kind":"composite","config":{"mode":"Add"}}, {"id":"wait","kind":"wait"}
     ])
 }
 
@@ -152,15 +150,15 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
     }
     let mut live = run(trail(3), &TRAIL).await;
     for tick in 0..=9 {
-        play(&mut live, tick, &["cut"]);
+        play(&mut live, tick, &["over"]);
         if tick == 3 {
             assert!(live.errors()["over"].contains("out of ink"));
-            assert_eq!(live.results()["cut"]["image"], Value::Null);
+            assert_eq!(live.results()["over"]["image"], Value::Null);
             continue;
         }
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
         let ticks = if tick < 3 { tick + 1 } else { tick - 3 };
-        assert_eq!(read(&mut live, "cut", "image")[0][3], ticks as u8);
+        assert_eq!(read(&mut live, "over", "image")[0][3], ticks as u8);
     }
 }
 
@@ -172,7 +170,7 @@ async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_draws_no_other() {
     let graph = |side: u32, delay: f64| {
         json!([
             {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":side,"height":side}},
-            {"id":"over","kind":COMPOSITE}, {"id":"wait","kind":DELAY,"config":{"delay":delay}}
+            {"id":"over","kind":"composite"}, {"id":"wait","kind":"wait","config":{"delay":delay}}
         ])
     };
     let wires = [

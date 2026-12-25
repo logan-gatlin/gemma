@@ -250,22 +250,24 @@ fn line(points: &[[f64; 2]]) -> Value {
     json!({"contours":[{"closed":false,"knots":knots}]})
 }
 
-#[tokio::test]
-async fn the_nodes_find_places_and_make_nothing_up() {
+async fn node(kind: &str) -> impl FnMut(Value, Value) -> Value {
     let mut engine = Engine::new().unwrap();
-    for kind in ["trim-path", "point-on-path"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
-    let mut run = |kind: &str, config: Value, inputs: Value| {
-        let results = engine.execute(kind, &values(config), &values(inputs));
+    engine.register("node", library_node(kind)).await.unwrap();
+    move |config, inputs| {
+        let results = engine.execute("node", &values(config), &values(inputs));
         serde_json::to_value(results.unwrap()).unwrap()
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_point_on_a_path_is_found_and_never_made_up() {
+    let mut run = node("point-on-path").await;
     let slope = line(&[[0., 0.], [300., 400.]]);
     let place = |x: f64, y: f64| {
         json!({"position":[x,y],"tangent":[0.6,0.8],"normal":[-0.8,0.6],"distance":x.hypot(y),"length":500,
             "transform":{"x":[0.6,0.8],"y":[-0.8,0.6],"origin":[x,y]}})
     };
-    let found = run("point-on-path", json!({}), json!({"path":slope}));
+    let found = run(json!({}), json!({"path":slope}));
     close(&found, &place(150., 200.), 1e-9);
     for (at, x, y) in [
         (0., 0., 0.),
@@ -274,11 +276,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         (7.5, 300., 400.),
         (-2., 0., 0.),
     ] {
-        let found = run(
-            "point-on-path",
-            json!({}),
-            json!({"path":slope,"progress":at}),
-        );
+        let found = run(json!({}), json!({"path":slope,"progress":at}));
         close(&found, &place(x, y), 1e-9);
     }
 
@@ -297,14 +295,21 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         (json!({"path":speck}), json!([7, 8]), json!(0), json!(0)),
         (json!({"path":huge}), Value::Null, Value::Null, Value::Null),
     ] {
-        let found = run("point-on-path", json!({}), inputs.clone());
+        let found = run(json!({}), inputs.clone());
         assert_eq!(
             found,
             json!({"position":position,"distance":distance,"length":length,"tangent":null,"normal":null,"transform":null}),
             "{inputs}"
         );
     }
+}
 
+#[tokio::test]
+async fn a_path_is_trimmed_and_never_made_up() {
+    let mut run = node("trim-path").await;
+    let slope = line(&[[0., 0.], [300., 400.]]);
+    let empty = json!({"contours":[]});
+    let huge = line(&[[-1e308, 0.], [1e308, 0.]]);
     for (config, inputs, expected) in [
         (json!({}), json!({"path":slope}), slope.clone()),
         (
@@ -324,7 +329,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         (json!({}), json!({"path":slope,"offset":null}), Value::Null),
         (json!({}), json!({"path":huge}), Value::Null),
     ] {
-        let kept = run("trim-path", config.clone(), inputs.clone());
+        let kept = run(config.clone(), inputs.clone());
         close(&kept["path"], &expected, 1e-9);
     }
     let mut two = line(&[[0., 0.], [100., 0.]]);
@@ -334,12 +339,9 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         .unwrap()
         .push(below["contours"][0].clone());
     let count = |kept: Value| kept["path"]["contours"].as_array().unwrap().len();
-    assert_eq!(
-        count(run("trim-path", json!({"end":0.4}), json!({"path":two}))),
-        1
-    );
+    assert_eq!(count(run(json!({"end":0.4}), json!({"path":two}))), 1);
     let both = json!({"end":0.4,"contours":"Together"});
-    let both = run("trim-path", both, json!({"path":two}));
+    let both = run(both, json!({"path":two}));
     close(
         &both["path"]["contours"][1]["knots"][1],
         &json!([40, -50, 0, 0, 0, 0]),
@@ -377,17 +379,16 @@ fn a_node_can_place_beads_at_regular_distances_on_a_path() {
         &[
             (
                 "curve",
-                "@gemma/graphics#path",
-                json!({"points":[[0,0],[100,0]],"bends":["Sharp","Sharp"]}),
+                "fixed",
+                json!({"value":line(&[[0., 0.], [100., 0.]])}),
             ),
             ("beads", "beads", json!({"gap":30})),
         ],
-        &["curve.path beads.path"],
+        &["curve.value beads.path"],
     );
-    let project = shipped();
-    let mut engine = project.engine(&Graph::default()).unwrap();
-    project
-        .register(&mut engine, "@gemma/graphics#path")
+    let mut engine = shipped().engine(&Graph::default()).unwrap();
+    engine
+        .register_at("fixed", &library_node("fixed"), None)
         .unwrap();
     let near = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/beads.js");
     let source = include_str!("fixtures/beads.js");

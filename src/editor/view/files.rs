@@ -82,7 +82,7 @@ impl EventEmitter<FileEvent> for FileBar {}
 fn place(panel: Div) -> Div {
     div()
         .absolute()
-        .left(px(MENU_LEFT))
+        .left(px(ADD_INSET))
         .top(px(TOP))
         .child(panel)
 }

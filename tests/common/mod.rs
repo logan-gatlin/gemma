@@ -1,19 +1,29 @@
 use gemma::Project;
 use std::{path::Path, sync::LazyLock};
 
-const RELAY: &str = "export default {
-    inputs: { value: input(number(), 0) }, outputs: { value: number() },
-    execute: ({ forward }) => forward('value'),
-}";
-const TINT: &str = "export default {
-    inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) },
-    execute: ({ forward }) => forward('color'),
-}";
-const FIXED: &str = "export default {
-    config: { value: 0 }, validate: { value: () => true },
-    outputs: ({ config }) => ({ value: literal(config.value) }),
-    execute: ({ config }) => ({ value: config.value }),
-}";
+const SMALL: [(&str, &str); 10] = [
+    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ forward }) => forward('value')"),
+    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) }, execute: ({ forward }) => forward('color')"),
+    ("fixed", "config: { value: 0, shape: 0 }, validate: { value: () => true, shape: () => true },
+        outputs: ({ config: { value, shape } }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
+        execute: ({ config }) => ({ value: config.value })"),
+    ("window", "config: { start: 0, width: 1 }, outputs: { value: boolean() },
+        execute({ config: { start, width } }) {
+            const now = performance.now();
+            return { value: now >= start * 1000 && now < start * 1000 + width };
+        }"),
+    ("now", "outputs: { value: number() }, execute: () => ({ value: performance.now() / 1000 })"),
+    ("both", "inputs: { a: boolean(), b: boolean() }, outputs: { value: boolean() },
+        execute: ({ inputs: { a, b } }) => ({ value: a && b })"),
+    ("tally", "stateful: true, inputs: { count: boolean() }, outputs: { value: number() },
+        execute: ({ previous, rises }) => ({ value: (previous?.outputs.value ?? 0) + (rises('count') ? 1 : 0) })"),
+    ("capture", "stateful: true, inputs: { value: number(), trigger: boolean() }, outputs: { value: number() },
+        execute: ({ inputs, previous, rises }) => ({ value: rises('trigger') ? inputs.value : previous?.outputs.value ?? null })"),
+    ("last", "stateful: true, inputs: { value: number() }, outputs: { value: number() },
+        execute: ({ previous }) => ({ value: previous?.inputs.value ?? null })"),
+    ("first", "inputs: { a: any(), b: any(), c: any() }, outputs: ({ shapes }) => ({ value: union(...Object.values(shapes)) }),
+        execute: ({ inputs: { a, b, c } }) => ({ value: a ?? b ?? c })"),
+];
 
 pub fn shipped() -> &'static Project {
     static SHIPPED: LazyLock<Project> = LazyLock::new(|| {
@@ -37,15 +47,18 @@ pub fn needs_graphics(error: impl std::fmt::Display) -> ! {
 }
 
 pub fn library_node(kind: &str) -> String {
-    match kind {
-        "relay" => return RELAY.into(),
-        "tint" => return TINT.into(),
-        "fixed" => return FIXED.into(),
-        _ => {}
+    match SMALL.iter().find(|(name, _)| *name == kind) {
+        Some((_, body)) => format!("export default {{ {body} }}"),
+        None => format!("export {{ default }} from {:?};", node_file(kind)),
     }
+}
+
+pub fn node_file(kind: &str) -> &'static Path {
+    #[cfg(target_os = "linux")]
+    crate::meter::node(kind);
     let named = |key: &String| key == kind || key.split_once('#').is_some_and(|(_, id)| id == kind);
     let (_, file) = shipped().nodes.iter().find(|(key, _)| named(key)).unwrap();
-    format!("export {{ default }} from {file:?};")
+    file
 }
 
 pub fn in_own_process(test: &str) -> bool {

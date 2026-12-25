@@ -1,5 +1,5 @@
 export default ({
-  simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
+  rows: makeRows, simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
   sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, saver: makeSaver, doors: makeDoors, pages: makePages, cameras: makeCameras, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui } = api;
@@ -526,7 +526,7 @@ export default ({
   }
 
   function posted(value) {
-    if (!lists.isTable(value)) return lists.isPacked(value) && lists.send(value);
+    if (!lists.isTable(value)) return lists.isPacked(value) && !value.rows && lists.send(value);
     const { columns, length } = value, tokens = Object.values(columns);
     return { table: Object.keys(columns).map((name, i) => [name, tokens[i].width]), columns: tokens.map(lists.dataOf), length };
   }
@@ -568,6 +568,7 @@ export default ({
     const places = new Map(known.map((item, place) => [item, BigInt(place)])), media = [];
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
+      item = lists.solid(item);
       if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
       if (!places.has(item)) {
         const weight = cuts ? pictures.find(item) : NaN;
@@ -1421,7 +1422,6 @@ export default ({
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
     if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide));
-    if (lists.isPacked(value) && (spec.tuple || valued(spec.items))) value = lists.open(value);
     if (lists.isTable(value)) return checkedValue(spec, lists.tableOf(value), path, wide) && value;
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
@@ -1429,8 +1429,13 @@ export default ({
     if (typeof expected === "number" && length !== expected)
       fail(path, `expected length ${expected}, got ${length}`);
     if (lists.isPacked(value)) {
-      const [checked] = value.kinds().map(([i, item]) => checkedValue(spec.items, item, `${path}[${i}]`, wide));
-      return value.layout.bare ? value : value.only(Object.keys(checked));
+      const strict = value.rows || spec.tuple || valued(spec.items), made = strict && fitting(spec, value, wide);
+      if (made) return passed(spec, made);
+      if (!value.rows && !spec.tuple && !(strict && value.far)) {
+        const [checked] = value.kinds().map(([i, item]) => checkedValue(spec.items, item, `${path}[${i}]`, wide));
+        if (!strict) return value.layout.bare ? value : value.only(Object.keys(checked));
+      }
+      value = lists.open(value);
     }
     const long = length >= LONG && typeof spec.items === "string" && spec.items !== "any";
     if (long && scalars.get(value) === spec.items) return value;
@@ -1460,8 +1465,21 @@ export default ({
     return numeric.get(spec);
   }
 
+  const { rowsOf, rowsLike } = makeRows({ whole: value => whole(value), isMarked: lists.isMarked });
+  function* rowsIn(spec, list) {
+    if (spec === "any") yield* [rowsLike(list), rowsOf(spec)];
+    for (const part of spec.union ?? (spec.optional ? [spec.optional] : [])) yield* rowsIn(part, list);
+    if (spec.items && !spec.points) yield* spec.items === "any" ? rowsIn("any", list) : [rowsOf(spec.items)];
+  }
+
+  function fitting({ items, points }, value, wide) {
+    if (value.rows && items === "any") return value;
+    const layout = !items || points ? null : rowsOf(items);
+    return layout && (layout === value.layout ? value : lists.again(value, layout, wide));
+  }
+
   const mayMiss = spec => spec.union ? spec.union.some(mayMiss) : !!spec.items && items.empties(spec.items);
-  const compact = (value, spec) => ArrayBuffer.isView(value) ? lists.numbers(value) ?? (value.length === undefined ? value : Array.from(value)) : Array.isArray(value) ? value.length >= LONG && lists.pack(value, mayMiss(spec) || undefined) || value : lists.tableOf(value) ?? value;
+  const compact = (value, spec) => ArrayBuffer.isView(value) ? lists.numbers(value) ?? (value.length === undefined ? value : Array.from(value)) : Array.isArray(value) ? value.length >= LONG && lists.pack(value, mayMiss(spec) || undefined, list => rowsIn(spec, list)) || value : lists.tableOf(value) ?? value;
 
   const quick = (loose, name, item) => item !== null && typeof item === "object" && loose[name]?.copy(item);
 
@@ -1482,7 +1500,7 @@ export default ({
       if (!member.points) return checkedValue(member, value, "", true) && null;
       const { fields } = member.items, names = Object.keys(fields);
       if (!lists.isPacked(value) && !Array.isArray(value)) continue;
-      if (lists.isPacked(value) ? value.layout.bare : value.some(item => item !== null && (typeof item !== "object" || Array.isArray(item)))) continue;
+      if (lists.isPacked(value) && !value.rows ? value.layout.bare : (value.rows ?? value).some(item => item !== null && (typeof item !== "object" || Array.isArray(item)))) continue;
       const { points, columns } = lists.table(value, Object.fromEntries(names.map(name => [name, widthOf(fields[name])])));
       if (names.every(name => points[name] ? holdsKind(fields[name], points[name]) || points[name] === "any" && holdsEach(fields[name], columns[name]) : fields[name].optional))
         return lists.table(value);
@@ -2516,6 +2534,7 @@ export default ({
         else if (report !== null && item === report) read = true;
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
+        item = lists.solid(item);
         const list = posted(item);
         if (list) {
           const before = this === inputs ? old?.inputs : this === value ? old?.value : null, ago = posted(before?.[key] ?? null)?.columns ?? [];
@@ -2618,27 +2637,28 @@ export default ({
     const edit = name === EDIT, handler = edit ? toolkit.editSetting : name === COLOR ? toolkit.turnColor : Object.hasOwn(step.def.actions, name) && step.def.actions[name];
     if (!handler) fail("action", "unknown action " + name);
     clocks.enter(Math.max(0, tick), live.hz);
-    const { begin, x, y, dx = 0, dy = 0 } = values ?? {};
-    if (begin || grabbed?.id !== id || grabbed.name !== name)
-      grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy };
-    const event = { ...values, config: step.settings, start: grabbed.start, ...edit && { first: step.def.config[values.binding] } };
+    const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {};
+    if (begin || gesture !== "drag" || grabbed?.id !== id || grabbed.name !== name)
+      grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy, touched: new Set() };
+    const { start, touched } = grabbed;
+    const event = { ...values, config: step.settings, start, ...edit && { first: step.def.config[values.binding] } };
     if (!edit) {
       if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
-      event.from = grabbed.from;
-      event.dx = dx - grabbed.dx;
-      event.dy = dy - grabbed.dy;
+      Object.assign(event, toolkit.hand(event), { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
       event.used = usedPorts(id);
       event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
+    if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = start[key];
     const [, seen] = parted(updates, step.def.view);
     step.def.sees({ ...step.def.look, ...seen });
-    for (const key of Object.keys(updates)) {
+    for (const [key, value] of Object.entries(updates)) {
       if (!Object.hasOwn(step.settings,key)) fail("action","unknown setting " + key);
-      if (step.wired.has(key) && Object.hasOwn(step.locals,key)) delete updates[key];
+      if (step.wired.has(key) && Object.hasOwn(step.locals,key) || sameValue(value, step.settings[key])) delete updates[key];
+      else touched.add(key);
     }
     return updates;
   }

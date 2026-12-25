@@ -1,7 +1,7 @@
 import { array, boolean, gp, input, instruments, literal, number, optional, role, string, struct, ui, union } from "@gemma/core";
-import { lookAround, solidScreen } from "./copies-screen.js";
+import { solidScreen } from "./copies-screen.js";
 import { reachOf } from "./copies.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { height, portrait, width } from "./portrait.js";
 import { pose, posed, rigShape } from "./rig.js";
 import { objectShape } from "./shapes.js";
@@ -58,7 +58,7 @@ export default {
   },
   actions: {
     look: lookAround,
-    scroll: ({ start, dy, data: most }) => ({ top: max(0, min(most, round(start.top + dy * (most + rows)))) }),
+    scroll: ({ start, dy, data: most }) => ({ top: max(0, min(most, round(start.top + dy * (most + rows) / glass))) }),
   },
   display(context) {
     const { config, ports, report, error } = context, { mint, low, ivory, amber } = instruments;

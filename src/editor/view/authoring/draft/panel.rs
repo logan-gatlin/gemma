@@ -68,6 +68,7 @@ impl Draft {
             .child(canvas.size_full())
             .child(div().absolute().inset_0().child(scroll))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::point))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.drag = None),

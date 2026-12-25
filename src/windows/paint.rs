@@ -1,4 +1,4 @@
-use super::{Word, direct, leave, pages::Pages, say};
+use super::{Menu, Word, direct, leave, mark::Mark, pages::Pages, say};
 use std::{
     path::PathBuf,
     sync::{
@@ -55,6 +55,7 @@ impl Gpu {
 pub struct Link {
     pub page: Mutex<Option<PathBuf>>,
     pub picture: Mutex<Option<[f64; 2]>>,
+    pub menu: Mutex<Menu>,
     pub closed: AtomicBool,
     pub uncovered: AtomicBool,
 }
@@ -125,6 +126,7 @@ fn run(
     });
     let (mut pages, mut lent, mut texture) = (None::<Pages>, None, None);
     let mut picture = None;
+    let mut mark = Mark::new(device, config.format);
     let (mut told, mut stale) = (false, true);
     while !link.closed.load(Relaxed) {
         let size = window.surface_size();
@@ -215,6 +217,8 @@ fn run(
             });
         }
         stale |= link.uncovered.swap(false, Relaxed);
+        let menu = *link.menu.lock().unwrap_or_else(PoisonError::into_inner);
+        stale |= mark.step(&menu);
         if !stale {
             thread::sleep(LOOK);
             continue;
@@ -250,6 +254,7 @@ fn run(
             pass.set_bind_group(0, picture, &[]);
             pass.draw(0..3, 0..1);
         }
+        mark.draw(&menu, size, queue, &mut pass);
         drop(pass);
         queue.submit([encoder.finish()]);
         window.pre_present_notify();

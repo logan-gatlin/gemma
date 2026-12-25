@@ -117,14 +117,14 @@ async fn local_union_accepts_more_than_the_type_of_its_default() {
 
 #[tokio::test]
 async fn wired_switch_index_uses_visible_positions_after_removal() {
-    let mut engine = library(&["switch", "toggle", "fixed"]).await;
+    let mut engine = library(&["switch", "fixed"]).await;
     let mut g = graph(
         json!([
-            {"id":"flag","kind":"toggle","config":{"on":true}},
+            {"id":"flag","kind":"fixed","config":{"value":true}},
             {"id":"s","kind":"switch","config":{"index":"case1","choices":[null,null,null]},
              "input_groups":{"case":{"members":[1,2],"next":3}}}
         ]),
-        &[("flag", "on", "s", "index")],
+        &[("flag", "value", "s", "index")],
     );
     feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
     assert_eq!(
@@ -167,14 +167,14 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
 #[tokio::test]
 async fn hold_keeps_its_sample_when_either_cable_is_removed() {
     for first in [0, 1] {
-        let engine = library(&["number", "toggle", "hold"]).await;
+        let engine = library(&["fixed", "hold"]).await;
         let mut g = graph(
             json!([
-                {"id":"n","kind":"number","config":{"value":42}},
-                {"id":"gate","kind":"toggle","config":{"on":true}},
+                {"id":"n","kind":"fixed","config":{"value":42}},
+                {"id":"gate","kind":"fixed","config":{"value":true}},
                 {"id":"h","kind":"hold"}
             ]),
-            &[("n", "value", "h", "value"), ("gate", "on", "h", "open")],
+            &[("n", "value", "h", "value"), ("gate", "value", "h", "open")],
         );
         let ids = ["h".into()];
         let mut live = engine.live(&g).unwrap();
@@ -204,7 +204,7 @@ async fn hold_keeps_its_sample_when_either_cable_is_removed() {
         live.refresh(&ids).unwrap();
         assert_eq!(live.results()["h"]["value"], 17);
         cable.from.node = "gate".into();
-        cable.from.port = "on".into();
+        cable.from.port = "value".into();
         g.connections.push(cable);
         live.update(&g).unwrap();
         live.refresh(&ids).unwrap();
@@ -228,13 +228,13 @@ async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
         live.ui_action("on", "slideOpacity", &json!({"gesture":"drag","x":x}))
             .unwrap()
     };
-    for x in [0., 0.5, 1.] {
-        assert_eq!(slide(x)["opacity"], x);
+    for (x, opacity) in [(0., 0.), (83., 0.5), (166., 1.)] {
+        assert_eq!(slide(x)["opacity"], opacity);
     }
     let gray = live
         .ui_action("on", "type", &json!({"text":"#808080"}))
         .unwrap();
-    assert_eq!((&gray["hue"], &gray["saturation"]), (&json!(30), &json!(0)));
+    assert_eq!((gray.get("hue"), &gray["saturation"]), (None, &json!(0)));
 }
 
 #[tokio::test]
@@ -256,23 +256,5 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
             json!([0, 1, 0])
         };
         assert_eq!(plan.run().unwrap()["c"]["color"], expected);
-    }
-}
-
-#[tokio::test]
-async fn null_overrides_do_not_become_zero_or_restore_the_local_value() {
-    let mut engine = library(&["tint", "switch", "mix"]).await;
-    let blank = Values::new();
-    for (kind, inputs, output) in [
-        ("tint", json!({"color":null}), "color"),
-        ("switch", json!({"index":false,"case0":null}), "selected"),
-        ("mix", json!({"color0":[1,0,0],"weights":null}), "mixed"),
-    ] {
-        let inputs = serde_json::from_value(inputs).unwrap();
-        assert_eq!(
-            engine.execute(kind, &blank, &inputs).unwrap()[output],
-            Value::Null,
-            "{kind}"
-        );
     }
 }

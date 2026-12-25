@@ -1,13 +1,11 @@
 import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { orbit } from "./orbit.js";
-import {
-  coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
-} from "./table.js";
+import { coordinates, free, hold, neighbors, shrink, sizeFor, whole, windowHeight, zoomKeys } from "./table.js";
 
 const square = 26, width = 270, height = 7 * instruments.jack - 34, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
 const windows = [height + 6, height + 6 + instruments.jack], tall = windows[1] + windowHeight;
 const ring = 76, largest = 2.2, plate = [width - 60, height - 34];
-const { dot, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
+const { dot, minus, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
 export const project = v => [dot(right, v), -dot(up, v)];
 
 function gimbal([, y, z]) {
@@ -19,46 +17,45 @@ const around = ([from, to], degrees) => {
   return plus(times(from, Math.cos(angle)), to, Math.sin(angle));
 };
 
-const parts = {
-  resize({ start, dx, dy, data: { axis, lever } }) {
-    const scale = [...start.scale];
-    scale[axis] = snap(scale[axis] + 34 * dx * lever[0] + 20 * dy * lever[1], 0.01);
-    return { scale };
-  },
+const turning = i => ({ config, start, dx, dy, turned }) => {
+  if (!dx && !dy) return {};
+  const hoop = gimbal(start.rotation)[i], on = degrees => times(project(around(hoop, degrees)), ring);
+  const hand = plus(on(start.rotation[i]), [dx, dy]), away = degrees => Math.hypot(...minus(on(degrees), hand)), before = config.rotation[i];
+  let best = before, least = Infinity;
+  for (let angle = before - 180; angle < before + 180; angle++) {
+    const far = away(angle) + 0.04 * Math.abs(angle - before);
+    if (far < least) [best, least] = [angle, far];
+  }
+  for (const way of [-1, 1]) while (away(best + way) < away(best)) best += way;
+  let [low, high] = [best - 1, best + 1];
+  while (high - low > 1e-4) {
+    const third = (high - low) / 3;
+    if (away(low + third) < away(high - third)) high -= third;
+    else low += third;
+  }
+  return { rotation: start.rotation.map((n, j) => j === i ? turned(low, before) : n) };
 };
-["tilt", "swivel", "roll"].forEach((name, i) => {
-  parts[name] = ({ config, start, shift, dx, dy }) => {
-    const hoop = gimbal(start.rotation)[i], bead = times(project(around(hoop, start.rotation[i])), ring);
-    const at = [bead[0] + dx * 24, bead[1] + dy * 24], before = config.rotation[i];
-    let best = before, least = Infinity;
-    for (let degrees = -180; degrees < 180; degrees++) {
-      const [x, y] = times(project(around(hoop, degrees)), ring), angle = wound(degrees, before);
-      const distance = Math.hypot(x - at[0], y - at[1]) + 0.04 * Math.abs(angle - before);
-      if (distance < least) [best, least] = [angle, distance];
-    }
-    return { rotation: start.rotation.map((n, j) => j === i ? snap(best, shift ? 15 : 1) : n) };
-  };
-});
 
-function slide(axes, size, side, tall = side) {
-  const [a, b] = axes.map(i => project([0, 1, 2].map(j => i === j ? 1 : 0))), area = a[0] * b[1] - a[1] * b[0];
-  return ({ start, shift, dx, dy }) => {
-    const x = dx * side / square * size, y = dy * tall / square * size;
-    const by = [(x * b[1] - y * b[0]) / area, (y * a[0] - x * a[1]) / area];
-    const position = [...start.position];
+function slide(axes) {
+  const ways = axes.map(i => project([0, 1, 2].map(j => i === j ? 1 : 0))), [a, b] = ways, area = a[0] * b[1] - a[1] * b[0];
+  return ({ start, dx, dy, moved, data: size }) => {
+    if (!dx && !dy) return {};
+    const unit = size / square, by = [(dx * b[1] - dy * b[0]) / area, (dy * a[0] - dx * a[1]) / area], position = [...start.position];
     axes.forEach((i, j) => {
-      const pin = clamp(position[i] + start.pivot[i] + by[j], -reach[i] * size, reach[i] * size);
-      position[i] = snap(pin - start.pivot[i], shift ? size : size / 20);
+      const at = position[i] + start.pivot[i], limit = reach[i] * size, long = Math.hypot(...ways[j]);
+      if (by[j]) position[i] = moved(position[i], (clamp(at + by[j] * unit, -limit, limit) - at) * long / unit, unit / long);
     });
     return { position, square: size };
   };
 }
-for (const size of sizes) {
-  parts["floor " + size] = slide([0, 2], size, width - 6, height - 6);
-  parts["lift " + size] = slide([0, 1], size, 26);
-  parts["push " + size] = slide([0, 2], size, 24);
-}
-export const actions = drags(parts);
+export const actions = {
+  tilt: turning(0), swivel: turning(1), roll: turning(2), floor: slide([0, 2]), lift: slide([0, 1]),
+  resize({ start, dx, dy, moved, data: { axis, way, unit } }) {
+    const scale = [...start.scale];
+    scale[axis] = moved(scale[axis], dx * way[0] + dy * way[1], unit);
+    return { scale };
+  },
+};
 
 export function stage({ position, rotation, scale, pivot, connected, square: chosen, whole: held, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
@@ -111,7 +108,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
       }).find(([u, v]) => ![...beads, foot, ...tags.map(t => t.center)].some(([a, b]) =>
         Math.abs(u - a) < 37 && Math.abs(v - b) < 21));
       if (!center) continue;
-      tags.push({ axis, tip, center, lever: times(ray, 1 / (square * k * length ** 2)) });
+      tags.push({ axis, tip, center, way: times(ray, 1 / length), unit: 1 / (square * k * length) });
     }
     const hang = p => {
       const { draw, path, line } = p, { linear } = gp;
@@ -159,18 +156,18 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
       bead(foot, 4.6, "#b7c1c3", slides);
       p.disc(x, y, 6.5, slides ? "brass" : "steel");
     };
-    const grips = inside(), handle = ([cx, cy], side, cursor, action) => {
+    const grips = inside(), handle = ([cx, cy], side, action, data) => {
       const grip = gp.div().absolute().left(cx - 3 - side / 2).top(cy - 3 - side / 2).size(side);
-      grips.child(action ? grip.cursor(cursor).onDrag(ui.action(action)) : hold(grip, "rotation"));
+      grips.child(action ? grip.cursor("grab").onDrag(ui.action(action, data)) : hold(grip, "rotation"));
     };
-    if (slides) grips.child(gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("floor " + size)));
-    if (free(connected, "scale")) for (const { axis, center: [cx, cy], lever } of tags) {
+    if (slides) grips.child(gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("floor", size)));
+    if (free(connected, "scale")) for (const { axis, center: [cx, cy], way, unit } of tags) {
       grips.child(gp.div().absolute().left(cx - 20).top(cy - 13).size(34, 20).cursor("grab")
-        .onDrag(ui.action("resize", { axis, lever })));
+        .onDrag(ui.action("resize", { axis, way, unit })));
     }
-    if (slides) handle(foot, 24, "grab", "push " + size);
-    beads.forEach((at, i) => handle(at, 24, "grab", turns && ["tilt", "swivel", "roll"][i]));
-    if (slides) handle([x, y], 26, "grab", "lift " + size);
+    if (slides) handle(foot, 24, "floor", size);
+    beads.forEach((at, i) => handle(at, 24, turns && ["tilt", "swivel", "roll"][i]));
+    if (slides) handle([x, y], 26, "lift", size);
     board.child(inside().child(instruments.face(width, height, hang).absolute().left(-3).top(-3).size(width, height)));
     board.child(frame.absolute().inset(0)).child(grips);
   } else board.child(frame.absolute().inset(0));

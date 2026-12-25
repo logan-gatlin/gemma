@@ -1,7 +1,7 @@
 import { gp, input, instruments, number, transform, ui, vector } from "@gemma/core";
 import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
-import { carriage, practice, inside, neat, pull, rest, stand } from "./rail.js";
+import { carriage, practice, inside, neat, pull, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
 const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments;
@@ -80,12 +80,12 @@ export default {
   },
   actions: {
     rescale,
-    ride({ config, start, inputs, connected, data: { size }, dx, dy, shift }) {
+    ride({ config, start, inputs, connected, dx, dy, settled }) {
       const path = connected.includes("path") ? inputs.path : practice;
       const { line, length } = path ? survey(path, null) : {};
       if (!length || !dx && !dy) return {};
-      const { scale } = view({ ...sheet, square: start.square }), by = [dx, dy].map(n => n * size * (shift ? 0.1 : 1));
-      const at = rest(pull(line, start.progress, config.progress, by, scale), length * scale, shift);
+      const { scale } = view({ ...sheet, square: start.square });
+      const at = settled(pull(line, start.progress, config.progress, [dx, dy], scale), 1 / (length * scale), 1);
       return { progress: at < 0 || at > 1 ? neat(at - floor(at)) : at };
     },
   },
@@ -108,7 +108,7 @@ export default {
       p.draw.circle(...at, 3.4, { fill: "#0f1416" });
       p.draw.circle(...at, 2.2, { fill: ink });
     }, wired || !shown ? [] : [gp.div().id("carriage").absolute().left(spot.place[0] - 13).top(spot.place[1] - 13).size(26)
-      .cursor("grab").onDrag(ui.action("ride", { size: 26 }))]);
+      .cursor("grab").onDrag(ui.action("ride"))]);
 
     const results = Object.fromEntries(lines.map(name => [name, output(name)]));
     return [

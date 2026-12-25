@@ -1,3 +1,4 @@
+use crate::common::node_file;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -68,7 +69,10 @@ fn the_subject_stays_and_the_rest_turns_clear() {
             return { image: createTexture({ width: 60, height: 40 }, Uint8Array.from(data.flat())) };
         },
     };";
-    let cut = format!("export {{ default }} from '{ROOT}/tests/fixtures/remove-background.js';");
+    let cut = format!(
+        "import node from {:?}; import {{ standin }} from '{ROOT}/tests/fixtures/matte-standin.js'; export default standin(node);",
+        node_file("remove-background")
+    );
     let mut lab = Lab::new(
         &[("photo", photo.into()), ("cut", cut)],
         json!({

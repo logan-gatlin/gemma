@@ -1,8 +1,8 @@
 import { array, choice, literal, mesh, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
-import { flatScreen, lookAround, solidScreen } from "./copies-screen.js";
-import { angles, home } from "./orbit.js";
+import { flatScreen, solidScreen } from "./copies-screen.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { isFrames, spot, spots, withoutGaps } from "./places.js";
 import { portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";

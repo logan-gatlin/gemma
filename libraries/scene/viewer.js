@@ -1,12 +1,10 @@
 import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
-import { behind, counts, orbit, scaleBar, shade, turned } from "./orbit.js";
+import { behind, counts, orbit, scaleBar, shade } from "./orbit.js";
 import { surfacePoints } from "./surface.js";
 
 const width = 290;
 const height = 254, center = [width / 2, 121], jack = 72;
 const { dot, plus } = vectors;
-
-export const lookAround = drag => turned(drag, [width, height]);
 
 const arc = (x, y, rx, ry, from, to) => Array.from({ length: 25 }, (_, i) => {
   const a = (from + (to - from) * i / 24) * Math.PI / 180;
@@ -66,8 +64,7 @@ export function viewer(context, { mesh, flat, effective }) {
     const dir = [right[axis], -up[axis]], norm = Math.hypot(...dir);
     const drag = (point, sign, w, h) => {
       if (locked || norm < 0.08) return;
-      const units = 2 * sign / (scale * norm ** 2);
-      handles.push({ point, w, h, key, dx: w * dir[0] * units, dy: h * dir[1] * units });
+      handles.push({ point, w, h, key, way: dir.map(n => n / norm), unit: 2 * sign / (scale * norm) });
     };
     drag(beside(from, 7), -1, 16, 16);
     drag(beside(to, 7), 1, 16, 16);
@@ -167,8 +164,5 @@ export function viewer(context, { mesh, flat, effective }) {
   return ui.ports(ui.fixed(width, height, board), { output: "mesh", at: jack / height });
 }
 
-export function resize({ start, dx, dy, shift, data }) {
-  if (!dx && !dy) return {};
-  const travel = (dx * data.dx + dy * data.dy) / (shift ? 10 : 1);
-  return { [data.key]: Math.max(0, Number((start[data.key] + travel).toPrecision(6))) };
-}
+export const resize = ({ start, dx, dy, moved, data: { key, way, unit } }) =>
+  ({ [key]: moved(start[key], dx * way[0] + dy * way[1], unit, { min: 0 }) });

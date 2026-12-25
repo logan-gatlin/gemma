@@ -1,5 +1,5 @@
 import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
-import { board, clip, grip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
+import { board, clip, grip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
 
@@ -8,26 +8,18 @@ const shapes = {
 };
 const names = Object.keys(shapes), accent = "#6db8ff";
 const size = { width: 212, height: 110 };
-const settled = (config, shift, values) => Object.fromEntries(Object.entries(values)
-  .map(([key, value]) => [key, Array.isArray(value) ? value.map(n => settle(n, config.square, shift)) : settle(value, config.square, shift)]));
 
 function draw(shape, values) {
   return Object.values(values).includes(null) ? null : { contours: [shapes[shape](values)] };
 }
 
-function travel({ config, dx, dy, shift }, r = 11) {
-  const reach = 2 * r / view({ ...size, square: config.square }).scale * (shift ? 0.1 : 1);
-  return [dx * reach, -dy * reach];
-}
-
-const pull = side => event => {
-  const { start, inputs, connected, shift } = event, moved = travel(event);
-  if (!moved[0] && !moved[1]) return {};
-  const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], size = {};
+const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
+  if (!dx && !dy) return {};
+  const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], size = {}, ways = [dx, -dy];
   ["width", "height"].forEach((key, axis) => {
     if (connected.includes(key)) return;
     const middle = (inputs.position ?? start.position)[axis], half = side * start[key] / 2;
-    const end = settle(middle + half + moved[axis], start.square, shift);
+    const end = moved(middle + half, ways[axis], start.square / pitch);
     const other = connected.includes("position") ? 2 * middle - end : middle - half;
     position[axis] = tidy((end + other) / 2);
     size[key] = tidy(side * (end - other));
@@ -62,13 +54,10 @@ export default {
   },
   actions: {
     rescale,
-    move(event) {
-      const [x, y] = travel(event), { position } = event.start;
-      return x || y ? settled(event.start, event.shift, { position: [position[0] + x, position[1] + y] }) : {};
-    },
-    resize(event) {
-      const [x, y] = travel(event), { width, height } = event.start;
-      return x || y ? settled(event.start, event.shift, { width: Math.max(0, width + 2 * x), height: Math.max(0, height - 2 * y) }) : {};
+    move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
+    resize({ start: { width, height, square }, dx, dy, moved }) {
+      const [across, down] = [[width, dx], [height, dy]].map(([from, way]) => moved(from, way, 2 * square / pitch, { min: 0 }));
+      return { width: across, height: down };
     },
     first: pull(-1),
     last: pull(1),

@@ -1301,15 +1301,11 @@ mod tests {
         let mut files = catalog.sources.clone();
         let original = files.nodes["color"].clone();
         let links = doc.graph.connections.clone();
-        let changed = original
-            .replace(
-                "  when: {",
-                r#"  validate: { hue: hue => { if (hue === 8) throw new Error("too red"); return true; } }, when: {"#,
-            )
-            .replace(
-                r##"accent: "#ff927d","##,
-                "execute: () => ({color:[0,1,0]}),",
-            );
+        let changed = original.replace(
+            r##"accent: "#ff927d","##,
+            r#"execute: () => ({color:[0,1,0]}),
+            validate: { hue: hue => { if (hue === 8) throw new Error("too red"); return true; } },"#,
+        );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
         files.nodes.insert("mix".into(), mix);

@@ -34,6 +34,7 @@ use super::{
     display::Display,
     document::{Batch, Brought, Document, Loose, Refusal},
     groups::Inside,
+    guests::Luggage,
     history::{Goal as Past, Parts, Way},
     lists::Lists,
     packages::Action,
@@ -168,6 +169,7 @@ pub enum Edit {
         event: Value,
     },
     Travel(Way, Option<Box<Past>>),
+    GiveBack(Box<Luggage>),
 }
 
 #[derive(Clone, Copy)]
@@ -234,7 +236,7 @@ impl Edit {
             Self::Publish(Destination::File { .. }, _) => "change code",
             Self::Publish(..) => "create node",
             Self::Package(_) | Self::Trash(_) => return None,
-            Self::Transport(_) | Self::Travel(..) => return None,
+            Self::Transport(_) | Self::Travel(..) | Self::GiveBack(_) => return None,
         })
     }
 
@@ -322,6 +324,7 @@ pub struct Edited {
     pub snapshot: Snapshot,
     pub added: Option<(String, Pos)>,
     pub pasted: Option<Box<Pasted>>,
+    pub returned: bool,
     pub fitted: Option<Box<Fitted>>,
     pub bare: Vec<String>,
     pub rewrite: Option<Box<Rewrite>>,
@@ -445,14 +448,16 @@ fn layouts(
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let _span = gemma::profiler::span("edit");
-    let mut edited = Edited::default();
-    let typed = matches!(&edit, Edit::Action { name, .. } if name == EDIT_ACTION);
-    edited.checked = match &edit {
+    let checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
         Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
         Edit::Reset(ids) => ids.clone(),
         Edit::Fit(fit) => fit.applied().into_iter().map(str::to_owned).collect(),
         _ => vec![],
+    };
+    let mut edited = Edited {
+        checked,
+        ..Default::default()
     };
     let passing = matches!(
         edit,
@@ -463,6 +468,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             | Edit::Fit(_)
             | Edit::Delete(_)
             | Edit::Travel(..)
+            | Edit::GiveBack(_)
     );
     let before = passing.then(|| catalog.entries.clone());
     let mut changed = false;
@@ -493,7 +499,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             if !catalog.entries.get(&kind).is_some_and(|t| t.listed) =>
         {
             #[cfg(test)]
-            Paths::expect_in_fixture(&kind);
+            super::samples::expect(&kind);
             Err("The node changed while you placed it. Take it from the library again.".into())
         }
         Edit::Add(kind, p) => catalog
@@ -519,6 +525,11 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .make(doc, catalog)
             .map(|new| edited.fitted = Some(Box::new(new)))
             .map_err(Refusal::from),
+        Edit::GiveBack(brought) => {
+            edited.returned = true;
+            let done = catalog.give_back(doc, *brought);
+            done.map_err(Refusal::from)
+        }
         Edit::Reset(ids) => doc.reset(&ids).map(|()| edited.bare = ids),
         Edit::Delete(ids) => doc.delete(&ids),
         Edit::Connect(WireSource::Output(from), to) => doc.connect(from, to),
@@ -549,12 +560,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 ..doc.failure(error)
             })
             .and_then(|values| {
-                if values.is_empty()
-                    || (typed
-                        && values.iter().all(|(key, value)| {
-                            doc.live.interfaces()[&id].config.get(key) == Some(value)
-                        }))
-                {
+                if values.is_empty() {
                     Ok(())
                 } else {
                     doc.set(&id, values)
@@ -1533,19 +1539,8 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        match Paths::first() {
-            (paths, Some(file)) => Self::start_file(paths, file),
-            (_, None) => Self::start_home(),
-        }
-    }
-
     pub fn start_home() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         Self::start_with(Paths::bare_home(), Origin::Scene(EMPTY.into()))
-    }
-
-    pub fn start_on(file: PathBuf) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        Self::start_file(Paths::of(&file, None), file)
     }
 
     pub fn start_scene(workspace: String) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
@@ -1558,7 +1553,10 @@ impl Worker {
         Self::start_file(paths, file)
     }
 
-    fn start_file(paths: Paths, file: PathBuf) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+    pub fn start_file(
+        paths: Paths,
+        file: PathBuf,
+    ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let file = workspace::place(&file).unwrap_or(file);
         Self::start_with(paths, Origin::File(file, None))
     }
@@ -1864,6 +1862,10 @@ impl Worker {
 
     pub fn travels(&self) -> bool {
         self.trace == Trace::Travel
+    }
+
+    pub fn waits(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     pub fn will_travel(&self) -> bool {
@@ -2620,6 +2622,7 @@ impl Drop for Worker {
 mod tests {
     use super::*;
     use crate::{
+        editor::clipboard::Aim,
         patience::{self, pause, poll, rests, soon},
         shown::look,
     };
@@ -2642,20 +2645,19 @@ mod tests {
         let mut lamp = None;
         for widget in &display.widgets {
             widget.visit_surfaces(&mut |part| {
-                let Some(drawing) = &part.canvas else {
-                    return;
-                };
-                let last = drawing.commands.iter().rev().nth(1);
-                lamp = match last.map(|command| &**command) {
-                    Some(Command::Rect {
-                        fill: Some(Fill::Solid(color)),
-                        ..
-                    }) => {
-                        let color = gpui::Rgba::from(*color);
-                        Some([color.r, color.g, color.b].map(|n| (n * 255.).round() as u8))
-                    }
-                    _ => None,
-                };
+                let last = part
+                    .canvas
+                    .as_ref()
+                    .and_then(|drawing| drawing.commands.last());
+                if let Some(Command::Rect {
+                    fill: Some(Fill::Solid(color)),
+                    ..
+                }) = last.map(|command| &**command)
+                {
+                    let color = gpui::Rgba::from(*color);
+                    let color = [color.r, color.g, color.b].map(|n| (n * 255.).round() as u8);
+                    lamp = lamp.or(Some(color));
+                }
             });
         }
         lamp
@@ -3071,7 +3073,7 @@ mod tests {
             clip: Workspace::parse(clip.as_bytes()).unwrap(),
             canvas: None,
             feeds: vec![],
-            aim: Pos::default(),
+            aim: Aim::At(Pos::default()),
         };
         worker.queue(Edit::Paste(Box::new(paste)));
         worker.queue(Edit::Swap("mix-3".into(), "marker".into(), Pos::default()));
@@ -4138,14 +4140,11 @@ mod tests {
             fs::write(root.join(format!("src/{name}.js")), text).unwrap();
         }
         fs::write(&engine, "const broken = ;").unwrap();
-        reload(&mut worker, &mut events, &ids).await;
-        assert!(
-            worker
-                .reload_error
-                .as_ref()
-                .unwrap()
-                .contains("simulation.js")
-        );
+        until(&mut worker, &mut events, &ids, |worker| {
+            let error = worker.reload_error.as_ref();
+            error.is_some_and(|error| error.contains("simulation.js"))
+        })
+        .await;
         assert_eq!(mixed(&worker).unwrap()[0], 153);
         let patched = scripts.engine["simulation"].replacen(
             "return class Simulation {",
@@ -4161,9 +4160,11 @@ mod tests {
             "execute: () => ({color:[globalThis.patched ? 1 : 0,1,1]}),",
         );
         fs::write(&color, lit).unwrap();
-        reload(&mut worker, &mut events, &ids).await;
+        until(&mut worker, &mut events, &ids, |worker| {
+            mixed(worker).unwrap()[0] == 255
+        })
+        .await;
         assert_eq!(worker.reload_error, None);
-        assert_eq!(mixed(&worker).unwrap()[0], 255);
         assert_eq!(worker.snapshot.graph.connections, links);
     }
 
@@ -4198,16 +4199,24 @@ mod tests {
         worker.set_field("color-1", "brightness", serde_json::json!(0));
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.reload_error.is_none());
-        assert!(
-            worker.library["color"]
-                .rejected
-                .as_ref()
-                .unwrap()
-                .trace
-                .contains("color.js")
-        );
-        assert!(worker.library.values().any(|t| t.metadata.name == "Found"));
+        let refused = |worker: &Worker, file: &str| {
+            let mut nodes = worker.library.values();
+            nodes.any(|node| {
+                node.rejected
+                    .as_ref()
+                    .is_some_and(|e| e.trace.contains(file))
+            })
+        };
+        let named = |worker: &Worker, name: &str| {
+            let mut nodes = worker.library.values();
+            nodes.any(|node| node.listed && node.metadata.name == name)
+        };
+        until(&mut worker, &mut events, &ids, |worker| {
+            refused(worker, "color.js") && named(worker, "Found")
+        })
+        .await;
+        assert!(worker.library["color"].rejected.is_some());
+        assert_eq!(worker.reload_error, None);
         assert_eq!(mixed(&worker).unwrap()[0], 25);
         worker.set_field("color-1", "brightness", serde_json::json!(1));
         drain(&mut worker, &mut events, &ids).await;
@@ -4217,15 +4226,12 @@ mod tests {
         fs::write(library.join("mixer/repeat.js"), "export default {}").unwrap();
         fs::write(root.join("temp"), &green).unwrap();
         fs::rename(root.join("temp"), &color).unwrap();
-        reload(&mut worker, &mut events, &ids).await;
-        assert!(worker.reload_error.is_none());
-        assert_eq!(mixed(&worker).unwrap()[1], 255);
+        until(&mut worker, &mut events, &ids, |worker| {
+            refused(worker, "invalid.js") && mixed(worker).unwrap()[1] == 255
+        })
+        .await;
+        assert_eq!(worker.reload_error, None);
         assert!(worker.library["repeat"].rejected.is_none());
-        assert!(worker.library.values().any(|t| {
-            t.rejected
-                .as_ref()
-                .is_some_and(|e| e.trace.contains("invalid.js"))
-        }));
         assert_eq!(worker.snapshot.graph.connections, links);
         let key = worker
             .library
@@ -4239,8 +4245,10 @@ mod tests {
         let added = worker.snapshot.graph.nodes.last().unwrap().id.clone();
 
         fs::write(&prelude, "const broken = ;").unwrap();
-        reload(&mut worker, &mut events, &ids).await;
-        assert!(worker.reload_error.is_some());
+        until(&mut worker, &mut events, &ids, |worker| {
+            worker.reload_error.is_some()
+        })
+        .await;
         assert_eq!(mixed(&worker).unwrap()[1], 255);
         fs::write(
             &prelude,
@@ -4252,9 +4260,11 @@ mod tests {
         .unwrap();
         fs::write(&color, green.replace("[0,1,0]", "freshColor")).unwrap();
         fs::write(&new, "export default {name:'Renamed'}").unwrap();
-        reload(&mut worker, &mut events, &ids).await;
+        until(&mut worker, &mut events, &ids, |worker| {
+            named(worker, "Renamed") && mixed(worker).unwrap()[2] == 255
+        })
+        .await;
         assert_eq!(worker.reload_error, None);
-        assert_eq!(mixed(&worker).unwrap()[2], 255);
         assert_eq!(worker.snapshot.graph.connections, links);
         let node = worker.snapshot.graph.nodes.last().unwrap();
         assert_eq!(node.id, added);
@@ -4262,12 +4272,18 @@ mod tests {
         assert_eq!(worker.snapshot.interfaces["color-1"].config["hue"], 8);
 
         fs::remove_file(&new).unwrap();
-        reload(&mut worker, &mut events, &ids).await;
+        until(&mut worker, &mut events, &ids, |worker| {
+            !named(worker, "Renamed")
+        })
+        .await;
         let node = worker.snapshot.graph.nodes.last().unwrap();
         assert!(!worker.library[&node.kind].listed);
         assert_eq!(node.id, added);
         fs::write(&new, "export default {name:'Restored'}").unwrap();
-        reload(&mut worker, &mut events, &ids).await;
+        until(&mut worker, &mut events, &ids, |worker| {
+            named(worker, "Restored")
+        })
+        .await;
         let node = worker.snapshot.graph.nodes.last().unwrap();
         assert_eq!(worker.library[&node.kind].metadata.name, "Restored");
 
@@ -4283,7 +4299,11 @@ mod tests {
             .unwrap()
             .0
             .clone();
-        reload(&mut worker, &mut events, &ids).await;
+        fs::write(&new, "export default {name:'Changed'}").unwrap();
+        until(&mut worker, &mut events, &ids, |worker| {
+            named(worker, "Changed")
+        })
+        .await;
         assert_eq!(worker.library[&kind].metadata.name, "Inside");
         assert_eq!(
             fs::read_to_string(library.join("inside.js")).unwrap(),
@@ -4343,7 +4363,7 @@ mod tests {
         ] {
             fs::write(root.join(path), text).unwrap();
         }
-        until(&mut worker, &mut events, |worker| {
+        until(&mut worker, &mut events, &[], |worker| {
             let fresh = worker.library.get("fresh");
             fresh.is_some_and(|node| node.rejected.is_none()) && worker.reload_error.is_none()
         })
@@ -4351,7 +4371,7 @@ mod tests {
         assert!(!worker.snapshot.outdated);
 
         fs::write(&nodes, "const broken = ;").unwrap();
-        until(&mut worker, &mut events, |worker| {
+        until(&mut worker, &mut events, &[], |worker| {
             let error = worker.reload_error.as_ref();
             error.is_some_and(|error| error.contains("nodes.js"))
         })
@@ -4361,7 +4381,10 @@ mod tests {
         let filter = root.join("libraries/basics/filter.js");
         fs::write(root.join("src/newer.rs"), "").unwrap();
         fs::write(&filter, "export default ???").unwrap();
-        until(&mut worker, &mut events, |worker| worker.snapshot.outdated).await;
+        until(&mut worker, &mut events, &[], |worker| {
+            worker.snapshot.outdated
+        })
+        .await;
         assert_eq!(worker.reload_error, None);
         assert!(worker.library.values().all(|node| node.rejected.is_none()));
         worker.queue(Edit::Add("@gemma/basics#number".into(), Pos::default()));
@@ -4380,7 +4403,10 @@ mod tests {
 
         fs::write(&nodes, format!("{source}\n")).unwrap();
         fs::copy(here.join("libraries/basics/filter.js"), &filter).unwrap();
-        until(&mut worker, &mut events, |worker| !worker.snapshot.outdated).await;
+        until(&mut worker, &mut events, &[], |worker| {
+            !worker.snapshot.outdated
+        })
+        .await;
         assert_eq!(worker.reload_error, None);
         assert_eq!(worker.snapshot.graph.nodes.len(), 2);
     }
@@ -4388,10 +4414,11 @@ mod tests {
     async fn until(
         worker: &mut Worker,
         events: &mut asynchronous::UnboundedReceiver<Reply>,
+        ids: &[String],
         done: impl Fn(&Worker) -> bool,
     ) {
         while !done(worker) {
-            reload(worker, events, &[]).await;
+            reload(worker, events, ids).await;
         }
     }
 
@@ -4581,7 +4608,7 @@ mod tests {
             r#"export default {
                 config: { x: 0, at: [0, 0, 0] }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.x }),
-                actions: { move: ({ start, dx }) => ({ x: start.x + dx }) },
+                actions: { move: ({ start, dx }) => ({ x: start.x + dx }), jump: ({ x }) => ({ x }) },
                 display: [ui.number("x"), ui.readout(ui.output("x"))],
             }"#,
         )
@@ -4613,8 +4640,10 @@ mod tests {
                 pull(node, &mut worker, dx);
             }
         }
-        worker.action("m", "move", serde_json::json!({"gesture":"press","dx":100}));
-        worker.action("m", "move", serde_json::json!({"gesture":"press","dx":200}));
+        for x in [100, 200] {
+            let event = serde_json::json!({"gesture":"press","begin":true,"x":x});
+            worker.action("m", "jump", event);
+        }
         assert_eq!(worker.pending.len(), 7);
         assert!(!worker.input_queue_full());
         for (node, x) in [

@@ -46,6 +46,33 @@ async fn still_desktop() -> ashpd::Result<bool> {
     animated.await.map(|animated| !animated)
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Spring {
+    pub at: f32,
+    pace: f32,
+}
+
+impl Spring {
+    pub const FIRST: f32 = 0.008;
+
+    pub fn rest(at: f32) -> Self {
+        Self { at, pace: 0. }
+    }
+
+    pub fn go(&mut self, goal: f32, (stiff, damp): (f32, f32), passed: f32) -> bool {
+        const STEP: f32 = 0.004;
+        for _ in 0..(passed.min(0.1) / STEP).round() as usize {
+            self.pace += ((goal - self.at) * stiff - self.pace * damp) * STEP;
+            self.at += self.pace * STEP;
+        }
+        let rests = (goal - self.at).abs() < 0.002 && self.pace.abs() < 0.05;
+        if rests {
+            *self = Self::rest(goal);
+        }
+        rests
+    }
+}
+
 fn settle(t: f32) -> f32 {
     1. - (1. - t).powi(3)
 }

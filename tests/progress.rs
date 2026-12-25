@@ -37,17 +37,17 @@ fn check_at(live: &mut LiveGraph, graph: &Graph, at: u64, expected: f64) {
 #[tokio::test]
 async fn held_start_repeats_until_release_then_finishes_the_current_pass() {
     for cable in [false, true] {
-        let engine = bench(&["toggle"]).await;
+        let engine = bench(&["fixed"]).await;
         let mut g = graph(
             1000,
             json!([
-                {"id":"go","kind":"toggle"},
+                {"id":"go","kind":"fixed","config":{"value":false}},
                 {"id":"p","kind":"progress","config":{"duration":0.1}}
             ]),
-            &[("go", "on", "p", "start")],
+            &[("go", "value", "p", "start")],
         );
         let (source, key) = if cable {
-            (0, "on")
+            (0, "value")
         } else {
             (1, "startPressed")
         };

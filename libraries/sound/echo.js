@@ -43,12 +43,9 @@ export default {
     }) };
   },
   actions: {
-    move({ start, connected, dx, dy, shift }) {
-      const fine = shift ? 0.1 : 1, view = viewOf(start.delay, 2);
-      return {
-        ...dx && !connected.includes("delay") && { delay: Number(clamp(start.delay + dx * width / span * view * fine, 0.01, view).toFixed(3)) },
-        ...dy && !connected.includes("feedback") && { feedback: Number(clamp(start.feedback - dy * height / tall * fine, 0, most).toFixed(2)) },
-      };
+    move({ start, dx, dy, moved }) {
+      const view = viewOf(start.delay, 2);
+      return { delay: moved(start.delay, dx, view / span, { min: 0.01, max: view }), feedback: moved(start.feedback, -dy, 1 / tall, { min: 0, max: most }) };
     },
   },
   display(context) {

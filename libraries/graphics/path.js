@@ -1,5 +1,5 @@
 import { array, choice, gp, input, instruments, integer, literal, ui, union, vector } from "@gemma/core";
-import { board, clip, outline, pin, rescale, settle, squareRule, view } from "./board.js";
+import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { through } from "./outlines.js";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
 
@@ -94,18 +94,15 @@ export default {
   actions: {
     rescale,
     draw(event) {
-      const { inputs, from, dx, dy, shift } = event, wired = event.connected.includes("points");
+      const { inputs, from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
       const { order, points, own } = present(wired ? inputs.points ?? [] : event.start.points, event.start), n = points.length;
       const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected) };
-      const contour = curve(start, points), at = view({ ...paper, square: start.square });
-      const place = [from.x * paper.width, from.y * paper.height];
-      const moved = dx || dy, reach = (shift ? 0.1 : 1) / at.scale;
-      const travel = ([x, y]) => [x + dx * paper.width * reach, y - dy * paper.height * reach]
-        .map(value => settle(value, start.square, shift));
-      const held = grab(start, contour, place, at);
+      const contour = curve(start, points), at = view({ ...paper, square: start.square }), unit = start.square / pitch;
+      const place = [from.x, from.y], still = !dx && !dy, held = grab(start, contour, place, at);
+      const travel = ([x, y]) => [moved(x, dx, unit), moved(y, -dy, unit)];
 
       if (held.side !== undefined) {
-        if (!moved) return {};
+        if (still) return {};
         const i = start.selected, set = contour.knots[i].slice(2), k = 2 * held.side, other = 2 - k;
         const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
         [set[k], set[k + 1]] = travel([set[k], set[k + 1]]);
@@ -118,7 +115,7 @@ export default {
       }
       if (held.index !== undefined) {
         const i = held.index;
-        return { selected: order[i], ...(moved && !wired && { points: points.with(i, travel(points[i])) }) };
+        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }) };
       }
       if (wired) return {};
 
@@ -127,17 +124,17 @@ export default {
         selected: i, points: points.toSpliced(i, 0, point),
         bends: lists.bends.toSpliced(i, 0, bend), handles: lists.handles.toSpliced(i, 0, set),
       });
+      const free = at.from([from.x + dx, from.y + dy]).map(value => settled(value, unit));
       const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
       if (!on) {
         const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
-        return insert(first ? 0 : n, travel(at.from(place)), start.bends[end] === "Sharp" ? "Sharp" : "Auto");
+        return insert(first ? 0 : n, free, start.bends[end] === "Sharp" ? "Sharp" : "Auto");
       }
       const a = on.side, b = (a + 1) % n, side = segments(contour)[a], [left, right] = split(side, on.t);
       const fixed = i => lists.bends[i] === "Sharp" || manual(start, i);
       if (manual(start, a)) lists.handles[a] = [...contour.knots[a].slice(2, 4), left[2] - left[0], left[3] - left[1]];
       if (manual(start, b)) lists.handles[b] = [right[4] - right[6], right[5] - right[7], ...contour.knots[b].slice(4)];
-      const near = held.on ? left.slice(6).map(value => settle(value, start.square / 100)) : at.from(place);
-      const point = moved || !held.on ? travel(near) : near;
+      const point = held.on ? travel(left.slice(6).map(value => settled(value, unit / 100))) : free;
       if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "Auto");
       if (straight(side)) return insert(a + 1, point, "Sharp");
       return insert(a + 1, point, "Smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);

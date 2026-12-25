@@ -1,9 +1,9 @@
 import { array, choice, createPoints, input, number, plural, ui, union } from "@gemma/core";
 import { luck } from "./chance.js";
-import { lookAround, solidScreen } from "./copies-screen.js";
+import { solidScreen } from "./copies-screen.js";
 import { onlyDots, tableOf } from "./dots.js";
 import { pairs } from "./near.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { faultOf, placesOf, spot, spots } from "./places.js";
 import { portrait, width } from "./portrait.js";
 import { linesShape } from "./shapes.js";

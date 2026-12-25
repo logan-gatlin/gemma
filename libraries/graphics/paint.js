@@ -5,7 +5,7 @@ import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
 
-const { abs, hypot, max, min, round } = Math;
+const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
 const example = { contours: [ellipse({ width: 440, height: 440 })] };
 const parts = n => round(1000 * n) / 1000;
@@ -73,35 +73,32 @@ export default {
   },
   actions: {
     rescale,
-    grade({ start, inputs, connected, from: hand, dx, dy, shift }) {
+    grade({ start, inputs, connected, from: hand, dx, dy, moved }) {
       const used = numbered(inputs, "fill").filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
       if (used.length < 2 || !closed(path)) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
-      const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], square = along[0] ** 2 + along[1] ** 2;
-      const press = [hand.x * sheet.width, hand.y * sheet.height], stops = places(start.stops, used), last = used.length - 1;
-      const travel = [dx * sheet.width, dy * sheet.height].map(n => shift ? n / 10 : n);
+      const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], long = hypot(...along);
+      const stops = places(start.stops, used), last = used.length - 1;
       let stack = [], near = 12;
       stops.forEach((t, i) => {
-        const distance = hypot(a[0] + along[0] * t - press[0], a[1] + along[1] * t - press[1]);
+        const distance = hypot(a[0] + along[0] * t - hand.x, a[1] + along[1] * t - hand.y);
         if (distance < near) near = distance, stack = [i];
-        else if (stack.length && (!square || t === stops[stack[0]])) stack.push(i);
+        else if (stack.length && (!long || t === stops[stack[0]])) stack.push(i);
       });
       if (!stack.length || !dx && !dy) return {};
-      const forward = travel[0] * along[0] + travel[1] * along[1], aside = travel[0] * along[1] - travel[1] * along[0];
-      const held = choose(stack, last, forward, aside);
+      const forward = dx * along[0] + dy * along[1], held = choose(stack, last, forward, dx * along[1] - dy * along[0]);
       if (held > 0 && held < last) {
-        const t = stops[held] + (square && forward / square);
-        return { stops: { ...start.stops, [used[held]]: parts(max(stops[held - 1], min(stops[held + 1], t))) } };
+        const place = long ? moved(stops[held], forward / long, 1 / long, { min: stops[held - 1], max: stops[held + 1] }) : stops[held];
+        return { stops: { ...start.stops, [used[held]]: place } };
       }
       const line = start.gradient.toLowerCase(), ends = [...start[line]], k = held ? 2 : 0;
-      for (const axis of [0, 1]) {
+      [dx, -dy].forEach((way, axis) => {
         const reach = half[axis] * scale;
-        if (!reach) continue;
-        const value = ends[k + axis] + (axis ? -1 : 1) * travel[axis] / reach;
-        const stop = shift ? undefined : [-1, 0, 1].find(n => abs(value - n) * reach < 4), moved = (stop ?? parts(value)) - ends[k + axis];
-        ends[k + axis] += moved;
-        if (!held && line === "radial") ends[2 + axis] += moved;
-      }
+        if (!reach) return;
+        const by = moved(ends[k + axis], way, 1 / reach, { stops: [-1, 0, 1] }) - ends[k + axis];
+        ends[k + axis] += by;
+        if (!held && line === "radial") ends[2 + axis] += by;
+      });
       return { [line]: ends.map(parts) };
     },
   },

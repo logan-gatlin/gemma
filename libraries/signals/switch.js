@@ -88,12 +88,9 @@ export default {
     return name == null ? null : forward(name, "selected");
   },
   actions: {
-    slide({ config, inputNames, connected, y }) {
-      if (connected.includes("index")) return {};
+    slide({ inputNames, y }) {
       const names = inputNames.filter(isCase);
-      const stop = Math.min(names.length, Math.floor(y * (names.length + 1)));
-      const index = names[stop - 1] ?? null;
-      return config.index === index ? {} : { index };
+      return { index: names[Math.min(names.length, Math.floor(y / pitch)) - 1] ?? null };
     },
   },
   display(context) {

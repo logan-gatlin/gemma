@@ -13,6 +13,7 @@ import saver from "./saver.js";
 import nodes from "./nodes.js";
 import pages from "./pages.js";
 import pictures from "./pictures.js";
+import rows from "./rows.js";
 import makeSharing from "./sharing.js";
 import simulation from "./simulation.js";
 import sound from "./sound.js";
@@ -343,7 +344,7 @@ async function handle(request) {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
-        simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
+        simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, lists: lists(), rows, toolkit, toolkitText, pictures: pictures(totalmem() / 4),
         watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));

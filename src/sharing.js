@@ -1,18 +1,40 @@
 export default () => {
   "use strict";
-  const { existsSync, ftruncateSync, openSync, readSync, unlinkSync, writeSync } = process.getBuiltinModule("node:fs");
+  const { existsSync, ftruncateSync, openSync, readSync, symlinkSync, unlinkSync, writeSync } = process.getBuiltinModule("node:fs");
   const { tmpdir } = process.getBuiltinModule("node:os"), { join } = process.getBuiltinModule("node:path");
   const MEMORY = "/dev/shm", SLACK = 16 * 1024 * 1024;
+  const SEALABLE = 3, SEAL = 1033, FOR_GOOD = 7;
 
   const made = new Set();
   process.on("exit", () => made.forEach(path => { try { unlinkSync(path); } catch {} }));
 
-  function make(size = 0) {
-    const path = join(existsSync(MEMORY) ? MEMORY : tmpdir(), "gemma-" + crypto.randomUUID());
-    const file = openSync(path, "wx+", 0o600);
+  const name = () => join(existsSync(MEMORY) ? MEMORY : tmpdir(), "gemma-" + crypto.randomUUID());
+
+  function make() {
+    const path = name(), file = openSync(path, "wx+", 0o600);
     made.add(path);
-    ftruncateSync(file, size);
     return { path, file };
+  }
+
+  function sealed(size) {
+    const { dlopen, ptr } = process.getBuiltinModule("bun:ffi"), i32 = "i32";
+    const system = dlopen("libc.so.6", { memfd_create: { args: ["ptr", i32], returns: i32 }, fcntl: { args: [i32, i32, i32], returns: i32 } });
+    const file = system.symbols.memfd_create(ptr(Buffer.from("gemma\0")), SEALABLE);
+    if (file < 0) throw Error("no memory without a name");
+    ftruncateSync(file, size);
+    system.symbols.fcntl(file, SEAL, FOR_GOOD);
+    system.close();
+    const path = name();
+    symlinkSync(`/proc/${process.pid}/fd/${file}`, path);
+    made.add(path);
+    return { path, file };
+  }
+
+  function page(size) {
+    if (process.platform === "linux") try { return sealed(size); } catch {}
+    const page = make();
+    ftruncateSync(page.file, size);
+    return page;
   }
 
   function hidden() {
@@ -79,5 +101,5 @@ export default () => {
     return { take, give, put };
   }
 
-  return { make, hidden, open, read, write, makeSheet };
+  return { page, hidden, open, read, write, makeSheet };
 };

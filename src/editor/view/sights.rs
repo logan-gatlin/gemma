@@ -196,46 +196,45 @@ impl Sight {
             }
         });
         if let Some((text, y)) = &self.named {
-            let ends = [from.x, to.x].map(|x| point(x, *y * scale + pan.y));
-            self.measure(text.clone(), ends, room, window, cx);
+            let ends = [from.x, to.x].map(|x| room.origin + point(x, *y * scale + pan.y));
+            let ink = rgb(INK).opacity(0.85 * self.strength);
+            measure(text.clone(), ink, ends, window, cx);
         }
     }
+}
 
-    fn measure(
-        &self,
-        text: gpui::SharedString,
-        [from, to]: [Pos; 2],
-        room: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut gpui::App,
-    ) {
-        let ink = rgb(INK).opacity(0.85 * self.strength);
-        let run = gpui::TextRun {
-            len: text.len(),
-            font: fonts::DIGITS.clone(),
-            color: ink.into(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let line = window.text_system().shape_line(text, px(12.), &[run], None);
-        let at = |x: Pixels, y: f32| room.origin + point(x, from.y + px(y));
-        let middle = (from.x + to.x) * 0.5;
-        let gap = line.width * 0.5 + px(6.);
-        if to.x - from.x > gap * 2. + px(4. * ARROW) {
-            let mut path = gpui::PathBuilder::stroke(paper::hair(window));
-            for (tip, inner, way) in [(from.x, middle - gap, ARROW), (to.x, middle + gap, -ARROW)] {
-                path.move_to(at(tip, 0.));
-                path.line_to(at(inner, 0.));
-                path.move_to(at(tip + px(way), -3.));
-                path.line_to(at(tip, 0.));
-                path.line_to(at(tip + px(way), 3.));
-            }
-            if let Ok(path) = path.build() {
-                window.paint_path(path, ink);
-            }
+pub(super) fn measure(
+    text: gpui::SharedString,
+    ink: gpui::Rgba,
+    [from, to]: [Pos; 2],
+    window: &mut Window,
+    cx: &mut gpui::App,
+) {
+    let run = gpui::TextRun {
+        len: text.len(),
+        font: fonts::DIGITS.clone(),
+        color: ink.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window.text_system().shape_line(text, px(12.), &[run], None);
+    let at = |x: Pixels, y: f32| point(x, from.y + px(y));
+    let middle = (from.x + to.x) * 0.5;
+    let gap = line.width * 0.5 + px(6.);
+    if to.x - from.x > gap * 2. + px(4. * ARROW) {
+        let mut path = gpui::PathBuilder::stroke(paper::hair(window));
+        for (tip, inner, way) in [(from.x, middle - gap, ARROW), (to.x, middle + gap, -ARROW)] {
+            path.move_to(at(tip, 0.));
+            path.line_to(at(inner, 0.));
+            path.move_to(at(tip + px(way), -3.));
+            path.line_to(at(tip, 0.));
+            path.line_to(at(tip + px(way), 3.));
         }
-        let corner = at(middle - line.width * 0.5, 0.) - pos(0., HIGH * 0.5);
-        let _ = line.paint(corner, px(HIGH), gpui::TextAlign::Left, None, window, cx);
+        if let Ok(path) = path.build() {
+            window.paint_path(path, ink);
+        }
     }
+    let corner = at(middle - line.width * 0.5, 0.) - pos(0., HIGH * 0.5);
+    let _ = line.paint(corner, px(HIGH), gpui::TextAlign::Left, None, window, cx);
 }

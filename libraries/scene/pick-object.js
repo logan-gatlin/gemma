@@ -1,4 +1,4 @@
-import { boolean, input, instruments, mediaError, number, role, ui, vector } from "@gemma/core";
+import { boolean, clamp, input, instruments, mediaError, number, role, ui, vector } from "@gemma/core";
 import { mount } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
@@ -59,10 +59,10 @@ export default {
     return hit ?? missed;
   },
   actions: {
-    aim({ inputs, connected, x, y }) {
-      const { frame } = connected.includes("camera") ? inputs.camera ?? plain : plain, at = viewOf({ frame }).from([x * pane, y * glass]);
-      const room = roomOf({ frame }, inputs.windowSize);
-      return { position: at.map((n, i) => Math.round((i ? -1 : 1) * (Math.max(0, Math.min(1, n / frame[i])) - 0.5) * room[i])) };
+    aim({ inputs, connected, x, y, settled }) {
+      const { frame } = connected.includes("camera") ? inputs.camera ?? plain : plain, { left, top, w, h } = viewOf({ frame });
+      const [wide, high] = roomOf({ frame }, inputs.windowSize), place = (way, long, room) => settled(clamp(way, -long / 2, long / 2) * room / long, room / long, [0]);
+      return { position: [place(x - left - w / 2, w, wide), place(top + h / 2 - y, h, high)] };
     },
   },
   display(context) {

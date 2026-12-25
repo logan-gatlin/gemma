@@ -1,11 +1,11 @@
 import { any, array, choice, gp, input, instruments, number, plural, readBuffer, role, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { board, outline, pin, pitch, settle, squareRule, view } from "@gemma/graphics/board.js";
+import { board, outline, pin, pitch, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
-import { lookAround, solidScreen } from "./copies-screen.js";
+import { solidScreen } from "./copies-screen.js";
 import { arrange, element, layouts, limit, lineOf, originOf, planeNames, sized, total } from "./layouts.js";
 import { marker } from "./marker.js";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { portrait } from "./portrait.js";
 import { areasOf, solidsOf } from "./scatter.js";
 import { geometry, objectShape } from "./shapes.js";
@@ -54,25 +54,26 @@ const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ri
   .every(key => connected.includes(key));
 
 const side = 22;
-function drag({ start, inputs, connected, dx, dy, shift, data: { square } }) {
+function drag({ start, inputs, connected, dx, dy, data: { square } }) {
   const now = { ...start, ...Object.fromEntries(keys.filter(key => connected.includes(key)).map(key => [key, inputs[key]])) };
   if (connected.includes("items")) now.items = inputs.items;
   if (!dx && !dy || [...keys, "items"].some(key => now[key] === null)) return null;
   Object.assign(now, sized(start.layout, now));
-  const reach = side / pitch * square * (shift ? 0.1 : 1), at = position => flatten[start.plane](originOf(position, start.plane));
+  const unit = square / pitch, at = position => flatten[start.plane](originOf(position, start.plane));
   const boxOf = settings => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }).places, start.plane));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
-  return { now, by: [dx * reach, -dy * reach], middle: at(now.position), boxOf, room, full };
+  return { now, unit, by: [dx * unit, -dy * unit], middle: at(now.position), boxOf, room, full };
 }
 
 const actions = {
   look: lookAround,
   move(event) {
-    const { start, shift, data: { square } } = event, dragged = drag(event);
+    const { start, settled, data: { square } } = event, dragged = drag(event);
     if (!dragged) return {};
-    const { now, by, middle, boxOf, room, full } = dragged, box = boxOf(now), position = [...start.position];
+    const { now, unit, by, middle, boxOf, room, full } = dragged, box = boxOf(now), position = [...start.position];
     const [x, y] = middle.map((n, axis) => {
-      const [low, high] = box[axis], to = n + by[axis], limited = (from, end) => settle(max(from, min(end, to)), square, shift);
+      if (!by[axis]) return n;
+      const [low, high] = box[axis], to = n + by[axis], limited = (from, end) => settled(max(from, min(end, to)), unit);
       if (high - low < 2 * room[axis]) return limited(-room[axis] - low, room[axis] - high);
       return high - low > 2 * full[axis] ? limited(-room[axis], room[axis]) : n;
     });
@@ -81,10 +82,10 @@ const actions = {
     return { position, square };
   },
   pull(event) {
-    const { start, connected, shift, data: { square } } = event, kind = start.layout, dragged = drag(event);
+    const { config, start, connected, settled, turned, data: { square } } = event, kind = start.layout, dragged = drag(event);
     const from = dragged && armOf(kind, dragged.now);
     if (!from) return {};
-    const { now, by, middle, boxOf, room } = dragged, to = from.map((n, axis) => {
+    const { now, unit, by, middle, boxOf, room } = dragged, to = from.map((n, axis) => {
       const most = room[axis] - abs(middle[axis]), next = n + by[axis];
       return most > 0 ? max(-most, min(most, next)) : next;
     });
@@ -94,11 +95,7 @@ const actions = {
       next.spacing = [columns ? x / columns : across, rows ? -y / rows : down];
     } else {
       const length = kind === "Ring" ? now.radius : now.spacing[0] ?? now.spacing, sign = length < 0 ? -1 : 1;
-      if (!connected.includes("rotation")) {
-        const degrees = atan2(sign * to[1], sign * to[0]) * 180 / PI, corner = 45 * round(degrees / 45), whole = shift ? 10 : 1;
-        const near = !shift && abs(degrees - corner) < 2.5 ? corner : round(degrees * whole) / whole;
-        next.rotation = near + 360 * round((start.rotation - near) / 360);
-      }
+      if (!connected.includes("rotation")) next.rotation = turned(atan2(sign * to[1], sign * to[0]) * 180 / PI, config.rotation);
       const [along] = spin(-(next.rotation ?? now.rotation), to);
       if (kind === "Ring") next.radius = along;
       else next.spacing = [along / columns, start.spacing[1]];
@@ -107,7 +104,7 @@ const actions = {
     const most = min(...box.flatMap(([low, high], axis) => [low < 0 ? (room[axis] + middle[axis]) / -low : 1, high > 0 ? (room[axis] - middle[axis]) / high : 1]));
     const smallest = size ? least(2) * square / size : 0;
     if (most < smallest) return {};
-    const fit = max(min(1, most), smallest), fine = (n, count) => settle(n * fit, square / max(1, count), shift);
+    const fit = max(min(1, most), smallest), fine = (n, count) => settled(n * fit, unit / max(1, count));
     if (kind === "Ring") next.radius = fine(next.radius, 1);
     else next.spacing = [columns ? fine(next.spacing[0], columns) : next.spacing[0], kind === "Grid" && rows ? fine(next.spacing[1], rows) : next.spacing[1]];
     return { ...next, square };

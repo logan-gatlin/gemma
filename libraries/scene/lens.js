@@ -6,16 +6,16 @@ const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1
 
 function barrel(context, settings) {
   const key = settings.projection === "Orthographic" ? "orthoHeight" : "viewAngle";
-  const active = settings[key], locked = context.ports[key].connected;
+  const active = settings[key], locked = context.ports[key].connected, angle = key === "viewAngle";
+  const step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5)), round = 75, turn = 0.55;
   const ring = instruments.face(ringWidth, 66, p => {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
     draw.rect(4, 4, ringWidth - 8, 58, { fill: gp.linear("#20292d", "#475157") });
-    const angle = key === "viewAngle", step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5));
     const index = (active ?? 0) / step;
     for (let i = -14; i <= 14; i++) {
       const tick = Math.floor(index * 5) + i, n = tick * step / 5;
-      const a = (tick / 5 - index) * 0.55, x = mid + 75 * Math.sin(a);
+      const a = (tick / 5 - index) * turn, x = mid + round * Math.sin(a);
       if (Math.abs(a) > 1.45) continue;
       const w = 6.8 * Math.cos(a);
       draw.rect(x - w / 2, 35, w, 24, { fill: gp.linear("#929c9b", "#242c2e", 90) });
@@ -29,7 +29,7 @@ function barrel(context, settings) {
     draw.path(`M${mid - 5} 3h10l-5 7Z`, { fill: locked ? "#aab4b7" : "#ff6c4e" });
     p.lip(0, 0, ringWidth, 66);
   });
-  if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
+  if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key, unit: step / (round * turn) }));
   const window = { width: fields, height: 33 };
   return ui.row([ui.column([ui.number("viewAngle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
     ui.number("orthoHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
@@ -63,12 +63,7 @@ export default {
     } };
   },
   actions: {
-    focus({ start, data: { key }, dx, shift }) {
-      if (!dx) return {};
-      const travel = dx * ringWidth / (75 * 0.55) / (shift ? 10 : 1);
-      if (key === "viewAngle") return { viewAngle: clamp(Math.round((start.viewAngle - travel * 10) * 10) / 10, 1, 179) };
-      return { orthoHeight: Math.max(0.1, Number((start.orthoHeight - travel * gp.roundUp(start.orthoHeight / 5)).toPrecision(5))) };
-    },
+    focus: ({ start, dx, moved, data: { key, unit } }) => ({ [key]: moved(start[key], -dx, unit, key === "viewAngle" ? { min: 1, max: 179 } : { min: 0.1 }) }),
   },
   display(context) {
     const [near, far] = ordered(instruments.sample(context, "clipping") ?? optics.clip);

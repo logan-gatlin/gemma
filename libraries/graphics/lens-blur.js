@@ -1,13 +1,13 @@
-import { gp, input, instruments, number, texture, ui } from "@gemma/core";
+import { gp, input, instruments, number, texture, ui, vectors } from "@gemma/core";
 import { grip, pin } from "./board.js";
 import { lens } from "./lens.js";
 import { paintedOf } from "./pass.js";
-import { armOf, middle, polar, radiusOf, slack } from "./ring.js";
+import { lever, middle, polar, slack } from "./ring.js";
 
-const { cos, max, min, PI, round, sin } = Math;
+const { cos, min, PI, round, sin } = Math;
+const { minus, plus } = vectors;
 const cornersOf = blades => blades < 3 ? 0 : min(12, round(blades));
 const at = (length, angle) => [middle[0] - length * sin(angle * PI / 180), middle[1] - length * cos(angle * PI / 180)];
-const least = 16;
 
 export default {
   name: "Lens Blur",
@@ -30,13 +30,12 @@ export default {
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   },
   actions: {
-    pull({ start, inputs, shift, dx, dy }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const fine = shift ? 0.1 : 1, long = max(least, armOf(start.radius, inputs.image)), [x, y] = at(long, start.rotation).map((n, i) => n - middle[i]);
-      const { grown, angle } = polar([x, y], [x + dx * 26 * fine, y + dy * 26 * fine]), length = long + grown, rotation = start.rotation - angle * 180 / PI;
+    pull({ config, start: { radius, rotation }, inputs: { image }, dx, dy, moved, turned }) {
+      if (!image || !dx && !dy) return {};
+      const long = lever.armOf(radius, image), old = minus(at(long, rotation), middle), { grown, angle } = polar(old, plus(old, [dx, dy]));
       return {
-        radius: !grown ? start.radius : length <= least ? 0 : radiusOf(length, inputs.image),
-        rotation: length < 4 ? start.rotation : round(rotation - 360 * round(rotation / 360)),
+        radius: moved(radius, grown, way => lever.radiusOf(long + way, image)),
+        ...angle && { rotation: turned(rotation - angle * 180 / PI, config.rotation) },
       };
     },
   },
@@ -44,7 +43,7 @@ export default {
     const { ports, output, config } = context, image = ports.image.value, corners = cornersOf(config.blades);
     const [radius, rotation] = ["radius", "rotation"].map(key => instruments.sample(context, key));
     const shown = image && radius !== null && rotation !== null, locked = ports.radius.connected || ports.rotation.connected;
-    const color = locked ? instruments.ivory : instruments.amber, long = shown && max(least, armOf(radius, image)), tip = shown && at(long, rotation);
+    const color = locked ? instruments.ivory : instruments.amber, long = shown && lever.armOf(radius, image), tip = shown && at(long, rotation);
     const iris = shown && {
       paint(p) {
         const [x, y] = middle, points = Array.from({ length: corners }, (_, i) => at(long, rotation + 360 * i / corners));

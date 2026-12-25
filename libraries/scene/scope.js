@@ -73,7 +73,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
   if (editable && before.length) {
     const [x, y] = px(before[0]);
     board.child(gp.div().absolute().left(x - 12).top(y - 12).size(24).cursor("grab")
-      .onDrag(ui.action("move", { unit: 24 * size / square, solid })));
+      .onDrag(ui.action("move", { unit: size / square, solid })));
   }
   return { board, face: ui.fixed(width, tall, board), tall, window: (window + windowHeight / 2) / tall, at: y => y / tall };
 }

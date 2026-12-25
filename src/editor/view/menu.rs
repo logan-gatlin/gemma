@@ -1,6 +1,9 @@
 use super::{
+    art::{Art, CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     authoring::packages::Want,
     files::{Command as File, Errand, TOP},
+    flower::{Bloom, HUB, Nine},
+    plant::Level,
     popup::Face,
     stash::Thing,
     *,
@@ -15,21 +18,20 @@ use crate::editor::{
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
+    tabs,
 };
-use gpui::{Keystroke, ScrollHandle};
+use gpui::Keystroke;
 use std::{path::PathBuf, sync::Arc};
 
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
-const RATES: [u32; 4] = [60, 120, 240, 1000];
-pub(super) const WIDTH: f32 = 300.;
-const LINE: f32 = 32.;
-const PHOTO: gpui::Size<f32> = gpui::Size {
-    width: 40.,
-    height: 25.,
-};
+const RATES: [(u32, u8, u32, usize); 4] = [
+    (60, 3, SKY, 1),
+    (120, 5, PINK, 3),
+    (240, 8, YELLOW, 5),
+    (1000, 13, CREAM, 7),
+];
 
 pub(super) enum Whose {
-    Main,
     Library,
     Canvas,
     Cards(Vec<String>),
@@ -37,19 +39,69 @@ pub(super) enum Whose {
     Package(String, String),
     Module(PathBuf),
     Device(Target, Outlet, Vec<String>),
+    Port(Socket),
+    Cable(Connection),
+    Code,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Page {
+    First,
+    Playback,
+    Rate,
+    Project,
+    Settings,
+    Export,
 }
 
 pub(super) struct Choices {
     pub whose: Whose,
-    mark: Option<usize>,
-    reveal: bool,
+    pub stem: Vec<Level>,
+    pub now: Level,
+    pub gone: Vec<(usize, Level)>,
+    pub pointer: Pos,
+    pub rest: Option<(Pos, usize, gpui::Task<()>)>,
+    pub wish: Pos,
+    pub center: Pos,
+    pub from: Pos,
+    pub since: Instant,
+    pub mark: Option<usize>,
+    pub moved: bool,
+    pub held: bool,
+    pub tap: bool,
     own: bool,
     pastes: bool,
-    scroll: ScrollHandle,
+}
+
+impl Choices {
+    pub fn new(whose: Whose, at: Pos) -> Self {
+        let now = Instant::now();
+        Self {
+            whose,
+            stem: vec![],
+            now: Level::first(at, now),
+            gone: vec![],
+            pointer: at,
+            rest: None,
+            wish: at,
+            center: at,
+            from: at,
+            since: now,
+            mark: None,
+            moved: false,
+            held: true,
+            tap: false,
+            own: false,
+            pastes: false,
+        }
+    }
 }
 
 #[derive(Clone)]
 pub(super) enum Item {
+    Turn(Page),
+    More,
+    Shut,
     Reset,
     Play,
     Step,
@@ -66,6 +118,7 @@ pub(super) enum Item {
     Transfer(Transfer),
     SelectAll,
     Frame(bool),
+    Leave,
     Open(String),
     Name(String),
     Group,
@@ -89,11 +142,15 @@ pub(super) enum Item {
     Folder(PathBuf),
     Remove(Thing),
     Device(Target, String),
+    Click(Socket),
+    Unplug(Socket),
+    See(String),
+    Strike(&'static str),
     Screen(Target),
 }
 
 impl Item {
-    fn stays(&self) -> bool {
+    pub fn stays(&self) -> bool {
         matches!(
             self,
             Self::Reset
@@ -104,30 +161,145 @@ impl Item {
                 | Self::Travel(_)
         )
     }
+
+    pub fn leads(&self) -> bool {
+        match self {
+            Self::Turn(page) => *page != Page::First,
+            item => matches!(item, Self::More),
+        }
+    }
+
+    fn look(&self) -> (Art, u32, Option<usize>) {
+        let (art, color, seat) = match self {
+            Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
+            Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
+            Self::Reset => (Art::Start, SKY, 0),
+            Self::File(File::SaveAs) => (Art::SaveAs, GREEN, 0),
+            Self::Factory(_) => (Art::Factory, ORANGE, 0),
+            Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 1),
+            Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 1),
+            Self::Play => (Art::Play, VIOLET, 1),
+            Self::Save(_) => (Art::Save, GREEN, 1),
+            Self::Travel(Way::Redo) => (Art::Redo, PINK, 2),
+            Self::Step => (Art::Step, GREEN, 2),
+            Self::File(File::New) => (Art::Sheet, RED, 2),
+            Self::Replace => (Art::Replace, PINK, 2),
+            Self::Name(_) => (Art::Rename, PINK, 2),
+            Self::Leave => (Art::Leave, ROYAL, 3),
+            Self::File(File::Open) => (Art::Open, YELLOW, 3),
+            Self::Open(_) => (Art::Enter, ROYAL, 3),
+            Self::Group => (Art::Group, ROYAL, 3),
+            Self::Edit(_) | Self::Code(_) => (Art::Code, ROYAL, 3),
+            Self::Order(Errand::Picture, _) => (Art::Picture, SKY, 3),
+            Self::Turn(Page::First) => (Art::Back, INK, HUB),
+            Self::Shut => (Art::Close, INK, HUB),
+            Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, HUB),
+            Self::Place(_) => (Art::Plus, VIOLET, HUB),
+            Self::Duplicate | Self::Copy(_) => (Art::Duplicate, VIOLET, HUB),
+            Self::Frame(_) => (Art::Frame, GREEN, 5),
+            Self::Folder(_) => (Art::Folder, YELLOW, 5),
+            Self::Click(_) => (Art::Plug, VIOLET, HUB),
+            Self::Unplug(_) => (Art::Unplug, RED, 7),
+            Self::Order(..) => (Art::Film, ORANGE, 5),
+            Self::StopFilm => (Art::Stop, RED, 5),
+            Self::Turn(Page::Project) => (Art::Folder, YELLOW, 6),
+            Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
+            Self::Turn(Page::Rate) => (Art::Bars(6), CREAM, 6),
+            Self::Rename(_) => (Art::Rename, PINK, 6),
+            Self::Turn(Page::Playback) => (Art::Play, VIOLET, 7),
+            Self::File(File::Save) => (Art::Save, ORANGE, 7),
+            Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
+            Self::SelectAll => (Art::Dots, CREAM, 8),
+            Self::File(File::StartPage) => (Art::Home, SKY, 1),
+            Self::File(File::NextTab) => (Art::Tabs, VIOLET, 5),
+            Self::File(File::Close) => (Art::Close, CREAM, 8),
+            Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
+            Self::Ungroup => (Art::Ungroup, CREAM, 8),
+            Self::Browse(_) => (Art::Library, SKY, 8),
+            other => return (other.art(), CREAM, None),
+        };
+        (art, color, Some(seat))
+    }
+
+    fn art(&self) -> Art {
+        match self {
+            Self::Package(Action::Pack(_)) => Art::Export,
+            Self::Package(Action::Tree | Action::Why(_)) => Art::Tree,
+            Self::Package(Action::Move { .. }) => Art::Enter,
+            Self::Package(Action::Install { .. }) => Art::Plus,
+            Self::Package(_) => Art::Update,
+            Self::Sure(Action::Remove { .. }) => Art::Bin,
+            Self::Sure(_) => Art::Export,
+            Self::Ask(Want::File, _) => Art::Sheet,
+            Self::Ask(Want::Version, _) => Art::Version,
+            Self::Ask(Want::Copy, _) => Art::Duplicate,
+            Self::Packages | Self::Ask(..) => Art::Package,
+            Self::Put(_) => Art::Library,
+            Self::Take(_) => Art::Save,
+            Self::Screen(_) => Art::Screen,
+            Self::Device(..) => Art::Plug,
+            _ => Art::More,
+        }
+    }
 }
 
 pub(super) struct Choice {
-    item: Item,
-    text: String,
-    keys: &'static str,
-    side: Option<String>,
-    icon: Option<&'static str>,
-    under: Option<String>,
-    able: bool,
-    chosen: bool,
+    pub item: Item,
+    pub text: String,
+    pub art: Art,
+    pub color: u32,
+    pub seat: Option<usize>,
+    pub keys: &'static str,
+    pub side: Option<String>,
+    pub under: Option<String>,
+    pub able: bool,
+    pub chosen: bool,
 }
 
 impl Choice {
     pub fn new(item: Item, text: impl Into<String>) -> Self {
+        let (art, color, seat) = item.look();
         Self {
             item,
             text: text.into(),
+            art,
+            color,
+            seat,
             keys: "",
             side: None,
-            icon: None,
             under: None,
             able: true,
             chosen: false,
+        }
+    }
+
+    pub fn back((art, color): (Art, u32)) -> Self {
+        let back = Self::new(Item::Turn(Page::First), "");
+        back.placed(art, color, HUB).under("Back".into())
+    }
+
+    pub fn close() -> Self {
+        Self::new(Item::Shut, "")
+    }
+
+    pub fn wraps(&self) -> bool {
+        self.text.chars().count() > 10 && self.text.contains(' ')
+    }
+
+    pub fn photo(&self) -> Option<&Arc<Saved>> {
+        match &self.item {
+            Item::Wear(_, saved) => Some(saved),
+            _ => None,
+        }
+    }
+
+    pub fn placed(self, art: Art, color: u32, seat: usize) -> Self {
+        let seat = Some(seat);
+        Self {
+            art,
+            color,
+            seat,
+            ..self
         }
     }
 
@@ -143,6 +315,11 @@ impl Choice {
         Self { side, ..self }
     }
 
+    pub fn under(self, under: String) -> Self {
+        let under = Some(under);
+        Self { under, ..self }
+    }
+
     pub fn unless(self, trouble: Option<String>) -> Self {
         Self {
             able: trouble.is_none(),
@@ -151,48 +328,9 @@ impl Choice {
         }
     }
 
-    pub fn icon(self, icon: &'static str) -> Self {
-        let icon = Some(icon);
-        Self { icon, ..self }
+    pub fn art(self, art: Art) -> Self {
+        Self { art, ..self }
     }
-}
-
-pub(super) enum Line {
-    Rule,
-    Note(Div),
-    Choice(Choice),
-    Keys(Div, Vec<Choice>),
-}
-
-impl Line {
-    fn choices(self) -> Vec<Choice> {
-        match self {
-            Self::Rule | Self::Note(_) => vec![],
-            Self::Choice(choice) => vec![choice],
-            Self::Keys(_, choices) => choices,
-        }
-    }
-}
-
-impl From<Choice> for Line {
-    fn from(choice: Choice) -> Self {
-        Self::Choice(choice)
-    }
-}
-
-pub(super) fn title(text: impl Into<String>) -> Line {
-    Line::Note(muted(text).px(px(9.)).pb(px(4.)))
-}
-
-pub(super) fn paragraphs(parts: impl IntoIterator<Item = Vec<Line>>) -> Vec<Line> {
-    let mut lines = vec![];
-    for part in parts.into_iter().filter(|part| !part.is_empty()) {
-        if !lines.is_empty() {
-            lines.push(Line::Rule);
-        }
-        lines.extend(part);
-    }
-    lines
 }
 
 fn pressed(stroke: &Keystroke) -> String {
@@ -215,7 +353,7 @@ fn pressed(stroke: &Keystroke) -> String {
     text + letters.as_str()
 }
 
-fn printed(keys: &str) -> String {
+pub(super) fn printed(keys: &str) -> String {
     if cfg!(target_os = "macos") {
         keys.replace("Ctrl+Shift+", "⇧⌘").replace("Ctrl+", "⌘")
     } else {
@@ -223,51 +361,17 @@ fn printed(keys: &str) -> String {
     }
 }
 
-fn next(
-    rows: &[Vec<usize>],
-    at: Option<usize>,
-    key: &str,
-    able: impl Fn(usize) -> bool,
-    likely: impl Fn(usize) -> bool,
-) -> Option<usize> {
-    let found = rows.iter().enumerate().find_map(|(row, items)| {
-        let place = items.iter().position(|item| Some(*item) == at)?;
-        Some((row, place))
-    });
-    let usable = |item: &usize| able(*item);
-    let n = rows.len();
-    match (key, found) {
-        ("left", Some((row, place))) => {
-            let mut before = rows[row][..place].iter().rev().copied();
-            before.find(usable).or(at)
-        }
-        ("right", Some((row, place))) => {
-            let mut after = rows[row][place + 1..].iter().copied();
-            after.find(usable).or(at)
-        }
-        ("up" | "down", _) => (1..=n).find_map(|far| {
-            let row = match (key, found) {
-                ("up", Some((row, _))) => row + n - far,
-                ("up", None) => n - far,
-                (_, Some((row, _))) => row + far,
-                (_, None) => far - 1,
-            };
-            let mut usable = rows[row % n].iter().copied().filter(|item| able(*item));
-            let first = usable.clone().next();
-            usable.find(|item| likely(*item)).or(first)
-        }),
-        _ => at,
-    }
-}
-
 impl Editor {
-    pub(super) fn open_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_choices(Whose::Main, pos(MENU_LEFT, TOP), window, cx);
+    pub(in crate::editor) fn shows_choices(&self) -> bool {
+        self.choices().is_some()
     }
 
-    pub(in crate::editor) fn shows_menu(&self) -> bool {
+    pub(in crate::editor) fn shows_clock(&self) -> bool {
         self.choices()
-            .is_some_and(|choices| matches!(choices.whose, Whose::Main))
+            .is_some_and(|choices| match choices.now.page {
+                Page::First => matches!(choices.whose, Whose::Canvas),
+                page => page == Page::Playback,
+            })
     }
 
     pub(in crate::editor) fn open_canvas_menu(
@@ -298,6 +402,68 @@ impl Editor {
         self.open_choices(Whose::Cards(self.groupable()), at, window, cx);
     }
 
+    pub(in crate::editor) fn open_plug_menu(
+        &mut self,
+        at: Pos,
+        end: Result<Socket, Connection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let whose = match end {
+            Ok(socket) => Whose::Port(socket),
+            Err(wire) => Whose::Cable(wire),
+        };
+        self.open_choices(whose, at, window, cx);
+        let nine = self.choices().map(|choices| self.nine(choices, cx));
+        let tap = nine.is_some_and(|nine| {
+            !matches!(
+                nine[HUB],
+                Some(Choice {
+                    item: Item::Shut,
+                    ..
+                })
+            )
+        });
+        if let Some(choices) = self.choices_mut() {
+            choices.tap = tap;
+            choices.now.bloom = Bloom::new(at, choices.since + nine::TAP);
+        }
+    }
+
+    fn port_choices(&self, socket: &Socket, at: Pos) -> Vec<Choice> {
+        let mut list = vec![];
+        let click = self.port_click(socket);
+        let wired = socket.wired(&self.worker.snapshot);
+        if let Some((does, _)) = click {
+            let mut words = does.split(' ');
+            let word = words.next_back().unwrap_or(does);
+            let word = word[..1].to_uppercase() + &word[1..];
+            list.push(Choice::new(Item::Click(socket.clone()), word));
+        }
+        let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
+        list.push(unplug.able(wired));
+        if !socket.input {
+            list.extend(self.export_choices(std::slice::from_ref(&socket.endpoint.node), at));
+        }
+        list
+    }
+
+    fn cable_choices(&self, wire: &Connection) -> Vec<Choice> {
+        let end = Socket {
+            endpoint: wire.to.clone(),
+            input: true,
+        };
+        let unplug = Choice::new(Item::Unplug(end), "Disconnect");
+        let see = |id: &str, text: &str, art, color, seat| {
+            Choice::new(Item::See(id.to_owned()), text).placed(art, color, seat)
+        };
+        vec![
+            unplug.placed(Art::Unplug, RED, HUB),
+            see(&wire.from.node, "Go to start", Art::Back, SKY, 3),
+            see(&wire.to.node, "Go to end", Art::Step, GREEN, 5),
+        ]
+    }
+
     fn open_selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cards = self.groupable();
         let Some(extent) = self.extent(cards.iter().map(String::as_str)) else {
@@ -317,138 +483,169 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
-        let canvas = matches!(whose, Whose::Canvas);
-        let pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
-        let choices = Choices {
-            whose,
-            mark: None,
-            reveal: false,
-            own: self.file().and_then(home::own).is_some(),
-            pastes,
-            scroll: ScrollHandle::new(),
-        };
-        self.open_popup(at, Face::Choices(choices));
+        let mut choices = Choices::new(whose, at);
+        choices.own = self.file().and_then(home::own).is_some();
+        let canvas = matches!(choices.whose, Whose::Canvas);
+        choices.pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
+        self.open_popup(at, Face::Choices(Box::new(choices)));
+        self.mark_first(cx);
         self.focus.focus(window, cx);
         self.rescan_stash(cx);
         cx.notify();
     }
 
-    fn choices(&self) -> Option<&Choices> {
-        match &self.popup.as_ref()?.face {
-            Face::Choices(choices) => Some(choices),
-            _ => None,
+    pub(super) fn mark_first(&mut self, cx: &gpui::App) {
+        let mark = self.choices().and_then(|choices| {
+            let nine = self.nine(choices, cx);
+            nine::able(&nine, HUB).then_some(HUB)
+        });
+        if let Some(choices) = self.choices_mut() {
+            choices.mark = mark;
         }
     }
 
-    fn choices_mut(&mut self) -> Option<&mut Choices> {
-        match &mut self.popup.as_mut()?.face {
-            Face::Choices(choices) => Some(choices),
-            _ => None,
-        }
+    pub(super) fn nine(&self, choices: &Choices, cx: &gpui::App) -> Nine {
+        self.nine_of(choices, &choices.now, cx)
     }
 
-    fn lines(&self, choices: &Choices, cx: &gpui::App) -> Vec<Line> {
-        match &choices.whose {
-            Whose::Main => self.main_lines(choices, cx),
-            Whose::Library => vec![
-                Choice::new(Item::NewNode(Destination::New), "New node").into(),
-                Choice::new(Item::Packages, "Packages").into(),
+    pub(super) fn nine_of(&self, choices: &Choices, level: &Level, cx: &gpui::App) -> Nine {
+        let at = self.popup.as_ref().map(|popup| popup.at);
+        let at = at.unwrap_or(choices.wish);
+        let list = match (&choices.whose, level.page) {
+            (_, Page::Playback) => self.playback_choices(),
+            (_, Page::Rate) => self.rate_choices(),
+            (_, Page::Project) => self.project_choices(choices.own, cx),
+            (Whose::Library, _) => vec![
+                Choice::new(Item::NewNode(Destination::New), "New node"),
+                Choice::new(Item::Packages, "Packages"),
             ],
-            Whose::Canvas => self.canvas_lines(choices.pastes),
-            Whose::Cards(cards) => {
-                let at = self.popup.as_ref().map(|popup| popup.at);
-                self.card_lines(cards, at.unwrap_or_default())
-            }
-            Whose::Thing(thing) => self.thing_lines(thing, cx),
-            Whose::Package(owner, name) => self.package_lines(owner, name),
-            Whose::Module(path) => vec![
-                Choice::new(Item::Code(path.clone()), "Edit code").into(),
-                Choice::new(Item::Folder(path.clone()), "Show its folder").into(),
+            (Whose::Canvas, _) => self.canvas_choices(choices.pastes),
+            (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
+            (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at),
+            (Whose::Cards(cards), _) => self.card_choices(cards, at),
+            (Whose::Thing(thing), _) => self.thing_choices(thing, cx),
+            (Whose::Package(owner, name), _) => self.package_choices(owner, name),
+            (Whose::Module(path), _) => vec![
+                Choice::new(Item::Code(path.clone()), "Edit code"),
+                Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
-            Whose::Device(target, of, found) => self.device_lines(target, *of, found),
-        }
-    }
-
-    fn main_lines(&self, choices: &Choices, cx: &gpui::App) -> Vec<Line> {
-        let status = &self.worker.status;
-        let sound = status.fault.is_none();
-        let word = |text| div().flex_1().child(text);
-        let time = self.time();
-        let (icon, play) = match status.runs() {
-            true => ("pause.svg", "Pause"),
-            false => ("play.svg", "Play"),
+            (Whose::Port(socket), _) => self.port_choices(socket, at),
+            (Whose::Code, _) => self.code_choices(cx),
+            (Whose::Cable(wire), _) => self.cable_choices(wire),
+            (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
         };
-        let time = word(time)
-            .text_size(px(15.))
-            .text_color(rgb(if status.runs() { TEXT } else { MUTED }));
-        let step = Choice::new(Item::Step, "Step").icon("step.svg");
-        let keys = vec![
-            Choice::new(Item::Reset, "Reset to 0 s").icon("start.svg"),
-            Choice::new(Item::Play, play)
-                .icon(icon)
-                .keys("Space")
-                .able(sound),
-            step.keys("Right").able(sound && !self.worker.will_run()),
-        ];
-        let mut clock = vec![Line::Keys(time, keys)];
-        let speeds = SPEEDS.map(|rate| Choice {
-            chosen: status.rate == rate,
-            ..Choice::new(Item::Speed(rate), format!("{rate}×")).able(sound)
-        });
-        let hz = self.worker.snapshot.graph.simulation_hz;
-        let rates = RATES.map(|rate| Choice {
-            chosen: hz == rate,
-            ..Choice::new(Item::Hertz(rate), rate.to_string())
-        });
-        clock.push(Line::Keys(word("Speed".into()), speeds.into()));
-        clock.push(Line::Keys(word("Simulation Hz".into()), rates.into()));
+        nine::arrange(list, level.turn, level.heart)
+    }
+
+    fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
+        let status = &self.worker.status;
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
-            let text = step.map_or(way.name().into(), |step| format!("{} {step}", way.name()));
-            let choice = Choice::new(Item::Travel(way), text).keys(way.keys());
-            choice.able(step.is_some()).into()
+            let choice = Choice::new(Item::Travel(way), way.name()).keys(way.keys());
+            choice.able(step.is_some()).side(step.map(str::to_owned))
         });
-        let bar = self.file_bar.read(cx);
-        let files = File::ALL.map(|file| {
-            let choice = Choice::new(Item::File(file), file.name()).keys(file.keys());
-            choice.able(!bar.busy()).into()
-        });
-        let (name, folder) = bar.about();
-        let own = self.file().filter(|_| choices.own);
-        let mut project: Vec<Line> = vec![match own {
-            Some(path) => {
-                let rename = Item::Rename(Thing::Project(path.to_owned()));
-                let choice = Choice {
-                    under: Some(folder),
-                    ..Choice::new(rename, name).keys("F2")
-                };
-                choice.able(!bar.busy()).into()
-            }
-            None => Line::Note(
-                column()
-                    .px(px(9.))
-                    .py(px(5.))
-                    .gap(px(2.))
-                    .child(library::one_line(label(name)))
-                    .child(muted(folder).min_w_0()),
-            ),
-        }];
-        project.extend(files);
-        paragraphs([clock, ways.into(), project])
+        let cards = self.canvas_cards().any(|id| !self.is_panel(id));
+        let clock = Choice::new(Item::Turn(Page::Playback), "Playback");
+        let clock = clock.side(Some(self.time()));
+        let rest = [
+            Choice::new(Item::AddNode, "New node").keys("Tab"),
+            Choice::new(Item::Transfer(Transfer::Paste), "Paste")
+                .keys("Ctrl+V")
+                .able(pastes),
+            Choice::new(Item::Leave, "Leave group")
+                .keys("Esc")
+                .able(self.open_group().is_some()),
+            Choice::new(Item::Frame(false), "Frame all")
+                .keys("Home")
+                .able(cards),
+            Choice::new(Item::Turn(Page::Project), "Project"),
+            clock.art(if status.runs() { Art::Pause } else { Art::Play }),
+            Choice::new(Item::SelectAll, "Select all")
+                .keys("Ctrl+A")
+                .able(cards),
+        ];
+        ways.into_iter().chain(rest).collect()
     }
 
-    fn canvas_lines(&self, pastes: bool) -> Vec<Line> {
-        let mut lines = vec![Choice::new(Item::AddNode, "Add node").keys("Tab").into()];
-        if pastes {
-            let paste = Choice::new(Item::Transfer(Transfer::Paste), "Paste");
-            lines.push(paste.keys("Ctrl+V").into());
-        }
-        if self.canvas_cards().any(|id| !self.is_panel(id)) {
-            let all = Choice::new(Item::SelectAll, "Select all").keys("Ctrl+A");
-            let frame = Choice::new(Item::Frame(false), "Frame all").keys("Home");
-            lines.extend([all.into(), frame.into()]);
-        }
-        lines
+    fn playback_choices(&self) -> Vec<Choice> {
+        let status = &self.worker.status;
+        let sound = status.fault.is_none();
+        let (art, play) = match status.runs() {
+            true => (Art::Pause, "Pause"),
+            false => (Art::Play, "Play"),
+        };
+        let near = |faster: bool| {
+            let mut speeds = SPEEDS.into_iter();
+            match faster {
+                true => speeds.find(|speed| *speed > status.rate),
+                false => speeds.rfind(|speed| *speed < status.rate),
+            }
+        };
+        let speed = |faster, text: &str, way, color, seat| {
+            let next = near(faster);
+            let choice = Choice::new(Item::Speed(next.unwrap_or(status.rate)), text);
+            let choice = choice
+                .placed(Art::Gauge(way), color, seat)
+                .able(sound && next.is_some());
+            choice.side(next.map(|speed| format!("{speed}×")))
+        };
+        let hz = self.worker.snapshot.graph.simulation_hz;
+        vec![
+            Choice::new(Item::Reset, "To the start"),
+            Choice::new(Item::Play, play)
+                .art(art)
+                .keys("Space")
+                .able(sound)
+                .side(Some(self.time())),
+            Choice::new(Item::Step, "One step")
+                .keys("Right")
+                .able(sound && !self.worker.will_run()),
+            speed(false, "Slower", -1, PINK, 3),
+            speed(true, "Faster", 1, RED, 5),
+            Choice::new(Item::Turn(Page::Rate), "Rate").side(Some(format!("{hz} Hz"))),
+            Choice {
+                chosen: status.rate == 1.,
+                ..Choice::new(Item::Speed(1.), "Normal")
+                    .placed(Art::Gauge(0), YELLOW, 7)
+                    .able(sound)
+                    .side(Some(format!("{}×", status.rate)))
+            },
+        ]
+    }
+
+    fn rate_choices(&self) -> Vec<Choice> {
+        let hz = self.worker.snapshot.graph.simulation_hz;
+        let rates = RATES.map(|(rate, bars, color, seat)| Choice {
+            chosen: hz == rate,
+            ..Choice::new(Item::Hertz(rate), format!("{rate} Hz")).placed(
+                Art::Bars(bars),
+                color,
+                seat,
+            )
+        });
+        rates.into()
+    }
+
+    fn project_choices(&self, own: bool, cx: &gpui::App) -> Vec<Choice> {
+        let bar = self.file_bar.read(cx);
+        let files = File::ALL.map(|file| {
+            let name = file.name().trim_end_matches('…');
+            let name = name.trim_end_matches(" project");
+            let choice = Choice::new(Item::File(file), name);
+            let able = match file {
+                File::NextTab => tabs::opened(cx).len() > 1,
+                File::StartPage | File::Close => true,
+                _ => !bar.busy(),
+            };
+            choice.keys(file.keys()).able(able)
+        });
+        let (name, folder) = bar.about();
+        let rename = self.file().map(|path| {
+            let rename = Item::Rename(Thing::Project(path.to_owned()));
+            let rename = Choice::new(rename, "Rename").keys("F2").side(Some(name));
+            rename.able(own && !bar.busy()).under(folder)
+        });
+        files.into_iter().chain(rename).collect()
     }
 
     pub(super) fn choices_key(
@@ -458,27 +655,33 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> bool {
         let first = !self.held_key.repeats;
+        let Some(choices) = self.choices_mut() else {
+            return false;
+        };
+        choices.held = false;
         let Some(choices) = self.choices() else {
             return false;
         };
         let mark = choices.mark;
+        let deep = !choices.stem.is_empty();
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
+            "backspace" if first && plain && deep => self.take_tile(HUB, self.pointer, window, cx),
             "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
-            key @ ("up" | "down") if plain => self.move_mark(key, cx),
-            key @ ("left" | "right") if plain && mark.is_some() => self.move_mark(key, cx),
+            key @ ("up" | "down" | "left" | "right") if plain => self.move_mark(key, cx),
             key => {
                 let marked = matches!(key, "enter" | "return" | "space") && plain;
-                let mark = mark.filter(|_| marked);
                 let keys = pressed(stroke);
-                let lines = self.lines(choices, cx).into_iter();
-                let mut all = lines.flat_map(Line::choices);
-                let choice = match mark {
-                    Some(at) => all.nth(at),
-                    None => all.find(|choice| choice.keys == keys),
+                let nine = self.nine(choices, cx);
+                let called = |at: &usize| {
+                    let choice = nine[*at].as_ref();
+                    choice.is_some_and(|choice| choice.keys == keys)
                 };
-                match choice.filter(|choice| choice.able) {
-                    Some(choice) if first => self.take_choice(choice.item, window, cx),
+                match mark.filter(|_| marked).or_else(|| (0..9).find(called)) {
+                    Some(at) if first => {
+                        let spot = choices.now.bloom.spot(at);
+                        self.take_tile(at, spot, window, cx);
+                    }
                     None if !marked => return false,
                     _ => {}
                 }
@@ -488,22 +691,12 @@ impl Editor {
     }
 
     pub(super) fn move_mark(&mut self, key: &str, cx: &mut Context<Self>) {
-        let Some(choices) = self.choices() else {
-            return;
-        };
-        let (mut rows, mut all) = (vec![], vec![]);
-        for line in self.lines(choices, cx) {
-            let own = line.choices();
-            if !own.is_empty() {
-                rows.push((all.len()..all.len() + own.len()).collect());
-                all.extend(own);
-            }
-        }
-        let likely = |at: usize| all[at].chosen || matches!(all[at].item, Item::Play);
-        let mark = next(&rows, choices.mark, key, |at| all[at].able, likely);
+        let mark = self.choices().and_then(|choices| {
+            let nine = self.nine(choices, cx);
+            nine::step(&nine, choices.mark, key)
+        });
         if let Some(choices) = self.choices_mut() {
             choices.mark = mark;
-            choices.reveal = true;
         }
     }
 
@@ -511,11 +704,13 @@ impl Editor {
         let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
-        if !item.stays() {
+        if !self.stays_after(&item) {
             self.shut_popup(window, cx);
         }
         let view = window.viewport_size();
         match item {
+            Item::Turn(_) | Item::More | Item::Shut => {}
+            Item::Leave => self.leave_group(),
             Item::Reset => self.worker.queue(Edit::Transport(Command::Reset)),
             Item::Play => self.worker.play_or_pause(),
             Item::Step => self.worker.queue(Edit::Transport(Command::Step)),
@@ -564,6 +759,14 @@ impl Editor {
                 self.worker
                     .set_field(&target.node, &target.key, name.into());
             }
+            Item::Click(socket) => match self.port_click(&socket) {
+                Some((_, Some(edit))) => self.worker.queue(edit),
+                Some((_, None)) => self.toggle_port(socket, cx),
+                None => {}
+            },
+            Item::Unplug(socket) => self.worker.queue(Edit::Disconnect(socket)),
+            Item::Strike(key) => self.strike(key, window, cx),
+            Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
         }
         cx.notify();
@@ -591,13 +794,13 @@ impl Editor {
         let command = held.secondary(cx) && held.number_of_modifiers() == 1;
         let menu = key.key == "menu" || held.shift && held.number_of_modifiers() == 1;
         match key.key.as_str() {
-            "f10" if !held.modified() && first => self.open_menu(window, cx),
+            "f10" if !held.modified() && first => self.open_canvas_menu(self.pointer, window, cx),
             "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
             "f2" if !held.modified() && first && self.selected_group().is_none() => {
                 let own = self.file().filter(|path| home::own(path).is_some());
                 if let Some(path) = own.filter(|_| !self.file_bar.read(cx).busy()) {
                     let thing = Thing::Project(path.to_owned());
-                    self.rename_thing(thing, pos(MENU_LEFT, TOP), window, cx);
+                    self.rename_thing(thing, pos(ADD_INSET, TOP), window, cx);
                 }
             }
             "a" if command && first => self.select_all_cards(),
@@ -610,184 +813,11 @@ impl Editor {
         }
         true
     }
-
-    pub(super) fn choices_panel(
-        &mut self,
-        most: Pixels,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let reveal = std::mem::take(&mut self.choices_mut()?.reveal);
-        let choices = self.choices()?;
-        let lines = self.lines(choices, cx);
-        if lines.is_empty() {
-            return None;
-        }
-        let worn = lines.iter().filter_map(|line| match line {
-            Line::Choice(Choice {
-                item: Item::Wear(_, saved),
-                ..
-            }) => Some(saved.clone()),
-            _ => None,
-        });
-        let worn: Vec<_> = worn.collect();
-        let mut at = 0;
-        let mut rows = vec![];
-        for (row, line) in lines.into_iter().enumerate() {
-            let first = at;
-            rows.push(
-                match line {
-                    Line::Rule => div().h(px(1.)).my(px(6.)).bg(rgb(EDGE)),
-                    Line::Note(note) => note,
-                    Line::Choice(choice) => {
-                        at += 1;
-                        self.choice(choice, first, choices.mark, cx)
-                    }
-                    Line::Keys(label, keys) => {
-                        at += keys.len();
-                        let keys = keys.into_iter().zip(first..);
-                        let keys = keys.map(|(key, at)| self.key(key, at, choices.mark, cx));
-                        let line = super::row().h(px(LINE)).pl(px(9.)).pr(px(2.));
-                        line.child(label).children(keys)
-                    }
-                }
-                .flex_none(),
-            );
-            if reveal && choices.mark.is_some_and(|mark| (first..at).contains(&mark)) {
-                choices.scroll.scroll_to_item(row);
-            }
-        }
-        let panel = sheet()
-            .p(px(7.))
-            .id("choices")
-            .w(px(WIDTH))
-            .max_h(most)
-            .overflow_y_scroll()
-            .track_scroll(&choices.scroll)
-            .children(rows)
-            .into_any_element();
-        self.develop_photos(&worn, self.photo_room(window), cx);
-        Some(panel)
-    }
-
-    fn choice(
-        &self,
-        choice: Choice,
-        at: usize,
-        mark: Option<usize>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let able = choice.able;
-        let ink = |s: Div| s.when(!able, |s| s.text_color(rgb(DIM)));
-        let photo = match &choice.item {
-            Item::Wear(_, saved) => {
-                let photo = self.photo(saved, PHOTO.map(px));
-                Some(photo.rounded(px(3.)).when(!able, |s| s.opacity(0.4)))
-            }
-            _ => None,
-        };
-        let under = choice.under;
-        let words = column()
-            .flex_1()
-            .min_w_0()
-            .child(library::one_line(div()).child(choice.text))
-            .children(under.map(|under| muted(under).text_size(px(12.))));
-        let keys = (!choice.keys.is_empty()).then(|| printed(choice.keys));
-        let side = choice.side.or(keys);
-        let part = row()
-            .min_h(px(LINE))
-            .px(px(if photo.is_some() { 5. } else { 9. }))
-            .py(px(3.))
-            .gap(px(10.))
-            .children(photo)
-            .child(words)
-            .children(side.map(|side| ink(muted(side)).flex_none()))
-            .children(choice.icon.map(|icon| symbol(icon, px(7.), MUTED)));
-        Self::takeable(part, choice.item, able, at, mark, cx)
-    }
-
-    fn key(&self, choice: Choice, at: usize, mark: Option<usize>, cx: &mut Context<Self>) -> Div {
-        let (able, chosen) = (choice.able, choice.chosen);
-        let part = row().h(px(30.)).justify_center();
-        let part = match choice.icon {
-            Some(icon) => {
-                let hint = match choice.keys {
-                    "" => choice.text.clone(),
-                    keys => format!("{} ({})", choice.text, printed(keys)),
-                };
-                let area = div().absolute().inset_0();
-                part.relative()
-                    .w(px(34.))
-                    .child(symbol(icon, px(15.), if able { TEXT } else { DIM }))
-                    .child(tipped(area, hint.clone(), &hint))
-            }
-            None => part
-                .px(px(7.))
-                .text_size(px(12.))
-                .text_color(rgb(if chosen { BLUE } else { MUTED }))
-                .when(chosen, |s| s.font_weight(FontWeight::SEMIBOLD))
-                .child(choice.text),
-        };
-        Self::takeable(part, choice.item, able, at, mark, cx)
-    }
-
-    fn takeable(
-        part: Div,
-        item: Item,
-        able: bool,
-        at: usize,
-        mark: Option<usize>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        part.rounded(px(6.))
-            .when(!able, |s| s.text_color(rgb(DIM)))
-            .when(able && mark == Some(at), |s| s.bg(rgb(LIT)))
-            .when(able, |s| s.cursor_pointer())
-            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                let mark = able.then_some(at);
-                if let Some(choices) = this.choices_mut()
-                    && choices.mark != mark
-                {
-                    choices.mark = mark;
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if able {
-                        this.take_choice(item.clone(), window, cx);
-                    }
-                }),
-            )
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn arrows_go_round_the_menu_and_skip_what_has_no_effect() {
-        let rows = [vec![0, 1, 2], vec![3, 4, 5], vec![6], vec![7]];
-        let able = |at| at != 2 && at != 6;
-        let likely = |at| at == 1 || at == 4;
-        let walk = |mut at: Option<usize>, keys: &[&str]| {
-            for key in keys {
-                at = next(&rows, at, key, able, likely);
-            }
-            at.unwrap()
-        };
-        assert_eq!(walk(None, &["down"]), 1);
-        assert_eq!(walk(None, &["up"]), 7);
-        assert_eq!(walk(None, &["up", "down"]), 1);
-        assert_eq!(walk(Some(1), &["right"]), 1);
-        assert_eq!(walk(Some(1), &["left", "left"]), 0);
-        assert_eq!(walk(Some(1), &["down", "right"]), 5);
-        assert_eq!(walk(Some(4), &["down"]), 7);
-        assert_eq!(walk(Some(7), &["up"]), 4);
-    }
 
     #[test]
     fn a_pressed_key_reads_as_it_stands_in_the_menu() {

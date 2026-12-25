@@ -12,7 +12,7 @@ const eases = {
 };
 export const forms = ["Hold", "Linear", ...Object.keys(eases)];
 const shapeOf = key => key.shape ?? "Bezier";
-const tidy = n => Math.round(n * 1000) / 1000 || 0;
+export const tidy = n => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys) {
   if (keys.length < 2) return "a curve needs two keys";
@@ -86,24 +86,21 @@ export function sample(keys, time) {
   return r * r * r * bend.p + 3 * r * r * s * bend.q + 3 * r * s * s * bend.u + s * s * s * bend.v;
 }
 
-function align(keys, i, side, aspect) {
-  const key = keys[i], other = side === "in" ? "out" : "in";
-  if (!active(keys, i, side)) return;
-  const [time, value] = arm(keys, i, other), [x, y] = arm(keys, i, side);
-  const reach = Math.hypot(time * aspect, value);
-  if (!reach) return;
-  const length = Math.hypot(x * aspect, y) / reach;
-  key[side] = [-time * length || 0, -value * length || 0];
-}
-
 const copy = keys => keys.map(key => ({ ...key }));
 
-export function move(keys, i, [time, value], { detent = 0 } = {}) {
-  if (!time && !value) return keys;
-  const next = copy(keys), key = next[i], [from, to] = span(keys, i);
-  if (time) key.at = clamp(tidy(key.at + time), from, to);
-  if (value) key.value = clamp(tidy(key.value + value), low, high);
-  for (const stop of [0, 1]) if (value && Math.abs(key.value - stop) < detent) key.value = stop;
+export function align(keys, i, side, aspect) {
+  const next = copy(keys), other = side === "in" ? "out" : "in";
+  if (!active(keys, i, other)) return keys;
+  const [time, value] = arm(keys, i, other), [x, y] = arm(keys, i, side), reach = Math.hypot(time * aspect, value);
+  if (!reach) return keys;
+  const length = Math.hypot(x * aspect, y) / reach;
+  next[i][side] = [-time * length || 0, -value * length || 0];
+  return next;
+}
+
+export function move(keys, i, [at, value]) {
+  const next = copy(keys);
+  Object.assign(next[i], { at: clamp(at, ...span(keys, i)), value: clamp(value, low, high) });
   return next;
 }
 
@@ -112,18 +109,13 @@ export function span(keys, i) {
   return [from, i < keys.length - 1 ? Math.max(from, tidy(keys[i + 1].at - gap)) : 1];
 }
 
-export function bend(keys, i, side, [time, value], { detent, aspect, least, linked, current }) {
-  const other = side === "in" ? "out" : "in";
-  const next = copy(keys), key = next[i], [x, y] = arm(keys, i, side), sign = side === "in" ? -1 : 1;
-  if (!linked && current[i][other]) key[other] = current[i][other];
-  if (!time && !value) return next;
-  const length = Math.max(Math.abs(keys[i + sign].at - key.at), Math.abs(x));
-  let ahead = clamp(sign * tidy(x + time), 0, length), level = clamp(tidy(y + value), low - key.value, high - key.value);
-  if (Math.abs(level) < detent) level = 0;
+export function bend(keys, i, side, [time, value], aspect, least) {
+  const next = copy(keys), key = next[i], [x] = arm(keys, i, side), sign = side === "in" ? -1 : 1;
+  let ahead = clamp(sign * time, 0, Math.max(Math.abs(keys[i + sign].at - key.at), Math.abs(x)));
+  let level = clamp(value, low - key.value, high - key.value);
   const reach = Math.hypot(ahead * aspect, level);
   if (reach < least) [ahead, level] = reach ? [ahead * least / reach, level * least / reach] : [least / aspect, 0];
   key[side] = [sign * ahead || 0, level];
-  if (linked) align(next, i, other, aspect);
   return next;
 }
 

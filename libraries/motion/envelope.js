@@ -99,14 +99,12 @@ export default {
     return { value: state.level };
   },
   actions: {
-    pull({ start, connected, dx, dy, shift, data: name }) {
-      const fine = (shift ? 0.1 : 1) * size, from = stretch(start[name]), next = {};
-      if (dx && !connected.includes(name)) {
-        const share = Math.max(0, Math.min(Math.max(from, farthest), from + dx * fine / lane));
-        next[name] = Number((middle * share / (1 - share)).toPrecision(2));
-      }
-      if (dy && name === "decay" && !connected.includes("sustain")) next.sustain = Math.round(100 * unit(start.sustain - dy * fine / tall)) / 100;
-      return next;
+    pull({ start, dx, dy, moved, data: name }) {
+      const from = stretch(start[name]), time = way => {
+        const share = Math.max(0, Math.min(Math.max(from, farthest), from + way / lane));
+        return middle * share / (1 - share);
+      };
+      return { [name]: moved(start[name], dx, time), ...name === "decay" && { sustain: moved(start.sustain, -dy, 1 / tall, { min: 0, max: 1 }) } };
     },
   },
   display(context) {

@@ -1,5 +1,6 @@
 use std::{
     cell::Cell,
+    collections::BTreeSet,
     ffi::{CStr, c_char, c_int, c_void},
     fs::File,
     io::{self, Read},
@@ -23,6 +24,7 @@ const PROGRAM_SIZE: u64 = 300_000_000;
 struct Test {
     programs: AtomicU64,
     pause: AtomicU64,
+    nodes: Mutex<BTreeSet<String>>,
 }
 
 struct Ledger {
@@ -59,6 +61,13 @@ fn current() -> Option<&'static Test> {
 pub fn pause(ms: u64) {
     if let Some(test) = current() {
         test.pause.fetch_add(ms, Relaxed);
+    }
+}
+
+#[allow(dead_code)]
+pub fn node(kind: &str) {
+    if let Some(test) = current() {
+        test.nodes.lock().unwrap().insert(kind.into());
     }
 }
 
@@ -189,6 +198,13 @@ fn judge(test: &Test, used: io::Result<u64>) {
     check(over, pause, PAUSE, |more| {
         format!("{name} pauses for {pause} ms, {more} more than the {PAUSE} of a test.")
     });
+    let nodes = test.nodes.lock().unwrap_or_else(PoisonError::into_inner);
+    if nodes.len() > 1 {
+        let nodes = Vec::from_iter(nodes.iter().map(String::as_str)).join(", ");
+        over.push(format!(
+            "{name} loads the nodes {nodes}. A test loads one node of the libraries, and writes the others itself."
+        ));
+    }
     let instructions = match used {
         Ok(used) => used,
         Err(error) => {
@@ -247,7 +263,7 @@ extern "C" fn end() {
         )
     });
     if !over.is_empty() {
-        eprintln!("\nToo much work for tests:\n  {}\n", over.join("\n  "));
+        eprintln!("\nTests that do too much:\n  {}\n", over.join("\n  "));
         unsafe { libc::_exit(101) };
     }
 }

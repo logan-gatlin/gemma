@@ -26,6 +26,7 @@ const MEMORY: usize = 60;
 const RECENT: usize = 24;
 const USED: usize = 4;
 const PROJECTS: &str = "recent.json";
+const TABS: &str = "tabs.json";
 pub(super) const KIND: &str = "Projects";
 const FOLDERS_USED: &str = "folders.json";
 
@@ -36,6 +37,37 @@ pub(super) struct Project {
     pub path: PathBuf,
     pub title: String,
     pub origin: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
+pub(super) struct Bar {
+    pub open: Vec<PathBuf>,
+    pub front: Option<PathBuf>,
+}
+
+impl Bar {
+    pub fn last() -> Self {
+        memory(TABS).map_or_else(Self::default, |list| Self::read(&list))
+    }
+
+    fn read(list: &Path) -> Self {
+        let Self { open, front } = remembered(list);
+        let there = each(open.clone(), PATIENCE, |path| path.is_file(), || true);
+        let open = open.into_iter().zip(there);
+        let open: Vec<_> = open
+            .filter_map(|(path, there)| there?.then_some(path))
+            .collect();
+        let front = front.filter(|front| open.contains(front));
+        Self { open, front }
+    }
+
+    pub fn keep(mut self) {
+        self.open.retain(|path| lasts(path));
+        self.front.take_if(|path| !lasts(path));
+        if let Some(list) = memory(TABS) {
+            let _ = revise(&list, |bar| *bar = self);
+        }
+    }
 }
 
 fn stem(path: &Path) -> String {
@@ -337,12 +369,6 @@ fn remembered<T: DeserializeOwned + Default>(list: &Path) -> T {
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
-pub(super) fn last() -> Option<PathBuf> {
-    let home = home::folder()?;
-    let mut recent = recent().into_iter();
-    recent.find(|path| path.starts_with(&home) && path.is_file())
-}
-
 fn recent() -> Vec<PathBuf> {
     memory(PROJECTS).map_or(vec![], |list| remembered(&list))
 }
@@ -379,9 +405,13 @@ pub(super) fn use_folder(kind: &str, folder: &Path) {
     }
 }
 
-pub(super) fn visit(path: &Path) {
+fn lasts(path: &Path) -> bool {
     let short_lived = [std::env::temp_dir(), "/tmp".into(), "/var/tmp".into()];
-    if !short_lived.iter().any(|dir| path.starts_with(dir))
+    !short_lived.iter().any(|dir| path.starts_with(dir))
+}
+
+pub(super) fn visit(path: &Path) {
+    if lasts(path)
         && let Some(list) = memory(PROJECTS)
     {
         let _ = remember(&list, path);
@@ -464,6 +494,22 @@ mod tests {
         ] {
             assert_eq!(title(Path::new(path)), name, "{path}");
         }
+    }
+
+    #[test]
+    fn a_project_that_is_gone_leaves_the_bar() {
+        let (_folder, root) = folder();
+        let here = put(&root, "one/workspace.json", WORKSPACE);
+        let gone = root.join("two/workspace.json");
+        let list = root.join(TABS);
+        let kept = Bar {
+            open: vec![gone.clone(), here.clone()],
+            front: Some(gone),
+        };
+        revise(&list, |bar| *bar = kept).unwrap();
+        let bar = Bar::read(&list);
+        assert_eq!(bar.open, [here]);
+        assert_eq!(bar.front, None);
     }
 
     #[test]

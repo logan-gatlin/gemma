@@ -3,7 +3,7 @@ mod choices;
 mod naming;
 mod photos;
 
-use super::{authoring::packages::Want, library::one_line, menu::WIDTH, *};
+use super::{authoring::packages::Want, library::one_line, *};
 use crate::editor::{
     catalog::NodeKind,
     clipboard::Transfer,

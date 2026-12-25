@@ -162,6 +162,28 @@ impl Sources {
         scripts.libraries = scripts.libraries.as_ref().map(place);
     }
 
+    pub fn company(&self, stem: &str) -> BTreeSet<PathBuf> {
+        let main = self.path(stem);
+        let source = self.nodes.get(stem).cloned().unwrap_or_default();
+        let mut pending = vec![(main.clone(), source)];
+        let mut found = BTreeSet::new();
+        while let Some((file, source)) = pending.pop() {
+            for name in relative_paths(&file, &source) {
+                let path = candidates(&name).find(|path| path.is_file());
+                let path =
+                    path.filter(|path| path.starts_with(&self.project.root) && *path != main);
+                if let Some(path) = path
+                    && found.insert(path.clone())
+                    && module_file(&path)
+                    && let Ok(bytes) = fs::read(&path)
+                {
+                    pending.push((path, text(&bytes)));
+                }
+            }
+        }
+        found
+    }
+
     pub fn path(&self, stem: &str) -> PathBuf {
         path_of(&self.project, stem)
     }
@@ -288,16 +310,12 @@ impl Paths {
         folder.map_or_else(Self::local, |root| Self { root })
     }
 
-    pub fn first() -> (Self, Option<PathBuf>) {
-        let local = Self::local();
-        let own = local.root.join("workspace.json");
+    pub fn asked_for() -> Option<(Self, PathBuf)> {
+        let chosen = Self::chosen()?;
+        let own = chosen.root.join(projects::USUAL);
         let gemma = gemma::project::libraries().and_then(Path::parent);
-        let chosen =
-            Self::chosen().is_some() && (own.is_file() || gemma != Some(local.root.as_path()));
-        if !chosen && let Some(file) = projects::last() {
-            return (Self::of(&file, None), Some(file));
-        }
-        (local, (chosen || own.is_file()).then_some(own))
+        let asked = own.is_file() || gemma != Some(chosen.root.as_path());
+        asked.then_some((chosen, own))
     }
 
     pub fn of(file: &Path, named: Option<&Path>) -> Self {
@@ -343,23 +361,6 @@ impl Paths {
     }
 
     #[cfg(test)]
-    const NODES: [&str; 16] = [
-        "button", "clock", "color", "counter", "delay", "hold", "image", "list", "math", "mix",
-        "number", "repeat", "switch", "table", "text", "toggle",
-    ];
-
-    #[cfg(test)]
-    pub fn expect_in_fixture(kind: &str) {
-        let shipped = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap().nodes;
-        let left_out = shipped.keys().any(|stem| split(stem).1 == kind);
-        assert!(
-            !left_out || Self::NODES.contains(&kind),
-            "The project that this test starts from has no {kind} node: add \"{kind}\" to Paths::NODES in {}.",
-            file!()
-        );
-    }
-
-    #[cfg(test)]
     pub fn fixture() -> (tempfile::TempDir, Self) {
         let (folder, Self { root }) = Self::bare();
         let nodes = root.join("nodes");
@@ -368,33 +369,9 @@ impl Paths {
             Workspace::bare().text().unwrap(),
         )
         .unwrap();
-        let project = Project::open(env!("CARGO_MANIFEST_DIR")).unwrap();
-        for pkg in project.packages.values() {
-            let shared = format!("shared/{}", pkg.name);
-            for module in &pkg.modules {
-                let path = nodes
-                    .join(&shared)
-                    .join(module.strip_prefix(&pkg.dir).unwrap());
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::copy(module, path).unwrap();
-            }
-            let fonts = pkg.dir.join("fonts");
-            if fonts.is_dir() {
-                packages::copy_package(&fonts, &nodes.join(&shared).join("fonts")).unwrap();
-            }
-            for (key, path) in &pkg.nodes {
-                if !Self::NODES.contains(&key.as_str()) {
-                    continue;
-                }
-                let source = fs::read_to_string(path)
-                    .unwrap()
-                    .replace("from \"./", &format!("from \"./{shared}/"));
-                fs::write(nodes.join(format!("{key}.js")), source).unwrap();
-            }
+        for (kind, source) in super::samples::NODES {
+            fs::write(nodes.join(format!("{kind}.js")), source).unwrap();
         }
-        let libraries = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/*");
-        let names = serde_json::json!({"compilerOptions":{"paths":{"@gemma/*":[libraries]}}});
-        fs::write(nodes.join("tsconfig.json"), names.to_string()).unwrap();
         (folder, Self { root })
     }
 

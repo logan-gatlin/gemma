@@ -1,5 +1,6 @@
 import { writeSync } from "node:fs";
 import { drawMeshes } from "./mesh-worker.js";
+import { put, release } from "./shared.js";
 
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536;
@@ -367,9 +368,9 @@ function hand({ data, place }, bytes, line, row, height) {
     else for (let y = 0; y < height; y++) data.set(bytes.subarray(y * row, y * row + line), y * line);
     return;
   }
-  const { file, at, size, last } = place;
+  const { file, size, last } = place;
   if (size < row * height) for (let y = 1; y < height; y++) bytes.copyWithin(y * line, y * row, y * row + line);
-  for (let done = 0; done < size;) done += writeSync(file, bytes, done, size - done, at + done);
+  put(place, bytes, round);
   if (last) writeSync(file, Int32Array.of(last.value), 0, 4, last.at);
 }
 
@@ -540,10 +541,12 @@ async function answer(client, message) {
   if (device) device.queue.onSubmittedWorkDone().then(done, done);
   else done();
   while (free.length && round - free[0].round > rounds) shed(1);
+  release(round - rounds);
   count();
   clearTimeout(resting);
   resting = setTimeout(() => {
     shed(Infinity);
+    release(Infinity);
     count();
   }, pause);
 }

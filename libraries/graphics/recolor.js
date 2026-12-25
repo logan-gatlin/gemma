@@ -15,7 +15,7 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
   }
   return c.a * color.a * vec4f(linearRGB(color.rgb), 1);
 }`;
-const { abs, max, min, round } = Math;
+const { abs, min } = Math;
 const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
 const inks = (values, connected) => numbered(values, "color").filter(name => values[name] !== null || connected.includes(name));
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
@@ -56,16 +56,15 @@ export default {
       settings: { colors, stops: stops.map(stop => [stop]) } }) };
   },
   actions: {
-    slide({ start, inputs, connected, from, dx, shift }) {
+    slide({ start, inputs, connected, from, dx, moved }) {
       const shade = gradient(inks(inputs, connected), inputs, start.stops);
       if (!dx || !(shade?.used.length > 1)) return {};
-      const { used, stops } = shade, press = from.x * strip.width, away = stops.map(stop => abs(room.x + stop * room.w - press));
+      const { used, stops } = shade, away = stops.map(stop => abs(room.x + stop * room.w - from.x));
       const near = min(...away);
       if (near > reach) return {};
       const place = stops[away.indexOf(near)], held = dx > 0 ? stops.lastIndexOf(place) : stops.indexOf(place);
-      const moved = place + dx * strip.width / room.w * (shift ? 0.1 : 1);
-      const next = max(stops[held - 1] ?? 0, min(stops[held + 1] ?? 1, moved));
-      return { stops: { ...start.stops, [used[held]]: round(1000 * next) / 1000 } };
+      const next = moved(place, dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });
+      return { stops: { ...start.stops, [used[held]]: next } };
     },
   },
   display(context) {

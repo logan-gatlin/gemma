@@ -7,7 +7,7 @@ const code = `fn draw(at: vec2f) -> vec4f {
   let part = clamp((displayRGB(c.rgb / max(c.a, 1e-5)) - settings.black) / settings.span, vec3f(0), vec3f(100));
   return vec4f(linearRGB(pow(part, vec3f(1.0 / settings.gamma))) * c.a, c.a);
 }`;
-const { abs, log2, max, min, round, sign } = Math;
+const { abs, log2, max, min, sign } = Math;
 const steepest = 10, least = 1e-6;
 const curved = gamma => max(1 / steepest, min(steepest, gamma));
 const spanOf = (black, white) => abs(white - black) < least ? least : white - black;
@@ -20,7 +20,7 @@ const placesOf = ({ black, gamma, white }) => [black, black + (white - black) * 
 export default {
   name: "Levels",
   description: "Set what counts as black, white and middle gray in a picture",
-  tags: ["histogram", "brightness", "contrast", "gamma", "black point", "white point", "invert", "threshold", "curves", "color correction", "grade", "color grading", "adjustment layer"],
+  tags: ["histogram", "brightness", "contrast", "gamma", "black point", "white point", "invert", "threshold", "color correction", "grade", "color grading", "adjustment layer"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11.5C4 11.5 4.6 3 7.4 3s2.8 5 4.6 5 2.4 3.5 4.2 3.5Z" fill="currentColor" fill-opacity=".35"/><path d="m3.4 13.6 1.7 2.6H1.7ZM14.6 13.6l1.7 2.6h-3.4Z" fill="currentColor" stroke="none"/>
@@ -34,22 +34,21 @@ export default {
       settings: { black, span: spanOf(black, white), gamma: curved(gamma) } }) };
   },
   actions: {
-    slide({ start, connected, inputs, from, dx, shift }) {
+    slide({ start, connected, inputs, from, dx, moved }) {
       if (!dx) return {};
       const free = keys.filter(key => !connected.includes(key)), values = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
       if (keys.some(key => values[key] === null)) return {};
-      const places = placesOf(values), press = (from.x * chart.width - room.x) / room.w;
-      const travel = dx * chart.width / room.w * (shift ? 0.1 : 1);
+      const places = placesOf(values), press = (from.x - room.x) / room.w;
       const away = key => {
         const i = keys.indexOf(key), at = max(0, min(1, places[i]));
         return abs(at - press) - (i === 1 ? 0 : 0.002) - 0.001 * sign(dx) * sign(i - 1);
       };
       const key = free.sort((a, b) => away(a) - away(b))[0];
       if (!key) return {};
-      const at = max(0, min(1, places[keys.indexOf(key)])) + travel;
-      if (key !== "gamma") return { [key]: round(1000 * max(0, min(1, at))) / 1000 };
-      const part = (at - values.black) / spanOf(values.black, values.white);
-      return { gamma: round(100 * curved(-log2(max(1e-9, part)))) / 100 };
+      const at = max(0, min(1, places[keys.indexOf(key)]));
+      if (key !== "gamma") return { [key]: moved(at, dx, 1 / room.w, { min: 0, max: 1 }) };
+      const part = way => (at + way / room.w - values.black) / spanOf(values.black, values.white);
+      return { gamma: moved(values.gamma, dx, way => curved(-log2(max(1e-9, part(way))))) };
     },
   },
   display(context) {

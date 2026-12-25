@@ -84,11 +84,14 @@ const NODES: &[(&str, &str)] = &[
     ("same", "inputs: { a: one(), b: one() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
     ("loose", "inputs: { x: any() }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
     ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
+    ("break", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[2].more.tags[1] = 'x'; return { y: 1 }; }"),
     ("cells", "inputs: { rows: any() }, outputs: { name: array(string()), n: array(number()) },
         execute: ({ inputs, column }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? withGaps(inputs.rows.map(row => row[key]))]))"),
     ("many", "inputs: { list: array(any()) }, outputs: ({ shapes }) => ({ list: shapes.list }), execute: ({ inputs: { list } }) => ({ list })"),
     ("nest", "inputs: { list: array(array(number())) }, outputs: { list: array(array(number())) }, execute: ({ inputs: { list } }) => ({ list })"),
     ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ inputs: { list } }) => ({ list })"),
+    ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ inputs: { list } }) => ({ list })"),
+    ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ inputs: { list } }) { return { list: [...list] }; }"),
     ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => forward('x', 'y')"),
 ];
 
@@ -103,6 +106,10 @@ const TYPES: &[(&str, &str)] = &[
     ("words", "array(string())"),
     ("flags", "array(boolean())"),
     ("rows", "any()"),
+    (
+        "deep",
+        "array(struct({ id: number(), at: union(vector(2), literal(null)), more: optional(struct({ name: string(), tags: array(string()) })) }))",
+    ),
     ("word", "string()"),
     ("tint", "color(3)"),
     ("mixed", "union(number(), array(number()))"),
@@ -916,6 +923,16 @@ fn a_long_list_gives_what_a_short_one_gives() {
             let cell = |i: i64, value: Value| if i % 3 == 1 { Value::Null } else { value };
             (0..count as i64).map(|i| json!({"name": cell(i, json!("a")), "n": cell(i + tick, json!(i % 3)), "ok": i % 3 == 0})).collect()
         };
+        let deep = |tick: i64| -> Vec<Value> {
+            let item = |i: i64| match i % 3 {
+                0 => json!({"id": i % 3, "at": [tick, 1]}),
+                1 => json!({"id": i % 3, "at": null, "more": {"name": "a", "tags": []}}),
+                _ => {
+                    json!({"id": i % 3, "at": [1, tick], "more": {"name": "b", "tags": ["c", "d"]}})
+                }
+            };
+            (0..count as i64).map(item).collect()
+        };
         let some = |i: i64, tick: i64| {
             if i % 3 == 0 {
                 tick / 2 * 3 - 2
@@ -934,6 +951,7 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "parts": ["numbers", parts(0), parts(1), parts(2), parts(3)], "some": "tag", "twice": "double",
                 "named": ["records", named(0), named(1), named(2), named(3)], "tally": "tally",
                 "rows": ["rows", rows(0), rows(1), rows(1)], "cells": "cells", "same": "pass",
+                "deep": ["deep", deep(0), deep(1), deep(1)], "loose": "loose", "trim": "trim", "away": "away", "break": "break",
                 "in": ["numbers", numbers(0), numbers(1), numbers(1)],
                 "at": ["points", points(0), points(1), points(1)],
                 "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
@@ -958,6 +976,10 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "parts.out > some.x",
                 "parts.out > twice.x",
                 "named.out > tally.item",
+                "deep.out > loose.x",
+                "loose.y > trim.list",
+                "loose.y > away.list",
+                "deep.out > break.list",
             ],
         );
         let mut seen = Vec::new();
@@ -983,6 +1005,9 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("some", "spot"),
                 ("twice", "y"),
                 ("tally", "y"),
+                ("deep", "out"),
+                ("trim", "list"),
+                ("away", "list"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {
@@ -992,11 +1017,11 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 seen.push(value);
             }
         }
-        let error = lab.error("spoil").unwrap();
-        assert!(
-            error.contains("must not change a list") || error.contains("readonly"),
-            "{error}"
-        );
+        for node in ["spoil", "break"] {
+            let said = ["readonly", "must not change a list"][usize::from(count > 64)];
+            let error = lab.error(node).unwrap();
+            assert!(error.contains(said), "{error}");
+        }
         let mut slow = lab.see("slow", "y");
         slow.as_array_mut().unwrap().truncate(3);
         seen.push(slow);

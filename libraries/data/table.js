@@ -55,8 +55,8 @@ export default {
       return { table: { names, rows: [...lines, []] }, top: Math.max(place(config).top, lines.length + 2 - rows) };
     },
     column: ({ config: { table: { names, rows } }, data }) => ({ table: { names: names.toSpliced(data, 1), rows: rows.map(row => row.toSpliced(data, 1)) } }),
-    down: ({ start, dy, data }) => ({ top: clamp(Math.round(start.top + dy * (data + rows)), 0, data) }),
-    across: ({ start, dx, data }) => ({ left: clamp(Math.round(start.left + dx * (data + most)), 0, data) }),
+    down: ({ start, dy, data }) => ({ top: clamp(Math.round(start.top + dy * (data + rows) / page), 0, data) }),
+    across: ({ start, dx, data }) => ({ left: clamp(Math.round(start.left + dx * (data + most) / inner), 0, data) }),
   },
   display({ config }) {
     const { table } = config, { names, rows: lines } = table, { down, across, top: first, left, shown } = place(config);

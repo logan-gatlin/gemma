@@ -50,17 +50,11 @@ export default {
     return [image, size, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
   },
   actions: {
-    move({ start, inputs, dx, dy, shift }) {
-      const { image, size } = inputs, { fit } = start;
-      if ([image, size].includes(null) || !dx && !dy) return {};
-      const { scale, room } = stage(pixels(image), pixels(size), fit, start.align);
-      const align = [dx * width, -dy * height].map((travel, i) => {
-        if (!room[i]) return start.align[i];
-        const reach = abs(room[i]) * scale / 2, at = max(-1, min(1, start.align[i])) + travel * (shift ? 0.1 : 1) / reach;
-        const stop = shift ? undefined : [-1, 0, 1].find(n => abs(n - at) * reach < 4);
-        return stop ?? max(-1, min(1, round(1000 * at) / 1000));
-      });
-      return { align };
+    move({ start: { fit, align }, inputs: { image, size }, dx, dy, moved }) {
+      if ([image, size].includes(null)) return {};
+      const { scale, room } = stage(pixels(image), pixels(size), fit, align);
+      return { align: [dx, -dy].map((way, i) => room[i]
+        ? moved(max(-1, min(1, align[i])), way, 2 / (abs(room[i]) * scale), { stops: [-1, 0, 1], min: -1, max: 1 }) : align[i]) };
     },
   },
   display(context) {

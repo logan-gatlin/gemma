@@ -7,7 +7,7 @@ export default (api) => {
 
   function open({ width, height }) {
     const size = Math.ceil(width / 64) * 256 * height;
-    const page = { ...sharing.make(HEAD + 3 * size), width, height, size, newest: 0, given: undefined, made: null, flight: null, fault: null };
+    const page = { ...sharing.page(HEAD + 3 * size), width, height, size, newest: 0, given: undefined, made: null, flight: null, fault: null };
     return Object.assign(page, { take: image => take(page, image) });
   }
 

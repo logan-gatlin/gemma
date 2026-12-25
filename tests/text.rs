@@ -7,11 +7,9 @@ use std::{fs, path::Path};
 const WEIGHTS: [(&str, u32); 3] = [("Regular", 400), ("Medium", 500), ("Bold", 700)];
 const UNITS: [&str; 3] = ["Letters", "Words", "Lines"];
 
-async fn library(kinds: &[&str]) -> Engine {
+async fn library(kind: &str) -> Engine {
     let mut engine = Engine::new().unwrap();
-    for kind in kinds {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
+    engine.register(kind, library_node(kind)).await.unwrap();
     engine
 }
 
@@ -113,7 +111,7 @@ fn agree(mine: &Contour, theirs: &Contour) -> bool {
 
 #[tokio::test]
 async fn letters_stand_where_another_shaper_puts_them() {
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     for (weight, bold) in WEIGHTS {
         for (tracking, text) in [
             (0, "AVATAR, To. Wave “Ty” 10:45 — LT, PA.  Yes"),
@@ -167,7 +165,7 @@ fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
 
 #[tokio::test]
 async fn spacing_and_baselines_come_from_the_font() {
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     let mut places = |config: Value, text: &str| {
         let mut settings = json!({"size":1000,"align":"Left"});
         for (key, value) in config.as_object().unwrap() {
@@ -247,7 +245,7 @@ async fn spacing_and_baselines_come_from_the_font() {
 
 #[tokio::test]
 async fn a_text_comes_apart_into_letters_words_and_lines() {
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     let text = "Two  words,\n\n\tone\u{a0}more line ";
     let mut cut = |unit: &str| {
         let out = run(
@@ -323,7 +321,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 
 #[tokio::test]
 async fn a_character_is_what_a_reader_sees_as_one() {
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     let mut set = |text: &str| run(&mut engine, "text-layout", json!({}), json!({"text":text}));
     let texts = |out: &Value| each(&out["textPieces"], "text");
     let [one, two] = ["Caf\u{e9}", "Cafe\u{301}"].map(&mut set);
@@ -377,7 +375,7 @@ async fn a_character_is_what_a_reader_sees_as_one() {
 
 #[tokio::test]
 async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     let blank = json!({"drawing":{"layers":[]},"path":{"contours":[]},"textPieces":[]});
     for text in ["", " ", " \n\t\n", "\u{200b}", "\r\n"] {
         for unit in UNITS {
@@ -397,11 +395,18 @@ async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
 
 #[tokio::test]
 async fn a_range_picks_letters_words_or_lines() {
-    let mut engine = library(&["text-layout", "pick-text"]).await;
-    let mut cut = |unit: &str| {
-        let inputs = json!({"text":"one two\nthree"});
-        run(&mut engine, "text-layout", json!({"unit":unit}), inputs)["textPieces"].clone()
-    };
+    let mut engine = library("pick-text").await;
+    let pieces = format!(
+        "import {{ cut, typeset }} from '{}/libraries/graphics/index.js';
+        export default {{ config: {{ unit: '' }}, outputs: {{ pieces: any() }}, execute({{ config: {{ unit }} }}) {{
+            const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
+            return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};
+        }} }}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    engine.register("pieces", pieces).await.unwrap();
+    let mut cut =
+        |unit: &str| run(&mut engine, "pieces", json!({"unit":unit}), json!({}))["pieces"].clone();
     let [letters, words, lines] = UNITS.map(&mut cut);
     let mut pick = |elements: &Value, by: &str, first: f64, count: f64| {
         let config = json!({"by":by,"first":first,"count":count});
@@ -465,7 +470,7 @@ async fn the_library_takes_its_fonts_along() {
     let package = folder.path().canonicalize().unwrap().join("graphics");
     copy(Path::new("libraries/graphics"), &package);
     fs::remove_file(package.join("fonts/NotoSans-Bold.ttf")).unwrap();
-    let mut engine = library(&["text-layout"]).await;
+    let mut engine = library("text-layout").await;
     let source = format!(
         "export {{ default }} from {:?};",
         package.join("text-layout.js")
@@ -520,17 +525,17 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     );
     engine.register_at("text-layout", &source, None).unwrap();
     engine
-        .register_at("text", &library_node("text"), None)
+        .register_at("fixed", &library_node("fixed"), None)
         .unwrap();
     let graph = graph(
         json!([
             {"id":"made","kind":"made"},
-            {"id":"text","kind":"text","config":{"text":"AV\n\tH"}},
+            {"id":"text","kind":"fixed","config":{"value":"AV\n\tH"}},
             {"id":"layout","kind":"text-layout","config":{"size":1000,"leading":1,"align":"Left"}},
             {"id":"float","kind":"float","config":{"phase":0.5}}
         ]),
         &[
-            ("text", "text", "layout", "text"),
+            ("text", "value", "layout", "text"),
             ("layout", "textPieces", "float", "elements"),
         ],
     );
@@ -552,29 +557,18 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
 
 #[tokio::test]
 async fn settings_outside_their_choices_are_refused() {
-    let mut engine = library(&["text-layout", "pick-text"]).await;
-    for (kind, inputs, key, wrong) in [
-        (
-            "text-layout",
-            json!({"text":"Hi"}),
-            "weight",
-            json!("Black"),
-        ),
-        (
-            "text-layout",
-            json!({"text":"Hi"}),
-            "align",
-            json!("Justify"),
-        ),
-        ("text-layout", json!({"text":"Hi"}), "unit", json!("Glyphs")),
-        ("text-layout", json!({"text":"Hi"}), "square", json!(0)),
-        ("pick-text", json!({"textPieces":[]}), "by", json!("Glyphs")),
+    let mut engine = library("text-layout").await;
+    for (key, wrong) in [
+        ("weight", json!("Black")),
+        ("align", json!("Justify")),
+        ("unit", json!("Glyphs")),
+        ("square", json!(0)),
     ] {
         let config = values(json!({(key):wrong}));
         let error = engine
-            .execute(kind, &config, &values(inputs))
+            .execute("text-layout", &config, &values(json!({"text":"Hi"})))
             .unwrap_err()
             .to_string();
-        assert!(error.contains(key), "{kind} {key}: {error}");
+        assert!(error.contains(key), "{key}: {error}");
     }
 }

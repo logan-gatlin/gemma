@@ -1,5 +1,5 @@
 const colors = (() => {
-  const rim = 16, disc = 156, side = disc + 2 * rim, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7;
+  const sized = (side, rim) => ({ side, rim, disc: side - 2 * rim }), large = sized(188, 16), small = sized(112, 9), { rim, disc, side } = large, strip = 55, gap = 9, width = side + gap + strip, bar = 36, faint = 1e-6, slot = 7;
   const { linear } = gp, { min, max, hypot, PI } = Math, unit = n => max(0, min(1, n));
 
   function split([r, g, b]) {
@@ -29,10 +29,10 @@ const colors = (() => {
     return [...color, ...(held ?? []).slice(color.length)];
   };
 
-  function moved(held, { from, dx, dy }, part, way) {
-    if (part === "value") return { ...held, value: unit(1 - ((from.y + dy) * side - rim) / disc) };
-    if (hypot(from.x - 0.5, from.y - 0.5) > 0.5) return held;
-    const [x, y] = [from.x + dx, from.y + dy].map(n => (n - 0.5) * 2 * side / disc);
+  function moved(held, { from, dx, dy }, part, way, { side, disc } = large) {
+    if (part === "value") return { ...held, value: unit(1 - (from.y + dy - rim) / disc) };
+    if (hypot(from.x - side / 2, from.y - side / 2) > side / 2) return held;
+    const [x, y] = [from.x + dx, from.y + dy].map(n => (2 * n - side) / disc);
     const spot = under(x, y, held.value > faint ? held.value : 1);
     return way === undefined ? spot : { ...spot, saturation: unit(spot.saturation * Math.cos(2 * PI * (spot.hue - way))) };
   }
@@ -44,18 +44,18 @@ const colors = (() => {
     return put([...join({ ...rest, value: max(faint, value) }), ...held.slice(3)]);
   }
 
-  let dial;
-  function rainbow() {
-    if (dial) return dial;
-    const radius = disc / 2, half = side / 2, wedges = [], marks = [];
+  const dials = new Map();
+  function rainbow(size) {
+    if (dials.has(size)) return dials.get(size);
+    const { side, rim, disc } = size, tick = rim / 16, radius = disc / 2, half = side / 2, wedges = [], marks = [];
     for (let i = 0; i < 360; i++) {
       const [from, to] = [i - 0.5, i + 2].map(degrees => degrees * PI / 180), at = angle => `${Math.cos(angle).toFixed(6)} ${Math.sin(angle).toFixed(6)}`;
       const middle = i * PI / 180;
       wedges.push(`<path fill="${gp.hex(join(under(Math.cos(middle), Math.sin(middle), 1)))}" d="M0 0L${at(from)}L${at(to)}Z" transform="scale(${half})"/>`);
     }
     for (let i = 0; i < 24; i++)
-      marks.push(`<path d="M${radius + 6} 0h${i % 4 ? 3 : 6}" stroke="${i % 4 ? "#868e8f" : "#d9deda"}" stroke-width="1.3" transform="rotate(${15 * i})"/>`);
-    return dial = gp.svg(`<svg viewBox="${-half} ${-half} ${side} ${side}"><defs>
+      marks.push(`<path d="M${radius + 6 * tick} 0h${(i % 4 ? 3 : 6) * tick}" stroke="${i % 4 ? "#868e8f" : "#d9deda"}" stroke-width="1.3" transform="rotate(${15 * i})"/>`);
+    dials.set(size, gp.svg(`<svg viewBox="${-half} ${-half} ${side} ${side}"><defs>
       <clipPath id="rim"><circle r="${radius}"/></clipPath>
       <radialGradient id="saturation"><stop stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
       <linearGradient id="wall" x2="0%" y2="100%"><stop stop-color="#020608" stop-opacity=".8"/>
@@ -64,11 +64,12 @@ const colors = (() => {
       <g clip-path="url(#rim)" fill="none" stroke="url(#wall)">
         <circle r="${radius}" stroke-width="5.4" opacity=".4"/><circle r="${radius}" stroke-width="3.8" opacity=".66"/><circle r="${radius}" stroke-width="2"/>
         <path d="M-.855 -.467A.974 .974 0 0 1 .109 -.968" transform="scale(${radius})" stroke="#fff" stroke-opacity=".72" stroke-width=".016" stroke-linecap="round"/>
-      </g>${marks.join("")}</svg>`, { width: 1.5 * side, height: 1.5 * side }).absolute().inset(0);
+      </g>${marks.join("")}</svg>`, { width: 1.5 * side, height: 1.5 * side }).absolute().inset(0));
+    return dials.get(size);
   }
 
-  function dialFace(color, wired = {}) {
-    const middle = side / 2, reach = disc / 2, way = color && [Math.cos(2 * PI * color.hue), -Math.sin(2 * PI * color.hue)];
+  function dialFace(color, wired = {}, size = large) {
+    const { side, rim, disc } = size, middle = side / 2, reach = disc / 2, way = color && [Math.cos(2 * PI * color.hue), -Math.sin(2 * PI * color.hue)];
     const sight = color && way.map(n => middle + n * color.saturation * reach), far = color && way.map(n => middle + n * reach);
     const layer = paint => instruments.face(side, side, paint).absolute().inset(0);
     return gp.div().relative().size(side)
@@ -78,10 +79,10 @@ const colors = (() => {
         ring(1, "#101314");
         ring(2, linear("#676f72", "#292c2d"));
         ring(3.5, linear("#3f4548", "#202426"));
-        ring(rim - 5, linear("#080b0b", "#757d81"));
+        ring(rim * 11 / 16, linear("#080b0b", "#757d81"));
         ring(rim - 1, "#0b1012");
       }))
-      .child(rainbow())
+      .child(rainbow(size))
       .child(layer(({ draw, line, head }) => {
         if (!color) return;
         const { mint, ivory } = instruments, around = r => r > 0 ? `M${middle - r} ${middle}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z` : "";
@@ -127,7 +128,7 @@ const colors = (() => {
     });
   }
 
-  const end = 14, slide = (x, span = width) => unit((x * span - end) / (span - 2 * end));
+  const end = 14, slide = (x, span = width) => unit((x - end) / (span - 2 * end));
   function opacity([r, g, b, alpha = 1], { width: span = width, off = false, wired = false } = {}) {
     const travel = span - 2 * end;
     return instruments.face(span, 40, p => {
@@ -228,5 +229,5 @@ const colors = (() => {
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }
 
-  return { read, split, join, moved, typed, turn, field, list, wheel, opacity, slide };
+  return { read, split, join, moved, typed, turn, field, list, wheel, dial: dialFace, small, opacity, slide };
 })();

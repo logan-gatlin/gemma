@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::{
     catalog::{Library, NodeKind},
+    clipboard::Aim,
     controls::Target,
     disk::{PATIENCE, each},
     document::Refusal,
@@ -310,7 +311,7 @@ impl Editor {
             };
             let clip = json!({"graph": {"nodes": nodes}, "layout": {"positions": positions}});
             match Workspace::parse(clip.to_string().as_bytes()) {
-                Ok(clip) => self.bring(name, clip, vec![], self.aim(aim, view)),
+                Ok(clip) => self.bring(name, clip, vec![], Aim::At(self.aim(aim, view))),
                 Err(error) => return self.refuse(error),
             }
         }

@@ -42,6 +42,8 @@
       "lens-blur": "./lens-blur.js",
       "surface-blur": "./surface-blur.js",
       "levels": "./levels.js",
+      "curves": "./curves.js",
+      "color-wheels": "./color-wheels.js",
       "recolor": "./recolor.js",
       "resize": "./resize.js",
       "image-size": "./image-size.js",

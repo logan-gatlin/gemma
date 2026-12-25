@@ -19,7 +19,7 @@ export default {
   execute: ({ config, arrived }) => arrived ?? { position: config.position, windowSize: screen, pressed: false },
   actions: {
     move: ({ x, y }) => ({
-      position: [(x - 0.5) * width, height / 2 - y * (height + foot)].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
+      position: [x - width / 2, height / 2 - y].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
     }),
   },
   display({ config, output }) {

@@ -3,7 +3,6 @@ use gpui::{Along, Axis};
 
 const CARD_GAP: f32 = 20.;
 const MARGIN: f32 = 16.;
-const BUTTONS: Pos = point(px(MENU_LEFT + ADD_SIZE), px(ADD_TOP + ADD_SIZE));
 const HAIR: f32 = 0.01;
 
 pub(super) fn window(view: gpui::Size<Pixels>) -> Bounds<Pixels> {
@@ -300,8 +299,6 @@ impl Editor {
     }
 
     pub(super) fn aim(&self, aim: Option<Pos>, view: gpui::Size<Pixels>) -> Pos {
-        let buttons = Bounds::from_corners(Pos::default(), BUTTONS);
-        let aim = aim.filter(|aim| !buttons.contains(aim));
         self.camera.unproject(aim.unwrap_or(view.center()))
     }
 
@@ -314,10 +311,7 @@ impl Editor {
     ) -> Pos {
         let aim = snap_to_grid(aim - footprint.center());
         let camera = self.destination();
-        let [start, end] = [Pos::default(), BUTTONS].map(|at| camera.unproject(at));
-        let buttons = Bounds::from_corners(start, end).dilate(px(CARD_GAP));
-        let fixed = [cards, &[buttons]].concat();
-        view.and_then(|view| place_in_view(camera, view, footprint, &fixed, aim))
+        view.and_then(|view| place_in_view(camera, view, footprint, cards, aim))
             .unwrap_or_else(|| free_position(&[footprint], cards, aim))
     }
 

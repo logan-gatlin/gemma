@@ -1,4 +1,4 @@
-import { equalValues, number, ui } from "@gemma/core";
+import { number, ui } from "@gemma/core";
 import * as board from "./curve-board.js";
 import { keypad } from "./keypad.js";
 import * as curve from "./keys.js";
@@ -30,9 +30,8 @@ function grip(settings, press) {
   return distance <= 9 ? { time: Math.max(0, Math.min(1, Math.round(time * 1000) / 1000)) } : null;
 }
 
-function changes(config, next) {
-  return Object.fromEntries(Object.entries(next).filter(([key, value]) => !equalValues(value, config[key])));
-}
+const without = ({ keys, selected }, index) => keys.length <= 2 ? {}
+  : { keys: curve.remove(keys, index), selected: index > selected ? selected : Math.max(0, selected - 1) };
 
 export default {
   name: "Curve", accent: "#ffb45c",
@@ -61,55 +60,35 @@ export default {
     return { value: progress === null ? null : curve.sample(keys, progress) };
   },
   actions: {
-    edit({ config, start, from, dx, dy, shift }) {
-      const { width, height, time, unit } = board;
-      const held = grip(start, [from.x * width, from.y * height]);
+    edit({ start, from, dx, dy, moved }) {
+      const held = grip(start, [from.x, from.y]);
       if (!held) return {};
-      const fine = shift && !held.side ? 0.1 : 1;
-      const way = [dx * width / time * fine, -dy * height / unit * fine];
-      const detent = fine === 1 ? 3 / unit : 0;
-      let { keys, selected } = start;
-      if (held.side) {
-        keys = curve.bend(keys, held.key, held.side, way, {
-          detent, aspect: time / unit, least: 15 / unit, linked: shift, current: config.keys,
-        });
-      } else {
-        selected = held.key;
-        if (selected === undefined) {
-          const added = curve.insert(keys, held.time);
-          if (added.index === null) return {};
-          keys = added.keys;
-          selected = added.index;
-        }
-        keys = curve.move(keys, selected, way, { detent });
+      const { time, unit } = board, { key, side } = held;
+      const pull = ([at, value], stops) => [moved(at, dx, 1 / time), moved(value, -dy, 1 / unit, { stops })];
+      if (side) {
+        if (!dx && !dy) return {};
+        return { keys: curve.bend(start.keys, key, side, pull(curve.arm(start.keys, key, side), [0]), time / unit, 15 / unit) };
       }
-      return changes(config, { keys, selected });
+      const { keys, index } = key === undefined ? curve.insert(start.keys, held.time) : { keys: start.keys, index: key };
+      if (index === null) return {};
+      const { at, value } = keys[index];
+      return { keys: curve.move(keys, index, pull([at, value], [0, 1])), selected: index };
     },
-    nudge({ config, data: { dx, dy }, shift }) {
-      const step = shift ? 0.001 : 0.01;
-      return changes(config, { keys: curve.move(config.keys, config.selected, [dx * step, dy * step]) });
+    nudge({ config: { keys, selected }, data: { dx, dy }, shift }) {
+      const { at, value } = keys[selected], by = (n, way) => way ? curve.tidy(n + way * (shift ? 0.001 : 0.01)) : n;
+      return { keys: curve.move(keys, selected, [by(at, dx), by(value, dy)]) };
     },
-    shape({ config, data }) {
-      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), data) });
-    },
+    shape: ({ config, data }) => ({ keys: curve.reshape(config.keys, stretchOf(config), data) }),
     add({ config }) {
       const { keys } = config, i = stretchOf(config), time = Math.round((keys[i].at + keys[i + 1].at) * 500) / 1000;
       const added = curve.insert(keys, time);
       return added.index === null ? {} : { keys: added.keys, selected: added.index };
     },
-    remove({ config, x, y, data }) {
-      const { keys, selected } = config;
-      if (keys.length <= 2) return {};
-      let index = selected;
-      if (data?.atPointer) {
-        const hit = grip(config, [x * board.width, y * board.height]);
-        if (hit?.key == null || hit.side) return {};
-        index = hit.key;
-      }
-      return changes(config, {
-        keys: curve.remove(keys, index),
-        selected: index > selected ? selected : Math.max(0, selected - 1),
-      });
+    remove: ({ config }) => without(config, config.selected),
+    tap({ config, x, y }) {
+      const { key, side } = grip(config, [x, y]) ?? {};
+      if (side) return { keys: curve.align(config.keys, key, side, board.time / board.unit) };
+      return key === undefined ? {} : without(config, key);
     },
   },
   display(context) {
@@ -121,7 +100,7 @@ export default {
         board.passage(progress, value),
         board.wireBoard({
           keys, selected, stretch, stretches: stretches(keys), arms: arms(config), progress, value,
-        }, ui.action("edit"), ui.action("remove", { atPointer: true })),
+        }, ui.action("edit"), ui.action("tap")),
         board.foot(),
       ], { gap: "joined" }),
       ui.row([

@@ -1,5 +1,5 @@
 use crate::common::library_node;
-use crate::shown::look;
+use crate::hand::Hand;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::{f64::consts::PI, fs, time::Duration};
@@ -922,66 +922,61 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
     }
 }
 
-struct Hand {
-    live: LiveGraph,
-    graph: Graph,
-    part: [f64; 3],
+const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.js';
+    const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
+    export default {
+        config: { open: false }, outputs: { path: path() },
+        execute: ({ config: { open } }) => ({ path: { contours: [polyline(open ? box.slice(0, 2) : box, !open)] } }),
+    };";
+
+struct Board {
+    hand: Hand,
+    middle: [f64; 2],
 }
 
-impl Hand {
-    async fn new(kinds: &[&str], graph: Value, part: [f64; 3]) -> Self {
+impl std::ops::Deref for Board {
+    type Target = Hand;
+
+    fn deref(&self) -> &Hand {
+        &self.hand
+    }
+}
+
+impl std::ops::DerefMut for Board {
+    fn deref_mut(&mut self) -> &mut Hand {
+        &mut self.hand
+    }
+}
+
+impl Board {
+    async fn new(kinds: &[&str], graph: Value, middle: [f64; 2]) -> Self {
         let mut engine =
             Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
         for kind in kinds {
-            engine.register(kind, library_node(kind)).await.unwrap();
+            let source = match *kind {
+                "outline" => OUTLINE.replace("ROOT", env!("CARGO_MANIFEST_DIR")),
+                kind => library_node(kind),
+            };
+            engine.register(kind, source).await.unwrap();
         }
-        let graph: Graph = serde_json::from_value(graph).unwrap();
-        let live = engine.live(&graph).unwrap();
-        let mut hand = Self { live, graph, part };
-        hand.set(json!({}));
-        hand
+        let hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
+        Self { hand, middle }
     }
 
-    fn config(&mut self) -> &mut Values {
-        let node = self.graph.nodes.iter_mut().find(|node| node.id == "n");
-        &mut node.unwrap().config
+    fn pull(&mut self, action: &str, from: [f64; 2], by: [f64; 2]) -> Value {
+        let pixels = |[x, y]: [f64; 2], part: f64| [0.22 * part * x, -0.22 * part * y];
+        let ([x, y], [left, top]) = (pixels(from, 1.), self.middle);
+        self.drag(
+            action,
+            [left + x, top + y],
+            &[pixels(by, 0.5), pixels(by, 1.)],
+        )
     }
+}
 
-    fn set(&mut self, patch: Value) {
-        let patch: Values = serde_json::from_value(patch).unwrap();
-        self.config().extend(patch);
-        self.live.update(&self.graph).unwrap();
-        self.live.refresh(&["n".into()]).unwrap();
-        assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
-    }
-
-    fn output(&self, port: &str) -> &Value {
-        &self.live.results()["n"][port]
-    }
-
-    fn act(&mut self, action: &str, event: Value) -> Value {
-        let patch = json!(self.live.ui_action("n", action, &event).unwrap());
-        self.set(patch.clone());
-        patch
-    }
-
-    fn pull(&mut self, action: &str, from: [f64; 2], by: [f64; 2], shift: bool) -> Value {
-        let [width, height, scale] = self.part;
-        let at = [
-            0.5 + from[0] * scale / width,
-            0.5 - from[1] * scale / height,
-        ];
-        let mut patch = Value::Null;
-        for (begin, way) in [(true, 0.), (false, 0.5), (false, 1.)] {
-            let (dx, dy) = (way * by[0] * scale / width, -way * by[1] * scale / height);
-            let (x, y) = ((at[0] + dx).clamp(0., 1.), (at[1] + dy).clamp(0., 1.));
-            patch = self.act(
-                action,
-                json!({"gesture":"drag","x":x,"y":y,"dx":dx,"dy":dy,"begin":begin,"shift":shift}),
-            );
-        }
-        patch
-    }
+fn pair(times: Option<usize>) -> Value {
+    let pair = json!({"length":2,"items":"number","vector":true});
+    times.map_or(pair.clone(), |length| json!({"length":length,"items":pair}))
 }
 
 const STILL: [f64; 2] = [0., 0.];
@@ -989,10 +984,11 @@ const STILL: [f64; 2] = [0., 0.];
 #[tokio::test]
 async fn quick_presses_on_the_scale_of_a_board_all_count() {
     let graph = json!({"nodes":[{"id":"n","kind":"shape"}]});
-    let mut hand = Hand::new(&["shape"], graph, [22., 22., 0.22]).await;
+    let mut hand = Board::new(&["shape"], graph, STILL).await;
     let mut press = |by: i32| {
-        let event = json!({"gesture":"press","x":0.5,"y":0.5,"begin":true,"data":{"by":by}});
-        hand.act("rescale", event)["square"].clone()
+        let event = json!({"gesture":"press","begin":true,"data":{"by":by}});
+        hand.act("rescale", event);
+        hand.setting("square").clone()
     };
     assert_eq!([1, 1, 1, -1].map(&mut press), [200, 500, 1000, 500]);
     assert_eq!([1, 1, 1, 1, 1].map(press), [1000, 2000, 5000, 5000, 5000]);
@@ -1001,66 +997,62 @@ async fn quick_presses_on_the_scale_of_a_board_all_count() {
 #[tokio::test]
 async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     let graph = json!({"nodes":[{"id":"n","kind":"shape"}]});
-    let grip = [22., 22., 0.22];
-    let mut hand = Hand::new(&["shape"], graph, grip).await;
-    assert_eq!(hand.pull("move", STILL, STILL, false), json!({}));
-    let moved = hand.pull("move", STILL, [102., 48.], false);
+    let mut hand = Board::new(&["shape"], graph, STILL).await;
+    assert_eq!(hand.pull("move", STILL, STILL), json!({}));
+    let moved = hand.pull("move", STILL, [102., 48.]);
     assert_eq!(moved, json!({"position":[100, 50]}));
-    let fine = hand.pull("move", STILL, [102., 48.], true);
-    assert_eq!(fine, json!({"position":[110, 55]}));
-    let sized = hand.pull("resize", STILL, [50., -25.], false);
+    let sized = hand.pull("resize", STILL, [50., -25.]);
     assert_eq!(sized, json!({"width":500, "height":350}));
-    let shut = hand.pull("resize", STILL, [-900., 0.], false);
-    assert_eq!(shut, json!({"width":0, "height":350}));
+    let shut = hand.pull("resize", STILL, [-900., 0.]);
+    assert_eq!(shut, json!({"width":0}));
 
     let line = json!({"shape":"Line","position":[0,0],"width":400,"height":300});
-    let ends = |hand: &Hand| {
+    let ends = |hand: &Board| {
         let knots = hand.output("path")["contours"][0]["knots"].clone();
         json!([0, 1].map(|i| [knots[i][0].clone(), knots[i][1].clone()]))
     };
     hand.set(line.clone());
-    hand.pull("first", STILL, [-52., -23.], false);
+    hand.pull("first", STILL, [-52., -23.]);
     assert_eq!(ends(&hand), json!([[-250, -175], [200, 150]]));
-    hand.pull("first", STILL, [503., 0.], false);
+    hand.pull("first", STILL, [503., 0.]);
     assert_eq!(ends(&hand), json!([[255, -175], [200, 150]]));
     hand.set(line.clone());
-    hand.pull("last", STILL, [0., 7.7], true);
-    close(&ends(&hand), &json!([[-200, -150], [200, 151]]), 1e-9);
+    hand.pull("last", STILL, [0., 7.7]);
+    assert_eq!(ends(&hand), json!([[-200, -150], [200, 160]]));
 
     let wire = |port: &str, from: &str| json!({"from":{"node":"k","port":from},"to":{"node":"n","port":port}});
-    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"number","config":{"value":600}}],
+    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"fixed","config":{"value":600}}],
         "connections":[wire("width", "value")]});
-    let mut hand = Hand::new(&["shape", "number"], graph, grip).await;
-    hand.pull("last", STILL, [80., 40.], false);
+    let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
+    hand.pull("last", STILL, [80., 40.]);
     assert_eq!(ends(&hand), json!([[-300, -150], [300, 190]]));
 
-    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"list"},{"id":"a","kind":"number","config":{"value":10}}],
-        "connections":[wire("position", "value"),
-            {"from":{"node":"a","port":"value"},"to":{"node":"k","port":"in0"}},{"from":{"node":"a","port":"value"},"to":{"node":"k","port":"in1"}}]});
-    let mut hand = Hand::new(&["shape", "number", "list"], graph, grip).await;
+    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"fixed","config":{"value":[10,10],"shape":pair(None)}}],
+        "connections":[wire("position", "value")]});
+    let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
-    hand.pull("last", STILL, [40., 0.], false);
+    hand.pull("last", STILL, [40., 0.]);
     assert_eq!(ends(&hand), json!([[-230, -140], [250, 160]]));
 }
 
 #[tokio::test]
 async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     let graph = json!({"nodes":[{"id":"n","kind":"path"}]});
-    let mut hand = Hand::new(&["path"], graph, [308., 198., 0.22]).await;
+    let mut hand = Board::new(&["path"], graph, [154., 99.]).await;
     let start = json!([[-300, -100], [-100, 100], [100, -100], [300, 100]]);
-    let knot = |hand: &Hand, i: usize| -> [f64; 6] {
+    let knot = |hand: &Board, i: usize| -> [f64; 6] {
         serde_json::from_value(hand.output("path")["contours"][0]["knots"][i].clone()).unwrap()
     };
 
-    let press = hand.pull("draw", [-295., -110.], STILL, false);
+    let press = hand.pull("draw", [-295., -110.], STILL);
     assert_eq!(press, json!({"selected":0}));
-    let drag = hand.pull("draw", [-295., -110.], [52., 23.], false);
+    let drag = hand.pull("draw", [-295., -110.], [52., 23.]);
     assert_eq!(
         drag,
-        json!({"selected":0,"points":[[-250,-75],[-100,100],[100,-100],[300,100]]})
+        json!({"points":[[-250,-75],[-100,100],[100,-100],[300,100]]})
     );
-    let grown = hand.pull("draw", [-600., 300.], [20., -40.], false);
-    assert_eq!(grown["selected"], 0);
+    let grown = hand.pull("draw", [-600., 300.], [20., -40.]);
+    assert_eq!(*hand.setting("selected"), 0);
     assert_eq!(
         grown["points"],
         json!([
@@ -1072,7 +1064,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         ])
     );
     hand.set(json!({"points":start,"bends":[],"selected":3}));
-    let grown = hand.pull("draw", [600., 0.], STILL, false);
+    let grown = hand.pull("draw", [600., 0.], STILL);
     assert_eq!(grown["selected"], 4);
     assert_eq!(grown["points"][4], json!([600, 0]));
     assert_eq!(
@@ -1081,23 +1073,23 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     );
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":3}));
-    let added = hand.pull("draw", STILL, STILL, false);
+    let added = hand.pull("draw", STILL, STILL);
     assert_eq!(added["selected"], 2);
     close(&added["points"][2], &json!([0, 0]), 0.1);
     assert_eq!(added["points"].as_array().unwrap().len(), 5);
     let corners = json!(["Sharp", "Sharp", "Sharp", "Sharp"]);
     hand.set(json!({"points":start,"bends":corners,"handles":[],"selected":3}));
-    let added = hand.pull("draw", [-200., 6.], STILL, false);
+    let added = hand.pull("draw", [-200., 6.], STILL);
     close(&added["points"][1], &json!([-197, 3]), 0.1);
     assert_eq!(added["bends"][1], "Sharp");
-    let grown = hand.pull("draw", [0., 300.], STILL, false);
+    let grown = hand.pull("draw", [0., 300.], STILL);
     assert_eq!(grown["bends"].as_array().unwrap().len(), 6);
     assert_eq!(grown["bends"][2], "Sharp");
     let arch = json!({"points":[[-300,0],[300,0]],"bends":["Free","Smooth"],
         "handles":[[0,0,100,300],[-200,150,0,0]],"selected":0});
     hand.set(arch.clone());
     let before = hand.output("path").clone();
-    let added = hand.pull("draw", [-60., 168.], STILL, false);
+    let added = hand.pull("draw", [-60., 168.], STILL);
     assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
     let after = hand.output("path");
     let drift = library(&format!(
@@ -1112,7 +1104,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":1}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
-    let bent = hand.pull("draw", [x + ox, y + oy], [30., 60.], false);
+    let bent = hand.pull("draw", [x + ox, y + oy], [30., 60.]);
     assert_eq!(bent["bends"], json!(["Auto", "Smooth"]));
     assert_eq!(bent["handles"][0], Value::Null);
     let [nx, ny, nix, niy, nox, noy] = knot(&hand, 1);
@@ -1122,14 +1114,14 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert!((nix.hypot(niy) - ix.hypot(iy)).abs() < 1e-6);
     hand.set(json!({"bends":["Auto", "Free"]}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
-    hand.pull("draw", [x + ix, y + iy], [-50., 50.], false);
+    hand.pull("draw", [x + ix, y + iy], [-50., 50.]);
     let [.., nix, niy, nox, noy] = knot(&hand, 1);
     assert!((nix - ix + 50.).abs() <= 2.5 && (niy - iy - 50.).abs() <= 2.5);
     assert_eq!([nox, noy], [ox, oy]);
 
     let square = json!([[-200, -200], [200, -200], [200, 200], [-200, 200]]);
     hand.set(json!({"points":square,"bends":corners,"handles":[],"selected":1,"ends":"Closed"}));
-    let added = hand.pull("draw", [-400., 0.], STILL, false);
+    let added = hand.pull("draw", [-400., 0.], STILL);
     assert_eq!(added["selected"], 4);
     assert_eq!(added["points"][4], json!([-400, 0]));
     hand.set(json!({"bends":["Sharp","Auto","Free","Sharp","Auto"],"handles":[null,null,[1,2,3,4]],"selected":1}));
@@ -1144,110 +1136,87 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     }
     assert_eq!(hand.act("remove", press), json!({}));
     assert_eq!(*hand.output("path"), json!({"contours":[]}));
-    let first = hand.pull("draw", [100., 50.], STILL, false);
+    let first = hand.pull("draw", [100., 50.], STILL);
     assert_eq!(first["points"], json!([[100, 50]]));
 }
 
 #[tokio::test]
 async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
-    let mut graph = json!({"nodes":[{"id":"n","kind":"path","config":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}},{"id":"list","kind":"list"}],"connections":[]});
-    for (i, [x, y]) in [[-400, 0], [0, 200], [400, 0]].into_iter().enumerate() {
-        let [pair, a, b] = ["p", "x", "y"].map(|name| format!("{name}{i}"));
-        let nodes = graph["nodes"].as_array_mut().unwrap();
-        nodes.push(json!({"id":pair,"kind":"list"}));
-        nodes.push(json!({"id":a,"kind":"number","config":{"value":x}}));
-        nodes.push(json!({"id":b,"kind":"number","config":{"value":y}}));
-        let wires = graph["connections"].as_array_mut().unwrap();
-        for (node, to, port) in [
-            (&a, &pair, "in0".to_string()),
-            (&b, &pair, "in1".to_string()),
-            (&pair, &"list".to_string(), format!("in{i}")),
-        ] {
-            wires.push(json!({"from":{"node":node,"port":"value"},"to":{"node":to,"port":port}}));
-        }
-    }
-    let wires = graph["connections"].as_array_mut().unwrap();
-    wires.push(json!({"from":{"node":"list","port":"value"},"to":{"node":"n","port":"points"}}));
-    let kinds = ["path", "list", "number"];
-    let mut hand = Hand::new(&kinds, graph, [308., 198., 0.22]).await;
+    let points = json!([[-400, 0], [0, 200], [400, 0]]);
+    let graph = json!({
+        "nodes":[{"id":"n","kind":"path","config":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}},
+            {"id":"list","kind":"fixed","config":{"value":points,"shape":pair(Some(3))}}],
+        "connections":[{"from":{"node":"list","port":"value"},"to":{"node":"n","port":"points"}}],
+    });
+    let mut hand = Board::new(&["path", "fixed"], graph, [154., 99.]).await;
     let knots = hand.output("path")["contours"][0]["knots"].clone();
     assert_eq!(knots.as_array().unwrap().len(), 3);
     assert_eq!(knots[1], json!([0, 200, -80, 0, 0, 120]));
 
-    let chosen = hand.pull("draw", [5., 195.], [60., 60.], false);
+    let chosen = hand.pull("draw", [5., 195.], [60., 60.]);
     assert_eq!(chosen, json!({"selected":1}));
-    assert_eq!(hand.pull("draw", [0., -300.], STILL, false), json!({}));
+    assert_eq!(hand.pull("draw", [0., -300.], STILL), json!({}));
     let press = json!({"gesture":"press","x":0.5,"y":0.5});
     assert_eq!(hand.act("remove", press), json!({}));
-    let bent = hand.pull("draw", [0., 320.], [50., 0.], false);
+    let bent = hand.pull("draw", [0., 320.], [50., 0.]);
     assert_eq!(bent["handles"][1], json!([-80, 0, 50, 120]));
 
-    let ids = ["n".to_string()];
-    let display = look(&mut hand.live, &ids, None).displays["n"].clone();
-    assert_eq!(display["error"], Value::Null, "{display}");
-    assert!(display.to_string().contains(r#""text":"200""#));
+    assert!(hand.face().to_string().contains(r#""text":"200""#));
 }
 
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
     let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"n","port":to}});
-    let color = |id: &str, hue: f64| json!({"id":id,"kind":"color","config":{"hue":hue}});
+    let color = |id: &str, color: [u8; 3]| json!({"id":id,"kind":"tint","config":{"color":color}});
     let graph = json!({
-        "nodes":[{"id":"n","kind":"paint","config":{"fill":[null,null,null]}},{"id":"s","kind":"shape"},
-            color("red", 0.), color("green", 120.), color("blue", 240.)],
+        "nodes":[{"id":"n","kind":"paint","config":{"fill":[null,null,null]}},{"id":"s","kind":"outline"},
+            color("red", [1, 0, 0]), color("green", [0, 1, 0]), color("blue", [0, 0, 1])],
         "connections":[wire("s", "path", "path"), wire("red", "color", "fill0"), wire("green", "color", "fill1"), wire("blue", "color", "fill2")]
     });
-    let kinds = ["paint", "shape", "color"];
-    let mut hand = Hand::new(&kinds, graph.clone(), [264., 154., 0.22]).await;
-    let fill = |hand: &Hand| hand.output("drawing")["layers"][0]["fill"].clone();
+    let kinds = ["paint", "outline", "tint"];
+    let sheet = [132., 77.];
+    let mut hand = Board::new(&kinds, graph.clone(), sheet).await;
+    let fill = |hand: &Board| hand.output("drawing")["layers"][0]["fill"].clone();
     assert_eq!(
         fill(&hand),
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
-    let moved = hand.pull("grade", [195., 5.], [-100., 75.], false);
+    let moved = hand.pull("grade", [195., 5.], [-100., 75.]);
     assert_eq!(moved, json!({"linear":[-1, 0, 0.5, 0.5]}));
     assert_eq!(fill(&hand)["to"], json!([100, 75]));
-    let caught = hand.pull("grade", [100., 75.], [-94., 70.], false);
+    let caught = hand.pull("grade", [100., 75.], [-94., 70.]);
     assert_eq!(caught, json!({"linear":[-1, 0, 0, 1]}));
-    let fine = hand.pull("grade", [0., 150.], [80., 0.], true);
-    assert_eq!(fine, json!({"linear":[-1, 0, 0.04, 1]}));
     hand.set(json!({"linear":[-1, 0, 1, 0]}));
-    let slid = hand.pull("grade", [0., 0.], [100., 60.], false);
+    let slid = hand.pull("grade", [0., 0.], [100., 60.]);
     assert_eq!(slid, json!({"stops":{"fill1":0.75}}));
     assert_eq!(fill(&hand)["stops"][1], json!([0.75, 0, 1, 0, 1]));
-    let far = hand.pull("grade", [100., 0.], [900., 0.], false);
+    let far = hand.pull("grade", [100., 0.], [900., 0.]);
     assert_eq!(far, json!({"stops":{"fill1":1}}));
-    let off = hand.pull("grade", [200., 0.], [-100., 20.], false);
+    let off = hand.pull("grade", [200., 0.], [-100., 20.]);
     assert_eq!(off, json!({"stops":{"fill1":0.75}}));
     hand.set(json!({"stops":{"fill1":1}}));
-    let out = hand.pull("grade", [200., 0.], [50., 0.], false);
-    assert_eq!(out, json!({"linear":[-1, 0, 1.25, 0]}));
+    let out = hand.pull("grade", [200., 0.], [60., 0.]);
+    assert_eq!(out, json!({"linear":[-1, 0, 1.3, 0]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":0}}));
-    let off = hand.pull("grade", [-200., 0.], [100., 0.], false);
+    let off = hand.pull("grade", [-200., 0.], [100., 0.]);
     assert_eq!(off, json!({"stops":{"fill1":0.25}}));
     hand.set(json!({"linear":[0, 0, 0, 0]}));
-    let apart = hand.pull("grade", [0., 0.], [100., 75.], false);
+    let apart = hand.pull("grade", [0., 0.], [100., 75.]);
     assert_eq!(apart, json!({"linear":[0, 0, 0.5, 0.5]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":1}}));
-    assert_eq!(
-        hand.pull("grade", [0., -120.], [50., 50.], false),
-        json!({})
-    );
+    assert_eq!(hand.pull("grade", [0., -120.], [50., 50.]), json!({}));
     hand.set(json!({"gradient":"Radial"}));
-    let round = hand.pull("grade", [0., 0.], [-50., 30.], false);
-    assert_eq!(round, json!({"radial":[-0.25, 0.2, 0.75, 0.2]}));
+    let round = hand.pull("grade", [0., 0.], [-60., 30.]);
+    assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
     flat["connections"].as_array_mut().unwrap().truncate(2);
-    let mut hand = Hand::new(&kinds, flat.clone(), [264., 154., 0.22]).await;
+    let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
-    assert_eq!(
-        hand.pull("grade", [195., 5.], [-100., 75.], false),
-        json!({})
-    );
-    flat["nodes"][1]["config"] = json!({"shape":"Line"});
-    let hand = Hand::new(&kinds, flat, [264., 154., 0.22]).await;
+    assert_eq!(hand.pull("grade", [195., 5.], [-100., 75.]), json!({}));
+    flat["nodes"][1]["config"] = json!({"open":true});
+    let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);
     let stroke = &hand.output("drawing")["layers"][0]["stroke"];
     assert_eq!(

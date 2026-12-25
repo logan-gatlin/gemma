@@ -48,8 +48,7 @@ export default {
   actions: {
     roll({ start, inputs, connected, dx }) {
       const list = connected.includes("list") ? inputs.list : example;
-      if (!list?.length || connected.includes("index")) return {};
-      return { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx * width / pitchOf(list)))) };
+      return !dx || !list?.length ? {} : { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx / pitchOf(list)))) };
     },
   },
   display(context) {

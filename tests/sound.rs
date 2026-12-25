@@ -1,3 +1,4 @@
+use crate::common::node_file;
 use gemma::{
     Engine, Graph, LiveGraph,
     sound::{Beat, Id, Offline, Recording, Voice},
@@ -436,21 +437,18 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
 fn a_level_counts_only_what_lies_between_its_pitches() {
     let source = r#"
         import { number } from "@gemma/core";
-        import level from "ROOT/libraries/sound/sound-level.js";
-        import spectrum from "ROOT/libraries/sound/spectrum.js";
+        import level from "LEVEL";
         const wave = i => 0.5 * Math.sin(2 * Math.PI * 100 * i / 48000) + 0.25 * Math.sin(2 * Math.PI * 2000 * i / 48000);
         const heard = { rate: 48000, samples: Float32Array.from({ length: 16384 }, (_, i) => wave(i >> 1)) };
-        const run = (node, inputs) => node.execute({ inputs: { sound: {}, ...inputs }, listen: () => heard, report() {} });
-        const between = (low, high) => run(level, { low, high }).level;
-        const { levels } = run(spectrum, { bands: 10 });
+        const between = (low, high) => level.execute({ inputs: { sound: {}, low, high }, listen: () => heard, report() {} }).level;
         export default {
-            outputs: { bass: number(), treble: number(), turned: number(), rest: number(), all: number(), bands: number() },
+            outputs: { bass: number(), treble: number(), turned: number(), rest: number(), all: number() },
             execute: () => ({ bass: between(20, 500), treble: between(500, 20000), turned: between(500, 20), rest: between(300, 1000),
-                all: between(20, 20000), bands: 1 + Math.log10(Math.hypot(...levels.map(level => 1000 ** (level - 1)))) / 3 }),
+                all: between(20, 20000) }),
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = engine(folder.path());
-    let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    let source = source.replace("LEVEL", node_file("sound-level").to_str().unwrap());
     engine.register_at("levels", &source, None).unwrap();
     let mut live = engine
         .live(&graph(json!({"levels": ["levels"]}), &[]))
@@ -458,14 +456,12 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
     live.play_to(Duration::ZERO, Duration::ZERO).unwrap();
     live.refresh_at(&["levels".into()], Duration::ZERO).unwrap();
     let shown = |strength: f64| 1. + strength.log10() / 3.;
-    let all = shown(f64::hypot(0.5, 0.25));
     for (port, expected) in [
         ("bass", shown(0.5)),
         ("treble", shown(0.25)),
         ("turned", shown(0.5)),
         ("rest", 0.),
-        ("all", all),
-        ("bands", all),
+        ("all", shown(f64::hypot(0.5, 0.25))),
     ] {
         let level = live.results()["levels"][port].as_f64().unwrap();
         assert!((level - expected).abs() < 0.002, "{port}: {level}");

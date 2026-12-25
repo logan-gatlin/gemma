@@ -138,14 +138,8 @@ impl Document {
     pub async fn demo() -> Result<Self, Box<dyn std::error::Error>> {
         let mut engine =
             gemma::Engine::for_editor(include_str!("../prelude.js"), super::catalog::BUDGET)?;
-        let project = gemma::Project::open(env!("CARGO_MANIFEST_DIR"))?;
-        for (kind, path) in &project.nodes {
-            let (package, name) = super::sources::split(kind);
-            let whole = ["@gemma/basics", "@gemma/math", "@gemma/signals"].contains(&package);
-            if !whole && !["alarm", "clock", "color", "mix"].contains(&name) {
-                continue;
-            }
-            engine.register_at(name, &std::fs::read_to_string(path)?, Some(path))?;
+        for (kind, source) in super::samples::NODES {
+            engine.register_at(kind, source, None)?;
         }
         let graph = super::workspace::Workspace::bare().graph;
         let mut doc = Self::new(engine.live(&graph)?);

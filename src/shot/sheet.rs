@@ -1,13 +1,17 @@
-use image::{Rgb, RgbImage, imageops};
-use resvg::{tiny_skia, usvg};
-use std::path::Path;
+use image::{ExtendedColorType, imageops::FilterType};
+use resvg::{
+    tiny_skia::{Color, Pixmap, PixmapPaint, PixmapRef, Transform},
+    usvg,
+};
+use std::{fmt::Write as _, path::Path, sync::Mutex, thread};
+
+type Size = (u32, u32);
 
 const GAP: u32 = 16;
 const LABEL: u32 = 26;
 const LIMIT: u32 = 2000;
-const PAGE: Rgb<u8> = Rgb([0x26, 0x2a, 0x33]);
 
-fn arrange(sizes: &[(u32, u32)], width: u32) -> (Vec<(u32, u32)>, (u32, u32)) {
+fn arrange(sizes: &[Size], width: u32) -> (Vec<Size>, Size) {
     let (mut x, mut y, mut tallest, mut widest) = (GAP, GAP, 0, 0);
     let mut spots = vec![];
     for &(w, h) in sizes {
@@ -23,66 +27,83 @@ fn arrange(sizes: &[(u32, u32)], width: u32) -> (Vec<(u32, u32)>, (u32, u32)) {
     (spots, (widest, y + tallest + LABEL + GAP))
 }
 
-pub fn save(from: &Path, names: &[&str], to: &Path) -> Result<(), String> {
-    let load = |name: &&str| {
-        let path = super::file(from, name);
-        image::open(&path)
-            .map(|image| image.into_rgb8())
-            .map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let mut images = names.iter().map(load).collect::<Result<Vec<_>, _>>()?;
+fn fit(sizes: &[Size]) -> (Vec<Size>, Vec<Size>, Size) {
     let mut scale = 1f32;
-    let (spots, page) = loop {
+    loop {
         let scaled = |v: u32| ((v as f32 * scale) as u32).max(1);
-        let sizes: Vec<_> = images
-            .iter()
-            .map(|image| (scaled(image.width()), scaled(image.height())))
-            .collect();
-        let (spots, page) = arrange(&sizes, LIMIT);
+        let small: Vec<_> = sizes.iter().map(|&(w, h)| (scaled(w), scaled(h))).collect();
+        let (spots, page) = arrange(&small, LIMIT);
         if page.0.max(page.1) <= LIMIT || scale < 0.1 {
-            if scale < 1. {
-                for (image, (w, h)) in images.iter_mut().zip(sizes) {
-                    *image = imageops::resize(image, w, h, imageops::FilterType::Triangle);
-                }
-            }
-            break (spots, page);
+            return (small, spots, page);
         }
         scale *= 0.95;
-    };
-    let mut sheet = RgbImage::from_pixel(page.0, page.1, PAGE);
-    for ((image, &(x, y)), name) in images.iter().zip(&spots).zip(names) {
-        write(&mut sheet, name, x, y);
-        imageops::replace(&mut sheet, image, x.into(), (y + LABEL).into());
     }
-    let path = to.join("sheet.png");
-    sheet
-        .save(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn write(sheet: &mut RgbImage, text: &str, x: u32, y: u32) {
+pub fn save(from: &Path, cards: &[(&str, Size)], to: &Path) -> Result<(), String> {
+    let sizes: Vec<_> = cards.iter().map(|card| card.1).collect();
+    let (sizes, spots, page) = fit(&sizes);
+    let mut sheet = Pixmap::new(page.0, page.1).ok_or("The sheet has no size")?;
+    sheet.fill(Color::from_rgba8(0x26, 0x2a, 0x33, 0xff));
+    let sheet = Mutex::new(sheet);
+    let next = Mutex::new(cards.iter().zip(sizes).zip(&spots));
+    let paste = || -> Result<(), String> {
+        loop {
+            let Some((((name, _), (w, h)), &(x, y))) = next.lock().unwrap().next() else {
+                return Ok(());
+            };
+            let path = super::file(from, name);
+            let image = image::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let image = if (image.width(), image.height()) == (w, h) {
+                image
+            } else {
+                image.resize_exact(w, h, FilterType::Triangle)
+            };
+            let image = image.into_rgba8();
+            let image = PixmapRef::from_bytes(&image, w, h).ok_or("A card has no size")?;
+            let (paint, (x, y)) = (PixmapPaint::default(), (x as i32, (y + LABEL) as i32));
+            let mut sheet = sheet.lock().unwrap();
+            sheet.draw_pixmap(x, y, image, &paint, Transform::identity(), None);
+        }
+    };
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    thread::scope(|scope| {
+        let hands: Vec<_> = (0..cores.min(cards.len()))
+            .map(|_| scope.spawn(paste))
+            .collect();
+        hands.into_iter().try_for_each(|hand| hand.join().unwrap())
+    })?;
+    let mut sheet = sheet.into_inner().unwrap();
+    label(&mut sheet, cards, &spots)?;
+    let path = to.join("sheet.png");
+    image::save_buffer(
+        &path,
+        sheet.data(),
+        page.0,
+        page.1,
+        ExtendedColorType::Rgba8,
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn label(sheet: &mut Pixmap, cards: &[(&str, Size)], spots: &[Size]) -> Result<(), String> {
+    let (width, height) = (sheet.width(), sheet.height());
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" font-size="15" fill="#e8ecf4">"##
+    );
+    for ((name, _), (x, y)) in cards.iter().zip(spots) {
+        let _ = write!(svg, r#"<text x="{}" y="{}">{name}</text>"#, x + 2, y + 18);
+    }
+    svg += "</svg>";
     let fonts = crate::fonts::drawn();
     let resolvers = usvg::Resolvers {
         font: &fonts,
         ..Default::default()
     };
-    let width = sheet.width() - x;
-    let svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{LABEL}"><text
-        x="2" y="18" font-size="15" fill="#e8ecf4">{text}</text></svg>"##
-    );
-    let Ok(tree) = usvg::Tree::from_str(&svg, &Default::default(), &resolvers) else {
-        return;
-    };
-    let mut line = tiny_skia::Pixmap::new(width, LABEL).unwrap();
-    resvg::render(&tree, tiny_skia::Transform::identity(), &mut line.as_mut());
-    for (i, ink) in line.pixels().iter().enumerate() {
-        let i = i as u32;
-        let below = sheet.get_pixel_mut(x + i % width, y + i / width);
-        for (old, new) in below.0.iter_mut().zip([ink.red(), ink.green(), ink.blue()]) {
-            *old = new + (u16::from(*old) * u16::from(255 - ink.alpha()) / 255) as u8;
-        }
-    }
+    let tree = usvg::Tree::from_str(&svg, &Default::default(), &resolvers);
+    let tree = tree.map_err(|e| format!("The labels: {e}"))?;
+    resvg::render(&tree, Transform::identity(), &mut sheet.as_mut());
+    Ok(())
 }
 
 #[cfg(test)]

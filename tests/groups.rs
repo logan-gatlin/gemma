@@ -16,17 +16,22 @@ const LOUD: &str = "export default {
     execute: ({ inputs }) => ({ text: (inputs.text ?? 'nothing').toUpperCase() }),
 }";
 
+const ABOVE: &str = "export default {
+    inputs: { a: number(), b: number() }, outputs: { result: boolean() },
+    execute: ({ inputs: { a, b } }) => ({ result: a > b }),
+}";
+
 fn engine() -> Engine {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("sum", SUM.to_owned()),
         ("loud", LOUD.to_owned()),
         ("relay", library_node("relay")),
-        ("number", library_node("number")),
+        ("fixed", library_node("fixed")),
+        ("now", library_node("now")),
+        ("tally", library_node("tally")),
         ("delay", library_node("delay")),
-        ("counter", library_node("counter")),
-        ("clock", library_node("clock")),
-        ("compare", library_node("compare")),
+        ("above", ABOVE.to_owned()),
     ] {
         engine.register_at(kind, &source, None).unwrap();
     }
@@ -65,8 +70,8 @@ fn number(value: f64) -> Value {
 
 fn adders() -> Value {
     json!([
-        {"id": "a", "kind": "number", "config": number(2.)},
-        {"id": "b", "kind": "number", "config": number(30.)},
+        {"id": "a", "kind": "fixed", "config": number(2.)},
+        {"id": "b", "kind": "fixed", "config": number(30.)},
         {"id": "sum", "kind": "sum"},
         {"id": "twice", "kind": "sum"},
         {"id": "end", "kind": "relay"},
@@ -158,8 +163,8 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     let mut engine = engine();
     let graph = graph(
         &json!([
-            {"id": "a", "kind": "number"},
-            {"id": "compare", "kind": "compare"},
+            {"id": "a", "kind": "fixed"},
+            {"id": "compare", "kind": "above"},
             {"id": "relay", "kind": "relay"},
             {"id": "loud", "kind": "loud"},
         ]),
@@ -206,12 +211,12 @@ fn running(graph: &Graph) -> LiveGraph {
 #[tokio::test]
 async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
     let nodes = json!([
-        {"id": "high", "kind": "compare"},
+        {"id": "high", "kind": "above"},
         {"id": "later", "kind": "delay", "config": {"delay": 0.005}},
         {"id": "sum", "kind": "sum"},
-        {"id": "one", "kind": "number", "config": number(1.)},
-        {"id": "count", "kind": "counter"},
-        {"id": "clock", "kind": "clock"},
+        {"id": "one", "kind": "fixed", "config": number(1.)},
+        {"id": "count", "kind": "tally"},
+        {"id": "clock", "kind": "now"},
     ]);
     let mut flat = graph(
         &nodes,
@@ -219,9 +224,9 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "one.value > sum.in0",
             "later.value > sum.in1",
             "sum.total > later.value",
-            "clock.elapsed > high.a",
+            "clock.value > high.a",
             "one.value > high.b",
-            "high.result > count.signal",
+            "high.result > count.count",
         ],
         json!([]),
     );
@@ -234,10 +239,10 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "g/in.back > sum.in1",
             "sum.total > g/out.total",
             "g.total > later.value",
-            "clock.elapsed > g.time",
+            "clock.value > g.time",
             "g/in.time > high.a",
             "g/in.one > high.b",
-            "high.result > count.signal",
+            "high.result > count.count",
         ],
         json!([{"id": "g", "name": "G", "members": ["sum", "high", "count"],
             "inputs": ["one", "back", "time"], "outputs": ["total"]}]),
@@ -260,7 +265,7 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
         assert_eq!(live.results(), plain.results(), "at {at} ms");
         live.update(graph).unwrap();
     }
-    assert_eq!(live.results()["count"]["total"], 1);
+    assert_eq!(live.results()["count"]["value"], 1);
     assert!(live.results()["sum"]["total"].as_f64().unwrap() > 400.);
 }
 
@@ -271,7 +276,7 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
         {"id": "sum", "kind": "sum"},
         {"id": "relay", "kind": "relay", "config": number(7.)},
         {"id": "end", "kind": "relay", "config": number(4.)},
-        {"id": "a", "kind": "number", "config": number(3.)},
+        {"id": "a", "kind": "fixed", "config": number(3.)},
     ]);
     let groups = json!([{"id": "g", "name": "G", "members": ["sum", "relay"],
         "inputs": ["first", "second", "value"], "outputs": ["total", "open"]}]);
@@ -319,7 +324,7 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
 async fn a_type_that_does_not_fit_names_the_nodes_at_the_ends() {
     let mut engine = engine();
     let graph = graph(
-        &json!([{"id": "a", "kind": "number"}, {"id": "loud", "kind": "loud"}]),
+        &json!([{"id": "a", "kind": "fixed"}, {"id": "loud", "kind": "loud"}]),
         &["a.value > g.text", "g/in.text > loud.text"],
         json!([{"id": "g", "name": "G", "members": ["loud"], "inputs": ["text"]}]),
     );

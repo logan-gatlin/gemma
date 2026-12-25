@@ -32,11 +32,11 @@ function besides({ label, groups, width }, room) {
   return inset && inset + abreast(groups, inRow) <= (width ?? room) ? inset : 0;
 }
 
-function seated(groups, left, top, width) {
+function seated(groups, left, top, width, high) {
   const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, room = bed - 2 * keyPadding;
   const single = abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
   const least = Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf)))));
-  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = single ? 30 : 27;
+  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = high ?? (single ? 30 : 27);
   const beds = groups.map((group, g) => {
     const words = wordsOf(group), columns = single ? words.length : Math.ceil(most / rows), cell = room / columns;
     const spare = single && cell - Math.max(...words) < 6 && cell - words.reduce((sum, word) => sum + word, 0) / columns;
@@ -55,7 +55,7 @@ function seated(groups, left, top, width) {
 function select(w, value, driven) {
   const { ink, legend, amber, mint, low, dim, travel } = instruments, { linear } = gp, { binding, label, width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
-  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset), height = top + tall, share = n => 100 * n / width + "%";
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch), height = top + tall, share = n => 100 * n / width + "%";
   const put = (element, x, y, w, h) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
   const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
     let rules = "";
@@ -94,13 +94,13 @@ function openEdit({ rules, ...edit }, config) {
   return numeric ? { ...edit, rules, text: formatNumber(rules.profile, value, rules).edit } : { ...edit, text: value ?? "" };
 }
 
-function editedNumber({ config, start, binding, path, rules, text, at, pixels }) {
+function editedNumber({ config, start, binding, path, rules, text, at, pixels, shift }) {
   const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
   const profile = numberProfiles[name], options = { ...rules, integer }, held = config => from ?? valueAt(config[binding], path) ?? 0;
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim();
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
-    : at !== undefined ? placed(at, options) : profile.scrub(held(start), pixels, options);
+    : at !== undefined ? placed(at, options, shift) : profile.scrub(held(start), pixels, options);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return Math.min(max, Math.max(min, value));

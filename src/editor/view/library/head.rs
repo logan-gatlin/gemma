@@ -52,11 +52,9 @@ impl Editor {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    let right = this.tray.space.width - FRONT - ADD_INSET;
-                    let at = pos(right - menu::WIDTH, ADD_TOP + ADD_SIZE + 7.);
-                    this.open_choices(whose(), at, window, cx);
+                    this.open_choices(whose(), e.position, window, cx);
                 }),
             )
     }

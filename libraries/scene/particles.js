@@ -1,9 +1,9 @@
 import { array, createPoints, input, instruments, literal, number, optional, plural, points, role, transforms, ui, union, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
-import { lookAround, solidScreen } from "./copies-screen.js";
+import { solidScreen } from "./copies-screen.js";
 import { numbersOf } from "./moved.js";
-import { angles, home, orbit } from "./orbit.js";
+import { angles, home, lookAround, orbit } from "./orbit.js";
 import { placesOf, spot, spots, whole } from "./places.js";
 import { frameOf, height, portrait } from "./portrait.js";
 import { boxFrom, moved, program, pushed, reached } from "./pushes.js";

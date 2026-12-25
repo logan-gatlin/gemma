@@ -80,7 +80,7 @@ export default {
       const { place } = look(data, config.place);
       return { place: look(data, place.slice(0, -1)).place, top: 0 };
     },
-    scroll: ({ start, dy, data: most }) => ({ top: Math.max(0, Math.min(most, Math.round(start.top + dy * (most + rows)))) }),
+    scroll: ({ start, dy, data: most }) => ({ top: Math.max(0, Math.min(most, Math.round(start.top + dy * (most + rows) / glass))) }),
   },
   display({ config: { picks, place, top: wanted }, ports, output }) {
     const { mint, amber, low, dim, red, ink } = instruments, data = ports.data.value;

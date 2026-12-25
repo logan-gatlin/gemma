@@ -510,6 +510,12 @@ impl Editor {
         shown.cloned().collect()
     }
 
+    pub(in crate::editor) fn finish_edits(&mut self, cx: &mut Context<Self>) {
+        if self.hidden && self.worker.waits() {
+            self.request_samples(cx);
+        }
+    }
+
     fn request_samples(&mut self, cx: &mut Context<Self>) -> bool {
         self.depart(cx);
         let wire = self.hovered_wire.as_ref();
@@ -534,7 +540,7 @@ impl Editor {
 
     pub(super) fn await_digits(&mut self, now: Instant, cx: &mut Context<Self>) {
         let status = &self.worker.status;
-        let wait = self.shows_menu().then(|| status.next_time(now));
+        let wait = self.shows_clock().then(|| status.next_time(now));
         self.canvas.digits = Self::redraw_after(wait.flatten(), cx);
     }
 

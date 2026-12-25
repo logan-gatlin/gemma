@@ -1,8 +1,8 @@
 import { choice, input, number, ui } from "@gemma/core";
-import { angles, home } from "./orbit.js";
+import { angles, home, lookAround } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
 import { stepsOf, Surface } from "./surface.js";
-import { lookAround, resize, viewer } from "./viewer.js";
+import { resize, viewer } from "./viewer.js";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"], dimensions = ["width", "height", "depth"];
 

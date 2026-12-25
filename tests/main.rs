@@ -12,6 +12,7 @@ mod engine;
 mod extensions;
 mod following;
 mod groups;
+mod hand;
 mod image_file;
 mod images;
 mod instances;

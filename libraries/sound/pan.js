@@ -45,10 +45,9 @@ export default {
   execute: ({ inputs: { sound, pan } }) =>
     sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: clamp(pan, -1, 1) }) },
   actions: {
-    swing({ start, dx, shift }) {
-      if (!dx) return {};
-      const place = sin(PI / 2 * clamp(start.pan, -1, 1)) + dx * width / reach * (shift ? 0.1 : 1), pan = asin(clamp(place, -1, 1)) * 2 / PI;
-      return { pan: Math.abs(pan) < 0.02 && !shift ? 0 : Number(pan.toFixed(2)) };
+    swing({ start, dx, moved }) {
+      const from = sin(PI / 2 * clamp(start.pan, -1, 1));
+      return { pan: moved(start.pan, dx, way => asin(clamp(from + way / reach, -1, 1)) * 2 / PI, { stops: [0] }) };
     },
   },
   display(context) {

@@ -930,12 +930,12 @@ impl Editor {
         self.focus_picker(window, cx);
     }
 
-    pub(super) fn add_button(&self, now: Instant, cx: &mut Context<Self>) -> Div {
+    pub(super) fn leave_button(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let bar = self.file_bar.read(cx);
         let raised = self.raised(now, cx);
-        let t = self.library_travel(now).max(raised);
+        let shown = self.library_travel(now).max(raised);
         let open = self.picker.is_some() || bar.gallery() || bar.filing();
-        row()
+        let button = row()
             .absolute()
             .left(px(ADD_INSET))
             .top(px(ADD_TOP))
@@ -943,31 +943,20 @@ impl Editor {
             .justify_center()
             .rounded_full()
             .border_1()
-            .border_color(rgb(blend(0xa5d3ff, 0x4d575c, t)).opacity(1. - raised))
-            .bg(rgb(blend(BLUE, 0x2f373b, t)).opacity(1. - raised))
+            .border_color(rgb(0x4d575c).opacity(1. - raised))
+            .bg(rgb(0x2f373b).opacity(1. - raised))
             .hover(move |s| {
-                s.bg(match open {
-                    true if raised > 0. => paper::lit(),
-                    true => rgb(0x465056).into(),
-                    false => rgb(0x98ccff).into(),
+                s.bg(if raised > 0. {
+                    paper::lit()
+                } else {
+                    rgb(0x465056).into()
                 })
             })
             .when(raised == 0., |s| s.shadow_lg())
             .occlude()
             .cursor_pointer()
-            .child(
-                symbol("plus.svg", px(18.), blend(BG, TEXT, t)).with_transformation(
-                    gpui::Transformation::rotate(gpui::radians(t * std::f32::consts::FRAC_PI_4)),
-                ),
-            )
-            .when(!open, |s| {
-                let area = div().absolute().inset_0();
-                s.child(tipped(
-                    area,
-                    "add".into(),
-                    "Library (Tab) · Replace (Shift+Tab)",
-                ))
-            })
+            .opacity(shown)
+            .child(symbol("close.svg", px(18.), TEXT))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
@@ -976,7 +965,8 @@ impl Editor {
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(Self::hover))
+            .on_mouse_move(cx.listener(Self::hover));
+        open.then_some(button)
     }
 
     pub(super) fn library(

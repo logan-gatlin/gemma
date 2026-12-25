@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
-import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, view } from "./board.js";
+import { board, grip, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./gradient.js";
@@ -14,11 +14,6 @@ const measures = ["size", "leading", "tracking", "position"];
 
 function corner({ rows: [first], cap }, align, [x, y]) {
   return [(align === "Right" ? first.left : first.right) - x, first.y + cap - y];
-}
-
-function travel({ start, dx, dy, shift }) {
-  const reach = 22 / view({ ...sheet, square: start.square }).scale * (shift ? 0.1 : 1);
-  return [dx * reach, -dy * reach];
 }
 
 const ruled = (layout, by, at) => (p, size) => {
@@ -67,16 +62,11 @@ export default {
   },
   actions: {
     rescale,
-    move(event) {
-      const [x, y] = travel(event), { position, square } = event.start;
-      return x || y ? { position: [position[0] + x, position[1] + y].map(n => settle(n, square, event.shift)) } : {};
-    },
-    resize(event) {
-      const { start, inputs, shift } = event, [x, y] = travel(event), values = { ...start, ...inputs };
-      if (!x && !y) return {};
-      const from = corner(typeset({ ...values, text: event.connected.includes("text") ? inputs.text ?? "" : specimen }), start.align, values.position), length = hypot(...from);
-      const grown = 1 + (x * from[0] + y * from[1]) / length ** 2;
-      return length ? { size: max(0, settle(start.size * grown, start.square / 5, shift)) } : {};
+    move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
+    resize({ start, inputs, connected, dx, dy, moved }) {
+      const { size, align, square } = start, values = { ...start, ...inputs }, text = connected.includes("text") ? inputs.text ?? "" : specimen;
+      const [x, y] = corner(typeset({ ...values, text }), align, values.position), length = hypot(x, y);
+      return length ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
     },
   },
   display(context) {

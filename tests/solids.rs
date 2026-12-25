@@ -1,6 +1,7 @@
-use crate::common::{graphics, library_node};
+use crate::common::{graphics, library_node, node_file};
+use crate::hand::Hand;
 use crate::shown::look;
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
+use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -206,8 +207,8 @@ fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
     serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
 }
 
-async fn prepare(mut engine: Engine) -> Engine {
-    for kind in ["extrude", "sweep", "fixed"] {
+async fn prepare(mut engine: Engine, kind: &str) -> Engine {
+    for kind in [kind, "fixed"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let source = format!(
@@ -221,20 +222,29 @@ async fn prepare(mut engine: Engine) -> Engine {
     engine
 }
 
-async fn editor() -> Engine {
+async fn editor(kind: &str) -> Engine {
     let prelude = include_str!("../src/prelude.js");
-    prepare(Engine::for_editor(prelude, Duration::from_secs(5)).unwrap()).await
+    prepare(
+        Engine::for_editor(prelude, Duration::from_secs(5)).unwrap(),
+        kind,
+    )
+    .await
 }
 
-struct Bench(Engine);
+struct Bench {
+    engine: Engine,
+    kind: &'static str,
+}
 
 impl Bench {
-    async fn new() -> Self {
-        Self(prepare(Engine::new().unwrap()).await)
+    async fn new(kind: &'static str) -> Self {
+        let engine = prepare(Engine::new().unwrap(), kind).await;
+        Self { engine, kind }
     }
 
-    fn make(&mut self, kind: &str, inputs: Value, config: Value) -> Solid {
-        let mut plan = self.0.compile(&graph(kind, &inputs, config)).unwrap();
+    fn make(&mut self, inputs: Value, config: Value) -> Solid {
+        let graph = graph(self.kind, &inputs, config);
+        let mut plan = self.engine.compile(&graph).unwrap();
         let faces = plan.run().unwrap()["n"]["mesh"]["faces"].clone();
         let mut column = |key| match plan.read_buffer("n", "mesh", Some(key)).unwrap() {
             MediaBuffer::F32(data) => data,
@@ -254,9 +264,9 @@ impl Bench {
         }
     }
 
-    fn result(&mut self, kind: &str, inputs: Value, config: Value) -> Result<Values, String> {
+    fn result(&mut self, inputs: Value, config: Value) -> Result<Values, String> {
         let [inputs, config] = [inputs, config].map(|v| serde_json::from_value(v).unwrap());
-        let result = self.0.execute(kind, &config, &inputs);
+        let result = self.engine.execute(self.kind, &config, &inputs);
         result
             .map(|values| values.into_iter().collect())
             .map_err(|error| error.to_string())
@@ -271,15 +281,18 @@ fn path(contours: &[Value]) -> Value {
     json!({ "contours": contours })
 }
 
-async fn library(code: &str) -> Value {
+async fn library(kind: &str, code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
+    let node = match kind {
+        "" => String::new(),
+        kind => format!("import {kind} from {:?};", node_file(kind)),
+    };
     let source = format!(
         r#"
         import * as d from "{ROOT}/libraries/graphics/index.js";
         import {{ surfacePoints }} from "{ROOT}/libraries/scene/surface.js";
         import {{ region }} from "{ROOT}/libraries/scene/region.js";
-        import extrude from "{ROOT}/libraries/scene/extrude.js";
-        import sweep from "{ROOT}/libraries/scene/sweep.js";
+        {node}
         const {{ abs, hypot, max, min, PI }} = Math;
         const path = (...contours) => ({{ contours }}), hole = contour => d.reverse(path(contour)).contours[0];
         const box = (width, height, more) => d.rectangle({{ width, height, ...more }});
@@ -360,12 +373,12 @@ async fn library(code: &str) -> Value {
 
 #[tokio::test]
 async fn a_plate_with_a_hole_takes_its_faces_from_the_knots() {
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new("extrude").await;
     let plate = path(&[
         corners(&[[0., 0.], [40., 0.], [40., 30.], [0., 30.]], true),
         corners(&[[10., 20.], [30., 20.], [30., 10.], [10., 10.]], true),
     ]);
-    let solid = bench.make("extrude", json!({"path":plate}), json!({"depth":8}));
+    let solid = bench.make(json!({"path":plate}), json!({"depth":8}));
     solid.check("plate", true, false);
     type Wall = (i64, [f64; 2], [f64; 2], [f64; 2], f64);
     let walls: [Wall; 8] = [
@@ -432,21 +445,27 @@ async fn a_plate_with_a_hole_takes_its_faces_from_the_knots() {
 }
 
 #[tokio::test]
-async fn every_solid_is_closed_and_its_faces_know_each_other() {
-    let shapes = library("return { outlines, ways, profiles };").await;
-    let mut bench = Bench::new().await;
-    for (name, outline) in shapes["outlines"].as_object().unwrap() {
+async fn every_plate_is_closed_and_its_faces_know_each_other() {
+    let shapes = library("", "return outlines;").await;
+    let mut bench = Bench::new("extrude").await;
+    for (name, outline) in shapes.as_object().unwrap() {
         for config in [
             json!({"depth":80,"curveSteps":4}),
             json!({"depth":0.01,"curveSteps":1}),
             json!({"depth":0,"curveSteps":4}),
         ] {
             let what = format!("{name} {config}");
-            let solid = bench.make("extrude", json!({"path":outline}), config.clone());
+            let solid = bench.make(json!({"path":outline}), config.clone());
             assert!(solid.vertices.len() >= 24, "{what}");
             solid.check(&what, true, config["curveSteps"] == 1);
         }
     }
+}
+
+#[tokio::test]
+async fn every_tube_is_closed_and_its_faces_know_each_other() {
+    let shapes = library("", "return { ways, profiles };").await;
+    let mut bench = Bench::new("sweep").await;
     let mut turn = 0;
     for (way, line) in shapes["ways"].as_object().unwrap() {
         let mut volumes = BTreeMap::new();
@@ -460,7 +479,7 @@ async fn every_solid_is_closed_and_its_faces_know_each_other() {
                     config["join"] = json!(join);
                     let what = format!("{name} on {way} {config}");
                     let inputs = json!({"path":line,"profile":profile});
-                    let solid = bench.make("sweep", inputs, config.clone());
+                    let solid = bench.make(inputs, config.clone());
                     solid.check(&what, name != "ribbon", false);
                     if whole {
                         volumes.insert(join, solid.volume());
@@ -488,9 +507,25 @@ async fn every_solid_is_closed_and_its_faces_know_each_other() {
 }
 
 #[tokio::test]
-async fn the_solids_cover_what_paint_covers() {
+async fn a_plate_covers_what_paint_fills() {
+    let rows = library("extrude", "return Object.entries(outlines).map(([name, path]) =>
+        [name, facing(run(extrude, { path, curveSteps: 32 })), covered({ path, fill: [0, 0, 0, 1] })]);");
+    covers_what_paint_covers(&rows.await);
+}
+
+fn covers_what_paint_covers(rows: &Value) {
+    let rows = rows.as_array().unwrap();
+    assert!(rows.len() >= 15);
+    for row in rows {
+        let [own, paint] = [1, 2].map(|i| row[i].as_f64().unwrap());
+        assert!((own - paint).abs() < 2. + 1e-3 * paint, "{row}");
+    }
+}
+
+#[tokio::test]
+async fn a_tube_covers_what_paint_strokes() {
     let result = library(
-        r#"
+        "sweep", r#"
         const black = [0, 0, 0, 1], stroke = { paint: black, width: 40, cap: "Flat", dash: [], offset: 0 };
         const lines = {
           bend: ways.bend, zigzag: path(d.polyline([[-190, -60], [-60, 90], [50, -90], [190, 60]])), frame: path(box(300, 200)),
@@ -498,24 +533,16 @@ async fn the_solids_cover_what_paint_covers() {
           leaf: path({ closed: true, knots: [d.knot([-150, 0], [110, 45], [110, -45]), d.knot([150, 0], [-110, -45], [-110, 45])] }),
           needle: path(d.polyline([[-150, -30], [150, -30], [-145.4, 22]])), wave: path(d.through([[-180, -60], [-60, 60], [60, -60], [180, 60]])),
         };
-        const filled = Object.entries(outlines).map(([name, path]) => [name, facing(run(extrude, { path, curveSteps: 32 })), covered({ path, fill: black })]);
         const profile = path(d.line({ width: 40, height: 0 }));
-        const stroked = Object.entries(lines).flatMap(([name, path]) => Object.keys({ Sharp: 0, Round: 0, Cut: 0 }).map(join =>
+        return Object.entries(lines).flatMap(([name, path]) => Object.keys({ Sharp: 0, Round: 0, Cut: 0 }).map(join =>
           [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32 }, { join })),
             covered({ path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
-        return { filled, stroked };"#,
+"#,
     )
     .await;
-    for kind in ["filled", "stroked"] {
-        let rows = result[kind].as_array().unwrap();
-        assert!(rows.len() >= 15);
-        for row in rows {
-            let [own, paint] = [1, 2].map(|i| row[i].as_f64().unwrap());
-            assert!((own - paint).abs() < 2. + 1e-3 * paint, "{row}");
-        }
-    }
+    covers_what_paint_covers(&result);
     let area = |name: &str| {
-        let rows = result["stroked"].as_array().unwrap();
+        let rows = result.as_array().unwrap();
         rows.iter().find(|row| row[0] == name).unwrap()[1]
             .as_f64()
             .unwrap()
@@ -529,7 +556,7 @@ async fn the_solids_cover_what_paint_covers() {
 #[tokio::test]
 async fn every_point_of_a_tube_lies_where_measure_puts_it() {
     let result = library(
-        r#"
+        "sweep", r#"
         function sides({ contours: [contour] }) {
           const { knots } = contour, whole = d.segments(contour).every(d.straight);
           return whole ? knots.map((knot, i) => d.measure({ closed: false, knots: [knot, knots[(i + 1) % knots.length]] })) : [d.measure(contour)];
@@ -567,7 +594,7 @@ async fn every_point_of_a_tube_lies_where_measure_puts_it() {
 #[tokio::test]
 async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
     let result = library(
-        r#"
+        "sweep", r#"
         const smooth = { straight: 0, wave: 0, circle: 0, spiral: 0, pair: 0 };
         const found = [], line = ({ id, u }) => id + " " + u, numbers = ({ position, normal, v }) => [...position, ...normal, 1000 * v];
         for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["Sharp"] : ["Sharp", "Round", "Cut"]) {
@@ -610,16 +637,16 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
 #[tokio::test]
 async fn a_closed_path_joins_its_own_end() {
     let shapes = library(
-        r#"
+        "", r#"
         const { knots } = tight.soft.contours[0], before = (x, ...ys) => ys.map(y => d.knot([x, y]));
         const early = path({ closed: true, knots: [...before(200, 138), ...knots.slice(0, 4), ...before(-200, -135, -138), ...knots.slice(4), ...before(200, 135)] });
         return { ways: { ...ways, early }, profiles };"#,
     )
     .await;
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new("sweep").await;
     let mut tube = |way: &str, config: Value| {
         let inputs = json!({"path":shapes["ways"][way],"profile":shapes["profiles"]["round"]});
-        bench.make("sweep", inputs, config)
+        bench.make(inputs, config)
     };
     let ring = tube("circle", json!({"curveSteps":16}));
     ring.check("ring", true, false);
@@ -676,8 +703,12 @@ async fn a_closed_path_joins_its_own_end() {
 
 #[tokio::test]
 async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path() {
-    let mut bench = Bench::new().await;
-    let shapes = library("return { round: profiles.round, bar: profiles.bar, ways: tight };").await;
+    let mut bench = Bench::new("sweep").await;
+    let shapes = library(
+        "",
+        "return { round: profiles.round, bar: profiles.bar, ways: tight };",
+    )
+    .await;
     let mut turn = 0;
     for (way, line) in shapes["ways"].as_object().unwrap() {
         let folded = !["uturn", "short", "dot", "soft", "bow", "slit"].contains(&way.as_str());
@@ -693,7 +724,7 @@ async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path()
                 config["join"] = json!(join);
                 let what = format!("{profile} on {way} {config}");
                 let inputs = json!({"path":line,"profile":shapes[profile]});
-                let solid = bench.make("sweep", inputs, config);
+                let solid = bench.make(inputs, config);
                 solid.check(&what, true, folded);
                 let limit = if join == "Sharp" { 10. } else { 1. };
                 let knots = line["contours"][0]["knots"].as_array().unwrap();
@@ -717,7 +748,7 @@ async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path()
 #[tokio::test]
 async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
     let result = library(
-        r#"
+        "sweep", r#"
         let seed = 3;
         const random = () => (seed = seed * 48271 % 2147483647) / 2147483647, tubes = [], ribbons = [];
         for (const [name, path] of Object.entries({ ...tight, bend: ways.bend, zigzag: ways.zigzag, wave: ways.wave, frame: ways.frame })) {
@@ -773,7 +804,7 @@ async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
 #[tokio::test]
 async fn any_outline_fills_the_area_that_it_winds_around() {
     let result = library(
-        r#"
+        "", r#"
         let seed = 1;
         const random = () => (seed = seed * 48271 % 2147483647) / 2147483647, pick = n => Math.floor(random() * n);
         const turn = (a, b, x, y) => (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
@@ -828,16 +859,16 @@ async fn any_outline_fills_the_area_that_it_winds_around() {
     assert!(result["points"].as_i64() > Some(2_000), "{result}");
 }
 
+fn names(solid: &Solid) -> Vec<(i64, [u32; 2])> {
+    let vertices = solid.vertices.iter();
+    vertices.map(|v| (v.face, bits(v.uv))).collect()
+}
+
 #[tokio::test]
-async fn faces_and_coordinates_keep_their_identity() {
-    let shapes = library("return { outlines, ways, profiles };").await;
-    let mut bench = Bench::new().await;
-    let names = |solid: &Solid| -> Vec<_> {
-        let vertices = solid.vertices.iter();
-        vertices.map(|v| (v.face, bits(v.uv))).collect()
-    };
-    let soft = &shapes["outlines"]["soft"];
-    let mut plate = |config: Value| bench.make("extrude", json!({"path":soft}), config);
+async fn faces_and_coordinates_of_a_plate_keep_their_identity() {
+    let soft = library("", "return outlines.soft;").await;
+    let mut bench = Bench::new("extrude").await;
+    let mut plate = |config: Value| bench.make(json!({"path":soft}), config);
     let first = plate(json!({"depth":20}));
     for depth in [0., 1e-6, 5000.] {
         let other = plate(json!({"depth":depth}));
@@ -865,11 +896,7 @@ async fn faces_and_coordinates_keep_their_identity() {
             .map(turn)
             .map(|a| [100. * a.cos(), 100. * a.sin()])
             .collect();
-        let solid = bench.make(
-            "extrude",
-            json!({"path":path(&[corners(&rim, true)])}),
-            json!({}),
-        );
+        let solid = bench.make(json!({"path":path(&[corners(&rim, true)])}), json!({}));
         solid.check("wheel", true, false);
         let round = solid.vertices.iter().filter(|v| v.face >= 0).all(|v| {
             let [x, y, _] = v.at().map(|n| n / 100.);
@@ -889,7 +916,7 @@ async fn faces_and_coordinates_keep_their_identity() {
         )
     };
     let mut walls = |contours: &[Value]| {
-        let solid = bench.make("extrude", json!({"path":path(contours)}), json!({}));
+        let solid = bench.make(json!({"path":path(contours)}), json!({}));
         solid.check("squares", true, false);
         solid.ids()
     };
@@ -905,19 +932,6 @@ async fn faces_and_coordinates_keep_their_identity() {
     let cut: BTreeSet<_> = walls(&[square(0., 0.), bar]).into_iter().collect();
     assert_eq!(cut, [-2, -1, 0, 1, 2, 3, 4, 1000, 1001, 1002].into());
 
-    let mut rolled = |roll: i32| -> Vec<_> {
-        let (way, profile) = (&shapes["ways"]["bend"], &shapes["profiles"]["round"]);
-        let inputs = json!({"path":way,"profile":profile,"rotation":roll});
-        let solid = bench.make("sweep", inputs, json!({}));
-        let places = solid.vertices.iter().map(|v| bits(v.position));
-        places.zip(names(&solid)).collect()
-    };
-    assert_eq!(rolled(360), rolled(0));
-
-    let inputs = json!({"path":shapes["ways"]["pair"],"profile":shapes["profiles"]["pipe"]});
-    let tubes = bench.make("sweep", inputs, json!({}));
-    assert_eq!(tubes.ids(), [0, 1000, -5, -6, 2000, 3000]);
-    assert_eq!(tubes.face(-5).name, "End 2");
     let many: Vec<_> = (0..1500)
         .map(|i| f64::from(i) * PI / 750.)
         .map(|a| {
@@ -928,25 +942,39 @@ async fn faces_and_coordinates_keep_their_identity() {
         })
         .collect();
     let many = path(&[corners(&many, true), square(500., 0.)]);
-    let solid = bench.make("extrude", json!({"path":many}), json!({}));
+    let solid = bench.make(json!({"path":many}), json!({}));
     solid.check("many knots", true, true);
     assert!(solid.ids().contains(&10_003) && !solid.ids().contains(&1003));
 }
 
 #[tokio::test]
-async fn points_are_found_again_by_face_and_coordinates() {
+async fn faces_and_coordinates_of_a_tube_keep_their_identity() {
+    let shapes = library("", "return { ways, profiles };").await;
+    let mut bench = Bench::new("sweep").await;
+    let mut rolled = |roll: i32| -> Vec<_> {
+        let (way, profile) = (&shapes["ways"]["bend"], &shapes["profiles"]["round"]);
+        let inputs = json!({"path":way,"profile":profile,"rotation":roll});
+        let solid = bench.make(inputs, json!({}));
+        let places = solid.vertices.iter().map(|v| bits(v.position));
+        places.zip(names(&solid)).collect()
+    };
+    assert_eq!(rolled(360), rolled(0));
+
+    let inputs = json!({"path":shapes["ways"]["pair"],"profile":shapes["profiles"]["pipe"]});
+    let tubes = bench.make(inputs, json!({}));
+    assert_eq!(tubes.ids(), [0, 1000, -5, -6, 2000, 3000]);
+    assert_eq!(tubes.face(-5).name, "End 2");
+}
+
+#[tokio::test]
+async fn points_of_a_plate_are_found_again_by_face_and_coordinates() {
     let result = library(
-        r#"
+        "extrude", r#"
         const plate = path(box(40, 30, { position: [20, 15] }), hole(box(20, 10, { position: [20, 15] })));
-        const on = surfacePoints(run(extrude, { path: plate, depth: 8 }).mesh), tube = end => surfacePoints(run(sweep, { path: ways.wave, profile: profiles.round, end }).mesh);
-        const [whole, half, less] = [1, 0.5, 0.35].map(tube), way = d.measure(ways.wave.contours[0]);
-        const spot = whole(0, 0.25, 0.4), { position, tangent } = way.at(0.4 * way.length), along = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+        const on = surfacePoints(run(extrude, { path: plate, depth: 8 }).mesh);
         const wall = Object.keys({ 0: 0, 1: 0, 2: 0, 3: 0 }).map(id => on(Number(id), 0.25, 0.75));
         return {
           front: on(-1, 0.5, 0.1), back: on(-2, 0.25, 0.1), gap: on(-1, 0.5, 0.5), none: on(7, 0.5, 0.5), wall,
-          same: [half(0, 0.25, 0.4), less(0, 0.25, 0.4)].map(found => found && JSON.stringify(found) === JSON.stringify(spot)),
-          off: [hypot(spot.position[0] - position[0], spot.position[1] - position[1]), spot.position[2] - 30],
-          lean: [along(spot.bitangent, [...tangent, 0]) - 1, spot.normal[2] - 1],
         };"#,
     )
     .await;
@@ -967,6 +995,22 @@ async fn points_are_found_again_by_face_and_coordinates() {
         assert_eq!(wall["bitangent"], json!([0, 0, 1]));
         assert_eq!(wall["position"][2], 2);
     }
+}
+
+#[tokio::test]
+async fn points_of_a_tube_are_found_again_by_face_and_coordinates() {
+    let result = library(
+        "sweep", r#"
+        const tube = end => surfacePoints(run(sweep, { path: ways.wave, profile: profiles.round, end }).mesh);
+        const [whole, half, less] = [1, 0.5, 0.35].map(tube), way = d.measure(ways.wave.contours[0]);
+        const spot = whole(0, 0.25, 0.4), { position, tangent } = way.at(0.4 * way.length), along = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+        return {
+          same: [half(0, 0.25, 0.4), less(0, 0.25, 0.4)].map(found => found && JSON.stringify(found) === JSON.stringify(spot)),
+          off: [hypot(spot.position[0] - position[0], spot.position[1] - position[1]), spot.position[2] - 30],
+          lean: [along(spot.bitangent, [...tangent, 0]) - 1, spot.normal[2] - 1],
+        };"#,
+    )
+    .await;
     assert_eq!(result["same"], json!([true, null]));
     for (key, most) in [("off", 0.2), ("lean", 0.02)] {
         let errors: [f64; 2] = serde_json::from_value(result[key].clone()).unwrap();
@@ -974,57 +1018,70 @@ async fn points_are_found_again_by_face_and_coordinates() {
     }
 }
 
-#[tokio::test]
-async fn sizes_from_tiny_to_huge_keep_the_shape() {
-    let shapes = library(
-        r#"
-        const at = (path, scale, x = 0) => d.transform(path, [scale, 0, 0, scale, x, 0]);
-        return [1, 1e-6, 1e6, 1e20].map(scale => ({ scale, plate: at(outlines.plate, scale), wave: at(ways.wave, scale), pipe: at(profiles.pipe, scale) }))
-          .concat({ scale: 1, plate: at(outlines.plate, 1, 1e5), wave: at(ways.wave, 1, 1e5), pipe: profiles.pipe });"#,
-    )
+async fn keeps_its_shape_at_every_size(kind: &'static str, code: &str, config: Value) {
+    let shapes = library("", &format!(
+        "const at = (path, scale, x = 0) => d.transform(path, [scale, 0, 0, scale, x, 0]), make = (scale, x) => ({{ scale, inputs: {code} }});
+        return [...[1, 1e-6, 1e6, 1e20].map(scale => make(scale, 0)), make(1, 1e5)];"
+    ))
     .await;
-    let mut bench = Bench::new().await;
+    let mut bench = Bench::new(kind).await;
     let mut seen = Vec::new();
     for shape in shapes.as_array().unwrap() {
         let scale = shape["scale"].as_f64().unwrap();
-        let plate = bench.make(
-            "extrude",
-            json!({"path":shape["plate"]}),
-            json!({"depth":50. * scale}),
-        );
-        let inputs = json!({"path":shape["wave"],"profile":shape["pipe"]});
-        let tube = bench.make("sweep", inputs, json!({"end":0.8}));
-        let what = format!("{scale}");
-        plate.check(&what, true, false);
-        tube.check(&what, true, false);
-        seen.push([plate, tube].map(|mut solid| {
-            let from = solid.vertices[0].position;
-            for v in &mut solid.vertices {
-                v.position = [0, 1, 2].map(|k| v.position[k] - from[k]);
-            }
-            solid.volume() / scale.powi(3)
-        }));
-    }
-    for volumes in &seen {
-        for (a, b) in volumes.iter().zip(&seen[0]) {
-            assert!((a / b - 1.).abs() < 1e-3, "{seen:?}");
+        let mut solid = bench.make(shape["inputs"].clone(), config.clone());
+        solid.check(&format!("{scale}"), true, false);
+        let from = solid.vertices[0].position;
+        for v in &mut solid.vertices {
+            v.position = [0, 1, 2].map(|k| v.position[k] - from[k]);
         }
+        seen.push(solid.volume() / scale.powi(3));
+    }
+    assert!(
+        seen.iter()
+            .all(|volume| (volume / seen[0] - 1.).abs() < 1e-3),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_plate_from_tiny_to_huge_keeps_its_shape() {
+    let code = "{ path: at(outlines.plate, scale, x), depth: 50 * scale }";
+    keeps_its_shape_at_every_size("extrude", code, json!({})).await;
+}
+
+#[tokio::test]
+async fn a_tube_from_tiny_to_huge_keeps_its_shape() {
+    let code = "{ path: at(ways.wave, scale, x), profile: at(profiles.pipe, scale) }";
+    keeps_its_shape_at_every_size("sweep", code, json!({"end":0.8})).await;
+}
+
+fn refuses(bench: &mut Bench, inputs: &Value, large: &[(Value, &str)], wrong: &[Value]) {
+    for missing in inputs.as_object().unwrap().keys() {
+        let mut inputs = inputs.clone();
+        inputs[missing] = Value::Null;
+        let result = bench.result(inputs, json!({})).unwrap();
+        assert!(result["mesh"].is_null(), "{missing}");
+    }
+    for (inputs, message) in large {
+        let error = bench.result(inputs.clone(), json!({})).unwrap_err();
+        assert!(error.contains(message), "{error}");
+    }
+    for config in wrong {
+        assert!(bench.result(json!({}), config.clone()).is_err(), "{config}");
     }
 }
 
 #[tokio::test]
-async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
-    let shapes = library("return { ...outlines, wave: ways.wave, round: profiles.round };").await;
-    let mut bench = Bench::new().await;
+async fn a_path_without_an_area_leaves_an_empty_plate() {
+    let square = library("", "return outlines.square;").await;
+    let mut bench = Bench::new("extrude").await;
     let line = corners(&[[0., 0.], [50., 0.]], false);
     let dot = corners(&[[5., 5.]], false);
     let still = corners(&[[5., 5.], [5., 5.], [5., 5.]], true);
     let shut = corners(&[[0., 0.], [50., 0.], [50., 0.], [20., 0.]], true);
-    let none = path(&[]);
-    let (wave, round) = (&shapes["wave"], &shapes["round"]);
-    let mut empty = |kind: &str, inputs: Value, config: Value| {
-        let what = format!("{inputs} {config}");
-        let solid = bench.make(kind, inputs, config);
+    let mut empty = |inputs: Value| {
+        let what = inputs.to_string();
+        let solid = bench.make(inputs, json!({}));
         assert!(
             solid.vertices.is_empty() && solid.faces.is_empty(),
             "{what}"
@@ -1039,11 +1096,68 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
         vec![&line, &still, &dot],
     ] {
         let outline = json!({ "contours": contours });
-        empty("extrude", json!({ "path": outline }), json!({}));
+        empty(json!({ "path": outline }));
     }
+
+    let doubled = corners(
+        &[
+            [0., 0.],
+            [0., 0.],
+            [50., 0.],
+            [50., 50.],
+            [50., 50.],
+            [0., 50.],
+        ],
+        true,
+    );
+    let mixed = path(&[dot.clone(), doubled, line, still]);
+    let solid = bench.make(json!({"path":mixed}), json!({"depth":4}));
+    solid.check("mixed", true, false);
+    assert!((solid.volume() - 10_000.).abs() < 1e-3);
+    assert_eq!(solid.ids(), [-3, -4, 1001, 1002, 1004, 1005]);
+
+    let faces = |bench: &mut Bench, depth: i32| {
+        let inputs = json!({"path":square,"depth":depth});
+        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
+    };
+    assert_eq!(faces(&mut bench, -5), faces(&mut bench, 0));
+    let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
+    let mut many = vec![dot; 17_000];
+    many.push(square["contours"][0].clone());
+    refuses(
+        &mut bench,
+        &json!({"path":square,"depth":10}),
+        &[
+            (json!({"path":path(&many)}), "The path has too many parts."),
+            (json!({"path":far}), "The path is too large."),
+            (
+                json!({"path":square,"depth":1e31}),
+                "The surface is too large.",
+            ),
+        ],
+        &[json!({"view":[0, 91]})],
+    );
+}
+
+#[tokio::test]
+async fn a_path_without_a_length_leaves_an_empty_tube() {
+    let shapes = library("", "return { wave: ways.wave, round: profiles.round };").await;
+    let mut bench = Bench::new("sweep").await;
+    let dot = corners(&[[5., 5.]], false);
+    let still = corners(&[[5., 5.], [5., 5.], [5., 5.]], true);
+    let none = path(&[]);
+    let (wave, round) = (&shapes["wave"], &shapes["round"]);
+    let mut empty = |inputs: Value| {
+        let what = inputs.to_string();
+        let solid = bench.make(inputs, json!({}));
+        assert!(
+            solid.vertices.is_empty() && solid.faces.is_empty(),
+            "{what}"
+        );
+    };
     let dots = path(&[dot.clone(), still.clone()]);
     for (way, profile) in [(&none, round), (&dots, round), (wave, &none), (wave, &dots)] {
-        empty("sweep", json!({"path":way,"profile":profile}), json!({}));
+        empty(json!({"path":way,"profile":profile}));
     }
     for (start, end) in [
         (0., 0.),
@@ -1054,7 +1168,7 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
         (4., 9.),
     ] {
         let inputs = json!({"path":wave,"profile":round,"start":start,"end":end});
-        empty("sweep", inputs, json!({}));
+        empty(inputs);
     }
 
     let square = corners(
@@ -1068,217 +1182,93 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
         ],
         true,
     );
-    let mixed = path(&[dot.clone(), square, line, still]);
-    let solid = bench.make("extrude", json!({"path":mixed}), json!({"depth":4}));
-    solid.check("mixed", true, false);
-    assert!((solid.volume() - 10_000.).abs() < 1e-3);
-    assert_eq!(solid.ids(), [-3, -4, 1001, 1002, 1004, 1005]);
-    let solid = bench.make("sweep", json!({"path":mixed,"profile":round}), json!({}));
+    let mixed = path(&[dot, square, still]);
+    let solid = bench.make(json!({"path":mixed,"profile":round}), json!({}));
     solid.check("mixed way", true, true);
 
-    let mut faces = |kind: &str, inputs: Value| {
-        bench.result(kind, inputs, json!({})).unwrap()["mesh"]["faces"].clone()
+    let faces = |bench: &mut Bench, start: i32, end: i32| {
+        let inputs = json!({"path":wave,"profile":round,"start":start,"end":end});
+        bench.result(inputs, json!({})).unwrap()["mesh"]["faces"].clone()
     };
-    let square = &shapes["square"];
-    assert_eq!(
-        faces("extrude", json!({"path":square,"depth":-5})),
-        faces("extrude", json!({"path":square,"depth":0}))
-    );
-    assert_eq!(
-        faces(
-            "sweep",
-            json!({"path":wave,"profile":round,"start":-1,"end":7})
-        ),
-        faces("sweep", json!({"path":wave,"profile":round}))
-    );
-    for (kind, inputs) in [
-        ("extrude", json!({"path":square,"depth":10})),
-        (
-            "sweep",
-            json!({"path":wave,"profile":round,"rotation":0,"start":0,"end":1}),
-        ),
-    ] {
-        for missing in inputs.as_object().unwrap().keys() {
-            let mut inputs = inputs.clone();
-            inputs[missing] = Value::Null;
-            let result = bench.result(kind, inputs, json!({})).unwrap();
-            assert!(result["mesh"].is_null(), "{kind} {missing}");
-        }
-    }
+    assert_eq!(faces(&mut bench, -1, 7), faces(&mut bench, 0, 1));
     let far = path(&[corners(&[[0., 0.], [1e31, 0.], [0., 1e31]], true)]);
-    let mut many = vec![dot; 17_000];
-    many.push(square["contours"][0].clone());
     let steps: Vec<_> = (0..3000)
         .map(|i| [f64::from(i), f64::from(i % 2)])
         .collect();
     let stairs = path(&[corners(&steps, false)]);
-    for (kind, inputs, message) in [
-        (
-            "extrude",
-            json!({"path":path(&many)}),
-            "The path has too many parts.",
-        ),
-        (
-            "sweep",
-            json!({"path":stairs,"profile":round}),
-            "The surface has too many triangles.",
-        ),
-        ("extrude", json!({ "path": far }), "The path is too large."),
-        (
-            "extrude",
-            json!({"path":square,"depth":1e31}),
-            "The surface is too large.",
-        ),
-        (
-            "sweep",
-            json!({"path":far,"profile":round}),
-            "The path is too large.",
-        ),
-        (
-            "sweep",
-            json!({"path":wave,"profile":far}),
-            "The path is too large.",
-        ),
-    ] {
-        let error = bench.result(kind, inputs, json!({})).unwrap_err();
-        assert!(error.contains(message), "{error}");
-    }
-    for (kind, bad) in [
-        ("extrude", json!({"view":[0, 91]})),
-        ("sweep", json!({"join":"Bevel"})),
-        ("sweep", json!({"rotation":null})),
-    ] {
-        assert!(bench.result(kind, json!({}), bad.clone()).is_err(), "{bad}");
-    }
+    refuses(
+        &mut bench,
+        &json!({"path":wave,"profile":round,"rotation":0,"start":0,"end":1}),
+        &[
+            (
+                json!({"path":stairs,"profile":round}),
+                "The surface has too many triangles.",
+            ),
+            (
+                json!({"path":far,"profile":round}),
+                "The path is too large.",
+            ),
+            (json!({"path":wave,"profile":far}), "The path is too large."),
+        ],
+        &[json!({"join":"Bevel"}), json!({"rotation":null})],
+    );
 }
 
-fn part<'a>(tree: &'a Value, action: &str) -> Option<&'a Value> {
-    match tree {
-        Value::Object(map) => {
-            if map.get("drag").is_some_and(|drag| drag["name"] == action) {
-                return Some(tree);
-            }
-            map.values().find_map(|value| part(value, action))
-        }
-        Value::Array(list) => list.iter().find_map(|value| part(value, action)),
-        _ => None,
-    }
+async fn hand(kind: &str, inputs: &Value, config: Value) -> Hand {
+    Hand::new(editor(kind).await, graph(kind, inputs, config))
 }
 
-struct Hand {
-    live: LiveGraph,
-    graph: Graph,
+fn pull(hand: &mut Hand, action: &str, by: [f64; 2]) -> (Value, [f64; 2]) {
+    let from = hand.grip(action).unwrap();
+    let changed = hand.drag(action, [0., 0.], &[by.map(|n| 0.4 * n), by]);
+    let to = hand.grip(action).unwrap();
+    (changed, [to[0] - from[0], to[1] - from[1]])
 }
-
-impl Hand {
-    async fn new(kind: &str, inputs: &Value, config: Value) -> Self {
-        let graph = graph(kind, inputs, config);
-        let live = editor().await.live(&graph).unwrap();
-        let mut hand = Self { live, graph };
-        hand.set(json!({}));
-        hand
-    }
-
-    fn set(&mut self, patch: Value) {
-        let patch: Values = serde_json::from_value(patch).unwrap();
-        self.graph.nodes[0].config.extend(patch);
-        self.live.update(&self.graph).unwrap();
-        self.live.refresh(&["n".into()]).unwrap();
-        assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
-    }
-
-    fn face(&mut self) -> Value {
-        let face = look(&mut self.live, &["n".into()], None).displays["n"].clone();
-        assert!(face["error"].is_null(), "{face}");
-        face
-    }
-
-    fn place(&mut self, action: &str) -> Option<[f64; 2]> {
-        let face = self.face();
-        let inset = &part(&face, action)?["style"]["inset"];
-        Some(["left", "top"].map(|side| {
-            let text = inset[side].as_str().unwrap();
-            text.trim_end_matches("px").parse::<f64>().unwrap() + 9.
-        }))
-    }
-
-    fn slide(&mut self, action: &str, from: [f64; 2], ways: &[[f64; 2]], shift: bool) -> Value {
-        let mut patch = Value::Null;
-        for (i, [dx, dy]) in [[0., 0.]].iter().chain(ways).enumerate() {
-            let [x, y] = [from[0] + dx, from[1] + dy].map(|n| n.clamp(0., 1.));
-            let event =
-                json!({"gesture":"drag","x":x,"y":y,"dx":dx,"dy":dy,"begin":i == 0,"shift":shift});
-            patch = json!(self.live.ui_action("n", action, &event).unwrap());
-            self.set(patch.clone());
-        }
-        patch
-    }
-
-    fn drag(&mut self, action: &str, from: [f64; 2], by: [f64; 2], shift: bool) -> Value {
-        self.slide(action, from, &[by.map(|n| 0.4 * n), by], shift)
-    }
-
-    fn pull(&mut self, action: &str, by: [f64; 2], shift: bool) -> (Value, [f64; 2]) {
-        let from = self.place(action).unwrap();
-        let patch = self.drag(action, [0.5, 0.5], by.map(|n| n / 18.), shift);
-        let to = self.place(action).unwrap();
-        (patch, [to[0] - from[0], to[1] - from[1]])
-    }
-}
-
-const MIDDLE: [f64; 2] = [0.5, 0.5];
 
 #[tokio::test]
 async fn a_pulled_end_of_a_solid_stays_under_the_pointer() {
-    let shapes = library("return outlines;").await;
+    let shapes = library("", "return outlines;").await;
     let inputs = json!({"path":shapes["square"]});
-    let mut hand = Hand::new("extrude", &inputs, json!({"depth":100})).await;
-    let [back, front] = ["pullBack", "pullFront"].map(|part| hand.place(part).unwrap());
+    let mut solid = hand("extrude", &inputs, json!({"depth":100})).await;
+    let [back, front] = ["pullBack", "pullFront"].map(|part| solid.grip(part).unwrap());
     let long = (front[0] - back[0]).hypot(front[1] - back[1]);
     let way = [(front[0] - back[0]) / long, (front[1] - back[1]) / long];
     for (action, side) in [("pullFront", 1.), ("pullBack", -1.)] {
         for pixels in [6., -6.] {
-            hand.set(json!({"depth":100}));
-            let before = hand.graph.nodes[0].config["depth"].as_f64().unwrap();
+            solid.set(json!({"depth":100}));
             let by = way.map(|n| side * pixels * n);
-            let (patch, went) = hand.pull(action, by, false);
+            let (patch, went) = pull(&mut solid, action, by);
             let depth = patch["depth"].as_f64().unwrap();
-            assert_eq!(depth > before, pixels > 0., "{patch}");
+            assert_eq!(depth > 100., pixels > 0., "{patch}");
             assert_eq!(depth % 1., 0., "{patch}");
             let off = (went[0] - by[0]).hypot(went[1] - by[1]);
             assert!(off < 1., "{action}: {went:?} for {by:?}");
         }
     }
-    hand.set(json!({"depth":100}));
-    let (coarse, _) = hand.pull("pullFront", way.map(|n| 20. * n), false);
-    hand.set(json!({"depth":100}));
-    let (fine, _) = hand.pull("pullFront", way.map(|n| 20. * n), true);
-    let [coarse, fine] = [coarse, fine].map(|patch| patch["depth"].as_f64().unwrap() - 100.);
-    assert!((coarse / fine - 10.).abs() < 1., "{coarse} {fine}");
-    let (patch, _) = hand.pull("pullFront", way.map(|n| -900. * n), false);
+    let (patch, _) = pull(&mut solid, "pullFront", way.map(|n| -900. * n));
     assert_eq!(patch, json!({"depth":0}));
-    assert_eq!(hand.drag("pullBack", MIDDLE, [0., 0.], false), json!({}));
+    assert_eq!(solid.drag("pullBack", [0., 0.], &[]), json!({}));
 
-    let mesh = hand.live.results()["n"]["mesh"].clone();
-    let patch = hand.drag("look", MIDDLE, [322., 228.].map(|side| 20. / side), false);
+    let mesh = solid.output("mesh").clone();
+    let patch = solid.drag("look", [0., 0.], &[[20., 20.]]);
     assert_eq!(patch["view"], json!([20, 36]));
-    assert_eq!(hand.live.results()["n"]["mesh"], mesh);
-    hand.set(json!({"view":[0, 0]}));
-    assert_eq!(hand.place("pullFront"), None);
+    assert_eq!(*solid.output("mesh"), mesh);
+    solid.set(json!({"view":[0, 0]}));
+    assert_eq!(solid.grip("pullFront"), None);
 
     let mut inputs = inputs;
     inputs["depth"] = json!(30);
-    let mut hand = Hand::new("extrude", &inputs, json!({})).await;
-    assert_eq!(hand.place("pullFront"), None);
+    let mut solid = hand("extrude", &inputs, json!({})).await;
+    assert_eq!(solid.grip("pullFront"), None);
 }
 
 #[tokio::test]
 async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
-    let shapes = library("return { ways, profiles };").await;
+    let shapes = library("", "return { ways, profiles };").await;
     let inputs = json!({"path":shapes["ways"]["straight"],"profile":shapes["profiles"]["bar"]});
-    let mut hand = Hand::new("sweep", &inputs, json!({"view":[0, 90]})).await;
-    let share = |patch: &Value, key: &str| patch[key].as_f64().unwrap();
-    let [from, to] = ["pullStart", "pullEnd"].map(|part| hand.place(part).unwrap());
+    let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
+    let share = |tube: &Hand, key: &str| tube.setting(key).as_f64().unwrap();
+    let [from, to] = ["pullStart", "pullEnd"].map(|part| tube.grip(part).unwrap());
     let long = to[0] - from[0];
     assert!(long > 100. && (to[1] - from[1]).abs() < 1e-6);
     for (action, key, by, expected) in [
@@ -1288,64 +1278,54 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
         ("pullStart", "start", [-2. * long, 0.], 0.),
         ("pullEnd", "end", [2. * long, 0.], 1.),
     ] {
-        let (patch, _) = hand.pull(action, by, false);
-        assert!((share(&patch, key) - expected).abs() < 0.011, "{patch}");
+        let (patch, _) = pull(&mut tube, action, by);
+        assert!((share(&tube, key) - expected).abs() < 0.011, "{patch}");
     }
-    let (patch, _) = hand.pull("pullEnd", [-0.5 * long, 0.], true);
-    assert!((share(&patch, "end") - 0.95).abs() < 0.002, "{patch}");
     for (by, start, end) in [(0.2, 0.5, 0.7), (-0.2, 0.3, 0.5)] {
-        hand.set(json!({"start":0.5,"end":0.5}));
-        let (patch, _) = hand.pull("pullEnd", [by * long, 0.], false);
-        let found = [share(&patch, "start"), share(&patch, "end")];
+        tube.set(json!({"start":0.5,"end":0.5}));
+        let (patch, _) = pull(&mut tube, "pullEnd", [by * long, 0.]);
+        let found = [share(&tube, "start"), share(&tube, "end")];
         assert!(
             (found[0] - start).abs() + (found[1] - end).abs() < 0.02,
             "{patch}"
         );
     }
 
-    let mut hand = Hand::new(
-        "sweep",
-        &json!({"path":shapes["ways"]["wave"],"profile":shapes["profiles"]["round"]}),
-        json!({}),
-    )
-    .await;
-    let mesh = |hand: &Hand| hand.live.results()["n"]["mesh"].clone();
-    let whole = mesh(&hand);
-    hand.set(json!({"end":1.2,"start":-0.1}));
-    assert_eq!(mesh(&hand), whole);
-    hand.set(json!({"end":0.99}));
-    assert_ne!(mesh(&hand), whole);
-    let start = hand.place("pullStart").unwrap();
+    let wave = json!({"path":shapes["ways"]["wave"],"profile":shapes["profiles"]["round"]});
+    let mut tube = hand("sweep", &wave, json!({})).await;
+    let whole = tube.output("mesh").clone();
+    tube.set(json!({"end":1.2,"start":-0.1}));
+    assert_eq!(*tube.output("mesh"), whole);
+    tube.set(json!({"end":0.99}));
+    assert_ne!(*tube.output("mesh"), whole);
+    let start = tube.grip("pullStart").unwrap();
     for (end, roll) in [(0.3, 0.), (0.9, 45.), (0., 0.)] {
-        hand.set(json!({"end":end,"rotation":roll,"start":0}));
-        assert_eq!(hand.place("pullStart").unwrap(), start);
+        tube.set(json!({"end":end,"rotation":roll,"start":0}));
+        assert_eq!(tube.grip("pullStart").unwrap(), start);
     }
 
-    let mut turn = |config: Value, by: [f64; 2], shift| {
-        hand.set(config);
-        hand.drag("turnDie", [0.9, 0.5], by, shift)["rotation"].clone()
+    let (rim, arm) = ([54.5, 30.5], 24.);
+    let mut turn = |from: f64, ways: &[[f64; 2]]| {
+        tube.set(json!({"rotation":from}));
+        tube.drag("turnDie", rim, ways)["rotation"].clone()
     };
-    assert_eq!(turn(json!({"rotation":0}), [-0.4, -0.4], false), 90);
-    assert_eq!(turn(json!({"rotation":20.5}), [-0.4, 0.4], false), -69);
-    assert_eq!(turn(json!({"rotation":720}), [-0.4, -0.4], false), 810);
-    assert_eq!(turn(json!({"rotation":0}), [0., -0.1], true), 15);
-
+    assert_eq!(turn(0., &[[-arm, -arm]]), 90);
+    assert_eq!(turn(20.5, &[[-arm, arm]]), -69);
+    assert_eq!(turn(720., &[[-arm, -arm]]), 810);
     for turns in [2., -2.] {
-        hand.set(json!({"rotation":0}));
         let around: Vec<_> = (1..=9)
             .map(|step| f64::from(step) * turns * PI / 4.5)
-            .map(|angle| [0.4 * angle.cos() - 0.4, -0.4 * angle.sin()])
+            .map(|angle| [arm * angle.cos() - arm, -arm * angle.sin()])
             .collect();
-        let patch = hand.slide("turnDie", [0.9, 0.5], &around, false);
-        assert_eq!(patch["rotation"], 360. * turns);
+        assert_eq!(turn(0., &around), 360. * turns);
     }
 
     let mut inputs = inputs;
     inputs["end"] = json!(0.5);
-    let mut hand = Hand::new("sweep", &inputs, json!({"view":[0, 90]})).await;
-    assert_eq!(hand.place("pullEnd"), None);
-    let (patch, _) = hand.pull("pullStart", [long, 0.], false);
-    assert!((share(&patch, "start") - 0.5).abs() < 1e-9, "{patch}");
+    let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
+    assert_eq!(tube.grip("pullEnd"), None);
+    let (patch, _) = pull(&mut tube, "pullStart", [long, 0.]);
+    assert_eq!(patch, json!({"start":0.5}));
 }
 
 fn canvases<'a>(tree: &'a Value, found: &mut Vec<&'a Value>) {
@@ -1359,15 +1339,47 @@ fn canvases<'a>(tree: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
-#[tokio::test]
-async fn both_faces_draw_whatever_arrives() {
-    let shapes = library(
-        r#"
-        const saw = (n, far) => path(d.polyline(Array.from({ length: n }, (_, i) => [far * Math.cos(i / n * 2 * PI) * (i % 2 ? 1 : 0.4), far * Math.sin(i / n * 2 * PI) * (i % 2 ? 1 : 0.4)]), true));
+async fn draws_whatever_arrives(kind: &str, code: &str, views: [[f64; 2]; 3]) {
+    let shapes = library("", &format!(
+        "const saw = (n, far) => path(d.polyline(Array.from({{ length: n }}, (_, i) => [far * Math.cos(i / n * 2 * PI) * (i % 2 ? 1 : 0.4), far * Math.sin(i / n * 2 * PI) * (i % 2 ? 1 : 0.4)]), true));
         const far = path(d.polyline([[0, 0], [1e31, 0], [0, 1e31]], true));
-        return {
-          extrude: { ...outlines, saw: saw(700, 200), far, none: path(), line: ways.wave, tiny: d.transform(outlines.plate, [1e-9, 0, 0, 1e-9, 0, 0]) },
-          sweep: {
+        return {code};"
+    ))
+    .await;
+    let mut live = editor(kind)
+        .await
+        .live(&graph(kind, &json!({}), json!({})))
+        .unwrap();
+    for ((name, inputs), view) in shapes.as_object().unwrap().iter().zip(views.iter().cycle()) {
+        live.update(&graph(kind, inputs, json!({"view":view})))
+            .unwrap();
+        live.step().unwrap();
+        let face = look(&mut live, &["n".into()], None).displays["n"].clone();
+        assert!(face["error"].is_null(), "{name}: {}", face["error"]);
+        let mut found = Vec::new();
+        canvases(&face, &mut found);
+        assert!(!found.is_empty(), "{name}");
+        for canvas in found {
+            let commands = canvas["commands"].as_array().unwrap();
+            assert!(commands.len() <= 4096, "{name}");
+            for d in commands.iter().filter_map(|command| command["d"].as_str()) {
+                assert!(!d.is_empty() && !d.contains(['N', 'I']), "{name}: {d}");
+                assert!(d.matches(char::is_alphabetic).count() <= 8192, "{name}");
+            }
+            assert!(!canvas.to_string().contains("NaN"), "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_face_of_a_plate_draws_whatever_arrives() {
+    let code = "Object.fromEntries(Object.entries({ ...outlines, saw: saw(700, 200), far, none: path(), line: ways.wave, tiny: d.transform(outlines.plate, [1e-9, 0, 0, 1e-9, 0, 0]) }).map(([name, path]) => [name, { path }]))";
+    draws_whatever_arrives("extrude", code, [[32., 24.], [90., 0.], [0., 90.]]).await;
+}
+
+#[tokio::test]
+async fn the_face_of_a_tube_draws_whatever_arrives() {
+    let code = "{
             ...Object.fromEntries(Object.entries(ways).map(([name, path]) => [name, { path, profile: profiles.pipe }])),
             back: { path: path(d.polyline([[-200, 0], [200, 0], [-78, 0]])), profile: profiles.ribbon, rotation: 90 },
             eight: { path: ways.wave, profile: d.transform(outlines.curl, [0.2, 0, 0, 0.2, 0, 0]) },
@@ -1375,48 +1387,8 @@ async fn both_faces_draw_whatever_arrives() {
             comb: { path: ways.circle, profile: path(d.polyline([...Array.from({ length: 80 }, (_, i) => [2 * i - 80, i % 2 ? 100 : -60]), [80, -100], [-80, -100]], true)) },
             far: { path: far, profile: profiles.round }, wide: { path: ways.wave, profile: far },
             dot: { path: path(d.polyline([[5, 5]])), profile: profiles.round }, empty: { path: ways.wave, profile: path() },
-          },
-        };"#,
-    )
-    .await;
-    let blank = graph("extrude", &json!({}), json!({}));
-    let mut live = editor().await.live(&blank).unwrap();
-    for (kind, views) in [
-        ("extrude", [[32., 24.], [90., 0.], [0., 90.]]),
-        ("sweep", [[32., 24.], [0., 0.], [-90., -90.]]),
-    ] {
-        let shapes = shapes[kind].as_object().unwrap().iter();
-        for ((name, inputs), view) in shapes.zip(views.iter().cycle()) {
-            let inputs = if kind == "extrude" {
-                json!({ "path": inputs })
-            } else {
-                inputs.clone()
-            };
-            live.update(&graph(kind, &inputs, json!({"view":view})))
-                .unwrap();
-            live.step().unwrap();
-            let face = look(&mut live, &["n".into()], None).displays["n"].clone();
-            assert!(face["error"].is_null(), "{kind} {name}: {}", face["error"]);
-            let mut found = Vec::new();
-            canvases(&face, &mut found);
-            assert!(!found.is_empty(), "{kind} {name}");
-            for canvas in found {
-                let commands = canvas["commands"].as_array().unwrap();
-                assert!(commands.len() <= 4096, "{kind} {name}");
-                for d in commands.iter().filter_map(|command| command["d"].as_str()) {
-                    assert!(
-                        !d.is_empty() && !d.contains(['N', 'I']),
-                        "{kind} {name}: {d}"
-                    );
-                    assert!(
-                        d.matches(char::is_alphabetic).count() <= 8192,
-                        "{kind} {name}"
-                    );
-                }
-                assert!(!canvas.to_string().contains("NaN"), "{kind} {name}");
-            }
-        }
-    }
+          }";
+    draws_whatever_arrives("sweep", code, [[32., 24.], [0., 0.], [-90., -90.]]).await;
 }
 
 const PARTS: &str = "import { readBuffer } from '@gemma/core';
@@ -1585,9 +1557,17 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     let path = folder.path().join("arm.gltf");
     std::fs::write(&path, gltf.to_string()).unwrap();
     let mut engine = Engine::new().unwrap();
-    for kind in ["model", "animation"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
+    let kind = "animation";
+    engine.register(kind, library_node(kind)).await.unwrap();
+    let things = format!(
+        "import {{ readModel }} from '{ROOT}/libraries/scene/model-file.js';
+import {{ rigShape }} from '{ROOT}/libraries/scene/rig.js';
+import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.js';
+const thing = struct({{ name: string(), ...objectShape.fields, rig: optional(rigShape) }}, 'object');
+export default {{ config: {{ file: '' }}, outputs: {{ objects: array(thing) }},
+    async execute({{ config: {{ file }}, signal, watchFile }}) {{ return {{ objects: (await readModel(file, signal, watchFile)).objects }}; }} }}"
+    );
+    engine.register("things", things).await.unwrap();
     let time = "import { number } from '@gemma/core';
 export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
     engine.register("time", time).await.unwrap();
@@ -1595,13 +1575,13 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
     let mut parts = |looped: bool| -> Value {
         let graph: Graph = serde_json::from_value(json!({
             "nodes": [
-                {"id": "model", "kind": "model", "config": {"file": path}},
+                {"id": "things", "kind": "things", "config": {"file": path}},
                 {"id": "time", "kind": "time"},
                 {"id": "animation", "kind": "animation", "config": {"loop": looped}},
                 {"id": "parts", "kind": "parts"},
             ],
             "connections": [
-                {"from": {"node": "model", "port": "objects"}, "to": {"node": "animation", "port": "objects"}},
+                {"from": {"node": "things", "port": "objects"}, "to": {"node": "animation", "port": "objects"}},
                 {"from": {"node": "time", "port": "time"}, "to": {"node": "animation", "port": "time"}},
                 {"from": {"node": "animation", "port": "objects"}, "to": {"node": "parts", "port": "objects"}},
             ],

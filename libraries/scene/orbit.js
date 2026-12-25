@@ -14,11 +14,11 @@ export function orbit(view) {
 
 export const front = orbit([0, 0]);
 
-export function turned({ start, dx, dy }, [width, height]) {
+export function lookAround({ start: { view }, dx, dy, shift, settled }) {
   if (!dx && !dy) return {};
-  const pace = 0.6, around = start.view[0] - dx * width * pace, above = max(-90, min(90, start.view[1] + dy * height * pace));
-  const next = [((around + 180) % 360 + 360) % 360 - 180, above];
-  return { view: next.every((n, i) => abs(n - home[i]) < 4) ? home : next.map(n => round(10 * n) / 10) };
+  const pace = 0.6, around = view[0] - dx * pace;
+  const next = [settled(around - 360 * round(around / 360), pace), max(-90, min(90, settled(view[1] + dy * pace, pace)))];
+  return { view: !shift && next.every((n, i) => abs(n - home[i]) < 4) ? home : next };
 }
 
 export const light = [-0.4, 0.75, 0.53];

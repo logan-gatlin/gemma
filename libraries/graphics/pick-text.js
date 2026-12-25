@@ -68,7 +68,7 @@ export default {
       if (!elements?.length) return {};
       const { places, at } = still(elements);
       const [a, b] = [[from.x, from.y], [from.x + dx, from.y + dy]]
-        .map(([x, y]) => elements[nearest(places, at.from([x * sheet.width, y * sheet.height]))][kinds[by]]);
+        .map(spot => elements[nearest(places, at.from(spot))][kinds[by]]);
       const first = min(a[0], b[0]);
       return { first, count: max(a[1], b[1]) - first + 1 };
     },

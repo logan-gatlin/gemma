@@ -73,10 +73,9 @@ export default {
     return { numbers: spread(from, to, count) };
   },
   actions: {
-    pull({ start, inputs, connected, dx, shift, data: name }) {
-      if (!dx) return {};
-      const [from, to] = ends.map(key => connected.includes(key) ? inputs[key] : start[key]), { step, unit } = scaleOf(from, to), grain = step / (shift ? 100 : 10);
-      return { [name]: Number((Math.round((start[name] + dx * size * unit) / grain) * grain).toPrecision(12)) };
+    pull({ start, inputs, connected, dx, moved, data: name }) {
+      const [from, to] = ends.map(key => connected.includes(key) ? inputs[key] : start[key]);
+      return { [name]: moved(start[name], dx, scaleOf(from, to).unit) };
     },
   },
   display(context) {

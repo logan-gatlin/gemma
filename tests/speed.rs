@@ -1,3 +1,4 @@
+use crate::common::shipped;
 use std::{
     collections::BTreeMap,
     fs,
@@ -148,6 +149,29 @@ fn tests_wait_only_with_the_functions_that_count_it() {
 }
 
 #[cfg(target_os = "linux")]
+#[test]
+fn tests_take_library_nodes_only_with_the_function_that_counts_them() {
+    let mut files = Vec::new();
+    sources(&root().join("tests"), &mut files);
+    let nodes = shipped().nodes.values();
+    let nodes: Vec<_> = nodes
+        .map(|file| file.strip_prefix(root()).unwrap().to_str().unwrap())
+        .collect();
+    let mut wrong = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).unwrap();
+        for node in nodes.iter().filter(|node| text.contains(**node)) {
+            let file = file.strip_prefix(root()).unwrap().display();
+            wrong.push(format!("{file} names {node}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "A test takes a node with library_node or node_file:\n{}",
+        wrong.join("\n")
+    );
+}
+
 #[test]
 fn an_engine_starts_with_little_work() {
     let start = || drop(gemma::Engine::new().unwrap());

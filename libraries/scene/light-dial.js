@@ -1,26 +1,25 @@
 import { boolean, color, gp, input, instruments, light as rules, number, ui } from "@gemma/core";
 import { lightFrom } from "./shapes.js";
 
-const dish = 98, wide = 134, middle = dish / 2, knob = 7, ball = 32, ring = middle - 1 - knob - ball, turned = 75;
+const dish = 98, wide = 134, middle = dish / 2, knob = 7, ball = 32, ring = middle - 1 - knob - ball, behind = 75;
 const radians = Math.PI / 180;
 
 function seat([x, y, z]) {
-  const flat = Math.hypot(x, y), behind = Math.min(1, (Math.acos(Math.max(-1, Math.min(1, z))) / radians - 90) / turned);
-  const reach = z < 0 ? ball + ring * behind : ball * flat;
+  const flat = Math.hypot(x, y), past = Math.min(1, (Math.acos(Math.max(-1, Math.min(1, z))) / radians - 90) / behind);
+  const reach = z < 0 ? ball + ring * past : ball * flat;
   return flat > 1e-9 ? [middle + x / flat * reach, middle - y / flat * reach] : [middle, middle - reach];
 }
 
 const driven = connected => connected.includes("rotation") || connected.includes("tilt");
 
-function aim({ config, connected, x, y }) {
+function aim({ config, connected, x, y, turned }) {
   if (driven(connected)) return {};
-  const px = (x - 0.5) * dish, py = (0.5 - y) * dish, reach = Math.hypot(px, py);
-  const away = reach <= ball ? Math.asin(reach / ball) : (90 + turned * Math.min(1, (reach - ball) / ring)) * radians;
+  const px = x - middle, py = middle - y, reach = Math.hypot(px, py);
+  const away = reach <= ball ? Math.asin(reach / ball) : (90 + behind * Math.min(1, (reach - ball) / ring)) * radians;
   const side = reach && Math.sin(away) / reach;
   const toward = [px * side, py * side, Math.cos(away)];
-  const tilt = Math.round(Math.asin(Math.max(-1, Math.min(1, toward[1]))) / radians) + 0;
-  if (Math.abs(tilt) === 90) return { tilt, rotation: config.rotation };
-  return { tilt, rotation: Math.round(Math.atan2(toward[0], toward[2]) / radians) + 0 };
+  const tilt = turned(Math.asin(Math.max(-1, Math.min(1, toward[1]))) / radians, 0);
+  return { tilt, rotation: Math.abs(tilt) === 90 ? config.rotation : turned(Math.atan2(toward[0], toward[2]) / radians, config.rotation) };
 }
 
 const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.display(Math.min(1, rules.linear(Math.max(0, n)) * level))));
