@@ -139,7 +139,7 @@ export function union(...shapes) {
 }
 
 function toolkit(name) {
-  const current = () => globalThis[Symbol.for("gemma.ui")][name];
+  const place = Symbol.for("gemma.ui"), current = () => globalThis[place][name];
   return new Proxy(Object.create(null), {
     get: (_, key) => current()[key],
     has: (_, key) => key in current(),

@@ -2683,7 +2683,7 @@ export default ({
     return blocks.length ? { json, blocks } : json;
   }
 
-  const shown = { rows: new Map(), media: new Map(), lists: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0 };
+  const shown = { rows: new Map(), media: new Map(), lists: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0, pass: 0 };
 
   function release(used) {
     for (const part of used) {
@@ -2706,22 +2706,43 @@ export default ({
     }
   }
 
-  function shareParts(widget, part) {
-    const drawing = item => ({ ...item, commands: item.commands.map(part) });
-    const element = item => {
-      const copy = { ...item };
-      const { image } = item;
-      if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
-      for (const key of ["style", "hover", "active", "armed", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
-      if (Array.isArray(item.canvas?.commands)) copy.canvas = drawing(item.canvas);
-      if (Array.isArray(item.children)) copy.children = item.children.map(element);
-      return copy;
-    };
+  function alike(a, b) {
+    if (a === b) return true;
+    if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+    for (const key in a) if (!alike(a[key], b[key])) return false;
+    for (const key in b) if (!(key in a)) return false;
+    return true;
+  }
+
+  const sharedRoots = new WeakMap(), LOOKS = ["style", "hover", "active", "armed", "image"];
+  function shareRoot(root, sheet) {
+    const was = sheet.before[sheet.roots.push(root) - 1];
+    let known = sharedRoots.get(root);
+    if (!known || root !== was && known.pass !== sheet.pass && !known.used.every(number => shown.counts.has(number))) {
+      const used = [], part = (now, before, number) => {
+        const found = before != null && alike(now, before) ? number : sheet.number(now);
+        used.push(found);
+        return found;
+      };
+      const element = (item, was, told) => {
+        const copy = { ...item }, { image, canvas, children } = item;
+        if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
+        for (const key of LOOKS) if (copy[key] != null) copy[key] = part(copy[key], was?.[key], told?.[key]);
+        if (canvas) copy.canvas = { ...canvas, commands: canvas.commands.map((command, i) => part(command, was?.canvas?.commands[i], told?.canvas?.commands[i])) };
+        if (children) copy.children = children.map((child, i) => element(child, was?.children?.[i], told?.children?.[i]));
+        return copy;
+      };
+      sharedRoots.set(root, known = { copy: element(root, was, sharedRoots.get(was)?.copy), used, pass: sheet.pass });
+    }
+    for (const number of known.used) sheet.used.push(number);
+    return known.copy;
+  }
+
+  function shareParts(widget, sheet) {
     const copy = { ...widget };
-    if (widget.widget) copy.widget = shareParts(widget.widget, part);
-    if (Array.isArray(widget.children)) copy.children = widget.children.map(child => shareParts(child, part));
-    if (widget.type === "surface" && widget.root) copy.root = element(widget.root);
-    if (Array.isArray(widget.face?.commands)) copy.face = drawing(widget.face);
+    if (widget.widget) copy.widget = shareParts(widget.widget, sheet);
+    if (widget.children) copy.children = widget.children.map(child => shareParts(child, sheet));
+    if (widget.root) copy.root = shareRoot(widget.root, sheet);
     return copy;
   }
 
@@ -2877,7 +2898,13 @@ export default ({
     const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, tick)), tick);
     const staged = new Map(), painted = [];
     const now = clocks.wall();
-    let animate = false, transitioning = false, settling = false, serial = shown.serial;
+    let animate = false, transitioning = false, settling = false;
+    const pass = ++shown.pass, number = data => {
+      const content = data instanceof Print ? data : JSON.stringify(data);
+      let number = shown.parts.get(content) ?? staged.get(content);
+      if (number === undefined) staged.set(content, number = ++shown.serial);
+      return number;
+    };
     each(visible, id => {
       const pulled = ahead !== undefined || id === held, opened = panel?.node === id ? panel.key : null;
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
@@ -2900,28 +2927,20 @@ export default ({
       transitioning ||= moving;
       settling ||= frame.until !== undefined;
       if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
-      const used = new Set();
-      const part = data => {
-        const content = data instanceof Print ? data : JSON.stringify(data);
-        let number = shown.parts.get(content) ?? staged.get(content);
-        if (number === undefined) staged.set(content, number = ++serial);
-        used.add(number);
-        return number;
-      };
+      const sheet = { pass, number, used: [], roots: [], before: old?.roots ?? [] };
       const text = JSON.stringify(editorUi && !whole
         ? {
-          ...display, widgets: display.widgets.map(widget => shareParts(widget, part)),
-          panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, part) } : display.panel,
-          faces: display.faces?.map(face => ({ ...face, widget: shareParts(face.widget, part) })),
+          ...display, widgets: display.widgets.map(widget => shareParts(widget, sheet)),
+          panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, sheet) } : display.panel,
+          faces: display.faces?.map(face => ({ ...face, widget: shareParts(face.widget, sheet) })),
         } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used,
+        step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
         tracks: frame.tracks, view: frame.view, beside: frame.beside, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced,
       }]);
       if (probe.on) probe.add("display", id, start);
     });
-    shown.serial = serial;
     for (const [content, number] of staged) {
       shown.parts.set(content, number);
       shown.counts.set(number, { content, count: 0 });
@@ -2931,11 +2950,12 @@ export default ({
       const old = shown.displays.get(id);
       shown.displays.set(id, next);
       if (old?.text === next.text) continue;
-      for (const number of next.used) shown.counts.get(number).count++;
-      if (old) replaced.push(old.used);
+      const { used } = next, was = old?.used ?? [];
+      used.forEach((number, i) => { if (number !== was[i]) shown.counts.get(number).count++; });
+      was.forEach((number, i) => { if (number !== used[i]) replaced.push(number); });
       changed.push(JSON.stringify(id) + ":" + next.text);
     }
-    replaced.forEach(release);
+    release(replaced);
     const parts = [], prints = [], contents = [];
     for (const [content, number] of staged) {
       if (typeof content === "string") parts.push("[" + number + "," + content + "]");
@@ -3112,7 +3132,7 @@ export default ({
         }
         function collectElement(element, depth = 0) {
           if (depth > 32 || ++elements > 4096) fail("surface", "element limit exceeded");
-          record(element, "surface element");
+          plain(element, "surface element");
           if (element.id !== undefined) {
             if (typeof element.id !== "string" || !element.id.trim()) fail("surface", "expected an element id");
             if (ids.has(element.id)) fail("surface", "duplicate element id " + element.id);
@@ -3164,7 +3184,7 @@ export default ({
         function collect(list, explicit = false) {
           if (!Array.isArray(list)) fail("display", "expected an array of widgets");
           for (const [index, widget] of list.entries()) {
-            record(widget, "widget");
+            plain(widget, "widget");
             if (widget.type === "ports") {
               widget.ends.forEach(collectAnchor);
               if (widget.ends.every(ends => ends.input === undefined) && widget.widget.binding &&

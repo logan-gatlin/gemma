@@ -299,6 +299,35 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
 }
 
 #[tokio::test]
+async fn a_row_of_keys_is_built_once_while_the_rest_of_its_face_changes() {
+    let mut engine = editor();
+    let source = r#"export default {
+        config: {shape: "Sine"}, outputs: {now: number()},
+        execute: () => ({now: performance.now()}),
+        display: ({output}) => [
+            ui.select("shape", {options: ["Sine", "Square"]}),
+            ui.readout(output("now")), ui.readout(output("now"), {format: "built"}),
+        ],
+    }"#;
+    engine.register("wave", source).await.unwrap();
+    let mut live = engine.live(&single("wave")).unwrap();
+    let count = "const build = keyboard;
+        let built = 0;
+        keyboard = (...given) => (built++, build(...given));
+        numberProfiles.built = { ...numberProfiles.default, format: () => ({ text: String(built) }) };";
+    live.install_ui(&(embedded_ui().to_owned() + count))
+        .unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let faces = [25, 50, 75].map(|t| {
+        live.advance_to(Duration::from_millis(t), 32).unwrap();
+        let face = live.prepare_preview(&["n".into()], None, false, None);
+        face(&mut presenter).unwrap().displays["n"]["widgets"].clone()
+    });
+    assert_eq!(faces[2][1]["root"]["text"], "75");
+    assert_eq!(faces[2][2]["root"]["text"], "1");
+}
+
+#[tokio::test]
 async fn package_imports_in_validation_use_the_last_accepted_toolkit() {
     let source = r#"
         import { gp, ui } from "@gemma/core";

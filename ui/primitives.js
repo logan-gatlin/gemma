@@ -24,13 +24,12 @@ function rounding(r) {
   return { top_left: radius, top_right: radius, bottom_left: radius, bottom_right: radius };
 }
 
-function mergeStyle(base, patch) {
-  const style = { ...base };
-  for (const [key, value] of Object.entries(patch)) {
+function addStyle(style, patch) {
+  for (const key in patch) {
+    const value = patch[key];
     if (value === undefined) throw TypeError("Missing style value for " + key);
-    if (value && typeof value === "object" && !Array.isArray(value) && key !== "background")
-      style[key] = { ...style[key], ...value };
-    else style[key] = value;
+    const parts = value && typeof value === "object" && !Array.isArray(value) && key !== "background";
+    style[key] = parts && style[key] ? { ...style[key], ...value } : value;
   }
   return style;
 }
@@ -50,9 +49,12 @@ class Element {
   constructor(data = {}) {
     this.data = data;
     this.items = [];
+    this.fresh = false;
   }
   style(patch) {
-    this.data.style = mergeStyle(this.data.style, patch);
+    const { data } = this;
+    data.style = addStyle(this.fresh ? data.style : { ...data.style }, patch);
+    this.fresh = true;
     return this;
   }
   id(id) {
@@ -229,6 +231,7 @@ class Element {
     if (depth > 32) throw RangeError("UI elements are nested too deeply");
     const data = { ...this.data };
     let { items } = this;
+    this.fresh = false;
     if (this.paint) {
       const size = { width: this.paint.w ?? width, height: this.paint.h ?? height }, draw = new Drawing();
       const result = this.paint.paint({ draw, ...size });

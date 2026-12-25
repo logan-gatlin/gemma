@@ -52,8 +52,8 @@ function seated(groups, left, top, width, high) {
   return { bed, beds, pitch, height: rows * pitch + 2 * keyPadding };
 }
 
-function select(w, value, driven) {
-  const { ink, legend, amber, mint, low, dim, travel } = instruments, { linear } = gp, { binding, label, width, inset = 0 } = w;
+function keyboard(w, value, driven) {
+  const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
   const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch), height = top + tall, share = n => 100 * n / width + "%";
   const put = (element, x, y, w, h) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
@@ -80,11 +80,27 @@ function select(w, value, driven) {
     if (!driven) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
     board.child(key);
   }
-  if (chosen) {
-    const [x, y, w] = ["x", "y", "w"].map(side => travel(`choice:${binding}.${side}`, chosen[side]));
-    board.child(put(gp.div().child(choiceFrame(driven)), x, y, w, pitch));
+  const bare = { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
+  const framed = (x, y, w) => {
+    const frame = put(gp.div().child(choiceFrame(driven)), x, y, w, pitch).build(width, height);
+    return { ...bare, root: { ...bare.root, children: [...bare.root.children, frame] } };
+  };
+  return { seats, bare, framed, resting: new Map() };
+}
+
+const keyboards = new Map();
+function select(w, value, driven) {
+  const print = JSON.stringify([w, driven && [value]]);
+  if (!keyboards.has(print)) {
+    if (keyboards.size === 512) keyboards.clear();
+    keyboards.set(print, keyboard(w, value, driven));
   }
-  return { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
+  const { seats, bare, framed, resting } = keyboards.get(print), chosen = seats.find(({ option }) => option === value);
+  if (!chosen) return bare;
+  const sides = ["x", "y", "w"], at = sides.map(side => instruments.travel(`choice:${w.binding}.${side}`, chosen[side]));
+  if (sides.some((side, i) => at[i] !== chosen[side])) return framed(...at);
+  if (!resting.has(chosen)) resting.set(chosen, framed(...at));
+  return resting.get(chosen);
 }
 
 const typedAs = (profile, { edit, unit }) => ({ text: edit, ...profile === "duration" && unit && { unit } });

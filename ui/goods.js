@@ -7,7 +7,15 @@ function goods() {
   const pictured = value => !!value?.texture && !broken(value);
   const isVector = value => Array.isArray(value) && value.length > 1 && value.length < 5 && value.every(Number.isFinite);
   const widths = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"°]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
-  const measure = text => Array.from(text).reduce((sum, c) => sum + (widths.find(([kind]) => kind.test(c))?.[1] ?? 0.64), 0);
+  const spans = new Map(), span = c => widths.find(([kind]) => kind.test(c))?.[1] ?? 0.64;
+  function measure(text) {
+    let sum = 0;
+    for (const c of String(text)) {
+      if (!spans.has(c)) spans.set(c, span(c));
+      sum += spans.get(c);
+    }
+    return sum;
+  }
 
   function figure(n, digits, bare, whole) {
     const size = Math.abs(n), long = size >= 1e15 || String(Math.floor(size)).length > Math.max(5, whole);
