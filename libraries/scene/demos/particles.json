@@ -11,7 +11,7 @@
             "port": "camera",
             "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
             "inputs": {
-              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "orthoHeight": 680, "size": [1020, 680]}}
+              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
             }
           },
           "objects": {

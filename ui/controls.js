@@ -91,6 +91,7 @@ const typedAs = (profile, { edit, unit }) => ({ text: edit, ...profile === "dura
 function openEdit({ rules, ...edit }, config) {
   const value = rules.from ?? valueAt(config[edit.binding], edit.path), numeric = Object.keys(rules).length > 0 || Number.isFinite(value) && !edit.action;
   if (edit.text !== undefined) return numeric ? { ...edit, rules } : edit;
+  if (rules.words) return { ...edit, rules, text: value ?? "" };
   if (value != null && typeof value !== (numeric ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
   if (!numeric) return { ...edit, text: value ?? "" };
   const print = formatNumber(rules.profile, value, rules);
@@ -99,7 +100,10 @@ function openEdit({ rules, ...edit }, config) {
 
 function editedNumber({ config, start, binding, path, rules, text, at, pixels, room, fine }) {
   const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
-  const profile = numberProfiles[name], options = { ...rules, integer }, held = config => from ?? valueAt(config[binding], path) ?? 0;
+  const profile = numberProfiles[name], options = { ...rules, integer }, held = config => {
+    const value = from ?? valueAt(config[binding], path) ?? 0;
+    return rules.words ? profile?.parse(String(value).replace(",", ".")) : value;
+  };
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim();
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
@@ -108,6 +112,11 @@ function editedNumber({ config, start, binding, path, rules, text, at, pixels, r
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return Math.min(max, Math.max(min, value));
+}
+function editedWords(event) {
+  if (event.gesture !== "drag") return event.text;
+  const text = String(editedNumber(event));
+  return valueAt(event.start[event.binding], event.path).includes(",") ? text.replace(".", ",") : text;
 }
 function editSetting(event) {
   const { config, binding, path, rules, text, first } = event, held = valueAt(config[binding], path);

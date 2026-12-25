@@ -2718,7 +2718,8 @@ export default ({
     const { start, touched } = grabbed;
     const event = { ...values, config: step.settings, start, ...edit && { first: step.def.config[values.binding] } };
     if (!edit) {
-      if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
+      if (event.rules?.words) event.text = toolkit.editedWords(event);
+      else if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
       Object.assign(event, { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       Object.assign(event, toolkit.hand(event));
@@ -3221,10 +3222,9 @@ export default ({
         const own = surface, faces = asked && apart(frame, () => asked.flatMap(ask => {
           const part = parts.find(({ key }) => key === ask.key);
           if (!part) return [];
-          const narrow = () => toolkit.within(expanded(display(context)), part.path);
-          const { widget, ...face } = toolkit.alone(toolkit.within(grown, part.path), ask, narrow, context), copy = snapshot(widget, "display");
+          const { widget, least } = toolkit.alone(toolkit.within(grown, part.path), ask.room, context), copy = snapshot(widget, "display");
           open(copy);
-          return [{ key: ask.key, room: ask.room, ...face, widget: copy }];
+          return [{ ...ask, least, widget: copy }];
         }));
         if (faces) lists.settle(step);
         step.layout = { widgets, surface: own, parts, asked, faces, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };

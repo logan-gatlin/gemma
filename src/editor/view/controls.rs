@@ -356,7 +356,7 @@ impl Editor {
                     .controls
                     .entry
                     .as_ref()
-                    .is_some_and(|entry| entry.target.numeric())
+                    .is_some_and(|entry| entry.dial().is_some())
                 {
                     let lines = e.delta.pixel_delta(px(28.)).y / px(84.);
                     this.turn_digit(e.position.x, lines);

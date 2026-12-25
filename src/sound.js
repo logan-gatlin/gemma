@@ -29,6 +29,7 @@ export default (api) => {
   function spot(depth, place) {
     trail[depth] = place;
     if (trail.length > depth + 1) trail.length = depth + 1;
+    return trail;
   }
   function begin() { count = 0; }
   const place = () => owner === undefined ? undefined : [owner, ...trail];

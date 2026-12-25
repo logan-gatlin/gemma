@@ -78,13 +78,17 @@ export default {
       });
       if (names.length * lines.length > room && names.length * lines.length > config.table.names.length * config.table.rows.length)
         throw `A table has room for ${room.toLocaleString("en")} cells. Save this as a CSV file and read it with Load.`;
-      return { table: { names, rows: lines }, ...show(end) };
+      return { table: { names, rows: lines }, ...gesture !== "drag" && show(end) };
     },
     add: ({ config: { table: { names, rows } } }) => ({ table: { names: [...names, ""], rows }, left: Math.max(0, names.length + 1 - most) }),
     row({ config, data }) {
       const { names, rows: lines } = config.table;
       if (data < lines.length) return { table: { names, rows: lines.toSpliced(data, 1) } };
       return { table: { names, rows: [...lines, []] }, top: Math.max(place(config).top, lines.length + 2 - rows) };
+    },
+    move({ config, start, dy, data }) {
+      const { names, rows: lines } = start.table, to = clamp(data + Math.round(dy / pitch), 0, lines.length - 1);
+      return { table: { names, rows: lines.toSpliced(data, 1).toSpliced(to, 0, lines[data]) }, top: clamp(place(config).top, to + 1 - rows, to) };
     },
     column: ({ config: { table: { names, rows } }, data }) => ({ table: { names: names.toSpliced(data, 1), rows: rows.map(row => row.toSpliced(data, 1)) } }),
     down: ({ start, dy, data }) => ({ top: clamp(Math.round(start.top + dy * (data + rows) / page), 0, data) }),
@@ -96,6 +100,7 @@ export default {
     const x = k => gutter + (k - left) * wide, y = i => head + (i - first) * pitch;
     const columns = Array.from({ length: shown }, (_, i) => left + i), seen = Array.from({ length: rows }, (_, i) => first + i).filter(i => i <= lines.length);
     const end = head + seen.length * pitch, cross = names.length > 1 ? 18 : 0, looks = columnsIn(table);
+    const whole = columns.map(k => !seen.some(i => /[.,e]/i.test(lines[i]?.[k] ?? "")));
     const cells = seen.flatMap(i => columns.map(k => {
       const { kind, wanted, empty, side } = looks[k], tinted = wanted === "color", opens = empty && i === seen[0], words = lines[i]?.[k] ?? "";
       const code = opens ? wide - 22 : tinted ? Math.min(wide - 24, kind === "glass" ? 98 : 80) : wide - 2;
@@ -137,9 +142,10 @@ export default {
     }
     sheet.key([width - side + 3, 4, side - 6, head - 7], ui.action("add"));
     for (const i of seen) sheet.key([3, y(i) + 2, i === lines.length ? gutter - 5 : 17, pitch - 4], ui.action("row", i));
+    for (const i of seen) if (i < lines.length) sheet.put(gp.div().rounded(3).hover({ bg: "#292e3212" }).onDrag(ui.action("move", i), { follows: true }), 21, y(i) + 2, gutter - 23, pitch - 4);
     for (const { i, k, from, code, words, side, wrong, shade, well } of cells) {
       const letters = shade ? Math.min(size, (code - 18) / instruments.measure(words)) : size;
-      sheet.cell([x(k) + from, y(i) + 1, code, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size: letters, side, color: wrong ? odd : ink });
+      sheet.cell([x(k) + from, y(i) + 1, code, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size: letters, side, color: wrong ? odd : ink, format: words && reads(words) === "number" && (whole[k - left] ? "integer" : "default") });
       if (well) sheet.key(well, open(`color ${i} ${k}`, () => instruments.colorPicker(shade, part => ui.action("mix", { at: [i, k], part }), { alpha: true })));
     }
     if (down) sheet.put(gp.div().cursor("ns-resize").onDrag(ui.action("down", down), { follows: true }), width - side + 2, head, side - 2, page);

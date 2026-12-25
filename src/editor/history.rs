@@ -469,6 +469,36 @@ impl Trip {
         *cards.order = order.cloned().collect();
     }
 
+    fn shown_on(&self, shows: impl Fn(&str, &str) -> bool) -> bool {
+        let (from, to) = (&self.from, &self.to);
+        let nodes = from.parts.nodes.iter();
+        let nodes: HashMap<_, _> = nodes.map(|node| (&node.id, node)).collect();
+        let mut kept = (to.parts.nodes.iter())
+            .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
+        !same(&from.plate, &to.plate)
+            || from.film != to.film
+            || kept.any(|(new, old)| {
+                let mut keys = new.config.keys().chain(old.config.keys());
+                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+            })
+    }
+
+    fn planted(&self) -> HashSet<String> {
+        let [from, to] = [&self.from, &self.to].map(|state| -> HashSet<_> {
+            let controls = state.plate.controls();
+            controls
+                .map(|control| (&control.node, &control.key))
+                .collect()
+        });
+        let changed = from.symmetric_difference(&to);
+        changed.map(|(node, _)| (*node).clone()).collect()
+    }
+
+    fn rearranged(&self) -> bool {
+        let (from, to) = (&self.from, &self.to);
+        !same(&from.plate, &to.plate) && from.parts == to.parts && self.planted().is_empty()
+    }
+
     fn changes(&self) -> Changes {
         let (old, new) = (&self.from.parts, &self.to.parts);
         let before: HashSet<_> = old.ids().collect();
@@ -535,6 +565,10 @@ impl Trip {
             });
             changes.cards.extend(moved.map(|(id, _)| id.clone()));
         }
+        let planted = self.planted().into_iter();
+        changes
+            .ends
+            .extend(planted.filter(|id| after.contains(id.as_str())));
         if !Arc::ptr_eq(&old.connections, &new.connections) {
             let sources = |parts: &Parts| -> HashMap<_, _> {
                 let wires = parts.connections.iter();

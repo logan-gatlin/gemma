@@ -6,12 +6,12 @@ use crate::{
     editor,
     saving::{Failure, Maker},
 };
-use gemma::{Interrupt, MediaBuffer, Project};
+use gemma::{Endpoint, Graph, Interrupt, MediaBuffer, Project};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, mem,
     path::Path,
     process::Command,
     sync::Mutex,
@@ -37,7 +37,7 @@ const STILL: &str =
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Demo {
+pub(super) struct Demo {
     show: Value,
     #[serde(default)]
     parts: BTreeMap<String, Value>,
@@ -124,20 +124,24 @@ fn maker(look: &str, file: &Path) -> Result<Maker, Failure> {
     Maker::start(ffmpeg.arg(file), &Interrupt::default())
 }
 
+pub(super) fn read(
+    root: &Path,
+    showcase: &Showcase,
+    file: &Path,
+) -> Result<(Demo, Graph, Endpoint), Failure> {
+    let mut demo: Demo = serde_json::from_slice(&fs::read(file)?)?;
+    let (folder, own) = (file.with_file_name(""), mem::take(&mut demo.parts));
+    Parts::new(root, &folder, own, &showcase.variants).fill(&mut demo.show)?;
+    let (graph, from) = showcase.graph(&serde_json::from_value(demo.show.take())?)?;
+    Ok((demo, graph, from))
+}
+
 fn render(
     root: &Path,
     showcase: &Showcase,
     file: &Path,
 ) -> Result<(u32, u64, Vec<String>), Failure> {
-    let mut demo: Demo = serde_json::from_slice(&fs::read(file)?)?;
-    let parts = Parts::new(
-        root,
-        &file.with_file_name(""),
-        demo.parts,
-        &showcase.variants,
-    );
-    parts.fill(&mut demo.show)?;
-    let (graph, from) = showcase.graph(&serde_json::from_value(demo.show)?)?;
+    let (demo, graph, from) = read(root, showcase, file)?;
     let project = Project::open(root)?;
     let mut engine = project.engine(&graph)?;
     let mut plan = engine.compile(&graph)?;

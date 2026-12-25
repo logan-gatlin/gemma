@@ -18,6 +18,7 @@ mod history;
 mod layout;
 mod lists;
 pub mod motion;
+mod names;
 mod packages;
 mod parts;
 mod placement;

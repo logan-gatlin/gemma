@@ -233,6 +233,23 @@ impl Editor {
                 cx,
             );
         }
+        if self.plated() {
+            let shows = |id: &str, key: &str| {
+                let mut controls = self.plate.controls().filter(|control| control.node == id);
+                let display = self.worker.previews.displays.get(id);
+                let part = |of: &str| display.and_then(|display| display.control(of));
+                controls.any(|control| {
+                    let mut sets = part(&control.key).into_iter().flat_map(|part| &part.sets);
+                    sets.any(|set| set == key)
+                })
+            };
+            if landing.trip.shown_on(shows) {
+                return;
+            }
+            self.turn_plate(cx);
+        } else if landing.trip.rearranged() {
+            return self.turn_plate(cx);
+        }
         let Changes {
             cards,
             ends,

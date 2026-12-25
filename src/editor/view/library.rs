@@ -121,6 +121,7 @@ pub(in crate::editor) struct Showroom {
     flight: Option<Flight>,
     published: Option<String>,
     lead: Option<String>,
+    ahead: u8,
 }
 
 impl Showroom {
@@ -170,6 +171,7 @@ impl Showroom {
             flight: None,
             published: None,
             lead: None,
+            ahead: 0,
         }
     }
 
@@ -555,6 +557,7 @@ impl Editor {
         } else if let Some(lead) = room.lead.take() {
             room.show(Page::Node(lead.clone()));
             room.reveal(&lead, false);
+            room.ahead = 2;
         } else if !order.blank() {
             if !asked {
                 room.before = Some((room.page.clone(), room.scroll.end()));
@@ -935,7 +938,7 @@ impl Editor {
             }
             "e" if cmd => {
                 if let Some(item) = item.filter(|item| !item.kind.is_empty()) {
-                    self.edit_node(&item.kind, window, cx);
+                    self.edit_node(&item.kind, None, window, cx);
                 }
             }
             "f2" => {
@@ -1207,6 +1210,9 @@ impl Editor {
         self.play_demo(now, window, cx);
         self.showroom.seen = self.showroom.parts();
         self.showroom.drawn.borrow_mut().clear();
+        if self.showroom.reach_variants() {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
         self.showroom.wanted.clear();
         let board = self.board(live, now, cx);
         let sheet = self.sheet(live, now, cx);

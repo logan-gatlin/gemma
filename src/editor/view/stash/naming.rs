@@ -26,7 +26,7 @@ enum Goal {
     },
     Rename(Thing),
     Folder(PathBuf),
-    Package(Want, String),
+    Package(Want, String, Option<String>),
     Channel(Ask, String),
 }
 
@@ -161,6 +161,7 @@ impl Editor {
         &mut self,
         want: Want,
         owner: String,
+        card: Option<String>,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -186,7 +187,7 @@ impl Editor {
             Want::Dependency => None,
         };
         let name = name.unwrap_or_default();
-        self.open_naming(Goal::Package(want, owner), name, at, window, cx);
+        self.open_naming(Goal::Package(want, owner, card), name, at, window, cx);
     }
 
     pub(in crate::editor::view) fn name_channel(
@@ -217,7 +218,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let hint = match &goal {
-            Goal::Package(want, _) => want.hint(),
+            Goal::Package(want, ..) => want.hint(),
             Goal::Channel(Ask::About, _) => "Description",
             Goal::Channel(Ask::Category, _) => "New category",
             _ => "Name",
@@ -235,7 +236,7 @@ impl Editor {
         })
         .detach();
         let notes = match &goal {
-            Goal::Package(Want::Dependency, _) => {
+            Goal::Package(Want::Dependency, ..) => {
                 vec!["Its code runs on this computer. Add only what you trust.".into()]
             }
             _ => vec![],
@@ -392,7 +393,7 @@ impl Editor {
         let naming = self.naming();
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
-            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, _));
+            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
             let about = matches!(naming.goal, Goal::Channel(Ask::About | Ask::Category, _));
             let new = naming.old.is_none() && !foreign;
             new && (about || !name.trim().is_empty()) && *name != *naming.tried
@@ -415,10 +416,10 @@ impl Editor {
         naming.tried = naming.field.read(cx).value().to_string();
         let (text, name) = (naming.tried.trim().to_owned(), title(&naming.tried));
         let work: Work = match &naming.goal {
-            Goal::Package(want, owner) => {
-                let (want, owner) = (*want, owner.clone());
+            Goal::Package(want, owner, card) => {
+                let (want, owner, card) = (*want, owner.clone(), card.clone());
                 if !text.is_empty() {
-                    self.package_named(want, owner, text, window, cx);
+                    self.package_named(want, owner, card, text, window, cx);
                 }
                 return Ok(None);
             }
@@ -666,7 +667,7 @@ impl Editor {
             Goal::Rename(_) | Goal::Channel(Ask::Name | Ask::About, _) => (None, None),
             Goal::Channel(_, id) => (None, Some(self.category_list(id, naming, cx))),
             Goal::Folder(_) => (Some("New folder".into()), None),
-            Goal::Package(want, owner) => (Some(want.title(owner)), None),
+            Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
                 let group = mains.first().filter(|id| self.group_name(id).is_some());
                 if let [main] = &mains[..] {
@@ -717,7 +718,7 @@ impl Editor {
             Goal::Channel(Ask::Name, _) => "Rename",
             Goal::Channel(..) => "Save",
             Goal::Folder(_) => "Make",
-            Goal::Package(want, _) => want.verb(),
+            Goal::Package(want, ..) => want.verb(),
             Goal::Save { .. } if naming.old.is_some() => "Replace",
             Goal::Save { .. } => "Save",
         };

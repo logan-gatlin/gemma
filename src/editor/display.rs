@@ -68,6 +68,7 @@ pub struct Control {
     pub key: String,
     pub path: Vec<usize>,
     pub name: Option<String>,
+    pub sets: Vec<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -75,9 +76,8 @@ pub struct Control {
 pub struct Face {
     pub key: String,
     pub room: f32,
+    pub least: f32,
     pub widget: Widget,
-    pub left: f32,
-    pub named: bool,
 }
 
 impl Display {

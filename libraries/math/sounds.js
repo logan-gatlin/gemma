@@ -1,6 +1,6 @@
 import { any, createSound, members, number, sound, union } from "@gemma/core";
 
-export const either = union(number(), sound()), isSound = value => value?.sound !== undefined;
+export const either = union(number(), sound()), isSound = value => typeof value === "object" && value?.sound !== undefined;
 
 export function kindOf({ shapes, connected }, keys) {
   const kinds = keys.filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);

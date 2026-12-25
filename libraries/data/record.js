@@ -11,7 +11,11 @@ function roomy(fields) {
   return fields;
 }
 const titlesOf = fields => columnsOf(fields.map(({ name }) => name), "Value");
-const known = new WeakMap();
+const known = new WeakMap(), joined = new WeakMap();
+function wiredTo(connected) {
+  if (!joined.has(connected)) joined.set(connected, new Set(connected));
+  return joined.get(connected);
+}
 function typed(fields) {
   if (!known.has(fields)) {
     const titles = titlesOf(fields);
@@ -19,6 +23,8 @@ function typed(fields) {
   }
   return known.get(fields);
 }
+
+const formatOf = value => typeof value === "number" && (Number.isInteger(value) ? "integer" : "default");
 
 export default {
   name: "Record",
@@ -39,8 +45,8 @@ export default {
     return { inputs: Object.fromEntries(fields.map((field, i) => [key(field), titles[i]])) };
   },
   execute({ config: { fields }, inputs, connected }) {
-    const record = {};
-    for (const { port, title, value } of typed(fields)) record[title] = connected.includes(port) ? inputs[port] : value;
+    const record = {}, wired = wiredTo(connected);
+    for (const { port, title, value } of typed(fields)) record[title] = wired.has(port) ? inputs[port] : value;
     return { record };
   },
   actions: {
@@ -81,7 +87,7 @@ export default {
       const y = i * pitch + 2, h = (i < count ? pitch : last) - 4, { name, text } = fields[i] ?? { name: "", text: "" };
       sheet.key([4, y, gutter - 6, h], ui.action("row", i));
       sheet.name([gutter + 1, y, names - 2, h], name, titles[i] ?? "", { path: [i, "name"], below: [i + 1, "name"] });
-      if (!values[i]?.connected) sheet.cell([split + 1, y, words - 3, h], text, { path: [i, "text"], below: [under(i + 1), "text"] }, { side: "Right" });
+      if (!values[i]?.connected) sheet.cell([split + 1, y, words - 3, h], text, { path: [i, "text"], below: [under(i + 1), "text"] }, { side: "Right", format: formatOf(typed(fields)[i]?.value) });
     }
     return [instruments.mount(ui.fixed(width, height, sheet.whole), Object.fromEntries(fields.map((field, i) => [key(field), (i + 0.5) * pitch])), { record: height / 2 })];
   },

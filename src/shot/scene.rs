@@ -539,43 +539,46 @@ impl<'a> Plan<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shot::demos;
 
     fn showcase() -> Showcase {
         Showcase::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
     }
 
+    fn graph(mut workspace: Value) -> Graph {
+        serde_json::from_value(workspace["graph"].take()).unwrap()
+    }
+
+    fn check(project: &Project, saved: &[(String, Graph)]) {
+        assert!(!saved.is_empty());
+        let nodes = saved.iter().flat_map(|(_, graph)| graph.nodes.clone());
+        let every = Graph {
+            nodes: nodes.collect(),
+            ..Graph::default()
+        };
+        let mut engine = project.engine(&every).unwrap();
+        for (name, graph) in saved {
+            let interfaces = engine.check(graph);
+            let interfaces = interfaces.unwrap_or_else(|e| panic!("{name}: {e}"));
+            for node in &graph.nodes {
+                let Some(interface) = interfaces.get(&node.id) else {
+                    continue;
+                };
+                for key in node.config.keys() {
+                    assert!(interface.config.contains_key(key), "{name}: {key}");
+                }
+            }
+        }
+    }
+
     #[test]
-    fn every_saved_state_and_shipped_variant_is_a_valid_graph() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fn every_saved_state_is_a_valid_graph() {
         let showcase = showcase();
         let scenes = showcase
             .scenes(&Options::default(), Path::new("out"))
             .unwrap();
         assert!(scenes.len() > showcase.entries.len());
-        let read = |mut workspace: Value| -> Graph {
-            serde_json::from_value(workspace["graph"].take()).unwrap()
-        };
-        let graphs = scenes
-            .iter()
-            .map(|scene| read(serde_json::from_str(&scene.workspace).unwrap()));
-        let graphs: Vec<_> = graphs.collect();
-        let setups = root.join("libraries/*/variants/*/*/setup.json");
-        let variants = glob::glob(setups.to_str().unwrap()).unwrap().map(|path| {
-            let path = path.unwrap();
-            let mut setup: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            (path, read(setup["workspace"].take()))
-        });
-        let variants: Vec<_> = variants.collect();
-        assert!(!variants.is_empty());
-        let every = Graph {
-            nodes: graphs
-                .iter()
-                .chain(variants.iter().map(|(_, graph)| graph))
-                .flat_map(|graph| graph.nodes.clone())
-                .collect(),
-            ..Graph::default()
-        };
-        let mut project = Project::open(root).unwrap();
+        let mut project = Project::open(&showcase.root).unwrap();
         let library = library(&scenes).unwrap();
         for scene in scenes.iter().filter(|scene| scene.module.is_some()) {
             let file = library
@@ -584,30 +587,31 @@ mod tests {
                 .join(format!("{}.js", scene.name));
             project.nodes.insert(own_kind(&scene.name), file);
         }
-        let mut engine = project.engine(&every).unwrap();
-        for (path, graph) in variants {
-            let interfaces = engine
-                .check(&graph)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            for node in &graph.nodes {
-                for key in node.config.keys() {
-                    let known = &interfaces[&node.id].config;
-                    assert!(known.contains_key(key), "{}: {key}", path.display());
-                }
-            }
-        }
-        for (scene, graph) in scenes.iter().zip(graphs) {
-            let interfaces = engine
-                .check(&graph)
-                .unwrap_or_else(|e| panic!("{}: {e}", scene.name));
+        let read = |scene: &Scene| {
+            let graph = graph(serde_json::from_str(&scene.workspace).unwrap());
             assert!(graph.place(&scene.subject).is_some(), "{}", scene.name);
-            let Some(interface) = interfaces.get(&scene.subject) else {
-                continue;
-            };
-            for key in scene.config.keys() {
-                assert!(interface.config.contains_key(key), "{}: {key}", scene.name);
-            }
-        }
+            (scene.name.clone(), graph)
+        };
+        check(&project, &scenes.iter().map(read).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn every_shipped_variant_and_demo_is_a_valid_graph() {
+        let showcase = showcase();
+        let setups = showcase.variants.values().map(|folder| {
+            let path = folder.join("setup.json");
+            let mut setup: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            (path, graph(setup["workspace"].take()))
+        });
+        let demos = showcase.demos().into_iter().map(|path| {
+            let demo = demos::read(&showcase.root, &showcase, &path);
+            let (_, graph, _) = demo.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            (path, graph)
+        });
+        let saved = setups.chain(demos);
+        let saved = saved.map(|(path, graph)| (path.display().to_string(), graph));
+        let project = Project::open(&showcase.root).unwrap();
+        check(&project, &saved.collect::<Vec<_>>());
     }
 
     #[test]

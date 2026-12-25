@@ -46,9 +46,10 @@ const sounding = {
 };
 
 function calculate(op, a, b) {
-  if (a === null || !unary(op) && b === null) return null;
-  const { of, fault } = operations[op], heard = isSound(a) || !unary(op) && isSound(b);
-  if (heard && !sounding[op]) throw `${op} needs ${unary(op) ? "a number" : "numbers"}`;
+  const alone = unary(op);
+  if (a === null || !alone && b === null) return null;
+  const { of, fault } = operations[op], heard = isSound(a) || !alone && isSound(b);
+  if (heard && !sounding[op]) throw `${op} needs ${alone ? "a number" : "numbers"}`;
   const reason = fault?.(a, b);
   if (reason) throw reason;
   if (heard) return sounding[op](a, b);

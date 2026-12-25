@@ -170,6 +170,7 @@ fn field_preview(value: &str, language: Language, rows: usize) -> Option<String>
 impl Editor {
     pub(super) fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_published(window, cx);
+        self.meet_copy(window, cx);
         if std::mem::take(&mut self.authoring.restore) {
             let bar = self.file_bar.read(cx);
             if bar.choosing() {
@@ -245,10 +246,12 @@ impl Editor {
                         }
                     }
                     DraftEvent::Copy(owner, at) => {
+                        let card = draft.read(cx).card.clone();
                         this.authoring.draft = None;
                         this.open_packages(window, cx);
                         this.show_package(Some(owner.clone()), cx);
-                        this.name_package(packages::Want::Copy, owner.clone(), *at, window, cx);
+                        let want = packages::Want::Copy;
+                        this.name_package(want, owner.clone(), card, *at, window, cx);
                     }
                     DraftEvent::Stop => {
                         if !this.worker.cancel_submission() {
@@ -303,10 +306,23 @@ impl Editor {
         self.begin_edit(draft, window, cx);
     }
 
-    pub(super) fn edit_node(&mut self, kind: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_node(
+        &mut self,
+        kind: &str,
+        card: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(node) = self.worker.library.get(kind) {
             let path = path_of(&self.worker.snapshot.project, &node.stem);
             self.edit_file(path, window, cx);
+            self.code_of(card, cx);
+        }
+    }
+
+    fn code_of(&self, card: Option<String>, cx: &mut Context<Self>) {
+        if let Some(draft) = &self.authoring.draft {
+            draft.update(cx, |draft, _| draft.card = card);
         }
     }
 
@@ -363,7 +379,13 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let own = |id: &String| {
+            let node = self.node_definition(id);
+            node.is_some_and(|node| path_of(&self.worker.snapshot.project, &node.stem) == file)
+        };
+        let card = self.inspector.clone().filter(own);
         self.edit_file(file, window, cx);
+        self.code_of(card, cx);
         if let Some(draft) = &self.authoring.draft {
             draft.update(cx, |draft, cx| draft.reject(trace, cx));
         }

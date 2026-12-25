@@ -75,6 +75,10 @@ fn item(shape: &Shape) -> Option<&Shape> {
     }
 }
 
+fn media(shape: &Shape) -> bool {
+    matches!(shape, Shape::Texture { .. } | Shape::Sound)
+}
+
 fn vague(shape: &Shape) -> bool {
     match shape {
         Shape::Record { fields, .. } => fields.is_empty(),
@@ -157,7 +161,12 @@ impl Want {
     }
 
     pub fn is_media(&self) -> bool {
-        matches!(self.shape, Shape::Texture { .. } | Shape::Sound)
+        media(&self.shape)
+    }
+
+    pub fn is_remade_by(&self, spec: &Interface) -> bool {
+        let mut inputs = spec.inputs.values();
+        self.input && self.is_media() && inputs.any(|input| self.takes(input))
     }
 
     pub fn takes(&self, given: &Shape) -> bool {
@@ -183,8 +192,18 @@ impl Want {
                 let (out, _) = *wanted.seats(spec).first()?;
                 let mut names = spec.inputs.keys();
                 let alone = names.all(|name| name == port || spec.role(name) != Role::Required);
-                let fits = |grade: Grade| grade.likely() || grade == Grade::Side;
-                (alone && into.0.likely() && fits(out.0)).then_some((into, out, kind))
+                let main = into.0.sure() || into.0.likely() && into.1 == 0;
+                let takes = alone
+                    && main
+                    && spec.role(port) != Role::Optional
+                    && (!given.is_media() || into.2 == 1);
+                let first = spec.outputs.values().next()?;
+                let makes = if wanted.is_media() {
+                    out.0.likely() && (into.0.sure() || out.0.sure())
+                } else {
+                    !media(first) && (out.0.likely() || out.0 == Grade::Side && out.1 == 0)
+                };
+                (takes && makes).then_some((into, out, kind))
             })
             .collect();
         steps.sort_by_key(|(into, out, _)| (into.0, into.2, out.0, into.1 + out.1));
@@ -335,6 +354,12 @@ mod tests {
                 json!({ "text": "string", "more": "string" }),
                 json!({}),
                 json!({ "letters": "boolean" }),
+            ),
+            (
+                "film",
+                json!({ "file": "string" }),
+                json!({ "file": "override" }),
+                json!({ "sound": "sound", "loud": "boolean" }),
             ),
             (
                 "has",

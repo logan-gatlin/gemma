@@ -325,7 +325,8 @@ impl Workspace {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let workspace: Self = serde_json::from_slice(bytes).map_err(|e| unread(bytes, &e))?;
+        let mut workspace: Self = serde_json::from_slice(bytes).map_err(|e| unread(bytes, &e))?;
+        workspace.layout.plate.grow();
         workspace.check()?;
         Ok(workspace)
     }

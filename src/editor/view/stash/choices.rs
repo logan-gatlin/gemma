@@ -25,7 +25,7 @@ impl Editor {
         let (mut list, mut kept, mut fixed) = (vec![], None, None);
         match thing {
             Thing::Node(kind) => {
-                list.extend([place, self.code_choice(kind)]);
+                list.extend([place, self.code_choice(kind, None)]);
                 if self.has_variants(kind) {
                     list.push(Choice::new(Item::Browse(kind.clone()), "Variants"));
                 }
@@ -62,12 +62,12 @@ impl Editor {
         list
     }
 
-    fn code_choice(&self, kind: &str) -> Choice {
+    fn code_choice(&self, kind: &str, card: Option<&String>) -> Choice {
         let text = match self.owns(kind) {
             true => "Edit code",
             false => "Show code",
         };
-        Choice::new(Item::Edit(kind.to_owned()), text)
+        Choice::new(Item::Edit(kind.to_owned(), card.cloned()), text)
     }
 
     fn has_variants(&self, kind: &str) -> bool {
@@ -155,10 +155,10 @@ impl Editor {
         let export = export.able(!self.export_choices(cards, at).is_empty());
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
-        if let Some((_, kind)) = self.card_node(cards) {
+        if let Some((card, kind)) = self.card_node(cards) {
             let kept = self.worker.library.get(kind);
             let kept = kept.is_some_and(|kept| kept.listed);
-            list.push(self.code_choice(kind).able(kept));
+            list.push(self.code_choice(kind, Some(card)).able(kept));
             list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
             list.push(export);
         } else if let [group] = cards {

@@ -5,9 +5,9 @@ const size = 124, c = size / 2, collar = c - 7, cap = collar - 9;
 function plunger(down) {
   const { linear } = gp, lift = instruments.travel("pressed", down ? 1 : 7, down ? 85 : 215), top = c - lift;
   return instruments.face(size, size, ({ draw, path }) => {
-    draw.circle(c, c, collar, { fill: linear("#383a39", "#111210"), shadow: { y: 3, blur: 4, color: "#10141766" } });
+    draw.circle(c, c, collar, { fill: linear("#383a39", "#111210"), shadow: { y: 2, blur: 2, color: "#10141780" } });
     draw.circle(c, c, collar - 3, { fill: "#0b0c0b", stroke: "#55554a" });
-    draw.circle(c, c, cap, { fill: "#810f0b", shadow: { y: lift, blur: lift + 2, color: "#150500b0" } });
+    draw.circle(c, c, cap, { fill: "#810f0b", shadow: { y: lift - 1, blur: lift / 2, color: "#150500b0" } });
     draw.circle(c, top, cap, { fill: linear("#ff7658", "#bf170c"), stroke: "#b81d0a" });
     draw.circle(c, top, cap - 2, { fill: linear("#ff4125", "#e71b0d"), stroke: "#ff5d3c" });
     for (const r of [cap * 0.4, cap * 0.68]) for (const offset of [1, 0]) {

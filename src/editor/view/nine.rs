@@ -394,7 +394,9 @@ impl Editor {
         };
         let far = (at - choices.from).magnitude() as f32;
         let held = choices.held && pressed == Some(MouseButton::Right);
-        let moved = choices.moved || far > STILL;
+        let aside = (choices.center - choices.from).magnitude() as f32 > HEART / 2.;
+        let still = if aside { 3. * STILL } else { STILL };
+        let moved = choices.moved || far > still;
         let nine = self.nine(choices, cx);
         let mark = if !moved {
             choices.mark

@@ -171,16 +171,21 @@ impl Wish<'_> {
             let media = matches!(self, Self::Seat(want) if want.is_media());
             media && node.interface.outputs.is_empty()
         };
+        let again = |node: &NodeKind| match self {
+            Self::Seat(want) => want.is_remade_by(&node.interface),
+            Self::Any => false,
+        };
         let nodes = shelved(library, labels).into_iter();
         let nodes = nodes.filter(|(key, _)| listed(key));
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
-                Some(((!(grade.sure() && ends(node)), grade, breadth), key))
+                let last = !(grade.sure() && ends(node));
+                Some(((last, grade, again(node), breadth), key))
             })
             .collect();
         nodes.sort_by_key(|(place, _)| *place);
-        let sure = nodes.partition_point(|((_, grade, _), _)| grade.sure());
+        let sure = nodes.partition_point(|((_, grade, ..), _)| grade.sure());
         nodes.truncate(sure.max(FEW));
         let radio = library.iter().filter(|(key, node)| {
             node.interface.wave().is_some()

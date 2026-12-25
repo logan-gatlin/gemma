@@ -73,6 +73,11 @@ impl Field {
         }
     }
 
+    fn numeric(&self) -> bool {
+        let rules = self.rules.as_ref();
+        rules.is_some_and(|rules| rules["words"] != true)
+    }
+
     pub fn placed(node: &str, edit: &surface::Edit) -> Self {
         let target = Target::new(node, &edit.binding);
         Self {
@@ -118,12 +123,12 @@ impl Input {
     }
 
     pub fn numeric(&self) -> bool {
-        matches!(self, Self::Field(field) if field.rules.is_some())
+        matches!(self, Self::Field(field) if field.numeric())
     }
 
     fn room(&self) -> usize {
         match self {
-            Self::Field(field) if field.rules.is_none() => LONGEST_TEXT,
+            Self::Field(field) if !field.numeric() => LONGEST_TEXT,
             Self::Field(_) => 256,
             _ => LONGEST_NAME,
         }
@@ -398,7 +403,7 @@ impl Entry {
         put: impl FnOnce(&mut Buffer, &str),
     ) -> Result<(), &'static str> {
         let signs: &[char] = match &self.target {
-            Input::Field(field) if field.rules.is_none() => &['\n', '\t'],
+            Input::Field(field) if !field.numeric() => &['\n', '\t'],
             _ => &[],
         };
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -474,9 +479,9 @@ impl Entry {
                 });
             }
             Input::Field(field) => {
-                let text = match field.rules {
-                    Some(_) => decimal_point(&text),
-                    None => text.into(),
+                let text = match field.numeric() {
+                    true => decimal_point(&text),
+                    false => text.into(),
                 };
                 worker.hand_over(field, "type", &text);
             }

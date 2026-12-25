@@ -178,11 +178,7 @@ impl Editor {
             choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 5, pastes()),
             choice("a", "Ctrl+A", "Select all", Art::Dots, CREAM, 8, true),
         ];
-        list.extend(control.map(|control| {
-            let choice = self.mount_choice(control);
-            let art = choice.art;
-            choice.placed(art, VIOLET, 7)
-        }));
+        list.extend(control.map(|control| self.mount_choice(control)));
         if matches!(writing, Writing::Code) {
             list.extend([
                 choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6, true),

@@ -296,3 +296,21 @@ async fn a_record_takes_a_block_of_cells() {
     let record = json!({"city": 1.5, "file": "gone", "city 1": null});
     assert_eq!(pasted("record", &blocks, "record").await, record);
 }
+
+#[tokio::test]
+async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
+    let engine = reader("table").await;
+    let config = json!({"table": {"names": [""], "rows": [["1,5"], ["x"], ["7"]]}});
+    let nodes = json!({"nodes": [{"id": "node", "kind": "table", "config": config}]});
+    let mut live = engine
+        .live(&serde_json::from_value(nodes).unwrap())
+        .unwrap();
+    let mut act = |name: &str, event| live.ui_action("node", name, &event).unwrap();
+    let drag = json!({"gesture": "drag", "begin": true, "binding": "table", "path": "/rows/0/0", "rules": {"words": true}, "pixels": 6, "room": 90, "fine": 1});
+    let rows = act("fill", drag)["table"]["rows"].clone();
+    assert_eq!(rows, json!([["1,8"], ["x"], ["7"]]));
+    act("move", json!({"gesture": "drag", "begin": true, "data": 0}));
+    let away = json!({"gesture": "drag", "dy": 47, "data": 0});
+    let rows = act("move", away)["table"]["rows"].clone();
+    assert_eq!(rows, json!([["x"], ["7"], ["1,5"]]));
+}

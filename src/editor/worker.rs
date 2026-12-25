@@ -146,6 +146,7 @@ pub enum Edit {
     Add(String, Pos),
     AddTo(String, String, Pos),
     Swap(String, String, Pos),
+    Wear(String, String),
     Paste(Box<Paste>),
     Fit(Box<Fit>),
     Plug(Box<Edit>, Vec<WireSource>),
@@ -225,6 +226,7 @@ impl Edit {
             Self::Plug(edit, _) => return edit.name(),
             Self::Add(..) | Self::AddTo(..) => "add node",
             Self::Swap(..) => "replace node",
+            Self::Wear(..) => "use the copy",
             Self::Paste(paste) => paste.name,
             Self::Fit(fit) => match fit.goal {
                 Goal::Add { .. } => "add variant",
@@ -514,6 +516,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Add(..)
             | Edit::AddTo(..)
             | Edit::Swap(..)
+            | Edit::Wear(..)
             | Edit::Paste(_)
             | Edit::Fit(_)
             | Edit::Delete(_)
@@ -568,6 +571,10 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .map_err(Refusal::from)
             .and_then(|kind| doc.swap(&id, &kind))
             .map(|id| edited.added = Some((id, p))),
+        Edit::Wear(id, kind) => catalog
+            .ensure(doc, &kind)
+            .map_err(Refusal::from)
+            .and_then(|()| doc.wear(&id, &kind)),
         Edit::Paste(paste) => paste
             .make(doc, catalog)
             .map(|new| edited.pasted = Some(Box::new(new)))
@@ -2683,13 +2690,13 @@ impl Worker {
                 }
                 if let Some(library) = library {
                     self.library = library;
-                    for (old, node) in self.snapshot.graph.nodes.iter().zip(&snapshot.graph.nodes) {
-                        if old.id == node.id && (replaced || old.kind != node.kind) {
-                            self.previews.errors.remove(&node.id);
-                            self.previews
-                                .displays
-                                .insert(node.id.clone(), self.library[&node.kind].display.clone());
-                        }
+                }
+                for (old, node) in self.snapshot.graph.nodes.iter().zip(&snapshot.graph.nodes) {
+                    if old.id == node.id && (replaced || old.kind != node.kind) {
+                        self.previews.errors.remove(&node.id);
+                        self.previews
+                            .displays
+                            .insert(node.id.clone(), self.library[&node.kind].display.clone());
                     }
                 }
                 self.previews

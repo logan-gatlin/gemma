@@ -54,9 +54,16 @@ impl Want {
     }
 }
 
+struct Heir {
+    card: String,
+    stem: String,
+    made: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Panel {
     running: Option<Action>,
+    heir: Option<Heir>,
     review: Option<String>,
     pub report: Option<String>,
 }
@@ -151,6 +158,7 @@ impl Editor {
         &mut self,
         want: Want,
         owner: String,
+        card: Option<String>,
         name: String,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -179,6 +187,9 @@ impl Editor {
             }
         };
         self.shut_popup(window, cx);
+        if !self.worker.managing() {
+            self.authoring.packages.heir = card.and_then(|card| self.heir(card, &action));
+        }
         self.manage(action);
         cx.notify();
     }
@@ -328,6 +339,43 @@ impl Editor {
         }
     }
 
+    fn heir(&self, card: String, action: &Action) -> Option<Heir> {
+        let Action::Fork { name, .. } = action else {
+            return None;
+        };
+        let (_, id) = split(&self.node_definition(&card)?.stem);
+        Some(Heir {
+            stem: format!("{name}#{id}"),
+            card,
+            made: false,
+        })
+    }
+
+    pub(super) fn meet_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let heir = self.authoring.packages.heir.as_ref();
+        let Some(Heir { card, stem, .. }) = heir.filter(|heir| heir.made) else {
+            return;
+        };
+        let card = card.clone();
+        let mut library = self.worker.library.iter();
+        let found = library.find(|(_, node)| node.listed && node.stem == *stem);
+        let Some(kind) = found.map(|(kind, _)| kind.clone()) else {
+            if self.worker.settled() {
+                self.authoring.packages.heir = None;
+            }
+            return;
+        };
+        self.authoring.packages.heir = None;
+        if self.worker.snapshot.node(&card).is_none() {
+            return;
+        }
+        self.worker.queue(Edit::Wear(card.clone(), kind.clone()));
+        if self.picker.is_some() && self.popup.is_none() && !self.authoring.editing() {
+            self.leave_picker();
+            self.edit_node(&kind, Some(card), window, cx);
+        }
+    }
+
     pub(in crate::editor) fn package_result(&mut self, cx: &mut Context<Self>) {
         let Some(result) = self.worker.package_message.take() else {
             return;
@@ -346,11 +394,15 @@ impl Editor {
             (action, Ok(text)) => {
                 if let Some(Action::Create(name) | Action::Fork { name, .. }) = action {
                     state.report = None;
+                    if let Some(heir) = &mut state.heir {
+                        heir.made = true;
+                    }
                     self.show_package(Some(name), cx);
                 }
                 self.say(None, text, cx);
             }
             (action, Err(error)) => {
+                state.heir = None;
                 if matches!(action, Some(Action::Review(_))) {
                     self.popup = None;
                 }

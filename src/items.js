@@ -134,10 +134,11 @@ export default (api) => {
   const readerOf = list => isPacked(list) ? { columns: list.columns, read: list.layout.read } : { columns: list, read: at };
 
   function sweeperOf(ports, shared, names, keeps) {
-    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
+    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "trail", "depth", "ids", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
       ${all(names, k => `const { columns: o${k}, layout: { write: write${k}, move: move${k} } } = outs[${k}], q${k} = past?.[${k}].columns;`)}
+      let first = true;
       for (let i = from; i < count; i++) {
         const place = ${keeps ? "" : "before === null ? -1 : "}placeOf(i);
         let value;
@@ -150,7 +151,7 @@ export default (api) => {
           }
         }
         if (value === undefined) {
-          spot(i);
+          trail[depth] = ids === null ? i : ids[i];
           const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
           context.inputs = draft.inputs = inputs;
           ${keeps ? "const last = context.previous = draft.last = recall(place); draft.state = last === null ? null : last.state; draft.rest = false; draft.quiet = i !== chosen;" : ""}
@@ -162,9 +163,12 @@ export default (api) => {
         }
         if (value === null) { ${all(names, k => `outs[${k}].skip(i);`)} continue; }
         if (typeof value !== "object") return i;
-        let n = 0;
-        for (const name in value) n++;
-        if (n !== ${names.length}) return i;
+        if (first) {
+          let n = 0;
+          for (const name in value) n++;
+          if (n !== ${names.length}) return i;
+          first = false;
+        }
         ${all(names, (k, name) => `const x${k} = value[${name}]; if (x${k} === null) outs[${k}].skip(i); else if (!write${k}(o${k}, i, x${k})) return i;`)}
       }
       return count;`);
@@ -294,7 +298,7 @@ export default (api) => {
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
         const alike = reusable && lists.every(({ layout }, k) => layout === before[k]?.layout) ? before : null;
         const easy = alike && !looks && !old.passing.length && !earlier.size && !waited.size && !spoken.size && past.every((list, k) => isPacked(list) && list.layout === kinds[k]);
-        const own = new Array(count), were = old?.items ? place => old.items[place].state : place => at(old.states, place);
+        const own = keeps ? new Array(count) : [], were = old?.items ? place => old.items[place].state : place => at(old.states, place);
         for (let i = 0; keeps && i < from; i++) own[i] = kept[i]?.state ?? null;
         function keep(i) {
           const { state } = only;
@@ -322,7 +326,7 @@ export default (api) => {
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
         sweeper ??= sweeperOf(ports, shared, names, keeps);
-        const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
+        const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, spot(depth, null), depth, ids, fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
         if (!settle(def)) spoiled();
         if (only.point) draft.point = only.point;
         if (to === count) {

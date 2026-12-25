@@ -345,9 +345,9 @@ const instruments = (() => {
     });
     const whole = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
     const put = (element, x, y, w, h) => whole.child(element.absolute().left(x).top(y).size(w, h));
-    const cell = (box, text, edit, { color = ink, size = 14, side } = {}) => put(gp.text(text).paddingX(7).rounded(3).fontSize(size).color(color).truncate()
+    const cell = (box, text, edit, { color = ink, size = 14, side, format } = {}) => put(gp.text(text).paddingX(7).rounded(3).fontSize(size).color(color).truncate()
       .style({ ...(color === odd && { bg: gp.fade(amber, 0.25) }), text: { line_height: length(box[3]), ...(side && { text_align: side }) } })
-      .hover({ bg: touched }).edit(edits.binding, { ...edit, action: edits.action }), ...box);
+      .hover({ bg: touched }).edit(edits.binding, { ...edit, action: edits.action, ...format && { format, words: true } }), ...box);
     return {
       whole, put, cell,
       name: (box, name, title, edit, look) => cell(box, name || title, edit, { ...look, color: !name ? "#7b8584" : name === title ? ink : odd }),

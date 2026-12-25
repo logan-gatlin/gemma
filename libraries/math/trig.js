@@ -10,7 +10,7 @@ const names = Object.keys(functions);
 
 function sample(name, degrees) {
   const angle = degrees % 360, quarter = angle / 90, i = (quarter + 4) % 4, radians = angle * Math.PI / 180;
-  const [sin, cos] = Number.isInteger(quarter) ? [[0, 1, 0, -1][i], [1, 0, -1, 0][i]] : [Math.sin(radians), Math.cos(radians)];
+  const right = Number.isInteger(quarter), sin = right ? [0, 1, 0, -1][i] : Math.sin(radians), cos = right ? [1, 0, -1, 0][i] : Math.cos(radians);
   const result = functions[name].of(sin, cos);
   return Number.isFinite(result) ? result : null;
 }

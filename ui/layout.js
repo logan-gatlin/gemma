@@ -1,9 +1,4 @@
-const { spacing, corners } = host, fieldSize = { ...host.fieldSize };
-function narrower(width, make) {
-  const kept = fieldSize.width;
-  fieldSize.width = width;
-  try { return make(); } finally { fieldSize.width = kept; }
-}
+const { fieldSize, spacing, corners } = host;
 
 function slot({ width, height, grow = false }, root) {
   dimensionPx(width, "Slot width");
@@ -72,14 +67,14 @@ function replaceAt(value, path, next) {
 }
 
 const numberProfiles = Object.create(null);
-function numberRules({ format = "default", unit, from, min, max, step }) {
+function numberRules({ format = "default", unit, from, min, max, step, words }) {
   if (typeof format !== "string" || !numberProfiles[format]) throw TypeError("Unknown number format " + format);
   const limits = [min, max, step].filter(n => n !== undefined);
   if (![from ?? 0, ...limits].every(Number.isFinite) || min > max || step <= 0)
     throw RangeError("Expected finite limits and a positive step");
   if (step !== undefined && !["default", "integer"].includes(format)) throw TypeError("The number format " + format + " has its own step");
   if (format === "integer" && !limits.every(Number.isSafeInteger)) throw TypeError("Expected whole limits and a whole step");
-  return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step });
+  return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step, words });
 }
 
 const ui = (() => {
@@ -179,7 +174,7 @@ const roomBeside = (widget, spans) => spans.reduce((sum, span) => sum + span, (w
 const leastOf = ({ type, label, groups }) => Math.min(mostPane, type === "select" ? Math.max(label ? wordWidth(label) : 0, abreast(groups, atLeast)) : label ? paneFor(label) : 0);
 function spanOf(widget, open = 0) {
   if (widget?.type === "ports") return spanOf(widget.widget, open);
-  if (panes.has(widget?.type)) return widget.width ?? (open && Math.max(open, leastOf(widget)));
+  if (panes.has(widget?.type)) return widget.width ?? (open && Math.max(open + (widget.inset ?? 0), leastOf(widget)));
   const spans = (widget?.children ?? []).map(child => spanOf(child, open));
   if (widget?.type !== "row") return widget?.width ?? Math.max(0, ...spans);
   return spans.length && spans.every(Boolean) ? roomBeside(widget, spans) : 0;
@@ -212,22 +207,10 @@ function compose(whole, context, beside = []) {
 
 const bare = widget => widget?.type === "ports" ? bare(widget.widget) : widget;
 const within = (widgets, [first, ...rest]) => rest.reduce((widget, i) => bare(widget)?.children?.[i], widgets[first]);
-function tallOf(widget) {
-  const { type, height, gap = spacing.normal, children } = bare(widget);
-  if (type === "column") return children.reduce((sum, child) => sum + tallOf(child) + gap, -gap);
-  return type === "row" ? Math.max(0, ...children.map(tallOf)) : type === "textEditor" ? Infinity : height ?? fieldSize.height;
-}
-function alone(widget, { label, room }, narrow, context) {
-  const { width, ...own } = bare(widget), inside = panes.has(own.type) && !own.sign;
-  if (inside || own.type === "textEditor") return { widget: inside ? fit({ ...own, label }, room, context) : { ...own, label }, left: 0, named: true };
-  const left = label && room >= fieldSize.width && tallOf(own) <= 34 ? Math.max(84, Math.ceil(wordWidth(label)) + 12) : 0, rest = room - left;
-  const free = widget => widget.sign ? { ...widget, label: "" } : widget;
-  const slim = left && narrower(rest, () => {
-    const slim = narrow();
-    return slim && fit(free(bare(slim)), rest, context);
-  });
-  if (slim && spanOf(slim) <= rest) return { widget: slim, left, named: true };
-  return { widget: fit(free(bare(widget)), room, context), left: 0, named: !label };
+function alone(widget, room, context) {
+  const { width, ...own } = bare(widget), pane = panes.has(own.type);
+  const free = pane || own.type === "textEditor" ? { ...own, label: "" } : bare(widget);
+  return { widget: fit(free, room, context), least: spanOf(free, leastPane) };
 }
 
 function partsOf(widgets, { config, labels, groups, words, several, out }) {
@@ -267,7 +250,7 @@ function partsOf(widgets, { config, labels, groups, words, several, out }) {
       if (!settings.size && found.input.size > 1) return;
       if (about !== undefined) return labels[about] ?? words(about);
     };
-    parts.push(given({ key: times > 1 ? key + "#" + times : key, path, name: print() }));
+    parts.push(given({ key: times > 1 ? key + "#" + times : key, path, name: print(), sets: [...settings, ...found.learn] }));
   };
   const fed = ends => ends.some(({ input }) => input), strip = child => child.type === "ports" && fed(child.ends);
   const split = (widget, path, ends) => {

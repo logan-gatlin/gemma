@@ -244,6 +244,7 @@ pub(super) enum Art {
     Factory,
     More,
     Package,
+    Globe,
     Update,
     Tree,
     Version,
@@ -708,6 +709,23 @@ impl Art {
                 on.turned(26. * h, (80., 36.), |on| {
                     on.bar(CREAM, [51., 22., 31., 14.], 0.)
                 });
+            }
+            Self::Globe => {
+                let middle = (50., 46.);
+                on.disc(ROYAL, middle, 34.);
+                for wide in [15. + 10. * h, 15. - 10. * h] {
+                    let half = |wide: f32, from, to| {
+                        let arc = Sheet::arc((0., 0.), 1., from, to);
+                        arc.map(move |(x, y)| (50. + wide * x, 46. + 33. * y))
+                    };
+                    for (from, to) in [(-90., 90.), (90., 270.)] {
+                        let inner = half((wide - 4.).max(0.), to, from);
+                        on.shape(CREAM, half(wide.max(2.), from, to).chain(inner));
+                    }
+                }
+                for (y, half) in [(30., 29.), (46., 33.), (62., 29.)] {
+                    on.bar(CREAM, [50. - half, y - 2., 2. * half, 4.], 0.);
+                }
             }
             Self::Tree => {
                 on.shape(INK, [(47., 24.), (53., 24.), (84., 66.), (16., 66.)]);

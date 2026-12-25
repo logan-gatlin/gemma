@@ -436,6 +436,14 @@ impl Document {
         Ok(new_id)
     }
 
+    pub fn wear(&mut self, id: &str, kind: &str) -> Result<(), Refusal> {
+        let mut graph = self.graph.clone();
+        let mut nodes = graph.nodes.iter_mut();
+        nodes.find(|node| node.id == id).ok_or(NODE_GONE)?.kind = kind.into();
+        self.recode(&graph)
+            .map_err(|error| self.refuse(error, &graph))
+    }
+
     pub fn delete(&mut self, ids: &HashSet<String>) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         let inside = ids.iter().flat_map(|id| self.graph.contents(id));

@@ -232,6 +232,22 @@ fn legend(interface: &Interface) -> Div {
         .children(roles.into_iter().map(entry))
 }
 
+impl Showroom {
+    pub(super) fn reach_variants(&mut self) -> bool {
+        if self.ahead == 0 || self.unread || self.reading.is_some() {
+            return false;
+        }
+        self.ahead -= 1;
+        if self.ahead == 0
+            && let Some(at) = self.seen.get(READY).or(self.seen.get(CHANNELS))
+        {
+            let most = f32::from(self.leaf.max_offset().y);
+            self.travel.go(at - 80., most);
+        }
+        true
+    }
+}
+
 impl Editor {
     pub(super) fn sheet(&mut self, live: bool, now: Instant, cx: &mut Context<Self>) -> Div {
         let space = self.showroom.space;

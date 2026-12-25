@@ -2,7 +2,7 @@ export default () => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, TURNS = 16, GLANCE = 256, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
-  const holes = new WeakSet(), nests = new WeakSet(), views = new WeakMap(), owners = new WeakMap(), lent = new Map(), proven = new WeakMap();
+  const holes = new WeakSet(), nests = new WeakSet(), views = new WeakMap(), owners = new WeakMap(), lent = new Map(), sure = new Set(), proven = new WeakMap();
   const tables = new WeakMap(), values = new WeakMap(), columns = new WeakMap(), tokens = new WeakMap(), gaps = new WeakSet(), alone = new WeakMap();
 
   const sizeOf = width => width > 0 ? width : 1;
@@ -13,7 +13,11 @@ export default () => {
   const none = x => x === undefined || x !== x;
   const empty = (data, width, i, loose) => width < 0 ? data[i] = loose ? null : undefined : data.fill(loose ? Infinity : NaN, i * sizeOf(width), (i + 1) * sizeOf(width));
   const bytes = ({ buffer, byteOffset, byteLength }) => new Uint8Array(buffer, byteOffset, byteLength);
-  const same = (a, b) => a === b || !a.desk && !b.desk && a.length === b.length &&
+  function apart(a, b) {
+    for (let i = 0; i < 8 && i < a.length; i++) if (a[i] !== b[i] && a[i] === a[i]) return true;
+    return false;
+  }
+  const same = (a, b) => a === b || !a.desk && !b.desk && a.length === b.length && !apart(a, b) &&
     (Array.isArray(a) ? a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
 
   const opened = new WeakMap();
@@ -170,7 +174,7 @@ export default () => {
     const { length } = list;
     if (length < LONG) return;
     const owner = owners.get(list);
-    if (owner?.holds(list)) return owner;
+    if (owner && (sure.has(list) || owner.holds(list))) return owner;
     const first = list[0] ?? list.find(item => item !== null);
     function filled(layout) {
       if (!layout) return;
@@ -422,17 +426,18 @@ export default () => {
   }
 
   function intact(packed, list, reader) {
-    const { length } = packed;
-    if (length <= GLANCE || !reader) return packed.holds(list);
+    const { length } = packed, all = () => packed.holds(list) && !!sure.add(list);
+    if (length <= GLANCE || !reader) return all();
     if (!proven.has(list)) proven.set(list, { from: 0, readers: new WeakSet() });
     const known = proven.get(list), { from, readers } = known;
-    if (!readers.has(reader)) return !!readers.add(reader) && packed.holds(list);
+    if (!readers.has(reader)) return !!readers.add(reader) && all();
     const to = Math.min(length, from + Math.max(GLANCE, Math.ceil(length / TURNS)));
     known.from = to % length;
     return packed.holds(list, from, to);
   }
 
   function settle(reader) {
+    sure.clear();
     if (!lent.size) return true;
     let whole = true;
     for (const [packed, list] of lent) {

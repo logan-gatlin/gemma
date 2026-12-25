@@ -118,7 +118,7 @@ impl Editor {
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 if let Petal::Ask(want, owner) = &item {
-                    this.name_package(*want, owner.clone(), e.position, window, cx);
+                    this.name_package(*want, owner.clone(), None, e.position, window, cx);
                 }
             }),
         )

@@ -10,6 +10,12 @@ pub struct Tracked<T> {
     edits: u64,
 }
 
+impl<T> Tracked<T> {
+    pub fn edits(&self) -> u64 {
+        self.edits
+    }
+}
+
 impl<T> Deref for Tracked<T> {
     type Target = T;
 
