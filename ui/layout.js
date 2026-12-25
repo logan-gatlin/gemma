@@ -1,4 +1,9 @@
-const { fieldSize, spacing, corners } = host;
+const { spacing, corners } = host, fieldSize = { ...host.fieldSize };
+function narrower(width, make) {
+  const kept = fieldSize.width;
+  fieldSize.width = width;
+  try { return make(); } finally { fieldSize.width = kept; }
+}
 
 function slot({ width, height, grow = false }, root) {
   dimensionPx(width, "Slot width");
@@ -199,8 +204,73 @@ function fit(widget, room, context, inset = insetOf([widget], room)) {
   const share = Math.floor(2 * (room - roomBeside(widget, spans)) / open) / 2;
   return { ...widget, children: widget.children.map((child, i) => fit(child, spans[i] || Math.max(share, spanOf(child, leastPane)), context)) };
 }
-function compose(widgets, context, words, beside = []) {
-  const whole = widgets.map(widget => expand(widget, context, words)), room = Math.max(fieldSize.width, ...[...beside, ...whole].map(widget => spanOf(widget, leastPane)));
+function compose(whole, context, beside = []) {
+  const room = Math.max(fieldSize.width, ...[...beside, ...whole].map(widget => spanOf(widget, leastPane)));
   const inset = insetOf(whole, room);
   return whole.map(widget => fit(widget, room, context, inset));
+}
+
+const bare = widget => widget?.type === "ports" ? bare(widget.widget) : widget;
+const within = (widgets, [first, ...rest]) => rest.reduce((widget, i) => bare(widget)?.children?.[i], widgets[first]);
+function tallOf(widget) {
+  const { type, height, gap = spacing.normal, children } = bare(widget);
+  if (type === "column") return children.reduce((sum, child) => sum + tallOf(child) + gap, -gap);
+  return type === "row" ? Math.max(0, ...children.map(tallOf)) : type === "textEditor" ? Infinity : height ?? fieldSize.height;
+}
+function alone(widget, { label, room }, narrow, context) {
+  const { width, ...own } = bare(widget), inside = panes.has(own.type);
+  if (inside || own.type === "textEditor") return { widget: inside ? fit({ ...own, label }, room, context) : { ...own, label }, left: 0, named: true };
+  const left = label && room >= fieldSize.width && tallOf(own) <= 34 ? Math.max(84, Math.ceil(wordWidth(label)) + 12) : 0, rest = room - left;
+  const slim = left && narrower(rest, () => {
+    const slim = narrow();
+    return slim && fit(bare(slim), rest, context);
+  });
+  if (slim && spanOf(slim) <= rest) return { widget: slim, left, named: true };
+  return { widget: fit(bare(widget), room, context), left: 0, named: !label };
+}
+
+function partsOf(widgets, { config, labels, groups, words }) {
+  const parts = [], known = new Map();
+  const add = (widget, path, ends) => {
+    const found = { input: new Set(), binding: new Set(), action: new Set(), output: new Set() };
+    const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
+    const end = ({ input, output }) => { mark("input", input); mark("output", output); };
+    const act = action => { mark("binding", action?.binding ?? action?.data?.binding); if (action?.type === "action") mark("action", action.name); };
+    const element = ({ anchors = [], press, drag, edit, children = [] }) => {
+      anchors.forEach(end);
+      [press, drag, edit].forEach(act);
+      children.forEach(element);
+    };
+    const walk = widget => {
+      widget.ends?.forEach(end);
+      mark("binding", widget.binding);
+      if (widget.source) mark(widget.source.kind, widget.source.key);
+      if (widget.root) element(widget.root);
+      if (widget.widget) walk(widget.widget);
+      widget.children?.forEach(walk);
+    };
+    ends.forEach(end);
+    walk(widget);
+    const [input, binding, action, output] = Object.values(found).map(([first]) => first), own = bare(widget), pane = panes.has(own.type);
+    if (input !== undefined && Object.hasOwn(groups, input)) return;
+    const settings = new Set([...[...found.input].filter(key => Object.hasOwn(config, key)), ...found.binding]), about = input ?? binding;
+    const key = input ?? (binding !== undefined ? binding + (own.path ?? "") : action !== undefined ? "!" + action : output !== undefined ? ">" + output : "screen");
+    const times = (known.get(key) ?? 0) + 1;
+    known.set(key, times);
+    const print = () => {
+      if (settings.size > 1 || !settings.size && found.input.size > 1) return;
+      if (own.label) return own.label;
+      if (about !== undefined) return labels[about] ?? words(about);
+      return pane && output !== undefined ? words(output) : action === undefined ? undefined : "";
+    };
+    parts.push(given({ key: times > 1 ? key + "#" + times : key, path, name: print() }));
+  };
+  const split = (widget, path, ends) => {
+    if (widget.type === "ports") split(widget.widget, path, [...ends, ...widget.ends]);
+    else if (widget.type === "column" && !ends.some(({ input }) => input)) widget.children.forEach((child, i) => split(child, [...path, i], []));
+    else add(widget, path, ends);
+  };
+  widgets.forEach((widget, i) => split(widget, [i], []));
+  if (parts.length === 1) delete parts[0].name;
+  return parts;
 }

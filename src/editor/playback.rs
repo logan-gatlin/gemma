@@ -567,6 +567,7 @@ impl Playback {
         let progress = if leap {
             live.leap_to(target)
         } else {
+            self.speaker.listen(live);
             live.play_to(target, self.slice)
         };
         self.take_in(live, dispatch, progress)

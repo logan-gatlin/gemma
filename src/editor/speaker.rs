@@ -52,7 +52,12 @@ impl Speaker {
             let due = due(beat.tick as f64 / hz);
             session.beat(beat, due);
         }
-        live.hear(session.rate(), session.heard());
+    }
+
+    pub fn listen(&self, live: &mut LiveGraph) {
+        if let Some((_, session)) = &self.session {
+            live.hear(session.rate(), session.heard());
+        }
     }
 
     pub fn rest(&mut self) {

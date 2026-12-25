@@ -1,7 +1,16 @@
-use super::*;
+use super::{
+    palette::{
+        ASH, CORNER, CREAM, CREASE, DROP_DARK, FADED, FIELD, HEADING, INK, LOW, ORANGE, PRESS,
+        ROYAL, SAYING, SLIP, TOP, WORD, blend,
+    },
+    *,
+};
 pub(super) use gemma::ui_metrics::{AMBER, MINT, RED};
-use gpui::SharedString;
-use gpui_component::input::{Input, InputState};
+use gpui::{App, BoxShadow, Entity, SharedString};
+use gpui_component::{
+    Theme, ThemeMode,
+    input::{Input, InputState},
+};
 
 pub(super) const BG: u32 = 0x101216;
 pub(super) const PANEL: u32 = 0x191c22;
@@ -12,6 +21,24 @@ pub(super) const MUTED: u32 = 0xa1a9b9;
 pub(super) const TEXT: u32 = 0xf1f4fa;
 pub(super) const BLUE: u32 = 0x75baff;
 pub(super) const VEIL: u32 = 0x06090ebd;
+
+impl Editor {
+    pub(super) fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
+        let mut font = gpui::font(fonts::TEXT);
+        font.weight = weight;
+        self.typography.line(text, size, font).into()
+    }
+
+    pub fn dress(cx: &mut App) {
+        Theme::change(ThemeMode::Dark, None, cx);
+        Theme::update(cx, |theme| {
+            theme.font_family = fonts::TEXT.into();
+            theme.mono_font_family = fonts::CODE.into();
+            theme.caret = rgb(ROYAL).into();
+            theme.selection = gpui::Hsla::from(rgb(ROYAL)).opacity(0.3);
+        });
+    }
+}
 
 pub(super) fn row() -> Div {
     div().flex().items_center()
@@ -32,31 +59,91 @@ pub(super) fn muted(text: impl Into<String>) -> Div {
         .child(text.into())
 }
 
+pub(super) fn sheet() -> Div {
+    column()
+        .rounded(px(10.))
+        .bg(rgb(PANEL))
+        .border_1()
+        .border_color(rgb(EDGE))
+        .shadow_lg()
+        .text_size(px(13.))
+        .occlude()
+}
+
+pub(super) fn one_line(text: Div) -> Div {
+    text.min_w_0().truncate()
+}
+
+pub(super) fn bold(text: impl Into<String>, size: f32) -> Div {
+    div()
+        .font_family(fonts::TITLE)
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(size))
+        .child(text.into())
+}
+
+pub(super) fn headline(text: impl Into<String>) -> Div {
+    bold(text, HEADING)
+}
+
+pub(super) fn said(text: impl Into<String>) -> Div {
+    div()
+        .text_size(px(SAYING))
+        .text_color(rgb(FADED))
+        .child(text.into())
+}
+
+fn dark() -> gpui::Hsla {
+    gpui::Hsla::from(rgb(INK)).opacity(DROP_DARK)
+}
+
+pub(super) fn cast(depth: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.), px(depth), dark())]
+}
+
+pub(super) fn under_bar() -> Div {
+    let strip = div().absolute().top(px(BAR)).left_0().right_0();
+    strip.h(px(LOW)).bg(dark())
+}
+
+fn pill(text: impl Into<String>) -> Div {
+    row()
+        .relative()
+        .flex_none()
+        .justify_center()
+        .h(px(PRESS))
+        .px(px(14.))
+        .rounded_full()
+        .child(bold(text, WORD))
+}
+
 pub(super) fn button<T: 'static>(
     text: impl Into<String>,
-    main: bool,
+    face: u32,
     cx: &Context<T>,
     press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Div {
-    let (face, lit, ink) = if main {
-        (BLUE, 0x98ccff, BG)
-    } else {
-        (LIT, 0x404957, TEXT)
-    };
-    row()
-        .flex_none()
-        .justify_center()
-        .h(px(28.))
-        .px(px(10.))
-        .rounded(px(6.))
+    pill(text)
         .bg(rgb(face))
-        .hover(move |s| s.bg(rgb(lit)))
+        .hover(move |s| s.bg(rgb(blend(face, INK, 0.1))))
         .cursor_pointer()
-        .text_color(rgb(ink))
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(text.into())
+        .text_color(rgb(INK))
         .on_mouse_down(MouseButton::Left, pressed(cx, press))
+}
+
+pub(super) fn quiet_button<T: 'static>(
+    text: impl Into<String>,
+    cx: &Context<T>,
+    press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Div {
+    pill(text)
+        .hover(|s| s.bg(rgb(CREASE)))
+        .cursor_pointer()
+        .on_mouse_down(MouseButton::Left, pressed(cx, press))
+}
+
+pub(super) fn dead_button(text: impl Into<String>) -> Div {
+    pill(text).cursor_default().text_color(rgb(FADED))
 }
 
 pub(super) fn dot(color: u32) -> Div {
@@ -91,17 +178,14 @@ fn pressed<T: 'static>(
 }
 
 pub(super) fn buttons() -> Div {
-    row().mt(px(4.)).gap(px(7.)).justify_end()
+    row().mt(px(8.)).gap(px(8.))
 }
 
 pub(super) fn line_input(window: &mut Window, cx: &mut Context<InputState>) -> InputState {
     InputState::new(window, cx).context_menu(false)
 }
 
-pub(super) fn written_line(
-    input: &gpui::Entity<InputState>,
-    look: impl FnOnce(Input) -> Input,
-) -> Div {
+pub(super) fn written_line(input: &Entity<InputState>, look: impl FnOnce(Input) -> Input) -> Div {
     let asked = input.clone();
     let line = look(Input::new(input).appearance(false));
     div()
@@ -113,35 +197,98 @@ pub(super) fn written_line(
         })
 }
 
-pub(super) fn field(input: &gpui::Entity<InputState>, apply: Div) -> Div {
-    let input = written_line(input, |line| line.text_size(px(13.)));
-    let input = input.min_w_0().flex_1().rounded(px(6.)).bg(rgb(BG));
-    row().gap(px(6.)).child(input).child(apply)
+fn well() -> Div {
+    row()
+        .flex_1()
+        .min_w_0()
+        .h(px(FIELD))
+        .px(px(12.))
+        .gap(px(8.))
+        .rounded(px(CORNER))
+        .bg(rgb(CREASE))
+        .text_color(rgb(INK))
+        .text_size(px(SAYING))
 }
 
-pub(super) fn sheet() -> Div {
+fn line(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) -> Div {
+    let text = input.read(cx).value();
+    let hint = text.is_empty().then(|| {
+        row()
+            .absolute()
+            .inset_0()
+            .text_color(rgb(FADED))
+            .child(one_line(div()).child(hint))
+    });
+    let line = if live {
+        let look = |line: Input| line.pl_0().pr_0().text_size(px(SAYING));
+        written_line(input, |line| look(line).text_color(rgb(INK)))
+    } else {
+        one_line(div()).child(text)
+    };
+    line.relative().flex_1().min_w_0().children(hint)
+}
+
+pub(super) fn field(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) -> Div {
+    well().child(line(input, hint, live, cx))
+}
+
+pub(super) fn search<T: 'static>(
+    input: &Entity<InputState>,
+    hint: &'static str,
+    live: bool,
+    clear: fn(&mut T, &mut Window, &mut Context<T>),
+    cx: &Context<T>,
+) -> Div {
+    let clears = live && !input.read(cx).value().is_empty();
+    well()
+        .child(symbol("search.svg", px(15.), FADED))
+        .child(line(input, hint, live, cx))
+        .children(clears.then(|| cross(INK, cx, clear).mr(px(-6.))))
+}
+
+pub(super) fn top_row() -> Div {
+    row()
+        .absolute()
+        .top(px(BAR))
+        .left_0()
+        .right_0()
+        .h(px(TOP))
+        .gap(px(8.))
+        .bg(rgb(CREAM))
+        .text_color(rgb(INK))
+        .shadow(cast(LOW))
+        .occlude()
+}
+
+pub(super) fn slip() -> Div {
     column()
-        .rounded(px(10.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .shadow_lg()
-        .text_size(px(13.))
+        .rounded(px(SLIP))
+        .bg(rgb(CREAM))
+        .shadow(cast(LOW))
+        .text_color(rgb(INK))
+        .text_size(px(SAYING))
         .occlude()
 }
 
 pub(super) fn panel(width: f32) -> Div {
-    sheet().w(px(width)).gap(px(8.)).p(px(12.))
+    slip().w(px(width)).gap(px(6.)).px(px(18.)).py(px(16.))
+}
+
+pub(super) fn warning(text: impl Into<String>) -> Div {
+    row()
+        .gap(px(10.))
+        .child(dot(ORANGE))
+        .child(div().min_w_0().child(text.into()))
 }
 
 pub(super) fn question(
-    title: impl Into<String>,
+    head: impl Into<String>,
     notes: impl IntoIterator<Item = String>,
     answers: impl IntoIterator<Item = Div>,
 ) -> Div {
-    panel(340.)
-        .child(label(title))
-        .children(notes.into_iter().map(muted))
+    panel(356.)
+        .child(headline(head))
+        .children(notes.into_iter().map(said))
         .child(buttons().children(answers))
 }
 
@@ -156,11 +303,9 @@ pub(super) fn answered(key: &str, at: &mut usize, count: usize) -> Option<usize>
     None
 }
 
-pub(super) fn answer(button: Div, marked: bool, loses: bool) -> Div {
-    button
-        .border_1()
-        .border_color(rgb(if marked { BLUE } else { LIT }))
-        .when(loses, |s| s.text_color(rgb(RED)))
+pub(super) fn answer(button: Div, marked: bool) -> Div {
+    let ring = div().absolute().inset(px(-4.)).rounded_full().border_2();
+    button.when(marked, |s| s.child(ring.border_color(rgb(INK))))
 }
 
 pub(super) const SOON: Duration = Duration::from_millis(250);
@@ -170,7 +315,7 @@ struct Tip(SharedString);
 impl Render for Tip {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let width = (window.viewport_size().width - px(60.)).clamp(px(64.), px(300.));
-        let tip = tip().m_3().max_w(width).text_color(rgb(TEXT));
+        let tip = tip().m_3().max_w(width);
         div().child(tip.font_family(fonts::TEXT).child(self.0.clone()))
     }
 }
@@ -193,16 +338,14 @@ pub(super) fn complaint(why: &str) -> Div {
 
 pub(super) fn tip() -> Div {
     div()
-        .px(px(9.))
+        .px(px(10.))
         .py(px(5.))
-        .rounded(px(6.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .shadow_md()
-        .text_size(px(12.))
+        .rounded(px(CORNER))
+        .bg(rgb(INK))
+        .text_color(rgb(CREAM))
+        .text_size(px(WORD))
 }
 
-pub(super) fn corner(cross: Div) -> Div {
-    div().absolute().top(px(7.)).right(px(7.)).child(cross)
+pub(super) fn aside(text: impl Into<String>) -> Div {
+    div().text_color(rgb(ASH)).child(text.into())
 }

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, SMALL_WORD, WORD, YELLOW},
+    *,
+};
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
     nodes::{self, Own, Twins},
@@ -10,7 +13,7 @@ use gpui_component::input::{InputEvent, InputState};
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
-const ROW: f32 = 30.;
+const ROW: f32 = 26.;
 
 enum Goal {
     Save {
@@ -39,6 +42,7 @@ pub(in crate::editor::view) struct Naming {
     old: Option<String>,
     work: Option<Task<()>>,
     scroll: ScrollHandle,
+    hint: &'static str,
 }
 
 impl Editor {
@@ -187,11 +191,7 @@ impl Editor {
             Goal::Channel(Ask::Category, _) => "New category",
             _ => "Name",
         };
-        let field = cx.new(|cx| {
-            line_input(window, cx)
-                .placeholder(hint)
-                .default_value(name.clone())
-        });
+        let field = cx.new(|cx| line_input(window, cx).default_value(name.clone()));
         field.update(cx, |field, cx| {
             field.focus(window, cx);
             field.select_all(window, cx);
@@ -218,6 +218,7 @@ impl Editor {
             old: None,
             work: None,
             scroll: ScrollHandle::new(),
+            hint,
         };
         self.open_popup(at, Face::Naming(naming));
         self.foresee(true, cx);
@@ -618,7 +619,7 @@ impl Editor {
                 }
             }
         };
-        let warning = naming.old.clone().map(|old| Refusal::Taken(old).text());
+        let taken = naming.old.clone().map(|old| Refusal::Taken(old).text());
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
@@ -629,17 +630,20 @@ impl Editor {
             Goal::Save { .. } if naming.old.is_some() => "Replace",
             Goal::Save { .. } => "Save",
         };
-        let submit = button(verb, true, cx, |this: &mut Self, window, cx| {
-            if !this.popup_busy() {
-                this.submit_name(window, cx);
-            }
-        });
-        panel(300.)
-            .children(heading.map(|heading: String| label(heading)))
+        let submit = if busy {
+            dead_button(verb)
+        } else {
+            button(verb, YELLOW, cx, Self::submit_name)
+        };
+        let field = field(&naming.field, naming.hint, true, cx);
+        let submit = submit.h(px(FIELD));
+        panel(320.)
+            .p(px(12.))
+            .children(heading.map(|heading: String| headline(heading).px(px(6.))))
             .children(choice)
-            .child(field(&naming.field, submit))
-            .children(naming.notes.iter().cloned().map(muted))
-            .children(warning.map(|text| muted(text).text_color(rgb(AMBER))))
+            .child(row().gap(px(8.)).child(field).child(submit))
+            .children(naming.notes.iter().map(|text| said(text).px(px(6.))))
+            .children(taken.map(|text| warning(text).px(px(6.))))
             .id("naming")
             .into_any_element()
     }
@@ -696,11 +700,11 @@ impl Editor {
             .id(at)
             .flex_none()
             .h(px(ROW))
-            .px(px(9.))
+            .px(px(12.))
             .gap(px(10.))
-            .rounded(px(6.))
+            .rounded_full()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(LIT)))
+            .when(!chosen, |s| s.hover(|s| s.bg(rgb(CREASE))))
             .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                 if let Some(naming) = this.naming()
                     && (*over || naming.hover == Some(at))
@@ -709,18 +713,13 @@ impl Editor {
                     cx.notify();
                 }
             }))
-            .when(chosen, |s| s.bg(rgb(LIT)))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(8.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(if chosen { AMBER } else { DIM }))
-                    .when(chosen, |s| s.bg(rgb(AMBER))),
-            )
-            .child(one_line(div().child(text)).flex_1())
-            .children(group.map(|group| one_line(muted(group.name.clone())).max_w(px(120.))))
+            .when(chosen, |s| s.bg(rgb(INK)).text_color(rgb(CREAM)))
+            .child(one_line(bold(text, WORD)).flex_1())
+            .children(group.map(|group| {
+                let name = one_line(div().child(group.name.clone())).max_w(px(120.));
+                name.text_size(px(SMALL_WORD))
+                    .text_color(rgb(if chosen { ASH } else { FADED }))
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {

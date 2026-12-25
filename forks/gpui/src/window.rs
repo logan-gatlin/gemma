@@ -5356,13 +5356,16 @@ impl Window {
         crate::Recording {
             scene: Rc::new(crate::scene::RecordedScene::new(scene)),
             glyph_generation: self.glyph_cache.generation,
+            opacity: self.element_opacity(),
         }
     }
 
     pub fn paint_recording(&mut self, recording: &crate::Recording, by: Point<Pixels>) -> bool {
         self.invalidator.debug_assert_paint();
 
-        if recording.glyph_generation != self.glyph_cache.generation {
+        if recording.glyph_generation != self.glyph_cache.generation
+            || recording.opacity.to_bits() != self.element_opacity().to_bits()
+        {
             return false;
         }
 

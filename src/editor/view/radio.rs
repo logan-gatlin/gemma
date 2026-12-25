@@ -6,7 +6,6 @@ use super::{
     art::Art,
     flower::HUB,
     instruments::{CONTROL_RADIUS, shadow},
-    library::one_line,
     menu::{Choice, Whose},
     palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink},
     *,

@@ -1,6 +1,7 @@
 mod clip;
 mod desk;
 mod devices;
+mod fit;
 mod kernel;
 mod live;
 mod matroska;
@@ -12,6 +13,7 @@ mod room;
 mod scout;
 #[cfg(test)]
 mod tests;
+mod warm;
 
 pub use clip::{Recording, decode};
 pub use desk::Book;

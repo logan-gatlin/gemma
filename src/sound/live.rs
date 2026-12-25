@@ -1,9 +1,11 @@
 use super::{
-    Beat, Id, Sample,
+    Beat, FILM, Id, Pass, Sample, Tone, Voice,
     desk::{Book, Desk, Files, Part, Span},
+    kernel::Kernel,
     mixer::{Change, Mixer, Shot},
+    warm::{self, Grip},
 };
-use rtrb::{Consumer, Producer, RingBuffer};
+use rtrb::{Consumer, Producer};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -14,7 +16,8 @@ use std::{
     },
 };
 
-const CHANGES: usize = 4096;
+const CHANGES: usize = 1024;
+const SPENT: usize = 256;
 const FAR: f64 = 0.1;
 const APART: f64 = 0.5;
 const STILL: f64 = 0.01;
@@ -41,12 +44,12 @@ pub struct Timing {
 }
 
 impl Timing {
-    pub fn new(rate: f64, block: f64, per: f64) -> Self {
+    pub fn new(rate: f64, per: f64) -> Self {
         let glide = per.clamp(0.004 * rate, 0.02 * rate);
         Self {
             rate,
             per,
-            lead: glide + block + MARGIN * rate,
+            lead: glide + MARGIN * rate,
             glide,
             last: None,
             begun: 0.,
@@ -133,11 +136,11 @@ type Taps = Vec<(Id, Option<Consumer<Sample>>)>;
 
 pub struct Live {
     rate: f64,
-    block: f64,
     desk: Desk,
     timing: Timing,
     changes: Producer<Box<Change>>,
     spent: Consumer<Box<Change>>,
+    _grips: [Option<Grip>; 2],
     heard: Arc<AtomicU64>,
     playing: bool,
     open: bool,
@@ -148,17 +151,18 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(rate: u32, block: u32, files: Rc<RefCell<Files>>) -> (Self, Mixer) {
-        let (changes, incoming) = RingBuffer::new(CHANGES);
-        let (outgoing, spent) = RingBuffer::new(CHANGES);
+    pub fn new(rate: u32, files: Rc<RefCell<Files>>) -> (Self, Mixer) {
+        let (mut changes, incoming) = warm::ring(CHANGES);
+        let (mut outgoing, spent) = warm::ring(SPENT);
+        let grips = [warm::under(&mut changes), warm::under(&mut outgoing)];
         let heard = Arc::new(AtomicU64::new(0));
         let live = Self {
             rate: f64::from(rate),
-            block: f64::from(block),
             desk: Desk::new(rate, files),
-            timing: Timing::new(f64::from(rate), f64::from(block), f64::from(rate) / 120.),
+            timing: Timing::new(f64::from(rate), f64::from(rate) / 120.),
             changes,
             spent,
+            _grips: grips,
             heard: heard.clone(),
             playing: false,
             open: false,
@@ -176,22 +180,21 @@ impl Live {
     }
 
     pub fn play(&mut self, ticks_per_second: f64) {
-        self.timing = Timing::new(self.rate, self.block, self.rate / ticks_per_second);
+        self.timing = Timing::new(self.rate, self.rate / ticks_per_second);
         self.playing = true;
         self.desk.wake(true);
     }
 
-    pub fn pause(&mut self, now: f64) {
+    pub fn pause(&mut self) {
         self.playing = false;
         self.desk.wake(false);
-        self.gate(false, now);
+        self.gate(false);
     }
 
-    fn gate(&mut self, open: bool, now: f64) {
+    fn gate(&mut self, open: bool) {
         if self.open != open {
             self.open = open;
             self.send(Change {
-                at: now as u64,
                 open: Some(open),
                 ..Change::default()
             });
@@ -233,8 +236,10 @@ impl Live {
     }
 
     pub fn tend(&mut self, now: f64) {
+        while self.spent.pop().is_ok() {}
+        Kernel::shared().wake();
         if self.playing && now - self.beaten > HUSH * self.rate {
-            self.gate(false, now);
+            self.gate(false);
         }
         let mut change = Change {
             at: now as u64,
@@ -246,11 +251,10 @@ impl Live {
         }
     }
 
-    pub fn shoot(&mut self, sound: Arc<[Sample]>, now: f64) {
+    pub fn shoot(&mut self, sound: Arc<[Sample]>) {
         self.shots = self.shots.wrapping_add(1);
         let shot = Shot { sound, at: 0 };
         self.send(Change {
-            at: now as u64,
             shot: Some((self.shots, Some(shot))),
             ..Change::default()
         });
@@ -262,6 +266,41 @@ pub fn drain(tap: &mut Consumer<Sample>) -> Vec<Sample> {
     ready
         .map(|chunk| chunk.into_iter().collect())
         .unwrap_or_default()
+}
+
+pub fn rehearse() {
+    let voices = [
+        (Voice::Tone { tone: Tone::Saw }, vec![220.]),
+        (Voice::Noise {}, vec![]),
+        (Voice::Mix { from: vec![0, 1] }, vec![1., 1.]),
+        (
+            Voice::Filter {
+                pass: Pass::Low,
+                from: [2],
+            },
+            vec![440., 1.],
+        ),
+        (
+            Voice::Echo {
+                longest: 0.1,
+                from: [3],
+            },
+            vec![0.05, 0.5],
+        ),
+        (Voice::Room { from: [4] }, vec![8., 1.]),
+        (Voice::Pan { from: [5] }, vec![0.5]),
+        (Voice::Product { from: vec![6, 0] }, vec![]),
+    ];
+    let set = voices.into_iter().zip(0..);
+    let beat = Beat {
+        tick: 1,
+        set: set
+            .map(|((voice, numbers), id)| (id, voice, numbers.into_iter().map(Some).collect()))
+            .collect(),
+        heard: Some([(String::new(), vec![7])].into()),
+        ..Beat::default()
+    };
+    Offline::new(FILM, 120).listen(&beat);
 }
 
 pub struct Offline {
@@ -277,7 +316,7 @@ impl Offline {
     pub fn new(rate: u32, ticks_per_second: u32) -> Self {
         let mut files = Files::default();
         files.patient = true;
-        let (live, mut mixer) = Live::new(rate, 0, Rc::new(RefCell::new(files)));
+        let (live, mut mixer) = Live::new(rate, Rc::new(RefCell::new(files)));
         mixer.open();
         Self {
             live,

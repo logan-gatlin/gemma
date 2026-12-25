@@ -13,6 +13,7 @@ use gpui::{App, Focusable};
 use gpui_component::input::InputEvent;
 use std::collections::HashMap;
 
+const HEAD: f32 = BAR + palette::TOP;
 const CAPTION: f32 = 48.;
 const SHAPE: Shape = Shape {
     edge: 40.,
@@ -393,7 +394,6 @@ impl Gallery {
             .children(wall)
             .when(count > 0, |s| s.child(self.wall.ring(pixels, now)))
             .when(count == 0, |s| s.child(self.nothing(cx)))
-            .child(paper::lip(offset))
             .children(bar);
         let sheet = div()
             .absolute()
@@ -477,14 +477,14 @@ impl Gallery {
         } else {
             &project.path
         };
-        let title = library::one_line(div())
+        let title = one_line(div())
             .flex_none()
             .max_w_full()
             .font_weight(FontWeight::MEDIUM)
             .text_color(rgb(if marked { TEXT } else { MUTED }))
             .child(project.title.clone());
         let origin = project.origin.as_ref();
-        let origin = origin.map(|name| library::one_line(muted(name.clone())).flex_1());
+        let origin = origin.map(|name| one_line(muted(name.clone())).flex_1());
         let open = stage.open.contains(&project.path);
         column()
             .gap(px(1.))
@@ -503,11 +503,11 @@ impl Gallery {
                 } else {
                     names::halves(&names::full(place, user_folder().as_deref()))
                 };
-                let end = library::one_line(muted(end)).flex_none().max_w_full();
+                let end = one_line(muted(end)).flex_none().max_w_full();
                 s.child(
                     row()
                         .h(px(18.))
-                        .child(library::one_line(muted(above)).min_w_0())
+                        .child(one_line(muted(above)).min_w_0())
                         .child(end),
                 )
             })
@@ -567,33 +567,21 @@ impl Gallery {
     }
 
     fn head(&self, stage: &Stage, aside: Div, cx: &Context<Self>) -> Div {
-        let search = paper::patch(wall::search(
+        let (first, last) = self.wall.grid.edges();
+        let search = kit::search(
             &self.search,
-            None,
             "Search projects",
             stage.browsing,
             Self::clear,
             cx,
-        ));
-        row()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(HEAD))
-            .pt(px(BAR))
-            .px(px(SIDE))
-            .justify_center()
-            .child(search.when(self.bare(), |s| s.opacity(0.)))
-            .child(
-                row()
-                    .absolute()
-                    .right(px(ADD_INSET))
-                    .top(px(ADD_TOP))
-                    .h(px(ADD_SIZE))
-                    .max_w(px(SIDE - ADD_INSET - 8.))
-                    .child(aside),
-            )
+        );
+        let search = search.flex_none().w(px(self.wall.grid.width));
+        top_row()
+            .pl(first)
+            .pr(stage.view.width - last)
+            .when(!self.bare(), |s| s.child(search))
+            .child(div().flex_1())
+            .child(aside)
     }
 
     pub(super) fn escape(&self, held: bool, cx: &gpui::App) -> Escape {
@@ -614,12 +602,12 @@ impl Gallery {
             .when(empty && self.bare(), |s| s.child(muted("No projects yet")))
             .when(!empty, |s| {
                 s.child(
-                    library::one_line(div())
+                    one_line(div())
                         .max_w(px(SEARCH))
                         .text_color(rgb(MUTED))
                         .child(format!("No project matches “{}”", self.query)),
                 )
-                .child(button("Clear search", false, cx, Self::clear))
+                .child(button("Clear search", palette::CREASE, cx, Self::clear))
             })
     }
 }

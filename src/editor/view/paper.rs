@@ -1,11 +1,10 @@
-use super::*;
+use super::{
+    palette::{CHALK, GLOW, PATCH},
+    *,
+};
 use gpui::RenderImage;
 use std::sync::{Arc, LazyLock};
 
-pub(super) const INK: u32 = 0xe6f1fb;
-const CHOSEN: u32 = 0x6fe3ff;
-pub(super) const INSIDE: u32 = 0x0e2a4b;
-pub(super) const PATCH: u32 = 0x0b213d;
 const DUSK: u32 = 0x05101f66;
 const SHADE: u32 = 0x05101f;
 const DEEP: [f32; 3] = [11., 40., 77.];
@@ -25,15 +24,15 @@ pub(super) fn far(scale: f32) -> f32 {
 }
 
 pub(super) fn chosen(scale: f32) -> gpui::Hsla {
-    rgb(library::blend(CHOSEN, 0xbdf4ff, far(scale))).into()
+    rgb(palette::blend(GLOW, 0xbdf4ff, far(scale))).into()
 }
 
 pub(super) fn lit() -> gpui::Hsla {
-    gpui::Hsla::from(rgb(INK)).opacity(0.14)
+    gpui::Hsla::from(rgb(CHALK)).opacity(0.14)
 }
 
 pub(super) fn line() -> gpui::Hsla {
-    gpui::Hsla::from(rgb(INK)).opacity(0.3)
+    gpui::Hsla::from(rgb(CHALK)).opacity(0.3)
 }
 
 pub(super) fn patch(on: Div) -> Div {
@@ -168,7 +167,7 @@ fn rule(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     };
     let space = spaces[first];
     let inks: Vec<_> = (first..spaces.len())
-        .map(|k| rgb(INK).opacity(strength(spaces[k], k == 0)))
+        .map(|k| rgb(CHALK).opacity(strength(spaces[k], k == 0)))
         .collect();
     let thin = hair(window);
     let mut draw = |pan: Pixels, room: Pixels, lay: &dyn Fn(Pixels) -> Bounds<Pixels>| {
@@ -247,5 +246,5 @@ pub(super) fn lip(offset: f32) -> Div {
         .left_0()
         .right_0()
         .h(px(18.))
-        .bg(library::fade(180., SHADE << 8 | shade, SHADE << 8))
+        .bg(palette::fade(180., SHADE << 8 | shade, SHADE << 8))
 }

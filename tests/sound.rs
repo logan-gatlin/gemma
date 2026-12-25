@@ -1,6 +1,6 @@
 use crate::common::node_file;
 use gemma::{
-    Engine, Graph, LiveGraph,
+    Engine, Graph, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
 };
 use serde_json::{Value, json};
@@ -156,10 +156,14 @@ impl Lab {
         self.live.refresh_at(&[id.into()], time).unwrap();
     }
 
-    fn step(&mut self) -> Beat {
+    fn play(&mut self) -> Progress {
         let time = Duration::from_secs_f64(f64::from(self.tick) / 120. + 1e-6);
         self.tick += 1;
-        self.live.play_to(time, Duration::ZERO).unwrap();
+        self.live.play_to(time, Duration::ZERO).unwrap()
+    }
+
+    fn step(&mut self) -> Beat {
+        self.play();
         self.live.beats().pop().unwrap_or_default()
     }
 }
@@ -294,6 +298,24 @@ fn a_node_hears_what_was_played() {
 }
 
 #[test]
+fn a_rehearsal_hears_what_it_plays() {
+    let mut lab = Lab::new(
+        json!({"ramp": ["ramp"], "tone": ["tone"], "ear": ["ear"], "out": ["speaker"]}),
+        &[
+            "ramp.y > tone.hz",
+            "tone.sound > ear.sound",
+            "tone.sound > out.sounds",
+        ],
+    );
+    let until = Duration::from_millis(200);
+    let mut rehearse = || lab.live.rehearse_to(until, Duration::ZERO, false).unwrap();
+    while !rehearse().reached {}
+    lab.live.refresh_at(&["ear".into()], until).unwrap();
+    let peak = lab.live.results()["ear"]["peak"].as_f64().unwrap();
+    assert!((0.24..=0.25).contains(&peak), "{peak}");
+}
+
+#[test]
 fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
     let mut lab = Lab::new(
         json!({"clip": ["clip"], "ramp": ["ramp"], "out": ["speaker"]}),
@@ -342,6 +364,18 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
     let feeds = lab.live.reel("ramp").unwrap();
     assert_eq!((feeds.seconds, feeds.sound), (Some(1.), true));
     assert!(feeds.nodes.contains("clip"));
+}
+
+#[test]
+fn a_file_is_let_go_with_its_last_node() {
+    let mut nodes = json!({"clip": ["clip"], "tone": ["tone"], "out": ["speaker"]});
+    let mut lab = Lab::new(nodes.clone(), &["clip.sound > out.sounds"]);
+    wav(&lab.folder.path().join("tune.wav"), 24_000, count);
+    crate::patience::until(|| lab.play().look.is_some());
+    nodes.as_object_mut().unwrap().remove("clip");
+    let without = graph(nodes, &["tone.sound > out.sounds"]);
+    lab.live.update(&without).unwrap();
+    assert_eq!(lab.play().look, None);
 }
 
 #[test]

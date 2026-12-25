@@ -15,7 +15,8 @@ mod scripts;
 pub mod sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command, carry_bun,
+    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command,
+    carry_bun, program,
 };
 
 use indexmap::IndexMap;

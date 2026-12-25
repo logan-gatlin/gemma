@@ -13,6 +13,11 @@
   "gemma": {
     "displayName": "Signals",
     "description": "Route signals, detect events and remember state",
+    "groups": {
+      "Notice": ["changed", "counter", "rising-edge", "switch"],
+      "Remember": ["delay", "hold", "previous", "sample"],
+      "Channels": ["transmitter", "receiver"]
+    },
     "nodes": {
       "switch": "./switch.js",
       "changed": "./changed.js",

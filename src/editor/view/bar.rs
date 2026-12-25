@@ -1,12 +1,12 @@
 use super::{
     super::{Tabs, tabs::Tab},
     art::{Art, picture},
-    library::one_line,
-    palette::{CREAM, CREASE, DROP_DARK, FADED, INK, SKY, WORD},
+    palette::{CREAM, CREASE, FADED, INK, SKY, WORD},
     *,
 };
 
 const TAB: f32 = 190.;
+const HOME: f32 = BAR + 8.;
 const INSET: f32 = 4.;
 const NARROW: f32 = 72.;
 const LOOSE: f32 = 14.;
@@ -171,6 +171,33 @@ impl Tabs {
             )
     }
 
+    fn plate_key(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let front = self.front().read(cx);
+        if front.file().is_none() || front.authoring.editing() || front.film.is_some() {
+            return None;
+        }
+        let up = front.plated();
+        let hint = if up { "Canvas" } else { "Panel" };
+        let hint = tipped(div().absolute().inset_0(), "plate".into(), hint);
+        let key = piece("plate", if up { Lies::Front } else { Lies::Under })
+            .justify_center()
+            .child(picture(Art::Panel, 27.));
+        let key = cell()
+            .flex_none()
+            .w(px(BAR + 8.))
+            .pr(px(INSET))
+            .cursor_pointer()
+            .child(key)
+            .child(hint);
+        Some(key.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                let front = this.front().clone();
+                front.update(cx, |front, cx| front.press_plate(window, cx));
+            }),
+        ))
+    }
+
     pub(in crate::editor) fn bar(
         &mut self,
         window: &mut Window,
@@ -193,7 +220,7 @@ impl Tabs {
         };
         let hint = tipped(
             div().absolute().inset_0(),
-            "home".into(),
+            "start-page".into(),
             "Start page (Ctrl+T)",
         );
         let home = piece("home", lies)
@@ -201,7 +228,7 @@ impl Tabs {
             .child(picture(Art::Home, 27.));
         let home = cell()
             .flex_none()
-            .w(px(BAR + 8.))
+            .w(px(HOME))
             .pl(px(INSET))
             .cursor_pointer()
             .child(home)
@@ -237,14 +264,12 @@ impl Tabs {
         }
         let room = self.room.clone();
         let front = self.front().clone();
-        let notes = front.update(cx, |front, cx| front.state_of_things(cx));
-        let shade = div()
-            .absolute()
-            .top(px(BAR))
-            .left_0()
-            .right_0()
-            .h(px(INSET))
-            .bg(gpui::Hsla::from(rgb(INK)).opacity(DROP_DARK));
+        let at = self.open.iter().position(|open| self.shows(open));
+        let hangs = px(HOME + INSET / 2.) + room.get() * at.unwrap_or(0) as f32;
+        let notes = front.update(cx, |front, cx| {
+            front.file_bar.update(cx, |bar, _| bar.hangs = hangs);
+            front.state_of_things(cx)
+        });
         let bar = row()
             .absolute()
             .top_0()
@@ -256,7 +281,6 @@ impl Tabs {
             .text_size(px(13.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(shade)
             .child(home)
             .child(
                 gpui::div()
@@ -272,7 +296,8 @@ impl Tabs {
                     .children(lifted),
             )
             .child(div().flex_1())
-            .child(notes.flex_none().max_w(gpui::relative(0.5)));
+            .child(notes.flex_none().max_w(gpui::relative(0.5)))
+            .children(self.plate_key(cx));
         Some(bar)
     }
 }

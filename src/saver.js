@@ -73,6 +73,7 @@ export default (api) => {
     }
     if (done) {
       const { width, height, format } = done;
+      take.shown = true;
       return tell(take, { picture: [{ slot: slot.number, at: slot.at, width, height, format }, time / 1000] });
     }
     slot.busy = false;
@@ -87,7 +88,7 @@ export default (api) => {
       take.wanted = null;
     }
     if (take.ended === null || take.finished) return begun;
-    const late = wall() - take.ended > LONG;
+    const late = wall() - take.ended > (take.shown ? LONG : 10 * LONG);
     if (late) take.wanted = null;
     if (!take.wanted && (!take.flights.length || take.left && late)) {
       conclude(take);
@@ -101,7 +102,7 @@ export default (api) => {
 
   function make(path, setting) {
     const take = {
-      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
+      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, given: undefined, rest: "",
     };
     Object.assign(take, channel.open(program, ["save"], { detached: true }));
     tell(take, { open: path });

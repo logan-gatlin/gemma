@@ -1,9 +1,10 @@
 use super::{
     Pass, Sample, Tone,
-    clip::{CHUNK, Chunk},
+    clip::{CHUNK, Held},
     kernel::{Kernel, WIDEST},
     mic::Ear,
     room::Room,
+    warm,
 };
 use rtrb::{Consumer, Producer};
 use std::{
@@ -132,7 +133,7 @@ impl Head {
 pub struct Clip {
     pub rate: f64,
     pub frames: i64,
-    pub chunks: [Option<Arc<Chunk>>; HELD],
+    pub chunks: [Option<Held>; HELD],
     head: Option<Head>,
     tail: Option<Head>,
 }
@@ -290,7 +291,7 @@ pub struct Echo {
 impl Echo {
     pub fn new(room: usize, time: f32) -> Self {
         Self {
-            line: vec![[0.; 2]; room.next_power_of_two()].into(),
+            line: warm::line(room.next_power_of_two()),
             at: 0,
             taps: [(f64::from(time), 1.); 2],
             blend: Ramp::at(1.),
@@ -628,7 +629,7 @@ pub struct Change {
     pub heard: Option<Vec<Edge>>,
     pub turns: Vec<(u32, u8, f32)>,
     pub gains: Vec<(u32, u32, f32)>,
-    pub chunks: Vec<(u32, u8, Option<Arc<Chunk>>)>,
+    pub chunks: Vec<(u32, u8, Option<Held>)>,
     pub lines: Vec<(u32, Option<Line>)>,
     pub taps: Vec<(u32, Option<Producer<Sample>>)>,
     pub open: Option<bool>,
@@ -645,6 +646,7 @@ pub struct Mixer {
     shots: [Option<Shot>; SHOTS],
     changes: Consumer<Box<Change>>,
     spent: Producer<Box<Change>>,
+    latest: (u64, u64),
     loud: Arc<AtomicU64>,
     kernel: &'static Kernel,
 }
@@ -676,6 +678,7 @@ impl Mixer {
             shots: Default::default(),
             changes,
             spent,
+            latest: (0, 0),
             loud,
             kernel: Kernel::shared(),
         }
@@ -765,13 +768,17 @@ impl Mixer {
             let Ok(next) = self.changes.peek() else {
                 return room;
             };
-            if next.at > self.now {
-                return room.min((next.at - self.now) as usize);
+            let (planned, done) = self.latest;
+            let apart = (next.at.saturating_sub(planned) / 2).min(BLOCK as u64);
+            let at = next.at.max(done + apart);
+            if at > self.now {
+                return room.min((at - self.now) as usize);
             }
             if self.spent.is_full() {
                 return room;
             }
             if let Ok(mut change) = self.changes.pop() {
+                self.latest = (change.at, self.now);
                 self.apply(&mut change);
                 if let Err(rtrb::PushError::Full(change)) = self.spent.push(change) {
                     std::mem::forget(change);

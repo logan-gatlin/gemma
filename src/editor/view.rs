@@ -24,6 +24,7 @@ mod palette;
 pub(super) mod paper;
 mod pictures;
 mod plant;
+mod plate;
 mod popup;
 mod print;
 mod radio;
@@ -58,10 +59,11 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
 pub(super) use haul::Haul;
 use kit::*;
-pub(super) use library::Tray;
+pub(super) use library::Showroom;
 use marks::Dim;
 pub(super) use marks::Pen;
 pub(super) use nine::Flowers;
+pub(super) use plate::Slab;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 use radio::Ask;
@@ -117,7 +119,7 @@ enum Guise {
     Live,
     Case,
     Preview,
-    Stocked(f32),
+    Stocked,
 }
 
 impl Editor {
@@ -134,7 +136,7 @@ impl Editor {
     }
 
     fn face(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
-        written(self.body(data, cx), self.camera.scale())
+        written(self.body(data, cx), data.scale)
     }
 
     fn render_card(
@@ -153,7 +155,7 @@ impl Editor {
         let chosen = match guise {
             Guise::Live | Guise::Case => f32::from(u8::from(self.chosen(data))),
             Guise::Preview => 1.,
-            Guise::Stocked(lift) => lift,
+            Guise::Stocked => 0.,
         };
         let issues = if preview {
             vec![]
@@ -689,10 +691,10 @@ impl Editor {
                         .child(
                             row()
                                 .gap(px(6.))
-                                .child(label(name).text_color(rgb(BLUE)).truncate())
+                                .child(bold(name, palette::WORD).truncate())
                                 .children(
                                     kind.filter(|_| misfit.is_none())
-                                        .map(|kind| muted(kind).min_w_0().truncate()),
+                                        .map(|kind| aside(kind).min_w_0().truncate()),
                                 )
                                 .when(self.unused(socket), |s| s.child("· Not in use"))
                                 .when(
@@ -752,8 +754,8 @@ impl Editor {
                     .child(
                         row()
                             .gap(px(8.))
-                            .child(label(name).text_color(rgb(BLUE)).truncate())
-                            .children(kind.map(|kind| muted(kind).truncate())),
+                            .child(bold(name, palette::WORD).truncate())
+                            .children(kind.map(|kind| aside(kind).truncate())),
                     )
                     .child(match misfit {
                         Some(why) => complaint(why),
@@ -823,9 +825,9 @@ impl Editor {
                         .top(rect.origin.y)
                         .w(rect.size.width)
                         .h(rect.size.height)
-                        .bg(rgba((paper::INK << 8) | 0x18))
+                        .bg(rgba((palette::CHALK << 8) | 0x18))
                         .border_1()
-                        .border_color(rgb(paper::INK)),
+                        .border_color(rgb(palette::CHALK)),
                 )
             })
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
@@ -912,7 +914,9 @@ impl Render for Editor {
         let browser = self.browser_layer(view, now, window, cx);
         let files = self.browser.read(cx).travel(now) > 0.;
         let raised = self.raised(now, cx);
-        let covered = raised >= 1.;
+        let plate = self.advance_plate(now, window, cx);
+        let faced = self.ask_faces(plate > 0. || self.plated());
+        let covered = raised >= 1. || plate >= 1. || self.library_travel(now) >= 1.;
         let diving = self.advance_dive(view, now);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
@@ -983,6 +987,8 @@ impl Render for Editor {
         self.canvas
             .routes()
             .forget(snapshot.graph.connections.len());
+        let faced = faced.into_iter().filter(|_| raised < 1.);
+        visible.extend(faced.filter(|id| requested.insert(id.clone())));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         if mechanical || guiding || diving {
@@ -1009,7 +1015,13 @@ impl Render for Editor {
         self.await_label(waits.into_iter().flatten().min(), cx);
         let backdrop = self.backdrop(&wires, (sights, beams), window, cx);
         let lights = self.painted(&wires);
-        let cards = self.cards(viewport, ports, window, cx);
+        let slab = self.slab_layer(view, now, window, cx);
+        let cards = if plate >= 1. {
+            self.rest_cards();
+            vec![]
+        } else {
+            self.cards(viewport, ports, window, cx)
+        };
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
         let workspace = workspace
@@ -1045,9 +1057,10 @@ impl Render for Editor {
                 let ear = canvas(|_, _, _| (), paint).absolute().size_0();
                 Self::typing_shortcuts(s, cx).child(ear)
             })
-            .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
-                Self::library_shortcuts(s, cx)
-            })
+            .when(
+                self.canvas_focused(cx) && self.canvas_free() && !self.plated(),
+                |s| Self::library_shortcuts(s, cx),
+            )
             .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
@@ -1083,10 +1096,11 @@ impl Render for Editor {
                 if !this.canvas_focused(cx) && !this.panel_open() {
                     return;
                 }
+                let cards = !this.plated();
                 if this.edit_key(e, cx)
                     || this.history_key(&e.keystroke, cx)
-                    || this.canvas_key(&e.keystroke, window, cx)
-                    || this.group_key(&e.keystroke, window.viewport_size())
+                    || cards && this.canvas_key(&e.keystroke, window, cx)
+                    || cards && this.group_key(&e.keystroke, window.viewport_size())
                 {
                     cx.notify();
                     return;
@@ -1103,7 +1117,11 @@ impl Render for Editor {
                     "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
                         this.worker.play_or_pause();
                     }
-                    "backspace" | "delete" => this.delete(),
+                    "backspace" | "delete" if cards => this.delete(),
+                    "f10" | "menu" if !cards && !this.held_key.repeats => {
+                        let whose = this.control_at(this.pointer);
+                        this.open_slab_menu(whose, this.pointer, window, cx);
+                    }
                     "escape" => this.escape(cx),
                     _ => return,
                 }
@@ -1111,6 +1129,8 @@ impl Render for Editor {
             }))
             .children(first)
             .child(workspace)
+            .children(slab)
+            .child(under_bar())
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);

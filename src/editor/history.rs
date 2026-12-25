@@ -2,6 +2,7 @@ use super::{
     catalog::{Catalog, Library, Rewrite},
     display::Display,
     document::Document,
+    plate::Plate,
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
@@ -302,6 +303,7 @@ struct State {
     closed: Arc<Vec<Socket>>,
     worn: Arc<HashMap<String, String>>,
     film: Option<f64>,
+    plate: Arc<Plate>,
 }
 
 impl State {
@@ -309,6 +311,7 @@ impl State {
         let shift = other.origin - self.origin;
         self.parts == other.parts
             && self.film == other.film
+            && same(&self.plate, &other.plate)
             && self.positions.len() == other.positions.len()
             && self
                 .positions
@@ -359,6 +362,7 @@ impl State {
             + part(&self.placed, &next.placed, 80 * self.placed.len())
             + part(&self.order, &next.order, 48 * ids)
             + part(&self.closed, &next.closed, 96 * self.closed.len())
+            + part(&self.plate, &next.plate, self.plate.weight())
     }
 }
 
@@ -370,6 +374,7 @@ struct View<'a> {
     closed: &'a Vec<Socket>,
     worn: &'a HashMap<String, String>,
     film: Option<f64>,
+    plate: &'a Plate,
     moving: Option<&'a GroupMove>,
 }
 
@@ -380,6 +385,7 @@ struct Cards<'a> {
     closed: &'a mut Vec<Socket>,
     worn: &'a mut HashMap<String, String>,
     film: &'a mut Option<f64>,
+    plate: &'a mut Plate,
 }
 
 struct Step {
@@ -413,6 +419,10 @@ impl Trip {
         let shift = to.origin - from.origin;
         if from.film != to.film {
             *cards.film = to.film;
+        }
+        if !same(&from.plate, &to.plate) {
+            cards.plate.clone_from(&to.plate);
+            cards.plate.keep(|id| known.contains_key(id));
         }
         for id in from.worn.keys().chain(to.worn.keys()) {
             let worn = to.worn.get(id);
@@ -584,6 +594,7 @@ impl History {
             closed: share(like.map(|like| &like.closed), view.closed),
             worn: share(like.map(|like| &like.worn), view.worn),
             film: view.film,
+            plate: share(like.map(|like| &like.plate), view.plate),
         }
     }
 

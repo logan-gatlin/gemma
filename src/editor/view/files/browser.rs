@@ -841,7 +841,7 @@ impl Browser {
                     .cursor_pointer()
                     .text_size(px(13.))
                     .text_color(rgb(if here { TEXT } else { MUTED }))
-                    .when(here, |s| s.bg(rgb(paper::PATCH)))
+                    .when(here, |s| s.bg(rgb(palette::PATCH)))
                     .hover(|s| s.bg(paper::lit()))
                     .child(one_line(div()).child(place.name.clone()))
                     .on_mouse_down(
@@ -982,23 +982,26 @@ impl Browser {
             wall::field(&self.input, "Name", live, cx)
         } else {
             let hint = "Search here, or go to a path";
-            wall::search(&self.input, None, hint, live, Self::clear, cx)
+            wall::search(&self.input, hint, live, Self::clear, cx)
         };
         let field = paper::patch(field);
         let done = match self.wish.errand {
-            errand if errand.saves() => {
-                Some(button("Save", true, cx, |this: &mut Self, window, cx| {
+            errand if errand.saves() => Some(button(
+                "Save",
+                palette::YELLOW,
+                cx,
+                |this: &mut Self, window, cx| {
                     this.chosen = false;
                     this.submit(window, cx);
-                }))
-            }
+                },
+            )),
             Errand::Folder if self.trouble.is_none() => {
                 let name = names::trail(&self.folder, user_folder().as_deref()).pop();
                 let name = one_line(div()).children(name.map(|(name, _)| format!("“{name}”")));
                 let pick = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
                     this.pick(this.folder.clone(), cx);
                 };
-                let choose = button("Choose", true, cx, pick);
+                let choose = button("Choose", palette::YELLOW, cx, pick);
                 Some(choose.max_w(px(CHOOSE)).gap(px(4.)).child(name))
             }
             _ => None,
@@ -1013,9 +1016,14 @@ impl Browser {
             let field = paper::patch(wall::named("Length", &self.length, live, cx));
             let sound = self.sound.then(|| muted("with sound").text_size(px(14.)));
             let step = |text, longer| {
-                button(text, false, cx, move |this: &mut Self, window, cx| {
-                    this.stretch(longer, window, cx);
-                })
+                button(
+                    text,
+                    palette::CREASE,
+                    cx,
+                    move |this: &mut Self, window, cx| {
+                        this.stretch(longer, window, cx);
+                    },
+                )
                 .size(px(36.))
                 .px_0()
             };
@@ -1074,15 +1082,25 @@ impl Browser {
         let (hidden, others) = self.listing.left_out(&self.sieve);
         if others > 0 && !self.saves() {
             let text = format!("No {} here.", self.wish.kind.to_lowercase());
-            let all = button("Show all files", false, cx, |this: &mut Self, _, cx| {
-                this.sift(|sieve| sieve.all = true, cx);
-            });
+            let all = button(
+                "Show all files",
+                palette::CREASE,
+                cx,
+                |this: &mut Self, _, cx| {
+                    this.sift(|sieve| sieve.all = true, cx);
+                },
+            );
             return Some(say(text).child(all));
         }
         if others == 0 && hidden > 0 {
-            let show = button("Show hidden files", false, cx, |this: &mut Self, _, cx| {
-                this.sift(|sieve| sieve.hidden = true, cx);
-            });
+            let show = button(
+                "Show hidden files",
+                palette::CREASE,
+                cx,
+                |this: &mut Self, _, cx| {
+                    this.sift(|sieve| sieve.hidden = true, cx);
+                },
+            );
             return Some(say("Only hidden files here.".into()).child(show));
         }
         let empty = if others > 0 {

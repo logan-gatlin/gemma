@@ -4,7 +4,7 @@ use super::*;
 use crate::editor::{
     motion::{self, MOVE, QUICK, Slide},
     view::{
-        library::{blend, one_line},
+        palette::blend,
         pictures::{Likeness, Picture},
     },
 };
@@ -374,7 +374,6 @@ pub fn named(name: &'static str, input: &Entity<InputState>, live: bool, cx: &Ap
 
 pub fn search<T: 'static>(
     input: &Entity<InputState>,
-    aim: Option<String>,
     hint: &'static str,
     live: bool,
     clear: fn(&mut T, &mut Window, &mut Context<T>),
@@ -384,11 +383,6 @@ pub fn search<T: 'static>(
         (live && !input.read(cx).value().is_empty()).then(|| cross(TEXT, cx, clear).mr(px(5.)));
     frame()
         .child(symbol("search.svg", px(17.), MUTED))
-        .when_some(aim, |s, aim| {
-            let aim = one_line(muted(aim)).flex_none().max_w(px(200.));
-            s.child(aim.text_size(px(14.)))
-                .child(div().flex_none().w(px(1.)).h(px(16.)).bg(rgb(RIM)))
-        })
         .child(line(input, hint, live, cx))
         .children(clear)
 }

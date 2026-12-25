@@ -102,25 +102,6 @@ impl Saved {
         }
         Ok((workspace, main))
     }
-
-    #[cfg(test)]
-    pub fn sample(name: &str, node: Option<&str>, kind: Option<&str>) -> Self {
-        Self {
-            path: PathBuf::from(node.unwrap_or_default()).join(name),
-            name: name.into(),
-            node: node.map(str::to_owned),
-            kind: kind.map(str::to_owned),
-            kinds: kind.map(str::to_owned).into_iter().collect(),
-            cards: vec![],
-            guests: 0,
-            about: String::new(),
-            tags: vec![],
-            shipped: false,
-            channel: None,
-            damage: (kind.is_none() && node.is_some()).then(|| "It is damaged.".into()),
-            stamps: [None, None],
-        }
-    }
 }
 
 pub struct Kinds<'a> {

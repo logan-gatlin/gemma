@@ -466,7 +466,7 @@ impl Editor {
         }
         if resized {
             self.meet_faces();
-            self.tray.restale();
+            self.showroom.restale();
         }
         if changed {
             self.crowded = true;

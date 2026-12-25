@@ -21,7 +21,7 @@ mod windows;
 use editor::{Editor, Tabs};
 use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
-    Root, Theme, ThemeMode,
+    Root,
     highlighter::{LanguageConfig, LanguageRegistry},
 };
 use std::process::exit;
@@ -57,12 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         gpui_component::init(cx);
         Editor::bind_keys(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
-        Theme::update(cx, |theme| {
-            theme.font_family = fonts::TEXT.into();
-            theme.mono_font_family = fonts::CODE.into();
-            theme.selection = gpui::rgba(0x75baff66).into();
-        });
+        Editor::dress(cx);
         LanguageRegistry::singleton().register(
             "javascript",
             &LanguageConfig::new(

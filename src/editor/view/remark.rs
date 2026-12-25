@@ -1,9 +1,14 @@
-use super::{files::Command, *};
+use super::{
+    files::Command,
+    palette::{CREAM, CREASE, INK, LOW, ORANGE, SAYING, YELLOW},
+    *,
+};
 use crate::editor::{document::Refusal, history::Way, stash::Note};
 use gpui::{AnyElement, Task};
 
 const SHOWN: Duration = Duration::from_secs(5);
 const ROOM: f32 = 56.;
+const ROUND: f32 = 20.;
 
 pub(in crate::editor) struct Remark {
     at: Option<Pos>,
@@ -134,11 +139,11 @@ impl Editor {
 
     fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
         let remark = self.remark.as_ref()?;
-        let ink = if remark.end.is_none() { AMBER } else { TEXT };
+        let asks = remark.end.is_none().then(|| dot(ORANGE));
         let lasts = remark.note.trashed.is_some();
         let undo = lasts.then(|| {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
-            button("Undo", true, cx, undo).occlude()
+            button("Undo", YELLOW, cx, undo).occlude()
         });
         let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let cards = this.remark.take().map(|remark| remark.note.cards);
@@ -148,21 +153,29 @@ impl Editor {
             }
         };
         let look =
-            (!remark.note.cards.is_empty()).then(|| button("Show it", false, cx, look).occlude());
-        let ways = remark.ways.iter().map(|&way| {
-            button(way.name(), false, cx, move |this: &mut Self, window, cx| {
+            (!remark.note.cards.is_empty()).then(|| button("Show it", CREASE, cx, look).occlude());
+        let ways = remark.ways.iter().enumerate().map(|(at, &way)| {
+            let face = if at == 0 { YELLOW } else { CREASE };
+            button(way.name(), face, cx, move |this: &mut Self, window, cx| {
                 this.file_bar
                     .update(cx, |bar, cx| bar.command(way, window, cx));
             })
             .occlude()
         });
-        let text = tip()
-            .flex()
-            .items_center()
+        let ends = undo.is_some() || look.is_some() || ways.len() > 0;
+        let text = row()
             .max_w(px(420.))
+            .min_h(px(2. * ROUND))
+            .py(px(6.))
+            .pl(px(16.))
+            .pr(px(if ends { 6. } else { 16. }))
             .gap(px(10.))
-            .text_size(px(13.))
-            .text_color(rgb(ink))
+            .rounded(px(ROUND))
+            .bg(rgb(CREAM))
+            .shadow(cast(LOW))
+            .text_size(px(SAYING))
+            .text_color(rgb(INK))
+            .children(asks)
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo)
             .children(look)
@@ -204,9 +217,10 @@ impl Editor {
                 (place.origin - gap, gpui::Anchor::BottomLeft)
             }
         };
-        let free = remark
-            .at
-            .map(|at| (at + pos(12., 16.), gpui::Anchor::TopLeft));
+        let free = remark.at.filter(|_| !self.strip_open()).map(|at| {
+            let below = (at.y + px(16.)).max(px(BAR + 8.));
+            (point(at.x + px(12.), below), gpui::Anchor::TopLeft)
+        });
         let place = self.panel_place(view).map(beside).or(free);
         let lasts = remark.note.trashed.is_some();
         Some(match place.filter(|_| !lasts) {

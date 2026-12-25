@@ -190,7 +190,7 @@ export default ({
     listens = true;
   }
 
-  const sound = makeSound({ fail, freezeTree, resolve, useDevice }), { isSound } = sound;
+  const sound = makeSound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice }), { isSound } = sound;
   const { makeReaders, channel } = makeHelper({ sharing, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
@@ -2257,7 +2257,7 @@ export default ({
     const news = film.news().union(eyes.news()).union(savers.news());
     if (news.size) revive(news);
     const batch = background.advance(live, time, options), { state, progress } = batch;
-    for (const reels of [film, eyes]) reels.flush(ranAt(live));
+    for (const reels of [film, eyes, sound]) reels.flush(ranAt(live));
     const opening = sound.opening() + film.waiting() + (live.began == null ? savers.busy() : 0);
     live.state = state;
     if (savers.flush(ranAt(live))) pictures.flush();
@@ -2768,7 +2768,7 @@ export default ({
 
   const lentPart = number => shown.media.get(Number(number));
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, panel, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, panel, faces, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2826,17 +2826,17 @@ export default ({
     each(visible, id => {
       const pulled = ahead !== undefined || id === held, opened = panel?.node === id ? panel.key : null;
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
-      const old = shown.displays.get(id);
+      const old = shown.displays.get(id), asked = faces?.[id];
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened &&
+      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
           old.timeout === step.displayTimeout && !(old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
       }
       const start = probe.on ? probe.now() : 0;
-      const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view } };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled, opened);
+      const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view, beside: asked && old.beside } };
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
@@ -2854,10 +2854,14 @@ export default ({
         return number;
       };
       const text = JSON.stringify(editorUi && !whole
-        ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)), panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, part) } : display.panel } : display);
+        ? {
+          ...display, widgets: display.widgets.map(widget => shareParts(widget, part)),
+          panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, part) } : display.panel,
+          faces: display.faces?.map(face => ({ ...face, widget: shareParts(face.widget, part) })),
+        } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, windows, pulled, opened, timeout: step.displayTimeout, text, used,
-        tracks: frame.tracks, view: frame.view, until: frame.until,
+        step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used,
+        tracks: frame.tracks, view: frame.view, beside: frame.beside, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced,
       }]);
       if (probe.on) probe.add("display", id, start);
@@ -2892,7 +2896,17 @@ export default ({
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows, pulled = false, opened = null) {
+  function apart(frame, make) {
+    if (!frame) return make();
+    const { now, still } = frame;
+    motionFrame = frame.beside = { now, still, moving: false, tracks: frame.beside?.tracks };
+    try { return make(); } finally {
+      frame.moving ||= motionFrame.moving;
+      motionFrame = frame;
+    }
+  }
+
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows, pulled = false, opened = null, asked) {
     if (!step) fail("display", "unknown node");
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
@@ -2921,7 +2935,7 @@ export default ({
     clocks.enter(tick, live.hz);
     try {
       const window = cache?.delayWindow;
-      if (!step.layout || step.layout.moving || step.layout.until <= frame?.now || cache?.tracePoints || step.layout.traced || step.layout.animation ||
+      if (!step.layout || step.layout.moving || !sameValue(step.layout.asked, asked) || step.layout.until <= frame?.now || cache?.tracePoints || step.layout.traced || step.layout.animation ||
           (clockTick !== undefined && clockTick !== tick) ||
           (step.layout.tracksDelay && !sameValue(step.layout.window, window)) ||
           Object.entries(step.layout.facts).some(([key, value]) => !sameValue(facts[key], value)) ||
@@ -3006,7 +3020,8 @@ export default ({
         cardError = () => context.busy ? null : context.error;
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
-        const widgets = snapshot(toolkit.compose(raw, context, sentence), "display");
+        const expanded = widgets => widgets.map(widget => toolkit.expand(widget, context, sentence));
+        const grown = expanded(raw), widgets = snapshot(toolkit.compose(grown, context), "display");
         if (!lists.settle(step)) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const anchors = { input: new Set(), output: new Set() };
         const sides = { input: { ...shapes, ...step.variadic }, output: outputs };
@@ -3157,9 +3172,29 @@ export default ({
         const free = port => !anchors.input.has(port), row = port => ui.ports(ui.readout(ui.input(port)), { input: port });
         const groups = Object.entries(step.variadic).map(([prefix, { members }]) => [
           ...members.filter(free).map(name => row(name)), ...(free(prefix) ? [toolkit.instruments.addInput(prefix)] : [])]);
-        const rest = groups.filter(lines => lines.length).map(lines => ui.column(lines));
-        widgets.push(...toolkit.compose(rest, context, sentence, widgets));
-        step.layout = { widgets, surface, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
+        const rest = expanded(groups.filter(lines => lines.length).map(lines => ui.column(lines)));
+        widgets.push(...toolkit.compose(rest, context, widgets));
+        grown.push(...rest);
+        const parts = editorUi ? toolkit.partsOf(widgets, { config, labels: step.labels, groups: step.variadic, words: sentence }) : undefined;
+        const openEdits = element => {
+          if (element.edit) element.edit = toolkit.openEdit(element.edit, config);
+          element.children?.forEach(openEdits);
+        };
+        const open = widget => {
+          if (widget.root) openEdits(widget.root);
+          if (widget.widget) open(widget.widget);
+          widget.children?.forEach(open);
+        };
+        const own = surface, faces = asked && apart(frame, () => asked.flatMap(ask => {
+          const part = parts.find(({ key }) => key === ask.key);
+          if (!part) return [];
+          const narrow = () => toolkit.within(expanded(display(context)), part.path);
+          const { widget, ...face } = toolkit.alone(toolkit.within(grown, part.path), ask, narrow, context), copy = snapshot(widget, "display");
+          open(copy);
+          return [{ key: ask.key, room: ask.room, ...face, widget: copy }];
+        }));
+        if (faces) lists.settle(step);
+        step.layout = { widgets, surface: own, parts, asked, faces, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven = Object.create(null);
       for (const key of Object.keys(step.locals)) {
@@ -3181,7 +3216,9 @@ export default ({
       const env = { config, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
       if (panel) panel.surface = step.layout.surface;
-      return { widgets, panel, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
+      const { parts, faces } = step.layout;
+      const lowered = faces && apart(frame, () => faces.map(face => ({ ...face, widget: toolkit.lower(face.widget, env, "~" + face.key) })));
+      return { widgets, panel, parts, faces: lowered, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
       return { widgets: [], panel, item: cache?.item, error: trace(error),
@@ -3346,7 +3383,7 @@ export default ({
             drives.push(...driven(live));
           }
           io_changed ||= !!progress.io_changed;
-          if (progress.reached || progress.listening || began !== null && progress.running || clocks.wall() >= end)
+          if (progress.reached || progress.listening || began !== null && (progress.running || sound.listens()) || clocks.wall() >= end)
             return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
         }
       }

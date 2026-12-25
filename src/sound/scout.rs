@@ -1,10 +1,13 @@
-use super::clip::{Recording, Survey};
+use super::clip::{Opened, Recording, Survey};
 use gemma_shared::Watched;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -23,13 +26,12 @@ pub struct Fact {
 }
 
 impl Fact {
-    pub fn new(file: &Path) -> Self {
-        let opened = Recording::open(file);
+    pub fn new(file: &Path, turn: u32, opened: &Opened) -> Self {
         Self {
             file: file.to_owned(),
-            turn: 0,
+            turn,
             seconds: opened.as_ref().ok().map(|recording| recording.seconds),
-            error: opened.err(),
+            error: opened.as_ref().err().cloned(),
             shape: vec![],
             whole: true,
         }
@@ -40,23 +42,25 @@ struct Seen {
     watched: Watched,
     fact: Fact,
     survey: Option<Survey>,
+    #[expect(dead_code)]
+    held: Option<Arc<Recording>>,
 }
 
 impl Seen {
     fn new(file: &Path, turn: u32) -> Self {
         let watched = Watched::new(file);
-        let fact = Fact::new(file);
-        let survey = Recording::open(file)
-            .ok()
+        let opened = Recording::open(file);
+        let mut fact = Fact::new(file, turn, &opened);
+        let held = opened.ok();
+        let survey = held
+            .as_ref()
             .and_then(|recording| Survey::new(file, recording.frames).ok());
+        fact.whole = survey.is_none();
         Self {
             watched,
-            fact: Fact {
-                turn,
-                whole: survey.is_none(),
-                ..fact
-            },
+            fact,
             survey,
+            held,
         }
     }
 
@@ -77,7 +81,7 @@ impl Seen {
 }
 
 pub struct Scout {
-    wants: Sender<Vec<PathBuf>>,
+    wants: Sender<Vec<(PathBuf, bool)>>,
     news: Receiver<Fact>,
 }
 
@@ -93,7 +97,7 @@ impl Default for Scout {
 }
 
 impl Scout {
-    pub fn look(&self, files: Vec<PathBuf>) {
+    pub fn look(&self, files: Vec<(PathBuf, bool)>) {
         let _ = self.wants.send(files);
     }
 
@@ -104,7 +108,7 @@ impl Scout {
     }
 }
 
-fn watch(wanted: &Receiver<Vec<PathBuf>>, news: &Sender<Fact>) {
+fn watch(wanted: &Receiver<Vec<(PathBuf, bool)>>, news: &Sender<Fact>) {
     #[cfg(target_os = "linux")]
     unsafe {
         libc::setpriority(libc::PRIO_PROCESS, 0, 10);
@@ -113,10 +117,18 @@ fn watch(wanted: &Receiver<Vec<PathBuf>>, news: &Sender<Fact>) {
     let mut checked = Instant::now();
     loop {
         let busy = files.values().any(|seen| seen.survey.is_some());
-        let wait = if busy { Duration::ZERO } else { CHECK };
+        let wait = match files.is_empty() {
+            true => Duration::MAX,
+            false if busy => Duration::ZERO,
+            false => CHECK,
+        };
         match wanted.recv_timeout(wait) {
             Ok(paths) => {
-                for path in paths {
+                for (path, wanted) in paths {
+                    if !wanted {
+                        files.remove(&path);
+                        continue;
+                    }
                     let seen = files
                         .entry(path)
                         .or_insert_with_key(|path| Seen::new(path, 0));

@@ -1,10 +1,11 @@
 use super::{
     art::Art,
     menu::{Choice, Item, Whose},
-    palette::{CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, YELLOW},
+    palette::{CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, VIOLET, YELLOW},
+    popup::Face,
     *,
 };
-use crate::editor::buffer::Buffer;
+use crate::editor::{buffer::Buffer, controls::Target};
 use gpui::{App, Entity, Focusable, Keystroke};
 use gpui_component::input::{self, InputHitArea, InputState};
 
@@ -113,6 +114,11 @@ impl Editor {
         let under = self.popup.take().map(Box::new);
         self.raise_choices(Whose::Text(writing.clone()), at, window, cx);
         if let Some(popup) = &mut self.popup {
+            if let Face::Choices(choices) = &mut popup.face
+                && under.is_some()
+            {
+                choices.control = None;
+            }
             popup.under = under;
         }
         self.see_travels(&writing, window, cx);
@@ -150,6 +156,7 @@ impl Editor {
         &self,
         writing: &Writing,
         travels: [bool; 2],
+        control: Option<&Target>,
         cx: &App,
     ) -> Vec<Choice> {
         let Some(written) = self.written(writing, travels, cx) else {
@@ -176,6 +183,11 @@ impl Editor {
             choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 5, pastes()),
             choice("a", "Ctrl+A", "Select all", Art::Dots, CREAM, 8, true),
         ];
+        list.extend(control.map(|control| {
+            let choice = self.mount_choice(control);
+            let art = choice.art;
+            choice.placed(art, VIOLET, 7)
+        }));
         if matches!(writing, Writing::Code) {
             let comments = writes && self.code_comments(cx);
             list.extend([

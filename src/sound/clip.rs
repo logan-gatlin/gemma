@@ -1,11 +1,11 @@
-use super::{Sample, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus};
+use super::{Sample, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus, warm::Grip};
 use film_length::{edits, picture_seconds, readable, reason};
 use gemma_shared::Stamp;
 use std::{
     collections::HashMap,
     fs::File,
     io::{Cursor, Seek},
-    ops::RangeInclusive,
+    ops::{Deref, RangeInclusive},
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak},
@@ -35,9 +35,36 @@ const STRANGE: &str = "This file is not a sound that Gemma can read. Use a WAV, 
 pub struct Chunk {
     pub index: u32,
     frames: Box<[Sample]>,
+    grip: Mutex<Weak<Grip>>,
+}
+
+pub struct Held {
+    chunk: Arc<Chunk>,
+    _grip: Arc<Grip>,
+}
+
+impl Deref for Held {
+    type Target = Chunk;
+
+    fn deref(&self) -> &Chunk {
+        &self.chunk
+    }
 }
 
 impl Chunk {
+    pub fn hold(self: Arc<Self>) -> Held {
+        let mut known = lock(&self.grip);
+        let grip = known
+            .upgrade()
+            .unwrap_or_else(|| Arc::new(Grip::new(&self.frames)));
+        *known = Arc::downgrade(&grip);
+        drop(known);
+        Held {
+            chunk: self,
+            _grip: grip,
+        }
+    }
+
     pub fn around(&self, frame: i64, reach: usize) -> &[Sample] {
         let at = (frame - i64::from(self.index) * CHUNK as i64) as usize + APRON;
         &self.frames[at + 1 - reach..at + 1 + reach]
@@ -358,6 +385,7 @@ pub struct Recording {
     shelf: Mutex<Shelf>,
 }
 
+pub type Opened = Result<Arc<Recording>, String>;
 type Version = (PathBuf, Stamp);
 type Job = (Weak<Recording>, u32);
 
@@ -401,7 +429,7 @@ fn readers() -> &'static Readers {
 }
 
 impl Recording {
-    pub fn open(path: &Path) -> Result<Arc<Self>, String> {
+    pub fn open(path: &Path) -> Opened {
         static OPEN: LazyLock<Mutex<HashMap<Version, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
         let stamp = (path.to_owned(), Stamp::new(&readable(path)?));
@@ -463,7 +491,11 @@ impl Recording {
         let from = i64::from(index) * CHUNK as i64;
         let frames = reader.window(from - APRON as i64, from + (CHUNK + APRON) as i64);
         drop(reader);
-        let chunk = Arc::new(Chunk { index, frames });
+        let chunk = Arc::new(Chunk {
+            index,
+            frames,
+            grip: Mutex::default(),
+        });
         let shelf = &mut *lock(&self.shelf);
         shelf.asked.retain(|asked| *asked != index);
         shelf.turn += 1;

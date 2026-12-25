@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::super::palette::{self, CREAM, CREASE, YELLOW},
+    *,
+};
 use crate::editor::{
     stash::nodes::SHELF,
     typing::{Typing, Typist},
@@ -133,7 +136,7 @@ impl Draft {
             Disk::Gone => ("Removed from disk".into(), AMBER),
         };
         let bar = row().h(px(54.)).px(px(14.)).gap(px(9.)).flex_none();
-        let cancel = |name: &str| button(name, false, cx, Self::cancel);
+        let cancel = |name: &str| button(name, CREASE, cx, Self::cancel);
         let bar = bar
             .child(if let Some(icon) = &self.title.icon {
                 div()
@@ -170,16 +173,21 @@ impl Draft {
         let bar = bar.when(self.can_switch_starter(), |bar| {
             bar.children(STARTERS.map(|(name, text)| {
                 let selected = self.buffer.text == text;
-                button(name, selected, cx, move |this: &mut Self, window, cx| {
-                    if !this.can_switch_starter() {
-                        return;
-                    }
-                    let mut buffer = Self::starter(text);
-                    buffer.revision = this.buffer.revision + 1;
-                    this.buffer = buffer;
-                    this.focus.focus(window, cx);
-                    this.changed(cx);
-                })
+                button(
+                    name,
+                    if selected { CREAM } else { CREASE },
+                    cx,
+                    move |this: &mut Self, window, cx| {
+                        if !this.can_switch_starter() {
+                            return;
+                        }
+                        let mut buffer = Self::starter(text);
+                        buffer.revision = this.buffer.revision + 1;
+                        this.buffer = buffer;
+                        this.focus.focus(window, cx);
+                        this.changed(cx);
+                    },
+                )
             }))
         });
         let shortcut = if cfg!(target_os = "macos") {
@@ -215,7 +223,7 @@ impl Draft {
         }))
         .when(self.writable(), |s| {
             s.child(
-                button(action, true, cx, Self::submit)
+                button(action, YELLOW, cx, Self::submit)
                     .gap(px(10.))
                     .child(div().opacity(0.6).child(shortcut)),
             )
@@ -237,11 +245,13 @@ impl Draft {
             let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                 this.accept(at, window, cx);
             };
-            let button = button(text, false, cx, press);
-            answer(button, at == self.answer, at + 1 == texts.len())
+            let loses = at + 1 == texts.len();
+            let face = if loses { palette::RED } else { CREASE };
+            let button = answer(button(text, face, cx, press), at == self.answer);
+            button.when(loses, |s| s.ml_auto())
         });
         let cover = row().absolute().inset_0().occlude().justify_center();
-        Some(cover.bg(rgba(VEIL)).child(question(title, note, answers)))
+        Some(cover.child(question(title, note, answers)))
     }
 
     fn status(&self, cx: &Context<Self>) -> Div {

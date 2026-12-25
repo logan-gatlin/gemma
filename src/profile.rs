@@ -238,6 +238,15 @@ impl fmt::Display for Report {
             writeln!(f, "Window: nothing was drawn")?;
         }
 
+        if let Some(block) = whole("sound: block") {
+            let lost = recording.counters.get("sound: lost blocks").unwrap_or(&0);
+            writeln!(
+                f,
+                "Sound: {} blocks, longest {:.1} ms, {lost} lost",
+                block.count, block.max_ms
+            )?;
+        }
+
         let mut nodes: BTreeMap<&str, [Option<&Row>; COLUMNS.len()]> = BTreeMap::new();
         for row in &recording.rows {
             if let Some(node) = &row.node

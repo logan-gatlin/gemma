@@ -1,4 +1,9 @@
-use super::{flower::Form, palette::HEART, paper::INK, sights::measure, *};
+use super::{
+    flower::Form,
+    palette::{CHALK, HEART},
+    sights::measure,
+    *,
+};
 use gpui::PathBuilder;
 
 const SMALL: f32 = 0.62;
@@ -25,7 +30,7 @@ impl Editor {
         let middle = self.camera.project(Pos::default());
         let scale = SMALL * self.camera.scale();
         let paint = move |_, (), window: &mut Window, cx: &mut gpui::App| {
-            let ink = rgb(INK).opacity(0.7);
+            let ink = rgb(CHALK).opacity(0.7);
             let thin = paper::hair(window);
             let at = |x: f32, y: f32| middle + pos(x, y) * scale;
             let form = Form::full();
@@ -65,7 +70,7 @@ impl Editor {
             measure("Right click".into(), ink, ends, window, cx);
         };
         let mouse = px(MOUSE * scale);
-        let mouse = symbol("mouse.svg", mouse, INK)
+        let mouse = symbol("mouse.svg", mouse, CHALK)
             .absolute()
             .left(middle.x - mouse / 2.)
             .top(middle.y - mouse / 2.);

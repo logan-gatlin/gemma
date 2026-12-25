@@ -1,21 +1,27 @@
 use std::collections::BTreeSet;
 
-use super::*;
+use super::{
+    palette::{self, CREASE, FADED, INK, ORANGE},
+    *,
+};
 use crate::editor::sources::home_of;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Badge {
     glyph: &'static str,
     pub color: u32,
+    sign: u32,
 }
 
 const FAILURE: Badge = Badge {
     glyph: "!",
     color: RED,
+    sign: palette::RED,
 };
 const VALIDATION: Badge = Badge {
     glyph: "?",
     color: AMBER,
+    sign: ORANGE,
 };
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
 const ONLY_THE_CARD: &str = "Only the card is affected. The node still runs.";
@@ -125,19 +131,25 @@ impl Editor {
     }
 
     fn place_link(trace: &str, place: trace::Place, cx: &mut Context<Self>) -> Div {
-        let name = label(place.to_string()).text_size(px(12.));
+        let name = row().child(bold(place.to_string(), palette::WORD));
         if !place.file.is_file() {
-            return name.text_color(rgb(MUTED));
+            return name.text_color(rgb(FADED));
         }
         let trace = trace.to_owned();
         let open = cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.open_trace(place.file.clone(), trace.clone(), window, cx);
         });
-        name.text_color(rgb(BLUE))
+        let link = name
+            .px(px(8.))
+            .mx(px(-8.))
+            .h(px(24.))
+            .rounded_full()
+            .underline()
             .cursor_pointer()
-            .hover(|s| s.text_color(rgb(TEXT)))
-            .on_mouse_down(MouseButton::Left, open)
+            .hover(|s| s.bg(rgb(CREASE)))
+            .on_mouse_down(MouseButton::Left, open);
+        row().child(link)
     }
 
     pub(super) fn issue_panel(
@@ -167,29 +179,23 @@ impl Editor {
         let copy: Vec<_> = std::iter::once(&*title).chain(traces).collect();
         let copy = copy.join("\n\n");
         let header = row()
-            .h(px(42.))
-            .px(px(14.))
-            .gap(px(14.))
+            .pt(px(10.))
+            .pl(px(18.))
+            .pr(px(12.))
+            .gap(px(4.))
             .flex_none()
-            .child(label(title).flex_1().min_w_0().truncate())
-            .child(
-                label("Copy")
-                    .text_size(px(12.))
-                    .text_color(rgb(BLUE))
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(TEXT)))
-                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
-                    }),
-            )
-            .child(cross(TEXT, cx, |this: &mut Self, _, _| {
+            .child(headline(title).flex_1().min_w_0().truncate())
+            .child(quiet_button("Copy", cx, move |_: &mut Self, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()))
+            }))
+            .child(cross(INK, cx, |this: &mut Self, _, _| {
                 this.inspector = None
             }));
         let body = column()
             .id(gpui::SharedString::from(format!("trace-{id}")))
             .max_h(px(355.).min(view.height - px(70.)))
             .overflow_y_scroll()
-            .children(issues.into_iter().map(|issue| {
+            .children(issues.into_iter().enumerate().map(|(at, issue)| {
                 let place = trace::place(issue.trace, &home);
                 let mut lines = trace::message(issue.trace)
                     .splitn(2, '\n')
@@ -199,29 +205,25 @@ impl Editor {
                     .min_w_0()
                     .gap(px(6.))
                     .children(lines.next())
-                    .children(
-                        lines
-                            .next()
-                            .map(|code| muted(code).font_family(fonts::CODE)),
-                    )
+                    .children(lines.next().map(|code| said(code).font_family(fonts::CODE)))
                     .children(place.map(|place| Self::place_link(issue.trace, place, cx)))
-                    .children(issue.note.map(muted));
-                let mark = label(issue.badge.glyph).font_weight(FontWeight::BOLD);
+                    .children(issue.note.map(said));
                 row()
                     .items_start()
                     .flex_none()
-                    .p(px(14.))
+                    .pt(px(if at == 0 { 4. } else { 14. }))
+                    .pb(px(14.))
+                    .px(px(18.))
                     .gap(px(10.))
-                    .border_t_1()
-                    .border_color(rgb(EDGE))
-                    .child(mark.text_color(rgb(issue.badge.color)))
+                    .when(at > 0, |s| s.border_t_1().border_color(rgb(CREASE)))
+                    .child(dot(issue.badge.sign).mt(px(5.)))
                     .child(words)
             }));
         Some(
             gpui::anchored()
                 .position(point(x, bounds.top()))
                 .snap_to_window_with_margin(px(10.))
-                .child(sheet().w(width).child(header).child(body)),
+                .child(slip().w(width).child(header).child(body)),
         )
     }
 }

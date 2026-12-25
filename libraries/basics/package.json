@@ -13,6 +13,12 @@
   "gemma": {
     "displayName": "Basics",
     "description": "Create and assemble values",
+    "groups": {
+      "Set by hand": ["button", "number", "text", "toggle"],
+      "Make a list": ["chain", "list", "number-series", "repeat"],
+      "Take from a list": ["filter", "find", "item", "previous-item", "sort", "total"],
+      "Text": ["join-text", "split-text"]
+    },
     "nodes": {
       "number": "./number.js",
       "text": "./text.js",

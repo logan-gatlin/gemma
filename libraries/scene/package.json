@@ -32,6 +32,15 @@
   "gemma": {
     "displayName": "Scene",
     "description": "Transform geometry and project it through a camera",
+    "groups": {
+      "Shapes": ["deform", "extrude", "mesh", "model", "sweep"],
+      "Surface": ["material", "surface-shader", "wrap-drawing"],
+      "Camera": ["camera", "lens", "pick-object", "project-point", "render"],
+      "Light": ["ambient-light", "lamp", "sun"],
+      "Move": ["animation", "apply-transform", "attach-to-surface", "motion-map", "object", "parent", "rigid-bodies", "transform", "transform-3d"],
+      "Many": ["connect", "distribute", "instance", "pose"],
+      "Particles": ["force", "particles", "trail"]
+    },
     "nodes": {
       "ambient-light": "./ambient-light.js",
       "sun": "./sun.js",

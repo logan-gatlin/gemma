@@ -23,6 +23,16 @@
   "gemma": {
     "displayName": "Graphics",
     "description": "Draw paths, mix colors and composite images",
+    "groups": {
+      "Draw": ["path", "shape", "trim-path", "point-on-path", "paint", "cel", "gradient", "text-layout", "pick-text"],
+      "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],
+      "Distort": ["shader", "warp", "mesh-warp", "time-map"],
+      "Color": ["color", "mix", "levels", "curves", "color-wheels", "recolor"],
+      "Combine": ["composite", "mask", "thicken", "remove-background", "remove-color"],
+      "In and out": ["image", "screen", "video", "video-input", "virtual-webcam"],
+      "Place": ["transform-image", "corner-pin", "resize"],
+      "Measure": ["find-blobs", "find-motion", "track-hands", "image-size"]
+    },
     "nodes": {
       "color": "./color.js",
       "mix": "./mix.js",

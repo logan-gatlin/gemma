@@ -437,6 +437,7 @@ impl Editor {
                 viewport,
             );
             layout.film = self.lasting;
+            layout.plate.clone_from(&self.plate);
             layout
         });
         if self.files.running.is_none() {
@@ -463,9 +464,10 @@ impl Editor {
         self.placed.clear();
         self.viewport = Default::default();
         self.levels = Default::default();
+        self.slab = Default::default();
         self.popup = None;
         self.stash.leave();
-        self.tray.outdate();
+        self.showroom.outdate();
         self.leave_picker();
         self.authoring.leave();
         self.focus.focus(window, cx);

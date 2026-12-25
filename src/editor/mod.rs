@@ -21,6 +21,7 @@ mod packages;
 mod parts;
 mod placement;
 mod plan;
+mod plate;
 mod playback;
 mod plugs;
 mod profiling;
@@ -326,6 +327,7 @@ struct CardData<'a> {
     spec: &'a gemma::Interface,
     display: Option<&'a display::Display>,
     layout: &'a CardLayout,
+    scale: f32,
 }
 
 impl CardData<'_> {
@@ -387,6 +389,8 @@ pub struct Editor {
     camera: Camera,
     viewport: workspace::Viewport,
     look: workspace::Look,
+    plate: plate::Plate,
+    slab: view::Slab,
     levels: groups::Levels,
     held_key: held_key::HeldKey,
     history: history::History,
@@ -400,7 +404,7 @@ pub struct Editor {
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     unnamed: Option<String>,
-    tray: view::Tray,
+    showroom: view::Showroom,
     popup: Option<view::Popup>,
     near_panel: Option<controls::Target>,
     flowers: view::Flowers,
@@ -571,6 +575,8 @@ impl Editor {
             camera: Camera::default(),
             viewport: Default::default(),
             look: Default::default(),
+            plate: Default::default(),
+            slab: Default::default(),
             levels: Default::default(),
             held_key: Default::default(),
             history: Default::default(),
@@ -584,7 +590,7 @@ impl Editor {
             browser: Self::new_browser(window, cx),
             picker: None,
             unnamed: None,
-            tray: view::Tray::new(window, cx),
+            showroom: view::Showroom::new(window, cx),
             popup: None,
             near_panel: None,
             flowers: view::Flowers::default(),
@@ -942,6 +948,7 @@ impl Editor {
                 self.leave_picker();
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
+            self.plate.keep(|id| snapshot.interfaces.contains_key(id));
             for places in [&mut *self.positions, &mut self.placed] {
                 places.retain(|id, _| snapshot.interfaces.contains_key(id));
             }
@@ -1107,7 +1114,7 @@ impl Editor {
 
     fn meet_library(&mut self) {
         self.stash.melt();
-        self.tray.restale();
+        self.showroom.restale();
         self.library_layouts
             .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
         for (kind, t) in &self.worker.library {
@@ -1196,6 +1203,7 @@ impl Editor {
             spec: &self.worker.snapshot.interfaces[id],
             display: self.worker.previews.displays.get(id).map(|d| &**d),
             layout: &self.layouts[id],
+            scale: self.camera.scale(),
         }
     }
 
@@ -1206,6 +1214,7 @@ impl Editor {
             spec: &definition.interface,
             display: Some(&definition.display),
             layout: self.library_layouts.get(kind)?,
+            scale: self.camera.scale(),
         })
     }
 
@@ -1458,6 +1467,9 @@ impl Editor {
         }
         self.settle_view();
         self.pointer = e.position;
+        if self.plated() {
+            return;
+        }
         if self.laid.is_some() {
             self.cancel_wire();
         }
@@ -1568,6 +1580,7 @@ impl Editor {
             && self.picker.is_none()
             && !self.shows_choices()
             && !self.authoring.editing()
+            && !self.plated()
         {
             if let Some((_, socket)) = self.node_at(self.camera.unproject(self.pointer)) {
                 port = socket;
@@ -1799,6 +1812,9 @@ impl Editor {
             self.cancel_wire();
         } else if self.drag.is_some() {
             self.escape(cx);
+        } else if self.plated() {
+            let whose = self.control_at(e.position);
+            self.open_slab_menu(whose, e.position, window, cx);
         } else {
             let end = match self.node_at(self.camera.unproject(e.position)) {
                 Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,

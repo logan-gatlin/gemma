@@ -682,6 +682,10 @@ impl Editor {
             }
             self.end_drag();
             self.save_workspace(cx);
+        } else if self.plated() {
+            if !told && !self.held_key.repeats {
+                self.turn_plate(cx);
+            }
         } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
             self.selected.clear();
         } else if !told && !self.held_key.repeats {

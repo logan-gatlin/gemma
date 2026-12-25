@@ -2,7 +2,7 @@ use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
     instruments::{CONTROL_RADIUS, IVORY, ramp},
-    palette::{CREASE, FADED, INK},
+    palette::{CREASE, FADED, INK, INSIDE},
     *,
 };
 use crate::editor::{
@@ -147,7 +147,7 @@ impl Editor {
                     .inset(u(1.))
                     .rounded(u(CONTROL_RADIUS - 1.))
                     .overflow_hidden()
-                    .bg(rgb(paper::INSIDE))
+                    .bg(rgb(INSIDE))
                     .child(
                         drawing(scale, move |bounds, scale, pen| {
                             let origin = bounds.origin - shift - point(u(1.), u(1.));
@@ -320,7 +320,7 @@ impl Editor {
                 .text_color(rgb(FADED))
                 .hover(|s| s.bg(rgb(CREASE)).text_color(rgb(INK)))
                 .child(
-                    library::one_line(div())
+                    one_line(div())
                         .max_w(px(140.))
                         .child(single_line(text).into_owned()),
                 )
@@ -356,7 +356,7 @@ impl Editor {
                 .font_weight(FontWeight::MEDIUM)
                 .hover(|s| s.bg(rgb(CREASE)))
                 .child(
-                    library::one_line(div())
+                    one_line(div())
                         .max_w(px(180.))
                         .child(single_line(name(current)).into_owned()),
                 )

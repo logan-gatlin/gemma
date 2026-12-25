@@ -234,7 +234,7 @@ fn a_film_has_the_colors_of_its_pictures() {
         desk.arrives("take.mp4");
         let pixels = desk.shows("take.mp4");
         for (at, color) in [(2, [128, 0, 0]), (13, BLUE)] {
-            let shown = pixels[pixels.len() - 8 * 16 + at];
+            let shown = pixels[8 * 16 + at];
             assert!(close(shown, color), "{shown:?} instead of {color:?}");
         }
     }

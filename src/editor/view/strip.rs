@@ -4,6 +4,8 @@ use super::{
 };
 use crate::editor::{packages::Action, playback::Command, worker::Notice};
 
+const APART: f32 = 8.;
+
 #[derive(Default)]
 pub(in crate::editor) struct Strip {
     open: Option<&'static str>,
@@ -52,7 +54,7 @@ impl Editor {
         div()
             .absolute()
             .right(px(ADD_INSET))
-            .top(px(BAR + 8.))
+            .top(px(BAR + APART))
             .children(trouble)
     }
 
@@ -205,6 +207,10 @@ impl Editor {
         trouble.is_some()
     }
 
+    pub(super) fn strip_open(&self) -> bool {
+        self.strip.open.is_some()
+    }
+
     pub(in crate::editor) fn fold_strip(&mut self) -> bool {
         self.strip.open.take().is_some()
     }
@@ -240,13 +246,14 @@ impl Editor {
     fn trouble_panel(&self, cx: &mut Context<Self>) -> Option<Div> {
         let mut lasting = self.lasting(cx).into_iter();
         let it = lasting.find(|it| self.strip.open == Some(it.word))?;
-        let cures = it.cures.iter().map(|&cure| {
+        let cures = it.cures.iter().enumerate().map(|(at, &cure)| {
             let name = match cure {
                 Cure::Reset => "Reset",
                 Cure::Restore => "Restore",
                 Cure::File(command) => command.name(),
             };
-            button(name, false, cx, move |this: &mut Self, window, cx| {
+            let face = if at == 0 { YELLOW } else { CREASE };
+            button(name, face, cx, move |this: &mut Self, window, cx| {
                 this.commit_entry();
                 match cure {
                     Cure::Reset => this.worker.queue(Edit::Transport(Command::Reset)),
@@ -258,15 +265,16 @@ impl Editor {
             })
         });
         let cures: Vec<_> = cures.collect();
-        let close = cross(TEXT, cx, |this: &mut Self, _, _| {
+        let close = cross(INK, cx, |this: &mut Self, _, _| {
             this.fold_strip();
         });
-        let panel = panel(340.)
-            .relative()
-            .child(label(it.title).pr(px(24.)).text_color(rgb(AMBER)))
-            .child(muted(it.reason))
-            .when(!cures.is_empty(), |s| s.child(buttons().children(cures)));
-        Some(panel.child(corner(close)))
+        let head = row()
+            .items_start()
+            .gap(px(8.))
+            .child(headline(it.title).flex_1().min_w_0())
+            .child(close.mr(px(-6.)));
+        let panel = panel(308.).child(head).child(said(it.reason));
+        Some(panel.when(!cures.is_empty(), |s| s.child(buttons().children(cures))))
     }
 }
 

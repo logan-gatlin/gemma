@@ -551,6 +551,38 @@ impl Reader {
         }
         Ok(())
     }
+
+    pub fn shrink(
+        &mut self,
+        picture: &Picture,
+        [width, height]: [i32; 2],
+        bytes: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let frame = self.plain(picture.0.0)?;
+        let size = width.max(0) as usize * height.max(0) as usize * 4;
+        bytes.resize(size, 0);
+        unsafe {
+            let small = self.fitted.0;
+            av_frame_unref(small);
+            (*small).format = AVPixelFormat::AV_PIX_FMT_BGRA as i32;
+            ((*small).width, (*small).height) = (width, height);
+            (*self.scaler).flags = SwsFlags::SWS_AREA as u32;
+            if sws_scale_frame(self.scaler, small, frame) < 0 {
+                return Err(STRANGE.into());
+            }
+            av_image_copy_to_buffer(
+                bytes.as_mut_ptr(),
+                size as i32,
+                (*small).data.as_ptr().cast(),
+                (*small).linesize.as_ptr(),
+                AVPixelFormat::AV_PIX_FMT_BGRA,
+                width,
+                height,
+                1,
+            );
+        }
+        Ok(())
+    }
 }
 
 pub struct Picture(Frame);

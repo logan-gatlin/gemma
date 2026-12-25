@@ -90,7 +90,7 @@ impl Editor {
         } else if self.file_bar.read(cx).browsing() {
             self.gallery
                 .update(cx, |gallery, cx| gallery.focus(window, cx));
-        } else if self.picker.is_some() && !self.authoring.packages_open() {
+        } else if self.picker.is_some() {
             self.focus_search(window, cx);
         } else {
             self.focus.focus(window, cx);

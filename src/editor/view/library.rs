@@ -1,232 +1,126 @@
-mod cabinet;
+mod board;
+mod films;
 mod flight;
-mod head;
-mod shelves;
-mod tiles;
+mod packages;
+mod plan;
+mod sheet;
+mod stock;
 
 use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
-    layout::Type,
-    motion::{self, MOVE, QUICK, Slide},
+    motion::{self, QUICK, Slide},
     plugs::Want,
-    sources::{home_of, split},
-    stash::{Saved, nodes::SHELF},
+    stash::{Card, Cast, Saved},
 };
+use films::{Demo, Demos, Extent, Reel, Wanted};
 use flight::Flight;
-use gemma::{profiler, ui_metrics::INK};
-use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, WeakEntity};
+use gemma::profiler;
+use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, Task, WeakEntity};
 use gpui_component::input::{self, InputEvent, InputState};
 use marks::Pose;
+use palette::{
+    ASH, CHALK, CORNER, CREAM, CREASE, FADED, HAZE, INK, INSIDE, MIST, ORANGE, PATCH, RED, SEAM,
+    SHADE, TILE, YELLOW, fade, ink, tint,
+};
+use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
-pub(super) use shelves::OWN;
-use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware, Wish};
-use std::sync::Arc;
-use wall::{Escape, HEAD, Scroll, Way};
+use std::{cell::RefCell, sync::Arc};
+pub(super) use stock::OWN;
+use stock::{Item, Rack, Row, Shelf, Sign, Ware, Wish};
+use wall::{Escape, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
 pub(super) const CANVAS_CONTEXT: &str = "GemmaCanvas";
 
-const CAPTION: f32 = 96.;
-const CAPTION_GAP: f32 = 28.;
-const SIDE: f32 = 26.;
-const SOCKET: f32 = 11.;
-const SOCKET_GAP: f32 = 6.;
-const SOCKET_WIDTH: f32 = 230.;
-const SOCKETS_GAP: f32 = 16.;
-const INDEX_WIDTH: f32 = 134.;
-const INDEX_PAD: f32 = 12.;
-const SHELVES: f32 = ADD_INSET + INDEX_WIDTH + 24.;
-const PAD: f32 = 24.;
-const FRONT: f32 = 18.;
-const CANVAS: f32 = 72.;
-const CHOICE: f32 = 31.;
-const LIFT: f32 = 2.5;
-const GROWTH: f32 = 0.07;
-const GROWTH_HEIGHT: f32 = 4.;
+const HOVER: Duration = Duration::from_millis(70);
+const RESTED: Duration = Duration::from_millis(900);
+const AT_ONCE: usize = 4;
+const FAR: f32 = 5.;
+const STANDS: usize = 160;
 
-pub(super) const FAINT: u32 = 0x5f6460;
-const FAULT: u32 = 0xa53527;
-const PACKAGE: f32 = 120.;
-const CODE: f32 = 24.;
-
-#[derive(Clone, Copy, Default, PartialEq)]
-struct Space {
-    scale: f32,
-    width: f32,
-    top: f32,
-    height: f32,
+#[derive(Clone, PartialEq)]
+enum Page {
+    Cover,
+    Node(String),
+    Lost,
+    Packages,
+    Package(String),
 }
 
-impl Space {
-    fn new(view: gpui::Size<Pixels>) -> Self {
-        let large = view.width >= px(1500.) && view.height >= px(900.);
-        let (scale, shelf) = if large { (0.52, 1016.) } else { (0.41, 836.) };
-        let around = SHELVES + PAD + FRONT;
-        let top = HEAD;
-        Self {
-            scale,
-            width: (f32::from(view.width) - CANVAS).min(shelf + around),
-            top,
-            height: (f32::from(view.height) - top - CAPTION).max(0.),
-        }
-    }
-
-    fn shelf(&self) -> f32 {
-        self.width - SHELVES - PAD - FRONT
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum On {
+    Wall,
+    Hero,
+    Card,
+    Sheet,
+    Part,
 }
 
-#[derive(Clone, Copy)]
-struct Trace {
-    bounds: Bounds<Pixels>,
-    opacity: f32,
-    most: Pixels,
+type Spot = (On, String);
+type Drawn = Rc<RefCell<HashMap<Spot, Bounds<Pixels>>>>;
+
+struct Press {
+    key: String,
+    from: Bounds<Pixels>,
+    at: Pos,
+    opens: bool,
 }
 
-#[derive(Default)]
-struct Scene {
-    devices: Vec<(Spot, Trace)>,
-    signs: Vec<(Sign, Trace)>,
-    posts: Vec<(Sign, Trace)>,
-    rails: Vec<Trace>,
-}
-
-struct Shuffle {
-    from: Scene,
-    slide: Slide,
-}
-
-impl Trace {
-    fn still(bounds: Bounds<Pixels>) -> Self {
-        Self {
-            bounds,
-            opacity: 1.,
-            most: bounds.size.width,
-        }
-    }
-
-    fn next(old: Option<Self>, bounds: Bounds<Pixels>, t: f32, time: f32) -> Self {
-        let new = Self::still(bounds);
-        let Some(old) = old else {
-            return Self {
-                opacity: ((time - 0.35) / 0.65).clamp(0., 1.),
-                ..new
-            };
-        };
-        Self {
-            bounds: motion::between(old.bounds, bounds, t),
-            opacity: old.opacity + (1. - old.opacity) * t,
-            most: old.most.max(new.most),
-        }
-    }
-
-    fn leave(self, time: f32) -> Option<Self> {
-        let opacity = self.opacity * (1. - time / 0.4);
-        (opacity > 0.).then_some(Self { opacity, ..self })
-    }
-}
-
-impl Scene {
-    fn new(plan: &Arrangement, shuffle: Option<&Shuffle>, now: Instant) -> Self {
-        let none = Self::default();
-        let (from, t, time) = shuffle.map_or((&none, 1., 1.), |s| {
-            (&s.from, s.slide.at(now), s.slide.progress(now))
-        });
-        let still = shuffle.is_none();
-        let trace = |old: Option<Trace>, bounds| {
-            if still {
-                Trace::still(bounds)
-            } else {
-                Trace::next(old, bounds, t, time)
-            }
-        };
-        let mut new = Self::default();
-        for (spot, old) in &from.devices {
-            if plan.find(&spot.key).is_none()
-                && let Some(old) = old.leave(time)
-            {
-                new.devices.push((spot.clone(), old));
-            }
-        }
-        for spot in &plan.spots {
-            let old = from.devices.iter().find(|(old, _)| old.key == spot.key);
-            let mut trace = trace(old.map(|(_, trace)| *trace), spot.device);
-            trace.bounds.size = spot.device.size;
-            new.devices.push((spot.clone(), trace));
-        }
-        let placed = |old: &[(Sign, Trace)], place: fn(&shelves::Group) -> Option<_>| {
-            let mut new = vec![];
-            for (sign, old) in old {
-                let stays =
-                    |g: &shelves::Group| g.sign.package == sign.package && place(g).is_some();
-                if !plan.groups.iter().any(stays) {
-                    new.extend(old.leave(time).map(|old| (sign.clone(), old)));
-                }
-            }
-            for group in &plan.groups {
-                if let Some(bounds) = place(group) {
-                    let mut old = old.iter();
-                    let old = old.find(|(sign, _)| sign.package == group.sign.package);
-                    let trace = trace(old.map(|(_, trace)| *trace), bounds);
-                    new.push((group.sign.clone(), trace));
-                }
-            }
-            new
-        };
-        new.signs = placed(&from.signs, |g| (g.count > 0).then_some(g.heading));
-        new.posts = placed(&from.posts, |g| g.post);
-        for (i, bounds) in plan.edges.iter().enumerate() {
-            new.rails.push(trace(from.rails.get(i).copied(), *bounds));
-        }
-        let more = from.rails.iter().skip(plan.edges.len());
-        new.rails.extend(more.filter_map(|old| old.leave(time)));
-        new
-    }
-
-    fn shift(&mut self, y: f32) {
-        let devices = self.devices.iter_mut().map(|(_, trace)| trace);
-        let placed = self.signs.iter_mut().chain(&mut self.posts);
-        let placed = placed.map(|(_, trace)| trace);
-        for trace in devices.chain(placed).chain(&mut self.rails) {
-            trace.bounds.origin.y += px(y);
-        }
-    }
-}
-
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Order {
     query: String,
     swap: Option<String>,
     want: Option<Want>,
-    unfolded: Option<String>,
+    channels: Vec<gemma::Channel>,
     space: Space,
 }
 
-pub(in crate::editor) struct Tray {
+impl Order {
+    fn blank(&self) -> bool {
+        self.query.trim().is_empty()
+    }
+}
+
+pub(in crate::editor) struct Showroom {
     search: Entity<InputState>,
     open: Slide,
-    turned: Slide,
     space: Space,
-    plan: Arrangement,
+    signs: Vec<Sign>,
+    plan: Plan,
+    rack: Rack,
+    count: usize,
     order: Option<Order>,
     stale: bool,
     version: usize,
-    shuffle: Option<Shuffle>,
     scroll: Scroll,
-    frame: Slide,
-    index: ScrollHandle,
-    followed: (f32, Pixels),
-    lifted: Option<String>,
-    lifts: HashMap<String, Slide>,
-    devices: HashMap<String, Entity<Device>>,
-    drawn: HashMap<String, Bounds<Pixels>>,
+    rail: ScrollHandle,
+    standing: Option<String>,
+    page: Page,
+    before: Option<(Page, f32)>,
+    turned: Slide,
+    leaf: ScrollHandle,
+    travel: Scroll,
+    leafed: f32,
+    seen: HashMap<String, f32>,
+    kin: Option<(String, Vec<Item>)>,
+    over: Option<(Spot, Instant)>,
+    press: Option<Press>,
+    drawn: Drawn,
+    demos: Demos,
+    reading: Option<Task<()>>,
+    unread: bool,
+    wanted: Vec<Wanted>,
+    coming: usize,
+    photos: Vec<Arc<Saved>>,
+    stands: HashMap<(String, On), Entity<Stand>>,
+    reel: Option<Reel>,
+    tick: Option<Task<()>>,
     flight: Option<Flight>,
     published: Option<String>,
-    unfolded: Option<String>,
     lead: Option<String>,
 }
 
-impl Tray {
+impl Showroom {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Editor>) -> Self {
         let search = cx.new(|cx| line_input(window, cx));
         cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
@@ -239,34 +133,50 @@ impl Tray {
         Self {
             search,
             open: Slide::rest(0.),
-            turned: Slide::rest(0.),
             space: Space::default(),
-            plan: Arrangement::default(),
+            signs: vec![],
+            plan: Plan::default(),
+            rack: Rack::default(),
+            count: 0,
             order: None,
             stale: true,
-            version: 0,
-            shuffle: None,
+            version: 1,
             scroll: Scroll::new(),
-            frame: Slide::rest(0.),
-            index: ScrollHandle::new(),
-            followed: (0., px(0.)),
-            lifted: None,
-            lifts: HashMap::new(),
-            devices: HashMap::new(),
-            drawn: HashMap::new(),
+            rail: ScrollHandle::new(),
+            standing: None,
+            page: Page::Cover,
+            before: None,
+            turned: Slide::rest(1.),
+            leaf: ScrollHandle::new(),
+            travel: Scroll::new(),
+            leafed: 0.,
+            seen: HashMap::new(),
+            kin: None,
+            over: None,
+            press: None,
+            drawn: Drawn::default(),
+            demos: Demos::default(),
+            reading: None,
+            unread: true,
+            wanted: vec![],
+            coming: 0,
+            photos: vec![],
+            stands: HashMap::new(),
+            reel: None,
+            tick: None,
             flight: None,
             published: None,
-            unfolded: None,
             lead: None,
         }
     }
 
     pub(in crate::editor) fn outdate(&mut self) {
         self.stale = true;
+        self.unread = true;
     }
 
     pub(in crate::editor) fn restale(&mut self) {
-        self.stale = true;
+        self.outdate();
         self.version += 1;
     }
 
@@ -274,322 +184,154 @@ impl Tray {
         self.published = kind;
     }
 
-    fn at(&self) -> usize {
-        let lifted = self.lifted.as_ref();
-        lifted.and_then(|key| self.plan.find(key)).unwrap_or(0)
-    }
-
-    pub(super) fn spot(&self) -> Option<&Spot> {
-        self.plan.spots.get(self.at())
-    }
-
-    fn lift(&mut self, at: usize) {
-        let Some(spot) = self.plan.spots.get(at) else {
-            return;
-        };
-        let now = Instant::now();
-        let (key, group) = (spot.key.clone(), spot.group);
-        if self.frame.end() != group as f32 {
-            self.frame.go(group as f32, motion::span(MOVE), now);
+    fn chosen(&self) -> Option<&str> {
+        match &self.page {
+            Page::Node(key) => Some(key),
+            _ => None,
         }
-        if self.lifted.as_ref() == Some(&key) {
-            return;
-        }
-        let mut go = |key: String, to| {
-            let lift = self.lifts.entry(key).or_insert(Slide::rest(0.));
-            lift.go(to, motion::span(QUICK), now);
-        };
-        if let Some(old) = self.lifted.take() {
-            go(old, 0.);
-        }
-        go(key.clone(), 1.);
-        self.lifted = Some(key);
-    }
-
-    fn show(&mut self, at: usize) {
-        self.lift(at);
-        let goal = self.plan.reveal(at, self.scroll.end(), self.space.height);
-        self.scroll.go(goal, self.most());
-    }
-
-    fn turn_to(&mut self, at: usize) {
-        self.lift(at);
-        let (top, _) = self.plan.band(at);
-        self.scroll.go(top, self.most());
     }
 
     fn most(&self) -> f32 {
-        self.plan.limit(f32::MAX, self.space.height)
+        self.plan.most(&self.space)
     }
 
-    fn follow(&mut self, pointer: Pos) {
-        let offset = self.scroll.end();
-        let local = pointer - pos(SHELVES, self.space.top - offset);
-        let inside =
-            (px(self.space.top)..px(self.space.top + self.space.height)).contains(&pointer.y);
-        let under = self.plan.at(local).filter(|_| inside);
-        let near = || self.plan.in_view(self.at(), offset, self.space.height);
-        self.lift(under.unwrap_or_else(near));
-    }
-
-    fn show_pile(&self, at: usize, offset: f32) -> f32 {
-        let spots = &self.plan.spots;
-        let Some(kind) = spots.get(at).map(|spot| &spot.kind) else {
-            return offset;
-        };
-        let last = spots.iter().rposition(|spot| spot.kind == *kind);
-        let below = last.map(|last| self.plan.band(last).1 - offset);
-        if self.unfolded.as_ref() == Some(kind) && below > Some(self.space.height) {
-            return self.plan.limit(self.plan.band(at).0, self.space.height);
-        }
-        offset
-    }
-
-    fn arrange(&mut self, plan: Arrangement, order: Order, start: Option<usize>) {
-        let now = Instant::now();
-        let same = |old: &Order| old.space == order.space;
-        let visible = self.open.at(now) > 0. && self.order.as_ref().is_some_and(same);
-        let searched = !order.query.trim().is_empty()
-            && self
-                .order
-                .as_ref()
-                .is_none_or(|old| old.query != order.query);
-        let before = self.scroll.at(now);
-        let mut from = Scene::new(&self.plan, self.shuffle.as_ref(), now);
-        let kept = self.lifted.as_ref().and_then(|key| plan.find(key));
-        let near = self.at().min(plan.spots.len().saturating_sub(1));
-        let at = start.or(kept).unwrap_or(near);
-        self.plan = plan;
-        self.order = Some(order);
-        self.stale = false;
-        let spots = &self.plan.spots;
-        self.lifts
-            .retain(|key, _| spots.iter().any(|spot| spot.key == *key));
-        self.lift(at);
-        let after = self.plan.reveal(
-            at,
-            if searched { 0. } else { self.scroll.end() },
-            self.space.height,
-        );
-        let after = start.map_or(after, |at| self.show_pile(at, after));
-        self.scroll.rest(after);
-        if visible {
-            from.shift(after - before);
-            self.shuffle = Some(Shuffle {
-                from,
-                slide: Slide::new(0., 1., motion::span(MOVE), now),
-            });
-        } else {
-            self.shuffle = None;
-            self.frame = Slide::rest(self.frame.end());
-            for lift in self.lifts.values_mut() {
-                *lift = Slide::rest(lift.end());
-            }
+    fn show(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.travel.rest(0.);
         }
     }
 
-    fn follow_frame(&mut self, now: Instant) {
-        let length = self.index.bounds().size.height;
-        let followed = (self.frame.at(now), length);
-        if length <= px(0.) || followed == self.followed {
+    fn turn_to(&mut self, page: Page) {
+        if self.page != page {
+            self.show(page);
+            self.turned = Slide::new(0., 1., motion::span(QUICK), Instant::now());
+        }
+    }
+
+    fn reveal(&mut self, key: &str, glide: bool) {
+        let kind = key.split('\n').next().unwrap_or(key);
+        let at = self.plan.find(key).or_else(|| self.plan.find(kind));
+        let Some(at) = at else {
             return;
+        };
+        let goal = self.plan.reveal(at, self.scroll.end(), &self.space);
+        if glide {
+            self.scroll.go(goal, self.most());
+        } else {
+            self.scroll.rest(goal);
         }
-        self.followed = followed;
-        let top = 4. + followed.0 * CHOICE;
-        let hidden = 8. + self.plan.groups.len() as f32 * CHOICE - f32::from(length);
-        let offset = -f32::from(self.index.offset().y);
-        let offset = offset
-            .max(top + 2. * CHOICE + 4. - f32::from(length))
-            .min(top - CHOICE - 4.)
-            .clamp(0., hidden.max(0.));
-        self.index.set_offset(pos(0., -offset));
     }
 
-    fn advance(&mut self, open: bool, packages: bool, now: Instant) -> bool {
-        self.open
-            .go(f32::from(u8::from(open)), motion::span(MOVE), now);
-        let packages = f32::from(u8::from(packages));
-        if self.open.at(now) > 0. {
-            self.turned.go(packages, motion::span(MOVE), now);
-        } else {
-            self.turned = Slide::rest(packages);
+    fn under(&self, pointer: Pos, now: Instant) -> Option<Spot> {
+        let (x, y) = (f32::from(pointer.x), f32::from(pointer.y));
+        let space = &self.space;
+        if x >= space.wall() {
+            let drawn = self.drawn.borrow();
+            let mut spots = drawn.iter().filter(|((on, _), _)| *on != On::Wall);
+            let leaf = self.leaf.bounds();
+            let inside =
+                |bounds: &Bounds<Pixels>| bounds.contains(&pointer) && leaf.contains(&pointer);
+            let spot = spots.find(|((on, _), bounds)| *on != On::Part && inside(bounds));
+            return spot.map(|(spot, _)| spot.clone());
         }
+        if y < BAR + plan::SEARCH {
+            return None;
+        }
+        let local = pos(x - space.left(), y - BAR - HEAD + self.scroll.at(now));
+        let at = self.plan.under(local, space)?;
+        Some((On::Wall, self.plan.tiles[at].item.key.clone()))
+    }
+
+    fn point(&mut self, pointer: Pos, now: Instant) -> bool {
+        let spot = self.under(pointer, now);
+        if self.over.as_ref().map(|(spot, _)| spot) == spot.as_ref() {
+            return false;
+        }
+        self.over = spot.map(|spot| (spot, now));
+        true
+    }
+
+    fn bounds_of(&self, key: &str) -> Option<Bounds<Pixels>> {
+        let drawn = self.drawn.borrow();
+        let mut places = [On::Card, On::Hero, On::Wall, On::Sheet].into_iter();
+        places.find_map(|on| drawn.get(&(on, key.to_owned())).copied())
+    }
+
+    fn parts(&self) -> HashMap<String, f32> {
+        let top = f32::from(self.leaf.bounds().top()) - self.leafed;
+        let drawn = self.drawn.borrow();
+        let parts = drawn.iter().filter(|((on, _), _)| *on == On::Part);
+        let parts = parts.map(|((_, name), at)| (name.clone(), f32::from(at.top()) - top));
+        parts.collect()
+    }
+
+    fn end_reel(&mut self, cx: &mut App) {
+        self.tick = None;
+        if let Some(reel) = self.reel.take() {
+            reel.end(cx);
+        }
+    }
+
+    fn advance(&mut self, open: bool, now: Instant) -> bool {
+        let open = f32::from(u8::from(open));
+        self.open.go(open, motion::span(QUICK), now);
         let (most, room) = (self.most(), self.space.height);
-        if self.scroll.turn(most, room, now) {
-            let offset = self.scroll.end();
-            self.lift(self.plan.in_view(self.at(), offset, room));
+        self.scroll.turn(most, room, now);
+        let leaf = f32::from(self.leaf.max_offset().y);
+        let room = f32::from(self.leaf.bounds().size.height);
+        if self.leaf.max_offset().y > px(0.) || self.travel.end() == 0. {
+            self.travel.turn(leaf, room, now);
         }
-        self.follow_frame(now);
-        if (self.shuffle.as_ref()).is_some_and(|shuffle| !shuffle.slide.moving(now)) {
-            self.shuffle = None;
-        }
-        self.lifts
-            .retain(|_, lift| lift.moving(now) || lift.end() > 0.);
-        [&self.open, &self.turned, &self.frame]
-            .into_iter()
-            .chain(self.lifts.values())
-            .any(|slide| slide.moving(now))
+        self.open.moving(now)
+            || self.turned.moving(now)
             || self.scroll.moving(now)
-            || self.shuffle.is_some()
+            || self.travel.moving(now)
     }
 }
 
-struct Device {
+struct Stand {
     editor: WeakEntity<Editor>,
     kind: String,
     look: Look,
-    rest: Keep<(Stand, usize)>,
-    lifted: Keep<(Stand, usize)>,
+    print: Keep<Look>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Look {
-    place: Pos,
+    room: gpui::Size<Pixels>,
+    bounds: Bounds<Pixels>,
     scale: f32,
-    lift: f32,
-    opacity: f32,
-    text: f32,
-    stand: Stand,
     version: usize,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Stand {
-    bounds: Bounds<Pixels>,
-    scale: f32,
-    lifted: bool,
-}
-
 impl Stand {
-    fn new(size: gpui::Size<Pixels>, scale: f32, lifted: bool, pixels: f32) -> Self {
-        let home = settled(Bounds::new(Pos::default(), size), pixels);
-        let (home, growth) = risen(home, f32::from(u8::from(lifted)));
-        let whole = |v: Pixels| px((f32::from(v) * pixels).floor() / pixels);
-        Self {
-            bounds: home - home.origin.map(whole),
-            scale: scale * growth,
-            lifted,
-        }
-    }
-}
-
-impl Device {
-    fn card(
-        editor: &WeakEntity<Editor>,
-        kind: &str,
-        bounds: Bounds<Pixels>,
-        scale: f32,
-        lift: f32,
-        cx: &mut App,
-    ) -> Option<Div> {
+    fn card(editor: &WeakEntity<Editor>, kind: &str, look: &Look, cx: &mut App) -> Option<Div> {
         let card = editor.update(cx, |editor, cx| {
-            editor.at_scale(scale, |editor| {
+            editor.at_scale(look.scale, |editor| {
                 let data = editor.library_card(kind)?;
-                let guise = Guise::Stocked(lift);
-                Some(editor.render_card(data, kind, guise, cx))
+                Some(editor.render_card(data, kind, Guise::Stocked, cx))
             })
         });
-        Some(cards::place(card.ok().flatten()?, bounds))
-    }
-
-    fn print(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Rc<Print>> {
-        let Look { stand, version, .. } = self.look;
-        let edition = if stand.lifted {
-            &mut self.lifted
-        } else {
-            &mut self.rest
-        };
-        let (editor, kind) = (&self.editor, &self.kind);
-        edition.get((stand, version), window, |_, window| {
-            let _span = profiler::node_span("library: print", kind);
-            let lift = f32::from(u8::from(stand.lifted));
-            Print::new(stand.bounds.size, window, cx, |cx| {
-                Self::card(editor, kind, stand.bounds, stand.scale, lift, cx)
-            })
-        })
+        Some(cards::place(card.ok().flatten()?, look.bounds))
     }
 }
 
-impl Render for Device {
+impl Render for Stand {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let look = self.look;
-        let whole = div().size_full().opacity(look.opacity);
-        let Look { stand, scale, .. } = look;
-        let growth = scale / stand.scale;
-        if let Some(print) = self.print(window, cx) {
-            let pose = if growth == 1. {
-                Pose::STILL
-            } else {
-                Pose {
-                    shift: look.place - stand.bounds.origin * growth,
-                    scale: growth,
-                    text: look.text / stand.scale,
-                    glow: look.lift,
-                    ..Pose::STILL
-                }
-            };
-            return whole.child(print.show(pose));
+        let whole = div().size_full();
+        let (editor, kind) = (&self.editor, &self.kind);
+        let print = self.print.get(self.look, window, |look, window| {
+            let _span = profiler::node_span("library: print", kind);
+            Print::new(look.room, window, cx, |cx| {
+                Self::card(editor, kind, look, cx)
+            })
+        });
+        match print {
+            Some(print) => whole.child(print.show(Pose::STILL)),
+            None => whole.children(Self::card(editor, kind, &self.look, cx)),
         }
-        let _span = profiler::node_span("library: no print", &self.kind);
-        let (editor, kind) = (self.editor.clone(), self.kind.clone());
-        let bounds = Bounds::new(look.place, stand.bounds.size.map(|v| v * growth));
-        whole.children(Self::card(&editor, &kind, bounds, scale, look.lift, cx))
     }
-}
-
-fn settled(device: Bounds<Pixels>, pixels: f32) -> Bounds<Pixels> {
-    let whole = |v: Pixels| px((f32::from(v) * pixels).round() / pixels);
-    let corner = point(whole(device.left()), whole(device.bottom()));
-    Bounds::new(corner - point(px(0.), device.size.height), device.size)
-}
-
-fn risen(rest: Bounds<Pixels>, lift: f32) -> (Bounds<Pixels>, f32) {
-    let growth = GROWTH.min(GROWTH_HEIGHT / f32::from(rest.size.height).max(1.)) * lift;
-    let grown = rest.size.map(|v| v * growth);
-    let bounds = Bounds::new(
-        rest.origin - point(grown.width * 0.5, grown.height + px(LIFT * lift)),
-        rest.size + grown,
-    );
-    (bounds, 1. + growth)
-}
-
-pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
-    let part = |shift: u32| {
-        let at = |color: u32| (color >> shift & 0xff) as f32;
-        ((at(from) + (at(to) - at(from)) * t).round() as u32) << shift
-    };
-    part(16) | part(8) | part(0)
-}
-
-pub(super) fn fade(angle: f32, from: u32, to: u32) -> gpui::Background {
-    linear_gradient(
-        angle,
-        linear_color_stop(rgba(from), 0.),
-        linear_color_stop(rgba(to), 1.),
-    )
-}
-
-pub(super) fn one_line(text: Div) -> Div {
-    text.min_w_0().truncate()
-}
-
-fn heavy(text: impl Into<String>) -> Div {
-    div()
-        .font_family(fonts::TITLE)
-        .font_weight(FontWeight::BOLD)
-        .child(text.into())
-}
-
-pub(super) fn head() -> Div {
-    row()
-        .h(px(HEAD))
-        .pt(px(BAR))
-        .pl(px(ADD_INSET + ADD_SIZE + 16.))
-        .pr(px(PAD))
-        .gap(px(10.))
-        .bg(instruments::ramp(0x2b3134, 0x22272a))
-        .border_b_1()
-        .border_color(rgb(0x0b0d0e))
 }
 
 impl Editor {
@@ -612,20 +354,43 @@ impl Editor {
     }
 
     pub(super) fn focus_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.authoring.close_packages();
         if self.picker.is_none() {
             self.focus.focus(window, cx);
         } else {
-            self.tray.search.update(cx, |input, cx| {
+            self.showroom.search.update(cx, |input, cx| {
                 input.set_value("", window, cx);
                 input.focus(window, cx);
             });
         }
     }
 
+    pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.showroom.search.focus_handle(cx), cx);
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_picker(window, cx);
+        cx.notify();
+    }
+
     pub(super) fn shut_library(&mut self, window: &mut Window, cx: &mut App) {
         self.leave_picker();
         self.focus.focus(window, cx);
+    }
+
+    fn show_library(&mut self, picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
+        self.picker = Some(picker);
+        let room = &mut self.showroom;
+        room.page = Page::Cover;
+        room.before = None;
+        room.order = None;
+        room.press = None;
+        room.over = None;
+        room.travel.rest(0.);
+        self.rescan_stash(cx);
+        self.focus_picker(window, cx);
+        self.restock(cx);
+        cx.notify();
     }
 
     pub(in crate::editor) fn offer_seats(
@@ -634,20 +399,67 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.picker = Some(Picker::Add { aim: Some(at) });
-        let input = self
-            .wire_source
-            .as_ref()
-            .is_some_and(WireSource::from_input);
-        let receiver = self.receiver().map(str::to_owned);
-        self.tray.unfolded = receiver.filter(|_| input && !self.receivers().is_empty());
-        self.rescan_stash(cx);
-        self.focus_picker(window, cx);
+        self.show_library(Picker::Add { aim: Some(at) }, window, cx);
+    }
+
+    fn drop_aim(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Picker::Swap(_)) = self.picker {
+            self.picker = Some(Picker::Add { aim: None });
+        } else {
+            self.cancel_wire();
+        }
+        self.showroom.show(Page::Cover);
+        self.focus_search(window, cx);
+        self.restock(cx);
         cx.notify();
     }
 
-    pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        window.focus(&self.tray.search.focus_handle(cx), cx);
+    fn aim_words(&self) -> Option<String> {
+        if let Some(kind) = self.swap_kind() {
+            let kind = self.worker.library.get(kind)?;
+            return Some(format!("Replace {}", kind.metadata.name));
+        }
+        self.laid?;
+        let wire = self.wire_source.as_ref()?;
+        let name = |end: &Endpoint| {
+            let kind = self.node_kind(&end.node);
+            let kind = kind.and_then(|kind| self.worker.library.get(kind));
+            let group = || Some(self.worker.snapshot.graph.group(&end.node)?.name.clone());
+            kind.map(|kind| kind.metadata.name.clone()).or_else(group)
+        };
+        let from = name(wire.anchor())?;
+        Some(match wire {
+            WireSource::Insert(wire) => format!("Between {from} and {}", name(&wire.to)?),
+            _ if wire.from_input() => format!("Before {from}"),
+            _ => format!("After {from}"),
+        })
+    }
+
+    fn rack(&self) -> Rack {
+        let kinds = self.kinds();
+        let mut rack = Rack::default();
+        for saved in self.all_saved() {
+            let ware = Ware {
+                saved: saved.clone(),
+                trouble: kinds.trouble(saved),
+            };
+            match kinds.home(saved) {
+                _ if saved.is_group() => rack.groups.push(ware),
+                Some(key) => {
+                    let key = kinds.tile(key).to_owned();
+                    rack.kinds.entry(key).or_default().push(ware);
+                }
+                None => rack.lost.push(ware),
+            }
+        }
+        if let Some(key) = self.receiver() {
+            let tuned = self.receivers().into_iter().map(|saved| Ware {
+                saved,
+                trouble: None,
+            });
+            rack.kinds.entry(key.to_owned()).or_default().extend(tuned);
+        }
+        rack
     }
 
     fn restock(&mut self, cx: &App) {
@@ -655,68 +467,116 @@ impl Editor {
             return;
         }
         let order = Order {
-            query: self.tray.search.read(cx).value().to_string(),
+            query: self.showroom.search.read(cx).value().to_string(),
             swap: self.swap_kind().map(str::to_owned),
             want: self.wanted().filter(|_| self.laid.is_some()),
-            unfolded: self.tray.unfolded.clone(),
-            space: self.tray.space,
+            channels: self.worker.snapshot.graph.channels.clone(),
+            space: self.showroom.space,
         };
-        if !self.tray.stale && self.tray.order.as_ref() == Some(&order) {
+        let stale = self.showroom.stale;
+        if !stale && self.showroom.order.as_ref() == Some(&order) {
             return;
         }
+        let rack = self.rack();
         let library = &self.worker.library;
-        let fonts = &self.typography;
-        let ticket = |name: &str, origin: Option<&str>| cabinet::ticket_width(name, origin, fonts);
-        let extent = |kind: &str| {
-            let fallback = size(px(FALLBACK_WIDTH), px(HEADER));
-            let layout = self.library_layouts.get(kind);
-            let natural = layout.map_or(fallback, |layout| layout.bounds.size);
-            natural.map(|v| v * order.space.scale)
-        };
         let labels = &self.worker.snapshot.project.labels;
-        let wish = match (&order.swap, &order.want) {
-            (Some(kind), _) => Wish::Instead(kind),
-            (_, Some(want)) => Wish::Seat(want),
-            _ => Wish::Any,
+        let wish = match &order.want {
+            Some(want) => Wish::Seat(want),
+            None => Wish::Any,
         };
-        let rack = self.rack(order.space.scale);
-        let shelves = shelves::stock(library, labels, &rack, wish, &order.query, extent, ticket);
-        let plan = Arrangement::new(shelves, order.space.shelf(), |sign| {
-            cabinet::plate(sign, fonts)
-        });
-        let last = self.tray.order.as_ref();
-        let bare = self.tray.plan.spots.is_empty();
-        let searched = |last: &Order| last.query == order.query && !bare;
-        let lead = self.tray.lead.take().and_then(|key| plan.find(&key));
+        let mut shelves = stock::stock(library, labels, &rack, wish, &order.query);
+        let lost = !order.blank() && shelves.is_empty();
+        let more = |name: String, items: Vec<Item>| Shelf {
+            sign: None,
+            rows: vec![Row {
+                name: Some(name),
+                items,
+            }],
+        };
+        let columns = order.space.wall_grid().columns;
+        if lost {
+            let near = stock::near(library, wish, &order.query);
+            if !near.is_empty() {
+                shelves.push(more("Close by name".into(), near));
+            }
+        } else if !order.blank() {
+            let hits = || shelves.iter().flat_map(|shelf| &shelf.rows);
+            let hits = || hits().flat_map(|row| &row.items);
+            let best = hits().next().filter(|item| !item.kind.is_empty());
+            if let Some(best) = best.filter(|_| hits().count() <= 2 * columns) {
+                let kin = stock::kin(library, labels, wish, &best.kind).into_iter();
+                let kin = kin.filter(|item| hits().all(|hit| hit.key != item.key));
+                let kin: Vec<_> = kin.take(2 * columns).collect();
+                let name = library.get(&best.kind);
+                let name = name.map_or(&best.name, |node| &node.metadata.name);
+                let name = format!("Close to {name}");
+                if !kin.is_empty() {
+                    shelves.push(more(name, kin));
+                }
+            }
+        }
+        if stale || self.showroom.signs.is_empty() {
+            let blank = stock::stock(library, labels, &rack, Wish::Any, "").into_iter();
+            self.showroom.signs = blank.filter_map(|shelf| shelf.sign).collect();
+        }
         let kinds = self.kinds();
-        let published = self.tray.published.as_ref();
-        let published = published.and_then(|key| plan.find(kinds.tile(key)));
-        let start = if let Some(new) = published {
-            self.tray.published = None;
-            Some(new)
-        } else if lead.is_some() {
-            lead
-        } else if !order.query.trim().is_empty() && !last.is_some_and(searched) {
-            Some(plan.best)
-        } else if order.want.is_some() && last.is_none_or(|last| last.want != order.want) {
-            Some(0)
-        } else if let Some(swap) = &order.swap
-            && last.is_none_or(|last| last.swap != order.swap)
+        let tile = |key: &String| kinds.tile(key).to_owned();
+        let swap = order.swap.as_ref().map(tile);
+        let published = self.showroom.published.as_ref().map(tile);
+        let count = stock::fitting(library, wish);
+        let plan = Plan::new(shelves, &order.space);
+        let known = |key: &str| rack.find(key, library).is_some();
+        let kept = self.showroom.chosen().is_none_or(known);
+        let first = plan.tiles.first().map(|tile| tile.item.key.clone());
+        let room = &mut self.showroom;
+        let last = room.order.replace(order.clone());
+        room.plan = plan;
+        room.rack = rack;
+        room.count = count;
+        room.stale = false;
+        room.kin = None;
+        if !kept {
+            room.show(Page::Cover);
+        }
+        let asked = last.as_ref().is_some_and(|last| !last.blank());
+        let same = (last.as_ref()).is_some_and(|last| last.query == order.query);
+        if let Some(new) = published {
+            room.published = None;
+            room.show(Page::Node(new.clone()));
+            room.reveal(&new, false);
+        } else if let Some(lead) = room.lead.take() {
+            room.show(Page::Node(lead.clone()));
+            room.reveal(&lead, false);
+        } else if !order.blank() {
+            if !asked {
+                room.before = Some((room.page.clone(), room.scroll.end()));
+            }
+            if !same || !kept {
+                room.scroll.rest(0.);
+                room.show(match first.filter(|_| !lost) {
+                    Some(first) => Page::Node(first),
+                    None => Page::Lost,
+                });
+            }
+        } else if asked {
+            let (page, scroll) = room.before.take().unwrap_or((Page::Cover, 0.));
+            room.scroll.rest(scroll);
+            room.show(page);
+        } else if order.want.is_some() && last.as_ref().is_none_or(|last| last.want != order.want) {
+            room.scroll.rest(0.);
+            room.show(first.map_or(Page::Cover, Page::Node));
+        } else if let Some(swap) = swap
+            && last.as_ref().is_none_or(|last| last.swap != order.swap)
         {
-            let package = split(&library[kinds.tile(swap)].stem).0;
-            let mut groups = plan.groups.iter();
-            let group = groups.position(|group| group.sign.package == package);
-            group.and_then(|group| plan.first_of(group))
-        } else {
-            None
-        };
-        self.tray.arrange(plan, order, start);
+            room.show(Page::Node(swap.clone()));
+            room.reveal(&swap, false);
+        }
     }
 
     pub(super) fn show_published(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tray.published.is_some()
+        if self.showroom.published.is_some()
             && self.picker.is_some()
-            && !self.tray.search.read(cx).value().is_empty()
+            && !self.showroom.search.read(cx).value().is_empty()
         {
             self.focus_picker(window, cx);
         }
@@ -729,218 +589,230 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.tray.space = Space::new(view);
+        self.showroom.space = Space::new(view, window.scale_factor());
+        self.read_demos(cx);
         self.restock(cx);
-        let open = self.picker.is_some();
-        let packages = self.authoring.packages_open();
-        let packages = packages || !open && self.tray.turned.end() > 0.;
-        let moving = self.tray.advance(open, packages, now);
+        let moving = self.showroom.advance(self.picker.is_some(), now);
         if self.advance_flight(now) || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
     }
 
-    pub(super) fn library_key(
-        &mut self,
-        key: &str,
-        cmd: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let spot = self.tray.spot().cloned();
-        match key {
-            "escape" => match Escape::of(&self.tray.search, self.held_key.repeats, cx) {
-                Escape::Stay => {}
-                Escape::Clear => self.clear_search(window, cx),
-                Escape::Close => self.shut_library(window, cx),
-            },
-            "enter" | "return" => {
-                if let Some(spot) = spot {
-                    self.place(&spot.key, None, window, cx);
-                }
-            }
-            "e" if cmd => {
-                if let Some(spot) = spot.filter(|spot| !spot.kind.is_empty()) {
-                    self.edit_node(&spot.kind, window, cx);
-                }
-            }
-            "down" | "up" if cmd => {
-                if let Some(spot) = spot {
-                    self.unfold(&spot.kind, key == "down", cx);
-                }
-            }
-            "f2" => {
-                if let Some((thing, at)) = self.lifted_own() {
-                    self.rename_thing(thing, at, window, cx);
-                }
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    pub(super) fn place_thing(
-        &mut self,
-        thing: &Thing,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = match thing {
-            Thing::Node(kind) => Some(kind.clone()),
-            Thing::Saved(saved) => {
-                let mut spots = self.tray.plan.spots.iter();
-                let same = |spot: &&Spot| {
-                    let ware = spot.ware.as_ref();
-                    ware.is_some_and(|ware| ware.saved.path == saved.path)
-                };
-                spots.find(same).map(|spot| spot.key.clone())
-            }
-            Thing::Project(_) => None,
-        };
-        if let Some(key) = key {
-            self.place(&key, None, window, cx);
-        }
-    }
-
-    pub(super) fn place(
-        &mut self,
-        key: &str,
-        press: Option<Pos>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let spot = self.tray.plan.find(key).map(|at| &self.tray.plan.spots[at]);
-        let kind = spot.map_or(key, |spot| &spot.kind).to_owned();
-        let kind = kind.as_str();
-        let ware = spot.and_then(|spot| spot.ware.as_ref());
-        let usable = match ware {
-            Some(ware) => ware.trouble.is_none(),
-            None => self.worker.library.contains_key(kind),
-        };
-        let saved = ware.map(|ware| ware.saved.clone());
-        if !usable {
+    fn read_demos(&mut self, cx: &mut Context<Self>) {
+        let room = &mut self.showroom;
+        if !room.unread || room.reading.is_some() || self.worker.library.is_empty() {
             return;
         }
-        self.focus.focus(window, cx);
-        if let Some(saved) = &saved {
-            self.ask_cast(saved, cx);
-        }
-        let view = window.viewport_size();
-        match self.picker.take() {
-            Some(Picker::Add { aim }) => {
-                let aim = self.aim_new(kind, saved.as_deref(), aim, view);
-                let initial = match &saved {
-                    Some(saved) => self.block_position(saved, kind, aim, view),
-                    None => self.initial_position(kind, aim, view),
-                };
-                if let Some(press) = press {
-                    self.pointer = press;
-                    self.drag = Some(Drag::Create {
-                        kind: kind.into(),
-                        saved: saved.clone(),
-                        initial,
-                        press,
-                    });
-                    self.take_out(key, kind, saved, None);
-                } else {
-                    self.take_out(key, kind, saved.clone(), Some(initial));
-                    self.reveal_new(kind, saved.as_deref(), initial, view);
-                    self.add_node(kind.into(), saved, initial);
-                }
-            }
-            Some(Picker::Swap(id)) => {
-                let position = self.positions[&id];
-                self.take_out(key, kind, saved.clone(), Some(position));
-                if let Some(flight) = &mut self.tray.flight {
-                    flight.alone = true;
-                }
-                self.reveal_new(kind, saved.as_deref(), position, view);
-                self.worker.queue(match saved {
-                    Some(saved) => {
-                        let goal = Goal::Swap(id, position);
-                        Edit::Fit(Box::new(Fit { saved, goal }))
+        room.unread = false;
+        let saved = self.all_saved().iter().map(|saved| saved.path.clone());
+        let saved = saved.collect();
+        let packages = self.worker.snapshot.project.packages.iter();
+        let packages = packages.map(|(name, package)| (name.clone(), package.dir.clone()));
+        let packages = packages.collect();
+        let found = cx.background_spawn(async move { Demos::read(packages, saved) });
+        self.showroom.reading = Some(cx.spawn(async move |this, cx| {
+            let found = found.await;
+            let _ = this.update(cx, |this, cx| {
+                this.showroom.demos = found;
+                this.showroom.reading = None;
+                this.redraw(cx);
+            });
+            cx.background_executor().timer(RESTED).await;
+            let _ = this.update(cx, |this, cx| {
+                this.foresee_stills();
+                this.fetch_stills(cx);
+            });
+        }));
+    }
+
+    fn still(&mut self, demo: &Demo, size: gpui::Size<Pixels>) -> Option<Div> {
+        let pixels = self.showroom.space.pixels;
+        let wanted = (demo.still.clone(), films::extent(size, pixels));
+        let still = films::still(&wanted, Instant::now());
+        self.showroom.wanted.push(wanted);
+        let still = still?;
+        Some(div().absolute().inset_0().child(image(&still).size_full()))
+    }
+
+    fn foresee_stills(&mut self) {
+        let room = &mut self.showroom;
+        let (size, pixels) = (room.space.wall_grid().picture, room.space.pixels);
+        let library = self.worker.library.values().filter(|node| node.listed);
+        let demos = library.filter_map(|node| room.demos.of(&node.stem));
+        let wanted = demos.map(|demo| (demo.still.clone(), films::extent(size, pixels)));
+        room.wanted.extend(wanted);
+    }
+
+    fn fetch_stills(&mut self, cx: &mut Context<Self>) {
+        let room = &mut self.showroom;
+        while room.coming < AT_ONCE {
+            let Some(at) = room.wanted.iter().position(films::claim) else {
+                return;
+            };
+            let wanted: Wanted = room.wanted.drain(..=at).next_back().expect("a picture");
+            room.coming += 1;
+            let file = wanted.clone();
+            let made = cx.background_spawn(async move { films::develop(&file) });
+            cx.spawn(async move |this, cx| {
+                let made = made.await;
+                cx.update(|cx| films::keep(wanted, made, cx));
+                let _ = this.update(cx, |this, cx| {
+                    this.showroom.coming -= 1;
+                    this.fetch_stills(cx);
+                    if this.showroom.open.end() > 0. {
+                        this.redraw(cx);
                     }
-                    None => Edit::Swap(id, kind.into(), position),
                 });
-            }
-            None => {}
+            })
+            .detach();
         }
-        cx.notify();
     }
 
-    pub(super) fn pull_out(
+    fn stand(
         &mut self,
-        saved: Arc<Saved>,
-        press: Pos,
-        window: &mut Window,
+        (on, kind): (On, &str),
+        room: gpui::Size<Pixels>,
+        pad: f32,
         cx: &mut Context<Self>,
-    ) {
-        let Some(kind) = self.receiver().map(str::to_owned) else {
-            return;
+    ) -> Option<Div> {
+        let natural = self.library_layouts.get(kind)?.bounds.size;
+        let whole = Bounds::new(Pos::default(), room);
+        let (bounds, scale) = plan::inside(whole, natural, pad);
+        let look = Look {
+            room,
+            bounds,
+            scale,
+            version: self.showroom.version,
         };
-        self.ask_cast(&saved, cx);
-        self.focus.focus(window, cx);
-        let view = window.viewport_size();
-        let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);
-        let from = Bounds::centered_at(press, size(px(190.), px(120.)));
-        self.tray.drawn.insert(kind.clone(), from);
-        self.take_out(&kind.clone(), &kind, Some(saved.clone()), None);
-        self.drag = Some(Drag::Create {
-            kind,
-            saved: Some(saved),
-            initial,
-            press,
+        let stands = &mut self.showroom.stands;
+        if stands.len() > STANDS {
+            stands.clear();
+        }
+        let editor = cx.weak_entity();
+        let stand = stands.entry((kind.to_owned(), on)).or_insert_with(|| {
+            cx.new(|_| Stand {
+                editor,
+                kind: kind.to_owned(),
+                look,
+                print: Keep::default(),
+            })
+        });
+        if stand.read(cx).look != look {
+            stand.update(cx, |stand, _| stand.look = look);
+        }
+        let view = AnyView::from(stand.clone());
+        let view = view.cached(StyleRefinement::default().size_full());
+        Some(div().absolute().inset_0().child(view))
+    }
+
+    fn demo_picture(
+        &mut self,
+        spot: &Spot,
+        item: &Item,
+        size: gpui::Size<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (on, _) = spot;
+        let whole = div().relative().w(size.width).h(size.height);
+        let whole = whole.flex_none().overflow_hidden();
+        let Some(demo) = self.demo_of(item).cloned() else {
+            let Some(ware) = &item.ware else {
+                let pad = f32::from(size.width) * 0.06;
+                let card = self.stand((*on, &item.kind), size, pad, cx);
+                return whole.child(paper::scrap()).children(card);
+            };
+            if let Some(sign) = self.channel_sign(&ware.saved) {
+                let extent = size.map(|v| v * 0.84);
+                let tall = extent.width * 0.24;
+                let sign = sign.draw(f32::from(tall) / 34.).w(extent.width).h(tall);
+                return whole.child(row().size_full().justify_center().bg(rgb(TILE)).child(sign));
+            }
+            self.showroom.photos.push(ware.saved.clone());
+            return whole.child(self.photo(&ware.saved, size));
+        };
+        let whole = whole.bg(rgb(TILE));
+        let over = self.showroom.over.as_ref();
+        let plays = over.is_some_and(|(over, _)| over == spot) || *on == On::Hero;
+        let film = self.showroom.reel.as_ref().filter(|reel| {
+            plays
+                && Some(&reel.film) == demo.film.as_ref()
+                && reel.size == self.reel_size(size, &demo)
+        });
+        let film = film.and_then(Reel::shown).cloned();
+        let still = self.still(&demo, size);
+        whole.children(still).children(film.map(|film| {
+            let film = image(&film).size_full();
+            div().absolute().inset_0().child(film)
+        }))
+    }
+
+    fn demo_of(&self, item: &Item) -> Option<&Demo> {
+        let demos = &self.showroom.demos;
+        match &item.ware {
+            Some(ware) => demos.of_saved(&ware.saved.path),
+            None => demos.of(&self.worker.library.get(&item.kind)?.stem),
+        }
+    }
+
+    fn reel_size(&self, size: gpui::Size<Pixels>, demo: &Demo) -> Extent {
+        let (width, height) = films::extent(size, self.showroom.space.pixels);
+        let share = (demo.size.0 as f32 / width as f32).min(1.);
+        let even = |v: u32| ((v as f32 * share / 2.).round() as u32).max(1) * 2;
+        (even(width), even(height))
+    }
+
+    fn play_demo(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        let live = self.picker.is_some() && motion::enabled();
+        let room = &self.showroom;
+        let still = !room.scroll.moving(now) && !room.travel.moving(now) && room.press.is_none();
+        let film = |item: &Item, size: gpui::Size<Pixels>| {
+            let demo = self.demo_of(item)?;
+            Some((demo.film.clone()?, self.reel_size(size, demo)))
+        };
+        let over = room
+            .over
+            .as_ref()
+            .filter(|((on, _), _)| matches!(on, On::Wall | On::Sheet));
+        let find = |key: &str| room.rack.find(key, &self.worker.library);
+        let pointed = over.and_then(|(spot, _)| {
+            let seen = room.drawn.borrow().get(spot).map(|bounds| bounds.size)?;
+            film(&find(&spot.1)?, seen)
+        });
+        let due = over.map_or(Duration::ZERO, |(_, since)| {
+            (*since + HOVER).saturating_duration_since(now)
+        });
+        let hero = || {
+            let item = find(room.chosen()?).filter(|item| self.hero_shown(item))?;
+            film(&item, sheet::hero(&room.space))
+        };
+        let ready = still && due.is_zero();
+        let waits = pointed.is_some() && !ready;
+        let goal = if waits { None } else { pointed.or_else(hero) };
+        let room = &mut self.showroom;
+        let same = |reel: &Reel| goal.as_ref() == Some(&(reel.film.clone(), reel.size));
+        if !live || !(waits && still) && !room.reel.as_ref().is_some_and(same) {
+            room.end_reel(cx);
+            let goal = goal.filter(|_| live);
+            room.reel = goal.map(|(film, size)| Reel::new(film, size));
+        }
+        if let Some(reel) = &mut room.reel {
+            reel.turn(now, window, cx);
+        }
+        let next = room.reel.as_ref().and_then(|reel| reel.wait(now));
+        let next = next
+            .into_iter()
+            .chain((waits && still).then_some(due))
+            .min();
+        room.tick = next.filter(|_| live).map(|next| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(next).await;
+                let _ = this.update(cx, |this, cx| this.redraw(cx));
+            })
         });
     }
 
-    pub(super) fn insert_node(
-        &mut self,
-        wire: Connection,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.drop_all();
-        self.pointer = at;
-        self.pick_up(WireSource::Insert(wire));
-        self.drag = None;
-        self.laid = Some(self.camera.unproject(at));
-        self.offer_seats(at, window, cx);
-    }
-
-    fn step_tray(&mut self, way: Way, cx: &mut Context<Self>) {
-        let at = self.tray.plan.step(self.tray.at(), way);
-        if matches!(way, Way::PageUp | Way::PageDown) {
-            self.tray.turn_to(at);
-        } else {
-            self.tray.show(at);
-        }
-        self.redraw(cx);
-    }
-
-    fn tray_keys(&self, tray: Div, cx: &Context<Self>) -> Div {
-        let browsing = self.tray.search.read(cx).value().is_empty();
-        wall::keys(tray, browsing, Self::step_tray, cx)
-            .capture_action::<input::MoveToEnd>(cx.listener(|this, _, _, cx| {
-                this.unfold_lifted(true, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action::<input::MoveToStart>(cx.listener(|this, _, _, cx| {
-                this.unfold_lifted(false, cx);
-                cx.stop_propagation();
-            }))
-            .when(browsing, |s| {
-                s.capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
-                    if let Some((thing, at)) = this.lifted_own() {
-                        this.throw_away(thing, at, cx);
-                    }
-                    cx.stop_propagation();
-                }))
-            })
-    }
-
     pub(super) fn library_travel(&self, now: Instant) -> f32 {
-        self.tray.open.at(now)
+        self.showroom.open.at(now)
     }
 
     pub(super) fn library_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
@@ -974,34 +846,311 @@ impl Editor {
             return;
         }
         self.drop_all();
+        if self.picker.take().is_some() {
+            return self.focus_picker(window, cx);
+        }
         let mut nodes = self.selected.iter();
         let node = match (nodes.next(), nodes.next()) {
             (Some(id), None) => self.node_kind(id).map(|_| id.clone()),
             _ => None,
         };
-        self.picker = match node.filter(|_| swap) {
-            _ if self.picker.is_some() => None,
-            Some(id) => Some(Picker::Swap(id)),
+        let picker = match node.filter(|_| swap) {
+            Some(id) => Picker::Swap(id),
             None if swap && !self.selected.is_empty() => {
                 let error = "Select a single node to replace it.";
                 return self.refuse_at(aim.or(self.place), error);
             }
-            None => Some(Picker::Add { aim }),
+            None => Picker::Add { aim },
         };
-        if self.picker.is_some() {
-            let lifted = self.tray.spot().map(|spot| &spot.kind);
-            if self.tray.unfolded.as_ref() != lifted {
-                self.tray.unfolded = None;
-            }
-            self.rescan_stash(cx);
+        self.show_library(picker, window, cx);
+    }
+
+    pub(super) fn browse_variants(
+        &mut self,
+        kind: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let kind = self.kinds().tile(&kind).to_owned();
+        self.showroom.lead = Some(kind);
+        self.showroom.outdate();
+        if self.picker.is_none() {
+            self.drop_all();
+            let aim = Some(self.pointer);
+            self.show_library(Picker::Add { aim }, window, cx);
+        } else {
+            self.focus_picker(window, cx);
         }
-        self.focus_picker(window, cx);
+    }
+
+    pub(super) fn open_packages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_none() {
+            let aim = Some(self.pointer);
+            self.show_library(Picker::Add { aim }, window, cx);
+        }
+        self.show_package(None, cx);
+    }
+
+    fn page_back(&mut self) -> bool {
+        let page = match &self.showroom.page {
+            _ if self.authoring.drop_report() => return true,
+            Page::Package(_) => Page::Packages,
+            Page::Packages => Page::Cover,
+            _ => return false,
+        };
+        self.showroom.turn_to(page);
+        true
+    }
+
+    pub(super) fn library_key(
+        &mut self,
+        key: &str,
+        cmd: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let item = self.chosen_item();
+        match key {
+            "escape" => match Escape::of(&self.showroom.search, self.held_key.repeats, cx) {
+                Escape::Stay => {}
+                _ if self.page_back() => {}
+                Escape::Clear => self.clear_search(window, cx),
+                Escape::Close => self.shut_library(window, cx),
+            },
+            "enter" | "return" => {
+                if let Some(item) = item {
+                    self.place(&item.key, None, window, cx);
+                }
+            }
+            "e" if cmd => {
+                if let Some(item) = item.filter(|item| !item.kind.is_empty()) {
+                    self.edit_node(&item.kind, window, cx);
+                }
+            }
+            "f2" => {
+                if let Some((thing, at)) = self.chosen_own() {
+                    self.rename_thing(thing, at, window, cx);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn item(&self, key: &str) -> Option<Item> {
+        self.showroom.rack.find(key, &self.worker.library)
+    }
+
+    fn chosen_item(&self) -> Option<Item> {
+        self.item(self.showroom.chosen()?)
+    }
+
+    fn thing(item: &Item) -> Thing {
+        match &item.ware {
+            Some(ware) => Thing::Saved(ware.saved.clone()),
+            None => Thing::Node(item.kind.clone()),
+        }
+    }
+
+    fn chosen_own(&self) -> Option<(Thing, Pos)> {
+        let item = self.chosen_item()?;
+        let thing = Some(Self::thing(&item)).filter(|thing| self.owns_thing(thing))?;
+        let bounds = self.showroom.bounds_of(&item.key);
+        let at = bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.));
+        Some((thing, at))
+    }
+
+    pub(super) fn place_thing(
+        &mut self,
+        thing: &Thing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = match thing {
+            Thing::Node(kind) => kind.clone(),
+            Thing::Saved(saved) => {
+                let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
+                let kind = kind.map(|kind| self.kinds().tile(kind).to_owned());
+                Item::key(kind.as_deref().unwrap_or_default(), saved)
+            }
+            Thing::Project(_) => return,
+        };
+        self.place(&key, None, window, cx);
+    }
+
+    fn place(
+        &mut self,
+        key: &str,
+        press: Option<Press>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(item) = self.item(key) else {
+            return;
+        };
+        let kind = item.kind.as_str();
+        let usable = match &item.ware {
+            Some(ware) => ware.trouble.is_none(),
+            None => true,
+        };
+        let swaps = matches!(self.picker, Some(Picker::Swap(_)));
+        if !usable || swaps && self.is_itself(&item) {
+            return;
+        }
+        let saved = item.ware.as_ref().map(|ware| ware.saved.clone());
+        self.focus.focus(window, cx);
+        if let Some(saved) = &saved {
+            self.ask_cast(saved, cx);
+        }
+        let view = window.viewport_size();
+        let from = press.as_ref().map(|press| press.from);
+        let from = from.or_else(|| self.showroom.bounds_of(key));
+        match self.picker.take() {
+            Some(Picker::Add { aim }) => {
+                let aim = self.aim_new(kind, saved.as_deref(), aim, view);
+                let initial = match &saved {
+                    Some(saved) => self.block_position(saved, kind, aim, view),
+                    None => self.initial_position(kind, aim, view),
+                };
+                if let Some(press) = press {
+                    self.drag = Some(Drag::Create {
+                        kind: kind.into(),
+                        saved: saved.clone(),
+                        initial,
+                        press: press.at,
+                    });
+                    self.take_out(kind, saved, from, None);
+                } else {
+                    self.take_out(kind, saved.clone(), from, Some(initial));
+                    self.reveal_new(kind, saved.as_deref(), initial, view);
+                    self.add_node(kind.into(), saved, initial);
+                }
+            }
+            Some(Picker::Swap(id)) => {
+                let position = self.positions[&id];
+                self.take_out(kind, saved.clone(), from, Some(position));
+                if let Some(flight) = &mut self.showroom.flight {
+                    flight.alone = true;
+                }
+                self.reveal_new(kind, saved.as_deref(), position, view);
+                self.worker.queue(match saved {
+                    Some(saved) => {
+                        let goal = Goal::Swap(id, position);
+                        Edit::Fit(Box::new(Fit { saved, goal }))
+                    }
+                    None => Edit::Swap(id, kind.into(), position),
+                });
+            }
+            None => {}
+        }
+        cx.notify();
+    }
+
+    fn is_itself(&self, item: &Item) -> bool {
+        let swap = self.swap_kind();
+        item.ware.is_none() && swap.map(|kind| self.kinds().tile(kind)) == Some(&*item.kind)
+    }
+
+    fn block_position(&self, saved: &Saved, kind: &str, aim: Pos, view: gpui::Size<Pixels>) -> Pos {
+        let kinds = self.kinds();
+        let extent = |card: &Card| {
+            let own = card.kind.as_deref().and_then(|stem| kinds.key(stem));
+            self.shape_of(own.unwrap_or_default(), None).1 + card.offset
+        };
+        let cast = self.cast(saved).and_then(Cast::block);
+        let block = cast.or_else(|| {
+            let cards = saved.cards.iter().map(extent);
+            cards.reduce(|a, b| a.union(&b))
+        });
+        match block {
+            Some(block) => self.block_near(block, aim, view),
+            None => self.initial_position(kind, aim, view),
+        }
+    }
+
+    pub(super) fn photo_room(&self, _: &Window) -> Extent {
+        let room = &self.showroom;
+        let (space, pixels) = (&room.space, room.space.pixels.max(1.));
+        let large = room.chosen().is_some_and(|key| key.contains('\n'));
+        let extent = if large && self.picker.is_some() {
+            sheet::hero(space)
+        } else {
+            let width = f32::from(space.wall_grid().picture.width).max(150.);
+            size(px(width), px(width * 2. / 3.))
+        };
+        films::extent(extent, pixels)
+    }
+
+    pub(super) fn pull_out(
+        &mut self,
+        saved: Arc<Saved>,
+        press: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = self.receiver().map(str::to_owned) else {
+            return;
+        };
+        self.ask_cast(&saved, cx);
+        self.focus.focus(window, cx);
+        let view = window.viewport_size();
+        let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);
+        let from = Bounds::centered_at(press, size(px(190.), px(120.)));
+        self.take_out(&kind, Some(saved.clone()), Some(from), None);
+        self.drag = Some(Drag::Create {
+            kind,
+            saved: Some(saved),
+            initial,
+            press,
+        });
+    }
+
+    pub(super) fn insert_node(
+        &mut self,
+        wire: Connection,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_all();
+        self.pointer = at;
+        self.pick_up(WireSource::Insert(wire));
+        self.drag = None;
+        self.laid = Some(self.camera.unproject(at));
+        self.offer_seats(at, window, cx);
+    }
+
+    fn step_wall(&mut self, way: Way, cx: &mut Context<Self>) {
+        let room = &self.showroom;
+        let at = room.chosen().and_then(|key| room.plan.find(key));
+        let at = match at {
+            Some(at) => room.plan.step(at, way),
+            None => room.plan.first_seen(room.scroll.end()),
+        };
+        let Some(tile) = room.plan.tiles.get(at) else {
+            return;
+        };
+        let key = tile.item.key.clone();
+        self.showroom.show(Page::Node(key.clone()));
+        self.showroom.reveal(&key, true);
+        self.redraw(cx);
+    }
+
+    fn wall_keys(&self, whole: Div, cx: &Context<Self>) -> Div {
+        let browsing = self.showroom.search.read(cx).value().is_empty();
+        wall::keys(whole, browsing, Self::step_wall, cx).when(browsing, |s| {
+            s.capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
+                if let Some((thing, at)) = this.chosen_own() {
+                    this.throw_away(thing, at, cx);
+                }
+                cx.stop_propagation();
+            }))
+        })
     }
 
     pub(super) fn leave_button(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let bar = self.file_bar.read(cx);
-        let raised = self.raised(now, cx);
-        let shown = self.library_travel(now).max(raised);
+        let shown = self.library_travel(now).max(self.raised(now, cx));
         let open = self.picker.is_some() || bar.gallery() || bar.filing();
         let button = row()
             .absolute()
@@ -1010,26 +1159,16 @@ impl Editor {
             .size(px(ADD_SIZE))
             .justify_center()
             .rounded_full()
-            .border_1()
-            .border_color(rgb(0x4d575c).opacity(1. - raised))
-            .bg(rgb(0x2f373b).opacity(1. - raised))
-            .hover(move |s| {
-                s.bg(if raised > 0. {
-                    paper::lit()
-                } else {
-                    rgb(0x465056).into()
-                })
-            })
-            .when(raised == 0., |s| s.shadow_lg())
+            .hover(|s| s.bg(paper::lit()))
             .occlude()
             .cursor_pointer()
             .opacity(shown)
-            .child(symbol("close.svg", px(18.), TEXT))
+            .child(symbol("close.svg", px(18.), CHALK))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
-                    this.toggle_library(e.modifiers.shift, None, window, cx);
+                    this.toggle_library(false, None, window, cx);
                     cx.notify();
                 }),
             )
@@ -1040,834 +1179,142 @@ impl Editor {
     pub(super) fn library(
         &mut self,
         now: Instant,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        self.tray.drawn.clear();
-        let t = self.tray.open.at(now);
+        let t = self.showroom.open.at(now);
         if t <= 0. {
+            self.showroom.drawn.borrow_mut().clear();
+            self.showroom.end_reel(cx);
             return None;
         }
         let live = self.picker.is_some();
-        let pixels = window.scale_factor();
-        let whole = |v: f32| (v * pixels).round() / pixels;
-        let width = self.tray.space.width;
-        let left = whole((t - 1.) * (width + 12.));
-        let turned = self.tray.turned.at(now);
-        let inner = width - FRONT;
-        let mut deck = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left_0()
-            .w(px(inner))
-            .overflow_hidden()
-            .bg(rgb(cabinet::WALL));
-        if turned < 1. {
-            let slip = whole(-turned * inner);
-            let face = self.shelves_face(left + slip, live && turned == 0., now, window, cx);
-            deck = deck.child(face.absolute().inset_0().left(px(slip)).right(px(-slip)));
+        let pointer = self.pointer;
+        self.showroom.point(pointer, now);
+        self.play_demo(now, window, cx);
+        self.showroom.seen = self.showroom.parts();
+        self.showroom.drawn.borrow_mut().clear();
+        self.showroom.wanted.clear();
+        let board = self.board(live, now, cx);
+        let sheet = self.sheet(live, now, cx);
+        let photos = std::mem::take(&mut self.showroom.photos);
+        self.develop_photos(&photos, self.photo_room(window), cx);
+        if let Some(ware) = self.chosen_item().and_then(|item| item.ware) {
+            self.ask_cast(&ware.saved, cx);
         }
-        if turned > 0. {
-            let slip = whole((1. - turned) * inner);
-            let face = self.packages_panel(cx);
-            deck = deck.child(face.absolute().inset_0().left(px(slip)).right(px(-slip)));
-        }
-        let tray = div()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .left(px(left))
-            .w(px(width))
-            .shadow(vec![gpui::BoxShadow {
-                color: rgba(0x000000a0).into(),
-                offset: pos(4., 0.),
-                blur_radius: px(26.),
-                spread_radius: px(0.),
-                inset: false,
-            }])
-            .child(deck)
-            .child(self.tray_front(cx));
-        let whole_window = div().absolute().inset_0().overflow_hidden();
-        if !live {
-            let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
-            return Some(whole_window.child(tray.child(through)));
-        }
-        let dismiss = || {
-            cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                this.shut_library(window, cx);
-                cx.stop_propagation();
-                cx.notify();
-            })
-        };
-        let canvas = div()
+        self.foresee_stills();
+        self.fetch_stills(cx);
+        let whole = div()
             .absolute()
             .inset_0()
-            .occlude()
-            .on_mouse_down(MouseButton::Left, dismiss())
-            .on_mouse_down(MouseButton::Right, dismiss())
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(|this, e, window, cx| {
-                    this.shut_library(window, cx);
-                    this.start(e, window, cx);
-                }),
-            );
-        let tray = tray.occlude();
-        let tray = if self.authoring.packages_open() {
-            tray
-        } else {
-            self.tray_keys(tray, cx)
-        };
-        Some(whole_window.child(canvas).child(tray))
-    }
-
-    fn tray_front(&self, cx: &Context<Self>) -> Div {
-        let rib = || {
-            div()
-                .w(px(6.))
-                .h(px(1.5))
-                .bg(rgb(0x1d2226))
-                .shadow(vec![instruments::shadow(1., 1., 0., 0xffffff38)])
-        };
-        row()
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .right_0()
-            .w(px(FRONT))
-            .justify_center()
-            .cursor_pointer()
-            .bg(instruments::ramp(0x656c70, 0x33393e))
-            .hover(|s| s.bg(instruments::ramp(0x757d81, 0x42494e)))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(px(1.))
-                    .bg(rgb(0x0b0d0e)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(px(1.))
-                    .w(px(1.))
-                    .bg(rgba(0xffffff30)),
-            )
-            .child(column().gap(px(3.)).children((0..7).map(|_| rib())))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.shut_library(window, cx);
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
-            )
-    }
-
-    fn shelves_face(
-        &mut self,
-        left: f32,
-        live: bool,
-        now: Instant,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let space = self.tray.space;
-        let shelves = self.shelves(left, live, now, window, cx);
-        div()
-            .bg(rgb(cabinet::FACE))
-            .child(shelves)
-            .child(self.tray_index(now, cx).top(px(space.top + 8.)))
-            .child(self.tray_caption(window))
-            .child(self.tray_head(live, cx))
-    }
-
-    fn tray_index(&self, now: Instant, cx: &Context<Self>) -> Div {
-        let tray = &self.tray;
-        let groups = &tray.plan.groups;
-        let choice = |(i, group): (usize, &shelves::Group)| {
-            let (ink, faint) = if group.count > 0 {
-                (INK, FAINT)
-            } else {
-                (0xa9a798, 0xa9a798)
-            };
-            let count = group.count.to_string();
-            row()
-                .relative()
-                .flex_none()
-                .h(px(CHOICE))
-                .px(px(INDEX_PAD))
-                .gap(px(8.))
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(rgb(ink))
-                .when(i > 0, |s| {
-                    s.child(
-                        div()
-                            .absolute()
-                            .top(px(-0.5))
-                            .left(px(9.))
-                            .right(px(9.))
-                            .h(px(1.))
-                            .bg(rgb(0xc9c5b2)),
-                    )
-                })
-                .child(self.index_name(&group.sign, &count, faint))
-                .child(div().text_size(px(12.)).text_color(rgb(faint)).child(count))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.focus_search(window, cx);
-                        let tray = &mut this.tray;
-                        if let Some(first) = tray.plan.first_of(i) {
-                            tray.turn_to(first);
-                        }
-                        this.redraw(cx);
-                    }),
-                )
-        };
-        let frame = || {
-            let ring = |inset: f32, width: f32, color: u32| {
-                div()
-                    .absolute()
-                    .inset(px(inset))
-                    .rounded(px(5. - inset))
-                    .border(px(width))
-                    .border_color(rgb(color))
-            };
-            div()
-                .absolute()
-                .left(px(-3.))
-                .right(px(-3.))
-                .top(px(4. + tray.frame.at(now) * CHOICE - 2.))
-                .h(px(CHOICE + 4.))
-                .child(ring(0., 4., 0x523a1d))
-                .child(ring(0.8, 2.4, AMBER))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(5.))
-                        .right(px(5.))
-                        .top(px(0.8))
-                        .h(px(1.2))
-                        .bg(rgb(0xffe3c1)),
-                )
-        };
-        let strip = px(CHOICE * groups.len() as f32 + 8.);
-        let more = f32::from(tray.index.max_offset().y + tray.index.offset().y);
-        column()
-            .absolute()
-            .left(px(ADD_INSET - 4.))
-            .w(px(INDEX_WIDTH + 8.))
-            .bottom(px(CAPTION + 8.))
-            .child(
-                cabinet::holder()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("library-index")
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&tray.index)
-                            .px(px(4.))
-                            .child(
-                                column()
-                                    .relative()
-                                    .flex_none()
-                                    .h(strip)
-                                    .py(px(4.))
-                                    .bg(rgb(cabinet::PAPER))
-                                    .children(groups.iter().enumerate().map(choice))
-                                    .when(!tray.plan.spots.is_empty(), |s| s.child(frame())),
-                            ),
-                    )
-                    .child(cabinet::lips().absolute().inset_0())
-                    .when(more > 0., |s| s.child(cabinet::more((more / 12.).min(1.)))),
-            )
-    }
-
-    pub(super) fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
-        let mut font = gpui::font(fonts::TEXT);
-        font.weight = weight;
-        self.typography.line(text, size, font).into()
-    }
-
-    pub(super) fn brief(&self, id: &str, room: f32, size: f32, weight: FontWeight) -> String {
-        shelves::brief(id, room, |text| self.line_width(text, size, weight))
-    }
-
-    fn index_name(&self, sign: &Sign, count: &str, faint: u32) -> Div {
-        let (name, origin) = sign.lines();
-        let count = self.line_width(count, 12., FontWeight::NORMAL);
-        let room = INDEX_WIDTH - 2. * INDEX_PAD - 8. - count;
-        let id = sign.name == sign.package;
-        let name = if id {
-            self.brief(name, room, 13., FontWeight::SEMIBOLD)
-        } else {
-            name.to_owned()
-        };
-        let lines = if id || origin.is_some() { 1 } else { 2 };
-        column()
-            .flex_1()
-            .min_w_0()
-            .child(label(name).line_height(px(14.)).map(|name| match lines {
-                1 => name.truncate(),
-                _ => name.line_clamp(lines).text_ellipsis(),
-            }))
-            .children(origin.map(|origin| {
-                let origin = self.brief(origin, room, 10.5, FontWeight::NORMAL);
-                div()
-                    .text_size(px(10.5))
-                    .line_height(px(12.))
-                    .text_color(rgb(faint))
-                    .child(one_line(div().child(origin)))
-            }))
-    }
-
-    fn tray_caption(&self, window: &Window) -> Div {
-        let plate = row()
-            .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
-            .h(px(CAPTION))
-            .items_start()
-            .px(px(PAD))
-            .py(px(13.))
-            .gap(px(CAPTION_GAP))
-            .bg(instruments::ramp(0x262c2f, 0x1e2326))
-            .border_t_1()
-            .border_color(rgb(0x3b4347));
-        let Some(spot) = self.tray.spot() else {
-            return plate;
-        };
-        let ware = spot.ware.as_ref();
-        let Some(kind) = self.worker.library.get(&spot.kind) else {
-            return plate.children(ware.map(|ware| self.bare_caption(ware)));
-        };
-        let meta = &kind.metadata;
-        let trouble = match ware {
-            Some(ware) => ware.trouble.clone(),
-            None => kind.rejected.as_ref().map(|rejected| {
-                let home = home_of(&self.worker.snapshot.project, &kind.stem);
-                trace::brief(&rejected.trace, &home)
-            }),
-        };
-        let bad = trouble.is_some();
-        let text = trouble.unwrap_or_else(|| match ware {
-            Some(ware) => self.ware_caption(&ware.saved),
-            None => meta.description.clone(),
-        });
-        let title = ware.map_or(&meta.name, |ware| &ware.saved.name);
-        let unknown = gemma::Interface::default();
-        let interface = match ware {
-            Some(ware) => {
-                let alone = matches!(self.picker, Some(Picker::Swap(_)));
-                let cast = self.cast(&ware.saved);
-                let asks = self.awaits_cast(&ware.saved);
-                let base = if asks { &unknown } else { &kind.interface };
-                cast.map_or(base, |cast| cast.interface(alone))
-            }
-            None => &kind.interface,
-        };
-        let mut style = window.text_style();
-        style.font_family = fonts::TEXT.into();
-        let width = |text: &str, size: f32, weight| {
-            let mut run = style.to_run(text.len());
-            run.font.weight = weight;
-            let line = window
-                .text_system()
-                .layout_line(text, px(size), &[run], None);
-            f32::from(line.width)
-        };
-        let socket = |ring: Ring, name: &str, shape: &gemma::Shape| {
-            let kind = words::kind_of(name, shape);
-            let kinds =
-                (kind.as_ref()).map(|kind| SOCKET_GAP + width(kind, 12., FontWeight::NORMAL));
-            let room = SOCKET
-                + SOCKET_GAP
-                + width(name, 13., FontWeight::SEMIBOLD)
-                + kinds.unwrap_or_default();
-            let color = ring.color().unwrap_or(0x8d979b);
-            (color, name.to_owned(), kind, room.ceil().min(SOCKET_WIDTH))
-        };
-        let rows = interface.variadic.iter();
-        let rows = rows.map(|(name, rows)| (name, &rows.shape));
-        let whole = |input: bool| {
-            move |(name, _): &(&String, &gemma::Shape)| interface.owner(input, name).is_none()
-        };
-        let inputs: Vec<_> = (interface.inputs.iter().filter(whole(true)).chain(rows))
-            .map(|(name, shape)| {
-                let ring = Ring::input(interface.role(name), false);
-                socket(ring, interface.label(true, name), shape)
-            })
-            .collect();
-        let sent = ware.and_then(|ware| self.sent_to(&ware.saved));
-        let outputs: Vec<_> = (interface.outputs.iter().filter(whole(false)))
-            .map(|(name, shape)| {
-                let shape = sent.unwrap_or(shape);
-                let name = interface.label(false, name);
-                socket(Ring::output(false), name, shape)
-            })
-            .collect();
-        let half = (self.tray.space.width - FRONT - 2. * PAD - CAPTION_GAP) / 2.;
-        let name = f32::from(self.typography.width(title, Type::Title)) + 10.;
-        let pile = spot.pile.map(tiles::pile_caption);
-        let taken = pile
-            .as_ref()
-            .map_or(0., |pile| 10. + width(pile, 12., FontWeight::NORMAL));
-        let origin = match ware {
-            Some(_) => format!("Variant of {}", meta.name),
-            None => self.brief(
-                match split(&kind.stem).0 {
-                    SHELF => OWN,
-                    "" => PROJECT,
-                    package => package,
-                },
-                (half - name - taken).max(PACKAGE),
-                12.,
-                FontWeight::NORMAL,
-            ),
-        };
-        let room = half - SIDE - 10.;
-        let rooms = |sockets: &[(_, _, _, f32)]| -> Vec<f32> {
-            sockets.iter().map(|&(.., room)| room).collect()
-        };
-        let lines = |sockets| shelves::pack(&rooms(sockets), SOCKETS_GAP, room, usize::MAX, 0.).1;
-        let (ins, outs) = shelves::share(lines(&inputs), lines(&outputs), 3);
-        let side = |title: &str, sockets: Vec<(u32, String, Option<String>, f32)>, lines: usize| {
-            let more = |n: usize| format!("{n} more");
-            let rest = width(&more(sockets.len()), 12., FontWeight::NORMAL);
-            let (shown, _) = shelves::pack(&rooms(&sockets), SOCKETS_GAP, room, lines, rest);
-            let hidden = sockets.len() - shown;
-            let line = || row().flex_none().h(px(23.));
-            let socket = |(color, name, kind, room): (u32, String, Option<String>, f32)| {
-                line()
-                    .w(px(room))
-                    .gap(px(SOCKET_GAP))
-                    .child(
-                        div()
-                            .flex_none()
-                            .size(px(SOCKET))
-                            .rounded_full()
-                            .border(px(2.5))
-                            .border_color(rgb(color))
-                            .bg(rgb(0x0c0f10)),
-                    )
-                    .child(one_line(label(name).text_size(px(13.))))
-                    .children(kind.map(|kind| one_line(muted(kind)).flex_1()))
-            };
-            (!sockets.is_empty()).then(|| {
-                row()
-                    .items_start()
-                    .gap(px(10.))
-                    .child(line().w(px(SIDE)).child(muted(title)))
-                    .child(
-                        row()
-                            .w(px(room))
-                            .flex_wrap()
-                            .gap_x(px(SOCKETS_GAP))
-                            .children(sockets.into_iter().take(shown).map(socket))
-                            .when(hidden > 0, |s| s.child(line().child(muted(more(hidden))))),
-                    )
-            })
-        };
-        plate
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(4.))
-                    .child(
-                        row()
-                            .items_baseline()
-                            .gap(px(10.))
-                            .child(one_line(heavy(title).text_size(px(16.))))
-                            .child(muted(origin).flex_none())
-                            .children(pile.map(|pile| muted(pile).flex_none())),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .line_height(px(19.))
-                            .text_color(rgb(if bad { AMBER } else { TEXT }))
-                            .line_clamp(2)
-                            .text_ellipsis()
-                            .child(text),
-                    ),
-            )
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_hidden()
-                    .children(side("In", inputs, ins))
-                    .children(side("Out", outputs, outs)),
-            )
-    }
-
-    fn shelves(
-        &mut self,
-        left: f32,
-        live: bool,
-        now: Instant,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        use cabinet::REACH;
-        let space = self.tray.space;
-        let pixels = window.scale_factor();
-        let offset = (self.tray.scroll.at(now) * pixels).round() / pixels;
-        let origin = pos(left + SHELVES, space.top - offset);
-        let clip = Bounds::new(
-            pos(left + SHELVES - REACH, space.top),
-            size(px(space.width - FRONT - SHELVES + REACH), px(space.height)),
-        );
-        let scene = Scene::new(&self.tray.plan, self.tray.shuffle.as_ref(), now);
-        let inside = |bounds: Bounds<Pixels>| bounds + (origin - clip.origin);
-        let view = cabinet::room(space.shelf(), space.height);
-        let on_show = |bounds: &Bounds<Pixels>| bounds.dilate(px(4. * REACH)).intersects(&view);
-        let mut walls: Vec<Div> = vec![];
-        let mut boards: Vec<Div> = vec![];
-        let mut lips: Vec<Div> = vec![];
-        let mut above = px(-offset);
-        for trace in &scene.rails {
-            let mut rail = inside(trace.bounds);
-            rail.origin.x = px(0.);
-            rail.size.width = view.size.width;
-            let wall = Bounds::from_corners(point(px(0.), above), point(view.right(), rail.top()));
-            above = rail.bottom();
-            if wall.size.height > px(0.) && on_show(&wall) {
-                walls.push(cabinet::wall(wall).opacity(trace.opacity));
-            }
-            if on_show(&rail) {
-                boards.push(cabinet::board(rail).opacity(trace.opacity));
-                lips.push(cards::place(cabinet::lips(), rail).opacity(trace.opacity));
-            }
-        }
-        let faint = scene.rails.iter().position(|rail| rail.opacity < 1.);
-        let last = faint.unwrap_or(scene.rails.len()).checked_sub(1);
-        let above = last.map_or(px(-offset), |i| inside(scene.rails[i].bounds).bottom());
-        let bare = faint.map_or(1., |i| 1. - scene.rails[i].opacity);
-        if above < view.bottom() {
-            let end = view.bottom_right() + pos(0., 4. * REACH);
-            let wall = Bounds::from_corners(point(px(0.), above), end);
-            walls.push(cabinet::wall(wall).opacity(bare));
-        }
-        for (sign, trace) in &scene.signs {
-            let bounds = inside(trace.bounds);
-            if on_show(&bounds) {
-                let sign = cabinet::sign(sign, trace.most.into(), &self.typography);
-                walls.push(cards::place(sign, bounds).opacity(trace.opacity));
-            }
-        }
-        for (_, trace) in &scene.posts {
-            let bounds = inside(trace.bounds);
-            if on_show(&bounds) {
-                boards.push(cabinet::post(bounds).opacity(trace.opacity));
-            }
-        }
-        let away = self.tray.flight.as_ref().map(|flight| flight.key.clone());
-        let mut photos = vec![];
-        let mut old = std::mem::take(&mut self.tray.devices);
-        let mut kept = HashMap::new();
-        let (mut tickets, mut feet) = (vec![], vec![]);
-        let (mut devices, mut covers) = (vec![], vec![]);
-        for (spot, trace) in scene.devices {
-            let rest = inside(trace.bounds);
-            let slot = Bounds::new(rest.origin, spot.slot.size);
-            let device = old.remove(&spot.key);
-            if !on_show(&slot) {
-                kept.extend(device.map(|device| (spot.key, device)));
-                continue;
-            }
-            let lifts = self.tray.lifts.get(&spot.key);
-            let lift = lifts.map_or(0., |lift| lift.at(now));
-            let here = self.tray.plan.find(&spot.key).is_some();
-            let taken = away.as_ref() == Some(&spot.key);
-            let rail = slot.bottom() - px(shelves::EDGE);
-            tickets.push(
-                self.ticket(&spot, lift)
-                    .absolute()
-                    .left(slot.left())
-                    .top(rail + px(1.))
-                    .w(slot.size.width)
-                    .opacity(trace.opacity),
-            );
-            let rest = settled(rest + clip.origin, pixels) - clip.origin;
-            let (bounds, growth) = risen(rest, lift);
-            let deck = Bounds::from_corners(
-                rest.origin - pos(2. * REACH, 2. * REACH),
-                point(rest.right() + px(2. * REACH), rail),
-            );
-            let base = Bounds::new(rest.origin - deck.origin, rest.size);
-            feet.push(
-                cards::place(div(), deck)
-                    .overflow_hidden()
-                    .opacity(trace.opacity)
-                    .child(cabinet::foot(base, lift, !taken))
-                    .when(!taken && lift > 0., |s| {
-                        let raised = flight::raised(space.scale * growth, lift);
-                        s.child(cards::place(raised, bounds - deck.origin))
-                    }),
-            );
-            if taken {
-                kept.extend(device.map(|device| (spot.key, device)));
-                continue;
-            }
-            self.tray
-                .drawn
-                .insert(spot.key.clone(), bounds + clip.origin);
-            let stand = Stand::new(rest.size, space.scale, lift > 0., pixels);
-            let corner = (bounds.origin + clip.origin - stand.bounds.origin)
-                .map(|v| px((f32::from(v) * pixels).round() / pixels))
-                - clip.origin;
-            let look = Look {
-                place: bounds.origin - corner,
-                scale: space.scale * growth,
-                lift,
-                opacity: trace.opacity,
-                text: space.scale * risen(rest, (lift * 4.).ceil() / 4.).1,
-                stand,
-                version: self.tray.version,
-            };
-            if live && here {
-                covers.push(self.device_cover(&spot, slot, cx));
-                let strip = |s: Div, right: f32, width: f32| {
-                    s.absolute()
-                        .occlude()
-                        .left(slot.right() - px(right))
-                        .w(px(width))
-                        .top(rail)
-                        .h(px(shelves::EDGE))
-                        .opacity(trace.opacity)
-                };
-                if self.tray.lifted.as_ref() == Some(&spot.key) {
-                    let button = self.tile_button(Self::thing(&spot), cx);
-                    covers.push(strip(button, CODE + 1., CODE));
-                }
-                if let Some(pile) = spot.pile {
-                    let button = self.pile_button(&spot.kind, pile, cx);
-                    covers.push(strip(button, CODE + 1. + shelves::PILE, shelves::PILE));
-                }
-            }
-            let front = Bounds::from_corners(Pos::default(), point(view.right(), rail));
-            if let Some(ware) = &spot.ware {
-                photos.push(ware.saved.clone());
-                let shade = if ware.trouble.is_some() { 0.45 } else { 1. };
-                let tile = self.tile(&ware.saved, bounds.size);
-                let tile = tile.opacity(trace.opacity * shade);
-                if rail > px(0.) {
-                    let tile = cards::place(tile, bounds);
-                    devices.push(cards::place(div(), front).overflow_hidden().child(tile));
-                }
-                continue;
-            }
-            let known = device.is_some();
-            let device = device.unwrap_or_else(|| {
-                let editor = cx.weak_entity();
-                cx.new(|_| Device {
-                    editor,
-                    kind: spot.key.clone(),
-                    look,
-                    rest: Keep::default(),
-                    lifted: Keep::default(),
-                })
-            });
-            let same = known && device.read(cx).look == look;
-            let picture = AnyView::from(device.clone());
-            let picture = cards::place(div(), Bounds::new(corner, bounds.size)).child(if same {
-                picture
-                    .cached(StyleRefinement::default().size_full())
-                    .into_any_element()
-            } else {
-                device.update(cx, |device, _| device.look = look);
-                picture.into_any_element()
-            });
-            if rail > px(0.) {
-                devices.push(cards::place(div(), front).overflow_hidden().child(picture));
-            }
-            kept.insert(spot.key.clone(), device);
-        }
-        self.develop_photos(&photos, self.photo_room(window), cx);
-        let ware = self.tray.spot().and_then(|spot| spot.ware.as_ref());
-        if let Some(saved) = ware.map(|ware| ware.saved.clone()) {
-            self.ask_cast(&saved, cx);
-        }
-        let library = &self.worker.library;
-        kept.extend(
-            (old.into_iter()).filter(|(kind, _)| library.get(kind).is_some_and(|kind| kind.listed)),
-        );
-        self.tray.devices = kept;
-        if self.tray.plan.spots.is_empty()
-            && let Some(rail) = scene.rails.first()
-        {
-            let any = self.worker.library.values().any(|kind| kind.listed);
-            let rail = inside(rail.bounds);
-            let key = Bounds::new(
-                rail.origin - pos(0., shelves::FOOT + 36.),
-                size(px(152.), px(36.)),
-            );
-            let time = self.tray.shuffle.as_ref();
-            let time = time.map_or(1., |shuffle| shuffle.slide.progress(now));
-            let opacity = Trace::next(None, key, 1., time).opacity;
-            let text = if any {
-                "No matching nodes"
-            } else if self.worker.starting() {
-                "Loading nodes"
-            } else {
-                "No nodes available"
-            };
-            tickets.push(
-                cabinet::ticket(text, None, 0., cabinet::TICKET)
-                    .absolute()
-                    .left(rail.left())
-                    .top(rail.top() + px(1.))
-                    .w(key.size.width)
-                    .opacity(opacity),
-            );
-            if any {
-                let foot = cabinet::foot(key, 0., true);
-                feet.push(div().absolute().inset_0().opacity(opacity).child(foot));
-                covers.push(cards::place(self.clear_key(cx), key).opacity(opacity));
-            }
-        }
-        let more = self.tray.most();
-        let shade = |angle, strength: f32| {
-            let strength = (strength / 24.).clamp(0., 1.);
-            div().absolute().left_0().right_0().h(px(12.)).bg(fade(
-                angle,
-                (0x90 as f32 * strength) as u32,
-                0,
-            ))
-        };
-        div()
-            .absolute()
-            .left(px(SHELVES - REACH))
-            .top(px(space.top))
-            .w(clip.size.width)
-            .h(clip.size.height)
             .overflow_hidden()
-            .on_scroll(cx.listener(Self::scroll_shelves))
-            .bg(rgb(cabinet::FACE))
-            .child(
-                cards::place(div(), view)
-                    .overflow_hidden()
-                    .bg(rgb(cabinet::WALL))
-                    .children(walls)
-                    .children(boards)
-                    .children(tickets)
-                    .children(lips)
-                    .child(cabinet::sides(view))
-                    .children(feet),
-            )
-            .children(devices)
-            .children(covers)
-            .child(shade(180., offset).top_0())
-            .child(shade(0., more - offset).bottom_0())
-            .children(self.tray.scroll.bar(more).filter(|_| live))
+            .opacity(t)
+            .bg(rgb(INSIDE))
+            .text_color(rgb(CHALK))
+            .child(board)
+            .child(sheet)
+            .child(under_bar());
+        if !live {
+            let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
+            return Some(whole.child(through));
+        }
+        let whole = whole
+            .occlude()
+            .on_mouse_move(cx.listener(Self::move_in_library))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::press_library))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::ask_library))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go_in_library))
+            .on_scroll(cx.listener(Self::scroll_library));
+        Some(self.wall_keys(whole, cx))
     }
 
-    fn scroll_shelves(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn move_in_library(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.pointer = e.position;
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.showroom.press = None;
+        }
+        if let Some(press) = &self.showroom.press {
+            let away = e.position - press.at;
+            if away.x.abs().max(away.y.abs()) > px(FAR) {
+                let press = self.showroom.press.take().expect("a press");
+                let key = press.key.clone();
+                self.place(&key, Some(press), window, cx);
+                return;
+            }
+        }
+        if self.showroom.point(e.position, Instant::now()) {
+            self.redraw(cx);
+        }
+    }
+
+    fn press_library(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.pointer = e.position;
-        let tray = &mut self.tray;
-        tray.scroll.wheel(e, tray.most());
-        tray.follow(e.position);
+        self.focus_search(window, cx);
+        self.showroom.point(e.position, Instant::now());
+        let spot = self.showroom.over.as_ref().map(|(spot, _)| spot.clone());
+        let Some((on, key)) = spot else {
+            if f32::from(e.position.x) < self.showroom.space.wall() {
+                self.showroom.turn_to(Page::Cover);
+            }
+            return self.redraw(cx);
+        };
+        if e.click_count == 2 && on == On::Wall {
+            return self.place(&key, None, window, cx);
+        }
+        let from = self
+            .showroom
+            .drawn
+            .borrow()
+            .get(&(on, key.clone()))
+            .copied();
+        self.showroom.press = from.map(|from| Press {
+            key,
+            from,
+            at: e.position,
+            opens: matches!(on, On::Wall | On::Sheet),
+        });
         self.redraw(cx);
     }
 
-    fn clear_key(&self, cx: &Context<Self>) -> Div {
-        button("Clear search", false, cx, Self::clear_search)
-    }
-
-    fn ticket(&self, spot: &Spot, lift: f32) -> Div {
-        let lifted = self.tray.lifted.as_ref() == Some(&spot.key);
-        let kind = self.worker.library.get(&spot.kind);
-        let rejected = match &spot.ware {
-            Some(ware) => ware.trouble.is_some(),
-            None => kind.is_some_and(|kind| kind.rejected.is_some()),
-        };
-        let paper = if spot.ware.is_some() {
-            cabinet::SLIP
-        } else {
-            cabinet::TICKET
-        };
-        cabinet::ticket(&spot.name, spot.origin.as_deref(), lift, paper)
-            .when(lifted, |s| s.pr(px(CODE + 2.)))
-            .when(spot.pile.is_some(), |s| s.pr(px(CODE + 2. + shelves::PILE)))
-            .when(rejected, |s| s.text_color(rgb(FAULT)))
-    }
-
-    fn device_cover(&self, spot: &Spot, slot: Bounds<Pixels>, cx: &mut Context<Self>) -> Div {
-        let key = spot.key.clone();
-        let (own, thing) = (spot.key.clone(), Self::thing(spot));
-        cards::place(div(), slot)
-            .block_mouse_except_scroll()
-            .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                let moved = std::mem::replace(&mut this.pointer, e.position) != e.position;
-                if moved
-                    && this.tray.lifted.as_ref() != Some(&key)
-                    && let Some(at) = this.tray.plan.find(&key)
-                {
-                    this.tray.lift(at);
-                    this.redraw(cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.place(&own, Some(e.position), window, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.open_choices(Whose::Thing(thing.clone()), e.position, window, cx);
-                }),
-            )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_device_looks_the_same_wherever_it_stands() {
-        let extent = size(px(116.44), px(101.27));
-        for pixels in [1., 1.25, 2.] {
-            let off = |v: Pixels| {
-                let v = f32::from(v) * pixels;
-                (v - v.round()).abs()
-            };
-            for lift in [0., 1.] {
-                let stand = Stand::new(extent, 0.52, lift > 0., pixels);
-                let inset = stand.bounds.origin;
-                assert!(inset.x >= px(0.) && f32::from(inset.x) * pixels < 1.);
-                assert!(inset.y >= px(0.) && f32::from(inset.y) * pixels < 1.);
-                for place in [pos(0., 0.), pos(171.31, 334.6), pos(803.77, -52.18)] {
-                    let rest = settled(Bounds::new(place, extent), pixels);
-                    assert!(off(rest.bottom()) < 1e-3);
-                    let moved = rest.origin - place;
-                    assert!(moved.x.abs().max(moved.y.abs()) <= px(0.501 / pixels));
-                    let (bounds, growth) = risen(rest, lift);
-                    assert!((0.52 * growth - stand.scale).abs() < 1e-6);
-                    assert!((bounds.size.height - stand.bounds.size.height).abs() < px(1e-3));
-                    let corner = bounds.origin - inset;
-                    assert!(off(corner.x) < 1e-3 && off(corner.y) < 1e-3, "{corner:?}");
-                }
-            }
+    fn let_go_in_library(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(press) = self.showroom.press.take().filter(|press| press.opens) {
+            self.showroom.reveal(&press.key, true);
+            self.showroom.turn_to(Page::Node(press.key));
         }
+        self.redraw(cx);
+    }
+
+    fn ask_library(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.pointer = e.position;
+        self.showroom.press = None;
+        let now = Instant::now();
+        self.showroom.point(e.position, now);
+        let over = self.showroom.over.as_ref();
+        let item = over.and_then(|((_, key), _)| self.item(key));
+        let whose = match item {
+            Some(item) => Whose::Thing(Self::thing(&item)),
+            None => match self.showroom.sign_under(e.position, now) {
+                Some(package) => Whose::Package(String::new(), package),
+                None => Whose::Library,
+            },
+        };
+        self.open_choices(whose, e.position, window, cx);
+    }
+
+    fn scroll_library(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.pointer = e.position;
+        let room = &mut self.showroom;
+        let x = f32::from(e.position.x);
+        if x >= room.space.wall() {
+            let most = f32::from(room.leaf.max_offset().y);
+            room.travel.wheel(e, most);
+        } else if x >= room.space.left() || room.rail.max_offset().y <= px(0.) {
+            let most = room.most();
+            room.scroll.wheel(e, most);
+        }
+        self.redraw(cx);
     }
 }

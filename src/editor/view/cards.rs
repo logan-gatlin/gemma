@@ -277,6 +277,8 @@ pub(in crate::editor) type Sent = HashMap<String, Instant>;
 pub(in crate::editor) struct Canvas {
     cards: HashMap<String, Shown>,
     owed: HashSet<String>,
+    late: HashSet<String>,
+    all: bool,
     stale: HashMap<String, Instant>,
     touched: Vec<String>,
     pulse: Entity<Pulse>,
@@ -303,16 +305,19 @@ pub(in crate::editor) struct Canvas {
 impl Canvas {
     pub fn new(cx: &mut Context<Editor>) -> Self {
         cx.observe_self(|editor, _| {
+            let pointed = editor.pointed_piece();
             let Canvas {
                 touched, owed, due, ..
             } = &mut editor.canvas;
-            owed.extend(touched.iter().cloned());
+            owed.extend(touched.iter().cloned().chain(pointed));
             *due = true;
         })
         .detach();
         Self {
             cards: HashMap::new(),
             owed: HashSet::new(),
+            late: HashSet::new(),
+            all: false,
             stale: HashMap::new(),
             touched: vec![],
             pulse: cx.new(|_| Pulse),
@@ -365,7 +370,20 @@ impl Canvas {
     }
 
     pub fn owe_all(&mut self) {
+        self.all = true;
         self.owed.extend(self.cards.keys().cloned());
+    }
+
+    pub fn worn(&self, id: &str) -> bool {
+        self.all || self.owed.contains(id) || self.stale.contains_key(id)
+    }
+
+    fn put_off(&mut self) {
+        self.all = false;
+        self.late.extend(self.owed.drain());
+        self.late.extend(self.stale.drain().map(|(id, _)| id));
+        self.strained = None;
+        self.touched.clear();
     }
 }
 
@@ -506,7 +524,8 @@ impl Editor {
         if controls.is_empty() {
             return HashSet::new();
         }
-        let shown = self.canvas.cards.keys().filter(|id| {
+        let plated = self.plate.controls().map(|control| &control.node);
+        let shown = self.canvas.cards.keys().chain(plated).filter(|id| {
             let display = self.worker.previews.displays.get(*id);
             let lamps = display.map(|display| display.lamps(id));
             lamps.is_some_and(|lamps| lamps.iter().any(|lamp| controls.contains(lamp)))
@@ -595,6 +614,13 @@ impl Editor {
         }));
     }
 
+    pub(super) fn rest_cards(&mut self) {
+        self.canvas.put_off();
+        let nodes = self.plate.controls().map(|control| &control.node);
+        let used: HashSet<_> = nodes.filter(|id| self.in_use(id)).cloned().collect();
+        self.canvas.touched = used.into_iter().collect();
+    }
+
     pub(super) fn cards(
         &mut self,
         viewport: Bounds<Pixels>,
@@ -602,6 +628,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        self.canvas.owed.extend(self.canvas.late.drain());
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
         let pan = whole(self.camera.pan, window);
@@ -696,6 +723,7 @@ impl Editor {
         }
         cards.push(Self::printed(spots, cx));
         self.canvas.owed.clear();
+        self.canvas.all = false;
         self.canvas.touched = touched;
         self.canvas.strained = strained.then_some(since);
         let waits = strained || !self.canvas.stale.is_empty();
@@ -760,6 +788,9 @@ impl Editor {
     }
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
+        if self.plated() {
+            return false;
+        }
         let old = &self.canvas.touched;
         let at = self.camera.unproject(self.pointer);
         let plan = self.plan();

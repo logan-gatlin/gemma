@@ -107,7 +107,6 @@ pub(super) struct TextField {
     pub name: String,
     pub language: Language,
     pub help: Vec<(String, String)>,
-    pub bounds: Bounds<Pixels>,
 }
 
 pub(super) struct WidgetLayout {
@@ -187,6 +186,18 @@ impl Measure<'_> {
         group.tracks = Some(Box::new(tracks));
         group
     }
+}
+
+pub(super) fn piece(spec: &gemma::Interface, widget: &Widget, room: f32) -> WidgetLayout {
+    let inputs = spec.inputs.len() + spec.variadic.len();
+    let feet = [inputs, spec.outputs.len()].map(|count| vec![0.; count]);
+    let measure = Measure { spec, feet: &feet };
+    let mut item = measure.widget(widget);
+    let room = item.bounds.size.width.max(px(room));
+    item.assign(room, Align::Center);
+    item.place(&measure);
+    item.bounds.origin = Pos::default();
+    item
 }
 
 impl CardLayout {
@@ -313,7 +324,6 @@ impl CardLayout {
                 name: label.clone().unwrap_or_else(|| binding.clone()),
                 language: *language,
                 help: help.clone(),
-                bounds: Bounds::new(origin, item.bounds.size),
             }),
             Widget::Row { children, .. } | Widget::Column { children, .. } => {
                 for (child, slot) in children.iter().zip(&item.children) {
@@ -611,10 +621,6 @@ mod tests {
         assert_eq!(fields[1].name, "Layout");
         assert_eq!(fields[0].language, Language::Text);
         assert_eq!(fields[1].language, Language::Json);
-        assert_eq!(fields[0].bounds.left(), card.widgets[0].bounds.left());
-        assert!(fields[0].bounds.right() < fields[1].bounds.left());
-        assert_eq!(fields[1].bounds.center().y, card.ports.offset(false, 0).y);
-        assert!(fields[1].bounds.bottom() < fields[2].bounds.top());
     }
 
     #[tokio::test]

@@ -444,21 +444,25 @@ impl Editor {
             return div();
         };
         let spot = self.spot(card.id);
-        div().absolute().inset_0().children(
-            display
-                .widgets
-                .iter()
-                .zip(&card.layout.widgets)
-                .enumerate()
-                .map(|(i, (widget, layout))| {
-                    self.widget(card, widget, layout, &format!("{spot}.{i}"), cx)
-                }),
-        )
+        div()
+            .absolute()
+            .inset_0()
+            .children(
+                display
+                    .widgets
+                    .iter()
+                    .zip(&card.layout.widgets)
+                    .enumerate()
+                    .map(|(i, (widget, layout))| {
+                        self.widget(card, widget, layout, &format!("{spot}.{i}"), cx)
+                    }),
+            )
+            .children(self.chosen_marks(card))
     }
 
     fn blank(&self, card: CardData<'_>, widget: &Widget, layout: &WidgetLayout) -> Div {
         use Widget::*;
-        let scale = self.camera.scale();
+        let scale = card.scale;
         let bounds = Bounds::new(
             layout.bounds.origin * scale,
             layout.bounds.size.map(|n| n * scale),
@@ -478,7 +482,7 @@ impl Editor {
         }
     }
 
-    fn widget(
+    pub(super) fn widget(
         &self,
         card: CardData<'_>,
         widget: &Widget,
@@ -491,7 +495,7 @@ impl Editor {
             return self.blank(card, widget.content(), layout);
         }
         let display = card.display.expect("widget has a display");
-        let scale = self.camera.scale();
+        let scale = card.scale;
         let config = &card.spec.config;
         let bounds = Bounds::new(
             layout.bounds.origin * scale,
@@ -537,7 +541,7 @@ impl Editor {
                 page,
                 ..
             } => self.text_field(
-                Target::new(card.id, binding),
+                (Target::new(card.id, binding), scale),
                 label.as_deref(),
                 display.effective(binding, config).as_str(),
                 *language,
@@ -558,10 +562,12 @@ impl Editor {
         element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.selected_wire = None;
-                this.select_card(&id, e.modifiers.shift);
                 cx.stop_propagation();
-                cx.notify();
+                if !this.plated() {
+                    this.selected_wire = None;
+                    this.select_card(&id, e.modifiers.shift);
+                    cx.notify();
+                }
             }),
         )
     }

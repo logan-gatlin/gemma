@@ -13,6 +13,10 @@
   "gemma": {
     "displayName": "Math",
     "description": "Calculate and compare values",
+    "groups": {
+      "Calculate": ["clamp", "linear-interpolate", "math", "range", "trig"],
+      "Decide": ["compare", "equals", "logic"]
+    },
     "nodes": {
       "math": "./math.js",
       "trig": "./trig.js",

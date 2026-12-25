@@ -291,6 +291,7 @@ struct FrameRequest {
     visible: Vec<String>,
     picks: Vec<usize>,
     inspect: Option<Endpoint>,
+    faces: Arc<Value>,
 }
 
 enum Job {
@@ -429,6 +430,7 @@ fn preview(
         doc.held.clone(),
         serde_json::json!(doc.panel),
     );
+    let faces = doc.faces.clone();
     let pending = doc
         .live
         .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
@@ -437,6 +439,7 @@ fn preview(
         painter.presenter.windows = windows;
         painter.presenter.held = held;
         painter.presenter.panel = panel;
+        painter.presenter.faces = faces;
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
@@ -1300,6 +1303,7 @@ fn serve(
             structural_layout = false;
             let playhead = clock.presentation_time(Instant::now());
             doc.live.pick(request.picks);
+            doc.faces = request.faces;
             let pending = preview(&mut doc, &request.visible, request.inspect, Some(playhead));
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
@@ -1612,6 +1616,7 @@ pub struct Worker {
     paint_due: bool,
     pub holds: bool,
     pub picks: Vec<usize>,
+    pub faces: Arc<Value>,
     dirty: Option<Checks>,
     moved: Option<(PathBuf, PathBuf)>,
     watch: mpsc::Sender<()>,
@@ -1737,6 +1742,7 @@ impl Worker {
                 paint_due: false,
                 holds: false,
                 picks: Vec::new(),
+                faces: Arc::default(),
                 dirty: None,
                 moved: None,
                 watch,
@@ -2310,6 +2316,7 @@ impl Worker {
             visible,
             picks: self.picks.clone(),
             inspect,
+            faces: self.faces.clone(),
         });
         !idle
             || matches!(
@@ -2323,6 +2330,7 @@ impl Worker {
             visible,
             picks: self.picks.clone(),
             inspect,
+            faces: self.faces.clone(),
         });
     }
 

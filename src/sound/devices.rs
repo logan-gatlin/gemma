@@ -1,5 +1,6 @@
+use super::output::RATE;
 use cpal::{
-    Device, Host,
+    BufferSize, Device, Error, ErrorKind, Host, SampleFormat, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait},
 };
 use std::{
@@ -50,6 +51,32 @@ pub fn input(name: &str) -> Option<Device> {
         return usual().default_input_device();
     }
     known(&named()?, true)?.remove(name)
+}
+
+pub fn plans(
+    usual: Result<SupportedStreamConfig, Error>,
+    block: u32,
+) -> Vec<(SampleFormat, StreamConfig)> {
+    let plan = |channels, sample_rate, buffer_size| StreamConfig {
+        channels,
+        sample_rate,
+        buffer_size,
+    };
+    let block = BufferSize::Fixed(block);
+    let mut plans = vec![(SampleFormat::F32, plan(2, RATE, block))];
+    if let Ok(usual) = usual {
+        let sizes = [block, BufferSize::Default];
+        let usually = |size| plan(usual.channels(), usual.sample_rate(), size);
+        plans.extend(sizes.map(|size| (usual.sample_format(), usually(size))));
+    }
+    plans
+}
+
+pub fn ends(error: &Error) -> bool {
+    !matches!(
+        error.kind(),
+        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+    )
 }
 
 #[cfg(target_os = "linux")]

@@ -562,6 +562,7 @@ impl PrimitiveKind {
 pub struct Recording {
     pub(crate) scene: Rc<RecordedScene>,
     pub(crate) glyph_generation: usize,
+    pub(crate) opacity: f32,
 }
 
 pub(crate) struct RecordedScene {

@@ -522,3 +522,15 @@ fn every_port_says_in_one_sentence_what_it_does() {
         wrong.len()
     );
 }
+
+#[test]
+fn every_shipped_node_stands_in_one_group_of_its_package() {
+    let project = shipped();
+    for (name, package) in &project.packages {
+        let groups = project.labels[name].groups.iter();
+        let mut grouped: Vec<_> = groups.flat_map(|(_, ids)| ids).collect();
+        grouped.sort();
+        let nodes: Vec<_> = package.nodes.keys().collect();
+        assert_eq!(grouped, nodes, "{name}");
+    }
+}

@@ -88,7 +88,6 @@ impl Authoring {
     }
 
     pub(in crate::editor) fn leave(&mut self) {
-        self.packages.open = false;
         self.draft = None;
         self.history.clear();
     }
@@ -99,8 +98,12 @@ impl Authoring {
         }
     }
 
-    pub(super) fn packages_open(&self) -> bool {
-        self.packages.open
+    pub(super) fn report(&self) -> Option<&String> {
+        self.packages.report.as_ref()
+    }
+
+    pub(super) fn drop_report(&mut self) -> bool {
+        self.packages.report.take().is_some()
     }
 
     pub(in crate::editor) fn refocus(&mut self) {
@@ -128,10 +131,6 @@ impl Authoring {
         if let Some(draft) = &self.draft {
             draft.update(cx, |draft, cx| draft.ask_before_closing(ask, window, cx));
         }
-    }
-
-    pub(super) fn close_packages(&mut self) {
-        self.packages.open = false;
     }
 }
 
@@ -197,7 +196,7 @@ impl Editor {
                 self.focus.focus(window, cx);
             } else if self.authoring.draft.is_some() {
                 self.focus_draft(window, cx);
-            } else if self.picker.is_some() && !self.authoring.packages.open {
+            } else if self.picker.is_some() {
                 self.focus_search(window, cx);
             } else {
                 self.focus.focus(window, cx);
@@ -378,7 +377,7 @@ impl Editor {
     fn edit_text(
         &mut self,
         id: &str,
-        click: Option<Pos>,
+        key: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -388,7 +387,6 @@ impl Editor {
         let Some(definition) = self.node_definition(id) else {
             return;
         };
-        let origin = self.positions[id];
         let Some(field) = self.layouts[id].text_fields.iter().find(|field| {
             !self
                 .worker
@@ -396,7 +394,7 @@ impl Editor {
                 .displays
                 .get(id)
                 .is_some_and(|d| d.driven.contains_key(&field.key))
-                && click.is_none_or(|p| field.bounds.contains(&(self.camera.unproject(p) - origin)))
+                && key.is_none_or(|key| field.key == key)
         }) else {
             return;
         };
@@ -428,14 +426,14 @@ impl Editor {
 
     pub(super) fn text_field(
         &self,
-        target: Target,
+        (target, scale): (Target, f32),
         name: Option<&str>,
         value: Option<&str>,
         language: Language,
         page: &Page,
         cx: &mut Context<Self>,
     ) -> Div {
-        let u = |n| px(n * self.camera.scale());
+        let u = |n| px(n * scale);
         let code = !language.multiline_preview();
         let sheet = page.sheet && !code;
         let preview = value.and_then(|text| field_preview(text, language, page.rows));
@@ -568,7 +566,7 @@ impl Editor {
                     .right(u(5. - n))
                     .bottom(u(SHEET_STACK - 2. * n))
             };
-            let shadow = instruments::shadow(self.camera.scale(), 2., 3., 0x11141a90);
+            let shadow = instruments::shadow(scale, 2., 3., 0x11141a90);
             div()
                 .relative()
                 .child(place(paper(div()), 2.).shadow(vec![shadow]))
@@ -582,9 +580,9 @@ impl Editor {
             .group("text-field")
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    this.edit_text(&target.node, Some(e.position), window, cx);
+                    this.edit_text(&target.node, Some(&target.key), window, cx);
                 }),
             )
     }
@@ -609,11 +607,8 @@ impl Editor {
             draft.update(cx, |draft, cx| draft.reject(error, cx));
         } else {
             self.authoring.draft = self.authoring.history.pop();
-            if self.authoring.draft.is_none()
-                && self.picker.is_some()
-                && !self.authoring.packages.open
-            {
-                self.tray.publish(published);
+            if self.authoring.draft.is_none() && self.picker.is_some() {
+                self.showroom.publish(published);
             }
         }
         self.authoring.restore = true;
@@ -647,10 +642,6 @@ impl Editor {
             }
         } else if self.authoring.editing() {
             return;
-        } else if self.picker.is_some() && self.authoring.packages.open {
-            if !self.package_key(key, window, cx) {
-                return;
-            }
         } else if self.picker.is_some() {
             if !self.library_key(key, cmd, window, cx) {
                 return;
@@ -658,6 +649,7 @@ impl Editor {
         } else if self.files.late_key(&e.keystroke) {
         } else if self.controls.entry.is_none()
             && self.selected.len() == 1
+            && !self.plated()
             && !cmd
             && matches!(key, "enter" | "return")
         {

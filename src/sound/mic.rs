@@ -1,16 +1,17 @@
 use super::{
     Sample,
-    devices::input,
+    devices::{ends, input, plans},
+    fit::Fit,
     kernel::{Kernel, REACH, WIDEST},
     mixer::{BLOCK, FADE, Ramp},
-    output::{QUICK, RATE, hurry},
+    output::{QUICK, enter},
+    warm,
 };
 use cpal::{
-    BufferSize, Device, ErrorKind, FromSample, Sample as _, SampleFormat, SizedSample, Stream,
-    StreamConfig,
+    Device, ErrorKind, FromSample, Sample as _, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, StreamTrait},
 };
-use rtrb::{Consumer, Producer, RingBuffer};
+use rtrb::{Consumer, Producer};
 use std::{
     sync::{
         Arc, Mutex,
@@ -18,7 +19,7 @@ use std::{
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const HELD: usize = 1 << 15;
@@ -32,12 +33,15 @@ const BEND: f64 = 0.004;
 const STALE: f64 = 0.1;
 const SINK: f32 = 0.97;
 const AGAIN: Duration = Duration::from_secs(2);
+const LOOK: Duration = Duration::from_millis(50);
 
 pub struct Source {
     tx: Mutex<Producer<Sample>>,
     rate: AtomicU32,
     burst: AtomicU32,
     turns: AtomicU32,
+    wider: AtomicU32,
+    fault: AtomicBool,
     lost: AtomicBool,
 }
 
@@ -72,12 +76,14 @@ pub fn open(device: &str) -> (Mic, Ear) {
 }
 
 pub fn pair() -> (Arc<Source>, Ear) {
-    let (tx, ring) = RingBuffer::new(HELD);
+    let (tx, ring) = warm::ring(HELD);
     let source = Arc::new(Source {
         tx: Mutex::new(tx),
         rate: AtomicU32::new(0),
         burst: AtomicU32::new(0),
         turns: AtomicU32::new(0),
+        wider: AtomicU32::new(0),
+        fault: AtomicBool::new(false),
         lost: AtomicBool::new(false),
     });
     let ear = Ear {
@@ -115,19 +121,31 @@ impl Source {
 }
 
 fn attend(name: &str, source: &Arc<Source>, end: &Receiver<()>) {
+    let mut block = QUICK;
     loop {
         let named = (!name.is_empty()).then(|| input(name)).flatten();
         let missing = !name.is_empty() && named.is_none();
         source.lost.store(false, Relaxed);
+        source.wider.store(0, Relaxed);
         let _stream = named
             .or_else(|| input(""))
-            .and_then(|device| record(&device, source));
+            .and_then(|device| record(&device, block, source));
         let mut turns = source.turns.load(Relaxed);
+        let mut checked = Instant::now();
         loop {
-            match end.recv_timeout(AGAIN) {
+            match end.recv_timeout(LOOK) {
                 Err(RecvTimeoutError::Timeout) => {}
                 _ => return,
             }
+            let wider = source.wider.load(Relaxed);
+            if wider > block {
+                block = wider;
+                break;
+            }
+            if checked.elapsed() < AGAIN {
+                continue;
+            }
+            checked = Instant::now();
             let deaf = std::mem::replace(&mut turns, source.turns.load(Relaxed)) == turns;
             if deaf
                 || source.lost.load(Relaxed)
@@ -139,22 +157,10 @@ fn attend(name: &str, source: &Arc<Source>, end: &Receiver<()>) {
     }
 }
 
-fn record(device: &Device, source: &Arc<Source>) -> Option<Stream> {
-    let mut plans = vec![(2, RATE, SampleFormat::F32, BufferSize::Fixed(QUICK))];
-    if let Ok(usual) = device.default_input_config() {
-        let (channels, rate) = (usual.channels(), usual.sample_rate());
-        let format = usual.sample_format();
-        plans.push((channels, rate, format, BufferSize::Fixed(QUICK)));
-        plans.push((channels, rate, format, BufferSize::Default));
-    }
-    plans
+fn record(device: &Device, block: u32, source: &Arc<Source>) -> Option<Stream> {
+    plans(device.default_input_config(), block)
         .into_iter()
-        .find_map(|(channels, sample_rate, format, buffer_size)| {
-            let config = StreamConfig {
-                channels,
-                sample_rate,
-                buffer_size,
-            };
+        .find_map(|(format, config)| {
             let stream = match format {
                 SampleFormat::I16 => build::<i16>(device, config, source),
                 SampleFormat::I32 => build::<i32>(device, config, source),
@@ -175,11 +181,11 @@ where
 {
     let (channels, rate) = (usize::from(config.channels), config.sample_rate);
     let (sound, faults) = (source.clone(), source.clone());
-    let mut hurried = false;
+    let mut fit = Fit::default();
+    let mut grip = None;
     let hear = move |data: &[T], _: &cpal::InputCallbackInfo| {
-        if !std::mem::replace(&mut hurried, true) {
-            hurry();
-        }
+        grip.get_or_insert_with(enter);
+        let start = Instant::now();
         let frames = data.chunks_exact(channels).map(|frame| {
             let left = f32::from_sample(frame[0]);
             [
@@ -188,14 +194,15 @@ where
             ]
         });
         sound.hear(rate, frames);
+        let lost = sound.fault.swap(false, Relaxed);
+        let wider = fit.wider(start, data.len() / channels, rate, lost);
+        sound.wider.store(wider, Relaxed);
     };
     let fail = move |error: cpal::Error| {
-        let benign = [
-            ErrorKind::Xrun,
-            ErrorKind::DeviceChanged,
-            ErrorKind::RealtimeDenied,
-        ];
-        if !benign.contains(&error.kind()) {
+        if error.kind() == ErrorKind::Xrun {
+            faults.fault.store(true, Relaxed);
+        }
+        if ends(&error) {
             faults.lost.store(true, Relaxed);
         }
     };

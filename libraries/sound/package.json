@@ -13,6 +13,11 @@
   "gemma": {
     "displayName": "Sound",
     "description": "Play, mix and measure sound",
+    "groups": {
+      "Play": ["sound", "sound-input", "speaker", "strike", "tone"],
+      "Measure": ["sound-level", "spectrum", "waveform"],
+      "Change": ["echo", "pan", "room", "sound-filter", "sound-mix"]
+    },
     "nodes": {
       "sound": "./sound.js",
       "sound-input": "./sound-input.js",

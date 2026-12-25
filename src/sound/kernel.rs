@@ -1,4 +1,7 @@
-use super::Sample;
+use super::{
+    Sample,
+    warm::{self, Grip},
+};
 use std::{f64::consts::PI, sync::LazyLock};
 
 pub const REACH: usize = 16;
@@ -10,6 +13,7 @@ const CUT: f64 = 0.94;
 pub struct Kernel {
     rows: Vec<[f32; TAPS]>,
     curve: Vec<f32>,
+    _grips: [Grip; 2],
 }
 
 fn bessel(x: f64) -> f64 {
@@ -36,8 +40,8 @@ fn weight(x: f64) -> f64 {
 
 impl Kernel {
     pub fn shared() -> &'static Self {
-        static KERNEL: LazyLock<Kernel> = LazyLock::new(|| Kernel {
-            rows: (0..=PHASES)
+        static KERNEL: LazyLock<Kernel> = LazyLock::new(|| {
+            let rows: Vec<_> = (0..=PHASES)
                 .map(|phase| {
                     let part = phase as f64 / PHASES as f64;
                     let row: [f64; TAPS] =
@@ -45,12 +49,22 @@ impl Kernel {
                     let sum: f64 = row.iter().sum();
                     row.map(|w| (w / sum) as f32)
                 })
-                .collect(),
-            curve: (0..=REACH * PHASES + 1)
+                .collect();
+            let curve: Vec<_> = (0..=REACH * PHASES + 1)
                 .map(|i| weight(i as f64 / PHASES as f64) as f32)
-                .collect(),
+                .collect();
+            Kernel {
+                _grips: [Grip::new(&rows), Grip::new(&curve)],
+                rows,
+                curve,
+            }
         });
         &KERNEL
+    }
+
+    pub fn wake(&self) {
+        warm::wake(&self.rows);
+        warm::wake(&self.curve);
     }
 
     pub fn reach(speed: f64) -> usize {

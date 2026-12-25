@@ -4,9 +4,13 @@ use gemma::{
     Connection, Endpoint, Error, Graph, GraphError, Interface, Interfaces, LiveGraph, Lost, Node,
     Ports, Shape, Values,
 };
+use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
 
 use super::{controls::Target, stash::Note, windows::Windows};
 
@@ -38,6 +42,7 @@ pub struct Document {
     pub(super) windows: Windows,
     pub(super) held: Option<String>,
     pub(super) panel: Option<Target>,
+    pub(super) faces: Arc<Value>,
 }
 
 fn compatible_ports(
@@ -131,6 +136,7 @@ impl Document {
             windows: Windows::default(),
             held: None,
             panel: None,
+            faces: Arc::default(),
         }
     }
 

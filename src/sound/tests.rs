@@ -61,7 +61,7 @@ impl Rig {
         let mut files = Files::default();
         files.patient = true;
         let files = Rc::new(RefCell::new(files));
-        let (mut live, mixer) = Live::new(RATE, BLOCK as u32, files);
+        let (mut live, mixer) = Live::new(RATE, files);
         live.play(120.);
         Self {
             live,
@@ -91,7 +91,8 @@ impl Rig {
         self.until(arrives);
         self.book.note(&beat);
         let part = self.book.part();
-        self.live.beat(&beat, &self.book, part, due, self.clock);
+        let [due, now] = [due, self.clock].map(|frame| frame + BLOCK as f64);
+        self.live.beat(&beat, &self.book, part, due, now);
     }
 }
 
@@ -118,6 +119,10 @@ mod allocations {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
             note();
             unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            note();
+            unsafe { System.alloc_zeroed(layout) }
         }
         unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
             note();
@@ -310,6 +315,39 @@ fn a_volume_that_ticks_turn_makes_no_steps() {
     let steady = 0.25 * (TAU * 440. / f64::from(RATE)).powi(2) as f32;
     let worst = bend(&rig.out[2_000..200_000]);
     assert!(worst < steady * 1.1, "{worst} against {steady}");
+}
+
+#[test]
+fn a_voice_that_leaves_in_a_stall_leaves_softly() {
+    let mut rig = Rig::new();
+    for tick in 0..200 {
+        let beat = match tick {
+            0 => start(
+                0,
+                vec![
+                    (1, Voice::Tone { tone: Tone::Sine }, vec![440.]),
+                    (2, Voice::Mix { from: vec![1] }, vec![1.]),
+                ],
+                2,
+            ),
+            101..104 => turn(tick, &[(2, 0, (104 - tick) as f64 / 4.)]),
+            104 => {
+                let mut beat = start(tick, vec![(2, Voice::Mix { from: vec![] }, vec![])], 2);
+                beat.drop = vec![1];
+                beat
+            }
+            _ => turn(tick, &[]),
+        };
+        let arrives = if (100..120).contains(&tick) {
+            (120 * TICK + tick) as f64
+        } else {
+            (tick * TICK) as f64
+        };
+        rig.beat(beat, arrives);
+    }
+    assert!(rig.out[49_000..].iter().all(|sample| *sample == [0.; 2]));
+    let worst = bend(&rig.out[2_000..]);
+    assert!(worst < 0.003, "{worst}");
 }
 
 #[test]

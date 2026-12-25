@@ -12,7 +12,7 @@ pub struct Shape {
 }
 
 const MOST: f32 = 1840.;
-const TOP: f32 = 10.;
+const TOP: f32 = 24.;
 const BOTTOM: f32 = 24.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,6 +50,13 @@ impl Grid {
         let x = self.left + column as f32 * (self.width + self.shape.gap);
         let y = TOP + row as f32 * self.pitch();
         Bounds::new(point(px(x), px(y)), size(px(self.width), px(self.height)))
+    }
+
+    pub fn edges(&self) -> (Pixels, Pixels) {
+        (
+            self.picture(0).left(),
+            self.picture(self.columns - 1).right(),
+        )
     }
 
     pub fn tile(&self, at: usize) -> Bounds<Pixels> {

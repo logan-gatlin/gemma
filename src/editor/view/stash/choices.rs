@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::{
     catalog::IN_USE,
+    controls::Target,
     stash::nodes::{self, Own, Twins},
     view::{
         files::Errand,
@@ -125,7 +126,12 @@ impl Editor {
         Some((card, self.node_kind(card)?))
     }
 
-    pub(in crate::editor::view) fn card_choices(&self, cards: &[String], at: Pos) -> Vec<Choice> {
+    pub(in crate::editor::view) fn card_choices(
+        &self,
+        cards: &[String],
+        control: Option<&Target>,
+        at: Pos,
+    ) -> Vec<Choice> {
         let there = |id: &String| self.place_of(id).is_some();
         if !cards.iter().any(there) {
             return vec![];
@@ -134,7 +140,10 @@ impl Editor {
         let mut list = vec![
             Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
             Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
-            Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
+            control.map_or_else(
+                || Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
+                |control| self.mount_choice(control),
+            ),
             Choice::new(Item::Frame(true), "Frame").keys("F"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];

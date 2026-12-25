@@ -52,6 +52,7 @@ pub struct Package {
 pub struct Label {
     pub name: String,
     pub description: String,
+    pub groups: Vec<(String, Vec<String>)>,
 }
 
 impl Label {
@@ -61,7 +62,15 @@ impl Label {
             (!words.is_empty()).then(|| words.join(" "))
         };
         let gemma = &manifest["gemma"];
+        let nodes = |list: &Value| {
+            let nodes = list.as_array().into_iter().flatten();
+            nodes.filter_map(|id| id.as_str().map(Into::into)).collect()
+        };
+        let groups = gemma["groups"].as_object().into_iter().flatten();
         Self {
+            groups: groups
+                .map(|(name, list)| (name.clone(), nodes(list)))
+                .collect(),
             name: line(&gemma["displayName"]).unwrap_or_else(|| key.into()),
             description: line(&gemma["description"])
                 .or_else(|| line(&manifest["description"]))

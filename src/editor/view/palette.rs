@@ -1,4 +1,4 @@
-use super::library::blend;
+use gpui::{linear_color_stop, linear_gradient, rgba};
 use std::f32::consts::PI;
 
 pub(super) const RED: u32 = 0xff5638;
@@ -13,20 +13,68 @@ pub(super) const CREAM: u32 = 0xf7edd8;
 pub(super) const INK: u32 = 0x14161b;
 pub(super) const SHADE: u32 = 0x20242c;
 pub(super) const CREASE: u32 = 0xe4d5b8;
-pub(super) const FADED: u32 = 0x67635a;
+pub(super) const FADED: u32 = 0x5f5b52;
+pub(super) const ASH: u32 = 0xb3a98f;
+pub(super) const CHALK: u32 = 0xe6f1fb;
+pub(super) const GLOW: u32 = 0x6fe3ff;
+pub(super) const INSIDE: u32 = 0x0e2a4b;
+pub(super) const PATCH: u32 = 0x0b213d;
+pub(super) const TILE: u32 = 0x1d4a7c;
+pub(super) const SEAM: u32 = 0x2b5687;
+pub(super) const HAZE: u32 = 0x86a5cb;
+pub(super) const MIST: u32 = 0xb4cbe6;
 
+pub(super) const HEADING: f32 = 14.;
+pub(super) const SAYING: f32 = 13.;
 pub(super) const WORD: f32 = 12.;
 pub(super) const SMALL_WORD: f32 = 11.;
 pub(super) const SIDE_WORD: f32 = 10.5;
 pub(super) const RIM: f32 = 4.;
+pub(super) const LOW: f32 = 4.;
 pub(super) const DROP: f32 = 8.;
 pub(super) const DROP_DARK: f32 = 0.35;
+pub(super) const TOP: f32 = 56.;
+pub(super) const PRESS: f32 = 28.;
+pub(super) const FIELD: f32 = 36.;
+pub(super) const CORNER: f32 = 8.;
+pub(super) const SLIP: f32 = 14.;
 
 pub(super) fn ink(color: u32) -> u32 {
     match color {
         RED | ROYAL | GREEN | VIOLET | INK | SHADE => CREAM,
         _ => INK,
     }
+}
+
+pub(super) fn blend(from: u32, to: u32, t: f32) -> u32 {
+    let part = |shift: u32| {
+        let at = |color: u32| (color >> shift & 0xff) as f32;
+        ((at(from) + (at(to) - at(from)) * t).round() as u32) << shift
+    };
+    part(16) | part(8) | part(0)
+}
+
+pub(super) fn fade(angle: f32, from: u32, to: u32) -> gpui::Background {
+    linear_gradient(
+        angle,
+        linear_color_stop(rgba(from), 0.),
+        linear_color_stop(rgba(to), 1.),
+    )
+}
+
+pub(super) fn tint(package: &str) -> Option<u32> {
+    Some(match package.strip_prefix("@gemma/")? {
+        "basics" => CREAM,
+        "data" => SKY,
+        "math" => YELLOW,
+        "signals" => PINK,
+        "motion" => VIOLET,
+        "devices" => GREEN,
+        "graphics" => ORANGE,
+        "scene" => ROYAL,
+        "sound" => RED,
+        _ => return None,
+    })
 }
 
 pub(super) fn quiet(color: u32) -> u32 {

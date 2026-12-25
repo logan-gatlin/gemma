@@ -1,4 +1,4 @@
-use super::{paper::INK, *};
+use super::{palette::CHALK, *};
 use crate::editor::{Drag, motion};
 use motion::Slide;
 
@@ -70,7 +70,10 @@ impl Sights {
 impl Editor {
     fn sighted(&self, window: &Window, cx: &gpui::App) -> Option<String> {
         let aim = || self.canvas.sights.aim().map(str::to_owned);
-        if !self.canvas_focused(cx) || (self.drag.is_none() && !window.is_window_hovered()) {
+        if self.plated()
+            || !self.canvas_focused(cx)
+            || (self.drag.is_none() && !window.is_window_hovered())
+        {
             return None;
         }
         match &self.drag {
@@ -164,7 +167,7 @@ impl Sight {
         cx: &mut gpui::App,
     ) {
         let thin = paper::hair(window);
-        let ink = |strength: f32| rgb(INK).opacity(strength * self.strength);
+        let ink = |strength: f32| rgb(CHALK).opacity(strength * self.strength);
         let [from, to] = [self.card.origin, self.card.bottom_right()]
             .map(|at| cards::whole(at * scale + pan, window));
         let to = to - point(thin, thin);
@@ -202,7 +205,7 @@ impl Sight {
         });
         if let Some((text, y)) = &self.named {
             let ends = [from.x, to.x].map(|x| room.origin + point(x, *y * scale + pan.y));
-            let ink = rgb(INK).opacity(0.85 * self.strength);
+            let ink = rgb(CHALK).opacity(0.85 * self.strength);
             measure(text.clone(), ink, ends, window, cx);
         }
     }

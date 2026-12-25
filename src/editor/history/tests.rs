@@ -36,6 +36,7 @@ struct Desk {
     closed: Vec<Socket>,
     worn: HashMap<String, String>,
     film: Option<f64>,
+    plate: Plate,
     note: Option<String>,
     error: Option<String>,
     changes: Changes,
@@ -76,6 +77,7 @@ impl Desk {
             closed: vec![],
             worn: HashMap::new(),
             film: None,
+            plate: Plate::default(),
             note: None,
             error: None,
             changes: Changes::default(),
@@ -93,6 +95,7 @@ impl Desk {
             closed: &self.closed,
             worn: &self.worn,
             film: self.film,
+            plate: &self.plate,
             moving: None,
         };
         act(&mut self.history, &view)
@@ -127,6 +130,7 @@ impl Desk {
             let known = &snapshot.interfaces;
             self.positions.retain(|id, _| known.contains_key(id));
             self.order.retain(|id| known.contains_key(id));
+            self.plate.keep(|id| known.contains_key(id));
         }
         self.error = self.worker.receive(reply).err().map(String::from);
         let known = &self.worker.snapshot.interfaces;
@@ -138,6 +142,7 @@ impl Desk {
                 closed: &mut self.closed,
                 worn: &mut self.worn,
                 film: &mut self.film,
+                plate: &mut self.plate,
             };
             trip.place(known, self.history.origin, cards);
             self.changes = trip.changes();
@@ -290,10 +295,13 @@ async fn closed_ports_come_back_with_their_card_and_closing_one_is_a_step() {
     desk.settle().await;
     assert_eq!(saved(&desk), 2);
 
+    desk.plate.put(&id, "a", [2, 1]);
     desk.press([Edit::Delete(set([&id]))]).await;
+    assert!(desk.plate.is_empty());
     desk.closed.clear();
     desk.go(Way::Undo).await;
     assert!(desk.closed.contains(&a) && desk.closed.contains(&sum));
+    assert!(desk.plate.has(&id, "a"));
     assert_eq!(saved(&desk), 2);
 
     desk.go(Way::Undo).await;

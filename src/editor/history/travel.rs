@@ -32,6 +32,7 @@ impl Editor {
             closed: &self.controls.closed,
             worn: &self.stash.worn,
             film: self.lasting,
+            plate: &self.plate,
             moving: moving.or(held),
         };
         let result = act(&mut history, &view);
@@ -204,6 +205,7 @@ impl Editor {
             closed: &mut self.controls.closed,
             worn: &mut self.stash.worn,
             film: &mut self.lasting,
+            plate: &mut self.plate,
         };
         landing.trip.place(known, self.history.origin, cards);
         let changes = &landing.changes;

@@ -5,6 +5,7 @@ use super::{
     display::{Display, Widget},
     document::{Batch, Document, Loose},
     files::Failure,
+    plate::Plate,
     pos,
     projects::home,
     sources::{Code, Paths},
@@ -85,6 +86,8 @@ pub(super) struct Layout {
     camera: Option<View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub film: Option<f64>,
+    #[serde(skip_serializing_if = "Plate::is_empty")]
+    pub plate: Plate,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -431,6 +434,7 @@ impl Layout {
             closed: closed.to_vec(),
             camera: viewport.seen(camera),
             film: None,
+            plate: Plate::default(),
         };
         viewport.save(&mut layout);
         layout
@@ -452,7 +456,7 @@ impl Layout {
         {
             return Err("Camera needs a zoom between 0.25 and 4".into());
         }
-        Ok(())
+        self.plate.validate()
     }
 
     fn grid_origin(&self) -> [f64; 2] {
@@ -503,6 +507,7 @@ impl Layout {
         self.order.retain(|id| !ids.contains(id));
         self.closed
             .retain(|socket| !ids.contains(&socket.endpoint.node));
+        self.plate.keep(|id| !ids.iter().any(|gone| gone == id));
     }
 
     pub fn rename(&mut self, ids: &HashMap<String, String>) {
@@ -516,6 +521,7 @@ impl Layout {
             let id = new(&socket.endpoint.node);
             id.map(|id| socket.endpoint.node = id).is_some()
         });
+        self.plate = Plate::default();
     }
 
     pub fn complete(&mut self, graph: &Graph) {
@@ -526,6 +532,7 @@ impl Layout {
         let mut remaining: HashSet<_> = ids.iter().map(String::as_str).collect();
         self.closed
             .retain(|socket| remaining.contains(socket.endpoint.node.as_str()));
+        self.plate.keep(|id| remaining.contains(id));
         self.positions
             .retain(|id, _| remaining.contains(id.as_str()));
         self.placed.retain(|id, _| {
@@ -635,6 +642,7 @@ impl Editor {
             viewport,
         );
         layout.film = self.lasting;
+        layout.plate.clone_from(&self.plate);
         self.worker.save_workspace(layout);
     }
 
@@ -693,6 +701,7 @@ impl Editor {
         *self.order = layout.order;
         self.controls.closed = layout.closed;
         self.lasting = layout.film;
+        self.plate = layout.plate;
     }
 }
 

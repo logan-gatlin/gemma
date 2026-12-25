@@ -1,6 +1,7 @@
 use super::{
     Sample,
-    mixer::{Ramp, settle},
+    mixer::{FADE, Ramp, settle},
+    warm::{self, Grip},
 };
 
 const LINES: usize = 16;
@@ -19,6 +20,8 @@ type Row = [f32; STEP];
 pub struct Room {
     rate: f32,
     lines: Box<[f32]>,
+    _grip: Grip,
+    lap: usize,
     at: usize,
     size: Ramp,
     decay: Ramp,
@@ -65,6 +68,10 @@ fn reach(size: f32, rate: f32) -> [usize; LINES] {
     })
 }
 
+fn lap(delays: &[usize; LINES]) -> usize {
+    delays[LINES - 1] + STEP + FADE as usize
+}
+
 fn lasting(decay: f32, rate: f32) -> f32 {
     decay.clamp(0.05, 60.) * rate
 }
@@ -86,11 +93,14 @@ fn mix(lines: &mut [Row; LINES]) {
 
 impl Room {
     pub fn new(rate: f32, size: f32, decay: f32) -> Self {
-        let longest = reach(LARGEST, rate)[LINES - 1] + STEP;
         let delays = reach(size, rate);
+        let lap = lap(&delays);
+        let lines = warm::line(LINES * self::lap(&reach(LARGEST, rate)));
         Self {
             rate,
-            lines: vec![0.; LINES * longest.next_power_of_two()].into(),
+            _grip: Grip::new(&lines[..LINES * lap]),
+            lines,
+            lap,
             at: 0,
             size: Ramp::at(size),
             decay: Ramp::at(decay),
@@ -118,6 +128,7 @@ impl Room {
             }
             if self.delays == self.next && self.next != self.goals {
                 self.next = self.goals;
+                self.grow(lap(&self.next));
                 self.moved = Ramp::at(0.);
                 self.moved.go(1., (MOVE * self.rate) as u32);
             }
@@ -176,29 +187,48 @@ impl Room {
                 }
                 self.write(i, &row[..count]);
             }
-            self.at = self.at.wrapping_add(count);
+            self.at = (self.at + count) % self.lap;
             for (k, sample) in out.iter_mut().enumerate() {
                 *sample = [sample[0] + wet[0][k], sample[1] + wet[1][k]];
             }
         }
     }
 
+    fn grow(&mut self, wanted: usize) {
+        let old = self.lap;
+        if wanted <= old {
+            return;
+        }
+        let lap = wanted.max(old + old / 2).min(self.lines.len() / LINES);
+        for i in (0..LINES).rev() {
+            self.lines.copy_within(i * old..(i + 1) * old, i * lap);
+            let line = &mut self.lines[i * lap..][..lap];
+            line[..old].rotate_left(self.at);
+            line[old..].fill(0.);
+            for (k, value) in (0..FADE).zip(line) {
+                *value *= k as f32 / FADE as f32;
+            }
+        }
+        (self.lap, self.at) = (lap, old);
+    }
+
     fn read(&self, i: usize, delay: usize, row: &mut [f32]) {
-        let long = self.lines.len() / LINES;
-        let line = &self.lines[i * long..][..long];
-        let from = self.at.wrapping_sub(delay) & (long - 1);
-        let first = row.len().min(long - from);
+        let line = &self.lines[i * self.lap..][..self.lap];
+        let from = if self.at < delay {
+            self.at + self.lap - delay
+        } else {
+            self.at - delay
+        };
+        let first = row.len().min(self.lap - from);
         let (row, rest) = row.split_at_mut(first);
         row.copy_from_slice(&line[from..][..first]);
         rest.copy_from_slice(&line[..rest.len()]);
     }
 
     fn write(&mut self, i: usize, row: &[f32]) {
-        let long = self.lines.len() / LINES;
-        let from = self.at & (long - 1);
-        let line = &mut self.lines[i * long..][..long];
-        let first = row.len().min(long - from);
-        line[from..][..first].copy_from_slice(&row[..first]);
+        let line = &mut self.lines[i * self.lap..][..self.lap];
+        let first = row.len().min(self.lap - self.at);
+        line[self.at..][..first].copy_from_slice(&row[..first]);
         line[..row.len() - first].copy_from_slice(&row[first..]);
     }
 }

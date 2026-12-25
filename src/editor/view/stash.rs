@@ -3,7 +3,7 @@ mod choices;
 mod naming;
 mod photos;
 
-use super::{authoring::packages::Want, library::one_line, *};
+use super::{authoring::packages::Want, *};
 use crate::editor::{
     catalog::NodeKind,
     clipboard::Transfer,
@@ -78,7 +78,7 @@ impl Editor {
                 let same = found.len() == stash.list.len() && pairs.all(|(a, b)| Arc::ptr_eq(a, b));
                 if !same {
                     stash.list = found;
-                    this.tray.outdate();
+                    this.showroom.outdate();
                     this.foresee(true, cx);
                     cx.notify();
                 }

@@ -52,6 +52,8 @@ pub struct Panel {
 pub struct Display {
     pub widgets: Vec<Widget>,
     pub panel: Option<Panel>,
+    pub parts: Vec<Control>,
+    pub faces: Vec<Face>,
     pub driven: Values,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
@@ -60,7 +62,34 @@ pub struct Display {
     pub media_error: Option<String>,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Control {
+    pub key: String,
+    pub path: Vec<usize>,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Face {
+    pub key: String,
+    pub room: f32,
+    pub widget: Widget,
+    pub left: f32,
+    pub named: bool,
+}
+
 impl Display {
+    pub fn control(&self, key: &str) -> Option<&Control> {
+        self.parts.iter().find(|part| part.key == key)
+    }
+
+    pub fn face(&self, key: &str, room: f32) -> Option<&Face> {
+        let mut faces = self.faces.iter();
+        faces.find(|face| face.key == key && face.room == room)
+    }
+
     pub fn failed(error: &serde_json::Error) -> Self {
         Self {
             error: Some(error.to_string()),

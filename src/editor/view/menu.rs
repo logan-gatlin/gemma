@@ -47,6 +47,7 @@ pub(super) enum Whose {
     Between(WireSource, Endpoint, Vec<String>),
     Text(Writing),
     Channel(String),
+    Slab(Option<Target>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -62,6 +63,7 @@ pub(super) enum Page {
 
 pub(super) struct Choices {
     pub whose: Whose,
+    pub control: Option<Target>,
     pub stem: Vec<Level>,
     pub now: Level,
     pub gone: Vec<(usize, Level)>,
@@ -85,6 +87,7 @@ impl Choices {
         let now = Instant::now();
         Self {
             whose,
+            control: None,
             stem: vec![],
             now: Level::first(at, now),
             gone: vec![],
@@ -119,6 +122,7 @@ pub(super) enum Item {
     File(File),
     NewNode(Destination),
     Packages,
+    Away,
     Package(Action),
     Sure(Action),
     Ask(Want, String),
@@ -159,6 +163,9 @@ pub(super) enum Item {
     See(String),
     Strike(Writing, &'static str),
     Screen(Target),
+    Plate,
+    Mount(Target),
+    Unmount(Target),
 }
 
 impl Item {
@@ -198,7 +205,8 @@ impl Item {
             Self::File(File::New) => (Art::Sheet, RED, 2),
             Self::Replace => (Art::Replace, PINK, 2),
             Self::Name(_) => (Art::Rename, PINK, 2),
-            Self::Leave => (Art::Leave, ROYAL, 3),
+            Self::Leave | Self::Away => (Art::Leave, ROYAL, 3),
+            Self::Plate => (Art::Panel, ROYAL, 3),
             Self::File(File::Open) => (Art::Open, YELLOW, 3),
             Self::Open(_) => (Art::Enter, ROYAL, 3),
             Self::Group => (Art::Group, ROYAL, 3),
@@ -208,6 +216,8 @@ impl Item {
             Self::Shut => (Art::Close, INK, HUB),
             Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, HUB),
             Self::Place(_) => (Art::Plus, VIOLET, HUB),
+            Self::Mount(_) => (Art::Panel, CREAM, HUB),
+            Self::Unmount(_) => (Art::Off, CREAM, HUB),
             Self::Duplicate | Self::Copy(_) => (Art::Duplicate, VIOLET, HUB),
             Self::Frame(_) => (Art::Frame, GREEN, 5),
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
@@ -422,7 +432,7 @@ impl Editor {
     pub(in crate::editor) fn shows_clock(&self) -> bool {
         self.choices()
             .is_some_and(|choices| match choices.now.page {
-                Page::First => matches!(choices.whose, Whose::Canvas),
+                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Slab(None)),
                 page => page == Page::Playback,
             })
     }
@@ -436,6 +446,16 @@ impl Editor {
         if self.film.is_none() {
             self.open_choices(Whose::Canvas, at, window, cx);
         }
+    }
+
+    pub(in crate::editor) fn open_slab_menu(
+        &mut self,
+        target: Option<Target>,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_choices(Whose::Slab(target), at, window, cx);
     }
 
     pub(in crate::editor) fn open_card_menu(
@@ -571,6 +591,19 @@ impl Editor {
     ) {
         let mut choices = Choices::new(whose, at);
         choices.own = self.file().and_then(home::own).is_some();
+        choices.control = match &choices.whose {
+            Whose::Cards(cards) => {
+                let control = self.control_at(at);
+                control.filter(|control| *cards == [control.node.clone()])
+            }
+            Whose::Text(Writing::Entry) => {
+                let entry = self.controls.entry.as_ref();
+                let node = entry.map(|entry| &entry.target.target().node);
+                let control = self.control_at(at);
+                control.filter(|control| node == Some(&control.node))
+            }
+            _ => None,
+        };
         let canvas = matches!(choices.whose, Whose::Canvas);
         choices.pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
         self.open_popup(at, Face::Choices(Box::new(choices)));
@@ -636,11 +669,12 @@ impl Editor {
             (Whose::Library, _) => vec![
                 Choice::new(Item::NewNode(Destination::New), "New node"),
                 Choice::new(Item::Packages, "Packages"),
+                Choice::new(Item::Away, "Close library"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.pastes),
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
             (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at),
-            (Whose::Cards(cards), _) => self.card_choices(cards, at),
+            (Whose::Cards(cards), _) => self.card_choices(cards, choices.control.as_ref(), at),
             (Whose::Thing(thing), _) => self.thing_choices(thing, cx),
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
             (Whose::Module(path), _) => vec![
@@ -648,7 +682,10 @@ impl Editor {
                 Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
-            (Whose::Text(writing), _) => self.text_choices(writing, choices.travels, cx),
+            (Whose::Text(writing), _) => {
+                self.text_choices(writing, choices.travels, choices.control.as_ref(), cx)
+            }
+            (Whose::Slab(target), _) => self.slab_choices(target.as_ref()),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
@@ -657,32 +694,41 @@ impl Editor {
         nine::arrange(list, level.turn, level.heart)
     }
 
-    fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
-        let status = &self.worker.status;
+    pub(super) fn way_choices(&self) -> Vec<Choice> {
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
             let choice = Choice::new(Item::Travel(way), way.name()).keys(way.keys());
             choice.able(step.is_some()).side(step.map(str::to_owned))
         });
-        let cards = self.canvas_cards().any(|id| !self.is_panel(id));
+        ways.into()
+    }
+
+    pub(super) fn clock_choice(&self) -> Choice {
         let clock = Choice::new(Item::Turn(Page::Playback), "Playback");
-        let clock = clock.side(Some(self.time()));
+        let runs = self.worker.status.runs();
+        let clock = clock.art(if runs { Art::Pause } else { Art::Play });
+        clock.side(Some(self.time()))
+    }
+
+    fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
+        let cards = self.canvas_cards().any(|id| !self.is_panel(id));
         let rest = [
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
                 .able(pastes),
-            Choice::new(Item::Leave, "Leave group")
-                .keys("Esc")
-                .able(self.open_group().is_some()),
+            match self.open_group() {
+                Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
+                None => Choice::new(Item::Plate, "Panel"),
+            },
             Choice::new(Item::Frame(false), "Frame all")
                 .keys("Home")
                 .able(cards),
             Choice::new(Item::Turn(Page::Project), "Project"),
-            clock.art(if status.runs() { Art::Pause } else { Art::Play }),
+            self.clock_choice(),
             Choice::new(Item::Channels, "Channels"),
         ];
-        ways.into_iter().chain(rest).collect()
+        self.way_choices().into_iter().chain(rest).collect()
     }
 
     fn playback_choices(&self) -> Vec<Choice> {
@@ -841,6 +887,7 @@ impl Editor {
                 .update(cx, |bar, cx| bar.command(command, window, cx)),
             Item::NewNode(home) => self.new_node(home, window, cx),
             Item::Packages => self.open_packages(window, cx),
+            Item::Away => self.shut_library(window, cx),
             Item::Package(action) => self.manage(action),
             Item::Sure(action) => self.ask_package(action, at),
             Item::Ask(want, owner) => self.name_package(want, owner, at, window, cx),
@@ -890,6 +937,9 @@ impl Editor {
             Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
+            Item::Plate => self.turn_plate(cx),
+            Item::Mount(target) => self.mount(target, cx),
+            Item::Unmount(target) => self.unmount(&target, cx),
         }
         cx.notify();
     }

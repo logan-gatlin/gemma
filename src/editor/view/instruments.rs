@@ -108,17 +108,21 @@ pub(super) fn header(
                 .mr(u(room - gap))
                 .flex_none()
                 .justify_center()
-                .child(
-                    row()
-                        .size(u(23.))
-                        .rounded(u(CONTROL_RADIUS))
-                        .bg(ramp(0x161c1f, 0x3a4246))
-                        .shadow(vec![shadow(scale, 1., 0.5, 0xffffffd0)])
-                        .justify_center()
-                        .child(icon),
-                ),
+                .child(tile(icon, scale)),
         )
         .child(title)
+}
+
+pub(super) fn tile(icon: impl IntoElement, scale: f32) -> Div {
+    let u = |n| px(n * scale);
+    row()
+        .size(u(23.))
+        .flex_none()
+        .rounded(u(CONTROL_RADIUS))
+        .bg(ramp(0x161c1f, 0x3a4246))
+        .shadow(vec![shadow(scale, 1., 0.5, 0xffffffd0)])
+        .justify_center()
+        .child(icon)
 }
 
 pub(super) fn title(text: &str, scale: f32) -> Div {

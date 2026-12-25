@@ -6,6 +6,7 @@ mod names;
 mod seam;
 mod takes;
 
+use super::palette::{CREASE, FIELD, INK, YELLOW};
 use super::strip::{Cure, Lasting};
 use super::{
     super::{projects::home, workspace::UNLOADED},
@@ -20,7 +21,6 @@ pub(in crate::editor) use gallery::Gallery;
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
-use library::one_line;
 pub(super) use names::known;
 use std::path::{Path, PathBuf};
 use wall::{HEAD, SEARCH};
@@ -28,6 +28,7 @@ use wall::{HEAD, SEARCH};
 pub(super) const TOP: f32 = ADD_TOP + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
 const SIDE: f32 = 200.;
+const APART: f32 = 8.;
 const PATIENCE: Duration = Duration::from_millis(300);
 const LONG: Duration = Duration::from_secs(1);
 
@@ -75,17 +76,10 @@ pub(in crate::editor) struct FileBar {
     wait: Option<Task<()>>,
     long: bool,
     title: String,
+    pub(super) hangs: Pixels,
 }
 
 impl EventEmitter<FileEvent> for FileBar {}
-
-fn place(panel: Div) -> Div {
-    div()
-        .absolute()
-        .left(px(ADD_INSET))
-        .top(px(TOP))
-        .child(panel)
-}
 
 fn user_folder() -> Option<PathBuf> {
     dirs::home_dir()
@@ -423,16 +417,16 @@ impl FileBar {
             .absolute()
             .inset_0()
             .occlude()
-            .when(covering, |s| s.bg(rgba(VEIL)))
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
-        let panel = if covering {
-            row().absolute().inset_0().justify_center().child(panel)
+        let layer = div().absolute().inset_0().child(beside);
+        Some(if covering {
+            layer.child(row().absolute().inset_0().justify_center().child(panel))
         } else {
-            place(panel)
-        };
-        Some(div().absolute().inset_0().child(beside).child(panel))
+            let place = gpui::anchored().position(point(self.hangs, px(BAR + APART)));
+            layer.child(place.snap_to_window_with_margin(px(APART)).child(panel))
+        })
     }
 
     pub(super) fn about(&self) -> (String, String) {
@@ -506,52 +500,43 @@ impl FileBar {
         };
         let ways = question.ways();
         let answers = ways.iter().map(|&way| {
-            let text = match way {
-                Way::Cancel => stay,
-                Way::Keep(command) => command.name(),
-                Way::Agree => agree,
+            let (text, face) = match way {
+                Way::Cancel => (stay, CREASE),
+                Way::Keep(command) => (command.name(), YELLOW),
+                Way::Agree => (agree, palette::RED),
             };
             let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                 this.decide(way, window, cx);
             };
-            answer(button(text, false, cx, press), way == at, way == Way::Agree)
+            let button = answer(button(text, face, cx, press), way == at);
+            button.when(way == Way::Agree, |s| s.ml_auto())
         });
         kit::question(title, notes, answers)
     }
 
     fn wait(&self, message: String, cx: &Context<Self>) -> Div {
-        let panel = kit::question(message, [], [button("Cancel", false, cx, Self::cancel)]);
+        let panel = kit::question(message, [], [button("Cancel", CREASE, cx, Self::cancel)]);
         let late = |panel: Div, time| panel.opacity(if time < 1. { 0. } else { 1. });
         div().child(panel.with_animation("wait", Animation::new(PATIENCE), late))
     }
 
     fn aside(&self, cx: &Context<Self>) -> Div {
         if self.flow.busy()
-            && let Some(state) = self.state(TEXT, cx)
+            && let Some(state) = self.state(INK, cx)
         {
             return state;
         }
-        let way = |(command, text): (Command, &str)| {
-            row()
-                .h(px(32.))
-                .px(px(11.))
-                .rounded(px(6.))
-                .flex_none()
-                .cursor_pointer()
-                .text_size(px(13.))
-                .text_color(rgb(TEXT))
-                .hover(|s| s.bg(rgb(LIT)))
-                .child(text.to_owned())
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.command(command, window, cx);
-                    }),
-                )
+        let way = |command: Command| {
+            move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.command(command, window, cx);
+            }
         };
-        let browse = (Command::Open, "Browse…");
-        let new = (Command::New, Command::New.name());
-        row().flex_none().children([browse, new].map(way))
+        let browse = quiet_button("Browse…", cx, way(Command::Open));
+        let new = button(Command::New.name(), YELLOW, cx, way(Command::New));
+        row()
+            .flex_none()
+            .gap(px(8.))
+            .child(browse.h(px(FIELD)))
+            .child(new.h(px(FIELD)))
     }
 }

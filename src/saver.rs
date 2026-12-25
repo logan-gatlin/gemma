@@ -265,8 +265,7 @@ impl Shoot {
             }
             (taken, _) => taken,
         };
-        let first = self.reel.size().is_none() && time < APART;
-        let time = if first { 0. } else { time };
+        let time = if self.made == 0 { 0. } else { time };
         let ahead = f64::from(self.made) - time * f64::from(FPS);
         if ahead > NEAR {
             return self.reel.change(taken, time);

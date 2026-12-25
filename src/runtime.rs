@@ -20,7 +20,7 @@ use crate::{
     Config, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Shape, Values,
     devices::{Driven, News, Watched},
     graph::Step,
-    sound::{self, Beat, FILM, Fact, Offline, Sample, Scout},
+    sound::{self, Beat, FILM, Fact, Offline, Recording, Sample, Scout},
 };
 
 #[derive(Debug, Error)]
@@ -921,6 +921,7 @@ impl Engine {
             interfaces: resolved.interfaces,
             simulation_hz: graph.simulation_hz,
             film: None,
+            recordings: vec![],
             warned: IndexSet::new(),
         })
     }
@@ -1009,7 +1010,7 @@ struct Advance {
     progress: Progress,
     beats: Vec<Beat>,
     driven: Vec<Driven>,
-    wants: Vec<PathBuf>,
+    wants: Vec<(PathBuf, bool)>,
     watched: Option<Watched>,
     #[serde(default)]
     sent: Vec<String>,
@@ -1021,7 +1022,7 @@ struct Advance {
 struct Ran {
     values: Option<BTreeMap<String, Values>>,
     beats: Vec<Beat>,
-    wants: Vec<PathBuf>,
+    wants: Vec<(PathBuf, bool)>,
     warned: Vec<(String, String)>,
 }
 
@@ -1684,6 +1685,7 @@ pub struct CompiledGraph<'a> {
     interfaces: Interfaces,
     simulation_hz: u32,
     film: Option<Offline>,
+    recordings: Vec<Arc<Recording>>,
     warned: IndexSet<(String, String)>,
 }
 
@@ -1752,7 +1754,12 @@ impl CompiledGraph<'_> {
                 return Ok(values);
             }
             if !wants.is_empty() {
-                let news: Vec<_> = wants.iter().map(|file| Fact::new(file)).collect();
+                let mut news = vec![];
+                for (file, _) in &wants {
+                    let opened = Recording::open(file);
+                    news.push(Fact::new(file, 0, &opened));
+                    self.recordings.extend(opened);
+                }
                 let learned = self.engine.request(json!(["learn", news]));
                 learned.map_err(Error::Execution)?;
             }

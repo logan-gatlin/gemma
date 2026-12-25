@@ -3,7 +3,6 @@ use super::*;
 const SLOP: f32 = 4.;
 
 pub(super) struct Flight {
-    pub key: String,
     kind: String,
     saved: Option<Arc<Saved>>,
     from: Bounds<Pixels>,
@@ -18,17 +17,18 @@ pub(super) struct Flight {
 impl Editor {
     pub(super) fn take_out(
         &mut self,
-        key: &str,
         kind: &str,
         saved: Option<Arc<Saved>>,
+        from: Option<Bounds<Pixels>>,
         goal: Option<Pos>,
     ) {
-        let Some(&from) = self.tray.drawn.get(key) else {
-            self.tray.flight = None;
+        let Some(from) = from else {
+            self.showroom.flight = None;
             return;
         };
+        let layout = self.held_layout(kind, saved.as_deref(), false);
+        let from = layout.map_or(from, |layout| plan::inside(from, layout.bounds.size, 0.).0);
         let mut flight = Flight {
-            key: key.into(),
             kind: kind.into(),
             saved,
             from,
@@ -44,11 +44,11 @@ impl Editor {
                 .slide
                 .go(1., motion::span(motion::TRAVEL), Instant::now());
         }
-        self.tray.flight = Some(flight);
+        self.showroom.flight = Some(flight);
     }
 
     pub(in crate::editor) fn let_go(&mut self, position: Pos) {
-        if let Some(flight) = &mut self.tray.flight {
+        if let Some(flight) = &mut self.showroom.flight {
             flight.goal = position;
             flight.released = true;
             flight
@@ -58,7 +58,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn arrived(&mut self, id: &str, position: Pos) {
-        if let Some(flight) = &mut self.tray.flight
+        if let Some(flight) = &mut self.showroom.flight
             && flight.released
             && flight.goal == position
         {
@@ -67,11 +67,11 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn in_flight(&self) -> Option<&str> {
-        self.tray.flight.as_ref()?.node.as_deref()
+        self.showroom.flight.as_ref()?.node.as_deref()
     }
 
     pub(in crate::editor::view) fn shows_pending(&self, kind: &str, position: Pos) -> bool {
-        self.tray
+        self.showroom
             .flight
             .as_ref()
             .is_some_and(|f| f.released && f.kind == kind && f.goal == position)
@@ -91,14 +91,14 @@ impl Editor {
             )),
             _ => None,
         };
-        let saved = self.tray.flight.as_ref().and_then(|f| f.saved.as_ref());
+        let saved = self.showroom.flight.as_ref().and_then(|f| f.saved.as_ref());
         let ready = saved.is_none_or(|saved| !self.awaits_cast(saved));
-        let Some(flight) = &mut self.tray.flight else {
+        let Some(flight) = &mut self.showroom.flight else {
             return false;
         };
         if flight.released {
             if !flight.slide.moving(now) {
-                self.tray.flight = None;
+                self.showroom.flight = None;
                 return false;
             }
         } else if let Some((carried, goal)) = held {
@@ -108,10 +108,10 @@ impl Editor {
                 flight.slide.go(1., motion::span(motion::TRAVEL), now);
             }
         } else {
-            self.tray.flight = None;
+            self.showroom.flight = None;
             return false;
         }
-        self.tray
+        self.showroom
             .flight
             .as_ref()
             .is_some_and(|flight| flight.slide.moving(now))
@@ -122,7 +122,7 @@ impl Editor {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let flight = self.tray.flight.as_ref()?;
+        let flight = self.showroom.flight.as_ref()?;
         let layout = self.held_layout(&flight.kind, flight.saved.as_deref(), flight.alone);
         let (natural, goal) = match layout {
             Some(layout) => {
@@ -137,7 +137,7 @@ impl Editor {
                 (extent.width, goal)
             }
         };
-        let whole = layout.is_none();
+        let bare = layout.is_none();
         let t = flight.slide.at(now);
         let bounds = motion::between(flight.from + flight.carried, goal, t);
         let scale = if t < 1. {
@@ -146,12 +146,14 @@ impl Editor {
             self.camera.scale()
         };
         let height = if flight.released { 1. - t } else { 1. };
-        let photo = flight.saved.as_ref().filter(|_| whole || t < 1.);
-        let photo = photo.map(|saved| {
-            let photo = self.tile(saved, bounds.size);
-            photo.when(!whole, |photo| photo.opacity(1. - t))
-        });
+        let shown = if bare { 1. } else { (3. * t).min(1.) };
         let (kind, saved, alone) = (flight.kind.clone(), flight.saved.clone(), flight.alone);
+        let picture = saved.clone().filter(|_| bare).map(|saved| {
+            let trouble = None;
+            let item = Item::saved(&Ware { saved, trouble }, &kind, None);
+            let spot = (On::Part, item.key.clone());
+            self.demo_picture(&spot, &item, bounds.size, cx)
+        });
         let card = self.at_scale(scale, |editor| {
             editor.held_card(&kind, saved.as_deref(), alone, cx)
         });
@@ -159,17 +161,15 @@ impl Editor {
             div()
                 .absolute()
                 .inset_0()
+                .opacity(shown)
                 .child(cards::place(raised(scale, height), bounds))
-                .children(card.map(|card| {
-                    let card = cards::place(card, bounds);
-                    card.when(photo.is_some(), Styled::overflow_hidden)
-                }))
-                .children(photo.map(|photo| cards::place(photo, bounds))),
+                .children(card.map(|card| cards::place(card, bounds)))
+                .children(picture.map(|picture| cards::place(picture, bounds))),
         )
     }
 }
 
-pub(super) fn raised(scale: f32, height: f32) -> Div {
+fn raised(scale: f32, height: f32) -> Div {
     let faint = (0x70 as f32 * height) as u32;
     instruments::shape(div(), 0., scale).when(faint > 0, |s| {
         s.shadow(vec![gpui::BoxShadow {

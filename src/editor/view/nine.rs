@@ -341,7 +341,7 @@ impl Editor {
                 (None, keys) => Some(printed(keys)),
             }
         });
-        let hint = hint.map(|hint| tip().max_w(px(300.)).text_color(rgb(MUTED)).child(hint));
+        let hint = hint.map(|hint| tip().max_w(px(300.)).child(hint));
         let whole = form.extent() + center;
         let beside = self.popup_note(cx).or(hint).map(|beside| {
             let row = row()

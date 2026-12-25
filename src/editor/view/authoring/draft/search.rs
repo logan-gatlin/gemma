@@ -291,9 +291,14 @@ impl Draft {
             .child(field(if go { "Go to line" } else { "Find" }, &tool.query))
             .child(muted(status).min_w(px(72.)));
         if go {
-            top = top.child(button("Go", false, cx, |this: &mut Self, window, cx| {
-                this.next_result(false, window, cx);
-            }));
+            top = top.child(button(
+                "Go",
+                palette::CREASE,
+                cx,
+                |this: &mut Self, window, cx| {
+                    this.next_result(false, window, cx);
+                },
+            ));
         } else {
             for previous in [true, false] {
                 top = top.child(icon("expanded.svg", TEXT, previous).on_mouse_down(
@@ -317,12 +322,17 @@ impl Draft {
                 .child(field("Replace", replacement));
             for (name, all) in [("Replace", false), ("Replace all", true)] {
                 bottom = bottom.child(
-                    button(name, false, cx, move |this: &mut Self, window, cx| {
-                        this.replace_match(all, cx);
-                        if all {
-                            this.focus.focus(window, cx);
-                        }
-                    })
+                    button(
+                        name,
+                        palette::CREASE,
+                        cx,
+                        move |this: &mut Self, window, cx| {
+                            this.replace_match(all, cx);
+                            if all {
+                                this.focus.focus(window, cx);
+                            }
+                        },
+                    )
                     .when(self.matches.is_empty(), |s| s.opacity(0.55)),
                 );
             }

@@ -1,11 +1,12 @@
 use super::{
     Beat, Id, Sample, Voice,
-    clip::{APRON, CHUNK, Recording},
+    clip::{APRON, CHUNK, Opened, Recording},
     mic::{self, Mic},
     mixer::{self, Change, Clip, Echo, Edge, FADE, HELD, Kind, Line, Ramp, sides},
     room::Room,
+    warm,
 };
-use rtrb::{Consumer, RingBuffer};
+use rtrb::Consumer;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap, HashSet},
@@ -30,8 +31,6 @@ pub struct Span {
     pub soft: bool,
 }
 
-type Opened = Result<Arc<Recording>, String>;
-
 enum File {
     Opening(mpsc::Receiver<Opened>),
     Open(Opened),
@@ -44,6 +43,13 @@ pub struct Files {
 }
 
 impl Files {
+    pub fn tidy(&mut self) {
+        self.known.retain(|_, (_, file)| match file {
+            File::Open(Ok(recording)) => Arc::strong_count(recording) > 1,
+            _ => true,
+        });
+    }
+
     fn get(&mut self, path: &Path, turn: u32) -> Option<&Opened> {
         if self.known.get(path).is_none_or(|(known, _)| *known != turn) {
             let file = if self.patient {
@@ -400,7 +406,7 @@ impl Reel {
                 .map(|(place, _)| place);
             if let Some(place) = free {
                 self.held[place] = Some((*index, turn));
-                out.chunks.push((slot, place as u8, Some(chunk)));
+                out.chunks.push((slot, place as u8, Some(chunk.hold())));
             }
         }
     }
@@ -740,7 +746,7 @@ impl Desk {
                 taps.push((*id, None));
                 continue;
             }
-            let (tx, rx) = RingBuffer::new(TAP);
+            let (tx, rx) = warm::ring(TAP);
             change.taps.push((slot, Some(tx)));
             taps.push((*id, Some(rx)));
         }

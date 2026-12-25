@@ -982,8 +982,13 @@ impl Editor {
             spec,
             found: vec![],
         };
-        let widgets = &display.widgets;
-        widgets.iter().for_each(|widget| fields.collect(widget));
+        if self.plated() {
+            let faces = display.faces.iter();
+            faces.for_each(|face| fields.collect(&face.widget));
+        } else {
+            let widgets = display.widgets.iter();
+            widgets.for_each(|widget| fields.collect(widget));
+        }
         display.error.is_none().then_some(fields.found)
     }
 

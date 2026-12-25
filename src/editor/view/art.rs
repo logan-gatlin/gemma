@@ -1,6 +1,5 @@
 use super::{
-    library::blend,
-    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW, ink},
+    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW, blend, ink},
     *,
 };
 use gpui::PathBuilder;
@@ -224,6 +223,9 @@ pub(super) enum Art {
     Tabs,
     Radio,
     Insert,
+    Panel,
+    Off,
+    Canvas,
 }
 
 impl Art {
@@ -694,6 +696,34 @@ impl Art {
                 on.disc(CREAM, (42., 40.), 19.);
                 on.ring(YELLOW, (42., 40.), (9., 14.), 190., 270.);
             }),
+            Self::Panel | Self::Off => {
+                let lifts = f32::from(u8::from(self == Self::Panel)) * h;
+                on.slice(YELLOW, (48., 44.), 34., 180., 270.);
+                on.disc(ROYAL, (31., 65. + 2. * lifts), 17.);
+                on.slice(PINK, (52., 48.), 34. + 3. * lifts, 0., 90.);
+                let block = |on: &mut Sheet| {
+                    let round = Sheet::arc((68., 26.), 16., -90., 0.);
+                    let rest = [(84., 44.), (52., 44.), (52., 10.)];
+                    on.shape(RED, round.chain(rest));
+                };
+                if self == Self::Panel {
+                    on.moved(0., -3. * h, block);
+                } else {
+                    on.moved(10. * h, -9. * h, |on| on.turned(14. * h, (68., 27.), block));
+                }
+            }
+            Self::Canvas => {
+                on.bar(YELLOW, [40., 26., 33., 6.], 0.);
+                on.bar(YELLOW, [67., 26., 6., 26.], 0.);
+                on.moved(-3. * h, -2. * h, |on| {
+                    on.bar(INK, [12., 14., 34., 30.], 5.);
+                    on.disc(SKY, (29., 29.), 8.);
+                });
+                on.moved(3. * h, 2. * h, |on| {
+                    on.bar(RED, [53., 48., 34., 30.], 5.);
+                    on.disc(CREAM, (70., 63.), 8.);
+                });
+            }
             Self::Screen => {
                 on.bar(INK, [40., 60., 20., 14.], 0.);
                 on.bar(INK, [28., 72., 44., 7.], 2.);

@@ -13,6 +13,10 @@
   "gemma": {
     "displayName": "Data",
     "description": "Read and write files, and take values out of them",
+    "groups": {
+      "Files": ["folder", "load", "parse", "save"],
+      "Records": ["date", "pick", "record", "table"]
+    },
     "nodes": {
       "date": "./date.js",
       "folder": "./folder.js",

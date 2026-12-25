@@ -105,10 +105,9 @@ impl Editor {
     fn press_hand(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let button = e.button;
         if let Some(target) = &self.controls.learning {
-            let at = self.camera.unproject(e.position);
             if self
-                .node_at(at)
-                .is_some_and(|(node, _)| *node == target.node)
+                .node_under(e.position)
+                .is_some_and(|node| *node == target.node)
             {
                 window.prevent_default();
                 cx.stop_propagation();
@@ -134,7 +133,7 @@ impl Editor {
     }
 
     fn wheel_at(&self, at: Pos) -> bool {
-        let Some((id, _)) = self.node_at(self.camera.unproject(at)) else {
+        let Some(id) = self.node_under(at) else {
             return false;
         };
         let learning = self.controls.learning.as_ref();

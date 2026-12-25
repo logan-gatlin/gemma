@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, resolve, useDevice } = api;
+  const { fail, freezeTree, resolve, wall, useDevice } = api;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -13,9 +13,9 @@ export default (api) => {
     room: { one: true, numbers: ["size", "decay"] },
     pan: { one: true, numbers: ["position"] },
   };
-  const HELD = 1 << 13;
+  const HELD = 1 << 13, KEPT = 3000;
   const inside = new WeakMap(), voices = new Map(), taps = new Map();
-  const files = new Map(), users = new Map(), asked = new Set();
+  const files = new Map(), users = new Map(), asked = new Map();
   const trail = [];
   let owner, count = 0, serial = 0, made = 0, afresh = true;
   let playing = new Map(), heard = [], tapped = [], loose = false, turned = new Set();
@@ -47,10 +47,11 @@ export default (api) => {
 
   function open(path) {
     if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
+    if (owner === undefined) fail("openSound", "only execute can open a sound, and not in the background");
     const file = resolve(path), known = files.get(file);
-    if (!users.has(file)) users.set(file, new Set());
-    if (owner !== undefined) users.get(file).add(owner);
-    if (!known) asked.add(file);
+    if (!users.has(file)) users.set(file, new Map());
+    users.get(file).set(owner, wall());
+    if (!known) asked.set(file, true);
     if (known?.error) throw `${known.error}: ${path}`;
     return known ?? null;
   }
@@ -58,11 +59,25 @@ export default (api) => {
   function learn(news) {
     const touched = new Set();
     for (const { file, ...facts } of news) {
+      if (!users.has(file)) continue;
       asked.delete(file);
       files.set(file, freezeTree(facts));
-      for (const id of users.get(file) ?? []) touched.add(id);
+      for (const id of users.get(file).keys()) touched.add(id);
     }
     return touched;
+  }
+
+  function flush(ranAt) {
+    for (const [file, by] of users) {
+      for (const [id, used] of by) {
+        const ran = ranAt(id);
+        if (ran === undefined || ran > used && wall() - used >= KEPT) by.delete(id);
+      }
+      if (by.size) continue;
+      users.delete(file);
+      files.delete(file);
+      asked.set(file, false);
+    }
   }
 
   function wants() {
@@ -78,7 +93,7 @@ export default (api) => {
       for (const [file, value] of entries) known.set(place(file), value);
     }
     const paths = wants();
-    for (const file of paths) asked.add(place(file));
+    for (const [file, wanted] of paths) asked.set(place(file), wanted);
     for (const { fixed } of voices.values()) if (fixed.file) fixed.file = place(fixed.file);
   }
 
@@ -256,5 +271,5 @@ export default (api) => {
     loose = true;
   }
 
-  return { isSound, enter, spot, place, begin, create, describe, open, learn, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+  return { isSound, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
 };

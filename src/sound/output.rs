@@ -1,18 +1,22 @@
 use super::{
     Beat, Id, Sample,
     desk::{Book, Files, Part},
-    devices::{Roster, output},
-    live::{Live, drain},
-    mixer::Mixer,
+    devices::{Roster, ends, output, plans},
+    fit::Fit,
+    live::{Live, drain, rehearse},
+    mixer::{BLOCK, FADE, Mixer},
+    warm::Grip,
 };
+use crate::profiler;
 use cpal::{
-    BufferSize, Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, StreamTrait},
 };
 use rtrb::Consumer;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    hint::black_box,
     rc::Rc,
     sync::{
         Arc, LazyLock, Mutex, PoisonError,
@@ -31,7 +35,7 @@ const RETRY: Duration = Duration::from_millis(400);
 const SETTLED: u32 = 4;
 const DEAF: Duration = Duration::from_secs(2);
 const REST: Duration = Duration::from_secs(15);
-const ENDING: Duration = Duration::from_millis(30);
+const ENDING: Duration = Duration::from_millis(300);
 
 type Error = cpal::Error;
 type Taps = Arc<Mutex<Ears>>;
@@ -67,7 +71,7 @@ pub fn click(sound: Arc<[Sample]>) {
 pub fn end() {
     let (tx, rx) = mpsc::channel();
     if HOUSE.send(Order::End(tx)).is_ok() {
-        let _ = rx.recv_timeout(2 * ENDING);
+        let _ = rx.recv_timeout(ENDING);
     }
 }
 
@@ -133,7 +137,14 @@ struct Pulse {
     origin: AtomicI64,
     alive: AtomicI64,
     turns: AtomicU32,
+    asked: AtomicU32,
+    wider: AtomicU32,
+    fault: AtomicBool,
     lost: AtomicBool,
+    blocks: AtomicU64,
+    spent: AtomicU64,
+    longest: AtomicU64,
+    missed: AtomicU64,
 }
 
 impl Pulse {
@@ -143,8 +154,38 @@ impl Pulse {
             origin: AtomicI64::new(i64::MAX),
             alive: AtomicI64::new(0),
             turns: AtomicU32::new(0),
+            asked: AtomicU32::new(0),
+            wider: AtomicU32::new(0),
+            fault: AtomicBool::new(false),
             lost: AtomicBool::new(false),
+            blocks: AtomicU64::new(0),
+            spent: AtomicU64::new(0),
+            longest: AtomicU64::new(0),
+            missed: AtomicU64::new(0),
         }
+    }
+
+    fn filled(&self, start: Instant) {
+        let time = start.elapsed().as_nanos() as u64;
+        self.blocks.fetch_add(1, Relaxed);
+        self.spent.fetch_add(time, Relaxed);
+        self.longest.fetch_max(time, Relaxed);
+    }
+
+    fn lose(&self) {
+        self.fault.store(true, Relaxed);
+        self.missed.fetch_add(1, Relaxed);
+        if !self.is_settled() {
+            self.turns.store(0, Relaxed);
+        }
+    }
+
+    fn report(&self) {
+        let [blocks, spent, longest, missed] =
+            [&self.blocks, &self.spent, &self.longest, &self.missed].map(|n| n.swap(0, Relaxed));
+        let (spent, longest) = (Duration::from_nanos(spent), Duration::from_nanos(longest));
+        profiler::add("sound: block", blocks, spent, longest);
+        profiler::count("sound: lost blocks", missed);
     }
 
     fn nanos(&self, at: Instant) -> i64 {
@@ -153,8 +194,8 @@ impl Pulse {
         after - before
     }
 
-    fn note(&self, frame: u64, rate: u32) {
-        let now = self.nanos(Instant::now());
+    fn note(&self, at: Instant, frame: u64, rate: u32) {
+        let now = self.nanos(at);
         let origin = now - (frame as i128 * 1_000_000_000 / i128::from(rate)) as i64;
         let old = self.origin.load(Relaxed);
         let late = origin.saturating_sub(old);
@@ -189,10 +230,15 @@ impl Pulse {
 }
 
 #[cfg(target_os = "linux")]
-pub fn hurry() -> bool {
+fn hurry() -> bool {
     let wish = libc::sched_param { sched_priority: 40 };
     let policy = libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK;
     unsafe { libc::sched_setscheduler(0, policy, &raw const wish) == 0 }
+}
+
+pub fn enter() -> Grip {
+    hurry();
+    Grip::new(black_box(&[0_u8; 1 << 16]))
 }
 
 #[cfg(target_os = "linux")]
@@ -201,7 +247,7 @@ fn hurries() -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn hurry() -> bool {
+fn hurry() -> bool {
     true
 }
 
@@ -210,24 +256,23 @@ fn hurries() -> bool {
     true
 }
 
-fn build<T: SizedSample + FromSample<f32>>(
-    device: &Device,
-    config: StreamConfig,
-    mut mixer: Mixer,
-    pulse: &Arc<Pulse>,
-) -> Result<Stream, Error> {
-    let (channels, rate) = (usize::from(config.channels), config.sample_rate);
-    let (beats, faults) = (pulse.clone(), pulse.clone());
-    let mut hurried = false;
-    let play = move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
-        if !std::mem::replace(&mut hurried, true) {
-            hurry();
-        }
-        beats.note(mixer.now(), rate);
-        let mut block = [[0.; 2]; super::mixer::BLOCK];
-        for part in out.chunks_mut(super::mixer::BLOCK * channels) {
+struct Speaker {
+    mixer: Mixer,
+    pulse: Arc<Pulse>,
+    fit: Fit,
+    channels: usize,
+    rate: u32,
+}
+
+impl Speaker {
+    fn fill<T: SizedSample + FromSample<f32>>(&mut self, at: Instant, out: &mut [T]) {
+        let (channels, frames) = (self.channels, out.len() / self.channels);
+        let end = self.mixer.now() + frames as u64;
+        self.pulse.note(at, end, self.rate);
+        let mut block = [[0.; 2]; BLOCK];
+        for part in out.chunks_mut(BLOCK * channels) {
             let block = &mut block[..part.len() / channels];
-            mixer.render(block);
+            self.mixer.render(block);
             for (frame, [left, right]) in part.chunks_exact_mut(channels).zip(block) {
                 let sides = if channels == 1 {
                     [0.5 * (*left + *right), 0.]
@@ -240,14 +285,38 @@ fn build<T: SizedSample + FromSample<f32>>(
                 }
             }
         }
+        self.pulse.filled(at);
+        self.pulse.asked.store(frames as u32, Relaxed);
+        let lost = self.pulse.fault.swap(false, Relaxed);
+        let wider = self.fit.wider(at, frames, self.rate, lost);
+        self.pulse.wider.store(wider, Relaxed);
+    }
+}
+
+fn build<T: SizedSample + FromSample<f32>>(
+    device: &Device,
+    config: StreamConfig,
+    mixer: Mixer,
+    pulse: &Arc<Pulse>,
+) -> Result<Stream, Error> {
+    let mut speaker = Speaker {
+        mixer,
+        pulse: pulse.clone(),
+        fit: Fit::default(),
+        channels: usize::from(config.channels),
+        rate: config.sample_rate,
+    };
+    let faults = pulse.clone();
+    let mut grip = None;
+    let play = move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
+        grip.get_or_insert_with(enter);
+        speaker.fill(Instant::now(), out);
     };
     let fail = move |error: Error| {
-        let benign = [
-            ErrorKind::Xrun,
-            ErrorKind::DeviceChanged,
-            ErrorKind::RealtimeDenied,
-        ];
-        if !benign.contains(&error.kind()) {
+        if error.kind() == ErrorKind::Xrun {
+            faults.lose();
+        }
+        if ends(&error) {
             faults.lost.store(true, Relaxed);
         }
     };
@@ -260,6 +329,7 @@ struct Stage {
     live: Live,
     pulse: Arc<Pulse>,
     rate: u32,
+    block: u32,
     used: Instant,
     way: Way,
 }
@@ -270,26 +340,17 @@ enum Way {
 }
 
 impl Stage {
-    fn open(name: &str, files: &Rc<RefCell<Files>>) -> Option<Self> {
+    fn open(name: &str, block: Option<u32>, files: &Rc<RefCell<Files>>) -> Option<Self> {
         let quick = name.is_empty() || !cfg!(target_os = "linux");
-        let block = if quick && hurries() { QUICK } else { CALM };
+        let usual = || if quick && hurries() { QUICK } else { CALM };
+        let block = block.unwrap_or_else(usual);
         let device = output(name)?;
-        let mut plans = vec![(2, RATE, SampleFormat::F32, BufferSize::Fixed(block))];
-        if let Ok(usual) = device.default_output_config() {
-            let (channels, rate) = (usual.channels(), usual.sample_rate());
-            let format = usual.sample_format();
-            plans.push((channels, rate, format, BufferSize::Fixed(block)));
-            plans.push((channels, rate, format, BufferSize::Default));
-        }
-        plans
+        rehearse();
+        plans(device.default_output_config(), block)
             .into_iter()
-            .find_map(|(channels, sample_rate, format, buffer_size)| {
-                let config = StreamConfig {
-                    channels,
-                    sample_rate,
-                    buffer_size,
-                };
-                let (live, mixer) = Live::new(sample_rate, block, files.clone());
+            .find_map(|(format, config)| {
+                let rate = config.sample_rate;
+                let (live, mixer) = Live::new(rate, files.clone());
                 let pulse = Arc::new(Pulse::new());
                 let stream = match format {
                     SampleFormat::I16 => build::<i16>(&device, config, mixer, &pulse),
@@ -300,7 +361,8 @@ impl Stage {
                 Some(Self {
                     live,
                     pulse,
-                    rate: sample_rate,
+                    rate,
+                    block,
                     used: Instant::now(),
                     way: Way::Device(stream.ok()?),
                 })
@@ -308,21 +370,21 @@ impl Stage {
     }
 
     fn silent(files: &Rc<RefCell<Files>>) -> Self {
-        let (live, mut mixer) = Live::new(RATE, QUICK, files.clone());
+        let (live, mut mixer) = Live::new(RATE, files.clone());
         let pulse = Arc::new(Pulse::new());
         let (tx, end) = mpsc::channel();
         let (beats, start) = (pulse.clone(), Instant::now());
         let _ = thread::Builder::new()
             .name("gemma-silence".into())
             .spawn(move || {
-                let mut block = [[0.; 2]; QUICK as usize];
+                let mut block = [[0.; 2]; BLOCK];
                 loop {
                     let due = Duration::from_secs_f64(mixer.now() as f64 / f64::from(RATE));
                     let wait = due.saturating_sub(start.elapsed());
                     if end.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
                         return;
                     }
-                    beats.note(mixer.now(), RATE);
+                    beats.note(Instant::now(), mixer.now() + BLOCK as u64, RATE);
                     mixer.render(&mut block);
                 }
             });
@@ -330,6 +392,7 @@ impl Stage {
             live,
             pulse,
             rate: RATE,
+            block: QUICK,
             used: Instant::now(),
             way: Way::Nowhere(tx),
         }
@@ -339,15 +402,17 @@ impl Stage {
         self.pulse.frame(Instant::now(), self.rate)
     }
 
-    fn pause(&mut self) {
-        let now = self.now();
-        self.live.pause(now);
+    fn hush(&mut self) -> Duration {
+        self.live.pause();
+        let frames = 3 * self.pulse.asked.load(Relaxed) + FADE;
+        Duration::from_secs_f64(f64::from(frames) / f64::from(self.rate))
     }
 }
 
 struct House {
     stages: BTreeMap<String, Stage>,
     retry: BTreeMap<String, Instant>,
+    blocks: BTreeMap<String, u32>,
     roster: Option<Roster>,
     files: Rc<RefCell<Files>>,
     book: Book,
@@ -362,6 +427,7 @@ impl House {
         Self {
             stages: BTreeMap::new(),
             retry: BTreeMap::new(),
+            blocks: BTreeMap::new(),
             roster: None,
             files: Rc::default(),
             book: Book::default(),
@@ -373,6 +439,10 @@ impl House {
     }
 
     fn run(mut self, orders: &mpsc::Receiver<Order>) {
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::prctl(libc::PR_SET_THP_DISABLE, 1_usize, 0_usize, 0_usize, 0_usize);
+        }
         loop {
             let order = if self.stages.is_empty() && !self.is_playing() {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
@@ -422,7 +492,8 @@ impl House {
         if way.is_some() && !silent || self.retry.get(device).is_some_and(|at| now < *at) {
             return;
         }
-        let stage = Stage::open(device, &self.files);
+        let block = self.blocks.get(device).copied();
+        let stage = Stage::open(device, block, &self.files);
         if stage.is_none() {
             let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
             self.retry.insert(device.to_owned(), now + wait);
@@ -488,7 +559,9 @@ impl House {
             }
             Order::Pause(session) if session == self.session => {
                 self.tempo = None;
-                self.stages.values_mut().for_each(Stage::pause);
+                for stage in self.stages.values_mut() {
+                    stage.live.pause();
+                }
             }
             Order::Beat(session, beat, due) if session == self.session => {
                 self.book.note(&beat);
@@ -497,19 +570,16 @@ impl House {
             }
             Order::End(done) => {
                 self.tempo = None;
-                if !self.stages.is_empty() {
-                    self.stages.values_mut().for_each(Stage::pause);
-                    thread::sleep(ENDING);
-                    self.stages.clear();
-                }
+                let rests = self.stages.values_mut().map(Stage::hush);
+                thread::sleep(rests.max().unwrap_or_default().min(ENDING));
+                self.stages.clear();
                 let _ = done.send(());
             }
             Order::Click(sound) => {
                 self.raise("");
                 if let Some(stage) = self.stages.get_mut("") {
                     stage.used = Instant::now();
-                    let now = stage.now();
-                    stage.live.shoot(sound, now);
+                    stage.live.shoot(sound);
                 }
             }
             _ => {}
@@ -553,11 +623,18 @@ impl House {
 
     fn tend(&mut self) {
         self.gather();
+        self.files.borrow_mut().tidy();
         let mut gone = vec![];
         for (device, stage) in &mut self.stages {
             let now = stage.now();
             stage.live.tend(now);
-            let deaf = stage.live.broken || stage.pulse.is_deaf();
+            stage.pulse.report();
+            let wider = stage.pulse.wider.load(Relaxed);
+            let narrow = wider > stage.block;
+            if narrow {
+                self.blocks.insert(device.clone(), wider);
+            }
+            let deaf = stage.live.broken || stage.pulse.is_deaf() || narrow;
             let roster = self.roster.as_ref();
             let left = roster.and_then(|roster| roster.has(device)) == Some(false);
             if deaf || left && !device.is_empty() || stage.used.elapsed() > REST {
@@ -566,6 +643,86 @@ impl House {
         }
         for device in gone {
             self.lower(&device);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        super::{Tone, Voice},
+        *,
+    };
+
+    fn played(sizes: &[usize]) -> Vec<f32> {
+        let (mut live, mixer) = Live::new(RATE, Rc::default());
+        let pulse = Arc::new(Pulse::new());
+        let mut speaker = Speaker {
+            mixer,
+            pulse: pulse.clone(),
+            fit: Fit::default(),
+            channels: 2,
+            rate: RATE,
+        };
+        let begun = Instant::now() + DEAF;
+        let frame = |frame: usize| {
+            let at = begun + Duration::from_secs_f64(frame as f64 / f64::from(RATE));
+            (at, pulse.frame(at, RATE))
+        };
+        let room = 2 * sizes.iter().max().unwrap();
+        let start = 4 * room;
+        let mut book = Book::default();
+        let mut sound = vec![];
+        let mut ticks = 0..240;
+        live.play(120.);
+        for size in sizes.iter().cycle() {
+            let end = sound.len() / 2 + size;
+            let now = end.saturating_sub(room);
+            while start + 400 * ticks.start + 90 <= now {
+                let Some(tick) = ticks.next() else {
+                    let first = sound.iter().position(|s| *s != 0.).unwrap();
+                    let late = first / 2 - start - room;
+                    assert!(late < 200, "{sizes:?}: {late}");
+                    return sound.split_off(first);
+                };
+                let mut beat = Beat {
+                    tick: tick as u64,
+                    turn: vec![(1, 0, Some((tick % 7 + 1) as f64 / 8.))],
+                    ..Beat::default()
+                };
+                if tick == 0 {
+                    let tone = Voice::Tone { tone: Tone::Sine };
+                    let mix = Voice::Mix { from: vec![0] };
+                    beat.set = vec![(0, tone, vec![Some(440.)]), (1, mix, vec![Some(0.5)])];
+                    beat.heard = Some([(String::new(), vec![1])].into());
+                }
+                book.note(&beat);
+                let due = start + 400 * tick;
+                let [due, now] = [due, due + 90].map(|at| frame(at).1);
+                live.beat(&beat, &book, book.part(), due, now);
+            }
+            let old = sound.len();
+            sound.resize(2 * end, 0.);
+            speaker.fill(frame(now).0, &mut sound[old..]);
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn a_device_hears_the_same_whatever_it_asks_for() {
+        let usual = played(&[BLOCK]);
+        assert!(usual.len() > 2 * 90_000);
+        for sizes in [
+            &[64][..],
+            &[512],
+            &[1024],
+            &[4096],
+            &[441],
+            &[64, 4096, 512, 7, 1024, 1024],
+        ] {
+            let sound = played(sizes);
+            let odd = usual.iter().zip(&sound).position(|(a, b)| a != b);
+            assert_eq!(odd.filter(|at| *at < 2 * 90_000), None, "{sizes:?}");
         }
     }
 }

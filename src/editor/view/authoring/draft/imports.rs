@@ -116,9 +116,14 @@ impl Draft {
                                 .flex_1()
                                 .truncate(),
                             )
-                            .child(button("Open", false, cx, move |_: &mut Self, _, cx| {
-                                cx.emit(DraftEvent::Open(path.clone()));
-                            }));
+                            .child(button(
+                                "Open",
+                                palette::CREASE,
+                                cx,
+                                move |_: &mut Self, _, cx| {
+                                    cx.emit(DraftEvent::Open(path.clone()));
+                                },
+                            ));
                     } else {
                         line = line.child(muted("Unresolved").text_color(rgb(AMBER)).flex_1());
                         if let Some(spec) = import
@@ -132,13 +137,17 @@ impl Draft {
                             let owner = self.origin.as_ref().unwrap().owner.clone();
                             let target = if owner.is_empty() { "project" } else { &owner };
                             let text = format!("Install {spec} into {target}");
-                            line =
-                                line.child(button(text, false, cx, move |_: &mut Self, _, cx| {
+                            line = line.child(button(
+                                text,
+                                palette::CREASE,
+                                cx,
+                                move |_: &mut Self, _, cx| {
                                     cx.emit(DraftEvent::Install {
                                         owner: owner.clone(),
                                         spec: spec.clone(),
                                     });
-                                }));
+                                },
+                            ));
                         }
                     }
                     list = list.child(line);

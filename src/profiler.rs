@@ -137,6 +137,15 @@ pub fn record(stage: &'static str, time: Duration) {
     }
 }
 
+pub fn add(stage: &'static str, count: u64, total: Duration, max: Duration) {
+    if count > 0 && recording().is_some() {
+        let key = (stage.into(), String::new());
+        let [total, max] = [total, max].map(|time| time.as_secs_f64() * 1000.);
+        let mut state = state();
+        state.rows.entry(key).or_default().merge(count, total, max);
+    }
+}
+
 pub fn count(name: &'static str, n: u64) {
     if recording().is_some() {
         *state().counters.entry(name.into()).or_default() += n;
