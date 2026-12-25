@@ -98,7 +98,8 @@ impl Editor {
         let room = window.viewport_size();
         let (x, y) = (room.width / 2., room.height / 2.);
         let place = [(at.x - x).clamp(-x, x), (y - at.y).clamp(-y, y)];
-        self.hands.at = Some([place[0], place[1], room.width, room.height].map(f32::from));
+        let [x, y] = place.map(|part| (f32::from(part) * 10.).round() / 10.);
+        self.hands.at = Some([x, y, room.width.into(), room.height.into()]);
         self.touch_pointer();
     }
 

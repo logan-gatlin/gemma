@@ -274,16 +274,20 @@ impl Noun {
             Shape::Array {
                 length: ArrayLength::Any,
                 items,
-                vector: false,
                 ..
             } => Some(there(items)),
             _ => None,
         };
-        let repeated: Vec<_> = shapes.iter().filter_map(|shape| item(shape)).collect();
-        let repeated: Vec<_> = repeated
-            .into_iter()
-            .filter(|item| shapes.contains(&item))
-            .collect();
+        let alone = |item: &Shape| {
+            let kinds = members(item);
+            !kinds.is_empty() && kinds.iter().all(|kind| shapes.contains(kind))
+        };
+        let repeated = shapes.iter().filter_map(|shape| item(shape));
+        let repeated: Vec<_> = repeated.filter(alone).collect();
+        let among = |lists: &[Shape], shape: &Shape| {
+            let mut kinds = lists.iter().flat_map(members);
+            kinds.any(|kind| kind == shape)
+        };
         let size = |shape: &Shape| match shape {
             Shape::Number => Some(1),
             Shape::Array {
@@ -295,8 +299,7 @@ impl Noun {
             _ => None,
         };
         shapes.retain(|shape| {
-            let listed = |shape: &Shape| repeated.contains(shape);
-            !listed(shape) && !item(shape).is_some_and(|item| listed(&item))
+            !among(&repeated, shape) && !item(shape).is_some_and(|item| repeated.contains(&item))
         });
 
         let mut words = vec![];
@@ -316,6 +319,7 @@ impl Noun {
             _ => None,
         };
         let lists: Vec<_> = shapes.iter().filter_map(open).collect();
+        shapes.retain(|shape| !among(&lists, shape));
         if lists.len() > 1 {
             shapes.retain(|shape| open(shape).is_none());
             words.push(Self::list(&Self::any_of(&lists).many));
@@ -726,6 +730,11 @@ mod tests {
             ),
             (json!({"union": [color(3), color(4)]}), "color", "a color"),
             (
+                json!({"union": [color(3), color(4), list(json!({"union": [color(3), color(4), {"literal": null}]}))]}),
+                "one or more colors",
+                "one or more colors",
+            ),
+            (
                 json!({"union": ["number", numbers(json!(2)), numbers(json!(3))]}),
                 "1, 2 or 3 numbers",
                 "1, 2 or 3 numbers",
@@ -781,9 +790,19 @@ mod tests {
                 "one or more lenses",
             ),
             (
-                json!({"union": [list(place), list(json!({"union": [lens, {"literal": null}]}))]}),
+                json!({"union": [list(place.clone()), list(json!({"union": [lens, {"literal": null}]}))]}),
                 "list of places or lenses",
                 "a list of places or lenses",
+            ),
+            (
+                list(json!({"union": [place, "number", numbers(json!("*"))]})),
+                "list of one or more numbers or places",
+                "a list of one or more numbers or places",
+            ),
+            (
+                json!({"union": [lens, list(json!({"union": [lens, object]})), list(place)]}),
+                "list of lenses, objects or places",
+                "a list of lenses, objects or places",
             ),
             (
                 choice(&["a", "b", "c", "d", "e"]),

@@ -21,7 +21,7 @@ function scope(history, input, output, mode) {
       for (const row of shown.slice(1)) {
         const next = y(row[index]);
         if (level !== next) path += `H${x(row[0]).toFixed(2)}V${next}`;
-        else if (index === 1 && row[1] == null && row[2]) path += `H${x(row[0]).toFixed(2)}v-10v10`;
+        else if (index === 1 && typeof row[1] === "object" && row[2]) path += `H${x(row[0]).toFixed(2)}v-10v10`;
         level = next;
       }
       p.trace(path + "H" + right, color, 2.1);

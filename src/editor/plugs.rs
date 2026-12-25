@@ -564,7 +564,7 @@ impl Want {
                 Some(((Grade::new(fit, side), row, breadth), name.as_str()))
             })
             .collect();
-        seats.sort();
+        seats.sort_by_key(|(seat, _)| *seat);
         seats
     }
 }
