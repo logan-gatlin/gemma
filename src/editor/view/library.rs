@@ -28,8 +28,8 @@ use palette::{
 use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
 use std::{cell::RefCell, sync::Arc};
-pub(super) use stock::OWN;
 use stock::{Item, Rack, Row, Shelf, Sign, Ware, Wish};
+pub(super) use stock::{OWN, shelved};
 use wall::{Escape, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
@@ -890,7 +890,11 @@ impl Editor {
         }
     }
 
-    pub(super) fn open_packages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::editor::view) fn open_packages(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.picker.is_none() {
             let aim = Some(self.pointer);
             self.show_library(Picker::Add { aim }, window, cx);

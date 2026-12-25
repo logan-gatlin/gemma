@@ -30,6 +30,7 @@ struct Dive {
 pub(super) struct Levels {
     open: Vec<Level>,
     dive: Option<Dive>,
+    left: Option<Camera>,
 }
 
 impl Levels {
@@ -658,7 +659,13 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) {
         let (_, footprint) = self.shape_of(kind, saved);
+        self.levels.left = Some(self.destination());
         self.reveal(footprint + at, view);
+    }
+
+    pub(super) fn view_left(&mut self) -> Camera {
+        let left = self.levels.left.take();
+        left.unwrap_or_else(|| self.destination())
     }
 
     pub(super) fn group_cards(&self) -> impl Iterator<Item = &str> {
@@ -1200,6 +1207,7 @@ mod tests {
             viewport: Viewport::default(),
         };
         let levels = Levels {
+            left: None,
             open: ["g", "h"].map(level).into(),
             dive: None,
         };
@@ -1231,6 +1239,7 @@ mod tests {
         let mut shown = Viewport::of(window);
         let slide = Slide::rest(0.);
         let mut levels = Levels {
+            left: None,
             open: vec![],
             dive: Some(Dive {
                 from: inner,

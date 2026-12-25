@@ -792,17 +792,6 @@ impl Editor {
         Want::of(wire, &self.worker.snapshot.interfaces)
     }
 
-    pub(super) fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
-        let back = wire.answer(end.clone());
-        let want = |wire| Want::of(wire, &self.worker.snapshot.interfaces);
-        let wants = want(wire).zip(want(&back));
-        let nodes = self.worker.library.iter().filter(|(_, node)| node.listed);
-        let nodes = nodes.map(|(kind, node)| (&**kind, &*node.metadata.name, &node.interface));
-        let steps = wants.map(|(from, to)| from.between(&to, nodes));
-        let steps = steps.unwrap_or_default().into_iter();
-        steps.map(str::to_owned).collect()
-    }
-
     pub(super) fn put_between(
         &mut self,
         kind: String,

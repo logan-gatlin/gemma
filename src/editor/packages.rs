@@ -230,6 +230,9 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
         let (_, mut data) = read_json(&staging.path().join("package.json"))?;
         data["name"] = json!(name);
         data["version"] = json!("0.1.0");
+        if let Some(shown) = data["gemma"].get_mut("displayName") {
+            *shown = json!(name);
+        }
         data
     } else {
         json!({"name":name,"version":"0.1.0","type":"module","gemma":{"nodes":{}}})

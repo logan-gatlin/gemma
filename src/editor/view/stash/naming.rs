@@ -3,6 +3,7 @@ use super::{
     *,
 };
 use crate::editor::document::channel_name;
+use crate::editor::packages::module_path;
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
     nodes::{self, Own, Twins},
@@ -48,6 +49,14 @@ pub(in crate::editor::view) struct Naming {
     scroll: ScrollHandle,
     hint: &'static str,
     over: Option<Bounds<Pixels>>,
+}
+
+fn free(name: &str, end: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
+    let mut names = (1..).map(|n| match n {
+        1 => format!("{name}{end}"),
+        _ => format!("{name}-{n}{end}"),
+    });
+    names.find(|name| !taken(name))
 }
 
 impl Editor {
@@ -156,7 +165,28 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_naming(Goal::Package(want, owner), String::new(), at, window, cx);
+        let project = &self.worker.snapshot.project;
+        let known = |name: &str| {
+            project.packages.contains_key(name)
+                || project.workspaces.contains_key(name)
+                || project.dependencies.contains_key(name)
+        };
+        let made = |name: &str| module_path(project, &owner, name).is_ok_and(|path| path.exists());
+        let name = match want {
+            Want::Package => free("my-tools", "", known),
+            Want::Copy => {
+                let last = owner.rsplit('/').next().unwrap_or(&owner);
+                free(&format!("my-{last}"), "", known)
+            }
+            Want::File => free("helpers", ".js", made),
+            Want::Version => project.packages.get(&owner).and_then(|package| {
+                let (rest, last) = package.version.rsplit_once('.')?;
+                Some(format!("{rest}.{}", last.parse::<u64>().ok()? + 1))
+            }),
+            Want::Dependency => None,
+        };
+        let name = name.unwrap_or_default();
+        self.open_naming(Goal::Package(want, owner), name, at, window, cx);
     }
 
     pub(in crate::editor::view) fn name_channel(

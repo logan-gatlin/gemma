@@ -13,12 +13,14 @@ use super::{
     *,
 };
 use crate::editor::{
+    buffer::LineEdit,
     catalog::Destination,
     clipboard::Transfer,
     controls::Target,
     history::Way,
     packages::Action,
     playback::Command,
+    plugs,
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
@@ -62,6 +64,8 @@ pub(super) enum Page {
     Settings,
     Export,
     Wireless,
+    Line,
+    Letters,
 }
 
 pub(super) struct Choices {
@@ -165,6 +169,8 @@ pub(super) enum Item {
     Between(String, WireSource, Endpoint),
     See(String),
     Strike(Writing, &'static str),
+    Line(LineEdit),
+    Letters(i32),
     Screen(Target),
     Plate,
     Mount(Target),
@@ -188,6 +194,8 @@ impl Item {
                 | Self::Hertz(_)
                 | Self::Travel(_)
                 | Self::Strike(_, "z" | "y" | "a")
+                | Self::Line(_)
+                | Self::Letters(_)
         )
     }
 
@@ -637,22 +645,35 @@ impl Editor {
         &mut self,
         wire: WireSource,
         end: Endpoint,
+        at: Option<Pos>,
         cx: &mut Context<Self>,
     ) -> bool {
         let steps = self.steps_between(&wire, &end);
         let busy = self.drag.is_some() || self.wire_source.is_some() || self.popup.is_some();
-        let Some(at) = self.try_socket_point(&end, !wire.from_input()) else {
+        let socket = || self.try_socket_point(&end, !wire.from_input());
+        let Some(at) = at.or_else(|| Some(self.camera.project(socket()?))) else {
             return false;
         };
         if steps.is_empty() || busy || !self.canvas_focused(cx) {
             return false;
         }
         self.drop_all();
-        let at = self.camera.project(at);
         let choices = Choices::new(Whose::Between(wire, end, steps), at);
         self.open_popup(at, Face::Choices(Box::new(choices)));
         self.mark_first(cx);
         true
+    }
+
+    fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
+        let snapshot = &self.worker.snapshot;
+        let want = |wire| plugs::Want::of(wire, &snapshot.interfaces);
+        let wants = want(wire).zip(want(&wire.answer(end.clone())));
+        let nodes = library::shelved(&self.worker.library, &snapshot.project.labels);
+        let nodes = nodes.into_iter().filter(|(_, node)| node.listed);
+        let nodes = nodes.map(|(kind, node)| (kind, &node.interface));
+        let steps = wants.map(|(from, to)| from.between(&to, nodes));
+        let steps = steps.unwrap_or_default().into_iter();
+        steps.map(str::to_owned).collect()
     }
 
     fn step_choices(&self, wire: &WireSource, end: &Endpoint, steps: &[String]) -> Vec<Choice> {
@@ -707,6 +728,8 @@ impl Editor {
                 Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
+            (Whose::Text(_), Page::Line) => self.line_choices(cx),
+            (Whose::Text(_), Page::Letters) => Self::letter_choices(),
             (Whose::Text(writing), _) => self.text_choices(writing, choices.control.as_ref(), cx),
             (Whose::Slab(spot), _) => self.slab_choices(spot),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
@@ -962,6 +985,8 @@ impl Editor {
             Item::Unplug(socket) => self.worker.queue(Edit::Disconnect(socket)),
             Item::Between(kind, wire, end) => self.put_between(kind, wire, end, view),
             Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
+            Item::Line(edit) => self.edit_line(edit, window, cx),
+            Item::Letters(delta) => self.change_letters(delta, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
             Item::Plate => self.turn_plate(cx),

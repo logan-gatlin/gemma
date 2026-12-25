@@ -79,6 +79,7 @@ fn compare(buffer: &mut Buffer, expected: &mut Option<Arc<str>>, found: Option<A
 pub(super) enum DraftEvent {
     Open(std::path::PathBuf),
     Install { owner: String, spec: String },
+    Copy(String, Pos),
     Publish(Destination),
     Stop,
     Close,
@@ -634,6 +635,19 @@ impl Draft {
         } else {
             self.interact(vertical, cx);
         }
+    }
+
+    pub fn edit_line(&mut self, edit: LineEdit, cx: &mut Context<Self>) {
+        if self.can_edit() && self.writable() {
+            self.buffer.lines(edit);
+            self.buffer.marked = None;
+            self.changed(cx);
+        }
+    }
+
+    pub fn change_letters(&mut self, delta: i32, cx: &mut Context<Self>) {
+        self.surface.change_size(self.buffer.language.code(), delta);
+        cx.notify();
     }
 
     fn point(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {

@@ -244,6 +244,12 @@ impl Editor {
                             ));
                         }
                     }
+                    DraftEvent::Copy(owner, at) => {
+                        this.authoring.draft = None;
+                        this.open_packages(window, cx);
+                        this.show_package(Some(owner.clone()), cx);
+                        this.name_package(packages::Want::Copy, owner.clone(), *at, window, cx);
+                    }
                     DraftEvent::Stop => {
                         if !this.worker.cancel_submission() {
                             this.resume_draft(cx);
@@ -672,6 +678,38 @@ impl Editor {
     ) {
         if let Some(draft) = self.authoring.draft.clone() {
             draft.update(cx, |draft, cx| draft.key(press, window, cx));
+        }
+    }
+
+    pub(super) fn edit_line(
+        &mut self,
+        edit: buffer::LineEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_draft(window, cx, |draft, cx| draft.edit_line(edit, cx));
+    }
+
+    pub(super) fn change_letters(
+        &mut self,
+        delta: i32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.with_draft(window, cx, |draft, cx| draft.change_letters(delta, cx));
+    }
+
+    fn with_draft(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut Draft, &mut Context<Draft>),
+    ) {
+        if let Some(draft) = self.authoring.draft.clone() {
+            draft.update(cx, act);
+        }
+        if !self.shows_choices() {
+            self.focus_draft(window, cx);
         }
     }
 

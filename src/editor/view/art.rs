@@ -264,6 +264,8 @@ pub(super) enum Art {
     Bigger,
     Smaller,
     Tidy,
+    Line(i16),
+    Letter,
 }
 
 impl Art {
@@ -818,6 +820,40 @@ impl Art {
                 for shape in shapes {
                     on.shape(ROYAL, shape);
                 }
+            }
+            Self::Line(way) if way % 180 == 0 => {
+                for y in [14., 64.] {
+                    on.bar(INK, [18., y, 64., 12.], 0.);
+                }
+                on.turned(way.into(), (50., 45.), |on| {
+                    on.moved(6. * h, 0., |on| {
+                        on.bar(RED, [22., 40., 32., 10.], 0.);
+                        on.shape(RED, [(52., 31.), (76., 45.), (52., 59.)]);
+                    });
+                });
+            }
+            Self::Line(way) => on.turned(f32::from(way) - 90., MIDDLE, |on| {
+                on.bar(INK, [16., 12., 68., 12.], 0.);
+                on.moved(0., 6. * h, |on| {
+                    on.bar(RED, [44., 30., 12., 24.], 0.);
+                    on.shape(RED, [(32., 52.), (68., 52.), (50., 76.)]);
+                });
+            }),
+            Self::Letter => {
+                let high = 6. * h;
+                on.shape(
+                    ROYAL,
+                    [
+                        (41., 14. - high),
+                        (59., 14. - high),
+                        (84., 78.),
+                        (68., 78.),
+                        (50., 32. - high),
+                        (32., 78.),
+                        (16., 78.),
+                    ],
+                );
+                on.bar(RED, [36., 54. - high / 2., 28., 10.], 0.);
             }
             Self::Tidy => {
                 on.bar(ROYAL, [18., 14., 29., 29.], 4.);

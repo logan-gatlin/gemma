@@ -157,20 +157,30 @@ impl Wish<'_> {
     fn seat(&self, node: &NodeKind) -> Option<Seat> {
         match self {
             Self::Seat(want) => want.seats(&node.interface).first().map(|(seat, _)| *seat),
-            Self::Any => Some((Grade::Any, 0)),
+            Self::Any => Some((Grade::Any, 0, 0)),
         }
     }
 
-    fn likely<'a>(&self, library: &'a Library, listed: impl Fn(&str) -> bool) -> Vec<&'a str> {
-        let nodes = library.iter().filter(|(key, _)| listed(key));
+    fn likely<'a>(
+        &self,
+        library: &'a Library,
+        labels: &Labels,
+        listed: impl Fn(&str) -> bool,
+    ) -> Vec<&'a str> {
+        let ends = |node: &NodeKind| {
+            let media = matches!(self, Self::Seat(want) if want.is_media());
+            media && node.interface.outputs.is_empty()
+        };
+        let nodes = shelved(library, labels).into_iter();
+        let nodes = nodes.filter(|(key, _)| listed(key));
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
-                let seat = self.seat(node).filter(|(grade, _)| grade.likely())?;
-                Some((seat, node.metadata.name.to_lowercase(), &**key))
+                let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
+                Some(((!(grade.sure() && ends(node)), grade, breadth), key))
             })
             .collect();
-        nodes.sort();
-        let sure = nodes.partition_point(|((grade, _), ..)| grade.sure());
+        nodes.sort_by_key(|(place, _)| *place);
+        let sure = nodes.partition_point(|((_, grade, _), _)| grade.sure());
         nodes.truncate(sure.max(FEW));
         let radio = library.iter().filter(|(key, node)| {
             node.interface.wave().is_some()
@@ -178,7 +188,7 @@ impl Wish<'_> {
                 && matches!(self, Self::Seat(_))
                 && self.seat(node).is_some()
         });
-        let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
+        let mut nodes: Vec<_> = nodes.into_iter().map(|(_, key)| key).collect();
         let second = nodes.len().min(1);
         nodes.splice(second..second, radio.map(|(key, _)| &**key));
         nodes
@@ -210,6 +220,18 @@ fn seat_in(groups: &[(String, Vec<String>)], id: &str) -> (usize, usize) {
     place.unwrap_or((groups.len(), 0))
 }
 
+pub fn shelved<'a>(library: &'a Library, labels: &Labels) -> Vec<(&'a str, &'a NodeKind)> {
+    let nodes = library.iter().map(|(key, node)| (&**key, &**node));
+    let mut nodes: Vec<_> = nodes.collect();
+    nodes.sort_by_cached_key(|(_, node)| {
+        let (home, id) = split(&node.stem);
+        let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
+        let name = node.metadata.name.to_lowercase();
+        (Sign::new(home, labels).place(), seat_in(groups, id), name)
+    });
+    nodes
+}
+
 pub fn stock(
     library: &Library,
     labels: &Labels,
@@ -221,7 +243,7 @@ pub fn stock(
     let kinds = Kinds::of(library);
     let listed = |key: &str| listed(library, &kinds, key);
     let likely = match query.blank() {
-        true => wish.likely(library, listed),
+        true => wish.likely(library, labels, listed),
         false => vec![],
     };
     let plain = query.blank() && matches!(wish, Wish::Any);

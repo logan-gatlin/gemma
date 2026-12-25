@@ -139,6 +139,11 @@ impl Editor {
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
             let hub = label.seat == HUB;
+            let lines = match (&choice.side, hub) {
+                (Some(_), _) => most - 1,
+                (None, true) => 2,
+                (None, false) => most,
+            };
             let long =
                 choice.short(most).is_some() || choice.text.split(' ').any(|word| word.len() > 9);
             let wide = match (long, choice.wraps() && !hub) {
@@ -147,11 +152,6 @@ impl Editor {
                 _ => 70.,
             };
             let small = if hub || long { SMALL_WORD } else { WORD };
-            let lines = match (&choice.side, hub) {
-                (Some(_), _) => 1,
-                (None, true) => 2,
-                (None, false) => most,
-            };
             let photo = choice.photo().map(|saved| {
                 let place = Bounds::centered_at(label.picture, PHOTO.map(px));
                 self.photo(saved, PHOTO.map(px))
@@ -193,7 +193,7 @@ impl Editor {
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(label.ink))
                 .child(
-                    word(choice.short(most).unwrap_or(choice.text.clone()))
+                    word(choice.short(lines).unwrap_or(choice.text.clone()))
                         .line_clamp(lines)
                         .pb(px(3.)),
                 )

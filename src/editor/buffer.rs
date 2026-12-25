@@ -51,7 +51,7 @@ enum Group {
     Single,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum LineEdit {
     Indent,
     Outdent,

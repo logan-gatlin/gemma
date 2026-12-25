@@ -120,6 +120,11 @@ impl Draft {
         })
     }
 
+    fn foreign(&self) -> Option<&str> {
+        let owner = &*self.origin.as_ref()?.owner;
+        (!self.writable() && !["", SHELF].contains(&owner)).then_some(owner)
+    }
+
     fn title(&self) -> Div {
         let owner = self.origin.as_ref().map_or("", |origin| &origin.owner);
         let place = match &self.destination {
@@ -130,9 +135,7 @@ impl Draft {
             Destination::Text(_) => self.title.field.clone().unwrap_or_default(),
         };
         let (side, asks) = match &self.disk {
-            _ if !self.writable() && !["", SHELF].contains(&owner) => {
-                ("To edit it, copy its package in Packages.".into(), false)
-            }
+            _ if self.foreign().is_some() => (place, false),
             _ if !self.writable() => ("Read only".into(), false),
             Disk::Same => (place, false),
             Disk::Changed(_) => ("Changed on disk".into(), true),
@@ -237,12 +240,21 @@ impl Draft {
             let done = done.h(px(FIELD)).px(px(20.)).ml(px(8.));
             tipped(done, "apply-draft".into(), shortcut)
         });
+        let owner = self.foreign().filter(|_| !self.nested).map(str::to_owned);
+        let copy = owner.map(|owner| {
+            let press = move |_: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                cx.emit(DraftEvent::Copy(owner.clone(), window.mouse_position()));
+            };
+            let copy = button("Make a copy", YELLOW, cx, press);
+            copy.h(px(FIELD)).px(px(20.)).ml(px(8.))
+        });
         ways.children(state.map(|state| state.flex_none().mr(px(8.))))
             .children(help)
             .children(wrap)
             .children(imports)
             .child(find)
             .children(done)
+            .children(copy)
     }
 
     fn head(&self, lines: Vec<Div>, cx: &Context<Self>) -> Div {

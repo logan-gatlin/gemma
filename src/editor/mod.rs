@@ -929,6 +929,7 @@ impl Editor {
             self.history.forget_undone();
         }
         let mut dissolved = Vec::new();
+        let mut fresh = false;
         let mut grouped = None;
         let mut named = None;
         if let Reply::Edited(Edited {
@@ -942,6 +943,7 @@ impl Editor {
             ..
         }) = &reply
         {
+            fresh = added.is_some();
             self.follow_ports(&snapshot.graph);
             if restored.is_none() && landing.is_none() {
                 self.cable_edit(snapshot, error.is_none());
@@ -1026,7 +1028,7 @@ impl Editor {
         } else if submitted {
             self.finish_submission(result.map_err(String::from), published, cx);
         } else if let Err(refusal) = result {
-            if !held.is_some_and(|(wire, end)| self.offer_steps(wire, end, cx)) {
+            if !held.is_some_and(|(wire, end)| self.offer_steps(wire, end, None, cx)) {
                 self.refuse(refusal);
             }
             cx.notify();
@@ -1068,7 +1070,11 @@ impl Editor {
         if let Some((id, center)) = grouped {
             self.place_group(&id, center);
         }
-        let camera = self.destination();
+        let camera = if fresh || fitted.is_some() {
+            self.view_left()
+        } else {
+            self.destination()
+        };
         if let Some(pasted) = pasted {
             self.settle_paste(*pasted);
         }
@@ -1567,7 +1573,10 @@ impl Editor {
             }
         } else if let Some(wire) = self.wire_at(e.position).cloned() {
             self.selected.clear();
-            self.selected_wire = Some(wire);
+            self.selected_wire = Some(wire.clone());
+            if self.worker.snapshot.misfit(&wire.to).is_some() {
+                self.offer_steps(WireSource::Output(wire.from), wire.to, Some(e.position), cx);
+            }
         } else {
             let kept = if e.modifiers.shift {
                 self.selected.clone()

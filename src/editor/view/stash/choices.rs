@@ -4,8 +4,10 @@ use crate::editor::{
     controls::Target,
     stash::nodes::{self, Own, Twins},
     view::{
+        art::Art,
         files::Errand,
         menu::{Choice, Item, Page},
+        palette::PINK,
     },
 };
 
@@ -161,7 +163,7 @@ impl Editor {
             list.push(export);
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
-            list.push(Choice::new(Item::Name(group.clone()), "Rename").keys("F2"));
+            list.push(export.placed(Art::Export, PINK, 2));
             list.push(ungroup);
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
@@ -196,6 +198,9 @@ impl Editor {
                 "Save as variant"
             };
             list.push(Choice::new(Item::Save(cards.to_vec()), text));
+        }
+        if let ([group], None) = (cards, node) {
+            list.push(Choice::new(Item::Name(group.clone()), "Rename").keys("F2"));
         }
         let Some((id, kind)) = node else {
             return list;

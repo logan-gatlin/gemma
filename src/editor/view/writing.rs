@@ -1,11 +1,16 @@
 use super::{
     art::Art,
-    menu::{Choice, Item, Whose},
-    palette::{CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, VIOLET, YELLOW},
+    flower::HUB,
+    menu::{Choice, Item, Page, Whose},
+    palette::{CREAM, GREEN, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     popup::Face,
     *,
 };
-use crate::editor::{buffer::Buffer, controls::Target, history::Way};
+use crate::editor::{
+    buffer::{Buffer, LineEdit},
+    controls::Target,
+    history::Way,
+};
 use gpui::{App, Entity, Focusable, Keystroke};
 use gpui_component::input::{self, InputHitArea, InputState};
 
@@ -179,13 +184,78 @@ impl Editor {
             choice.placed(art, VIOLET, 7)
         }));
         if matches!(writing, Writing::Code) {
-            let comments = writes && self.code_comments(cx);
             list.extend([
-                choice("f", "Ctrl+F", "Find", Art::Find, YELLOW, 6, true),
-                choice("/", "Ctrl+/", "Comment", Art::Code, ROYAL, 7, comments),
+                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6, true),
+                Choice::new(Item::Turn(Page::Line), "Line")
+                    .placed(Art::Line(0), VIOLET, HUB)
+                    .able(writes),
+                Choice::new(Item::Turn(Page::Letters), "Letter size").placed(
+                    Art::Letter,
+                    YELLOW,
+                    7,
+                ),
             ]);
         }
         list
+    }
+
+    pub(super) fn line_choices(&self, cx: &App) -> Vec<Choice> {
+        let choice = |edit, keys, text: &str, art, color, seat| {
+            let choice = Choice::new(Item::Line(edit), text);
+            choice.placed(art, color, seat).keys(keys)
+        };
+        let comment = choice(LineEdit::Comment, "Ctrl+/", "Comment", Art::Code, CREAM, 0);
+        vec![
+            comment.able(self.code_comments(cx)),
+            choice(
+                LineEdit::MoveUp,
+                "Alt+Up",
+                "Move up",
+                Art::Line(-90),
+                SKY,
+                1,
+            ),
+            choice(
+                LineEdit::Duplicate,
+                "Ctrl+Shift+D",
+                "Duplicate",
+                Art::Duplicate,
+                VIOLET,
+                2,
+            ),
+            choice(
+                LineEdit::Outdent,
+                "Ctrl+[",
+                "Outdent",
+                Art::Line(180),
+                PINK,
+                3,
+            ),
+            choice(LineEdit::Indent, "Ctrl+]", "Indent", Art::Line(0), GREEN, 5),
+            choice(
+                LineEdit::MoveDown,
+                "Alt+Down",
+                "Move down",
+                Art::Line(90),
+                YELLOW,
+                7,
+            ),
+            choice(LineEdit::Delete, "Ctrl+Shift+K", "Delete", Art::Bin, RED, 8),
+        ]
+    }
+
+    pub(super) fn letter_choices() -> Vec<Choice> {
+        vec![
+            Choice::new(Item::Letters(-1), "Smaller")
+                .placed(Art::Smaller, PINK, 3)
+                .keys("Ctrl+-"),
+            Choice::new(Item::Letters(0), "Normal")
+                .placed(Art::Letter, YELLOW, 7)
+                .keys("Ctrl+0"),
+            Choice::new(Item::Letters(1), "Larger")
+                .placed(Art::Bigger, GREEN, 5)
+                .keys("Ctrl+="),
+        ]
     }
 
     pub(super) fn strike(
