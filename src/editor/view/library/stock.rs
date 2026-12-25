@@ -540,8 +540,8 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
 mod tests {
     use super::*;
     use crate::editor::{WireSource, catalog::Catalog, sources::Paths, stash};
-    use gemma::Endpoint;
-    use serde_json::json;
+    use gemma::{Endpoint, Interfaces};
+    use serde_json::{from_value, json};
     use std::{fs, os::unix::fs::symlink, path::Path};
 
     fn shop() -> (Library, Labels) {
@@ -653,7 +653,7 @@ mod tests {
         let (library, labels) = (&catalog.entries, &catalog.sources.project.labels);
         let specs = library.iter();
         let specs = specs.map(|(key, node)| (key.clone(), Arc::new(node.interface.clone())));
-        let specs = specs.collect();
+        let specs: Interfaces = specs.collect();
         let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("libraries/scene");
         let kinds = Kinds::of(library);
         let mut rack = Rack::default();
@@ -673,9 +673,15 @@ mod tests {
             assert!(library.contains_key(&node), "{node}");
             let port = port.to_owned();
             let end = Endpoint { node, port };
+            let mut specs = specs.clone();
+            if side == "each" {
+                let spec = Arc::make_mut(specs.get_mut(&end.node).unwrap());
+                let shape = spec.outputs.get_mut(&end.port).unwrap();
+                *shape = from_value(json!({ "length": "*", "items": shape })).unwrap();
+            }
             let wire = match side {
-                "after" => WireSource::Output(end),
-                _ => WireSource::EmptyInput(end),
+                "before" => WireSource::EmptyInput(end),
+                _ => WireSource::Output(end),
             };
             Want::of(&wire, &specs).unwrap()
         };
@@ -707,6 +713,11 @@ mod tests {
             ("after graphics#cel.image", "Screen, Blur, Levels", ""),
             ("after scene#distribute.places", "Instance, Render", ""),
             ("after scene#mesh.mesh", "Render, Object", ""),
+            (
+                "each scene#transform-3d.position",
+                "Connect, Trail, Object, Pose, Instance",
+                "Path, Lights",
+            ),
             ("before signals#switch.case", "Number, Color, Sound", ""),
             (
                 "before scene#instance.places",

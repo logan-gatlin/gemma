@@ -114,6 +114,10 @@ fn is_bare(shape: &Shape) -> bool {
     matches!(shape, Boolean | Literal { .. } | Number | String)
 }
 
+fn is_vector(shape: &Shape) -> bool {
+    matches!(shape, Shape::Array { vector: true, .. })
+}
+
 fn is_thing(shape: &Shape) -> bool {
     matches!(core(shape), Shape::Record { .. } | Shape::Mesh { .. })
 }
@@ -254,6 +258,7 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     let gathers = || {
         let mut lists = members(wanted).into_iter().filter_map(item);
         lists.any(|item| related(item, given))
+            && (!members(given).into_iter().all(is_vector) || place_in(wanted, given) == 0)
     };
     let lone = !given.is_list() && !vague(given);
     let mut kinds = members(wanted).into_iter();
@@ -374,10 +379,11 @@ impl Want {
             Grade::Same => 4,
             _ => 5 + grade as usize,
         };
-        let vector = matches!(self.shape, Shape::Array { vector: true, .. });
+        let one = item(&self.shape).unwrap_or(&self.shape);
+        let flat = is_vector(one) && !wanted.accepts(&self.shape) && !wanted.accepts(one);
         let first = spec.outputs.values().next();
         let near = Near {
-            strange: vector && !wanted.accepts(&self.shape) || !knows(wanted, &self.shape),
+            strange: flat || !knows(wanted, &self.shape),
             class,
             late: grade.sure() && needs(spec).any(|name| name != port),
             place,

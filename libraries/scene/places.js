@@ -6,7 +6,7 @@ import { limit } from "./layouts.js";
 
 const { abs, atan2, floor, hypot, max, PI } = Math;
 
-const point = union(number(), array(number()));
+const point = union(number(), vector());
 export const place = {
   position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
   color: optional(color()), opacity: optional(number()),
