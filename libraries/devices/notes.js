@@ -3,7 +3,7 @@ import { learn, parted, plate, width } from "./learn.js";
 
 const { amber, dim } = instruments;
 const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
-const countOf = voices => clamp(Math.floor(voices), bounds.min, bounds.max);
+const countOf = n => clamp(Math.floor(n), bounds.min, bounds.max);
 const still = () => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = voices => Object.fromEntries(["pitch", "velocity", "pressed"].map(key => [key, voices.map(voice => voice[key])]));
 const earlier = (a, b) => (a.pressed - b.pressed || a.since - b.since) <= 0 ? a : b;
@@ -49,9 +49,9 @@ export default {
   name: "Notes", description: "Follow the notes played on a keyboard",
   tags: ["midi", "piano", "synth", "pitch", "velocity", "chord", "voice", "polyphony", "music", "drum", "pad", "learn", "input"],
   config: { keyboard: "" },
-  inputs: { voices: input(number(), 8, "How many notes can sound at the same time.") },
+  inputs: { count: input(number(), 8, "How many notes can sound at the same time.") },
   outputs: ({ config, connected }) => {
-    const count = connected.includes("voices") ? "*" : countOf(config.voices);
+    const count = connected.includes("count") ? "*" : countOf(config.count);
     return {
       pitch: output(array(number(), count), "The pitch of each note, where 60 is middle C."),
       velocity: output(array(number(), count), "How hard each note was struck, from 0 to 1."),
@@ -61,11 +61,11 @@ export default {
   connect({ config, watch, emit }) {
     const { play, resize } = player(emit);
     if (config.keyboard) watch(config.keyboard, play);
-    return ({ inputs: { voices } }) => resize(countOf(voices));
+    return ({ inputs: { count } }) => resize(countOf(count));
   },
-  execute({ inputs: { voices }, arrived }) {
-    if (voices === null) return null;
-    return arrived ?? lists(Array.from({ length: countOf(voices) }, still));
+  execute({ inputs: { count }, arrived }) {
+    if (count === null) return null;
+    return arrived ?? lists(Array.from({ length: countOf(count) }, still));
   },
   display({ config, output }) {
     const pitch = output("pitch") ?? [], velocity = output("velocity") ?? [], pressed = output("pressed") ?? [];
@@ -74,7 +74,7 @@ export default {
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
       instruments.piano(width, new Set(pitch.filter((_, i) => pressed[i]))),
       learn("keyboard", { wish }),
-      ui.number("voices", { format: "integer", ...bounds }),
+      ui.number("count", { format: "integer", ...bounds }),
       strip("pitch", pitch, (p, value, x, wide, i) => {
         if (wide >= 24) p.text(x, 17.5, instruments.noteName(value), tone(i), 11, "middle", wide - 2);
         else p.draw.rect(x - wide * 0.35, 20 - (value / 127) * 14, wide * 0.7, 2, { fill: tone(i) });

@@ -10,7 +10,7 @@ export default (api) => {
     product: { many: true, numbers: [] },
     filter: { fixed: { pass: ["low", "high", "band", "notch"] }, one: true, numbers: ["frequency", "resonance"] },
     echo: { one: true, numbers: ["time", "feedback"] },
-    room: { one: true, numbers: ["size", "decay"] },
+    room: { one: true, numbers: ["size", "duration"] },
     pan: { one: true, numbers: ["position"] },
   };
   const HELD = 1 << 13, KEPT = 3000;

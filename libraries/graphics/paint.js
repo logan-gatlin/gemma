@@ -20,13 +20,13 @@ function rod(config, path) {
 }
 
 function painted(path, config, values) {
-  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, width, dash, dashOffset: offset } = values;
+  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, thickness, dash, dashOffset: offset } = values;
   if (used.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, used);
     layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
   } else if (used.length && closed(path)) layer.fill = rgba(values[used[0]]);
-  if (width > 0 && ![stroke, dash, offset].includes(null)) layer.stroke = {
-    paint: rgba(stroke), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
+  if (thickness > 0 && ![stroke, dash, offset].includes(null)) layer.stroke = {
+    paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
   };
   return { layers: [layer] };
 }
@@ -44,7 +44,7 @@ export default {
     path: input(path(), null, "The path to paint."),
     fill: variadic(color(), [1, 0.62, 0.42], "A color for the inside; two or more make a gradient."),
     stroke: input(color(), [0, 0, 0], "The color of the outline."),
-    width: input(number(), 8, "How thick the outline is."),
+    thickness: input(number(), 8, "How thick the outline is."),
     dash: input(vector(2), [0, 0], "How long the dashes and the gaps between them are."),
     dashOffset: input(number(), 0, "How far the dashes are pushed along the outline."),
   },
@@ -91,7 +91,7 @@ export default {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = numbered(ports, "fill");
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
-    const values = Object.fromEntries([...names, "stroke", "width", "dash", "dashOffset"].map(key => [key, ports[key].value]));
+    const values = Object.fromEntries([...names, "stroke", "thickness", "dash", "dashOffset"].map(key => [key, ports[key].value]));
     const result = preview ? painted(path, config, values) : context.output("drawing");
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
@@ -123,7 +123,7 @@ export default {
         ui.ports(ui.readout(preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
         instruments.colorList(context, "fill", { cover: color => open && color && slats() }),
         ui.ports(instruments.colorField(context, "stroke"), { input: "stroke" }),
-        ui.number("width", { min: 0, step: 1 }),
+        ui.number("thickness", { min: 0, step: 1 }),
         ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),
         ui.number("dashOffset", { step: 5 }),
       ]),

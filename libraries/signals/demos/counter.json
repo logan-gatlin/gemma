@@ -22,7 +22,7 @@
         "node": "counter",
         "port": "total",
         "inputs": {
-          "signal": {"node": "@signal"},
+          "trigger": {"node": "@signal"},
           "reset": {
             "node": "compare",
             "port": "result",

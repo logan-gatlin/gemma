@@ -132,7 +132,7 @@ export function mapSize({ frame }, share = 1) {
   return wide < high ? { width: short, height: long } : { width: long, height: short };
 }
 
-export function covered(camera, { width, height }, depths, { position, depth }, tolerance = 0) {
+export function covered(camera, { width, height }, depths, { position, depth }, margin = 0) {
   const around = (n, size, count) => {
     const first = Math.floor(n / size * count - 0.5);
     return [first, first + 1].map(i => Math.max(0, Math.min(count - 1, i)));
@@ -142,5 +142,5 @@ export function covered(camera, { width, height }, depths, { position, depth }, 
   for (const row of around(position[1], h, height))
     for (const column of around(position[0], w, width)) surface = Math.max(surface, depths[row * width + column]);
   const pixel = h / height / scaleAt(camera, depth);
-  return depth > surface + pixel + tolerance;
+  return depth > surface + pixel + margin;
 }

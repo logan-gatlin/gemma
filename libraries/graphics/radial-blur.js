@@ -12,8 +12,8 @@ const swirl = smearer(`fn moved(at: vec2f, t: f32) -> vec2f {
 `);
 const face = { width: 266, height: 166 }, rest = 44, frameOf = ({ texture }) => gp.fit(texture, face, 5);
 
-function stage(image, center, spin, zoom) {
-  const middle = gp.within(frameOf(image).at(center), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
+function stage(image, position, spin, zoom) {
+  const middle = gp.within(frameOf(image).at(position), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
   const at = (angle, reach) => [middle[0] + side * reach * cos(angle), middle[1] - side * reach * sin(angle)];
   const long = rest * (1 + max(0, zoom)), angle = spin / degrees;
   return { middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
@@ -29,27 +29,27 @@ export default {
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to smear."),
-    center: input(vector(2), [0, 0], "The point it smears around."),
+    position: input(vector(2), [0, 0], "The point it smears around."),
     spin: input(number(), 15, "How far it turns while it smears, in degrees."),
     zoom: input(number(), 0, "How far it grows while it smears."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
   pixels: ["image"],
-  execute({ inputs: { image, center, spin, zoom } }) {
-    if ([image, center, spin, zoom].includes(null)) return null;
+  execute({ inputs: { image, position, spin, zoom } }) {
+    if ([image, position, spin, zoom].includes(null)) return null;
     const { width, height } = image.texture, angle = spin / degrees, grown = log(1 + max(0, zoom));
-    const far = hypot(width / 2 + abs(center[0]), height / 2 + abs(center[1]));
-    return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + center[0], height / 2 - center[1]], spin: angle, zoom: grown }) };
+    const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
+    return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },
   actions: {
     move({ start, inputs: { image }, dx, dy, moved }) {
       if (!image) return {};
       const unit = 1 / frameOf(image).scale;
-      return { center: [dx, -dy].map((way, i) => moved(start.center[i], way, unit, { stops: [0] })) };
+      return { position: [dx, -dy].map((way, i) => moved(start.position[i], way, unit, { stops: [0] })) };
     },
-    pull({ config, inputs: { image, center, spin, zoom }, dx, dy, moved, turned }) {
-      if ([image, center, spin, zoom].includes(null) || !dx && !dy) return {};
-      const { side, long, angle } = stage(image, center, spin, zoom);
+    pull({ config, inputs: { image, position, spin, zoom }, dx, dy, moved, turned }) {
+      if ([image, position, spin, zoom].includes(null) || !dx && !dy) return {};
+      const { side, long, angle } = stage(image, position, spin, zoom);
       const old = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx, old[1] - side * dy]);
       return {
         ...way.angle && { spin: turned(spin + way.angle * degrees, config.spin) },
@@ -58,9 +58,9 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, [center, spin, zoom] = ["center", "spin", "zoom"].map(key => instruments.sample(context, key));
-    const shown = image && ![center, spin, zoom].includes(null) && stage(image, center, spin, zoom), { amber, ivory, mint } = instruments;
-    const still = ports.center.connected, locked = ports.spin.connected && ports.zoom.connected;
+    const { ports, output } = context, image = ports.image.value, [position, spin, zoom] = ["position", "spin", "zoom"].map(key => instruments.sample(context, key));
+    const shown = image && ![position, spin, zoom].includes(null) && stage(image, position, spin, zoom), { amber, ivory, mint } = instruments;
+    const still = ports.position.connected, locked = ports.spin.connected && ports.zoom.connected;
     const handle = shown ? {
       paint(p) {
         const { middle, side, at, long, angle, start, knob } = shown, turns = min(2 * PI, abs(angle)), way = angle < 0 ? -1 : 1, count = max(2, round(turns * 12));
@@ -75,7 +75,7 @@ export default {
     } : {};
     return [
       ui.ports(instruments.picturePanel(output("image"), { ...face, ...handle }), { input: "image", output: "image" }),
-      ui.vector("center", ["X", "Y"], { unit: "px", step: 1 }),
+      ui.vector("position", ["X", "Y"], { unit: "px", step: 1 }),
       ui.number("spin", { unit: "°", step: 1 }),
       ui.number("zoom", { format: "percentage", min: 0 }),
     ];

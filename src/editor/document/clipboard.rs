@@ -275,7 +275,7 @@ mod tests {
         let counter = doc.add("counter").unwrap();
         let output = port(&hold, "value");
         doc.connect(port(&source, "on"), output.clone()).unwrap();
-        doc.connect(output.clone(), port(&counter, "signal"))
+        doc.connect(output.clone(), port(&counter, "trigger"))
             .unwrap();
         doc.disconnect(&output, true).unwrap();
         assert_eq!(
@@ -284,7 +284,7 @@ mod tests {
         );
         let (clip, _) = cut(&doc, &[&hold, &counter], false);
         let ids = doc.paste(clip.clone(), None, vec![]).unwrap();
-        let wire = format!("{}.value > {}.signal", ids[&hold], ids[&counter]);
+        let wire = format!("{}.value > {}.trigger", ids[&hold], ids[&counter]);
         assert!(wires(&doc.graph).contains(&wire));
         let mut elsewhere = Document::demo().await.unwrap();
         elsewhere.paste(clip, None, vec![]).unwrap();

@@ -470,7 +470,10 @@ async fn every_tube_is_closed_and_its_faces_know_each_other() {
     for (way, line) in shapes["ways"].as_object().unwrap() {
         let mut volumes = BTreeMap::new();
         for (name, profile) in shapes["profiles"].as_object().unwrap() {
-            for config in [json!({}), json!({"start":0.13,"end":0.71,"rotation":30})] {
+            for config in [
+                json!({"curveSteps":8}),
+                json!({"curveSteps":8,"start":0.13,"end":0.71,"rotation":30}),
+            ] {
                 let whole = name == "bar" && config["end"].is_null();
                 turn += 1;
                 let joins = ["Cut", "Round", "Sharp"].into_iter().enumerate();
@@ -656,8 +659,8 @@ async fn a_closed_path_joins_its_own_end() {
     assert_eq!([0, 1, 2, 3].map(|k| next(ring.face(0), k)), own);
     let torus = 2. * PI * 200. * PI * 900.;
     assert!((ring.volume() / torus - 1.).abs() < 6e-3);
-    for config in [json!({"end":0.999}), json!({"start":0.001})] {
-        let part = tube("circle", config);
+    for (end, share) in [("end", 0.999), ("start", 0.001)] {
+        let part = tube("circle", json!({end:share,"curveSteps":8}));
         part.check("part of a ring", true, false);
         assert_eq!(part.ids(), [-1, -2, 0]);
         let (wall, steps) = (part.face(0), [0, 31, 32, 33, 64, 65]);
@@ -675,7 +678,7 @@ async fn a_closed_path_joins_its_own_end() {
         ("early", "Sharp"),
     ] {
         let what = format!("{way} {join}");
-        let solid = tube(way, json!({"join":join}));
+        let solid = tube(way, json!({"join":join,"curveSteps":8}));
         solid.check(&what, true, false);
         assert_eq!(solid.ids(), [0]);
         let points: BTreeSet<_> = (solid.vertices.iter())
@@ -717,9 +720,9 @@ async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path()
             for profile in ["round", "bar"] {
                 turn += 1;
                 let mut config = match turn % 3 {
-                    0 => json!({}),
-                    1 => json!({"end":0.45}),
-                    _ => json!({"start":0.2,"end":0.93}),
+                    0 => json!({"curveSteps":8}),
+                    1 => json!({"curveSteps":8,"end":0.45}),
+                    _ => json!({"curveSteps":8,"start":0.2,"end":0.93}),
                 };
                 config["join"] = json!(join);
                 let what = format!("{profile} on {way} {config}");

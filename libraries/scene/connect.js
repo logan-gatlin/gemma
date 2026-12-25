@@ -30,13 +30,13 @@ function shown(lines) {
   return scale ? [lines, createPoints({ ...points.points, scale: number() }, { ...points.columns, scale }, points.length, points)] : [lines];
 }
 
-const ready = ({ distance, width }, mode) => width !== null && (mode !== "Near" || distance !== null);
-export function connected(elements, { mode, distance, width }) {
+const ready = ({ distance, thickness }, mode) => thickness !== null && (mode !== "Near" || distance !== null);
+export function connected(elements, { mode, distance, thickness }) {
   const places = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length } = places;
   const searched = mode === "Near" && distance > 0 && length > 1;
   if (searched) atMost(length, most, "points");
   const links = searched ? near(places, distance) : chain(mode === "Near" ? 0 : max(0, length - 1));
-  return { points: places, links, width: max(0, width) };
+  return { points: places, links, width: max(0, thickness) };
 }
 
 export default {
@@ -51,7 +51,7 @@ export default {
   inputs: {
     points: input(union(spots, array(spot)), null, "The points to join."),
     distance: input(number(), 100, "How far apart two points may be and still be joined."),
-    width: input(number(), 2, "How thick the lines are."),
+    thickness: input(number(), 2, "How thick the lines are."),
   },
   when: { distance: ({ config }) => config.mode === "Near" },
   config: { mode: "Near", view: home },
@@ -71,7 +71,7 @@ export default {
       ui.ports(solidScreen(preview, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
       ui.select("mode", { options: modes }),
       ui.number("distance", { min: 0, step: 1 }),
-      ui.number("width", { min: 0, step: 0.1 }),
+      ui.number("thickness", { min: 0, step: 0.1 }),
     ])];
   },
 };

@@ -1,6 +1,7 @@
-import { choice, gp, input, instruments, output, texture, ui, union, vector } from "@gemma/core";
+import { choice, gp, input, instruments, output, texture, ui, vector } from "@gemma/core";
 import { remoteOf } from "./pass.js";
-import { pixels, resample, widest } from "./resample.js";
+import { resample } from "./resample.js";
+import { pixels, sizeField, sizePort } from "./size.js";
 
 const { abs, max, min, round } = Math;
 const modes = ["Whole", "Fill", "Stretch", "Keep"];
@@ -37,12 +38,12 @@ export default {
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to resize."),
-    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
+    size: sizePort,
     align: input(vector(2), [0, 0], "Where the picture sits: 0 is the middle, 1 all the way to the right or the top."),
   },
   config: { fit: "Whole" },
   when: { align: ({ config }) => config.fit !== "Stretch" },
-  validate: { size: vector(2), fit: choice(...modes) },
+  validate: { fit: choice(...modes) },
   outputs: { image: output(texture(), "The picture in its new size.") },
   execute({ inputs: { image, size, align }, config: { fit } }) {
     return [image, size, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
@@ -75,8 +76,7 @@ export default {
     });
     return [
       ui.ports(face, { input: "image", output: "image" }),
-      size?.texture ? ui.ports(ui.readout(instruments.extent(size)), { input: "size" })
-        : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: widest }),
+      ui.ports(sizeField(context), { input: "size" }),
       ui.select("fit", { options: modes }),
       ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
     ];

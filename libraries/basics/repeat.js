@@ -61,12 +61,12 @@ export default {
   name: "Repeat",
   inputs: {
     list: input(array(any()), null, "The list whose items are repeated."),
-    copies: input(number(), 2, "How many times each item appears."),
+    count: input(number(), 2, "How many times each item appears."),
   },
   outputs: ({ shapes, config, connected }) => ({
-    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies))) : array(number()), "The list with every item repeated."),
+    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("count") ? "*" : outputLength(n, countOf(config.count))) : array(number()), "The list with every item repeated."),
   }),
-  execute({ inputs: { list, copies: given } }) {
+  execute({ inputs: { list, count: given } }) {
     if (list === null || given === null) return null;
     const copies = countOf(given);
     if (copies === 1) return { repeated: list };
@@ -79,12 +79,12 @@ export default {
   display(context) {
     const { ports } = context, preview = !ports.list.connected;
     const list = preview ? example : ports.list.value, kind = preview ? number() : itemOf(ports.list.shape);
-    const given = instruments.sample(context, "copies"), copies = given === null ? null : countOf(given);
+    const given = instruments.sample(context, "count"), copies = given === null ? null : countOf(given);
     const face = context.error ? instruments.screen(height, p => instruments.complain(p, context.error), width)
       : ui.fixed(width, height, printer(copies && list, kind, copies, preview));
     return [
       instruments.mount(face, { list: rows.list }, { repeated: rows.tape }),
-      ui.number("copies", { format: "integer", ...bounds }),
+      ui.number("count", { format: "integer", ...bounds }),
     ];
   },
 

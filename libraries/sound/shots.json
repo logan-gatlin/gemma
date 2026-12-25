@@ -47,9 +47,9 @@
   },
   "room": {
     "sounding": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "closet": {"config": {"size": 1.5, "decay": 0.2}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "cathedral": {"config": {"size": 60, "decay": 7}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "size": 5, "decay": 0.8}, "at": 0.5}
+    "closet": {"config": {"size": 1.5, "duration": 0.2}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "cathedral": {"config": {"size": 60, "duration": 7}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "wired": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "size": 5, "duration": 0.8}, "at": 0.5}
   },
   "sound-mix": {
     "one": {"inputs": {"sound0": {"node": "@beat"}}, "at": 1.1},
@@ -68,8 +68,8 @@
   },
   "spectrum": {
     "playing": {"inputs": {"sound": {"node": "@beat"}}, "at": 1.1},
-    "few": {"config": {"bands": 5}, "inputs": {"sound": {"node": "@beat"}}, "at": 1.1},
-    "many": {"config": {"bands": 400}, "inputs": {"sound": {"node": "@beat"}}, "at": 1.1}
+    "few": {"config": {"count": 5}, "inputs": {"sound": {"node": "@beat"}}, "at": 1.1},
+    "many": {"config": {"count": 400}, "inputs": {"sound": {"node": "@beat"}}, "at": 1.1}
   },
   "waveform": {
     "playing": {"inputs": {"sound": {"node": "@beat"}}, "at": 1.1},

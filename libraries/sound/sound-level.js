@@ -1,4 +1,4 @@
-import { gp, input, instruments, number, output, sound, ui } from "@gemma/core";
+import { input, instruments, number, output, sound, ui } from "@gemma/core";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
 import { lamps } from "./meter.js";
 
@@ -38,7 +38,7 @@ function gauge(level) {
     if (level === null) return void p.note("—");
     const on = round(level * meter.steps);
     lamps(p, meter.steps, i => i < on, i => `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`, step - 2.4);
-    p.number(gp.round(level), { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, digits: 3 });
+    p.number(level, { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, format: "percentage" });
   });
 }
 

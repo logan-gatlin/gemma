@@ -382,7 +382,7 @@ async fn traces_scroll_in_whole_ticks() {
     let mut g = graph(
         10,
         json!([{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"n","kind":"rising-edge"}]),
-        &[["lever", "value", "n", "signal"]],
+        &[["lever", "value", "n", "trigger"]],
     );
     let mut live = engine.live(&g).unwrap();
     live.advance_to(Duration::from_secs(1), 100).unwrap();

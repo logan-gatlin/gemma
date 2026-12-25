@@ -6,12 +6,12 @@
       "image": {
         "node": "cel",
         "port": "image",
-        "config": {"width": 1020, "height": 680},
+        "config": {"size": [1020, 680]},
         "inputs": {
           "drawing0": {
             "node": "paint",
             "port": "drawing",
-            "config": {"width": 34, "stroke": [0.11, 0.294, 0.49], "cap": "Round", "join": "Round"},
+            "config": {"thickness": 34, "stroke": [0.11, 0.294, 0.49], "cap": "Round", "join": "Round"},
             "inputs": {
               "path": {
                 "node": "path",
@@ -23,7 +23,7 @@
           "drawing1": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -35,7 +35,7 @@
           "drawing2": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "width": 0},
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -47,7 +47,7 @@
           "drawing3": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -59,7 +59,7 @@
           "drawing4": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "width": 0},
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -71,7 +71,7 @@
           "drawing5": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
               "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 104, "height": 104, "position": [0, -60]}}
             }
@@ -79,7 +79,7 @@
           "drawing6": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "width": 0},
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
               "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 72, "height": 72, "position": [0, -60]}}
             }
@@ -87,7 +87,7 @@
           "drawing7": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -99,7 +99,7 @@
           "drawing8": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "width": 0},
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
               "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 72, "height": 72, "position": [200, 200]}}
             }
@@ -107,7 +107,7 @@
           "drawing9": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [0.067, 0.161, 0.282], "width": 0},
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",
@@ -119,7 +119,7 @@
           "drawing10": {
             "node": "paint",
             "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "width": 0},
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
               "path": {
                 "node": "shape",

@@ -250,11 +250,11 @@ fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
 #[tokio::test]
 async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
     let mut engine = library("project-point").await;
-    for (tolerance, visible) in [(0., false), (70., false), (101., true)] {
+    for (margin, visible) in [(0., false), (70., false), (101., true)] {
         let graph = graph(
             json!([
                 {"id":"camera","kind":"view"}, {"id":"balls","kind":"balls"},
-                {"id":"project","kind":"project-point","config":{"tolerance":tolerance}},
+                {"id":"project","kind":"project-point","config":{"depthMargin":margin}},
             ]),
             &[
                 ["camera", "camera", "balls", "camera"],
@@ -269,7 +269,7 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
         assert_eq!(
             [&seen[0], &seen[2]],
             [visible, visible],
-            "{tolerance}: {seen:?}"
+            "{margin}: {seen:?}"
         );
         let MediaBuffer::F32(depths) = plan.read_buffer("balls", "depths", Some("r32f")).unwrap()
         else {

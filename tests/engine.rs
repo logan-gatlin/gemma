@@ -824,7 +824,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             json!([[1, 0, 0], [1, 0, 0]])
         );
     }
-    g.nodes[1].config.insert("copies".into(), json!(3));
+    g.nodes[1].config.insert("count".into(), json!(3));
     assert!(
         matches!(engine.check(&g), Err(Error::Graph(GraphError::Mismatch{from,to,..}))
         if from.to_string() == "r.repeated" && to.to_string() == "end.x")

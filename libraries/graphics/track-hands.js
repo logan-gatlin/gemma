@@ -51,10 +51,10 @@ export async function find(context, from = model) {
 export function card(context, from = model) {
   const { ports, output, report, config: { picks } } = context, image = ports.image.value, files = from.missing();
   const mounted = panel => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
-  const most = ui.number("most", { format: "integer", min: 1, max: 20, step: 1 });
+  const count = ui.number("count", { format: "integer", min: 1, max: 20, step: 1 });
   if (files.length) {
     const [panel, key] = page(tall, context, from, files);
-    return [ui.column([mounted(panel), key], { gap }), most];
+    return [ui.column([mounted(panel), key], { gap }), count];
   }
   const seen = report?.sides ?? [], hands = output("hands") ?? [];
   const figures = hands.flatMap((list, i) => list && seen[i] ? {
@@ -70,7 +70,7 @@ export function card(context, from = model) {
       hint("Click a joint to give it a port"),
     ], { gap }),
     ...picks.length ? [ui.column(rack(picks, output), { gap: "tight" })] : [],
-    most,
+    count,
   ];
 }
 
@@ -84,14 +84,14 @@ export default {
   stateful: true,
   config: { picks: [] },
   validate: { picks(list) { if (!Array.isArray(list) || !list.every(name => picks.includes(name)) || new Set(list).size < list.length) throw "Every joint is picked once"; } },
-  inputs: { image: input(texture(), null, "The picture to look for hands in."), most: input(number(), 2, "How many hands to follow at the same time.") },
+  inputs: { image: input(texture(), null, "The picture to look for hands in."), count: input(number(), 2, "How many hands to follow at the same time.") },
   outputs: ({ config }) => ({
     hands: output(array(union(points(joint, "joint"), literal(null))), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
     bones: output(path(), "The lines between the joints, ready to paint."),
     ...Object.fromEntries(config.picks.map(name => [name, name.endsWith(" hand")
       ? output(points(joint, "joint"), "The 21 joints of this hand.") : output(vector(2), "Where this joint is in the picture.")])),
   }),
-  labels: ({ config }) => ({ inputs: { most: "Most hands" }, outputs: Object.fromEntries(config.picks.map(name => [name, name])) }),
+  labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(name => [name, name])) }),
   async execute(context) {
     return find(context);
   },

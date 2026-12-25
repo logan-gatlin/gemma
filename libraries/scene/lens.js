@@ -1,4 +1,5 @@
 import { choice, clamp, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
+import { pixels, sizeField, sizePort } from "@gemma/graphics/size.js";
 import { lenses, lensShape, optics } from "./view.js";
 
 const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
@@ -46,7 +47,7 @@ export default {
   inputs: {
     viewAngle: input(number(), optics.angle, "How wide the view is, in degrees; more shows more of the scene."),
     viewHeight: input(number(), optics.height, "How much of the scene fits in the picture from bottom to top."),
-    size: input(vector(2), optics.frame, "The width and height of the picture, in pixels."),
+    size: sizePort,
     clipping: input(vector(2), optics.clip, "The nearest and the farthest distance that is drawn."),
   },
   config: { projection: lenses[0] },
@@ -59,7 +60,7 @@ export default {
     if ([angle, height, size, clipping].includes(null)) return null;
     return { lens: {
       projection, angle: clamp(angle, 1, 179), height: Math.max(0.1, height),
-      frame: size.map(n => Math.max(0.001, n)), clip: ordered(clipping),
+      frame: pixels(size), clip: ordered(clipping),
     } };
   },
   actions: {
@@ -72,7 +73,7 @@ export default {
     return [
       ui.select("projection", { options: lenses }),
       ui.ports(barrel(context, settings), { output: "lens" }),
-      ui.vector("size", ["Width", "Height"], { min: 0.001, step: 1 }),
+      ui.ports(sizeField(context), { input: "size" }),
       ui.ports(ui.row([
         ui.number("clipping", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 1 }),
         ui.number("clipping", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 1 }),

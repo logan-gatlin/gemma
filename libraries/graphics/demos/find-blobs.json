@@ -6,7 +6,7 @@
       "image": {
         "node": "cel",
         "port": "image",
-        "config": {"width": 1020, "height": 680},
+        "config": {"size": [1020, 680]},
         "inputs": {
           "drawing0": {
             "node": "instance",
@@ -15,7 +15,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "config": {"thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
                 "inputs": {
                   "path": {
                     "node": "path",
@@ -34,7 +34,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "config": {"thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
                 "inputs": {
                   "path": {
                     "node": "path",
@@ -53,7 +53,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "config": {"thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
                 "inputs": {
                   "path": {
                     "node": "path",
@@ -72,7 +72,7 @@
               "original": {
                 "node": "paint",
                 "port": "drawing",
-                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "config": {"thickness": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
                 "inputs": {
                   "path": {
                     "node": "path",

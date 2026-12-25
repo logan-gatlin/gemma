@@ -1,24 +1,23 @@
-import { array, gp, input, instruments, literal, number, numbered, output, plural, texture, ui, union, variadic } from "@gemma/core";
+import { array, gp, instruments, literal, numbered, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { picture as sketch } from "./board.js";
 import { drawing, stacked } from "./drawing.js";
 import { picture } from "./picture.js";
+import { pixels, sizeField, sizePort } from "./size.js";
 
-const { ceil, max, round } = Math;
-const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0", leastScale = 0.01;
+const { ceil, max } = Math;
+const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";
 
 export default {
   name: "Cel",
   description: "Lay drawings on a transparent sheet to get an image",
-  tags: ["image", "picture", "texture", "transparent", "alpha", "rgba", "render", "rasterize", "layers", "frame", "pixels", "resolution"],
+  tags: ["image", "picture", "texture", "transparent", "alpha", "rgba", "render", "rasterize", "layers", "frame", "pixels", "canvas", "resolution"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.5" stroke-linejoin="round">
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
   </svg>`,
   inputs: {
     drawing: variadic(array(union(drawing(), literal(null))), null, "A drawing to lay on the sheet, from back to front.", { role: "optional" }),
-    width: input(number(), 1920, "How wide the sheet is."),
-    height: input(number(), 1080, "How high the sheet is."),
-    resolution: input(number(), 1, "How sharp the picture is, where 2 gives twice as many pixels each way."),
+    size: sizePort,
   },
   outputs: { image: output(texture(), "The sheet as a picture.") },
   labels: { inputs: {
@@ -26,24 +25,22 @@ export default {
   } },
   pixels: false,
   execute({ inputs }) {
-    const { width, height } = inputs;
-    if ([width, height, inputs.resolution].includes(null)) return null;
-    const drawings = stacked(numbered(inputs, "drawing").map(name => inputs[name]));
-    const scale = max(leastScale, inputs.resolution), pixels = length => max(1, round(length * scale));
-    return { image: picture(drawings, { width: pixels(width), height: pixels(height), scale }) };
+    const size = pixels(inputs.size);
+    if (!size) return null;
+    const [width, height] = size, drawings = stacked(numbered(inputs, "drawing").map(name => inputs[name]));
+    return { image: picture(drawings, { width, height }) };
   },
   display(context) {
-    const { ports, error } = context, { sample } = instruments, names = numbered(ports, "drawing"), image = context.output("image");
-    const sides = ["width", "height"].map(key => sample(context, key));
-    const framed = !sides.includes(null), { scale, box: [x, y, w, h] } = gp.fit(sides.map(length => max(1, length)), field);
+    const { ports } = context, names = numbered(ports, "drawing"), image = context.output("image");
+    const sheet = pixels(instruments.sample(context, "size")), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], field);
     const layer = paint => instruments.face(table.width, table.height, paint).absolute().inset(0);
     const parts = [layer(p => {
       p.opening(0, 0, table.width, table.height, { fill: "#39454a" });
       p.draw.rect(2, 2, table.width - 4, table.height - 4, { radius: 2, fill: gp.linear("#556167", "#6f7c81") });
       p.draw.rect(2, 157, table.width - 4, 23, { fill: gp.linear("#fbfcfb", "#a9b4b7"), shadow: { y: 1, blur: 2, color: "#0b101360" } });
-      if (framed) p.draw.checks(x, y, w, h, 8);
+      if (sheet) p.draw.checks(x, y, w, h, 8);
     })];
-    if (framed && image) {
+    if (sheet && image) {
       const size = { width: max(1, ceil(w)), height: max(1, ceil(h)) };
       const drawings = stacked(names.map(name => ports[name].value));
       parts.push(gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
@@ -54,9 +51,8 @@ export default {
       draw.rect(5, 5, table.width - 10, table.height - 9, { radius: 4, stroke: "#ffffff8c", strokeWidth: 1 });
       draw.path("M6 40L40 6H66L6 66Z", { fill: "#ffffff16" });
       draw.path("M6 80L80 6H88L6 88Z", { fill: "#ffffff16" });
-      if (framed) draw.rect(x - 0.5, y - 0.5, w + 1, h + 1, { stroke: "#2b3336", strokeWidth: 1 });
+      if (sheet) draw.rect(x - 0.5, y - 0.5, w + 1, h + 1, { stroke: "#2b3336", strokeWidth: 1 });
       else p.note("—", { y: field.y + field.height / 2 });
-      if (error && !image) instruments.complain(p, error, table.width, 2 * field.y + field.height);
       for (const side of [-1, 1]) {
         draw.rect(table.width / 2 + side * 78 - 11, 164.5, 22, 8, { radius: 4, fill: "#1f2629" });
         draw.rect(table.width / 2 + side * 78 - 9.5, 165.5, 19, 5.5, { radius: 2.7, fill: gp.linear("#ffffff", "#7d8a8e") });
@@ -72,11 +68,7 @@ export default {
         ...names.map(name => ui.ports(ui.readout(count(ports[name].value)), { input: name })),
         instruments.addInput("drawing"),
       ]),
-      ui.column([
-        ui.number("width", { format: "integer", min: 1, step: 10 }),
-        ui.number("height", { format: "integer", min: 1, step: 10 }),
-        ui.number("resolution", { format: "percentage", min: leastScale }),
-      ]),
+      ui.ports(sizeField(context), { input: "size" }),
     ];
   },
 };

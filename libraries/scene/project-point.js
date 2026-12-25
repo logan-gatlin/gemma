@@ -8,8 +8,8 @@ const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
 
-const isClear = ({ camera, depthMap, tolerance }, mapped) =>
-  !mapped || depthMap !== null && tolerance !== null && mapFits(camera, depthMap.texture);
+const isClear = ({ camera, depthMap, depthMargin }, mapped) =>
+  !mapped || depthMap !== null && depthMargin !== null && mapFits(camera, depthMap.texture);
 
 const maps = new WeakMap();
 function mapOf(depthMap) {
@@ -17,9 +17,9 @@ function mapOf(depthMap) {
   return maps.get(depthMap);
 }
 
-function survey({ camera, point, depthMap, tolerance }, mapped) {
+function survey({ camera, point, depthMap, depthMargin }, mapped) {
   const seen = project(camera, point);
-  const hidden = mapped && seen.state === "visible" && covered(camera, depthMap.texture, mapOf(depthMap), seen, tolerance);
+  const hidden = mapped && seen.state === "visible" && covered(camera, depthMap.texture, mapOf(depthMap), seen, depthMargin);
   return hidden ? { ...seen, state: "hidden" } : seen;
 }
 
@@ -136,9 +136,9 @@ export default {
     camera: input(cameraShape, null, "The camera to look through."),
     place: input(place, null, "The point in space to look for."),
     depthMap: input(texture(), null, "The depth map from Render, to notice things standing in front.", { role: "optional" }),
-    tolerance: input(number(), 0, "How far a point may lie behind a surface and still count as seen."),
+    depthMargin: input(number(), 0, "How far a point may lie behind a surface and still count as seen."),
   },
-  when: { tolerance: ({ connected }) => connected.includes("depthMap") },
+  when: { depthMargin: ({ connected }) => connected.includes("depthMap") },
   outputs: {
     position: output(vector(2), "Where the point falls in the picture, in pixels right of and above the middle."),
     depth: output(number(), "How far it is from the camera."),
@@ -155,11 +155,11 @@ export default {
     const mapped = ports.depthMap.connected;
     const inputs = {
       camera: ports.camera.value, point: positionOf(ports.place.value), depthMap: ports.depthMap.value,
-      tolerance: ports.tolerance.connected ? ports.tolerance.value : config.tolerance,
+      depthMargin: ports.depthMargin.connected ? ports.depthMargin.value : config.depthMargin,
     };
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
     const clear = camera !== null && isClear(inputs, mapped), seen = ready ? judged(camera, point, output("visible")) : null;
-    const verdict = !mapped || !camera || clear ? undefined : [depthMap, inputs.tolerance].includes(null) ? "—" : "Wrong map shape";
+    const verdict = !mapped || !camera || clear ? undefined : [depthMap, inputs.depthMargin].includes(null) ? "—" : "Wrong map shape";
 
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
       finder(p, camera, { width, height: glass },
@@ -177,7 +177,7 @@ export default {
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.readout(instruments.extent(depthMap, true)), { input: "depthMap" }),
-        ui.number("tolerance", { min: 0 }),
+        ui.number("depthMargin", { min: 0 }),
       ]),
     ];
   },

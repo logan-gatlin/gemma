@@ -210,7 +210,7 @@ function mountHandles(root, field, view, section, free) {
   if (square) mount(square, free.soft && "soften", {
     unit, direction, outer, reach: field.reach, below: section.below, slope: section.slope, round: !field.normal,
   });
-  mount(seat, free.center && "center", { right, up, unit });
+  mount(seat, free.center && "move", { right, up, unit });
   if (tip) mount(tip, front && "front", {
     right, up, through, unit, lever, side, distance, free,
     slope: section.slope, rise: section.rise ?? 0, below: section.below, round: !field.normal,
@@ -218,9 +218,9 @@ function mountHandles(root, field, view, section, free) {
 }
 
 export function pullCenter({ start, dx, dy, moved, data: { right, up, unit } }) {
-  const center = [...start.center];
-  for (const [[axis, sign], way] of [[right, dx], [up, -dy]]) if (way) center[axis] = moved(center[axis] ?? 0, sign * way, unit);
-  return { center };
+  const position = [...start.position];
+  for (const [[axis, sign], way] of [[right, dx], [up, -dy]]) if (way) position[axis] = moved(position[axis] ?? 0, sign * way, unit);
+  return { position };
 }
 
 export function pullFront({ config, start, dx, dy, moved, settled, turned, data }) {
@@ -241,5 +241,5 @@ export function pullFront({ config, start, dx, dy, moved, settled, turned, data 
 }
 
 export const pullSoft = ({ start, dx, dy, moved, data: { unit, direction, outer, reach, below, slope, round } }) => ({
-  softness: moved(start.softness, dot([dx, -dy], direction), round ? way => Math.hypot(Math.max(0, outer + way * unit), below) - reach : slope * unit, { min: 0 }),
+  fadeWidth: moved(start.fadeWidth, dot([dx, -dy], direction), round ? way => Math.hypot(Math.max(0, outer + way * unit), below) - reach : slope * unit, { min: 0 }),
 });

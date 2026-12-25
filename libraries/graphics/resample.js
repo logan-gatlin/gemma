@@ -1,10 +1,6 @@
-import { clamp } from "@gemma/core";
 import { pass } from "./pass.js";
 
 const { ceil, log2, max, min } = Math;
-
-export const widest = 8192;
-export const pixels = size => size && (size.texture ? [size.texture.width, size.texture.height] : size.map(n => clamp(Math.round(n), 1, widest)));
 
 const kernels = `fn cubic(at: f32) -> f32 {
   let x = abs(at);

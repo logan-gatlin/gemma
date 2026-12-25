@@ -382,7 +382,7 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 async fn near_points_are_joined_once_and_only_within_the_distance() {
     probe("connect", r#"
         const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;
-        const { links } = used.connected(points, { mode: "Near", distance, width: 1 }), [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
+        const { links } = used.connected(points, { mode: "Near", distance, thickness: 1 }), [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
         const found = new Map();
         for (let i = 0; i < links.length; i++) if (one[i] !== two[i]) {
             const key = min(one[i], two[i]) + "," + max(one[i], two[i]);

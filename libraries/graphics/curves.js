@@ -148,7 +148,7 @@ export default {
       .children(pins.map((at, i) => instruments.grip(at, "pull", { i }).onRightPress(ui.action("remove", { i }))));
     const field = axis => {
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);
-      return ui.number(key, { path: [chosen ?? 0, axis], from: points?.[chosen][axis], label: "XY"[axis], min: least, max: max(least, most), step: 0.01 });
+      return ui.number(key, { path: [chosen ?? 0, axis], from: points?.[chosen][axis], label: "XY"[axis], min: least, max: max(least, most), format: "percentage" });
     };
     const choice = ui.select("channel", { options: names, width: rail, pitch: seat });
     return [

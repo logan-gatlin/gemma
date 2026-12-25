@@ -83,7 +83,7 @@ export default {
     });
     if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
     const field = (key, i) => ui.number(key, {
-      width: rail, height: row, inset: 26, step: 0.01, ...key === "gamma" && { min: 1 / steepest, max: steepest },
+      width: rail, height: row, inset: 26, ...key === "gamma" ? { step: 0.01, min: 1 / steepest, max: steepest } : { format: "percentage" },
       sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
     });
     return [

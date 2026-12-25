@@ -62,7 +62,7 @@
                 "node": "rising-edge",
                 "port": "pulse",
                 "inputs": {
-                  "signal": {"node": "compare", "port": "result", "config": {"op": ">"}, "inputs": {"a": {"node": "@level"}, "b": 0.5}}
+                  "trigger": {"node": "compare", "port": "result", "config": {"op": ">"}, "inputs": {"a": {"node": "@level"}, "b": 0.5}}
                 }
               },
               "case0": 0,

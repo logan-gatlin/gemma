@@ -629,7 +629,7 @@ mod tests {
     #[test]
     fn sources_can_have_sources() {
         let state: State = serde_json::from_value(json!({"inputs": {
-            "signal": {"node": "compare", "inputs": {"a": {"node": "trig", "inputs": {
+            "trigger": {"node": "compare", "inputs": {"a": {"node": "trig", "inputs": {
                 "angle": {"node": "clock"}}}, "b": 0}},
             "reset": false,
         }}))

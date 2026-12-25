@@ -25,7 +25,7 @@
                   "geometry": {
                     "node": "connect",
                     "port": "lines",
-                    "config": {"distance": 175, "width": 6},
+                    "config": {"distance": 175, "thickness": 6},
                     "inputs": {
                       "points": {
                         "node": "distribute",

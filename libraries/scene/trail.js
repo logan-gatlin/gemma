@@ -9,7 +9,7 @@ import { bare, trailed } from "./tails.js";
 const { cos, max, min, sin } = Math, longest = 60, few = 48, tails = 5;
 const nobody = createPoints({ position: vector(3) }, { position: [] }, 0);
 
-function sample(duration, width) {
+function sample(duration, thickness) {
   const places = Array.from({ length: few * tails }, (_, i) => {
     const tail = Math.floor(i / few), back = i % few / (few - 1), turn = 1.7 * tail - min(6, 4 * max(0, duration)) * back, far = 70 + 34 * tail;
     return [far * cos(turn), 70 * sin(1.3 * tail + turn), far * sin(turn), 1 - back];
@@ -17,7 +17,7 @@ function sample(duration, width) {
   const from = Array.from({ length: places.length }, (_, i) => i).filter(i => (i + 1) % few);
   return {
     points: createPoints({ position: vector(3), scale: number() }, { position: places.flatMap(place => place.slice(0, 3)), scale: places.map(place => place[3]) }, places.length),
-    links: createPoints({ from: number(), to: number() }, { from, to: from.map(i => i + 1) }, from.length), width: max(0, width),
+    links: createPoints({ from: number(), to: number() }, { from, to: from.map(i => i + 1) }, from.length), width: max(0, thickness),
   };
 }
 
@@ -35,26 +35,26 @@ export default {
   inputs: {
     points: input(union(spots, array(spot)), null, "The moving points to follow."),
     duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),
-    width: input(number(), 5, "How thick the lines are."),
+    thickness: input(number(), 5, "How thick the lines are."),
   },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },
   outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
-  execute({ inputs: { points, duration, width }, connected, previous, saveState, delta, simulationHz, rest }) {
-    if (duration === null || width === null || !connected.includes("points")) {
+  execute({ inputs: { points, duration, thickness }, connected, previous, saveState, delta, simulationHz, rest }) {
+    if (duration === null || thickness === null || !connected.includes("points")) {
       saveState(null);
       rest();
       return null;
     }
     const span = max(0, min(longest, duration)) * simulationHz, state = previous?.state ?? bare;
-    const { lines, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, width), ticks: Math.round(delta * simulationHz) });
+    const { lines, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, thickness), ticks: Math.round(delta * simulationHz) });
     saveState(next);
     if (!points && !lines.points.length) rest();
     return { lines };
   },
-  preview({ inputs: { duration, width }, outputs, config: { view }, connected }) {
-    const lines = connected.includes("points") || duration === null || width === null ? outputs.lines : sample(duration, width);
+  preview({ inputs: { duration, thickness }, outputs, config: { view }, connected }) {
+    const lines = connected.includes("points") || duration === null || thickness === null ? outputs.lines : sample(duration, thickness);
     return lines && portrait([lines], view);
   },
   actions: { look: lookAround },
@@ -63,7 +63,7 @@ export default {
     return [ui.column([
       ui.ports(solidScreen(preview, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
       ui.number("duration", { format: "duration", min: 0, max: longest }),
-      ui.number("width", { min: 0, step: 0.1 }),
+      ui.number("thickness", { min: 0, step: 0.1 }),
     ])];
   },
 };

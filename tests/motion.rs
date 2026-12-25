@@ -280,7 +280,7 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
 async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     let mut engine = library(&["falloff"]).await;
     let mut run = |config: Value, places: Value| {
-        let mut settings = values(json!({"reach":1,"softness":2}));
+        let mut settings = values(json!({"reach":1,"fadeWidth":2}));
         settings.extend(values(config));
         let mut weigh = |place: &Value| {
             let inputs = values(json!({"place":place}));
@@ -309,7 +309,7 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         &[0., 0.5, 1., 0.75, 0.5, 0., 0.],
     );
     for soft in [0, -1] {
-        let hard = json!({"softness":soft});
+        let hard = json!({"fadeWidth":soft});
         close(&run(hard, row.clone()), &[1., 1., 1., 0., 0., 0., 0.]);
     }
     let unborn = json!({"shape":"Circle","reach":-1});
@@ -318,9 +318,9 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         &[0.5, 0.25, 0.],
     );
     let corners = json!([[0, 1], [0, 1.000001], [-7, 1], [0, -3], [0, 3]]);
-    let up = run(json!({"rotation":90,"softness":0}), corners.clone());
+    let up = run(json!({"rotation":90,"fadeWidth":0}), corners.clone());
     assert_eq!(up, json!([1, 0, 1, 1, 0]));
-    let down = run(json!({"rotation":-90,"softness":0,"reach":-1}), corners);
+    let down = run(json!({"rotation":-90,"fadeWidth":0,"reach":-1}), corners);
     assert_eq!(down, json!([1, 1, 1, 0, 1]));
     let half = 0.5f64.sqrt();
     close(
@@ -334,19 +334,19 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     let depth = json!([[9, 9, 1], [0, 0, 2], [0, 0, 5]]);
     close(&run(json!({"tilt":90}), depth.clone()), &[1., 0.5, 0.]);
     close(
-        &run(json!({"shape":"Circle","center":[0, 0, 4]}), depth),
+        &run(json!({"shape":"Circle","position":[0, 0, 4]}), depth),
         &[0., 0.5, 1.],
     );
     close(
         &run(
-            json!({"center":[10, 0, 0]}),
+            json!({"position":[10, 0, 0]}),
             json!([{"position":[12, 5],"color":"red"}, {"position":[11, 0, 9]}, {"position":[13, 0]}]),
         ),
         &[0.5, 1., 0.],
     );
     assert_eq!(
         run(
-            json!({"reach":1e308,"center":[-1e308, 0, 0]}),
+            json!({"reach":1e308,"position":[-1e308, 0, 0]}),
             json!([[0, 0]])
         ),
         json!([1])
@@ -362,7 +362,7 @@ async fn a_falloff_without_a_needed_value_is_silent() {
         let config = values(json!({"shape":shape}));
         engine.execute("falloff", &config, &inputs).unwrap()["weight"].clone()
     };
-    for key in ["place", "center", "reach", "softness"] {
+    for key in ["place", "position", "reach", "fadeWidth"] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null, "{key}");
     }
     for key in ["rotation", "tilt"] {

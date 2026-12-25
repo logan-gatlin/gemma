@@ -31,7 +31,7 @@ export default {
     const { device, kind } = context.config, [knob, channel] = ["number", "channel"].map(key => instruments.sample(context, key));
     const min = kind === "Pitch bend" ? -1 : 0;
     return [
-      ui.ports(instruments.encoder(context, "value", { min, max: 1, step: 0.02 }), { input: "value" }),
+      ui.ports(instruments.encoder(context, "value", { min, max: 1, format: "percentage" }), { input: "value" }),
       ui.select("kind", { options: kinds, labels: short }),
       ui.number("number", { format: "integer", ...knobs }),
       ui.number("channel", { format: "integer", ...channels }),

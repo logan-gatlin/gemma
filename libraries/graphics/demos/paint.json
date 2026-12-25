@@ -6,7 +6,7 @@
       "image": {
         "node": "cel",
         "port": "image",
-        "config": {"width": 1020, "height": 680},
+        "config": {"size": [1020, 680]},
         "inputs": {
           "drawing0": {
             "node": "paint",
@@ -15,7 +15,7 @@
               "fill0": [1, 0.337, 0.22],
               "fill1": [1, 0.773, 0.18],
               "stroke": [0.067, 0.161, 0.282],
-              "width": 26,
+              "thickness": 26,
               "dash": [52, 30],
               "cap": "Flat",
               "join": "Round",

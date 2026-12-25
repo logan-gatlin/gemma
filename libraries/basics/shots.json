@@ -1,8 +1,8 @@
 {
   "parts": {
-    "pictures": {"node": "list", "inputs": {"in0": {"node": "cel", "port": "image", "config": {"width": 1920}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.9, 0.35, 0.3], "width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 900, "height": 800}}}}}}, "in1": {"node": "cel", "port": "image", "config": {"width": 1920}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.3, 0.75, 0.5], "width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 900, "height": 800}}}}}}, "in2": {"node": "cel", "port": "image", "config": {"width": 1920}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.95, 0.8, 0.3], "width": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Polygon", "width": 900, "height": 800}}}}}}}},
-    "many": {"node": "noise", "inputs": {"place": {"node": "math", "port": "result", "config": {"op": "Divide"}, "inputs": {"a": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "b": 17.3}}}},
-    "long": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}},
+    "pictures": {"node": "list", "inputs": {"in0": {"node": "cel", "port": "image", "config": {"size": [1920, 1080]}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.9, 0.35, 0.3], "thickness": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 900, "height": 800}}}}}}, "in1": {"node": "cel", "port": "image", "config": {"size": [1920, 1080]}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.3, 0.75, 0.5], "thickness": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 900, "height": 800}}}}}}, "in2": {"node": "cel", "port": "image", "config": {"size": [1920, 1080]}, "inputs": {"drawing0": {"node": "paint", "port": "drawing", "config": {"fill0": [0.95, 0.8, 0.3], "thickness": 0}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Polygon", "width": 900, "height": 800}}}}}}}},
+    "many": {"node": "noise", "inputs": {"place": {"node": "math", "port": "result", "config": {"op": "Divide"}, "inputs": {"a": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "b": 17.3}}}},
+    "long": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}},
     "points": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 2, "in2": 0}}, "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 3, "in1": 1, "in2": 0}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 2, "in1": 6, "in2": -3}}}},
     "few": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}},
     "words": {"node": "list", "inputs": {"in0": "Pear", "in1": "apple", "in2": "Fig"}}
@@ -38,15 +38,15 @@
     "spread": {"config": {"kind": "Vector"}, "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 2, "in2": 3}}, "in1": 5}}
   },
   "repeat": {
-    "wired": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2, "in2": 3}}}, "config": {"copies": 3}},
+    "wired": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2, "in2": 3}}}, "config": {"count": 3}},
     "empty": {"inputs": {"list": {"node": "list"}}},
     "text": {"inputs": {"list": {"node": "list", "inputs": {"in0": "Hi", "in1": "B"}}}},
     "long": {"inputs": {"list": {"node": "list", "inputs": {"in0": "Winter garden", "in1": "Sunset"}}}},
     "flags": {"inputs": {"list": {"node": "list", "inputs": {"in0": false, "in1": true}}}},
     "colors": {"inputs": {"list": {"node": "list", "inputs": {"in0": [1, 0.4, 0.3], "in1": [0.3, 0.8, 0.5], "in2": [0.3, 0.5, 0.95]}}}},
-    "many": {"inputs": {"list": {"node": "noise", "inputs": {"place": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}}}},
-    "limit": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}, "config": {"copies": 4294967295}, "error": "At most 16,777,216 items"},
-    "driven": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}, "copies": 3}}
+    "many": {"inputs": {"list": {"node": "noise", "inputs": {"place": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}}}},
+    "limit": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}, "config": {"count": 4294967295}, "error": "At most 16,777,216 items"},
+    "driven": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}, "count": 3}}
   },
   "item": {
     "red": {"inputs": {"list": {"node": "color", "port": "color", "config": {"hue": 12.9, "saturation": 0.875, "brightness": 0.8}}}},
@@ -61,7 +61,7 @@
     "points": {"config": {"index": 2}, "inputs": {"list": {"node": "@points"}}},
     "gaps": {"config": {"index": 1}, "inputs": {"list": {"node": "parse", "port": "data", "inputs": {"text": "[6, null, 3, 1.5]"}}}},
     "slice": {"inputs": {"list": {"node": "@few"}, "index": {"node": "list", "inputs": {"in0": 2, "in1": 0, "in2": 4}}}},
-    "many": {"config": {"index": 120}, "inputs": {"list": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
+    "many": {"config": {"index": 120}, "inputs": {"list": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
     "long": {"config": {"index": 98765}, "inputs": {"list": {"node": "@long"}}},
     "records": {"config": {"index": 1}, "inputs": {"list": {"node": "@gemma/data#table", "port": "data", "config": {"table": {"names": ["Name", "Color", "Size"], "rows": [["Sun", "#F9B233", "12"], ["Sky", "#3A7BD5", "7"], ["Leaf", "", "3"], ["Berry", "#c36", "4"]]}}}}},
     "palette": {"config": {"index": 1}, "inputs": {"list": {"node": "@gemma/data#table", "port": "data", "config": {"table": {"names": ["Color"], "rows": [["#F9B233"], ["#3A7BD5"], ["#c36"]]}}}}},
@@ -141,7 +141,7 @@
     "empty": {"inputs": {"list0": {"node": "list"}, "list1": {"node": "list"}}},
     "single": {"inputs": {"list0": {"node": "list", "inputs": {"in0": 42}}}},
     "gaps": {"inputs": {"list0": {"node": "parse", "port": "data", "inputs": {"text": "[6, null, 3, 1.5]"}}, "list1": {"node": "list", "inputs": {"in0": 7, "in1": 8}}}},
-    "many": {"inputs": {"list0": {"node": "@few"}, "list1": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "list2": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}},
+    "many": {"inputs": {"list0": {"node": "@few"}, "list1": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}, "list2": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}},
     "long": {"inputs": {"list0": {"node": "@long"}, "list1": {"node": "list", "inputs": {"in0": 5, "in1": 6}}}}
   },
   "number-series": {
@@ -165,7 +165,7 @@
     "list": {"inputs": {"text": {"node": "list", "inputs": {"in0": "one two", "in1": "three four five"}}}},
     "empty": {"inputs": {"text": ""}},
     "waiting": {"inputs": {"text": {"node": "@gemma/data#load", "port": "text"}}},
-    "long": {"config": {"at": "Lines"}, "inputs": {"text": {"node": "join-text", "port": "text", "config": {"with": "Lines"}, "inputs": {"parts": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0}}}}}}}}}}
+    "long": {"config": {"at": "Lines"}, "inputs": {"text": {"node": "join-text", "port": "text", "config": {"with": "Lines"}, "inputs": {"parts": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0}}}}}}}}}}
   },
   "join-text": {
     "words": {"inputs": {"parts": {"node": "list", "inputs": {"in0": "Lisbon", "in1": "Oslo", "in2": "Quito", "in3": "Hanoi"}}}},
@@ -176,6 +176,6 @@
     "gaps": {"inputs": {"parts": {"node": "parse", "port": "data", "inputs": {"text": "[6, null, 3, 1.5]"}}}},
     "one": {"inputs": {"parts": {"node": "list", "inputs": {"in0": "alone"}}}},
     "empty": {"inputs": {"parts": {"node": "list"}}},
-    "long": {"inputs": {"parts": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0}}}}}}}}
+    "long": {"inputs": {"parts": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0}}}}}}}}
   }
 }

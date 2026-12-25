@@ -1,7 +1,7 @@
-import { choice, color, gp, input, instruments, number, output, texture, ui, union, variadic, vector, vectors } from "@gemma/core";
+import { choice, color, gp, input, instruments, number, output, texture, ui, variadic, vector, vectors } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
-import { pixels, widest } from "./resample.js";
+import { pixels, sizeField, sizePort } from "./size.js";
 import { drop, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.js";
 
 const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
@@ -53,7 +53,7 @@ export default {
     position: input(vector(2), [0, 0], "Where the middle lies."),
     rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
     scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
-    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
+    size: sizePort,
   },
   when: {
     position: ({ config }) => config.shape !== "Corners",
@@ -102,7 +102,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config: { shape, stops } } = context, image = output("image"), size = instruments.sample(context, "size"), extent = pixels(size);
+    const { ports, output, config: { shape, stops } } = context, image = output("image"), extent = pixels(instruments.sample(context, "size"));
     const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
     const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, stops);
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));
@@ -131,7 +131,7 @@ export default {
       ui.vector("position", ["X", "Y"], { unit: "px", step: 1 }),
       ui.number("rotation", { unit: "°", step: 1 }),
       ui.number("scale", { format: "percentage", min: 0 }),
-      size?.texture ? ui.ports(ui.readout(instruments.extent(size)), { input: "size" }) : ui.vector("size", ["Width", "Height"], { min: 1, max: widest, step: 1 }),
+      ui.ports(sizeField(context), { input: "size" }),
     ];
   },
 };

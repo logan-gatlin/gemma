@@ -5,7 +5,7 @@
       "weight": {
         "node": "falloff",
         "port": "weight",
-        "config": {"shape": "Circle", "reach": 90, "softness": 260},
+        "config": {"shape": "Circle", "reach": 90, "fadeWidth": 260},
         "inputs": {
           "place": {
             "node": "list",
@@ -70,7 +70,7 @@
               }
             }
           },
-          "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": 40}}
+          "position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": 40}}
         }
       }
     }

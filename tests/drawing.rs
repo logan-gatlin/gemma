@@ -840,7 +840,7 @@ fn bytes(live: &mut LiveGraph, node: &str, port: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
+async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     let mut engine = Engine::new().unwrap();
     engine.register("cel", library_node("cel")).await.unwrap();
     let index = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/index.js");
@@ -873,7 +873,7 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
         }))
         .unwrap()
     };
-    let size = json!({"width":100,"height":80});
+    let size = json!({"size":[100, 80]});
     let both = [("back", "drawing"), ("front", "none"), ("front", "drawing")];
     let mut live = engine.live(&graph(size.clone(), &both)).unwrap();
     let ids = ["cel".to_string()];
@@ -887,39 +887,17 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
     assert_eq!(at(&picture, 100, 70, 30), [128, 0, 128, 255]);
     assert_eq!(at(&picture, 100, 70, 50), [255, 0, 0, 255]);
 
-    let mut half = size.clone();
-    half["resolution"] = json!(0.5);
-    live.update(&graph(half, &both)).unwrap();
-    live.refresh(&ids).unwrap();
-    assert_eq!(
-        live.results()["cel"]["image"]["texture"],
-        json!({"format":"rgba8","width":50,"height":40})
-    );
-    let picture = bytes(&mut live, "cel", "image");
-    assert_eq!(at(&picture, 50, 25, 20), [255, 0, 0, 255]);
-    assert_eq!(at(&picture, 50, 35, 15), [128, 0, 128, 255]);
-
     live.update(&graph(size, &[])).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(bytes(&mut live, "cel", "image"), vec![0; 100 * 80 * 4]);
 
-    for (config, message) in [
-        (
-            json!({"width":20_000}),
-            "An image of 20000 × 1080 pixels is too large",
-        ),
-        (
-            json!({"width":10_000,"height":10_000}),
-            "The limit is 67 million pixels and 16384 on a side",
-        ),
-    ] {
-        live.update(&graph(config, &both)).unwrap();
-        live.refresh(&ids).unwrap();
-        let error = live.errors().get("cel").cloned().unwrap_or_default();
-        assert!(error.contains(message), "{error}");
-        assert_eq!(error.is_empty(), message.is_empty(), "{error}");
-        assert_eq!(live.results()["cel"]["image"], Value::Null);
-    }
+    let odd = json!({"size":[99.6, 0]});
+    live.update(&graph(odd, &both)).unwrap();
+    live.refresh(&ids).unwrap();
+    assert_eq!(
+        live.results()["cel"]["image"]["texture"],
+        json!({"format":"rgba8","width":100,"height":1})
+    );
 }
 
 const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.js';

@@ -672,7 +672,7 @@ mod tests {
         desk.worker.queue(Edit::SimulationHz(250));
         for edit in [
             connect(port(boolean, "on"), kept.clone()),
-            connect(kept.clone(), port(counter, "signal")),
+            connect(kept.clone(), port(counter, "trigger")),
             Edit::Disconnect(Socket {
                 endpoint: kept,
                 input: true,

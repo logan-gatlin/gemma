@@ -1080,7 +1080,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
             {"id":"lever","kind":"lever"},
             {"id":"edge","kind":"rising-edge"},
         ],
-        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"edge","port":"signal"}}]
+        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"edge","port":"trigger"}}]
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1194,7 +1194,7 @@ async fn scrolls_both_edges(detector: &str) {
             .unwrap();
     }
     let marked = detector != "changed";
-    let input = if marked { "signal" } else { "value" };
+    let input = if marked { "trigger" } else { "value" };
     let mut graph: Graph = serde_json::from_value(json!({
         "nodes":[{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
         "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":input}}]
@@ -1265,7 +1265,7 @@ async fn changed_keeps_its_history_when_a_cable_comes_or_goes() {
 
 #[tokio::test]
 async fn rising_edge_keeps_its_history_when_a_cable_comes_or_goes() {
-    keeps_its_history("rising-edge", "signal").await;
+    keeps_its_history("rising-edge", "trigger").await;
 }
 
 async fn keeps_its_history(detector: &str, input: &str) {
@@ -1741,7 +1741,7 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
         (json!([12345, 1.5, 999]), 1, ["12345", "1.5", "999"]),
     ] {
         graph.nodes[0].config.insert("value".into(), samples);
-        graph.nodes[1].config.insert("copies".into(), json!(copies));
+        graph.nodes[1].config.insert("count".into(), json!(copies));
         live.update(&graph).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
         let display = look(&mut live, &["r".into()], None).displays["r"].to_string();

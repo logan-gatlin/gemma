@@ -357,7 +357,7 @@ const instruments = (() => {
   const inlay = (key, value, look) =>
     new Element(pane(value, { binding: key, path: "", rules: {} }, { ...look, key }).root).size(look.width, look.height);
   function encoder(context, key, { value = sample(context, key), unit, ...rules } = {}) {
-    const { min, max, step = 0.025 } = rules, from = Number.isFinite(value) ? value : undefined;
+    const { min, max, step = 0.02 } = rules, from = Number.isFinite(value) ? value : undefined;
     return ui.row([context.ports[key]?.connected ? dial(value, rules) : knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
   }
   function addInput(input) {

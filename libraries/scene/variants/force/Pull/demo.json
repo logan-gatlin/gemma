@@ -39,7 +39,7 @@
                   "geometry": {
                     "node": "trail",
                     "port": "lines",
-                    "config": {"duration": 0.8, "width": 8},
+                    "config": {"duration": 0.8, "thickness": 8},
                     "inputs": {"points": {"node": "@bits"}}
                   },
                   "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}

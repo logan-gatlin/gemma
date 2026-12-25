@@ -5,9 +5,11 @@
   "exports": {
     ".": "./index.js",
     "./board.js": "./board.js",
+    "./drawing.js": "./drawing.js",
     "./image-file.js": "./image-file.js",
     "./pass.js": "./pass.js",
-    "./program.js": "./program.js"
+    "./program.js": "./program.js",
+    "./size.js": "./size.js"
   },
   "optionalDependencies": {
     "webgpu": "0.6.2"

@@ -47,15 +47,15 @@ function scope(history, input, output, mode) {
 }
 
 export function detector(name, shape, fires, description, icon, mode = "change") {
-  const port = mode === "change" ? "value" : "signal";
+  const rise = mode === "rise", port = rise ? "trigger" : "value";
   return {
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
     stateful: true,
     inputs: {
-      [port]: input(shape, null, `The ${port} to watch.`),
+      [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
       duration: input(number(), 0.1, "How long the pulse stays on, in seconds."),
     },
-    outputs: { pulse: output(boolean(), `On for a moment each time the ${port} ${mode === "change" ? "changes" : "turns on"}.`) },
+    outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
     execute(context) {
       const { inputs, previous, changed, tick, ticksFor, saveState, recordTrace, rest } = context;
       let until = previous?.state ?? 0;

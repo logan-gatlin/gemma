@@ -65,10 +65,10 @@
         "a": {
           "node": "falloff",
           "port": "weight",
-          "config": {"shape": "Circle", "reach": 230, "softness": 0},
+          "config": {"shape": "Circle", "reach": 230, "fadeWidth": 0},
           "inputs": {
             "place": {"node": "@grid"},
-            "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -140, "in1": 0}}
+            "position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -140, "in1": 0}}
           }
         },
         "b": 0.5
@@ -82,8 +82,8 @@
         "a": {
           "node": "falloff",
           "port": "weight",
-          "config": {"shape": "Circle", "reach": 230, "softness": 0},
-          "inputs": {"place": {"node": "@grid"}, "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 140, "in1": 0}}}
+          "config": {"shape": "Circle", "reach": 230, "fadeWidth": 0},
+          "inputs": {"place": {"node": "@grid"}, "position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 140, "in1": 0}}}
         },
         "b": 0.5
       }

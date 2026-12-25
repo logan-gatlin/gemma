@@ -8,8 +8,8 @@ const { log, max, min } = Math;
 const part = size => log(clamp(size, smallest, largest) / smallest) / log(largest / smallest);
 const sizeAt = t => smallest * (largest / smallest) ** clamp(t);
 
-function rays(size, decay, side) {
-  const paths = Array(shades).fill(""), scale = side / size, reach = speed * decay / 3;
+function rays(size, duration, side) {
+  const paths = Array(shades).fill(""), scale = side / size, reach = speed * duration / 3;
   let [x, y, vx, vy, gone] = [0.24, 0.7, 0.83, 0.557, 0];
   for (let i = 0; i < 90 && gone < reach; i++) {
     const t = min(vx > 0 ? (1 - x) / vx : -x / vx, vy > 0 ? (1 - y) / vy : -y / vy), shade = Math.floor(shades * gone / reach);
@@ -22,14 +22,14 @@ function rays(size, decay, side) {
   return paths;
 }
 
-function hall(size, decay, free, sounding) {
+function hall(size, duration, free, sounding) {
   const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
   return instruments.face(plan.width, height, p => {
     p.well(0, 0, plan.width, height);
     if (size === null) return void p.note("—");
     const side = plan.least + (plan.most - plan.least) * part(size), x = (plan.width - side) / 2, y = plan.middle - side / 2;
     p.draw.rect(x, y, side, side, { fill: glass, stroke: low, strokeWidth: 1.6 });
-    if (decay !== null) rays(size, decay, side).forEach((d, i) => {
+    if (duration !== null) rays(size, duration, side).forEach((d, i) => {
       if (d) p.draw.path(d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, mark, a, b) => `${mark}${x + Number(a)} ${y + Number(b)}`),
         { stroke: gp.fade(color, 0.9 * (1 - i / shades) ** 2), strokeWidth: 1.1 });
     });
@@ -38,14 +38,14 @@ function hall(size, decay, free, sounding) {
   });
 }
 
-function tail(decay, free, sounding) {
+function tail(duration, free, sounding) {
   const { mint, amber, low } = instruments, { width, rim, top, foot } = fade;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    const view = viewOf(decay ?? 0, 4);
+    const view = viewOf(duration ?? 0, 4);
     seconds(p, rim, foot, span, view);
-    if (decay === null) return;
-    const end = span * decay / view;
+    if (duration === null) return;
+    const end = span * duration / view;
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
     p.draw.path(bars, { stroke: sounding ? mint : low, strokeWidth: 1.7 });
@@ -65,13 +65,13 @@ export default {
   inputs: {
     sound: input(sound(), null, "The sound to put in the room."),
     size: input(number(), 12, "How large the room is, in meters."),
-    decay: input(number(), 1.5, "How long the sound lingers, in seconds."),
+    duration: input(number(), 1.5, "How long the sound lingers, in seconds."),
   },
   outputs: { sound: output(sound(), "The sound as heard in the room.") },
-  execute({ inputs: { sound, size, decay }, connected }) {
-    if (!connected.includes("sound") || size === null || decay === null) return null;
+  execute({ inputs: { sound, size, duration }, connected }) {
+    if (!connected.includes("sound") || size === null || duration === null) return null;
     return { sound: createSound("room", {
-      from: createSound("mix", { from: sound }), size: clamp(size, smallest, largest), decay: clamp(decay, briefest, longest),
+      from: createSound("mix", { from: sound }), size: clamp(size, smallest, largest), duration: clamp(duration, briefest, longest),
     }) };
   },
   actions: {
@@ -80,22 +80,22 @@ export default {
       return { size: moved(start.size, dx, way => sizeAt(from + 2 * way / (plan.most - plan.least))) };
     },
     end({ start, dx, moved }) {
-      const view = viewOf(start.decay, 4);
-      return { decay: moved(start.decay, dx, view / span, { min: briefest, max: view }) };
+      const view = viewOf(start.duration, 4);
+      return { duration: moved(start.duration, dx, view / span, { min: briefest, max: view }) };
     },
   },
   display(context) {
     const { ports } = context, sounding = ports.sound.value !== null, free = key => !ports[key].connected;
-    const [size, decay] = [["size", smallest, largest], ["decay", briefest, longest]].map(([key, from, to]) => {
+    const [size, duration] = [["size", smallest, largest], ["duration", briefest, longest]].map(([key, from, to]) => {
       const value = instruments.sample(context, key);
       return value === null ? null : clamp(value, from, to);
     });
-    const left = hall(size, decay, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
-    const right = tail(decay, free("decay"), sounding).cursor("ew-resize").onDrag(free("decay") && ui.action("end"));
+    const left = hall(size, duration, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
+    const right = tail(duration, free("duration"), sounding).cursor("ew-resize").onDrag(free("duration") && ui.action("end"));
     return [
       ui.ports(ui.row([ui.fixed(plan.width, height, left), ui.fixed(fade.width, height, right)], { gap: "joined" }), { input: "sound", output: "sound" }),
       ui.number("size", { unit: "m", min: smallest, max: largest, step: 1 }),
-      ui.number("decay", { format: "duration", min: briefest, max: longest }),
+      ui.number("duration", { format: "duration", min: briefest, max: longest }),
     ];
   },
 };

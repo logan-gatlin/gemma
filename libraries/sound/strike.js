@@ -4,8 +4,8 @@ const width = 236, height = 112, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, pace = (middle - rim) / window;
 const tones = ["#79e6bf", "#ffb45e", "#7db8ff", "#ff8f7d", "#d9b3ff", "#f2e27a"];
 
-function tail(kind, { time, feedback, decay }) {
-  if (kind === "room") return decay ?? 0;
+function tail(kind, { time, feedback, duration }) {
+  if (kind === "room") return duration ?? 0;
   if (kind === "echo") return feedback > 0 ? (time ?? 0) * Math.ceil(Math.log(faint) / Math.log(feedback)) : 0;
   return kind === "filter" ? 0.1 : 0;
 }

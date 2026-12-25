@@ -10,7 +10,7 @@
           "value": {
             "node": "spectrum",
             "port": "levels",
-            "config": {"bands": 20},
+            "config": {"count": 20},
             "inputs": {
               "sound": {
                 "node": "sound-mix",

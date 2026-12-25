@@ -67,7 +67,7 @@ export default {
     rotation: input(number(), 0, "How far the outline is turned, in degrees."),
     start: input(number(), 0, "Where on the path the mesh begins, from 0 to 1."),
     end: input(number(), 1, "Where on the path the mesh ends, from 0 to 1."),
-    curveSteps: input(number(), 8, "How many pieces each curve is cut into; more look smoother."),
+    curveSteps: input(number(), 16, "How many pieces each curve is cut into; more look smoother."),
   },
   outputs: { mesh: output(Surface, "The finished mesh.") },
   config: { join: "Sharp", view: home },

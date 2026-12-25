@@ -25,7 +25,7 @@ export default {
     const min = bothWays(config.control) ? -1 : 0, value = output("value") ?? config.value;
     return [
       plate(parted(config.control), { asked: ["Move or press", "any control or key"] }),
-      ui.ports(instruments.encoder(context, "value", { value, min, max: 1, step: 0.02 }), { output: "value" }),
+      ui.ports(instruments.encoder(context, "value", { value, min, max: 1, format: "percentage" }), { output: "value" }),
       ui.ports(ui.row([
         learn("control", { wide: config.control ? width - 44 : width }),
         ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7)))] : [],

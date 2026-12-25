@@ -3,7 +3,7 @@ import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
 const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"];
-const settings = ["center", "reach", "softness", "rotation", "tilt"];
+const settings = ["position", "reach", "fadeWidth", "rotation", "tilt"];
 
 const places = new WeakMap();
 function placesOf(elements) {
@@ -12,19 +12,19 @@ function placesOf(elements) {
 }
 
 function fieldOf(values, { shape, mode }) {
-  const { center, reach, softness, rotation, tilt } = values, line = shape === "Line";
-  if (center === null || reach === null || softness === null || line && (rotation === null || tilt === null)) return null;
+  const { position, reach, fadeWidth, rotation, tilt } = values, line = shape === "Line";
+  if (position === null || reach === null || fadeWidth === null || line && (rotation === null || tilt === null)) return null;
   return {
-    center: positionOf(center), reach, soft: Math.max(0, softness),
+    center: positionOf(position), reach, soft: Math.max(0, fadeWidth),
     normal: line ? directionOf(rotation, tilt) : null, edge: mode === "Edge",
   };
 }
 
 let given = {}, field = null;
 function sameField(values, config) {
-  const { shape, mode } = config, { center, reach, softness, rotation, tilt } = values;
-  if (given.center !== center || given.reach !== reach || given.softness !== softness || given.rotation !== rotation || given.tilt !== tilt || given.shape !== shape || given.mode !== mode) {
-    given = { shape, mode, center, reach, softness, rotation, tilt };
+  const { shape, mode } = config, { position, reach, fadeWidth, rotation, tilt } = values;
+  if (given.position !== position || given.reach !== reach || given.fadeWidth !== fadeWidth || given.rotation !== rotation || given.tilt !== tilt || given.shape !== shape || given.mode !== mode) {
+    given = { shape, mode, position, reach, fadeWidth, rotation, tilt };
     field = fieldOf(values, config);
   }
   return field;
@@ -45,7 +45,7 @@ const signs = {
     path(edge ? "M18 11V27" : "M6 12H18V27", color, 1.8);
     path(span(6, 18), color, 1.3);
   },
-  softness({ draw, path }, color, edge) {
+  fadeWidth({ draw, path }, color, edge) {
     draw.path(edge ? "M18 12L29 27H7Z" : "M18 12L29 27H18Z", { fill: color + "80" });
     path(edge ? "M18 12V27" : "M6 12H18V27", color + "70", 1.4);
     path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color, 1.8);
@@ -72,9 +72,9 @@ export default {
   </svg>`,
   inputs: {
     place: input(place, null, "The place to weigh, or a list of places."),
-    center: input(union(vector(2), vector(3)), [0, 0, 0], "Where the effect starts from."),
-    reach: input(number(), 200, "How far from the center the effect stays full."),
-    softness: input(number(), 200, "How far it takes to fade from full to nothing."),
+    position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the effect starts from."),
+    reach: input(number(), 200, "How far from its position the effect stays full."),
+    fadeWidth: input(number(), 200, "How far it takes to fade from full to nothing."),
     rotation: input(number(), 0, "The direction of the line, in degrees."),
     tilt: input(number(), 0, "How far the line leans into the depth, in degrees."),
   },
@@ -87,7 +87,7 @@ export default {
     return { weight: field && place && weightAt(field, place.position ?? place) };
   },
   all: ["place", "weight"],
-  actions: { center: pullCenter, front: pullFront, soften: pullSoft },
+  actions: { move: pullCenter, front: pullFront, soften: pullSoft },
   display(context) {
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { shape, mode } = context.config;
     const place = context.ports.place.value, spot = place?.position ?? place, places = placesOf(context.ports.place.all);
@@ -96,19 +96,19 @@ export default {
     const scope = radar({
       field, places, weights: context.output.all("weight"), chosen: context.item, hold: context.hold,
       weightAt: at => weightAt(field, at),
-      free: { soft: free("softness"), center: free("center"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
+      free: { soft: free("fadeWidth"), center: free("position"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
     });
     const rail = 91, h = radar.height / 5;
     const setting = (key, rules) => ui.number(key, { step: 1, ...rules, width: rail, height: h, inset: 32,
       sign: (p, { color }) => signs[key](p, color, mode === "Edge") });
     const sidebar = ui.column([
       ui.ports(ui.readout(spot?.[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "place" }),
-      setting("reach"), setting("softness", { min: 0 }), setting("rotation", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
+      setting("reach"), setting("fadeWidth", { min: 0 }), setting("rotation", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
     ], { gap: "joined" });
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
-        ui.vector("center", ["X", "Y", "Z"], { step: 1 }),
+        ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
       ], { gap: "tight" }),
       ui.select("shape", { options: shapes }),
       ui.select("mode", { options: modes }),

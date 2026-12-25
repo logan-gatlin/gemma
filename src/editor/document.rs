@@ -1085,7 +1085,7 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let downstream = doc.add("mix").unwrap();
         let first = doc.add("repeat").unwrap();
-        doc.set(&first, Values::from([("copies".into(), json!(1))]))
+        doc.set(&first, Values::from([("count".into(), json!(1))]))
             .unwrap();
         doc.connect(port("mix-3", "mixed"), port(&first, "list"))
             .unwrap();
@@ -1327,7 +1327,7 @@ mod tests {
     async fn removing_a_source_rechecks_downstream_shapes() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        doc.set(&repeat, Values::from([("copies".into(), json!(1))]))
+        doc.set(&repeat, Values::from([("count".into(), json!(1))]))
             .unwrap();
         doc.connect(port("color-1", "color"), port(&repeat, "list"))
             .unwrap();

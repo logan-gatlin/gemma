@@ -3377,14 +3377,14 @@ mod tests {
         worker.queue(Edit::Add("button".into(), Pos::default()));
         worker.queue(Edit::Add("counter".into(), Pos::default()));
         let output = port("button-4", "pressed");
-        for name in ["signal", "reset"] {
+        for name in ["trigger", "reset"] {
             worker.queue(Edit::Connect(
                 WireSource::EmptyInput(port("counter-5", name)),
                 output.clone(),
             ));
         }
         drain(&mut worker, &mut events, &["counter-5".into()]).await;
-        for name in ["signal", "reset"] {
+        for name in ["trigger", "reset"] {
             let input = port("counter-5", name);
             assert!(
                 worker
@@ -3454,7 +3454,7 @@ mod tests {
         worker.queue(Edit::Add("counter".into(), Pos::default()));
         worker.queue(Edit::Connect(
             WireSource::Output(port("button-4", "pressed")),
-            port("counter-5", "signal"),
+            port("counter-5", "trigger"),
         ));
         let ids = ["counter-5".to_owned()];
         worker.queue(Edit::Transport(Command::Reset));
@@ -3501,7 +3501,7 @@ mod tests {
         }
         for (from, to) in [
             (port("button-4", "pressed"), port("delay-5", "value")),
-            (port("delay-5", "value"), port("counter-6", "signal")),
+            (port("delay-5", "value"), port("counter-6", "trigger")),
         ] {
             worker.queue(Edit::Connect(WireSource::Output(from), to));
         }

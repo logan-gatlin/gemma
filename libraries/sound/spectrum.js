@@ -19,12 +19,12 @@ export default {
   </svg>`,
   inputs: {
     sound: input(sound(), null, "The sound to measure."),
-    bands: input(number(), 32, "How many parts to split the pitches into."),
+    count: input(number(), 32, "How many parts to split the pitches into."),
   },
   outputs: { levels: output(array(number()), "How loud each part is, from 0 to 1, low pitches first.") },
-  execute({ inputs: { sound, bands }, listen }) {
+  execute({ inputs: { sound, count }, listen }) {
     const heard = listen(sound);
-    return heard && bands !== null ? { levels: levels(heard, edgesOf(clamp(floor(bands), 1, most))) } : null;
+    return heard && count !== null ? { levels: levels(heard, edgesOf(clamp(floor(count), 1, most))) } : null;
   },
   display(context) {
     const { output } = context, list = output("levels");
@@ -42,7 +42,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, panel), { input: "sound", output: "levels" }),
-      ui.number("bands", { format: "integer", min: 1, max: most }),
+      ui.number("count", { format: "integer", min: 1, max: most }),
     ];
   },
 };

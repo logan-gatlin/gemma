@@ -114,8 +114,8 @@
         "config": {
           "shape": "Circle",
           "mode": "Edge",
-          "softness": 430,
-          "center": [
+          "fadeWidth": 430,
+          "position": [
             -700,
             0,
             400

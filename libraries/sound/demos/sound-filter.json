@@ -10,7 +10,7 @@
           "value": {
             "node": "spectrum",
             "port": "levels",
-            "config": {"bands": 26},
+            "config": {"count": 26},
             "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 440, "wave": "Noise"}}}
           }
         }
@@ -23,7 +23,7 @@
           "value": {
             "node": "spectrum",
             "port": "levels",
-            "config": {"bands": 26},
+            "config": {"count": 26},
             "inputs": {
               "sound": {
                 "node": "sound-filter",

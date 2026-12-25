@@ -1,7 +1,7 @@
-import { input, instruments, output, texture, ui, union, vector } from "@gemma/core";
+import { instruments, output, texture, ui } from "@gemma/core";
 import { passes, shaderOf, whole } from "./pass.js";
 import { feed, language, row, startsOf } from "./program.js";
-import { pixels, widest } from "./resample.js";
+import { pixels, sizeField, sizePort } from "./size.js";
 
 const results = {
   picture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: whole },
@@ -23,7 +23,6 @@ const start = `input image: picture, "The picture to work on.";
 fn draw(at: vec2f) -> vec4f {
   return look(image, at);
 }`;
-const measure = { name: "size", type: "vec2f", parts: ["Width", "Height"], options: { min: 1, max: widest, step: 1 } };
 function recipe({ code, initialize, also }, given, size) {
   return { ...given, code, settings: { ...given.settings, size }, implicitImages: 0, initialize: "size = settings.size; " + initialize, also };
 }
@@ -39,7 +38,7 @@ export default {
   config: { source: start, resize: false },
   inputs: ({ config }) => ({
     ...program(config.source).ports,
-    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
+    size: sizePort,
   }),
   outputs: ({ config }) => ({
     image: output(texture(), "The picture that the code makes."),
@@ -58,14 +57,13 @@ export default {
   display(context) {
     const { config, ports, output } = context, { inputs, outputs, pictures, fault } = program(config.source), [lead, ...rest] = inputs;
     const main = lead?.type === "picture" ? lead.name : null, image = output("image");
-    const size = instruments.sample(context, "size"), wired = ports.size.connected, first = pictures.map(({ name }) => ports[name].value).find(Boolean);
+    const wired = ports.size.connected, first = pictures.map(({ name }) => ports[name].value).find(Boolean);
     const strip = ui.select("resize", { labels: [instruments.extent(first), "Own size"] });
-    const face = () => size?.texture ? ui.readout(instruments.extent(size)) : row(context, measure);
     return [
       ui.ports(instruments.picturePanel(image, { fault: fault ?? undefined }), { ...main && { input: main }, output: "image" }),
       ...(main ? rest : inputs).map(field => ui.ports(row(context, field), { input: field.name })),
       ...outputs.map(({ name }) => ui.ports(ui.readout(instruments.extent(output(name))), { output: name })),
-      ui.ports(wired || !first ? face() : config.resize ? ui.column([strip, face()], { gap: "tight" }) : strip, { input: "size" }),
+      ui.ports(wired || !first ? sizeField(context) : config.resize ? ui.column([strip, sizeField(context)], { gap: "tight" }) : strip, { input: "size" }),
       page(),
     ];
   },

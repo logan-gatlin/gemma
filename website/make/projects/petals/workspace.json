@@ -5,8 +5,10 @@
         "id": "cel-1",
         "kind": "@gemma/graphics#cel",
         "config": {
-          "width": 1000,
-          "height": 760
+          "size": [
+            1000,
+            760
+          ]
         }
       },
       {
@@ -28,7 +30,7 @@
             0.0863,
             0.1059
           ],
-          "width": 10
+          "thickness": 10
         }
       },
       {

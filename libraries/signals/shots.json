@@ -9,10 +9,10 @@
     "each": {"inputs": {"value": {"node": "math", "port": "result", "config": {"op": "Floor"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": {"node": "list", "inputs": {"in0": 1, "in1": 3, "in2": 0}}}}}}}, "at": 3.05, "item": 1}
   },
   "rising-edge": {
-    "wired": {"inputs": {"signal": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+    "wired": {"inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
   },
   "counter": {
-    "counted": {"inputs": {"signal": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 2}}, "b": 0.5}}}, "at": 6.1}
+    "counted": {"inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 2}}, "b": 0.5}}}, "at": 6.1}
   },
   "delay": {
     "settled": {"inputs": {"value": 1}, "at": 1.5},
@@ -27,7 +27,7 @@
     "holding": {"inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}, "open": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 0.5}}, "b": 0.5}}}, "at": 2.2}
   },
   "previous": {
-    "wired": {"inputs": {"value": {"node": "counter", "port": "total", "inputs": {"signal": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}}}, "at": 4.2}
+    "wired": {"inputs": {"value": {"node": "counter", "port": "total", "inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}}}, "at": 4.2}
   },
   "sample": {
     "taken": {"inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}, "trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}

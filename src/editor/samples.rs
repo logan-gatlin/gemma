@@ -61,8 +61,8 @@ pub const NODES: &[(&str, &str)] = &[
         "counter",
         r#"export default {
     name: "Counter", stateful: true,
-    inputs: { signal: boolean(), reset: input(boolean(), false, "", { role: "optional" }) }, outputs: { total: number() },
-    execute: ({ inputs: { reset }, previous, rises }) => ({ total: reset ? 0 : (previous?.outputs.total ?? 0) + (rises("signal") ? 1 : 0) }),
+    inputs: { trigger: boolean(), reset: input(boolean(), false, "", { role: "optional" }) }, outputs: { total: number() },
+    execute: ({ inputs: { reset }, previous, rises }) => ({ total: reset ? 0 : (previous?.outputs.total ?? 0) + (rises("trigger") ? 1 : 0) }),
     display: ({ output }) => [ui.readout(output("total"))],
 };"#,
     ),
@@ -160,9 +160,9 @@ pub const NODES: &[(&str, &str)] = &[
         "repeat",
         r#"export default {
     name: "Repeat",
-    inputs: { list: array(any()), copies: input(number(), 2) },
-    outputs: ({ shapes, connected, config }) => ({ repeated: connected.includes("list") ? mapLength(shapes.list, n => n * config.copies) : array(number()) }),
-    execute: ({ inputs: { list, copies } }) => ({ repeated: list && list.flatMap(value => Array(copies).fill(value)) }),
+    inputs: { list: array(any()), count: input(number(), 2) },
+    outputs: ({ shapes, connected, config }) => ({ repeated: connected.includes("list") ? mapLength(shapes.list, n => n * config.count) : array(number()) }),
+    execute: ({ inputs: { list, count } }) => ({ repeated: list && list.flatMap(value => Array(count).fill(value)) }),
 };"#,
     ),
     (

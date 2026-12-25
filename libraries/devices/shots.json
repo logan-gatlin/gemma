@@ -7,8 +7,8 @@
   "notes": {
     "learning": {"lit": true},
     "keyboard": {"config": {"keyboard": "Notes on Keystation Mini 32"}},
-    "two": {"config": {"voices": 2}},
-    "many": {"config": {"voices": 32}}
+    "two": {"config": {"count": 2}},
+    "many": {"config": {"count": 32}}
   },
   "notes-out": {
     "quiet": {"config": {"device": "FluidSynth"}},
