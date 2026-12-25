@@ -7,8 +7,8 @@ import { finest, marks } from "./things.js";
 
 const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
-const past = `@group(1) @binding(3) var<storage, read> gemmaPast: array<f32>;
-@group(1) @binding(4) var<storage, read> gemmaFrom: array<f32>;
+const past = `@group(1) @binding(2) var<storage, read> gemmaPast: array<f32>;
+@group(1) @binding(3) var<storage, read> gemmaFrom: array<f32>;
 fn gemmaShifted(way: mat3x3f, now: vec3f, was: vec3f, copy: u32) -> vec4f {
   let from_ = gemmaFrom[copy];
   if (from_ < 0) { return vec4f(0); }
@@ -34,8 +34,7 @@ struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, co
 @group(0) @binding(4) var gemmaSmooth: sampler;
 @group(0) @binding(7) var gemmaTiled: sampler;
 @group(1) @binding(0) var gemmaArt: texture_2d<f32>;
-@group(1) @binding(1) var gemmaAround: texture_2d<f32>;
-@group(1) @binding(2) var<storage, read> gemmaSpots: array<GemmaSpot>;
+@group(1) @binding(1) var<storage, read> gemmaSpots: array<GemmaSpot>;
 struct GemmaPoint {
   @builtin(position) @invariant at: vec4f,
   @location(0) @interpolate(perspective, centroid) position: vec3f,

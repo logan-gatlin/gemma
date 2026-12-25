@@ -3,7 +3,7 @@ import { spots } from "./places.js";
 
 export const lightShape = struct({
   color: vector(3), intensity: number(), toward: optional(vector(3)),
-  position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()),
+  position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()), image: optional(texture()),
 }, "light");
 export const isAmbient = light => !light.toward;
 export const lightFrom = (rotation, tilt) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;
@@ -22,7 +22,7 @@ export const geometry = mesh({ position: vector(3), normal: vector(3) });
 export const placement = union(transform(2), transform(3));
 export const materialShape = struct({
   tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
-  roughness: optional(number()), metal: optional(number()), environment: optional(texture()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
+  roughness: optional(number()), metal: optional(number()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
 }, "material");
 export const objectShape = struct({
   geometry: union(geometry, spots, linesShape), placement: optional(placement), material: optional(materialShape),

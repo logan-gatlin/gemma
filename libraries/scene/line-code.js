@@ -1,10 +1,10 @@
 export const lining = (least, fine) => `
-@group(1) @binding(3) var<storage, read> gemmaKnots: array<f32>;
-@group(1) @binding(4) var<storage, read> gemmaSizes: array<f32>;
-@group(1) @binding(5) var<storage, read> gemmaPaints: array<vec4f>;
-@group(1) @binding(6) var<storage, read> gemmaStarts: array<f32>;
-@group(1) @binding(7) var<storage, read> gemmaStops: array<f32>;
-@group(1) @binding(8) var<storage, read> gemmaFades: array<f32>;
+@group(1) @binding(2) var<storage, read> gemmaKnots: array<f32>;
+@group(1) @binding(3) var<storage, read> gemmaSizes: array<f32>;
+@group(1) @binding(4) var<storage, read> gemmaPaints: array<vec4f>;
+@group(1) @binding(5) var<storage, read> gemmaStarts: array<f32>;
+@group(1) @binding(6) var<storage, read> gemmaStops: array<f32>;
+@group(1) @binding(7) var<storage, read> gemmaFades: array<f32>;
 struct GemmaLine {
   @builtin(position) at: vec4f,
   @location(0) pixel: vec2f,

@@ -51,8 +51,7 @@
                   "material": {
                     "node": "material",
                     "port": "material",
-                    "config": {"roughness": 0.18, "tint": [1, 0.773, 0.18]},
-                    "inputs": {"environment": {"node": "@landscape"}}
+                    "config": {"roughness": 0.18, "tint": [1, 0.773, 0.18]}
                   }
                 }
               },
@@ -69,8 +68,7 @@
                   "material": {
                     "node": "material",
                     "port": "material",
-                    "config": {"roughness": 0.03, "metalness": 1, "tint": [1, 0.98, 0.95]},
-                    "inputs": {"environment": {"node": "@landscape"}}
+                    "config": {"roughness": 0.03, "metalness": 1, "tint": [1, 0.98, 0.95]}
                   }
                 }
               }
@@ -84,7 +82,12 @@
                 "port": "light",
                 "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
               },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+              "in1": {
+                "node": "ambient-light",
+                "port": "light",
+                "config": {"intensity": 0.8, "color": [1, 1, 1]},
+                "inputs": {"image": {"node": "@landscape"}}
+              }
             }
           }
         }

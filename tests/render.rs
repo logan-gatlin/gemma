@@ -134,6 +134,21 @@ const STRINGS: &str = "
                 { from: links.map(link => link[0]), to: links.map(link => link[1]), opacity: links.map(() => opacity) }),
         } }),
     };";
+const ROOM: &str = "
+    import { place } from 'ROOT/libraries/scene/placing.js';
+    import { surfaceOf } from 'ROOT/libraries/scene/primitives.js';
+    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.js';
+    export default {
+        outputs: { objects: array(objectShape), lights: array(lightShape) },
+        execute() {
+            const halves = Array.from({ length: 128 }, (_, i) => i % 16 < 8 ? [0, 0.5, 0, 1] : [4, 0, 0, 1]).flat();
+            const image = createTexture({ width: 16, height: 8, format: 'rgba16f' }, Float16Array.from(halves));
+            return { lights: [{ color: [1, 1, 1], intensity: 0.5, image }], objects: [-45, 0, 45].map((turn, i) => ({
+                geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 1, 1, 1], roughness: turn ? 0 : 1, metal: turn ? 1 : 0 },
+                placement: place({ position: [100 * i - 100, 0, 0], rotation: [0, turn, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }).transform,
+            })) };
+        },
+    };";
 const AIMS: &str = "export default {
     config: { spots: [] },
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
@@ -178,6 +193,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
         ("stands", STANDS),
         ("strings", STRINGS),
         ("aims", AIMS),
+        ("room", ROOM),
         ("squares", SQUARES),
         ("objects", OBJECTS),
     ];
@@ -454,6 +470,32 @@ async fn light_above_white_stays_and_light_from_all_around_reaches_every_face() 
         for (shown, n) in image.iter().zip([&expected[..], &[1.]].concat()) {
             assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
         }
+    }
+}
+
+#[tokio::test]
+async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[12,4]});
+    let scene = Scene::default()
+        .node("render", "render", json!({}))
+        .node("room", "room", json!({}))
+        .seen_from(camera)
+        .cable("room:objects", "render:object0")
+        .cable("room:lights", "render:light0");
+    let mut plan = engine.compile(&scene.graph()).unwrap();
+    plan.run().unwrap();
+    let image = floats(
+        plan.read_buffer("render", "image", Some("rgba16f"))
+            .unwrap(),
+    );
+    for (x, expected) in [(1, [0., 0.25, 0.]), (5, [1., 0.125, 0.]), (9, [2., 0., 0.])] {
+        let shown = &image[4 * (12 + x)..][..3];
+        let mut pairs = shown.iter().zip(expected);
+        let close = pairs.all(|(&n, m)| (n - m).abs() < 0.03 * m + 1e-4);
+        assert!(close, "{x}: {shown:?}");
     }
 }
 

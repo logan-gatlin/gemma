@@ -72,7 +72,7 @@ function cast({ parts, things }, views, eye) {
     ...sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [], nearest: true,
     images: parts.map(part => part.art),
     views: views.map(({ camera, near, far }, i) => ({ area: placeOf(i, views), values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, { width: points, height: points }) })),
-    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
+    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
   }).shadows;
 }
 function placeOf(i, views) {

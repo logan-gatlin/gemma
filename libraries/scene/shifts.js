@@ -55,7 +55,7 @@ function shiftMap(camera, { width, height }, moving, old, pasts) {
     images: scene.parts.map(({ art }) => art), views: [{ values: sceneView(matrixOf(camera, scene), camera, 0, { width, height }) }],
     parts: scene.parts.map((part, i) => {
       const { normal = null, wires } = pasts.get(geometryOf(things[part.items[0]])).past;
-      return { ...drawn({ ...part, columns: { ...part.columns, normal }, wires }), code: 0, images: [i, null], solid: stageOf(part, "gemmaShift") };
+      return { ...drawn({ ...part, columns: { ...part.columns, normal }, wires }), code: 0, images: [i], solid: stageOf(part, "gemmaShift") };
     }),
   }).shifts;
 }

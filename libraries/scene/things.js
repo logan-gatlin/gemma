@@ -6,7 +6,7 @@ import { guessOf, isClosed, isFaint, surfaceOf } from "./surface.js";
 
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
 const clay = [0.84, 0.84, 0.82], white = [1, 1, 1], still = transforms.identity(3), up = [0, 0, 1], widest = 1e30, row = 32;
-export const finest = 1.5, marks = { soft: 1, art: 2, around: 4, closed: 8, repeat: 16 };
+export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, repeat: 8 };
 
 export const lit = n => light.linear(max(0, n));
 
@@ -38,8 +38,8 @@ function bodyOf(geometry, last) {
 function groupOf(groups, geometry, last, material, usual, index) {
   if (!groups.has(geometry)) groups.set(geometry, []);
   const known = groups.get(geometry), shader = material?.shader ?? usual, clear = (material?.tint[3] ?? 1) < 1;
-  const art = material?.image ?? null, around = material?.environment ?? null, soft = material?.alpha === "Blend";
-  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.around === around && g.soft === soft && g.clear === clear);
+  const art = material?.image ?? null, soft = material?.alpha === "Blend";
+  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.soft === soft && g.clear === clear);
   if (!group) {
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box) return null;
@@ -47,7 +47,7 @@ function groupOf(groups, geometry, last, material, usual, index) {
     if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw "Object " + index + " needs UVs for its material.";
     const faint = clear || body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
-      ...body, shader, art, around, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
+      ...body, shader, art, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
       cut: !!art || faint || flat, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
       flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });
@@ -70,12 +70,12 @@ function place(data, at, { x, y, z = up, origin }, eye, { core: [cx, cy, cz], ha
   return far < widest;
 }
 
-function finish(data, at, { soft, art, around, closed, columns, spots, each, line = [], middle, reach }, material, index) {
+function finish(data, at, { soft, art, closed, columns, spots, each, line = [], middle, reach }, material, index) {
   const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness = 1, metal = 0 } = material ?? {};
   data[at + 3] = index + 1;
   data[at + 7] = max(0.045, min(1, roughness));
   data[at + 11] = clamp(metal);
-  data[at + 15] = marks.soft * soft + marks.art * !!art + marks.around * !!around + marks.closed * closed + marks.repeat * !!material?.repeat;
+  data[at + 15] = marks.soft * soft + marks.art * !!art + marks.closed * closed + marks.repeat * !!material?.repeat;
   data[at + 19] = clamp(tint[3] ?? 1);
   for (let k = 0; k < 3; k++) {
     data[at + 16 + k] = lit(tint[k]);

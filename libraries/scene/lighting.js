@@ -1,4 +1,4 @@
-import { marks } from "./things.js";
+import { mirroring } from "./sky.js";
 
 export const stages = { whole: 0, apart: 1, dots: 2, again: 3 };
 export const shadowing = `
@@ -126,19 +126,11 @@ fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: 
   return 1.0;
 }`;
 
-export const lighting = `
+export const lighting = `${mirroring}
 struct GemmaLamp {
   toward: vec3f, ambient: f32, color: vec3f, power: f32, origin: vec3f, local: f32, cone: f32, first: f32, count: f32, soft: f32,
 }
 @group(0) @binding(2) var<storage, read> gemmaLamps: array<GemmaLamp>;
-fn gemmaReflection(t: GemmaThing, v: vec3f, n: vec3f, color: vec3f) -> vec3f {
-  let ray = reflect(-v, n);
-  let st = vec2f(0.5 + atan2(ray.x, ray.z) / 6.2831853, acos(clamp(ray.y, -1.0, 1.0)) / 3.14159265);
-  let f0 = mix(vec3f(0.04), color, t.metal);
-  let fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-  let lod = t.roughness * f32(textureNumLevels(gemmaAround) - 1u);
-  return fresnel * textureSampleLevel(gemmaAround, gemmaSmooth, st, lod).rgb;
-}
 fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f, soft: f32) -> vec3f {
   let nl = clamp(dot(n, l), 0.0, 1.0);
   let nv = clamp(dot(n, v), 0.0001, 1.0);
@@ -158,11 +150,12 @@ fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f, soft: f
 }
 fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: vec3f, at: vec2f, stage: u32) -> vec3f {
   var sum = vec3f(0);
-  if ((u32(t.marks) & ${marks.around}u) != 0u) { sum = gemmaReflection(t, toEye, normal, color); }
   for (var i = 0u; i < u32(gemmaView.count); i++) {
     let lamp = gemmaLamps[i];
     if (lamp.ambient > 0.0) {
-      sum += lamp.color * lamp.power * color;
+      var around = color;
+      if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color); }
+      sum += lamp.color * lamp.power * around;
       continue;
     }
     var toward = lamp.toward;

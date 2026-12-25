@@ -15,7 +15,7 @@ function traced(camera, things, last, { width, height, share, area }) {
     width, height, targets: { depth: "r32f", which: "rg32f" }, codes: [picking], tables: [scene.things, none, none], sheet: null, samples: 1, clear: [0, 0],
     images: scene.parts.map(({ art }) => art),
     views: [{ area, values: sceneView(matrixOf(camera, scene), camera, 0, { width: w, height: h }, min(camera.far, farthest)) }],
-    parts: scene.parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: stageOf(part, "gemmaPick") })),
+    parts: scene.parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: stageOf(part, "gemmaPick") })),
   });
 }
 

@@ -19,8 +19,8 @@ function kitOf({ device, flags, smoothly }) {
   const read = { buffer: { type: "read-only-storage" } }, write = { buffer: { type: "storage" } }, visibility = VERTEX | FRAGMENT;
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
-      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }),
-    skin: layout({ texture: {} }, { texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
+      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }, { texture: {} }, { texture: {} }),
+    skin: layout({ texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     level: layout({ texture: { sampleType: "depth" } }),
     gather: layout({ buffer: { type: "uniform" } }, read, read, { texture: { sampleType: "depth", multisampled: true } }),
@@ -97,11 +97,11 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
 
   const modules = [], skins = new Map(), pipes = new Map();
   for (const code of job.codes) modules.push(await moduleOf(code));
-  async function viewsOf(places) {
+  async function viewsOf(places, sharp = false) {
     const views = [];
     for (const place of places) {
       const from = place === null ? null : pictures.get(inputs[place]);
-      views.push(look(from?.item ? await filtered(batch, from) : blank));
+      views.push(look(!from?.item ? blank : sharp ? from.item.thing : await filtered(batch, from)));
     }
     return views;
   }
@@ -124,8 +124,9 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   }
 
   const tables = job.tables.map(id => ({ buffer: stored(id) })), cast = pictures.get(inputs[job.sheet])?.item;
+  const [sky, haze] = job.around ?? [null, null], around = [...await viewsOf([sky]), ...await viewsOf([haze], true)];
   const order = orderOf(kit, card, parts.reduce((end, { first, instances, copied }) => max(end, first + (copied ? 1 : instances)), 0)), scenes = [];
-  for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled]) });
+  for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled, ...around]) });
   function within([x, y, w, h]) {
     const left = max(0, floor(x)), top = max(0, floor(y));
     return [left, top, min(width, ceil(x + w)) - left, min(height, ceil(y + h)) - top];

@@ -4,6 +4,7 @@ import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";
 import { isAmbient } from "./shapes.js";
 import { drawn, shadowsOf, sceneView } from "./shadows.js";
+import { hazeOf } from "./sky.js";
 import { arrange, lit } from "./things.js";
 import { depthMatrix, scaleAt } from "./view.js";
 import { gather, measuring } from "./wgsl.js";
@@ -17,7 +18,7 @@ function lampsOf(lamps, firsts, eye) {
   lamps.forEach((lamp, i) => {
     const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0 } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
-      ...toward, Number(isAmbient(lamp)), ...color.map(lit), position ? intensity * brightness : intensity,
+      ...toward, isAmbient(lamp) && 1 + !!lamp.image, ...color.map(lit), position ? intensity * brightness : intensity,
       ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
     ], 16 * i);
   });
@@ -33,7 +34,7 @@ export function matrixOf(camera, { span: [low, high], guessed }) {
 
 const stored = memo(numbers => Float32Array.from(numbers));
 
-const picturesOf = ({ image, environment, shader } = {}) => [image, environment, ...shader?.images.map(({ picture }) => picture) ?? []].filter(Boolean);
+const picturesOf = ({ image, shader } = {}) => [image, ...shader?.images.map(({ picture }) => picture) ?? []].filter(Boolean);
 export function arrived(objects) {
   const waits = onTheirWay(objects.flatMap(thing => picturesOf(thing?.material)));
   if (!waits.size) return objects;
@@ -54,10 +55,12 @@ export function paint(camera, size, things, lamps, shader) {
   const shared = { width: size.width, height: size.height, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
   const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = pictures => pictures.map(picture => picture && at(images, picture));
+  const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(Boolean);
+  if (more.length) throw "Only one light can have a picture. Mix the pictures first";
   const { image } = draw({
-    ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, samples: 4, clear: [0],
+    ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
-      ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art, part.around]),
+      ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art]),
       ...(!part.clear && { solid: stageOf(part, "gemmaPaint"), ...(sheet && !part.wires && !part.cut && { ahead: null }) }),
       ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),
@@ -69,7 +72,7 @@ export function paint(camera, size, things, lamps, shader) {
   const maps = () => draw({
     ...shared, images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
-    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: stageOf(part, "gemmaMeasure") })),
+    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: stageOf(part, "gemmaMeasure") })),
   });
   return { image, maps };
 }

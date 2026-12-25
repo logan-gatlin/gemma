@@ -171,6 +171,7 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | | `cone` | how wide the lamp shines, in degrees |
 | | `size` | how large the light is: a length for a lamp, degrees for a sun. A larger one makes softer shadows |
 | | `shadows` | whether it throws shadows |
+| | `image` | a picture of the surroundings, for a light from everywhere. Its bright parts light the scene, and smooth objects mirror it |
 | object | `geometry` | a mesh, dots or lines |
 | | `placement` | a transform |
 | | `material` | a material |
@@ -178,7 +179,6 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | | `image` | the picture that is wrapped around |
 | | `roughness` | from 0 for a mirror to 1 for dull |
 | | `metal` | from 0 to 1 |
-| | `environment` | a picture of the surroundings, for the reflections |
 | | `alpha` | `"Cutout"` or `"Blend"` |
 | | `repeat` | whether the picture repeats |
 | | `shader` | the code of a [Surface Shader](shaders.md#shaders-for-shapes) |
