@@ -111,17 +111,15 @@ pub(super) struct Ring {
 
 impl Ring {
     pub fn input(role: gemma::Role, lit: bool) -> Self {
-        let color = match role {
-            gemma::Role::Required => Some(0xe0661a),
-            gemma::Role::Override => Some(0x14958a),
-            gemma::Role::Optional => None,
-        };
-        Self { color, lit }
+        Self {
+            color: cable::collar(Some(role)),
+            lit,
+        }
     }
 
     pub fn output(lit: bool) -> Self {
         Self {
-            color: Some(0x7a55cc),
+            color: cable::collar(None),
             lit,
         }
     }
@@ -145,85 +143,57 @@ impl Fitting {
         self.center + offset * self.scale
     }
 
-    fn disk(&self, radius: f32, background: impl Into<gpui::Background>, pen: &mut Pen) {
-        let r = px(radius * self.scale);
-        let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
-        pen.quad(fill(bounds, background).corner_radii(r));
-    }
-
-    fn shadow(&self, radius: f32, depth: f32, pen: &mut Pen) {
-        let r = px(radius * self.scale);
-        let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
-        let shadow = gpui::BoxShadow {
-            color: rgba(0x03070b8f).into(),
-            offset: pos(0., depth * self.scale),
-            blur_radius: px(depth * 1.3 * self.scale),
-            spread_radius: px(0.),
-            inset: false,
+    fn draw(&self, part: cable::Part, pen: &mut Pen) {
+        let round = |radius: f32| {
+            let r = px(radius * self.scale);
+            let bounds = Bounds::new(self.center - point(r, r), size(r * 2., r * 2.));
+            (bounds, r)
         };
-        pen.shadow(bounds, r, shadow);
-    }
-
-    fn lines(
-        &self,
-        ends: impl IntoIterator<Item = [Pos; 2]>,
-        width: f32,
-        color: u32,
-        pen: &mut Pen,
-    ) {
-        let ends = ends.into_iter().map(|ends| ends.map(|at| self.at(at)));
-        pen.lines(ends, width * self.scale, rgb(color));
-    }
-
-    fn socket(&self, pen: &mut Pen) {
-        self.disk(cable::LIP, ramp(0x636a6e, 0x353b3f), pen);
-        self.disk(11.4, ramp(0xedf0ee, 0x8e9698), pen);
-        self.disk(9.1, ramp(0x676e72, 0xe7ebea), pen);
-        self.disk(7.6, ramp(0x141a1e, 0x50595e), pen);
-        self.disk(6.0, rgb(0x1b2327), pen);
-    }
-
-    fn ring(&self, ring: Ring, pen: &mut Pen) {
-        let color = ring.color.unwrap_or(0x5f6a72);
-        if ring.lit {
-            self.disk(PORT_RADIUS + 1.75, rgb(color), pen);
-        } else if ring.color.is_some() {
-            self.disk(PORT_RADIUS + 0.5, rgb(color), pen);
-        } else {
-            self.shadow(cable::LIP, 1.35, pen);
+        match part {
+            cable::Part::Shadow {
+                radius,
+                depth,
+                blur,
+                color,
+            } => {
+                let (bounds, r) = round(radius);
+                let shadow = gpui::BoxShadow {
+                    color: rgba(color).into(),
+                    offset: pos(0., depth * self.scale),
+                    blur_radius: px(blur * self.scale),
+                    spread_radius: px(0.),
+                    inset: false,
+                };
+                pen.shadow(bounds, r, shadow);
+            }
+            cable::Part::Disk {
+                radius,
+                ramp: [from, to],
+            } => {
+                let (bounds, r) = round(radius);
+                let paint = match from == to {
+                    true => rgb(from).into(),
+                    false => ramp(from, to),
+                };
+                pen.quad(fill(bounds, paint).corner_radii(r));
+            }
+            cable::Part::Sleeve {
+                edge,
+                ramp: [from, to],
+            } => pen.polygon(edge.iter().map(|at| self.at(*at)), ramp(from, to)),
+            cable::Part::Lines { ends, width, color } => {
+                let ends = ends.iter().map(|ends| ends.map(|at| self.at(at)));
+                pen.lines(ends, width * self.scale, rgb(color));
+            }
         }
     }
 
     fn boot(&self, direction: Pos, length: f32, pen: &mut Pen) {
-        if length <= 6. {
-            return;
-        }
-        let normal = point(-direction.y, direction.x);
-        let local = |along, across| direction * along + normal * across;
-        let sleeve = [
-            local(0., -8.),
-            local(length - 2., -5.),
-            local(length, -4.5),
-            local(length, 4.5),
-            local(length - 2., 5.),
-            local(0., 8.),
-        ];
-        pen.polygon(sleeve.map(|p| self.at(p)), ramp(0x5b636a, 0x0d1217));
-        let ridges = [13., 17., 21.].into_iter().filter(|x| x + 1. < length);
-        let groove = |x| [local(x, -4.7), local(x, 4.7)];
-        let glint = |x| [local(x + 1., -4.7), local(x + 1., 2.8)];
-        self.lines(ridges.clone().map(groove), 1.3, 0x151a1f, pen);
-        self.lines(ridges.map(glint), 0.7, 0x60676c, pen);
+        cable::boot(direction, length, &mut |part| self.draw(part, pen));
     }
 
     fn cap(&self, angle: f32, turn: f32, pen: &mut Pen) {
-        self.shadow(cable::CAP, 3. - 1.5 * turn, pen);
-        self.disk(cable::CAP, ramp(0x182434, 0x0a101b), pen);
-        self.disk(9.4, ramp(0x8bbaf7, 0x285caa), pen);
-        self.disk(7.6, ramp(0x7d8893, 0x1a2229), pen);
-        let index = angle + 70_f32.to_radians() * (1. - turn);
-        let radial = pos(index.cos(), index.sin());
-        self.lines([[radial * 6.2, radial * 10.]], 2., 0xffffff, pen);
+        cable::cap(angle, turn, &mut |part| self.draw(part, pen));
     }
 
     fn loose(&self, head: Head, turn: f32, pen: &mut Pen) {
@@ -237,8 +207,8 @@ impl Fitting {
             angle,
             ref branches,
         } = mount;
-        self.ring(ring, pen);
-        self.socket(pen);
+        cable::ring(ring.color, ring.lit, &mut |part| self.draw(part, pen));
+        cable::socket(&mut |part| self.draw(part, pen));
         let offset = |x, lift| Self {
             center: self.at(pos(x, 0.)),
             scale: self.scale * cable::magnification(lift),

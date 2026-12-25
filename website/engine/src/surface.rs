@@ -1,4 +1,3 @@
-use gemma::Role;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -44,7 +43,6 @@ pub struct Anchor {
     pub input: Option<String>,
     pub output: Option<String>,
     pub at: Option<f32>,
-    pub role: Option<Role>,
 }
 
 impl Anchor {

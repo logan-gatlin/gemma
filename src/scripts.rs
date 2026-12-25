@@ -155,7 +155,14 @@ pub fn wrapped(ui: &str) -> String {
     format!("\"use strict\";\n{ui}\nreturn {{ {TOOLKIT} }};")
 }
 
-#[cfg(any(debug_assertions, target_family = "wasm"))]
+#[cfg(target_family = "wasm")]
+mod shipped {
+    pub fn code() -> super::Code {
+        super::Code::new()
+    }
+}
+
+#[cfg(all(debug_assertions, not(target_family = "wasm")))]
 mod shipped {
     use super::Code;
     use std::{fs, path::Path};
@@ -164,10 +171,9 @@ mod shipped {
         let program = std::env::current_exe().unwrap_or_default();
         let folders = [Path::new(env!("CARGO_MANIFEST_DIR"))].into_iter();
         let mut folders = folders.chain(program.parent());
+        let root = folders.find(|dir| dir.join("src/bun.js").is_file());
+        let root = root.expect("the scripts of the engine");
         let mut code = Code::new();
-        let Some(root) = folders.find(|dir| dir.join("src/bun.js").is_file()) else {
-            return code;
-        };
         for folder in ["src", "ui", "libraries/core"] {
             let entries = fs::read_dir(root.join(folder)).into_iter().flatten();
             for path in entries.flatten().map(|entry| entry.path()) {

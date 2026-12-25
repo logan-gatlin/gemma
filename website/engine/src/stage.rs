@@ -1,6 +1,8 @@
 use crate::{
-    Code, Endpoint, Engine, Error, Graph, GraphError, Interfaces, Interrupt, Kit, LiveGraph, Node,
-    Presenter, Shape, Values, editor, editor::Panel, words, wrapped,
+    Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
+    LiveGraph, Node, Presenter, Shape, Values, editor,
+    editor::{Held, Panel},
+    words, wrapped,
 };
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
@@ -27,6 +29,7 @@ struct Stage {
 struct Page {
     stages: BTreeMap<u32, Stage>,
     opened: u32,
+    held: BTreeMap<i64, Held>,
     answer: Vec<u8>,
 }
 
@@ -248,6 +251,26 @@ impl Page {
                 panel.told(&stage.graph, &stage.specs, titles, displays.collect())
             }
             "lead" => Ok(editor::lead(&read(given, 1)?)),
+            "terminals" => {
+                let (spec, title): (Interface, String) = (read(given, 1)?, read(given, 2)?);
+                Ok(editor::terminals(&spec, &title, read(given, 3)?))
+            }
+            "fittings" => Ok(editor::fittings()),
+            "hold" => {
+                let held = Held::new(read(given, 2)?)?;
+                self.held.insert(read(given, 1)?, held);
+                Ok(Value::Null)
+            }
+            "pull" => {
+                let held = self.held.get_mut(&read(given, 1)?);
+                let held = held.ok_or("nothing is held")?;
+                Ok(held.to(read(given, 2)?, read(given, 3)?))
+            }
+            "drop" => {
+                let held = self.held.remove(&read(given, 1)?);
+                let held = held.ok_or("nothing is held")?;
+                Ok(held.end(read(given, 2)?, read(given, 3)?))
+            }
             "values" => {
                 let ids: Vec<String> = read(given, 2)?;
                 let live = &mut self.stage(given)?.live;

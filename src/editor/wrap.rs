@@ -47,12 +47,8 @@ pub(super) struct Travel {
 }
 
 impl Travel {
-    fn stretch(&self) -> f64 {
+    pub fn stretch(&self) -> f64 {
         if self.x11 { X11_STRETCH } else { 1. }
-    }
-
-    pub fn distance(&self, way: gpui::Pixels) -> f64 {
-        f64::from(f32::from(way)) / self.stretch()
     }
 
     fn jump(&mut self, from: Pos, to: Pos) {
@@ -233,8 +229,8 @@ mod tests {
             x11: true,
             ..Default::default()
         };
-        let check = |travel: &Travel, way, exact: f64| {
-            let off = travel.distance(way) - exact;
+        let check = |travel: &Travel, way: gpui::Pixels, exact: f64| {
+            let off = f64::from(f32::from(way)) / travel.stretch() - exact;
             assert!(off.abs() < 1. / 64., "{exact} px and {off}");
         };
         let at = |n: i32, scale: f32| px((n * 65536) as f32 / u16::MAX as f32 / scale);
@@ -252,7 +248,7 @@ mod tests {
         travel.jump(point(0), pos(3832., 40.));
         let end = travel.observe(point(3700));
         check(&travel, end.x - at(580, 1.), -712.);
-        assert_eq!(Travel::default().distance(px(163.5)), 163.5);
+        assert_eq!(Travel::default().stretch(), 1.);
     }
 
     #[test]

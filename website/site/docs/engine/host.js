@@ -107,7 +107,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   const stacked = error => {
     try {
-      if (typeof error?.stack === "string" && !error.stack.includes("    at ")) error.stack = `${error}\n` + error.stack.split("\n").map(line => /^(.*?)@?((?:\.\/|gemma\/)[^@]*:\d+:\d+)$/.exec(line)).filter(Boolean).map(([, name, place]) => name ? `    at ${name} (${place})` : `    at ${place}`).join("\n");
+      if (typeof error?.stack === "string") error.stack = `${error}\n` + error.stack.split("\n").map(line => /^(?: *at (?:(.*) \()?|(.*)@)?(\.\/[^@()]*:\d+:\d+)\)?$/.exec(line)).filter(Boolean).map(([, first, second, place, name = first ?? second]) => name ? `    at ${name} (${place})` : `    at ${place}`).join("\n");
     } catch {}
     return error;
   };
@@ -450,6 +450,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     source,
     cap: () => JSON.parse(instances.find(Boolean).handle(["portCap"])),
   };
-  for (const name of ["graph", "look", "advance", "act", "values", "reset", "fit", "word", "card", "lead", "panel"]) calls[name] = (...given) => ask(name, ...given);
+  for (const name of ["graph", "look", "advance", "act", "values", "reset", "fit", "word", "card", "lead", "panel", "fittings", "terminals"]) calls[name] = (...given) => ask(name, ...given);
   return { calls, endless: engine.endless, start: async code => { wasm = (await WebAssembly.instantiate(code, imports)).instance.exports; } };
 }

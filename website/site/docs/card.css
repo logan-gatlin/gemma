@@ -11,6 +11,7 @@
 .node .plate + .plate { inset: 1px 1px 3.5px; border-radius: 15px; border: 0.75px solid #22283060; background: linear-gradient(#f8f9f6, #9ca2a4) border-box; }
 .node .plate + .plate + .plate { inset: 3px 3px 6px; border-radius: 13px; border: 0.8px solid #ffffff74; background: linear-gradient(#e9eae7, #c1c6c7) border-box; }
 .node .groove { position: absolute; top: 37px; bottom: 15px; width: 1.5px; border-radius: 0.75px; background: #999f9f; box-shadow: 0 1px #ffffffcf; }
+.node .window { position: absolute; border: 1px solid; border-color: #5e686b #b0b5b6 #ffffff; border-radius: 4px; background: linear-gradient(#060b0db0, #060b0d00 8px), linear-gradient(90deg, #060b0dc0, #060b0d00 4px calc(100% - 4px), #060b0dc0), #0e2a4b; }
 .node .head { position: absolute; inset: 0 0 auto; height: 32px; }
 .node .tile { position: absolute; top: 9px; width: 23px; height: 23px; margin-left: -11.5px; border-radius: 4px; background: linear-gradient(#161c1f, #3a4246); box-shadow: 0 1px 1px #ffffffd0; }
 .node .tile img { position: absolute; inset: 3.5px; width: 16px; height: 16px; }
@@ -61,12 +62,10 @@
 .node .sign > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node .sign[data-lost] > b { text-decoration: line-through; }
 .node .sign > img { flex: none; width: 9px; height: 9px; }
-.node .jack { position: absolute; isolation: isolate; width: 25px; height: 25px; margin: -12.5px; border-radius: 50%; background: url("art/jack.svg"); --ring: #5f6a72; }
-.node .jack[data-role="required"] { --ring: #e0661a; }
-.node .jack[data-role="override"] { --ring: #14958a; }
-.node .jack[data-role="output"] { --ring: #7a55cc; }
-.node .jack:is([data-role="required"], [data-role="override"], [data-role="output"]) { box-shadow: 0 0 0 2px var(--ring); }
-.node .jack:is([data-role="optional"], [data-role="spare"], [data-role="closed"]) { box-shadow: 0 1.35px 3.5px #03070b8f; }
+.node .jack { position: absolute; isolation: isolate; width: 25px; height: 25px; margin: -12.5px; border-radius: 50%; background: url("art/jack.svg"); box-shadow: var(--optional); }
+.node .jack[data-role="required"] { box-shadow: var(--required); }
+.node .jack[data-role="override"] { box-shadow: var(--override); }
+.node .jack[data-role="output"] { box-shadow: var(--output); }
 .node .jack > svg:not(.plug) { position: absolute; inset: 2px; width: 21px; height: 21px; }
 .node .jack[data-role="closed"] { background: none; box-shadow: none; }
 .node .jack > .drawing { inset: -1.5px; }

@@ -1,4 +1,5 @@
-import { Cable, ready } from "./cables.js";
+import { Cable } from "./cables.js";
+import { ready } from "./gemma.js";
 import { call } from "./live.js";
 import { still } from "./pane.js";
 import { matched, reason, shapes } from "./runs.js";

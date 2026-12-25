@@ -1,24 +1,8 @@
 import { make, plug } from "./card.js";
+import { ask } from "./gemma.js";
 
-let exports;
-const encoder = new TextEncoder(), decoder = new TextDecoder(), SVG = "http://www.w3.org/2000/svg";
-const stand = () => { throw new Error("This engine only draws cables."); };
-
-let coming;
-export const ready = () => coming ??= (async () => {
-  const imports = { page: Object.fromEntries(["open", "close", "exchange", "parts", "size", "take", "width"].map(name => [name, stand])) }, load = () => fetch(new URL("../engine/gemma.wasm", import.meta.url));
-  let made;
-  try { made = await WebAssembly.instantiateStreaming(load(), imports); } catch { made = await WebAssembly.instantiate(await (await load()).arrayBuffer(), imports); }
-  ({ instance: { exports } } = made);
-})();
-
-export function lead(given) {
-  if (!exports) return null;
-  const line = encoder.encode(JSON.stringify(["lead", given])), place = exports.room(line.length);
-  new Uint8Array(exports.memory.buffer, place, line.length).set(line);
-  const answer = exports.ask(place, line.length), [good, value] = JSON.parse(decoder.decode(new Uint8Array(exports.memory.buffer, answer, exports.answered())));
-  return good ? value : null;
-}
+const SVG = "http://www.w3.org/2000/svg";
+export const lead = given => ask("lead", given);
 
 export class Cable {
   constructor(svg) {

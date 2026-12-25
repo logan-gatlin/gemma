@@ -76,22 +76,24 @@ async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, l
     return told;
   }
   const ids = nodes.map(({ id }) => id).filter(id => desk.layouts[id]), several = ids.length > 1, sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id].size]));
-  const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, cables, sizes, groups) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, cables, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
-  const narrow = several ? nested(stacked, ids, cables, sizes, groups) : { places, size, first: size?.[0] }, [{ wires, cables: drawn }, { cables: close }] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts })), cards = {};
-  const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, cables, { ...desk.layouts, ...layouts }, wires)) }));
+  const terminals = (group, window) => calls.terminals(desk.interfaces[group.id], group.name, window);
+  const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, cables, sizes, groups, terminals) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, cables, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
+  const narrow = several ? nested(stacked, ids, cables, sizes, groups, terminals) : { places, size, first: size?.[0] }, [{ wires, cables: drawn }, { cables: close }] = [{ places, layouts }, narrow].map(({ places, layouts }) => cabled(lead, cables, places, { ...desk.layouts, ...layouts })), cards = {};
+  const frames = groups.map(group => ({ id: group.id, places: [places, narrow.places].map(at => at[group.id]), sizes: [layouts, narrow.layouts].map(at => at[group.id].size), html: html(frame(group, layouts, wires)) }));
   for (const id of ids) {
     const { kind, config, given } = desk.node(id), display = desk.displays[id], layout = desk.layouts[id], error = desk.errors[id] ?? display?.error;
     const plugged = { ...Object.fromEntries(Object.keys(given).map(port => [">" + port, [0]])), ...wires[id] };
     const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
     cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config } } })) };
   }
-  const told = { cards, frames, pictures, size, notes, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, strange: desk.strange, interfaces: desk.interfaces };
+  const told = { cards, frames, layouts, pictures, size, notes, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, strange: desk.strange, interfaces: desk.interfaces };
   await desk.close();
   return told;
 }
 
 process.on("unhandledRejection", () => {});
+const short = { driver: draws, fittings: () => calls.fittings() };
 let queue = ready;
 parentPort.on("message", ([number, example]) => {
-  queue = queue.then(() => example === "driver" ? draws() : draw(example)).catch(error => ({ problem: error?.message ?? String(error) })).then(answer => parentPort.postMessage([number, JSON.parse(JSON.stringify(answer))]));
+  queue = queue.then(() => (short[example] ?? draw)(example)).catch(error => ({ problem: error?.message ?? String(error) })).then(answer => parentPort.postMessage([number, JSON.parse(JSON.stringify(answer))]));
 });

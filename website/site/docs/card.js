@@ -1,4 +1,4 @@
-const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle"]), empty = new Set(["img", "input", "br", "hr"]);
+const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle", "use"]), empty = new Set(["img", "input", "br", "hr"]);
 const kebab = name => name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
 export const escaped = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 export const el = (tag, attrs, ...children) => ({ tag, attrs: attrs ?? {}, children: children.flat(9).filter(child => child || child === 0 || child === "") });
@@ -114,7 +114,7 @@ export function css(style) {
   return styles.get(style);
 }
 
-const fine = n => Math.round(n * 1000) / 1000;
+export const fine = n => Math.round(n * 1000) / 1000;
 const ground = fill => !fill ? "" : typeof fill === "string" ? `background:${fill};` : `background:linear-gradient(${fill.angle}deg,${fill.from},${fill.to});`;
 const boxes = new WeakMap();
 function box(command, sx, sy) {
@@ -265,14 +265,14 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
 
   return Object.assign(card, { board });
 
-  function card({ id = "", layout, display, facts, wires = {}, fault, stale, sign, held: more = {} }) {
+  function card({ id = "", layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }) {
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });
     const jack = input => port => {
-      const joined = wires[(input ? ">" : "<") + port.name];
+      const name = (input ? ">" : "<") + port.name, joined = wires[name], through = inside[name];
       return el("span", { class: "jack", "data-port": port.name, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : input ? port.unused && !joined ? "closed" : port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px`, $held: held },
         port.unused && !joined && cap && drawing(cap, given, [28 / cap.width, 28 / cap.height], measure),
         port.spare && !joined && el("svg", { viewBox: "0 0 20 20" }, el("path", { d: "M6.5 10h7M10 6.5v7", stroke: "#a1a9b9", "stroke-width": 1.6, "stroke-linecap": "round" })),
-        joined && plug(input, joined));
+        joined && plug(input, joined), through && plug(!input, through));
     };
     const [left] = layout.inner, icon = facts?.icon?.trim();
     const long = ({ input, index }) => display?.counts?.[input ? 0 : 1]?.[layout[input ? "inputs" : "outputs"][index]?.name];
@@ -283,6 +283,7 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
         el("span", { class: "tile", style: `left:${layout.hubs[0]}px` }, icon && el("img", { alt: "", src: inked(icon, "#" + (facts.accent ?? 0xffffff).toString(16).padStart(6, "0")) })),
         el("strong", { style: `left:${left}px;right:${layout.hubs[1] + 20.5}px`, title: layout.title === layout.whole ? undefined : layout.whole }, layout.title),
         fault ? el("button", { class: "badge", type: "button", style: `right:${layout.hubs[1]}px`, "aria-label": "What is wrong" }, "!") : stale ? el("span", { class: "badge late", style: `right:${layout.hubs[1]}px`, title: "The node keeps the last code that worked." }, "?") : el("i", { class: "grip", style: `right:${layout.hubs[1]}px` })),
+      layout.window && el("i", { class: "window", style: ["left", "top", "width", "height"].map((side, i) => `${side}:${fine(layout.window[i])}px`).join(";") }),
       (display?.widgets ?? []).map((shown, i) => layout.widgets[i] && widget(shown, layout.widgets[i], String(i), held)),
       layout.legends.map(({ input, index, lines, at: [x, y, w, h] }) => {
         const port = layout[input ? "inputs" : "outputs"][index];
@@ -296,18 +297,9 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
 export const content = widget => widget.type === "ports" ? content(widget.widget) : widget;
 export const boundTo = ({ press, drag, edit }) => [press?.binding, drag?.binding, edit?.binding].filter(key => key !== undefined);
 
-function boot(angle) {
-  return el("g", { transform: `rotate(${fine(angle * 180 / Math.PI)})` },
-    el("path", { d: "M0 -8L39.05 -5L41.05 -4.5V4.5L39.05 5L0 8Z", fill: "#2a3036" }),
-    el("path", { d: "M0 -7L39 -4.2V-1.5L0 -2.6Z", fill: "#59626a" }),
-    el("path", { d: "M13 -4.7V4.7M17 -4.7V4.7M21 -4.7V4.7", stroke: "#151a1f", "stroke-width": 1.3 }),
-    el("path", { d: "M14 -4.7V2.8M18 -4.7V2.8M22 -4.7V2.8", stroke: "#60676c", "stroke-width": 0.7 }));
-}
-
 export function plug(input, angles) {
-  const [first] = angles, turn = input ? first + Math.PI : first, [x, y] = [Math.cos(turn), Math.sin(turn)];
+  const turned = angle => ({ transform: `rotate(${fine(angle * 180 / Math.PI)})` });
   return el("svg", { class: "plug", viewBox: "-50 -50 100 100" },
-    angles.map(angle => boot(input ? angle + Math.PI : angle)),
-    el("circle", { r: 10.5, fill: "url(#cap-rim)" }), el("circle", { r: 9.4, fill: "url(#cap-blue)" }), el("circle", { r: 7.6, fill: "url(#cap-top)" }),
-    el("path", { d: `M${fine(6.2 * x)} ${fine(6.2 * y)}L${fine(10 * x)} ${fine(10 * y)}`, stroke: "#fff", "stroke-width": 2 }));
+    angles.map(angle => el("use", { href: input ? "#boot-input" : "#boot-output", ...turned(angle) })),
+    el("use", { href: "#cap" }), el("use", { href: "#mark", ...turned(angles[0] + (input ? Math.PI : 0)) }));
 }

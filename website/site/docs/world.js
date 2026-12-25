@@ -1,5 +1,6 @@
 import { Bench, key, measure, where } from "./bench.js";
-import { Cable, lead, ready } from "./cables.js";
+import { Cable, lead } from "./cables.js";
+import { ask, ready } from "./gemma.js";
 import { boundTo, html, make, painter, patch } from "./card.js";
 import { fresh } from "./code.js";
 import { arranged, cabled, frame, NARROW, nested, stacked } from "./floor.js";
@@ -67,10 +68,11 @@ export class Floor extends Bench {
       (spot.matches(".frame") ? this.frames : this.spotOf).set(spot.dataset.id, spot);
       this.sets.far[spot.dataset.id] = ["--x", "--y"].map(name => parseFloat(spot.style.getPropertyValue(name)));
     }
-    this.packed(example.cables);
+    if (example.laid) this.rails.far = example.laid.far;
+    this.packed(example.cables, undefined, example.laid?.close);
     this.written();
     this.fitted();
-    try { await ready(); } catch { return this.refused(); }
+    try { await Promise.all([ready(), ...this.groups.length ? ["700 16px 'Noto Sans'", "400 10.5px 'Adwaita Sans'"].map(font => document.fonts.load(font)) : []]); } catch { return this.refused(); }
     await this.open(true);
   }
 
@@ -79,8 +81,9 @@ export class Floor extends Bench {
     return this.rails[this.look][id]?.size ?? this.desk?.layouts[id]?.size ?? [offsetWidth || 300, offsetHeight || 160];
   }
   get layouts() { return { ...this.desk.layouts, ...this.rails[this.look] }; }
-  packed(cables, ids = [...this.spotOf.keys()]) {
-    this.pack = nested(stacked, ids, cables, Object.fromEntries(ids.map(id => [id, this.sizeOf(id)])), this.groups);
+  terminals = (group, window) => ask("terminals", this.desk.interfaces[group.id], group.name, window);
+  packed(cables, ids = [...this.spotOf.keys()], pack = nested(stacked, ids, cables, Object.fromEntries(ids.map(id => [id, this.sizeOf(id)])), this.groups, this.terminals)) {
+    this.pack = pack;
     this.sets.close = this.pack.places;
     this.rails.close = this.pack.layouts;
   }
@@ -110,7 +113,7 @@ export class Floor extends Bench {
     }
     const sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id]?.size ?? this.sizeOf(id)])), lost = ids.filter(id => groups.length || !this.sets.far[id]);
     if (lost.length) {
-      const { places, layouts } = nested(arranged, ids, desk.cables, sizes, groups);
+      const { places, layouts } = nested(arranged, ids, desk.cables, sizes, groups, this.terminals);
       if (groups.length) this.sets.far = places; else for (const id of lost) this.sets.far[id] = places[id];
       this.rails.far = layouts;
     }
@@ -156,7 +159,7 @@ export class Floor extends Bench {
   route() {
     const { desk } = this, { wires, cables } = cabled(lead, desk.cables, this.places, this.layouts);
     this.wires = wires;
-    for (const group of this.groups) this.frames.get(group.id).innerHTML = html(frame(group, desk.cables, this.layouts, wires));
+    for (const group of this.groups) this.frames.get(group.id).innerHTML = html(frame(group, this.layouts, wires));
     this.svg.replaceChildren(...cables.map(make));
   }
 

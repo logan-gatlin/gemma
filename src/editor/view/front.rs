@@ -6,8 +6,8 @@ use super::{
     },
     art::{Art, picture},
     bar::{Lies, cell, piece},
-    palette::{CREAM, INK, WORD},
-    rims::rims,
+    frame::{grip, headed, rims, window_keys},
+    palette::{CREAM, INK},
     *,
 };
 use futures::{StreamExt as _, channel::mpsc};
@@ -150,11 +150,13 @@ impl Front {
             )
     }
 
-    fn row(&self, own: bool, cx: &mut Context<Self>) -> Div {
-        #[allow(clippy::disallowed_methods)]
-        let close = |_: &mut Self, window: &mut Window, _: &mut Context<Self>| {
-            window.remove_window();
-        };
+    #[allow(clippy::disallowed_methods)]
+    fn close(&mut self, window: &mut Window, _: &mut Context<Self>) {
+        window.remove_window();
+    }
+
+    fn row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let name = window.is_bare().then(|| self.name.to_string());
         let keys = (!self.screens.is_empty()).then(|| self.screen_key(cx));
         row()
             .absolute()
@@ -165,24 +167,9 @@ impl Front {
             .bg(rgb(CREAM))
             .text_color(rgb(INK))
             .occlude()
-            .when(own, |s| {
-                s.on_mouse_down(MouseButton::Left, |e, window, _| {
-                    if e.click_count == 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
-                .on_mouse_down(MouseButton::Right, |e, window, _| {
-                    window.show_window_menu(e.position);
-                })
-                .child(one_line(bold(self.name.clone(), WORD)).pl(px(14.)))
-            })
-            .child(div().flex_1())
+            .child(grip(name, window, cx))
             .children(keys)
-            .when(own, |s| {
-                s.child(row().px(px(7.)).child(cross(INK, cx, close)))
-            })
+            .children(window_keys(window, cx, Self::close))
     }
 }
 
@@ -198,22 +185,21 @@ impl Touched for Front {
 
 impl Render for Front {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let own = window.is_bare();
-        let bar = own || !self.screens.is_empty();
+        let bar = window.is_bare() || !self.screens.is_empty();
         if std::mem::replace(&mut self.bar, bar) != bar && !window.is_maximized() {
             let mut extent = window.viewport_size();
             extent.height += px(if bar { BAR } else { -BAR });
             window.defer(cx, move |window, _| window.resize(extent));
         }
         let head = if bar { BAR } else { 0. };
-        tabs::set_head(head, cx);
+        headed(bar, cx);
         self.editor.update(cx, |editor, _| editor.slab.below(head));
         div()
             .relative()
             .size_full()
             .child(Self::fingers(cx))
             .child(self.editor.clone())
-            .when(bar, |s| s.child(under_bar()).child(self.row(own, cx)))
+            .when(bar, |s| s.child(under_bar()).child(self.row(window, cx)))
             .children(rims(window))
     }
 }

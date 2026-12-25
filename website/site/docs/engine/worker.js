@@ -1,7 +1,8 @@
 import { webgpu } from "./gpu.js";
 import { host } from "./host.js";
+import { width } from "./width.js";
 
-const base = new URL("../../engine/", import.meta.url), pen = new OffscreenCanvas(1, 1).getContext("2d");
+const base = new URL("../../engine/", import.meta.url);
 
 function get(place, type) {
   const ask = new XMLHttpRequest();
@@ -12,11 +13,6 @@ function get(place, type) {
     ask.send();
     return ask.status === 200 ? ask.response : null;
   } catch { return null; } finally { postMessage(false); }
-}
-
-function width(text, title) {
-  pen.font = title ? "700 16px 'Noto Sans'" : "400 10.5px 'Adwaita Sans'";
-  return Math.ceil(pen.measureText(text).width);
 }
 
 const faces = [["Noto Sans", "../../fonts/noto-bold.woff2", "700"], ["Adwaita Sans", "../fonts/adwaita.woff2", "400"]].map(async ([name, file, weight]) => {

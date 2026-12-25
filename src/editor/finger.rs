@@ -233,7 +233,7 @@ impl Editor {
             || self.slab.carries()
             || match &self.drag {
                 Some(Drag::Control(drag)) => {
-                    !matches!(drag.gesture, Gesture::Draw { click: Some(_), .. })
+                    !matches!(&drag.gesture, Gesture::Draw { draw, .. } if draw.clicks())
                 }
                 Some(Drag::Create { .. } | Drag::Wire { .. } | Drag::Item { .. }) => true,
                 _ => false,

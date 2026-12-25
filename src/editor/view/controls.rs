@@ -7,6 +7,7 @@ use crate::editor::controls::{
 use crate::editor::digits::Digits;
 use crate::editor::display::{Widget, legible};
 use crate::editor::layout::WidgetLayout;
+use crate::editor::pull::{Draw, Flick, Scrub};
 use gpui::ContentMask;
 use std::{cell::Cell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -64,17 +65,16 @@ fn drag_with_handle(
         window.prevent_default();
         let mut drag = ControlDrag {
             travel: Default::default(),
-            sent: None,
             gesture: gesture.clone(),
             bounds,
         };
-        if let Gesture::Scrub { start, .. } = &mut drag.gesture {
-            *start = e.position;
-            drag.travel = this.cursor.begin(window, cx);
-        } else if let Gesture::Flick { state, .. } = &mut drag.gesture {
-            state.start = e.position.y;
-        } else {
-            this.update_control(&mut drag, e.position, e.modifiers.shift);
+        match &mut drag.gesture {
+            Gesture::Scrub { scrub, .. } => {
+                *scrub = Scrub::at(e.position);
+                drag.travel = this.cursor.begin(window, cx);
+            }
+            Gesture::Flick { flick, .. } => *flick = Flick::at(e.position),
+            _ => this.update_control(&mut drag, e.position, e.modifiers.shift),
         }
         if !matches!(drag.gesture, Gesture::Action { press: Some(_), .. }) {
             this.drag = Some(Drag::Control(Box::new(drag)));
@@ -411,13 +411,10 @@ impl Editor {
                 if numeric {
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {
                         travel: this.cursor.begin(window, cx),
-                        sent: None,
                         gesture: Gesture::Draw {
                             field: field.clone(),
-                            press: e.position,
-                            click: Some(text.clone()),
-                            from: 0.,
-                            fine: 1.,
+                            draw: Draw::at(e.position),
+                            text: text.clone(),
                         },
                         bounds: rect.get(),
                     })));

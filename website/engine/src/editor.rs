@@ -16,6 +16,8 @@ mod panel;
 mod path;
 #[path = "../../../src/editor/ports.rs"]
 mod ports;
+#[path = "../../../src/editor/pull.rs"]
+mod pull;
 #[path = "surface.rs"]
 mod surface;
 #[path = "../../../src/editor/view/tone.rs"]
@@ -27,6 +29,7 @@ use layout::{CardLayout, Type, WidgetLayout};
 pub use panel::Panel;
 use path::{Lane, Look, WirePath};
 use ports::*;
+use pull::{Draw, Flick, Grip, Scrub, Slide};
 use surface::Anchor;
 use tone::{CHOOSE, DEAD, tone};
 use widget::Widget;
@@ -34,6 +37,7 @@ use widget::Widget;
 type Pos = Point<Pixels>;
 
 const ARROW: &str = include_str!("../../../assets/icons/expanded.svg");
+const GROUP: &str = include_str!("../../../assets/icons/group.svg");
 
 fn pos(x: f32, y: f32) -> Pos {
     point(px(x), px(y))
@@ -130,6 +134,25 @@ pub fn card(
         layout.resolve_nested(spec, |_, _| measured.next().unwrap_or_default());
         asks = false;
     }
+    let trees = widgets.iter().zip(&layout.widgets);
+    let trees = trees.map(|(widget, item)| tree(spec, widget, item));
+    let mut told = laid(spec, title, &layout);
+    told["asks"] = json!(asks);
+    told["widgets"] = trees.collect();
+    Ok(told)
+}
+
+pub fn terminals(spec: &Interface, title: &str, window: [f32; 2]) -> Value {
+    let [w, h] = window;
+    let window = Some(size(px(w), px(h)));
+    let layout = CardLayout::terminals(spec, title, window, None, &advance);
+    let mut told = laid(spec, title, &layout);
+    told["window"] = json!(self::told(layout.window()));
+    told["facts"] = json!({ "icon": GROUP, "accent": gemma::ui_metrics::IVORY });
+    told
+}
+
+fn laid(spec: &Interface, title: &str, layout: &CardLayout) -> Value {
     let ports = [(true, &spec.inputs), (false, &spec.outputs)].map(|(input, ports)| {
         let port = |(index, name): (usize, &String)| {
             let at = layout.ports.offset(input, index);
@@ -153,16 +176,129 @@ pub fn card(
             "clipped": legend.clipped, "at": told(layout.legend_bounds(legend)),
         })
     });
-    let trees = widgets.iter().zip(&layout.widgets);
-    Ok(json!({
+    json!({
         "size": [f32::from(layout.bounds.size.width), f32::from(layout.bounds.size.height)],
         "title": layout.short_title.as_deref().unwrap_or(title), "whole": title,
         "inner": sides(&|input| layout.inner(input).into()),
         "rails": sides(&|input| layout.rail(input)), "hubs": sides(&|input| layout.hub(input)),
-        "inputs": ports[0], "outputs": ports[1], "asks": asks,
+        "inputs": ports[0], "outputs": ports[1],
         "legends": legends.collect::<Vec<_>>(),
-        "widgets": trees.map(|(widget, item)| tree(spec, widget, item)).collect::<Vec<_>>(),
-    }))
+    })
+}
+
+fn area([x, y, w, h]: [f32; 4]) -> Bounds<Pixels> {
+    Bounds::new(pos(x, y), size(px(w), px(h)))
+}
+
+fn drawn(draw: impl FnOnce(&mut dyn FnMut(cable::Part))) -> Value {
+    let hex = |color: u32| format!("#{color:06x}");
+    let spot = |at: &Pos| [f32::from(at.x), f32::from(at.y)];
+    let mut parts = vec![];
+    draw(&mut |part| {
+        parts.push(match part {
+            cable::Part::Shadow {
+                radius,
+                depth,
+                blur,
+                color,
+            } => json!({ "shadow": [radius, depth, blur], "color": format!("#{color:08x}") }),
+            cable::Part::Disk { radius, ramp } => {
+                json!({ "disk": radius, "ramp": ramp.map(hex) })
+            }
+            cable::Part::Sleeve { edge, ramp } => {
+                json!({ "sleeve": edge.iter().map(spot).collect::<Vec<_>>(), "ramp": ramp.map(hex) })
+            }
+            cable::Part::Lines { ends, width, color } => {
+                let ends = ends.iter().map(|ends| ends.each_ref().map(spot));
+                json!({ "lines": ends.collect::<Vec<_>>(), "width": width, "color": hex(color) })
+            }
+        });
+    });
+    Value::Array(parts)
+}
+
+pub fn fittings() -> Value {
+    let boot = |way| drawn(|paint| cable::boot(pos(way, 0.), cable::BODY, paint));
+    let ring = |role| drawn(|paint| cable::ring(cable::collar(role), false, paint));
+    json!({
+        "socket": drawn(cable::socket), "cap": drawn(|paint| cable::cap(0., 1., paint)),
+        "boots": { "input": boot(-1.), "output": boot(1.) },
+        "rings": {
+            "required": ring(Some(Role::Required)), "override": ring(Some(Role::Override)),
+            "optional": ring(Some(Role::Optional)), "output": ring(None),
+        },
+    })
+}
+
+#[derive(Deserialize)]
+pub struct Hold {
+    how: String,
+    at: [f32; 2],
+    part: [f32; 4],
+    frame: Option<[f32; 4]>,
+    scale: f32,
+}
+
+enum Gesture {
+    Flick(Flick),
+    Slide(Slide),
+    Action(Grip),
+    Scrub(Scrub),
+    Draw(Draw),
+}
+
+pub struct Held {
+    gesture: Gesture,
+    part: Bounds<Pixels>,
+    frame: Option<Bounds<Pixels>>,
+}
+
+impl Held {
+    pub fn new(hold: Hold) -> Result<Self, String> {
+        let [x, y] = hold.at;
+        let at = pos(x, y);
+        let gesture = match hold.how.as_str() {
+            "flick" => Gesture::Flick(Flick::at(at)),
+            "slide" => Gesture::Slide(Slide::new(hold.scale)),
+            "action" => Gesture::Action(Grip::new(hold.scale)),
+            "scrub" => Gesture::Scrub(Scrub::at(at)),
+            "draw" => Gesture::Draw(Draw::at(at)),
+            other => return Err(format!("no hand can {other}")),
+        };
+        Ok(Self {
+            gesture,
+            part: area(hold.part),
+            frame: hold.frame.map(area),
+        })
+    }
+
+    pub fn to(&mut self, [x, y]: [f32; 2], shift: bool) -> Value {
+        let (at, part, frame) = (pos(x, y), self.part, self.frame);
+        let mut told = Value::Null;
+        let tell = |event| {
+            told = json!({ "event": event });
+            true
+        };
+        match &mut self.gesture {
+            Gesture::Flick(flick) => return json!({ "on": flick.to(at, part) }),
+            Gesture::Action(grip) => return json!({ "event": grip.to(at, part, frame, shift) }),
+            Gesture::Slide(slide) => slide.to(at, part, shift, tell),
+            Gesture::Scrub(scrub) => scrub.to(at, part, 1., shift, tell),
+            Gesture::Draw(draw) => draw.to(at, part, 1., shift, |event, anew| {
+                told = json!({ "event": event, "anew": anew });
+                true
+            }),
+        }
+        told
+    }
+
+    pub fn end(mut self, [x, y]: [f32; 2], on: Option<bool>) -> Value {
+        match &mut self.gesture {
+            Gesture::Flick(flick) => json!({ "on": flick.end(pos(x, y), self.part, on) }),
+            Gesture::Draw(draw) => json!({ "clicks": draw.clicks() }),
+            _ => Value::Null,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -196,7 +332,7 @@ impl Default for Lead {
 pub fn lead(lead: &Lead) -> Value {
     let [from, to] = [lead.from, lead.to].map(|[x, y]| pos(x, y));
     let lane = lead.cards.and_then(|cards| {
-        let [a, b] = cards.map(|[x, y, w, h]| Bounds::new(pos(x, y), size(px(w), px(h))));
+        let [a, b] = cards.map(area);
         Lane::between(from, to, a, b)
     });
     let path = WirePath::to_head(from, cable::Head::straight(to), lane, 1.);

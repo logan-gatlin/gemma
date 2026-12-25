@@ -1,4 +1,4 @@
-import { el, plug } from "./card.js";
+import { el, painter } from "./card.js";
 
 const feeding = (cables, id) => cables.filter(({ to }) => to.node === id).map(({ from }) => from.node);
 function deepness(ids, cables) {
@@ -31,10 +31,11 @@ export function arranged(ids, cables, sizes, { across = 96, down = 44 } = {}) {
     }
     x += wide + across;
   }
-  return { places, size: [x - across, high] };
+  return { places, size: [x - across, high], aside: across / 2 };
 }
 
 export const NARROW = { edge: 16, next: 36, roof: 24 };
+const MARGIN = 18;
 export function stacked(ids, cables, sizes, { across = 44, down = 36, most = 760, inside = false } = {}) {
   const depth = deepness(ids, cables), sorted = ids.toSorted((a, b) => depth(a) - depth(b)), tall = column => column.reduce((sum, id) => sum + sizes[id][1] + down, -down);
   const columns = [];
@@ -61,11 +62,10 @@ export function stacked(ids, cables, sizes, { across = 44, down = 36, most = 760
     }
     x += widths[i] + across;
   }
-  return { places, size: [x - across, Math.max(...columns.map(tall))], first: widths[0], columns: told };
+  return { places, size: [x - across, Math.max(...columns.map(tall))], first: widths[0], columns: told, aside: MARGIN };
 }
 
-const RAIL = 46, ROOM = { roof: 62, foot: 26, side: 26, step: 54 };
-export function nested(lay, ids, cables, sizes, groups = []) {
+export function nested(lay, ids, cables, sizes, groups = [], terminals) {
   const all = { ...sizes }, inner = new Map(), layouts = {}, places = {}, home = new Set(groups.flatMap(({ members }) => members));
   const spread = (own, options) => {
     for (const id of own) {
@@ -74,40 +74,36 @@ export function nested(lay, ids, cables, sizes, groups = []) {
     }
     return lay(own, cables.filter(({ from, to }) => own.includes(from.node) && own.includes(to.node)), all, options);
   };
-  const framed = ({ id, members, inputs = [], outputs = [] }) => {
+  const framed = group => {
+    const { id, members } = group;
     inner.set(id, null);
-    const made = spread(members.filter(id => ids.includes(id) || groups.some(group => group.id === id)), { inside: true }), high = Math.max(made.size[1], ROOM.step * (Math.max(inputs.length, outputs.length) - 1)) + ROOM.roof + ROOM.foot, wide = made.size[0] + 2 * (RAIL + ROOM.side);
-    const row = side => (name, i) => ({ name, at: [side, ROOM.roof + 20 + ROOM.step * i] });
-    inner.set(id, made);
-    all[id] = [wide, high];
-    layouts[id] = { size: all[id], inputs: inputs.map(row(RAIL / 2)), outputs: outputs.map(row(wide - RAIL / 2)) };
-    layouts[id + "/in"] = { size: [RAIL, high], inputs: [], outputs: inputs.map(row(RAIL / 2)) };
-    layouts[id + "/out"] = { size: [RAIL, high], inputs: outputs.map(row(RAIL / 2)), outputs: [] };
+    const made = spread(members.filter(id => ids.includes(id) || groups.some(group => group.id === id)), { inside: true }), layout = terminals(group, made.size.map((n, way) => n + 2 * (way ? MARGIN : made.aside)));
+    const { size: [wide, high], rails: [left, right], window, inputs, outputs } = layout;
+    inner.set(id, { ...made, at: made.size.map((n, way) => window[way] + (window[way + 2] - n) / 2) });
+    all[id] = layout.size;
+    layouts[id] = layout;
+    layouts[id + "/in"] = { size: [left, high], inputs: [], outputs: inputs };
+    layouts[id + "/out"] = { size: [right, high], inputs: outputs.map(port => ({ ...port, at: [port.at[0] - wide + right, port.at[1]] })), outputs: [] };
   };
   const top = spread([...ids, ...groups.map(({ id }) => id)].filter(id => !home.has(id)));
   const put = (made, [x, y]) => {
     for (const [id, [a, b]] of Object.entries(made.places)) {
       places[id] = [x + a, y + b];
       if (!inner.has(id)) continue;
+      const { at } = inner.get(id), { size: [wide], rails: [, right] } = layouts[id];
       places[id + "/in"] = places[id];
-      places[id + "/out"] = [x + a + all[id][0] - RAIL, y + b];
-      put(inner.get(id), [x + a + RAIL + ROOM.side, y + b + ROOM.roof]);
+      places[id + "/out"] = [x + a + wide - right, y + b];
+      put(inner.get(id), [x + a + at[0], y + b + at[1]]);
     }
   };
   put(top, [0, 0]);
   return { ...top, places, layouts };
 }
 
-export function frame({ name, id }, cables, layouts, wires) {
-  const { inputs, outputs } = layouts[id], role = port => {
-    const { to } = cables.find(({ from }) => from.node === id + "/in" && from.port === port) ?? {};
-    return layouts[to?.node]?.inputs.find(({ name }) => name === to.port)?.role ?? "override";
-  };
-  const rail = (ports, input) => ports.length > 0 && el("div", { class: input ? "node rail" : "node rail last" }, [0, 1, 2].map(() => el("i", { class: "plate" })), ports.map(({ name, at }) => {
-    const [outer, inner] = [wires[id]?.[(input ? ">" : "<") + name], wires[id + (input ? "/in" : "/out")]?.[(input ? "<" : ">") + name]];
-    return [el("span", { class: "jack", "data-port": name, "data-side": input ? "input" : "output", "data-role": input ? role(name) : "output", style: `left:${RAIL / 2}px;top:${at[1]}px` }, outer && plug(input, outer), inner && plug(!input, inner)), el("span", { class: "legend", style: `left:0;width:${RAIL}px;top:${at[1] + 16}px` }, name)];
-  }));
-  return el("div", { class: "border" }, el("strong", null, name), rail(inputs, true), rail(outputs));
+const paint = painter({});
+export function frame({ id }, layouts, wires) {
+  const layout = layouts[id], inside = [["/in", "<", ">"], ["/out", ">", "<"]].flatMap(([panel, own, other]) => Object.entries(wires[id + panel] ?? {}).filter(([port]) => port[0] === own).map(([port, joints]) => [other + port.slice(1), joints]));
+  return paint({ layout, facts: layout.facts, wires: wires[id], inside: Object.fromEntries(inside) });
 }
 
 export function cabled(lead, cables, places, layouts) {

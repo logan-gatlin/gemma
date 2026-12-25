@@ -17,6 +17,7 @@ use legends::{feet, legends};
 pub(super) use shorten::ellipsize;
 use shorten::short_title;
 use sockets::{Sockets, Span};
+pub(super) use terminals::WINDOW;
 use tracks::{Flow, Role, Tracks};
 #[cfg(not(target_family = "wasm"))]
 pub(super) use typography::Typography;

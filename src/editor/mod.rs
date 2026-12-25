@@ -32,6 +32,7 @@ mod ports;
 mod profiling;
 mod project_preview;
 mod projects;
+mod pull;
 #[cfg(test)]
 mod samples;
 mod shoot;
@@ -1209,17 +1210,17 @@ impl Editor {
         for group in &snapshot.graph.groups {
             let spare = |input, caption| Some(layout::Spare { input, caption });
             for (id, title, window, spare) in [
-                (group.id.clone(), group.name.as_str(), true, None),
                 (
-                    group.inlet(),
-                    "Inputs",
-                    false,
-                    spare(false, view::ADD_INPUT),
+                    group.id.clone(),
+                    group.name.as_str(),
+                    Some(layout::WINDOW),
+                    None,
                 ),
+                (group.inlet(), "Inputs", None, spare(false, view::ADD_INPUT)),
                 (
                     group.outlet(),
                     "Outputs",
-                    false,
+                    None,
                     spare(true, view::ADD_OUTPUT),
                 ),
             ] {

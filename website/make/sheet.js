@@ -8,12 +8,6 @@ const raw = text => ({ raw: text });
 const joined = parts => parts.flatMap((part, i) => [i && (i === parts.length - 1 ? " and " : ", "), part]).filter(Boolean);
 const jack = (role, joint) => el("span", { class: "jack", "data-role": role, "aria-hidden": "true" }, joint && plug(true, [0]));
 
-const defs = `<svg class="hidden" aria-hidden="true"><defs>
-<linearGradient id="cap-rim" x2="0" y2="1"><stop stop-color="#182434"/><stop offset="1" stop-color="#0a101b"/></linearGradient>
-<linearGradient id="cap-blue" x2="0" y2="1"><stop stop-color="#8bbaf7"/><stop offset="1" stop-color="#285caa"/></linearGradient>
-<linearGradient id="cap-top" x2="0" y2="1"><stop stop-color="#7d8893"/><stop offset="1" stop-color="#1a2229"/></linearGradient>
-</defs></svg>`;
-
 const WIDE = 192, HIGH = 42, ROOM = 1344, HEAD = 58, EDGE = 22, GAP = 14, ACROSS = 58, DOWN = 11;
 function laid({ title, id, pages }) {
   const names = pages.map(({ slug }) => slug), inner = pages.flatMap(({ page, slug }) => (page?.after ?? []).filter(name => names.includes(name)).map(from => ({ from: { node: from }, to: { node: slug } })));
@@ -88,7 +82,7 @@ export async function sheet(all, page) {
     el("head", null, raw(`<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">`),
       el("title", null, first ? "Docs of Gemma" : `${page.title}, docs of Gemma`), raw(html(el("meta", { name: "description", content: page.lead ? words(page.lead.children) : "" })).replace("></meta>", ">")),
       raw(`<link rel="icon" href="../icon.svg">\n<link rel="preload" as="font" href="../fonts/besley.woff2" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="card.css">\n<link rel="stylesheet" href="docs.css">\n<script type="module" src="reader.js"></script>`)),
-    el("body", { "data-page": page.slug, class: first ? "home" : undefined }, raw(defs), bar(all, page, !first && sections.length > 1),
+    el("body", { "data-page": page.slug, class: first ? "home" : undefined }, raw(all.defs), bar(all, page, !first && sections.length > 1),
       el("main", null,
         !first && sections.length > 1 && el("nav", { class: "ports", "aria-label": "On this page" }, el("ol", null, sections.map(({ id, said, name, level }) => el("li", { class: name ? "small" : level > 2 ? "small" : undefined }, el("a", { href: "#" + id }, el("span", null, name ?? said), jack("optional"))))), el("span", { class: "cord", "aria-hidden": "true" }, plug(false, [0]))),
         papers,

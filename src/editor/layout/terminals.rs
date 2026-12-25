@@ -1,11 +1,12 @@
 use super::*;
 
-const WINDOW: f32 = 96.;
+pub(in crate::editor) const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
+
 impl CardLayout {
     pub fn terminals(
         spec: &gemma::Interface,
         title: &str,
-        window: bool,
+        window: Option<gpui::Size<Pixels>>,
         spare: Option<Spare<'_>>,
         width: &dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
@@ -23,19 +24,22 @@ impl CardLayout {
             original: None,
         };
         let heading = width(title, Type::Title).min(px(MAX_TITLE));
-        let body = heading.max(px(if window { FIELD } else { 0. }));
+        let least = window.unwrap_or_default();
+        let body = heading.max(least.width);
         let all = [card.ports.inputs.len(), card.ports.outputs.len()].map(|n| (0..n).collect());
         let [inputs, outputs]: [Vec<usize>; 2] = all;
         let sides = [(true, inputs), (false, outputs)];
         let sides = sides.map(|(input, ports)| (card.ports.fill(input, &ports, 0.), input, ports));
-        let least = if window { WINDOW } else { 0. };
-        let lines = sides[0].0.max(sides[1].0).max(least);
+        let lines = sides[0].0.max(sides[1].0).max(least.height.into());
         let size = size(
             card.inner(true) + body + card.inner(false),
             px(BODY_TOP + lines + BODY_MARGIN),
         );
         for (tall, input, ports) in sides {
-            let spare = if window { (lines - tall) * 0.5 } else { 0. };
+            let spare = match window {
+                Some(_) => (lines - tall) * 0.5,
+                None => 0.,
+            };
             card.ports.fill(input, &ports, BODY_TOP + spare);
         }
         card.ports.width = size.width.into();
@@ -89,7 +93,7 @@ mod tests {
         window: bool,
         spare: Option<Spare>,
     ) -> CardLayout {
-        CardLayout::terminals(spec, title, window, spare, &advance)
+        CardLayout::terminals(spec, title, window.then_some(WINDOW), spare, &advance)
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { watch } from "node:fs";
 import { join } from "node:path";
 import { name, version } from "../../release/version.js";
 import { build } from "./build.js";
+import { sent } from "./headers.js";
 import { at, out, source } from "./kinds.js";
 
 const latest = { version, name, files: {} };
@@ -25,7 +26,7 @@ const { url } = Bun.serve({
   port: process.argv[2],
   idleTimeout: 0,
   async fetch(request) {
-    const { pathname } = new URL(request.url), headers = { "Cache-Control": "no-cache" };
+    const { pathname } = new URL(request.url), headers = { "Cache-Control": "no-cache", ...sent(pathname) };
     if (pathname === "/latest.json") return Response.json(latest, { headers });
     if (pathname === "/saved.js") return new Response(Bun.file(at("website/make/saved.js")), { headers });
     if (pathname === "/saved") {

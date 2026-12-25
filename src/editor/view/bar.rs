@@ -1,6 +1,7 @@
 use super::{
     super::{Tabs, tabs::Tab},
     art::{Art, picture},
+    frame::{grip, window_keys},
     palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, WORD},
     *,
 };
@@ -216,9 +217,11 @@ impl Tabs {
         if moving {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
         }
-        if self.open.is_empty() && self.ghosts.is_empty() {
+        if !self.has_bar(window) {
             return None;
         }
+        let empty = self.open.is_empty() && self.ghosts.is_empty();
+        let name = empty.then(|| "Gemma".to_owned());
         let lies = if self.at_home() {
             Lies::Front
         } else {
@@ -287,7 +290,7 @@ impl Tabs {
             .text_size(px(13.))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(home)
+            .children((!empty).then_some(home))
             .child(
                 gpui::div()
                     .flex()
@@ -301,10 +304,11 @@ impl Tabs {
                     .children(tabs)
                     .children(lifted),
             )
-            .child(div().flex_1())
+            .child(grip(name, window, cx))
             .child(notes.flex_none().max_w(gpui::relative(0.5)))
             .child(self.offer(false, cx))
-            .children(self.plate_key(cx));
+            .children(self.plate_key(cx))
+            .children(window_keys(window, cx, Self::quit));
         Some(bar)
     }
 }

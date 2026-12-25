@@ -1044,7 +1044,7 @@ mod tests {
             let specs = self.doc.interfaces(&self.doc.routes());
             let group = self.doc.graph.group(&id).unwrap().clone();
             for card in [&id, &group.inlet(), &group.outlet()] {
-                let window = *card == id;
+                let window = (*card == id).then_some(layout::WINDOW);
                 let layout = CardLayout::terminals(&specs[card], "", window, None, &|_, _| px(60.));
                 self.layouts.insert(card.clone(), layout);
             }

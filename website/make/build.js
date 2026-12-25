@@ -1,10 +1,12 @@
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { name, version } from "../../release/version.js";
 import { docs } from "./docs.js";
 import { engine } from "./engine.js";
 import { drawing } from "./faces.js";
-import { at, families, homes, out, read, store, text } from "./kinds.js";
+import { headers } from "./headers.js";
+import { at, families, homes, out, read, root, store, text } from "./kinds.js";
 
 const within = folder => existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)) : [];
 const count = project => read(at("website/make/projects", project, "workspace.json")).graph.nodes.length;
@@ -68,6 +70,7 @@ export async function build() {
   const files = new Map(), site = at("website/site");
   for (const path of within(site)) files.set(path, { from: join(site, path) });
   files.set("index.html", { text: page() });
+  files.set("_headers", { text: headers });
   const wrong = engine(files), missing = gallery(files);
   for (const [path, file] of files) put(path, file);
   const laid = new Set(files.keys()), troubles = await docs(files);
@@ -75,6 +78,10 @@ export async function build() {
   for (const path of within(out)) if (!files.has(path)) rmSync(join(out, path));
   if (missing) wrong.push(`${missing} nodes are not drawn yet: just website-cards`);
   if (!await drawing()) wrong.push("There is no graphics driver here, so the docs have no pictures");
+  for (const path of files.keys()) {
+    const body = readFileSync(join(out, path)), place = [root, homedir()].find(place => body.includes(place));
+    if (place) wrong.push(`${path} says where it was built: ${place}`);
+  }
   wrong.push(...troubles);
   for (const trouble of wrong) console.log(trouble);
   return wrong;

@@ -1,0 +1,139 @@
+use super::{
+    kit::{bold, icon_button, one_line, row},
+    palette::WORD,
+    print,
+};
+use crate::editor::{BAR, tabs::set_head};
+use gpui::{
+    App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window, WindowButton,
+    WindowButtonLayout, canvas, div, prelude::*, px,
+};
+use std::mem::take;
+
+const GRIP: f32 = 48.;
+const RIM: f32 = 5.;
+const CORNER: f32 = 14.;
+
+pub(in crate::editor) fn rims(window: &Window) -> Vec<Div> {
+    if !window.is_bare() || window.is_maximized() || window.is_fullscreen() {
+        return vec![];
+    }
+    let rim = |edge: ResizeEdge, cursor: CursorStyle| {
+        div().absolute().occlude().cursor(cursor).on_mouse_down(
+            MouseButton::Left,
+            move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            },
+        )
+    };
+    let across = CursorStyle::ResizeLeftRight;
+    let down = CursorStyle::ResizeUpDown;
+    let falls = CursorStyle::ResizeUpLeftDownRight;
+    let rises = CursorStyle::ResizeUpRightDownLeft;
+    let corner = |edge, cursor| rim(edge, cursor).size(px(CORNER));
+    vec![
+        rim(ResizeEdge::Left, across)
+            .left_0()
+            .top_0()
+            .bottom_0()
+            .w(px(RIM)),
+        rim(ResizeEdge::Right, across)
+            .right_0()
+            .top_0()
+            .bottom_0()
+            .w(px(RIM)),
+        rim(ResizeEdge::Top, down)
+            .left_0()
+            .right_0()
+            .top_0()
+            .h(px(RIM)),
+        rim(ResizeEdge::Bottom, down)
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(RIM)),
+        corner(ResizeEdge::BottomLeft, rises).left_0().bottom_0(),
+        corner(ResizeEdge::BottomRight, falls).right_0().bottom_0(),
+    ]
+}
+
+pub(in crate::editor) fn headed(bar: bool, cx: &mut App) {
+    set_head(if bar { BAR } else { 0. }, cx);
+}
+
+pub(super) fn grip(
+    name: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement + use<> {
+    let name = name.map(|name| one_line(bold(name, WORD)).pl(px(14.)));
+    let bar = row().h_full().flex_1().min_w_0().children(name);
+    if !window.is_bare() {
+        return bar.into_any_element();
+    }
+    let held = window.use_keyed_state("grip", cx, |_, _| false);
+    let moves = held.clone();
+    let follow = canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                let held = phase.capture() && moves.update(cx, |held, _| take(held));
+                if held && e.pressed_button == Some(MouseButton::Left) {
+                    window.start_window_move();
+                }
+            });
+        },
+    );
+    bar.min_w(px(GRIP))
+        .child(follow.size_0())
+        .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+            let twice = e.click_count == 2;
+            held.update(cx, |held, _| *held = !twice);
+            if twice {
+                window.zoom_window();
+            }
+        })
+        .on_mouse_down(MouseButton::Right, |e, window, _| {
+            window.show_window_menu(e.position);
+        })
+        .into_any_element()
+}
+
+pub(super) fn window_keys<T: 'static>(
+    window: &Window,
+    cx: &Context<T>,
+    close: fn(&mut T, &mut Window, &mut Context<T>),
+) -> Option<print::Div> {
+    if !window.is_bare() {
+        return None;
+    }
+    let able = window.window_controls();
+    let layout = cx.button_layout();
+    let layout = layout.unwrap_or_else(WindowButtonLayout::linux_default);
+    let wanted = layout.left.into_iter().chain(layout.right).flatten();
+    let wanted: Vec<_> = wanted.collect();
+    let smaller = able.minimize && wanted.contains(&WindowButton::Minimize);
+    let larger = able.maximize && wanted.contains(&WindowButton::Maximize);
+    let square = if window.is_maximized() {
+        "restore.svg"
+    } else {
+        "enlarge.svg"
+    };
+    let smaller = smaller.then(|| {
+        icon_button("minimize.svg", 11., cx, |_: &mut T, window, _| {
+            window.minimize_window();
+        })
+    });
+    let larger = larger.then(|| {
+        icon_button(square, 11., cx, |_: &mut T, window, _| {
+            window.zoom_window();
+        })
+    });
+    let keys = row().flex_none().h_full().pl(px(8.)).pr(px(6.)).gap(px(2.));
+    Some(
+        keys.children(smaller)
+            .children(larger)
+            .child(icon_button("close.svg", 11., cx, close)),
+    )
+}

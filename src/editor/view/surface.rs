@@ -3,8 +3,9 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::{Controls, Field, Frame, Gesture, Grip, Input, Target},
+    controls::{Controls, Field, Frame, Gesture, Input, Target},
     display::{Display, legible},
+    pull::{Grip, Slide},
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
 };
@@ -202,7 +203,8 @@ impl Tree<'_> {
                         data: data.clone(),
                         press: Some(button),
                         joins: *joins,
-                        grip: Grip::new(scale, None),
+                        grip: Grip::new(scale),
+                        frame: None,
                     },
                     cx,
                 );
@@ -348,7 +350,7 @@ impl Tree<'_> {
             let gesture = match drag {
                 SurfaceDrag::Flick { binding } => Gesture::Flick {
                     target: Target::new(self.node, binding),
-                    state: Default::default(),
+                    flick: Default::default(),
                 },
                 SurfaceDrag::Action {
                     name,
@@ -359,13 +361,12 @@ impl Tree<'_> {
                     data: data.clone(),
                     press: None,
                     joins: 0.,
-                    grip: Grip::new(scale, (!follows).then(|| self.frame.clone())),
+                    grip: Grip::new(scale),
+                    frame: (!follows).then(|| self.frame.clone()),
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
                     field: field(binding, "", rules),
-                    start: Pos::default(),
-                    along: None,
-                    pull: Default::default(),
+                    scrub: Default::default(),
                 },
                 SurfaceDrag::Slide {
                     binding,
@@ -373,7 +374,7 @@ impl Tree<'_> {
                     rules,
                 } => Gesture::Slide {
                     field: field(binding, path, rules),
-                    grip: Grip::new(scale, None),
+                    slide: Slide::new(scale),
                 },
             };
             el = controls::draggable(el, gesture, cx);

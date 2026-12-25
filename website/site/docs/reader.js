@@ -1,7 +1,8 @@
 import { Bench } from "./bench.js";
 import { known, still } from "./pane.js";
 import { atlas, reached } from "./atlas.js";
-import { Cable, ready } from "./cables.js";
+import { Cable } from "./cables.js";
+import { ready } from "./gemma.js";
 import { finder } from "./finder.js";
 import { fits } from "./fits.js";
 import { mends } from "./mend.js";

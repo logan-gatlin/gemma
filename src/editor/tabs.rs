@@ -1,5 +1,5 @@
 use super::{
-    BAR, Editor,
+    Editor,
     disk::same_file,
     finger::{Finger, Touched},
     motion::{self, Slide, TRAVEL},
@@ -8,8 +8,8 @@ use super::{
     stash::Refusal,
     view::{
         Command, Exit,
+        frame::{headed, rims},
         offer::{Offer, Restart},
-        rims::rims,
     },
 };
 use crate::release::{self, Next};
@@ -47,8 +47,7 @@ struct Head(f32);
 impl Global for Head {}
 
 pub(super) fn head(cx: &App) -> f32 {
-    let bar = if opened(cx).is_empty() { 0. } else { BAR };
-    cx.try_global::<Head>().map_or(bar, |head| head.0)
+    cx.try_global::<Head>().map_or(0., |head| head.0)
 }
 
 pub(super) fn set_head(head: f32, cx: &mut App) {
@@ -138,11 +137,7 @@ impl Tabs {
         super::view::paper::prepare();
         let tabs = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            let asked = tabs.update(cx, |tabs, cx| {
-                tabs.next = None;
-                tabs.agreed = Some(HashSet::new());
-                tabs.may_quit(window, cx)
-            });
+            let asked = tabs.update(cx, |tabs, cx| tabs.asked_to_quit(window, cx));
             asked.unwrap_or(true)
         });
         let mut left = projects::Bar::last();
@@ -601,6 +596,22 @@ impl Tabs {
         })
     }
 
+    fn asked_to_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.next = None;
+        self.agreed = Some(HashSet::new());
+        self.may_quit(window, cx)
+    }
+
+    pub(super) fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asked_to_quit(window, cx) {
+            self.leave(window);
+        }
+    }
+
+    pub(super) fn has_bar(&self, window: &Window) -> bool {
+        window.is_bare() || !self.open.is_empty() || !self.ghosts.is_empty()
+    }
+
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let others = self.open.iter().filter_map(|tab| tab.editor.as_ref());
         let others = others.filter(|editor| **editor != self.front);
@@ -737,6 +748,7 @@ impl Touched for Tabs {
 
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        headed(self.has_bar(window), cx);
         div()
             .relative()
             .size_full()

@@ -9,6 +9,7 @@ import { reason, reel, running } from "../site/docs/runs.js";
 import { face } from "./faces.js";
 import { at, homes, source, text } from "./kinds.js";
 import { markdown, words } from "./markdown.js";
+import { plugs } from "./plugs.js";
 
 const ending = process.env.GEMMA_ENDING ?? "";
 export const home = ending ? "index" + ending : "./";
@@ -287,6 +288,7 @@ class Page {
     example.id = this.next();
     this.examples.push(example);
     const drawn = await face({ nodes: example.nodes, cables: example.cables, groups: example.groups, channels: example.channels, files: example.files, time: example.time, positions });
+    if (example.groups?.length) example.laid = { far: drawn.layouts, close: drawn.narrow };
     const { size = [0, 0], narrow, cards = {}, frames = [], cables = "", close = "" } = drawn, px = n => n + "px", rope = (name, [wide, high], drawn) => raw(`<svg class="cables ${name}" width="${wide}" height="${high}" aria-hidden="true">${drawn}</svg>`);
     return { floor: el("figure", { class: "floor", id: example.id, "data-role": example.role }, this.troubled(block.line, drawn),
       narrow && el("div", { class: "canvas", style: `--wide:${px(size[0])};--high:${px(size[1])};--first:${px(narrow.first)};--tall:${px(narrow.size[1])};--next:${px(narrow.columns?.length > 1 ? NARROW.next : 0)}` }, el("div", { class: "world" },
@@ -431,7 +433,9 @@ export async function docs(files) {
     const name = keyOf(sign);
     if (/[.(]/.test(sign) && !all.names[name]) all.names[name] = { to: `${page.to}#${id}`, sign, on: page.title, said };
   }
-  const { sheet } = await import("./sheet.js");
+  const { sheet } = await import("./sheet.js"), { defs, jack } = await plugs();
+  Object.assign(all, { defs });
+  files.set("docs/art/jack.svg", { text: jack });
   for (const page of all.pages.values()) files.set(`docs/${page.slug}.html`, { text: "<!doctype html>\n" + html(await sheet(all, page)) + "\n" });
   const assets = join(from, "examples", "assets");
   if (existsSync(assets)) for (const file of readdirSync(assets)) files.set("docs/assets/" + file, { from: join(assets, file) });
