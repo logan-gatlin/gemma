@@ -533,6 +533,38 @@ async fn isolated_previews_preserve_media() {
 }
 
 #[tokio::test]
+async fn a_face_that_read_the_last_picture_gets_the_next_one_at_once() {
+    let mut engine = editor();
+    let source = r#"
+        let runs = 0;
+        export default {
+            config: { red: 0 }, outputs: { image: texture() },
+            execute: ({ config: { red } }) => ({ image: createTexture({ width: 1, height: 1 }, [red, 0, 0, 255]) }),
+            display({ output }) {
+                runs++;
+                return [ui.field(gp.text(glance(output("image"))?.data[0] + " in run " + runs))];
+            },
+        }"#;
+    engine.register("n", source).await.unwrap();
+    let graph = |red: u32| -> Graph {
+        serde_json::from_value(json!({"nodes":[{"id":"n","kind":"n","config":{"red":red}}]}))
+            .unwrap()
+    };
+    let mut live = engine.live(&graph(0)).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    for (red, run) in [(1, 2), (2, 3), (3, 4)] {
+        live.update(&graph(red)).unwrap();
+        live.step().unwrap();
+        let frame = live.prepare_frame(&["n".into()], None, false, None)(&mut presenter).unwrap();
+        let shown = frame.displays["n"].get();
+        assert!(
+            shown.contains(&format!("\"{red} in run {run}\"")),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
     let mut engine = editor();
     let source = r#"

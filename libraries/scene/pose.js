@@ -6,7 +6,7 @@ import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { bounded, drawnAt, moved, part, placeOf, placesOf, point, spots, whole } from "./places.js";
+import { bounded, drawnAt, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
 import { glass } from "./rows.js";
@@ -130,7 +130,7 @@ export default {
     <path d="M2 10.5H7V15.5H2Z"/><path d="M11.4 2 16 5.2 12.8 9.8 8.2 6.6Z" fill="currentColor"/><path d="M9.5 13.5h6M13.2 11.2l2.3 2.3-2.3 2.3" stroke-linecap="round"/>
   </svg>`,
   inputs: {
-    items: input(union(drawing(), array(union(drawing(), piece)), spots, array(point)), null, "The drawings, text pieces or places to change."),
+    items: input(union(drawing(), array(union(drawing(), piece)), spotsShape), null, "The drawings, text pieces or places to change."),
     strength: input(union(number(), array(union(number(), literal(null)))), 1, "How much of the change each item gets, from 0 to 1."),
     move: input(union(vector(2), vector(3)), [0, 0, 0], "How far the items move."),
     rotation: input(union(number(), vector(3)), [0, 0, 0], "How far each item is turned, in degrees."),
@@ -185,7 +185,7 @@ export default {
     const made = missing || !drawn ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
     const told = veiled || !given ? null : given.layers ? "Drawing"
-      : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
+      : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(withoutGaps(given).length, "place");
     const axes = ["X", "Y", "Z"], used = !veiled && drawn ? 2 : 3;
     return [ui.row([
       ui.column([

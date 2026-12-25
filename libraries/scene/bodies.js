@@ -1,9 +1,9 @@
 import { atMost, color, createPoints, number, optional, transforms, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
-import { breadth } from "./dots.js";
+import { breadth, onlyDots } from "./dots.js";
 import { numbersOf } from "./moved.js";
-import { placesOf, whole } from "./places.js";
+import { placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
 import { product, row, rowOf, rowsOf, still, transformAt } from "./recipe.js";
 import { listOf } from "./shapes.js";
 import { once } from "./surface.js";
@@ -35,13 +35,14 @@ export function onCard(things) {
 }
 
 const idsOf = ({ points } = {}) => points?.id === "number";
+const empty = { rows: [], count: 0, length: 1 };
 const partOf = once(thing => {
-  const geometry = geometryOf(thing), recipe = recipeOf(geometry), dots = !isMesh(geometry) && !geometry.links;
-  const own = dots ? rowsOf(placesOf(geometry), [0, 0, 0]) : recipe?.rows ?? still, named = dots ? geometry : recipe?.places[0];
-  const rows = thing.placement ? product(rowOf(thing.placement), own) : own, base = recipe?.base ?? geometry;
+  const geometry = geometryOf(thing), recipe = recipeOf(geometry), dots = !isMesh(geometry) && !geometry.links, named = dots ? withoutGaps(geometry) : recipe?.places[0];
+  const own = dots ? rowsOf(placesOf(named), [0, 0, 0]) : recipe?.rows ?? still, rows = thing.placement ? product(rowOf(thing.placement), own) : own;
+  const base = recipe?.base ?? geometry, count = rows.length / row;
   return {
-    rows, dots, copied: !!recipe, count: rows.length / row, form: dots ? round : base.links || base.vertices ? formOf(base) : null,
-    ids: idsOf(named) ? numbersOf(named, "id") : null, each: recipe?.each ?? 1,
+    rows, dots, copied: !!recipe, count, length: dots ? geometry.length : count, seats: dots ? seatsOf(geometry) : null,
+    form: dots ? round : base.links || base.vertices ? formOf(base) : null, ids: idsOf(named) ? numbersOf(named, "id") : null, each: recipe?.each ?? 1,
   };
 });
 
@@ -60,14 +61,17 @@ function settle(rows, at, start, stretch, i) {
 }
 
 export const gathered = once(given => {
-  const things = listOf(given), parts = things.map(thing => thing && partOf(thing)), count = parts.reduce((sum, part) => sum + (part?.count ?? 0), 0);
+  const things = listOf(given), parts = things.map(thing => thing ? partOf(thing) : empty), count = parts.reduce((sum, part) => sum + part.count, 0);
   atMost(count, most, "objects");
   const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1);
-  const scale = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count), forms = new Map();
+  const scale = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count), forms = new Map(), seats = [];
   let i = 0, tinted = false, faded = false;
-  for (const part of parts) if (part) {
+  for (const part of parts) {
+    const own = new Array(part.length).fill(-1);
+    seats.push(own);
     if (part.form) forms.set(part.form.form, part.form);
     for (let k = 0, at = 0; k < part.count; k++, i++, at += row) {
+      own[part.seats?.[k] ?? k] = i;
       settle(part.rows, at, start, stretch, i);
       form[i] = part.form?.form ?? -1;
       if (part.ids) id[i] = part.each * part.ids[Math.floor(k / part.each)] + k % part.each;
@@ -80,7 +84,7 @@ export const gathered = once(given => {
   }
   const looks = { scale, ...(tinted && { color }), ...(faded && { opacity }) };
   return {
-    things, parts, count, forms, asked: createPoints(asked, { start, stretch, form, id }, count),
+    things, parts, count, forms, seats, order: seats.flat(), asked: createPoints(asked, { start, stretch, form, id }, count),
     looks: createPoints(Object.fromEntries(Object.keys(looks).map(name => [name, whole[name]])), looks, count),
   };
 });
@@ -123,11 +127,11 @@ function turned(body, at, way) {
   way[6] = 2 * (x * z + w * y), way[7] = 2 * (y * z - w * x), way[8] = 1 - 2 * (x * x + y * y);
 }
 
-export function placed({ things, parts, count, asked, looks }, body, id) {
+export function placed({ things, parts, count, seats, order, asked, looks }, body, id) {
   const { stretch } = bodiesOf(asked), position = new Float64Array(3 * count), rotation = new Float64Array(3 * count), way = new Float64Array(9);
   const all = new Float64Array(row * count);
   let i = 0;
-  for (const part of parts) if (part) {
+  for (const part of parts) {
     if (!part.dots) all.set(part.rows, row * i);
     for (const end = i + part.count; i < end; i++) {
       const at = wide * i, to = row * i, own = 9 * i;
@@ -142,21 +146,18 @@ export function placed({ things, parts, count, asked, looks }, body, id) {
       rotation[3 * i + 2] = free ? atan2(way[1], way[0]) * degrees : 0;
     }
   }
-  const spots = createPoints({ position: vector(3), rotation: vector(3), ...looks.points }, { position, rotation, ...looks.columns }, count);
+  const table = createPoints({ position: vector(3), rotation: vector(3), ...looks.points, id: number() }, { position, rotation, ...looks.columns, id }, count);
+  const places = order.length > count ? rowsAt(table, order) : table;
   let first = 0;
   const objects = things.map((thing, i) => {
     if (!thing) return null;
     const { dots, copied } = parts[i], from = first, { placement, rig, ...rest } = thing.geometry ? thing : { geometry: thing };
     first += parts[i].count;
-    if (dots) return { ...rest, geometry: parts[i].count === count ? spots : cut(spots, from, first) };
+    if (dots) return { ...rest, geometry: onlyDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
     const own = all.subarray(row * from, row * first);
     return copied ? { ...rest, geometry: copiesAt(rest.geometry, own) } : { ...rest, placement: transformAt(own, 0) };
   });
-  return { objects, places: createPoints({ ...spots.points, id: number() }, { ...spots.columns, id }, count) };
+  return { objects, places };
 }
-
-const widthOf = ({ items, length }) => items ? length : 1;
-const cut = (table, from, to) => createPoints(table.points, Object.fromEntries(Object.entries(table.points).map(([name, type]) =>
-  [name, columnOf(table, name).subarray(widthOf(type) * from, widthOf(type) * to)])), to - from);
 
 export const unmoved = given => listOf(given).map(thing => !thing || thing.geometry ? thing : { geometry: thing });

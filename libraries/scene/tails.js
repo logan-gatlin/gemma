@@ -3,7 +3,7 @@ import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { onlyDots, tableOf, told } from "./dots.js";
 import { numbersOf } from "./moved.js";
 import { bindings, each, group, settings, threeOf } from "./on-card.js";
-import { placesOf, usable } from "./places.js";
+import { seatsOf, usable, withoutGaps } from "./places.js";
 import { around } from "./surface.js";
 
 const { ceil, log2, max } = Math, most = 500_000, none = new Float32Array(8), wide = 5;
@@ -84,9 +84,9 @@ function climbs(ids, count = ids.length) {
   for (let i = 1; i < count; i++) if (!(ids[i] > ids[i - 1])) return false;
   return true;
 }
-function namesOf(places) {
+function namesOf(places, seats) {
   const own = places.points.id === "number" && numbersOf(places, "id");
-  return own && (climbs(own) || new Set(own).size === own.length) ? own : Float64Array.from({ length: places.length }, (_, i) => i);
+  return own && (climbs(own) || new Set(own).size === own.length) ? own : Float64Array.from(seats ?? { length: places.length }, (seat, i) => seat ?? i);
 }
 
 function follow({ rows, live, tick: last }, ids, tick, span) {
@@ -132,9 +132,9 @@ function boxesOf(old, given, table, tick, span) {
 }
 
 export function trailed(elements, state, { span, width, ticks }) {
-  const given = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length: live } = given;
+  const all = withoutGaps(elements), given = usable(onlyDots(all)), { length: live } = given;
   atMost(live, most, "points");
-  const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(elements.points ? elements : given), tick, span);
+  const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
   if (!count) return { state: { ...bare, tick }, lines: { points: createPoints(copy, { position: [], scale: [], color: [], opacity: [] }, 0), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
   const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, groups = ceil(count / group);
   const kept = computeColumns({

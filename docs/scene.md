@@ -206,8 +206,15 @@ Makes a camera for the node Render.
 
 It is imported from `@gemma/scene`, and so is `cameraShape`, the kind for the output.
 
-- `position` is where the camera stands, `target` is what it looks at, and `up` is the direction that is up in the picture.
-- `lens` is `"Perspective"` or `"Orthographic"`. The second makes far things as large as near ones.
-- `angle` is how wide a perspective camera looks, in degrees. `height` is how much an orthographic one sees from the bottom to the top.
-- `frame` is the size of the picture.
-- `clip` is the nearest and the farthest distance that can be seen.
+Each field can be left out. Then it has the value in the last column.
+
+| Field | What it is | Without it |
+| --- | --- | --- |
+| `position` | where the camera stands | `[500, 400, 700]` |
+| `target` | what it looks at | `[0, 0, 0]` |
+| `up` | the direction that is up in the picture | `[0, 1, 0]` |
+| `lens` | `"Perspective"` or `"Orthographic"`. The second makes far things as large as near ones | `"Perspective"` |
+| `angle` | how wide a perspective camera looks, in degrees | `40` |
+| `height` | how much an orthographic camera sees from the bottom to the top | `600` |
+| `frame` | the size of the picture | `[1920, 1080]` |
+| `clip` | the nearest and the farthest distance that can be seen | `[10, 100000]` |

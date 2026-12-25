@@ -224,7 +224,7 @@ Draws a picture with a shader and gives it back like [`createTexture`](pictures.
 
 It is imported from `@gemma/graphics`.
 
-- `size` is `[width, height]`, or a picture. With a picture the new one gets the same size.
+- `size` is `[width, height]`, or a picture. With a picture the new one gets the same size. When it is `null`, the node stops and says "pass needs a size, which is a picture or [width, height]".
 - `inputs` are the values for the shader, each under the name that it has in the code. They can be left out.
 - `code` has a function `fn draw(at: vec2f) -> vec4f`, with `at` from the top left corner.
 
@@ -238,6 +238,8 @@ What a name is in the code follows from the value.
 | a picture, or `null` for a clear one | read it with `look` |
 | a list of such short lists | `points[i]`, `pointsCount` |
 | `Float32Array.from(numbers)`, for any other list of numbers | `numbers[i]`, `numbersCount` |
+
+A list can be empty. Then its count is 0.
 
 All [functions of the node Shader](#change-a-picture) are there, and `size` as well. Their names are taken, so an input can't have one of them.
 

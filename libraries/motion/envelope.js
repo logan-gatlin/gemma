@@ -84,7 +84,6 @@ export default {
   outputs: { value: output(number(), "The rising and falling number, from 0 to 1.") },
   execute({ inputs: { start, ...values }, config, previous, delta, saveState, report, rest }) {
     if (Object.values(values).includes(null)) {
-      saveState(null);
       rest();
       return null;
     }

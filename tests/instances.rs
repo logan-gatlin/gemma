@@ -33,6 +33,7 @@ async fn probe(kind: &str, code: &str) -> Value {
         {node}
         import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.js";
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
+        import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.js";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
@@ -650,8 +651,20 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         refuses(() => readBuffer(many, "copy"), "2,000,000,000");
         for (const [original, elements, told] of [
             [solid(), Array(1_000_001).fill(0), "At most 1,000,000 copies"], [area(), Array(10_001).fill(0), "At most 10,000 copies of a drawing"],
-            [area(), [["A"]], "Some places have no position"], [solid(), [{ position: 0, scale: 1e31 }], "The numbers are too large"],
+            [solid(), [{ position: 0, scale: 1e31 }], "The numbers are too large"],
         ]) refuses(() => spread({ original, elements }), told);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn empty_places_are_passed_over_and_the_others_keep_their_number() {
+    probe(
+        "", r#"
+        const places = [[0, 0, 0], null, [10, 0, 0]], position = places.flatMap(place => place ?? [NaN, NaN, NaN]);
+        for (const elements of [places, types.createPoints({ position: types.vector(3) }, { position }, 3)])
+            expect(near(readBuffer(withoutGaps(elements), "position"), [0, 0, 0, 10, 0, 0]) && near(seatsOf(elements), [0, 2]));
         "#,
     )
     .await;
@@ -828,11 +841,11 @@ async fn equal_instances_do_not_share_their_faults() {
 #[tokio::test]
 async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { vector } from "@gemma/core";
+    let balls = r#"import { vector, withGaps } from "@gemma/core";
         export default { config: { at: [] }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
-        execute: ({ config: { at } }) => ({ balls: at.map(x => ({ position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
+        execute: ({ config: { at } }) => ({ balls: withGaps(at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
     engine.register("balls", balls).await.unwrap();
-    let scene = |at: &[i32]| {
+    let scene = |at: Value| {
         let nodes = json!([{"id":"balls","kind":"balls","config":{"at":at}}, {"id":"rigid","kind":"rigid-bodies"}]);
         graph(nodes, &[("balls:balls", "rigid:objects")])
     };
@@ -845,7 +858,7 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
         (0..ticks).map(step).collect()
     };
     let height = |places: &Value, i: usize| places[i]["position"][1].as_f64().unwrap();
-    let mut live = engine.live(&scene(&[-100, 0, 100])).unwrap();
+    let mut live = engine.live(&scene(json!([-100, 0, 100]))).unwrap();
     let falling = run(&mut live, 30);
     for (tick, places) in (0..).zip(&falling) {
         let parts = f64::from(4 * (2 * tick + 1));
@@ -855,17 +868,17 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
             "{tick} {places}"
         );
     }
-    live.update(&scene(&[-100, 100])).unwrap();
+    live.update(&scene(json!([-100, null, 100]))).unwrap();
     let fewer = run(&mut live, 150);
-    assert_eq!(each(&fewer[0], "id"), json!([0, 2]));
-    assert!(height(&fewer[0], 1) < height(&falling[29], 2));
+    assert_eq!(each(&fewer[0], "id"), json!([0, null, 2]));
+    assert!(height(&fewer[0], 2) < height(&falling[29], 2));
     let last = &fewer[149];
     assert!(
-        (0..2).all(|i| (height(last, i) + 180.).abs() < 0.5),
+        [0, 2].iter().all(|&i| (height(last, i) + 180.).abs() < 0.5),
         "{last}"
     );
 
-    live.update(&scene(&[-100, 0, 100])).unwrap();
+    live.update(&scene(json!([-100, 0, 100]))).unwrap();
     live.reset().unwrap();
     assert_eq!(run(&mut live, 30), falling);
 }

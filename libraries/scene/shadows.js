@@ -12,7 +12,7 @@ const cache = new WeakMap(), radians = PI / 180;
 
 const samePlace = (a, b) => a === b || !!a && !!b && ["origin", "x", "y", "z"].every(key => sameList(a[key], b[key]));
 const sameThing = (a, b) => a === b || !!a && !!b && (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
-  a.material?.image === b.material?.image && a.material?.tint[3] === b.material?.tint[3];
+  ["image", "repeat"].every(key => a.material?.[key] === b.material?.[key]) && a.material?.tint[3] === b.material?.tint[3];
 
 const isRound = ({ cone }) => cone > 170;
 function roomOf(rooms, first, count) {

@@ -4,7 +4,7 @@ import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { numbersOf } from "./moved.js";
 import { angles, home, lookAround, orbit } from "./orbit.js";
-import { placesOf, spot, spots, whole } from "./places.js";
+import { placesOf, spotsShape, whole, withoutGaps } from "./places.js";
 import { calmed, frameOf, height, portrait } from "./portrait.js";
 import { boxFrom, moved, program, pushed, reached } from "./pushes.js";
 import { forceShape } from "./shapes.js";
@@ -135,7 +135,7 @@ export default {
   view: ["view"],
   validate: { view: angles },
   inputs: {
-    places: input(union(spots, array(spot)), null, "Where the particles start.", { role: "optional" }),
+    places: input(spotsShape, null, "Where the particles start.", { role: "optional" }),
     forces: input(array(union(forceShape, literal(null))), null, "What pushes the particles, from Force.", { role: "optional" }),
     rate: input(number(), 100, "How many start in a second."),
     duration: input(number(), 2, "How long each one lives, in seconds."),
@@ -149,7 +149,7 @@ export default {
     age: output(array(number()), "How much of its life each one has behind it, from 0 to 1."),
   },
   execute({ inputs: { places: given, forces, ...inputs }, connected, previous, saveState, delta, report }) {
-    const from = given ? placesOf(given) : connected.includes("places") ? null : origin;
+    const from = given ? placesOf(withoutGaps(given)) : connected.includes("places") ? null : origin;
     const { state, places, age } = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta);
     saveState(state);
     report({ frame: state.frame, begun: state.time > 0 });
@@ -162,7 +162,7 @@ export default {
     const veiled = !places.connected && !report?.begun, made = context.output("places");
     return [ui.row([
       ui.column([
-        ui.ports(ui.readout(places.value && plural(places.value.length, "place"), { width: wide }), { input: "places" }),
+        ui.ports(ui.readout(places.value && plural(withoutGaps(places.value).length, "place"), { width: wide }), { input: "places" }),
         ui.ports(ui.readout(list.map(titleOf).join(" · ") || null), { input: "forces" }),
         ui.number("rate", { min: 0, unit: "/s", step: 1 }),
         ui.number("duration", { format: "duration", min: 0 }),

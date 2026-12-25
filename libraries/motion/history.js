@@ -22,19 +22,20 @@ export default {
     return { history: output(array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one.") };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
-    if (value === null || duration === null || count === null) {
+    if (value === null) {
       saveState(null);
       rest();
       return null;
     }
-    const span = Math.max(0, Math.min(longest, duration)) * simulationHz;
-    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz), old = previous?.state ?? { pages: [], open: [], same: 0 };
+    const old = previous?.state ?? { pages: [], open: [], same: 0, span: 0 }, span = duration === null ? old.span : clamp(duration, 0, longest) * simulationHz;
+    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz);
     const pages = [...old.pages], before = old.open.at(-1), open = [...old.open, ...old.open.length ? filled(before, value, ticks, room) : [], value];
     while (open.length > page) pages.push(open.splice(0, page));
     while (page * (pages.length - 1) + open.length >= room) pages.shift();
     const last = page * pages.length + open.length - 1, same = value === before ? old.same + Math.max(1, ticks) : 1;
-    saveState({ pages, open, same });
+    saveState({ pages, open, same, span });
     if (same > last) rest();
+    if ([duration, count].includes(null)) return null;
     const past = tick => pages[Math.floor(tick / page)]?.[tick % page] ?? open[tick - page * pages.length];
     const parts = clamp(Math.floor(count), 1, most) - 1;
     return { history: Array.from({ length: parts + 1 }, (_, i) => {

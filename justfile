@@ -85,7 +85,7 @@ test:
       cargo clippy --locked --all-targets -- -D warnings
       cargo test --locked --all-targets'
 
-docs:
+docs: website-engine
     #!/usr/bin/env bash
     set -euo pipefail
     bun docs/check.js
@@ -95,6 +95,7 @@ docs:
         sudo apt-get -o DPkg::Lock::Timeout=120 update && sudo apt-get -o DPkg::Lock::Timeout=120 install -y xvfb mesa-vulkan-drivers
       fi >/dev/null 2>&1
       [ -d node_modules ] || bun install --frozen-lockfile >/dev/null 2>&1
+      bash website/make/engine.sh >&2
       bun docs/check.js "$PWD/target/docs/stage"
       cargo b --quiet --locked --bin gemma-film
       GEMMA_PROJECT=$PWD/target/docs/stage exec cargo run --quiet --locked --bin gemma -- shot --out target/docs/drawn $(cat target/docs/stage/names)'

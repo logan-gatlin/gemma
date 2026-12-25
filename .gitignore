@@ -2,6 +2,7 @@
 
 /workspace.json
 
+.wrangler/
 node_modules/
 /exports/
 /shots/

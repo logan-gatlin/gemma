@@ -2,7 +2,7 @@ import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, n
 import { example } from "./lists.js";
 
 const maxItems = 16 * 1024 * 1024;
-const bounds = { min: 1, max: 0xffffffff };
+const bounds = { min: 0, max: 0xffffffff };
 const countOf = copies => clamp(Math.floor(copies), bounds.min, bounds.max);
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
@@ -12,18 +12,18 @@ function outputLength(size, copies) {
 }
 
 function printer(list, kind, copies, preview) {
-  const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0;
-  const fitted = (room - (count - 1) * apart - count * (copies - 1) * gap) / (count * copies);
-  const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (copies * (card + gap) - gap) + (count - 1) * apart;
+  const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0, places = Math.max(1, copies);
+  const fitted = (room - (count - 1) * apart - count * (places - 1) * gap) / (count * places);
+  const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (places * (card + gap) - gap) + (count - 1) * apart;
   const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels = [];
   let x = edge + Math.max(0, (room - used) / 2), brackets = "";
   for (const value of list ?? []) {
-    const shown = Math.min(copies, Math.floor((end - x + gap + 0.01) / (card + gap)));
+    const shown = Math.min(places, Math.floor((end - x + gap + 0.01) / (card + gap)));
     if (shown < 1) break;
     const last = x + shown * (card + gap) - gap;
     labels.push({ value, x: (x + last) / 2, y: rows.list - 2, width: card, height: 23 });
-    for (let k = 0; k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26, opacity: preview ? 0.4 : 1 });
-    brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
+    for (let k = 0; copies && k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26, opacity: preview ? 0.4 : 1 });
+    if (copies) brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
     x = last + apart;
   }
   return tray(width, height, labels, kind, p => {
@@ -35,10 +35,8 @@ function printer(list, kind, copies, preview) {
     line(3.5, top + 0.5, 3.5, top + 32.5, "#a98d45", 1);
     p.note(!count && "—", { y: rows.list });
     if (brackets) p.path(brackets, mint + "90", 1.2);
-    if (more) {
-      text("…", width - 10, rows.list + 3, mint, 12, "end");
-      text("…", slit - 11, rows.tape + 4, "#453924", 12, "end");
-    }
+    if (more) text("…", width - 10, rows.list + 3, mint, 12, "end");
+    if (more && copies) text("…", slit - 11, rows.tape + 4, "#453924", 12, "end");
   }, p => {
     const { draw, line } = p, top = rows.tape - 24, end = top + 48;
     if (preview) p.veil({ height: 2 * rows.list });
@@ -81,7 +79,7 @@ export default {
     const list = preview ? example : ports.list.value, kind = preview ? number() : itemOf(ports.list.shape);
     const given = instruments.sample(context, "count"), copies = given === null ? null : countOf(given);
     const face = context.error ? instruments.screen(height, p => instruments.complain(p, context.error), width)
-      : ui.fixed(width, height, printer(copies && list, kind, copies, preview));
+      : ui.fixed(width, height, printer(copies === null ? null : list, kind, copies, preview));
     return [
       instruments.mount(face, { list: rows.list }, { repeated: rows.tape }),
       ui.number("count", { format: "integer", ...bounds }),

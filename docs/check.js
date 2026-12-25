@@ -1,11 +1,14 @@
 import { plugin } from "bun";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { folder, pages } from "./pages.js";
+import { called, families } from "../website/make/kinds.js";
+import { cut } from "../website/site/docs/engine/script.js";
+import { words as said } from "./markdown.js";
+import { aim, contents, fileOf, folder, keyOf, pages as gathered, projectAt } from "./pages.js";
 import { core, fields, read, root, text, toolkit } from "./source.js";
 
-const faults = new Set(), examples = join(folder, "examples");
-const fault = (page, line, words) => faults.add(`docs/${page.file ?? page}${line ? ":" + line : ""}  ${words}`);
+const faults = new Set(), examples = join(folder, "examples"), pages = gathered();
+const fault = (page, line, words) => faults.add(`docs/${page.slug ? page.slug + ".md" : page}${line ? ":" + line : ""}  ${words}`);
 
 globalThis[Symbol.for("gemma.ui")] = toolkit;
 globalThis[Symbol.for("gemma.core")] = core;
@@ -31,7 +34,7 @@ const elements = own(Object.getPrototypeOf(gp.div()));
 const known = {
   core: Object.keys(core),
   ui: prefixed("ui.", Object.keys(ui)), gp: prefixed("gp.", Object.keys(gp)), instruments: prefixed("instruments.", Object.keys(instruments)),
-  element: prefixed(".", elements), draw: prefixed("draw.", drawn.draw), tools: drawn.tools,
+  element: prefixed(".", elements), draw: prefixed("draw.", drawn.draw), tools: prefixed("p.", drawn.tools),
 };
 
 const piece = (file, from, to) => text(file).split(from)[1].split(to)[0];
@@ -39,29 +42,26 @@ const abilities = [...piece("src/steps.js", "const abilities = {", "class Past")
 const display = piece("src/cards.js", "const context = Object.freeze({", "cardError = ");
 const shown = ["config", "ports", "output", "accent", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
 
-const index = pages.find(page => page.file === "index.md"), at = file => pages.find(page => page.file === file);
-const listed = index.prose.flatMap(({ text }) => text.match(/^- \[[^\]]+\]\((\S+\.md)\)/)?.[1] ?? []);
-const coming = listed.filter(file => !at(file));
-for (const { file } of pages) if (file !== "index.md" && !listed.includes(file)) fault(file, 0, "is not in index.md");
+const listed = contents(pages.get("index")).flatMap(({ pages }) => pages.map(({ slug }) => slug));
+const coming = listed.filter(name => !pages.has(name));
+for (const name of pages.keys()) if (name !== "index" && !listed.includes(name)) fault(name + ".md", 0, "is not in index.md");
 if (coming.length) fault("index.md", 0, "names pages that are not there: " + coming.join(", "));
 
 const headings = new Map(), rows = new Map();
-for (const page of pages) {
-  if (page.open) fault(page, page.open, "a block without an end");
-  if (page.headings[0]?.level !== 1) fault(page, 1, "does not begin with a title");
-  for (const name of page.after) if (!at(name + ".md")) fault(page, 1, "comes after an unknown page: " + name);
-  for (const { name, level, line, words } of page.headings) {
-    if (level === 2 && words.length >= 60) fault(page, line, "a heading that is too long");
-    if (name && level === 3) headings.set(name, [...headings.get(name) ?? [], `${page.file}:${line}`]);
+for (const page of pages.values()) {
+  for (const fence of page.fences) for (const { line, wrong } of [fence, ...fence.rows ?? []]) if (wrong) fault(page, line, wrong);
+  if (page.title === undefined) fault(page, 1, "does not begin with a title");
+  for (const name of page.after) if (!pages.has(name)) fault(page, 1, "comes after an unknown page: " + name);
+  for (const { name, level, line, said } of page.headings) {
+    if (level === 2 && said.length >= 60) fault(page, line, "a heading that is too long");
+    if (name) headings.set(name, [...headings.get(name) ?? [], `${page.slug}.md:${line}`]);
   }
-  for (const { name, line } of page.rows) rows.set(name, [...rows.get(name) ?? [], `${page.file}:${line}`]);
-  for (const { text, line } of page.prose) {
-    for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-      if (/^(https?|at):/.test(link)) continue;
-      const [file, anchor] = link.split("#"), to = file ? at(file) : page;
-      if (!to) coming.includes(file) || fault(page, line, "a link to nowhere: " + link);
-      else if (anchor && !to.headings.some(heading => heading.anchor === anchor)) fault(page, line, "a link to nowhere: " + link);
-    }
+  for (const { rows: told } of page.tables) for (const { signs = [], line } of told) for (const sign of signs) rows.set(keyOf(sign), [...rows.get(keyOf(sign)) ?? [], `${page.slug}.md:${line}`]);
+  for (const { type, to, line } of page.parts) {
+    if (type === "image" && !existsSync(join(folder, to))) fault(page, line, "a picture that is not there: " + to);
+    if (type !== "link" || /^(https?|at):/.test(to)) continue;
+    const { page: name = page.slug, id } = aim(to) ?? { page: "" }, there = pages.get(name);
+    if (there ? id && !there.ids.has(id) : !coming.includes(name)) fault(page, line, "a link to nowhere: " + to);
   }
 }
 
@@ -72,13 +72,15 @@ for (const [group, names] of Object.entries(known)) {
     if (places.length > 1) fault(places[1], 0, `explains ${name} again, as ${places[0]} does`);
   }
 }
-const table = (file, names, what) => {
-  const told = new Set([...at(file).rows, ...at(file).headings].map(({ name }) => name));
-  for (const name of names) if (!told.has(name)) fault(file, 0, `leaves out ${what} ${name}`);
+const cells = (name, row) => pages.get(name).tables.flatMap(({ rows }) => rows).filter(row ?? (() => true));
+const coded = parts => parts.filter(({ type }) => type === "code").map(({ text }) => text);
+const table = (name, names, what) => {
+  const told = new Set([...pages.get(name).headings.map(({ name }) => name), ...cells(name).flatMap(({ signs = [] }) => signs.map(keyOf))]);
+  for (const one of names) if (!told.has(one)) fault(name + ".md", 0, `leaves out ${what} ${one}`);
 };
-table("definition.md", fields, "the field");
-table("faces.md", shown, "what display gets:");
-const given = at("execute.md").prose.filter(({ text }) => text.startsWith("|")).flatMap(({ text }) => [...text.matchAll(/`(\w+)`/g)].map(([, name]) => name));
+table("definition", fields, "the field");
+table("faces", shown, "what display gets:");
+const given = cells("execute").flatMap(row => coded(row.flat()));
 for (const name of abilities) if (!given.includes(name)) fault("execute.md", 0, "leaves out what execute gets: " + name);
 
 const objects = { ui, gp, instruments, transforms: core.transforms, vectors: core.vectors, draw: Object.fromEntries(drawn.draw.map(name => [name, 1])) };
@@ -86,9 +88,9 @@ function names(page, line, code) {
   for (const [, object, name] of code.matchAll(/(?<![\w.$/])(ui|gp|instruments|transforms|vectors|draw)\.(\w+)/g))
     if (!(name in objects[object])) fault(page, line, `${object}.${name} does not exist`);
 }
-for (const page of pages) {
-  for (const { text, line } of page.prose) for (const [, code] of text.matchAll(/`([^`]+)`/g)) names(page, line, code);
-  for (const { kind, body, line } of page.blocks) if (kind === "js") names(page, line, body.join("\n"));
+for (const page of pages.values()) {
+  for (const { type, text, line } of page.parts) if (type === "code") names(page, line, text);
+  for (const { kind, body, line } of page.fences) if (kind === "js") names(page, line, body.join("\n"));
 }
 
 const files = (path = "") => readdirSync(join(examples, path), { withFileTypes: true })
@@ -105,26 +107,20 @@ for (const file of sources) {
       else if (code.split(RegExp(`\\b${name}\\b`)).length < 3) fault(page, 0, `imports ${name} and does not use it`);
 }
 
-const families = ["basics", "data", "devices", "graphics", "math", "motion", "scene", "signals", "sound"];
-const titles = new Map(), modules = new Map();
-for (const family of families) {
-  for (const [stem, file] of Object.entries(read(`libraries/${family}/package.json`).gemma.nodes)) {
-    const path = join(root, "libraries", family, file), title = readFileSync(path, "utf8").match(/^  (?:.*,\s*)?name:\s*"([^"]+)"/m)?.[1];
-    titles.set(title, { kind: `@gemma/${family}#${stem}`, path });
-  }
-}
-const byKind = kind => [...titles.values()].find(node => node.kind === kind);
-const load = path => modules.get(path) ?? modules.set(path, import(path).then(module => module.default)).get(path);
-const nodeOf = words => /^(nodes|steps)\//.test(words)
-  ? { kind: words.replace(/^nodes\//, ""), path: join(examples, words + ".js") } : titles.get(words);
+const modules = new Map(), load = path => modules.get(path) ?? modules.set(path, import(path).then(module => module.default)).get(path);
+const nodeOf = words => {
+  const path = join(examples, words + ".js"), found = called(words);
+  return existsSync(path) ? { kind: words.replace(/^nodes\//, ""), path, own: true } : found && { kind: found.kind, path: found.file };
+};
 
 async function portsOf(page, line, words, options) {
   const node = nodeOf(words);
-  if (!node || !existsSync(node.path)) return void fault(page, line, "an unknown node: " + words);
-  if (/^(nodes|steps)\//.test(words)) used.add(words + ".js");
+  if (!node) return void fault(page, line, "an unknown node: " + words);
+  if (node.own) used.add(words + ".js");
   const def = await load(node.path), settings = { ...def.config }, set = { config: {}, inputs: {} };
   for (const [key, value] of Object.entries(options)) {
-    const file = typeof value === "string" && value.match(/^@(shaders\/.*)/)?.[1];
+    const file = fileOf(value);
+    if (file && !existsSync(join(examples, file))) fault(page, line, "an unknown file: " + file);
     if (file) used.add(file);
     if (key in settings) settings[key] = set.config[key] = file ? readFileSync(join(examples, file), "utf8").trimEnd() : value;
   }
@@ -151,26 +147,22 @@ function states(kind, state, value) {
   const [home, stem] = kind.includes("#") ? kind.slice(7).split("#") : ["", kind];
   ((shots[home] ??= {})[stem] ??= {})[state] = value;
 }
-function trouble({ path, options }) {
-  const key = [path, ...Object.entries(options).filter(([key]) => key !== "at").map(([key, value]) => `${key}=${value}`)].join(" ");
+function trouble({ path, values }) {
+  const key = [path, ...Object.entries(values).filter(([key]) => key !== "at").map(([key, value]) => `${key}=${value}`)].join(" ");
   if (!(key in troubles)) return {};
   met.add(key);
   return { error: troubles[key] };
 }
-const label = (page, { line }) => `${page.file.replace(".md", "")}-${line}`;
+const label = (page, { line }) => `${page.slug}-${line}`;
 const feed = value => value === null || value === undefined ? undefined
   : typeof value === "object" ? { node: "given", config: { value } } : value;
 const fed = inputs => Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, feed(value)]).filter(([, value]) => value !== undefined));
 
 async function graph(page, block) {
   const parts = new Map(), cables = [];
-  for (const [i, text] of block.body.entries()) {
-    const line = block.line + i + 1, cable = text.match(/^(\w+)\.(\w+) -> (\w+)\.(\w+)$/), node = text.match(/^(\w+): ([^=]+?)((?: \w+=.*)?)$/);
-    if (cable) cables.push([line, ...cable.slice(1)]);
-    else if (node) {
-      const { options } = blockTools.options(node[3]);
-      parts.set(node[1], await portsOf(page, line, node[2], options));
-    } else if (text.trim()) fault(page, line, "neither a node nor a cable: " + text);
+  for (const { line, from, to, id, path, values } of block.rows) {
+    if (from) cables.push([line, from.node, from.port, to.node, to.port]);
+    else if (id) parts.set(id, await portsOf(page, line, path, values));
   }
   for (const [line, from, out, to, into] of cables) {
     const [source, target] = [parts.get(from), parts.get(to)];
@@ -197,20 +189,13 @@ async function graph(page, block) {
   }
 }
 
-const blockTools = {
-  options: words => ({ options: Object.fromEntries((words.match(/(?:[^\s"]|"[^"]*")+/g) ?? []).map(word => {
-    const [key, value] = word.split(/=(.*)/s);
-    try { return [key, JSON.parse(value)]; } catch { return [key, value]; }
-  })) }),
-};
-
 const extra = JSON.parse(readFileSync(join(examples, "shaders/shots.json"), "utf8"));
 function shader(page, block) {
   const file = block.path + ".wgsl", stem = block.path.replace("shaders/", ""), { node = "@gemma/graphics#shader", inputs = {}, options = {} } = extra[stem] ?? {};
   if (!existsSync(join(examples, file))) return fault(page, block.line, "an unknown shader: " + block.path);
   used.add(file);
   const source = readFileSync(join(examples, file), "utf8").trimEnd();
-  states(node, label(page, block), { config: { ...options, source }, inputs: { ...inputs, ...fed(block.options) }, at: 0.5 });
+  states(node, label(page, block), { config: { ...options, source }, inputs: { ...inputs, ...fed(block.values) }, at: 0.5 });
 }
 
 async function part(page, { path, line }) {
@@ -218,8 +203,7 @@ async function part(page, { path, line }) {
   if (!existsSync(full)) return fault(page, line, "an unknown example: " + file);
   used.add(file + ".js");
   const code = readFileSync(full, "utf8");
-  if (name && !RegExp(`^(?:export )?(?:async )?(?:const|let|function) \\b${name}\\b`, "m").test(code) && !RegExp(`^  (?:async )?${name}\\b`, "m").test(code))
-    fault(page, line, `${file} has no part ${name}`);
+  if (name && !cut(code, name)) fault(page, line, `${file} has no part ${name}`);
 }
 
 const stored = files().filter(file => file.endsWith(".json")).map(file => JSON.parse(readFileSync(join(examples, file), "utf8")));
@@ -228,31 +212,18 @@ const holds = (whole, part) => Bun.deepEquals(whole, part) || Object(whole) === 
 const counted = new Set();
 const kinds = {
   async step(page, block) {
-    const { at = 0.5, ...options } = block.options, node = await portsOf(page, block.line, block.path, options);
+    const { at = 0.5, ...options } = block.values, node = await portsOf(page, block.line, block.path, options);
     if (node) states("given", label(page, block), { module: block.path + ".js", config: node.config, inputs: fed(node.inputs), at, ...trouble(block) });
   },
   async bench(page, block) {
-    const { at = 0.5, ...options } = block.options, node = await portsOf(page, block.line, block.path, options);
-    if (!node || !Object.keys(block.options).length) return;
+    const { at = 0.5, ...options } = block.values, node = await portsOf(page, block.line, block.path, options);
+    if (!node || !Object.keys(block.values).length) return;
     if (node.port) node.config.port = 4100 + block.line;
     states(node.kind, label(page, block), { config: node.config, inputs: fed(node.inputs), at, ...trouble(block) });
   },
-  async node(page, block) {
-    if (block.path) return kinds.bench(page, block);
-    for (const [i, words] of block.body.entries()) {
-      const [, path, more] = words.match(/^([^=]+?)((?: \w+=.*)?)$/);
-      await kinds.bench(page, { line: block.line + i + 1, path, ...blockTools.options(more) });
-    }
-  },
-  async ticks(page, block) {
-    const first = Object.fromEntries(block.body.filter(line => line.includes("=")).map(line => {
-      const [key, values] = line.split("=").map(part => part.trim());
-      return [key, blockTools.options("x=" + values.split(",")[0].trim()).options.x];
-    }));
-    await kinds.bench(page, { ...block, options: { ...block.options, ...first } });
-  },
-  graph: (page, block) => block.path ? existsSync(join(examples, block.path, "workspace.json")) || existsSync(join(root, "website/make", block.path, "workspace.json"))
-    || existsSync(join(folder, "../website")) === false || fault(page, block.line, "an unknown project: " + block.path) : graph(page, block),
+  async node(page, block) { for (const row of block.path ? [block] : block.rows) if (!row.wrong) await kinds.bench(page, row); },
+  ticks: (page, block) => kinds.bench(page, { ...block, values: { ...block.values, ...Object.fromEntries(block.rows.filter(({ wrong }) => !wrong).map(({ port, values }) => [port, values[0]])) } }),
+  graph: (page, block) => block.path ? projectAt(block.path) || fault(page, block.line, "an unknown project: " + block.path) : graph(page, block),
   project(page, block) {
     if (!existsSync(join(examples, block.path, "workspace.json"))) return fault(page, block.line, "an unknown project: " + block.path);
     for (const file of files(block.path)) used.add(file);
@@ -271,17 +242,15 @@ const kinds = {
       states("given", `${label(page, block)}-${i}`, { module: block.path + "/fixed.js", inputs: fed(inputs) }));
   },
   fit(page, block) {
-    for (const [i, line] of block.body.entries()) {
-      for (const kind of line.split("->"))
-        try { Function(...Object.keys(core), "return " + kind)(...Object.values(core)); } catch (error) { fault(page, block.line + i + 1, `${kind.trim()}: ${error.message}`); }
-    }
+    for (const { line, pair = [] } of block.rows) for (const kind of pair)
+      try { Function(...Object.keys(core), "return " + kind)(...Object.values(core)); } catch (error) { fault(page, line, `${kind}: ${error.message}`); }
   },
   exports(page, block) {
     if (block.path) return ["types", "ui", "gp", "instruments", "methods", "draw", "p"].includes(block.path) || fault(page, block.line, "an unknown list: " + block.path);
-    for (const name of block.body.join(" ").split(/\s+/).filter(Boolean)) {
-      if (!headings.has(name) && !rows.has(name)) fault(page, block.line, "no page explains " + name);
-      if (page.file !== "reference.md") continue;
-      if (counted.has(name)) fault(page, block.line, "lists it twice: " + name);
+    for (const { line, names } of block.rows) for (const name of names) {
+      if (!headings.has(name) && !rows.has(name)) fault(page, line, "no page explains " + name);
+      if (page.slug !== "reference") continue;
+      if (counted.has(name)) fault(page, line, "lists it twice: " + name);
       counted.add(name);
     }
   },
@@ -293,15 +262,15 @@ const kinds = {
   files() {}, terminal() {}, md() {},
 };
 
-for (const page of pages) {
-  for (const block of page.blocks) {
-    if (!kinds[block.kind]) fault(page, block.line, "an unknown block: " + block.kind);
-    else await kinds[block.kind](page, block);
+for (const page of pages.values()) {
+  for (const block of page.fences) {
+    if (!Object.hasOwn(kinds, block.kind)) fault(page, block.line, "an unknown block: " + block.kind);
+    else if (!block.wrong) await kinds[block.kind](page, block);
   }
 }
 async function saved(file, home) {
   const page = "examples/" + file, whole = JSON.parse(readFileSync(join(examples, file), "utf8"));
-  const pathOf = kind => kind.startsWith("@gemma/") ? byKind(kind)?.path : kind.includes("#")
+  const pathOf = kind => kind.startsWith("@gemma/") ? called(kind.split("#")[1])?.file : kind.includes("#")
     ? join(home, "libraries", ...kind.split("#")) + ".js" : join(home, "nodes", kind + ".js");
   async function meet(kind, { config = {}, inputs = {} }, ways) {
     if (kind.startsWith("@") && !kind.includes("#")) return;
@@ -331,26 +300,30 @@ for (const file of files()) {
 }
 for (const file of files()) if (/^(nodes|steps|shaders|repairs).*\.(js|wgsl)$/.test(file) && !used.has(file)) fault("examples/" + file, 0, "stands on no page");
 
-for (const name of known.core) if (!counted.has(name) && !["types.md", "reference.md"].some(file => at(file).headings.some(heading => heading.name === name))) fault("reference.md", 0, "leaves out " + name);
+for (const name of known.core) if (!counted.has(name) && !["types", "reference"].some(page => pages.get(page).headings.some(heading => heading.name === name))) fault("reference.md", 0, "leaves out " + name);
 for (const key of Object.keys(troubles)) if (!met.has(key)) fault("examples/faults.json", 0, "no page shows " + key);
 
 const bare = code => Function("return " + code)();
-const plans = bare(text("src/sound.js").match(/const kinds = (\{[^]*?\n  \});/)[1]), told = at("sound.md").prose.map(({ text }) => text);
+const plans = bare(text("src/sound.js").match(/const kinds = (\{[^]*?\n  \});/)[1]);
 for (const [kind, { fixed, one, many, numbers }] of Object.entries(plans)) {
-  const line = told.find(line => line.startsWith(`| \`"${kind}"\` |`)) ?? "", options = line.split("|")[2] ?? "";
-  const given = [...options.matchAll(/`(\w+)`/g)].map(([, name]) => name).sort();
+  const [row = []] = cells("sound", ([first]) => said(first) === `"${kind}"`), given = coded(row[1] ?? []).filter(name => /^\w+$/.test(name)).sort();
   const takes = [...Object.keys(fixed ?? {}), ...numbers ?? ["levels"], ...one || many ? ["from"] : [], ...kind === "clip" ? ["loop"] : []].sort();
   if (!Bun.deepEquals(given, takes)) fault("sound.md", 0, `gives the sound ${kind} the options ${given.join(", ")} and not ${takes.join(", ")}`);
 }
 for (const [title, file] of Object.entries({ Shader: "graphics/program", Deform: "scene/deform", "Surface Shader": "scene/shades", Force: "scene/pushes" })) {
   const [, pictures, lists] = text(`libraries/${file}.js`).match(/most(?::| =) \{ pictures: (\d+), lists: (\d+) \}/);
-  if (!at("shaders.md").prose.some(({ text }) => text === `| ${title} | ${pictures} | ${lists} |`)) fault("shaders.md", 0, `does not say that ${title} takes ${pictures} pictures and ${lists} lists`);
+  if (!cells("shaders", row => Bun.deepEquals(row.map(said), [title, pictures, lists])).length) fault("shaders.md", 0, `does not say that ${title} takes ${pictures} pictures and ${lists} lists`);
+}
+const [stand, optics] = ["stand", "optics"].map(name => bare(text("libraries/scene/view.js").match(new RegExp(`export const ${name} = (\\{.*\\});`))[1]));
+for (const [name, value] of Object.entries({ ...stand, ...optics })) {
+  const worth = JSON.stringify(value).replaceAll(",", ", ");
+  if (!cells("scene", row => said(row[0]) === name && said(row.at(-1)) === worth).length) fault("scene.md", 0, `does not say that a camera has the ${name} ${worth}`);
 }
 const step = text("ui/instruments.js").match(/function encoder\([^]*?step = ([\d.]+)/)[1];
-if (!at("instruments.md").prose.some(({ text }) => text.includes(`${step} when you say nothing`))) fault("instruments.md", 0, "names another step of the encoder than " + step);
-for (const [source, file] of Object.entries({ "src/shot.rs": "shots.md", "src/shot/demos.rs": "shots.md", "src/export.rs": "command-line.md", "src/profile.rs": "command-line.md" })) {
-  const usage = text(source).match(/USAGE: &str = "([^]*?)";/)[1];
-  for (const [option] of usage.matchAll(/--[a-z]+/g)) if (!at(file).prose.some(({ text }) => text.includes(`\`${option}\``))) fault(file, 0, `leaves out ${option} of ${source}`);
+if (!pages.get("instruments").said.includes(`${step} when you say nothing`)) fault("instruments.md", 0, "names another step of the encoder than " + step);
+for (const [source, page] of Object.entries({ "src/shot.rs": "shots", "src/shot/demos.rs": "shots", "src/export.rs": "command-line", "src/profile.rs": "command-line" })) {
+  const usage = text(source).match(/USAGE: &str = "([^]*?)";/)[1], told = coded(pages.get(page).parts);
+  for (const [option] of usage.matchAll(/--[a-z]+/g)) if (!told.includes(option)) fault(page + ".md", 0, `leaves out ${option} of ${source}`);
 }
 
 const letter = read("docs/examples/letter/latest.json"), minerals = read("src/release/minerals.json");
@@ -362,8 +335,8 @@ const words = join(folder, "words.json");
 if (existsSync(words)) {
   const every = new Set([...headings.keys(), ...rows.keys()]);
   for (const key of Object.keys(JSON.parse(readFileSync(words, "utf8")))) {
-    const [file, anchor] = key.split("#"), page = at(file);
-    if (!every.has(key) && !(page && (!anchor || page.headings.some(heading => heading.anchor === anchor)))) fault("words.json", 0, "leads nowhere: " + key);
+    const { page: name, id } = aim(key) ?? {}, page = pages.get(name);
+    if (!every.has(key) && !(page && (!id || page.ids.has(id)))) fault("words.json", 0, "leads nowhere: " + key);
   }
 }
 
@@ -379,12 +352,12 @@ export default { name: "Given", config: { value: null }, outputs: { value: any()
   const mine = JSON.parse(readFileSync(join(examples, "nodes/shots.json"), "utf8"));
   for (const [stem, more] of Object.entries(shots[""] ?? {})) mine[stem] = { ...mine[stem], ...more };
   writeFileSync(join(stage, "nodes/shots.json"), JSON.stringify(mine));
-  for (const family of families) writeFileSync(join(stage, "libraries", family, "shots.json"), JSON.stringify(shots[family] ?? {}));
-  const names = [...Object.keys(mine), ...families.flatMap(family => Object.keys(shots[family] ?? {}).map(stem => `@gemma/${family}#${stem}`))];
+  for (const { id: family } of families) writeFileSync(join(stage, "libraries", family, "shots.json"), JSON.stringify(shots[family] ?? {}));
+  const names = [...Object.keys(mine), ...families.flatMap(({ id: family }) => Object.keys(shots[family] ?? {}).map(stem => `@gemma/${family}#${stem}`))];
   const others = readdirSync(join(examples, "nodes")).filter(name => name.endsWith(".js")).map(name => name.slice(0, -3));
   writeFileSync(join(stage, "names"), [...new Set([...names, ...others])].join("\n") + "\n");
 } else {
   for (const line of faults) console.log(line);
-  console.log(faults.size ? `${faults.size} faults` : `${pages.length} pages, ${sources.length} examples, no fault`);
+  console.log(faults.size ? `${faults.size} faults` : `${pages.size} pages, ${sources.length} examples, no fault`);
   process.exit(faults.size ? 1 : 0);
 }

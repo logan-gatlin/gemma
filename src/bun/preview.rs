@@ -328,6 +328,7 @@ struct Shown {
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
+    looks: HashMap<String, HashSet<usize>>,
 }
 
 type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
@@ -493,6 +494,7 @@ impl Presenter {
             if let Some(shown) = &mut self.shown {
                 snapshot.plan.keep(&mut shown.rows);
                 snapshot.plan.keep(&mut shown.displays);
+                snapshot.plan.keep(&mut shown.looks);
             }
         }
         Ok(())
@@ -526,10 +528,17 @@ impl Presenter {
             .flat_map(|(_, row)| &row.media)
             .map(|medium| (medium.number, medium))
             .collect();
+        let looked: HashSet<_> = changed
+            .iter()
+            .flat_map(|(id, row)| {
+                let places = shown.looks.get(id).into_iter().flatten();
+                places.filter_map(|place| Some(row.media.get(*place)?.number))
+            })
+            .collect();
         let mut wanted: Vec<_> = known
             .values()
             .filter(|medium| !held.contains(&medium.number))
-            .map(|medium| (medium, !medium.picture))
+            .map(|medium| (medium, !medium.picture || looked.contains(&medium.number)))
             .collect();
         let steady = Ahead {
             begin: false,
@@ -599,6 +608,12 @@ impl Presenter {
             }
             if painted.missing.is_empty() {
                 break painted.awake;
+            }
+            for (id, row) in &snapshot.rows {
+                let media = row.media.iter().enumerate();
+                let missing = media.filter(|(_, m)| painted.missing.contains(&m.number));
+                let places = missing.map(|(place, _)| place);
+                shown.looks.entry(id.clone()).or_default().extend(places);
             }
             let missing = painted.missing.iter();
             wanted = missing

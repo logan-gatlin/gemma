@@ -103,9 +103,9 @@ The film is saved nevertheless, and the sentence stands under the result. On the
 
 ## What is different in the background
 
-- `createSound`, `openSound`, `openFilm` and `openLive` are not there. A sound is [a plan](sound.md#a-sound-is-a-plan) and doesn't need the background.
-- A sound that comes in on a cable can't be used, and `listen` does not work.
-- `play`, `drive` and `saver` do nothing. A node that plays a sound, turns a device or writes files with a `saver` needs an `execute` without `async`.
+- There are no sounds. `createSound`, `openSound` and `listen` stop the node, and so does a sound that comes in on a cable. A sound is [a plan](sound.md#a-sound-is-a-plan) and doesn't need the background.
+- `openFilm` and `openLive` stop the node too.
+- `play`, `drive` and `saver` are not there, because `speaker`, `drives` and `saves` [don't go with](definition.md#which-fields-don-t-go-together) an `async execute`.
 - With `stateful: true` the node gets `previous`, `saveState`, `changed` and `rises`. It does not run in every tick, and `tick`, `delta` and their neighbors are missing.
 - Up to eight nodes work at the same time. The others wait for their turn.
 - Each node has its own thread. When it has had nothing to do for half a minute, the thread ends. Variables at the top of the file are lost with it.

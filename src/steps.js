@@ -8,7 +8,7 @@ export default (api) => {
   const { freezeTree } = lists;
   let now = 0;
   function enter(step, raw, { clock, data, display = false, cache, draft, look }) {
-    watch.node = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, start: now || clocks.wall(), inner: 0 };
+    watch.node = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, start: now || clocks.wall(), inner: 0, rested: watch.node?.rested ?? watch.rested };
     now = 0;
     watch.beat(2 * step.index + (display ? 2 : 1));
   }

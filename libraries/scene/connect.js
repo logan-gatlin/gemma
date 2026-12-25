@@ -1,10 +1,10 @@
-import { array, atMost, choice, createPoints, input, number, output, ui, union } from "@gemma/core";
+import { atMost, choice, createPoints, input, number, output, ui } from "@gemma/core";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { onlyDots, tableOf } from "./dots.js";
 import { pairs } from "./near.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { placesOf, spot, spots, usable } from "./places.js";
+import { spotsShape, usable, withoutGaps } from "./places.js";
 import { portrait } from "./portrait.js";
 import { linesShape } from "./shapes.js";
 
@@ -32,7 +32,7 @@ function shown(lines) {
 
 const ready = ({ distance, thickness }, mode) => thickness !== null && (mode !== "Near" || distance !== null);
 export function connected(elements, { mode, distance, thickness }) {
-  const places = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length } = places;
+  const places = usable(onlyDots(withoutGaps(elements))), { length } = places;
   const searched = mode === "Near" && distance > 0 && length > 1;
   if (searched) atMost(length, most, "points");
   const links = searched ? near(places, distance) : chain(mode === "Near" ? 0 : max(0, length - 1));
@@ -49,7 +49,7 @@ export default {
     <g fill="currentColor" stroke="none"><circle cx="4" cy="5" r="1.9"/><circle cx="13.5" cy="3.5" r="1.9"/><circle cx="10.5" cy="10" r="1.9"/><circle cx="4.5" cy="14.5" r="1.9"/><circle cx="15" cy="14.5" r="1.9"/></g>
   </svg>`,
   inputs: {
-    points: input(union(spots, array(spot)), null, "The points to join."),
+    points: input(spotsShape, null, "The points to join."),
     distance: input(number(), 100, "How far apart two points may be and still be joined."),
     thickness: input(number(), 2, "How thick the lines are."),
   },

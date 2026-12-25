@@ -177,7 +177,7 @@ const disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
+const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
@@ -236,11 +236,12 @@ function limit(fn, timeout = budget, again = watch.again) {
   for (let wait = timeout;;) {
     const start = wall(), before = starved();
     callback = fn;
+    watch.rested = 0;
     watch.awaited = null;
     try { return invoke.runInThisContext({ timeout: Math.ceil(wait) }); }
     catch (error) {
       if (error?.code !== LATE) throw error;
-      watch.starved = starved() - before + (watch.awaited?.() ?? 0);
+      watch.starved = starved() - before + watch.rested + (watch.awaited?.() ?? 0);
       const passed = wall() - start, had = passed - watch.starved;
       if (had >= NEARLY * timeout) throw error;
       wait = Math.min(4 * wait, Math.max(1.25 * wait, timeout * passed / Math.max(had, 1)));

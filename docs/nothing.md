@@ -58,6 +58,8 @@ For this node, nothing is news like everything else.
 
 A list without items is `[]`. It is a value: a list that is there and has nothing in it. A node that takes lists can get both, `null` and `[]`. The number 0, the text `""` and `false` are values too.
 
+One can see the difference in a [`ui.readout`](parts.md#ui-readout-value-options). It shows `[]` as "0 items" and `null` as a dash.
+
 `??` looks only for `null`, so `inputs.count ?? 10` keeps a 0. `||` would throw the 0 away.
 
 ## Mend it

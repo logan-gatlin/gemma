@@ -87,11 +87,11 @@ export default {
   },
   outputs: { image: output(texture(), "The picture put together from different moments.") },
   execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
-    if (!image) return null;
-    const span = max(0, duration ?? 0) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
+    if (!image || duration === null) return null;
+    const span = max(0, duration) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
     const kept = shelve(previous?.state ?? [], image, tick, every, span, room);
     saveState(kept);
-    if (!map || duration === null) return null;
+    if (!map) return null;
     const shelf = kept[0].until === null ? kept : [{ image, from: tick, until: null }, ...kept];
     report({ kept: kept.length, every: every / simulationHz, sheets: span ? sheets(shelf, tick, span) : [] });
     if (shelf.length > 1 && span) return { image: cut(shelf, map, span, tick) };

@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, input, instruments, number, ui } from "@gemma/core";
 
 const { amber, low, mint } = instruments;
 export const width = 212;
@@ -38,7 +38,16 @@ export const learn = (binding, { wide = width, wish, locked = false } = {}) =>
 
 export const chosen = (device, of, part) => ui.row([
   instruments.springKeys([[ui.device("device", of), device || "Choose a device"]], { width: device ? width - 30 : width }),
-  ...device ? [instruments.sendLamp(towards(part, device))] : [],
+  ...device ? [instruments.sendLamp(part && towards(part, device))] : [],
 ]);
 export const towards = (part, device) => `${part} to ${device}`;
-export const onChannel = (part, channel) => channel === 1 ? part : `${part} (channel ${channel})`;
+
+export const nearest = (n, { min, max }) => clamp(Math.round(n), min, max);
+const channels = { min: 1, max: 16 };
+export const channelInput = input(number(), 1, "The MIDI channel, from 1 to 16.");
+export const channelField = () => ui.number("channel", { format: "integer", ...channels });
+export function onChannel(part, given) {
+  if (given === null) return null;
+  const channel = nearest(given, channels);
+  return channel === 1 ? part : `${part} (channel ${channel})`;
+}

@@ -4,14 +4,15 @@ after: project, shots
 
 # The command line
 
-After this page you can show a project without the editor, save films and pictures with a script, and see where the time of a slow project goes.
+After this page you can show a project without the editor, make a program of it, save films and pictures with a script, and see where the time of a slow project goes.
 
 Gemma is one program. Without a word after its name it opens the editor. With a word it does one job and ends.
 
 | Command | What it does |
 | --- | --- |
 | `gemma` | opens the editor |
-| `gemma play` | shows the windows of a project without the editor |
+| `gemma play` | shows a project without the editor |
+| `gemma pack` | makes a program of a project, which runs without Gemma |
 | `gemma export` | saves a picture or a film |
 | `gemma shot` | draws [nodes as pictures](shots.md) |
 | `gemma demos` | makes the [small films](shots.md#small-films-for-the-library) of a package |
@@ -28,9 +29,28 @@ An installed Gemma is in `~/.local/bin`. If your shell does not know the word `g
 $ gemma play ~/Documents/Gemma/Projects/Evening
 ```
 
-This runs a project, named by its folder or by its `workspace.json`. It opens the windows that belong to the project: every Screen, and every Virtual Webcam. There is no canvas. When the last window is closed, the command ends.
+This runs a project, named by its folder or by its `workspace.json`. There is no canvas.
 
-A project without such a node has nothing to show. Then the command says "There is no Screen and no Virtual Webcam in this project."
+When the project has a [control panel](order.md#the-control-panel), the panel gets a window of its own. The Screens of the project open as well, and a key in the window of the panel closes and opens them. When the panel is closed, the command ends.
+
+Without a panel, only the Screens and the Virtual Webcams of the project are there. The command ends with the last window.
+
+A project that has none of them has nothing to show. Then the command says "There is no panel, no Screen and no Virtual Webcam in this project."
+
+## Make a program of a project
+
+```terminal
+$ gemma pack Lantern lantern
+About 118.3 MB
+lantern 115.4 MB
+$ ./lantern
+```
+
+`gemma pack` writes one file that can be started. It has the project in it, the nodes that the project uses, and Gemma itself. So it also runs on a Linux computer that has no Gemma. It shows the same as `gemma play`.
+
+Two things come after `gemma pack`: the project and the new file. A file that is there already is written over.
+
+The files in the folder of the project go along, and so do pictures, films and sounds from elsewhere that its nodes use. The command names each of them with its size. When one can't be found, it says which node needs it, and packs the rest.
 
 ## Save a picture
 
@@ -138,6 +158,7 @@ The number with which a command ends says how it went. 0 means that everything w
 | Command | Another number |
 | --- | --- |
 | `gemma play` | 2 when the project can't be opened, 1 when it ended with an error |
+| `gemma pack` | 1 when no file was made, 2 when the project or the file is missing in the command |
 | `gemma export` | 1 when nothing was saved |
 | `gemma shot` | 1 when something is wrong with a node, 2 when nothing was drawn |
 | `gemma demos` | 1 when a film could not be made, 2 when it could not begin, as with the name of an unknown node |

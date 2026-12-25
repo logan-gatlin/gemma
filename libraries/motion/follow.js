@@ -41,18 +41,19 @@ function chasedAll(last, before, target, isColor, move) {
 }
 
 export function follow({ inputs, previous, shapes, tick, simulationHz, saveState, recordTrace, rest }, move) {
-  for (const name in inputs) if (inputs[name] === null) {
-    saveState(null);
+  const { value: target } = inputs, last = previous?.state, before = last?.target;
+  if (target === null) saveState(null);
+  if (Object.values(inputs).includes(null)) {
     rest();
     return null;
   }
-  const target = inputs.value, listed = Array.isArray(target), last = previous?.state, before = previous?.inputs.value;
+  const listed = Array.isArray(target);
   const known = last && Array.isArray(before) === listed ? last : null;
   const next = listed ? chasedAll(known, known ? before : target, target, colored(shapes.value), move) : chased(known, before - target, target, move);
   const { gap, speed, value = target + gap } = next, over = listed ? value === target : !gap && !speed, held = previous?.outputs.result;
   const same = listed ? known && value.length === held?.length && value.every((n, k) => n === held[k]) : value === held;
   const moving = !same || !known || (listed ? target.some((n, k) => n !== before[k]) : target !== before);
-  saveState({ gap, speed, moving });
+  saveState({ gap, speed, moving, target });
   if (!moving && over) rest();
   if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(target, value);
   return { result: same ? held : value };

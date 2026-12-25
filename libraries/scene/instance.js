@@ -3,7 +3,7 @@ import { drawing } from "@gemma/graphics";
 import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, solidScreen } from "./copies-screen.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { isFrames, spot, spots, withoutGaps } from "./places.js";
+import { isFrames, spotsShape, withoutGaps } from "./places.js";
 import { portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";
 import { linesShape, objectShape, placement } from "./shapes.js";
@@ -28,7 +28,7 @@ export default {
   </svg>`,
   inputs: {
     original: input(union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))), null, "The thing to copy."),
-    places: input(union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))), null, "Where the copies go, one at each place."),
+    places: input(union(spotsShape, array(union(placement, literal(null)))), null, "Where the copies go, one at each place."),
   },
   config: { held: "Origin", view: home },
   view: ["view"],
@@ -47,7 +47,7 @@ export default {
     const told = (key, text) => ui.ports(ui.readout(ports[key].value && text(ports[key].value)), { input: key });
     return [ui.column([
       told("original", kindOf),
-      told("places", list => plural(withoutGaps(list).length, isFrames(list) ? "transform" : "place")),
+      told("places", list => isFrames(list) ? plural(list.filter(Boolean).length, "transform") : plural(withoutGaps(list).length, "place")),
       ui.ports(flat ? flatScreen(original && places ? instruments.attempt(() => copied(original, places, held)) : {})
         : solidScreen(preview, { veiled, error }), { output: "copies" }),
       ui.select("held", { options: holds, label: "Held at" }),

@@ -76,6 +76,32 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
 }
 
 #[tokio::test]
+async fn smooth_goes_on_after_a_moment_without_its_rise() {
+    let mut engine = Engine::new().unwrap();
+    let source = "export default { outputs: { value: number(), rise: number() }, execute() {
+        const t = performance.now() / 1000;
+        return { value: t < 1 ? 0 : 1, rise: t > 1.025 && t < 1.045 ? null : 1 }; } }";
+    engine.register("source", source).await.unwrap();
+    engine
+        .register("smooth", library_node("smooth"))
+        .await
+        .unwrap();
+    let wire =
+        |port| json!({"from":{"node":"source","port":port},"to":{"node":"smooth","port":port}});
+    let graph: Graph = serde_json::from_value(json!({
+        "simulation_hz": 100,
+        "nodes": [{"id":"source","kind":"source"},{"id":"smooth","kind":"smooth"}],
+        "connections": [wire("value"), wire("rise")],
+    }))
+    .unwrap();
+    let mut plan = engine.compile(&graph).unwrap();
+    let runs = (0..=110).map(|_| plan.run().unwrap()["smooth"]["result"].clone());
+    let shown: Vec<Value> = runs.collect();
+    assert!(shown[103].is_null() && shown[104].is_null());
+    near(&shown[110], 1. - 0.01f64.powf(0.08), "eight of ten steps");
+}
+
+#[tokio::test]
 async fn a_vector_and_a_color_glide_part_by_part_and_a_color_like_paint() {
     let mut engine = Engine::new().unwrap();
     let mut run = async |config: Value, value: &str| {

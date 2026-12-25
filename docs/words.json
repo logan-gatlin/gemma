@@ -44,6 +44,7 @@
   "shots.md#small-films-for-the-library": "demo thumbnail preview video webm",
   "command-line.md": "terminal shell cli console command script bash",
   "command-line.md#show-a-project": "play window kiosk stage performance fullscreen headless",
+  "command-line.md#make-a-program-of-a-project": "pack bundle executable standalone app share ship distribute",
   "command-line.md#save-a-picture": "export png image render screenshot",
   "command-line.md#save-a-film": "export mp4 video render movie",
   "command-line.md#pictures-in-a-row": "sequence frames png numbered",

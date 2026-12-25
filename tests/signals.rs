@@ -164,52 +164,40 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
 }
 
 #[tokio::test]
-async fn hold_keeps_its_sample_when_either_cable_is_removed() {
-    for first in [0, 1] {
-        let engine = library(&["fixed", "hold"]).await;
-        let mut g = graph(
-            json!([
-                {"id":"n","kind":"fixed","config":{"value":42}},
-                {"id":"gate","kind":"fixed","config":{"value":true}},
-                {"id":"h","kind":"hold"}
-            ]),
-            &[("n", "value", "h", "value"), ("gate", "value", "h", "open")],
-        );
-        let ids = ["h".into()];
-        let mut live = engine.live(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert_eq!(live.results()["h"]["value"], 42);
-        let value = g.connections[0].clone();
-        for index in [first, 0] {
-            let removed = g.connections.remove(index);
-            live.update(&g).unwrap();
-            live.refresh(&ids).unwrap();
-            assert!(live.errors().is_empty());
-            assert_eq!(live.results()["h"]["value"], 42, "removed {:?}", removed.to);
-        }
-        g.nodes[0].config.insert("value".into(), json!(17));
-        g.connections.push(value);
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert_eq!(live.results()["h"]["value"], 42);
-        g.nodes[2].config.insert("open".into(), json!(true));
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert_eq!(live.results()["h"]["value"], 17);
-
-        g.nodes[2].config.insert("open".into(), json!(false));
-        let mut cable = g.connections.pop().unwrap();
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert_eq!(live.results()["h"]["value"], 17);
-        cable.from.node = "gate".into();
-        cable.from.port = "value".into();
-        g.connections.push(cable);
-        live.update(&g).unwrap();
+async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
+    let engine = library(&["fixed", "hold"]).await;
+    let mut g = graph(
+        json!([
+            {"id":"n","kind":"fixed","config":{"value":42}},
+            {"id":"gate","kind":"fixed","config":{"value":true}},
+            {"id":"h","kind":"hold"}
+        ]),
+        &[("n", "value", "h", "value"), ("gate", "value", "h", "open")],
+    );
+    let ids = ["h".into()];
+    let mut live = engine.live(&g).unwrap();
+    let mut shows = |g: &Graph, value: Value| {
+        live.update(g).unwrap();
         live.refresh(&ids).unwrap();
         assert!(live.errors().is_empty());
-        assert!(live.results()["h"]["value"].is_null());
-    }
+        assert_eq!(live.results()["h"]["value"], value);
+    };
+    shows(&g, json!(42));
+    g.connections.pop();
+    shows(&g, json!(42));
+    g.nodes[0].config.insert("value".into(), json!(17));
+    shows(&g, json!(42));
+    let mut cable = g.connections.pop().unwrap();
+    shows(&g, json!(42));
+    g.nodes[2].config.insert("open".into(), json!(true));
+    shows(&g, Value::Null);
+    g.connections.push(cable.clone());
+    shows(&g, json!(17));
+    g.nodes[2].config.insert("open".into(), json!(false));
+    shows(&g, json!(17));
+    cable.from.node = "gate".into();
+    g.connections[0] = cable;
+    shows(&g, Value::Null);
 }
 
 #[tokio::test]

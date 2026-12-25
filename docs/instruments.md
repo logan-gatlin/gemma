@@ -36,6 +36,8 @@ A drawing with the same tools, but without a screen under it. `ui.fixed` makes a
 ```js nodes/paint-box#tools
 ```
 
+Some tools draw something that you give them, such as words, a picture or a color. It comes first, then the place, then the size.
+
 Lines, words and signs:
 
 | Tool | What it draws |

@@ -49,8 +49,7 @@ export default {
     node.signal.addEventListener("abort", () => clearTimeout(timer));
     return async ({ inputs: { levels, sendTo: host, universe } }) => {
       if (levels === null || host === null || universe === null) return;
-      const first = Math.round(universe);
-      frame = { levels: levels.flat(), host, universe: Math.max(universes.min, Math.min(universes.max, first)) };
+      frame = { levels: levels.flat(), host, universe: clamp(Math.round(universe), universes.min, universes.max) };
       const wait = due - performance.now();
       if (wait > 0) later(wait);
       else await show();

@@ -1,17 +1,18 @@
-import { array, atMost, clamp, color, createPoints, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
+import { array, atMost, clamp, color, createPoints, literal, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
 import { transform } from "@gemma/graphics";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
 
 const { abs, atan2, floor, hypot, max, PI } = Math;
 
-export const point = union(number(), array(number()));
+const point = union(number(), array(number()));
 export const place = {
   position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
   color: optional(color()), opacity: optional(number()),
 };
-export const spot = union(point, struct(place, "place")), spots = points(place, "place");
+export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(union(spot, literal(null))));
 export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(4), opacity: number() };
 
 const cells = {
@@ -53,30 +54,49 @@ function tidyColumn(places, name) {
       ? own : made(name, vectorsOf(places, name)));
   return tidied[name].get(own);
 }
+const holed = data => !data.desk && data.includes(Array.isArray(data) ? undefined : NaN), isGap = (position, i) => Number.isNaN(position[3 * i]);
+function emptied(places) {
+  const position = columnOf(places, "position");
+  if (!holed(position)) return places;
+  const columns = Object.fromEntries(names.map(name => [name, readBuffer(places, name)]));
+  for (let i = 0; i < places.length; i++) if (isGap(position, i)) for (const name of names) {
+    const width = widthOf(whole[name]);
+    columns[name].fill(NaN, width * i, width * (i + 1));
+  }
+  return createPoints(places.points, { ...places.columns, ...columns }, places.length);
+}
 export function placesOf(elements) {
   if (!known.has(elements)) {
     const listed = Array.isArray(elements) && elements.map(element => element?.position === undefined ? { position: element } : element);
-    known.set(elements, listed ? createPoints(whole, Object.fromEntries(names.map(name => [name, laid(name, listed.map(item => item[name]))])))
-      : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements));
+    known.set(elements, emptied(listed ? createPoints(whole, Object.fromEntries(names.map(name => [name, laid(name, listed.map(item => item[name]))])))
+      : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements)));
   }
   return known.get(elements);
 }
 
 export const isFrames = elements => !elements.points && !!elements.find(item => item !== null)?.origin;
-export function withoutGaps(elements) {
-  if (!elements.points) return elements.includes(null) ? elements.filter(item => item !== null) : elements;
-  const width = widthOf(elements.points.position), position = readBuffer(elements, "position"), kept = [];
-  for (let i = 0; i < elements.length; i++) if (!Number.isNaN(position[width * i])) kept.push(i);
-  if (kept.length === elements.length) return elements;
-  const places = placesOf(elements);
-  return createPoints(whole, Object.fromEntries(names.map(name => {
-    const data = readBuffer(places, name), wide = widthOf(whole[name]);
-    return [name, Float64Array.from({ length: wide * kept.length }, (_, k) => data[wide * kept[floor(k / wide)] + k % wide])];
-  })), kept.length);
+
+export function rowsAt(table, rows) {
+  const given = Object.entries(table.points).filter(([, type]) => type === "number" || type.items === "number");
+  return createPoints(Object.fromEntries(given), Object.fromEntries(given.map(([name, type]) => {
+    const data = readBuffer(table, name), width = widthOf(type), made = new Float64Array(width * rows.length).fill(NaN);
+    rows.forEach((row, i) => { for (let k = 0; row >= 0 && k < width; k++) made[width * i + k] = data[width * row + k]; });
+    return [name, made];
+  })), rows.length);
 }
+const tableOf = elements => elements.points ? elements : placesOf(elements);
+export const seatsOf = memo(elements => {
+  if (!holed(columnOf(tableOf(elements), "position"))) return null;
+  const position = columnOf(placesOf(elements), "position");
+  return [...Array(elements.length).keys()].filter(i => !isGap(position, i));
+});
+export const withoutGaps = memo(elements => {
+  const seats = seatsOf(elements);
+  return seats ? rowsAt(placesOf(elements), seats) : tableOf(elements);
+});
 
 function within(list, most) {
-  for (let i = 0; i < list.length; i++) if (!(abs(list[i]) < most)) return false;
+  for (let i = 0; i < list.length; i++) if (abs(list[i]) >= most) return false;
   return true;
 }
 const checked = new WeakSet(), reach = { position: 1e30, scale: 1e15 };
@@ -89,7 +109,6 @@ export function usable(places) {
     const own = places.columns[name];
     if (!own || checked.has(own)) continue;
     const data = columnOf(places, name);
-    if (!data.desk && data.includes(NaN)) throw "Some places have no position";
     if (!data.desk) bounded({ [name]: data });
     checked.add(own);
   }
@@ -131,7 +150,7 @@ const changes = {
     let last = NaN;
     for (let i = 0, at = 0; i < shares.length; i++, at += 3) {
       const share = shares[i];
-      if (!share) continue;
+      if (!share || Number.isNaN(own[at])) continue;
       if (!own[at] && !own[at + 1] && !own[at + 2]) {
         own[at] = a * share, own[at + 1] = b * share, own[at + 2] = c * share;
         continue;

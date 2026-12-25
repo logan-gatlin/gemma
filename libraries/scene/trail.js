@@ -1,7 +1,7 @@
-import { array, createPoints, input, number, output, ui, union, vector } from "@gemma/core";
+import { createPoints, input, number, output, ui, vector } from "@gemma/core";
 import { solidScreen } from "./copies-screen.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { spot, spots } from "./places.js";
+import { spotsShape } from "./places.js";
 import { portrait } from "./portrait.js";
 import { linesShape } from "./shapes.js";
 import { bare, trailed } from "./tails.js";
@@ -33,7 +33,7 @@ export default {
   stateful: true,
   shows: [],
   inputs: {
-    points: input(union(spots, array(spot)), null, "The moving points to follow."),
+    points: input(spotsShape, null, "The moving points to follow."),
     duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),
     thickness: input(number(), 5, "How thick the lines are."),
   },
@@ -42,16 +42,16 @@ export default {
   validate: { view: angles },
   outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
   execute({ inputs: { points, duration, thickness }, connected, previous, saveState, delta, simulationHz, rest }) {
-    if (duration === null || thickness === null || !connected.includes("points")) {
+    if (!connected.includes("points")) {
       saveState(null);
       rest();
       return null;
     }
-    const span = max(0, min(longest, duration)) * simulationHz, state = previous?.state ?? bare;
+    const state = previous?.state ?? { ...bare, span: 0 }, span = duration === null ? state.span : max(0, min(longest, duration)) * simulationHz;
     const { lines, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, thickness), ticks: Math.round(delta * simulationHz) });
-    saveState(next);
+    saveState({ ...next, span });
     if (!points && !lines.points.length) rest();
-    return { lines };
+    return [duration, thickness].includes(null) ? null : { lines };
   },
   preview({ inputs: { duration, thickness }, outputs, config: { view }, connected }) {
     const lines = connected.includes("points") || duration === null || thickness === null ? outputs.lines : sample(duration, thickness);

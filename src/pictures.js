@@ -1,6 +1,6 @@
 export default (memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn } = api;
+  const { lists, light, buffers, sheet, watch, wall, Undrawn, Retold, trace, fail, goOn, drawn } = api;
   const ROOM = [512, 300], LEAST = 128, TINY = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -32,12 +32,20 @@ export default (memory) => (api) => {
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
   function wait(cells, cell, old) {
-    const late = ms => Atomics.wait(cells, cell, old, ms) === "timed-out";
-    if (late(SOON)) try {
-      const starved = watch.starving();
-      watch.awaited = watch.starving();
-      for (let ms = patience - SOON; late(ms);) if ((ms = starved()) < TRIFLE) throw trouble("late", () => Atomics.load(cells, cell) !== old);
+    const start = wall(), rested = patience === patiences.tick && watch.node ? watch.rested - watch.node.rested : 0;
+    const late = ms => {
+      watch.beat();
+      return Atomics.wait(cells, cell, old, ms) === "timed-out";
+    };
+    watch.awaited = () => wall() - start;
+    try {
+      if (late(SOON)) {
+        const starved = watch.starving();
+        for (let ms = Math.max(0, patience - SOON - rested); late(ms);)
+          if ((ms = starved()) < TRIFLE) throw trouble("late", () => Atomics.load(cells, cell) !== old);
+      }
     } finally {
+      watch.rested += watch.awaited();
       watch.awaited = null;
     }
     return Atomics.load(cells, cell);

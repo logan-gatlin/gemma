@@ -10,4 +10,9 @@ export const read = path => JSON.parse(text(path));
 export const families = ["basics", "data", "math", "signals", "motion", "devices", "graphics", "scene", "sound"]
   .map(id => ({ id, ...read(at("libraries", id, "package.json")).gemma }));
 export const homes = new Map(families.flatMap(({ id, nodes }) => Object.entries(nodes).map(([node, file]) => [node, { family: id, file: at("libraries", id, file) }])));
+const titles = new Map([...homes].map(([node, { file }]) => [/^  (?:.*,\s*)?name:\s*"([^"]+)"/m.exec(text(file))?.[1], node]).reverse());
+export function called(words) {
+  const node = titles.get(words) ?? (homes.has(words) ? words : undefined);
+  return node && { node, title: words, kind: `@gemma/${homes.get(node).family}#${node}`, file: homes.get(node).file };
+}
 export const store = at("target/website-cards");

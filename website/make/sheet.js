@@ -1,8 +1,8 @@
+import { words } from "../../docs/markdown.js";
 import { el, html, plug } from "../site/docs/card.js";
 import { arranged } from "../site/docs/floor.js";
 import { home } from "./docs.js";
 import { face } from "./faces.js";
-import { words } from "./markdown.js";
 
 const raw = text => ({ raw: text });
 const joined = parts => parts.flatMap((part, i) => [i && (i === parts.length - 1 ? " and " : ", "), part]).filter(Boolean);
@@ -64,7 +64,7 @@ const bar = (all, page, parts) => el("header", { class: "bar" },
 export async function sheet(all, page) {
   const first = page.slug === "index", group = all.groups.find(({ pages }) => pages.some(({ slug }) => slug === page.slug));
   const flows = [[]];
-  const lead = page.lead && el("p", { class: "lead" }, page.inline(page.lead.children, page.lead.line));
+  const lead = page.lead && el("p", { class: "lead" }, page.inline(page.lead.children));
   const before = page.after.map(name => all.pages.get(name)).filter(Boolean).map(({ to, title }) => el("a", { href: to, "data-peek": "" }, title));
   const rows = first ? page.blocks.slice(0, page.blocks.findIndex(({ type }) => type === "heading")) : page.blocks;
   for (const part of (await page.all(rows)).flat(3)) {

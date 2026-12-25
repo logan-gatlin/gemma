@@ -59,6 +59,7 @@ Gemma looks at everything that `execute` gives back. These are the faults it fin
 | `execute returned undefined. Did you forget to return a value?` | There is no `return`. |
 | `expected a finite number, got NaN` | A calculation went wrong, such as 0 divided by 0. |
 | `Value needs a number, but text arrived.` | An `any()` port brought something else than the node takes. For a list there is [the node Pick](lists.md#lists-of-unknown-kind). |
+| `sound: a node that runs in the background cannot take a sound` | A sound came in at a node with an `async execute`. [In the background](background.md#what-is-different-in-the-background) there are no sounds. |
 
 ```repair repairs/wrong-name
 Gemma says `outputs: missing half`. What did `execute` give back instead?
@@ -78,4 +79,4 @@ A node that takes longer than two seconds for one run is stopped. Gemma says so,
 
 ## When the face fails
 
-`display` can fail too. Then Gemma says "Only the card is affected. The node still runs." The values on the cables are right.
+`display` can fail too. Then Gemma says "Only the face is affected. The node still runs." The values on the cables are right.

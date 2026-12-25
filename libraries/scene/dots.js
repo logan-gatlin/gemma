@@ -11,6 +11,7 @@ const most = 4_000_000;
 export const breadth = 5;
 
 export function onlyDots(places) {
+  if (Object.keys(places.points).every(name => place[name])) return places;
   const pick = columns => Object.fromEntries(Object.keys(place).filter(name => columns[name]).map(name => [name, columns[name]]));
   return createPoints(pick(places.points), pick(places.columns), places.length, places);
 }

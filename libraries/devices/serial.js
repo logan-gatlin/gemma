@@ -1,8 +1,9 @@
 import { any, array, boolean, input, number, output, string, ui, union } from "@gemma/core";
-import { chosen, plate, towards } from "./learn.js";
+import { chosen, nearest, plate, towards } from "./learn.js";
 import { words } from "./osc-message.js";
 
-const line = speed => `Line at ${Math.round(speed)}`;
+const speeds = { min: 50, max: 4_000_000 };
+const line = speed => speed === null ? null : `Line at ${nearest(speed, speeds)}`;
 const one = union(number(), boolean(), string());
 const spelled = value => Array.isArray(value) ? value.map(spelled).join(",") : typeof value === "boolean" ? String(Number(value)) : String(value ?? "");
 
@@ -24,7 +25,7 @@ export default {
     const { device } = config;
     let stop, now;
     return ({ inputs: { speed } }) => {
-      const next = device && speed !== null ? `${line(speed)} on ${device}` : null;
+      const at = line(speed), next = device && at ? `${at} on ${device}` : null;
       if (next === now) return;
       stop?.();
       now = next;
@@ -33,7 +34,8 @@ export default {
   },
   inFilm: ({ config }) => !config.device,
   execute({ inputs: { value = null, speed }, config: { device }, arrived, drive }) {
-    if (device && speed !== null && value !== null) drive(towards(line(speed), device), spelled(value).replace(/[\r\n]+/g, " "));
+    const to = line(speed);
+    if (device && to && value !== null) drive(towards(to, device), spelled(value).replace(/[\r\n]+/g, " "));
     return arrived ?? { value: null };
   },
   display({ config, output, ports }) {
@@ -41,7 +43,7 @@ export default {
     const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
     return [
       ui.ports(plate(said), { input: "value", output: "value" }),
-      ui.number("speed", { format: "integer", min: 50, max: 4000000 }),
+      ui.number("speed", { format: "integer", ...speeds }),
       chosen(config.device, "serial", line(ports.speed.value)),
     ];
   },

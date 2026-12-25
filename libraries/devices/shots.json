@@ -12,12 +12,14 @@
   },
   "notes-out": {
     "quiet": {"config": {"device": "FluidSynth"}},
-    "chord": {"lit": true, "config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/basics#list", "inputs": {"in0": 60, "in1": 64, "in2": 67}}, "pressed": true}}
+    "chord": {"lit": true, "config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/basics#list", "inputs": {"in0": 60, "in1": 64, "in2": 67}}, "pressed": true}},
+    "empty": {"config": {"device": "FluidSynth"}, "inputs": {"pitch": {"node": "@gemma/signals#previous", "port": "previous", "inputs": {"value": 60}}, "pressed": true, "channel": {"node": "@gemma/signals#previous", "port": "previous", "inputs": {"value": 1}}}}
   },
   "control-out": {
     "bend": {"config": {"kind": "Pitch bend", "value": -0.4, "device": "FluidSynth"}},
     "sending": {"lit": true, "config": {"number": 74, "value": 0.62, "device": "FluidSynth"}},
-    "wired": {"inputs": {"value": 0.7, "number": 74, "channel": 2}}
+    "wired": {"inputs": {"value": 0.7, "number": 74, "channel": 2}},
+    "empty": {"config": {"device": "FluidSynth"}, "inputs": {"value": 0.7, "number": {"node": "@gemma/signals#previous", "port": "previous", "inputs": {"value": 1}}}}
   },
   "serial": {
     "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"value": 0.5}},

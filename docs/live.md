@@ -59,7 +59,9 @@ This node works the other way round. It shows the number that comes in on a web 
 
 It gets three things. `inputs` holds the values at the inputs. `time` is the time of the project in seconds. `sequence` counts the calls, beginning with 0. When a list comes in, it is called once for every item that changed.
 
-The function can be `async`. Then the next call waits until the last one is done. When so much comes in that the node can never keep up, it is stopped with a sentence.
+The function can be `async`. Then the next call waits until the last one is done. When much more comes in than the node can handle, Gemma stops it:
+
+> This node could not keep up with its inputs and was stopped. Send it less, then go "To the start".
 
 ## Devices
 

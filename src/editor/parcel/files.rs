@@ -9,7 +9,10 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    path::{Component, Path, PathBuf},
+    path::{
+        Component::{self, ParentDir},
+        Path, PathBuf,
+    },
 };
 use url::Url;
 
@@ -57,6 +60,20 @@ fn each_text(value: &mut Value, change: &mut dyn FnMut(&str) -> Option<String>) 
 }
 
 fn companions(file: &Path) -> Vec<PathBuf> {
+    let mut found = vec![file.to_owned()];
+    let mut at = 0;
+    while let Some(file) = found.get(at) {
+        for near in mentioned(file) {
+            if !found.contains(&near) {
+                found.push(near);
+            }
+        }
+        at += 1;
+    }
+    found.split_off(1)
+}
+
+fn mentioned(file: &Path) -> Vec<PathBuf> {
     let ending = file.extension().unwrap_or_default().to_string_lossy();
     let marks: &[&str] = match &*ending.to_ascii_lowercase() {
         "gltf" => &["\"uri\""],
@@ -84,12 +101,11 @@ fn companions(file: &Path) -> Vec<PathBuf> {
                 let read = read.and_then(|url| url.to_file_path().ok());
                 [Some(folder.join(name)), read]
             });
-            let mut paths = paths.flatten();
+            let straight = |path: &PathBuf| !path.components().any(|part| part == ParentDir);
+            let mut paths = paths.flatten().filter(straight);
             found.extend(paths.find(|path| path.is_file() && path.starts_with(folder)));
         }
     }
-    let deeper: Vec<_> = found.iter().flat_map(|file| companions(file)).collect();
-    found.extend(deeper);
     found
 }
 
@@ -338,7 +354,7 @@ mod tests {
         fs::write(top.join("scan/a.obj"), "mtllib a.mtl\n").unwrap();
         fs::write(
             top.join("scan/a.mtl"),
-            "map_Kd -s 1 1 skins/b c.png\nmap_Bump skins/b c.png\n",
+            "map_Kd -s 1 1 skins/b c.png\nmap_Ka a.mtl\nmap_Bump skins/../a.obj\n",
         )
         .unwrap();
         let far = |path: &str| top.join(path).to_str().unwrap().to_owned();

@@ -1,9 +1,12 @@
 import { choice, input, instruments, number, ui } from "@gemma/core";
-import { chosen, onChannel, towards } from "./learn.js";
+import { channelField, channelInput, chosen, nearest, onChannel, towards } from "./learn.js";
 
-const channels = { min: 1, max: 16 }, knobs = { min: 0, max: 127 };
+const knobs = { min: 0, max: 127 };
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
-const part = (kind, knob, channel) => onChannel(kind === "Knob" ? `Knob ${Math.round(knob)}` : kind, Math.round(channel));
+function part(kind, knob, channel) {
+  if (kind !== "Knob") return onChannel(kind, channel);
+  return knob === null ? null : onChannel(`Knob ${nearest(knob, knobs)}`, channel);
+}
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -18,13 +21,13 @@ export default {
   inputs: {
     value: input(number(), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
     number: input(number(), 1, "Which knob to turn, by its MIDI number."),
-    channel: input(number(), 1, "The MIDI channel, from 1 to 16."),
+    channel: channelInput,
   },
   when: { number: ({ config }) => config.kind === "Knob" },
   outputs: {},
   execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {
-    if (!device || [value, knob, channel].includes(null)) return {};
-    drive(towards(part(kind, knob, channel), device), value);
+    const to = part(kind, knob, channel);
+    if (device && to && value !== null) drive(towards(to, device), value);
     return {};
   },
   display(context) {
@@ -34,7 +37,7 @@ export default {
       ui.ports(instruments.encoder(context, "value", { min, max: 1, format: "percentage" }), { input: "value" }),
       ui.select("kind", { options: kinds, labels: short }),
       ui.number("number", { format: "integer", ...knobs }),
-      ui.number("channel", { format: "integer", ...channels }),
+      channelField(),
       chosen(device, "midi", part(kind, knob, channel)),
     ];
   },

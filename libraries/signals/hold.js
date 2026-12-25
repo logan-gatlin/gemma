@@ -38,11 +38,9 @@ export default {
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
   outputs: ({ shapes }) => ({ value: output(shapes.value, "The live value while open, else the last one.") }),
-  execute({ inputs, connected, previous, rest }) {
+  execute({ inputs: { value, open }, previous, rest }) {
     rest();
-    const wasOpen = connected.includes("open") ? previous?.inputs.open : previous?.config.open;
-    const capture = inputs.open && (connected.includes("value") || !wasOpen);
-    return { value: capture ? inputs.value : previous?.outputs.value ?? null };
+    return { value: open ? value : previous?.outputs.value ?? null };
   },
   display(context) {
     const driven = context.ports.open.connected, face = pipe(context, instruments.sample(context, "open") === true, driven);

@@ -21,14 +21,14 @@ export const standard = Object.freeze({
 });
 
 export const linesShape = struct({ points: spots, links: points({ from: number(), to: number(), opacity: optional(number()) }, "link"), width: number() }, "lines");
-export const geometry = mesh({ position: vector(3), normal: vector(3) }), solid = union(geometry, spots, linesShape);
+export const geometry = mesh({ position: vector(3), normal: vector(3) });
 export const placement = union(transform(2), transform(3));
 export const materialShape = struct({
   tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
   roughness: optional(number()), metal: optional(number()), environment: optional(texture()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
 }, "material");
 export const objectShape = struct({
-  geometry: solid, placement: optional(placement), material: optional(materialShape),
+  geometry: union(geometry, spots, linesShape), placement: optional(placement), material: optional(materialShape),
 }, "object");
 
 export const thingsShape = union(spots, array(union(geometry, linesShape, objectShape, literal(null))));

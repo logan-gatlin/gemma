@@ -41,7 +41,11 @@ Not every setting needs a rule. Without one, a number stays a number, a text a t
 
 The node Seat has no `display`. Gemma makes its [face](faces.md#a-node-without-a-face-of-its-own) and looks at the rules for it. From the `choice` come three keys, and from `color(3)` comes a field for a color.
 
-An input that holds a value can have a rule too. The rule is asked about the value on the node, not about what a cable brings.
+An input that holds a value can have a rule too. The rule is asked about the value on the node, not about what a cable brings. A rule with the name of a [group](many-ports.md) counts for each of its inputs.
+
+An input without a value of its own has nothing that a rule could look at. Gemma refuses such a node and says "validate.x: this input has no value of its own to check".
+
+Rules also work when [a function gives the inputs](many-ports.md#ports-that-follow-a-setting). But then Gemma doesn't notice a rule whose name belongs to nothing.
 
 ### integer({ min, max })
 

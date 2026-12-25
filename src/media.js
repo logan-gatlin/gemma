@@ -441,7 +441,7 @@ export default (api) => {
     set last(value) { if (watch.node?.draft) watch.node.draft.drawn = value; },
   };
 
-  const pictures = make.pictures({ lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn });
+  const pictures = make.pictures({ lists, light, buffers, sheet, watch, wall: clocks.wall, Undrawn, Retold, trace, fail, goOn, drawn });
 
   return {
     Undrawn, copy, resource, cardTexture, createTexture, createMesh, lateMesh, createPoints, columnOf, columnsOf, bufferFor, readBuffer, PIECE,

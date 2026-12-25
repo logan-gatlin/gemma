@@ -46,7 +46,8 @@
     "colors": {"inputs": {"list": {"node": "list", "inputs": {"in0": [1, 0.4, 0.3], "in1": [0.3, 0.8, 0.5], "in2": [0.3, 0.5, 0.95]}}}},
     "many": {"inputs": {"list": {"node": "noise", "inputs": {"place": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"count": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}}}},
     "limit": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}}, "config": {"count": 4294967295}, "error": "At most 16,777,216 items"},
-    "driven": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}, "count": 3}}
+    "driven": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2}}, "count": 3}},
+    "none": {"inputs": {"list": {"node": "list", "inputs": {"in0": 1, "in1": 2, "in2": 3}}}, "config": {"count": 0}}
   },
   "item": {
     "red": {"inputs": {"list": {"node": "color", "port": "color", "config": {"hue": 12.9, "saturation": 0.875, "brightness": 0.8}}}},

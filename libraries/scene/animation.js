@@ -57,9 +57,9 @@ export default {
   shows: [],
   execute(context) {
     const { objects, animation, loop } = context.inputs, at = momentOf(context);
-    if (!objects || [animation, at, loop].includes(null)) return null;
+    if (!objects || animation === null) return null;
     const name = nameOf(objects, animation);
-    return { objects: played(objects, name, at, loop), duration: animationsOf(objects).get(name) ?? null };
+    return { objects: [at, loop].includes(null) ? null : played(objects, name, at, loop), duration: animationsOf(objects).get(name) ?? null };
   },
   preview: ({ inputs: { objects: given, animation }, outputs: { objects }, config: { view } }) =>
     objects && portrait(objects.filter(Boolean), view, { box: boxOf(given, nameOf(given, animation)) }),

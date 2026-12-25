@@ -103,9 +103,9 @@ const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
   if (last?.held === held && !last.broken) return last;
-  const list = withoutGaps(elements), flat = !!original.layers;
-  atMost(list.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
-  const places = isFrames(list) ? list : usable(placesOf(list));
+  const flat = !!original.layers;
+  atMost(elements.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
+  const places = isFrames(elements) ? elements.filter(Boolean) : usable(placesOf(withoutGaps(elements)));
   const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);
   return made;
