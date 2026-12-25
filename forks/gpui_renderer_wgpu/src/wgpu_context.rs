@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 #[cfg(not(target_family = "wasm"))]
 use crate::{WgpuRenderer, WgpuSurfaceConfig};
 #[cfg(not(target_family = "wasm"))]
@@ -610,7 +611,7 @@ impl WgpuContext {
     /// 2. Compositor GPU match — the GPU the display server is rendering on
     /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
-    /// 4. Backend — prefer Vulkan/Metal/Dx12 over GL/etc.
+    /// 4. Backend — prefer Vulkan/Metal/Dx12 over GL/etc., but GL on a CPU
     #[cfg(not(target_family = "wasm"))]
     fn sort_adapters(
         adapters: &mut [wgpu::Adapter],
@@ -643,10 +644,8 @@ impl WgpuContext {
                 wgpu::DeviceType::VirtualGpu => 3,
                 wgpu::DeviceType::Cpu => 4,
             };
-            let backend_priority: u8 = match info.backend {
-                wgpu::Backend::Vulkan | wgpu::Backend::Metal | wgpu::Backend::Dx12 => 0,
-                _ => 1,
-            };
+            let backend_priority = (info.backend == wgpu::Backend::Gl)
+                != (info.device_type == wgpu::DeviceType::Cpu);
 
             (
                 user_override,

@@ -178,7 +178,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       spoke: (angle, from, to) => gp.trail([point(angle, from), point(angle, to)]),
     };
   }
-  function knob(binding, value, { min, max, step }) {
+  function knob(binding, value, [min, max], step) {
     const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = bounded ? x - 12 : x - 10, cap = r * 0.72;
     const live = Number.isFinite(value), { PI } = Math;
     const panel = face(size, size, p => {
@@ -212,7 +212,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
     });
     return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step, from: live ? value : undefined })));
   }
-  function dial(value, { min, max }) {
+  function dial(value, [min, max]) {
     const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = 36, path = r - 13;
     return ui.fixed(size, size, face(size, size, p => {
       p.draw.circle(x, x, r + 2, { fill: linear("#676d6e", "#ffffff") });
@@ -360,9 +360,12 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
   const inlay = (key, value, look) =>
     new Element(pane(value, { binding: key, path: "", rules: {} }, { ...look, key }).root).size(look.width, look.height);
-  function encoder(context, key, { value = sample(context, key), unit, ...rules } = {}) {
-    const { min, max, step = 0.02 } = rules, from = Number.isFinite(value) ? value : undefined;
-    return ui.row([portNamed(context, key)?.connected ? dial(value, rules) : knob(key, value, { min, max, step }), ui.number(key, { ...rules, unit, from, label: "", width: 123, height: 43, size: 22 })]);
+  function encoder(context, key, { value = sample(context, key), span, ...rules } = {}) {
+    const { min, max, step = 0.02 } = rules, ends = span ?? [min, max], from = Number.isFinite(value) ? value : undefined;
+    return ui.row([
+      portNamed(context, key)?.connected ? dial(value, ends) : knob(key, value, ends, step),
+      ui.number(key, { ...rules, from, label: "", width: 123, height: 43, size: 22 }),
+    ]);
   }
   function addInput(input) {
     return ui.ports(ui.field(gp.row()), { input });

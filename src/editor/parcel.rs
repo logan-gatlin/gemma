@@ -170,6 +170,15 @@ impl Parcel {
         workspace.brought.clear();
         let kinds = workspace.graph.nodes.iter().map(|node| &*node.kind);
         let kinds: BTreeSet<_> = kinds.collect();
+        if let Some(gone) = kinds
+            .iter()
+            .find(|kind| !sources.nodes.contains_key(**kind))
+        {
+            let (id, back) = (split(gone).1, sources.way_back(gone));
+            return Err(format!(
+                "The file of {id} is missing. {back} to export this project."
+            ));
+        }
         for kind in &kinds {
             if split(kind).0 == nodes::SHELF {
                 let path = sources.path(kind);
@@ -234,5 +243,24 @@ impl Parcel {
         let size = fresh.as_file().metadata()?.len();
         fresh.persist(to).map_err(|failure| plain(failure.error))?;
         Ok(size)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::sources::Paths;
+
+    #[test]
+    fn a_project_without_a_node_file_is_not_exported() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let file = root.join("workspace.json");
+        std::fs::write(&file, r#"{"graph":{"nodes":[{"id":"a","kind":"lamp"}]}}"#).unwrap();
+        let sources = Paths { root }.read().unwrap();
+        let workspace = Workspace::read(&file).unwrap();
+        let plan = Parcel::plan(&file, &sources, &Library::new(), workspace, &[]);
+        let said = "The file of lamp is missing. Put nodes/lamp.js back to export this project.";
+        assert_eq!(plan.err().as_deref(), Some(said));
     }
 }

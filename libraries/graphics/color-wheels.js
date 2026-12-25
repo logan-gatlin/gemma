@@ -47,8 +47,8 @@ export default {
   },
   actions: {
     turn(event) {
-      const { start, data: { key } } = event, spot = instruments.moveColor({ ...instruments.splitColor(start[key]), value: 1 }, event, "wheel", undefined, dial);
-      return spot ? { [key]: instruments.joinColor(spot) } : {};
+      const { start, data: { key } } = event, color = instruments.turnedColor(start[key], event, "wheel", dial);
+      return color ? { [key]: color } : {};
     },
     slide: ({ data: { key }, ...event }) => ({ [key]: instruments.slid(event, event.start[key], { width: rail, min: -1, stops: [0] }) ?? event.start[key] }),
   },

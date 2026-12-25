@@ -181,7 +181,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       return part;
     };
     dimensions.forEach(({ center }, i) => {
-      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", center, "measure", { i, axis: i ? [uy, -ux] : [ux, uy], unit: k }, [30, 18]);
+      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", center, "measure", { i, axis: (i ? [uy, -ux] : [ux, uy]).map(n => pivot[i] > 0 ? -n : n), unit: k }, [30, 18]);
     });
     handle("rotation", angleTag, "turn", undefined, [36, 18]);
     handle("rotation", [x - ux * wheel, y - uy * wheel], "swing");

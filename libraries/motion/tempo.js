@@ -86,7 +86,7 @@ export default {
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
         { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),
       instruments.springKeys([[ui.action("tap"), pad(beat), false, { joins: pause }]], { width, height: 58 }),
-      instruments.encoder(context, "tempo", { min: slowest, max: fastest, step: 1, unit: "BPM" }),
+      instruments.encoder(context, "tempo", { min: 0, span: [slowest, fastest], step: 1, unit: "BPM" }),
       ui.number("beatsPerBar", { min: 1, max: longest, format: "integer" }),
     ];
   },

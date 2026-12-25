@@ -116,23 +116,24 @@ function openEdit({ rules, ...edit }, config) {
 
 function editedNumber({ config, start, binding, path, rules, text, at, pixels, room, fine }) {
   const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
-  const profile = numberProfiles[name], options = { ...rules, integer }, held = config => {
+  const profile = numberProfiles[name], options = { ...rules, integer }, within = value => Math.min(max, Math.max(min, value)), held = config => {
     const value = from ?? valueAt(config[binding], path) ?? 0;
     return rules.words ? profile?.parse(String(value).replace(",", ".")) : value;
   };
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
-  const typed = text?.trim();
+  const typed = text?.trim(), begun = held(start), near = within(begun);
+  if (pixels === 0 || (begun - near) * pixels > 0) return begun;
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : at !== undefined ? placed(at, options, fine)
-    : room !== undefined ? drawn(held(start), pixels, { ...options, room, fine }, profile.least) : scrubbed(held(start), pixels, rules.step);
+    : room !== undefined ? drawn(near, pixels, { ...options, room, fine }, profile.least) : scrubbed(near, pixels, rules.step);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
-  return Math.min(max, Math.max(min, value));
+  return within(value);
 }
 function editedWords(event) {
   if (event.gesture !== "drag") return event.text;
-  const text = String(editedNumber(event));
-  return valueAt(event.start[event.binding], event.path).includes(",") ? text.replace(".", ",") : text;
+  const text = String(editedNumber(event)), begun = valueAt(event.start[event.binding], event.path);
+  return !event.pixels ? begun : begun.includes(",") ? text.replace(".", ",") : text;
 }
 function editSetting(event) {
   const { config, binding, path, rules, text, first } = event, held = valueAt(config[binding], path);

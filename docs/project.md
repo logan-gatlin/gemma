@@ -138,4 +138,4 @@ When the file can't be read, the canvas stays as it is, and Gemma stops saving u
 
 > It does not fit this version of Gemma: unknown field \`nose\` in line 3.
 
-A node whose file is gone does not harm the project. It still stands on the canvas with all its cables. Its title is "Missing · breath", and a sentence says what helps: "Put nodes/breath.js back to resume this node."
+A node whose file is gone does not harm the project. It still stands on the canvas with all its cables. Its title is "Missing · breath", and a sentence says what helps: "Put nodes/breath.js back to resume this node." Until then the project cannot be exported.

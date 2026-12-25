@@ -96,13 +96,15 @@ With a few of them one can build things:
 
 ## Knobs and faders
 
-### instruments.encoder(context, name, { min, max, step, unit })
+### instruments.encoder(context, name, { min, max, span, step, unit })
 
 A knob with a number beside it, for an input or a setting.
 
 `context` is the object that `display` gets. The knob needs it to know whether a cable is plugged in. Then it is a dial of glass that only shows the value.
 
-With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one step changes, 0.02 when you say nothing.
+With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one pixel changes, 0.02 when you say nothing.
+
+`span` gives two ends to the knob alone, such as `[0, 2]`. One can still type a larger number into the field.
 
 ```js
 ui.ports(instruments.encoder(context, "angle", { unit: "°", min: 0, max: 90, step: 1 }), {
@@ -253,15 +255,15 @@ The same slider for the opacity of a color.
 
 The new value after a pull on such a slider, or `null` when nothing changes.
 
-### instruments.moveColor(color, event, part, way, size)
+### instruments.moveColor(color, event, part, way)
 
 The new `hue`, `saturation` and `value` after a pull on the wheel, or `null` when nothing changes.
 
 `part` is `"wheel"` or `"value"`. With a `way`, a hue from 0 to 1, the pull changes only the saturation.
 
-### instruments.turnedColor(color, event, part)
+### instruments.turnedColor(color, event, part, size)
 
-The same for a color of numbers. `part` can also be `"opacity"`.
+The same for a color of numbers. `part` can also be `"opacity"`. `size` is the size of the round part, such as `instruments.smallDial`.
 
 ## Pictures
 

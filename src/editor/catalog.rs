@@ -571,13 +571,8 @@ impl Catalog {
             let trace = if let Some(original) = original {
                 entry.source = original.source.clone();
                 original.rejected.as_ref().unwrap().trace.clone()
-            } else if stem.contains('#') {
-                format!("Restore {stem} in Packages to resume this node.").into()
             } else {
-                let path = self.sources.path(stem);
-                let file = path.strip_prefix(&self.sources.project.root);
-                let file = file.unwrap_or(&path).display();
-                format!("Put {file} back to resume this node.").into()
+                format!("{} to resume this node.", self.sources.way_back(stem)).into()
             };
             entry.rejected = Some(Rejected {
                 trace,

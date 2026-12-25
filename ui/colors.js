@@ -42,13 +42,13 @@ const colors = (() => {
     const share = unit(settled(spot.saturation * (way === undefined ? 1 : Math.cos(2 * PI * (spot.hue - way))), 2 / disc, [0]));
     return { ...spot, hue: share ? spot.hue : hue, saturation: share };
   }
-  function turned(begun, event, part) {
+  function turned(begun, event, part, size) {
     const color = begun ?? [1, 1, 1];
     if (part === "opacity") {
       const share = slid(event, color[3] ?? 1);
       return share === null ? null : [...color.slice(0, 3), share];
     }
-    const next = moved(begun && split(begun), event, part);
+    const next = moved(begun && split(begun), event, part, undefined, size);
     return next && [...join({ ...next, value: max(faint, next.value) }).map(n => Number(n.toPrecision(4))), ...color.slice(3)];
   }
   function turn(event) {

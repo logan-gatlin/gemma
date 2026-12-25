@@ -203,6 +203,15 @@ impl Sources {
         path_of(&self.project, stem)
     }
 
+    pub fn way_back(&self, stem: &str) -> String {
+        if stem.contains('#') {
+            return format!("Restore {stem} in Packages");
+        }
+        let path = self.path(stem);
+        let file = path.strip_prefix(&self.project.root).unwrap_or(&path);
+        format!("Put {} back", file.display())
+    }
+
     pub fn writable(&self, stem: &str) -> bool {
         editable(&self.project, split(stem).0)
     }

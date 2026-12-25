@@ -1843,6 +1843,9 @@ async fn a_dragged_number_lands_on_round_values() {
         (json!({}), third, 1., 1., 0.34),
         (json!({"min":0,"max":1}), 0.5, 25., 1., 0.75),
         (json!({"min":0,"max":1}), 0., 100., 1., 1.),
+        (json!({"min":0,"max":1}), 5., 0., 1., 5.),
+        (json!({"min":0,"max":1}), 5., 25., 1., 5.),
+        (json!({"min":0,"max":1}), 5., -25., 1., 0.75),
         (
             json!({"min":1,"max":65535,"profile":"integer"}),
             80.,

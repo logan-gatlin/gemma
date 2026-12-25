@@ -2,6 +2,8 @@ import { input, number, output } from "@gemma/core";
 import { actions, aimed, beam, panel } from "./light-dial.js";
 import { lightShape } from "./shapes.js";
 
+const widest = 90;
+
 export default {
   name: "Sun",
   description: "Light a scene from one side, as from far away",
@@ -12,7 +14,7 @@ export default {
   </svg>`,
   inputs: { ...aimed, size: input(number(), 3, "How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges.") },
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute: ({ inputs }) => Object.values(inputs).includes(null) ? null : { light: beam(inputs) },
+  execute: ({ inputs }) => Object.values(inputs).includes(null) ? null : { light: beam({ ...inputs, size: Math.min(widest, inputs.size) }) },
   actions,
-  display: context => panel(context, { unit: "°", max: 90 }),
+  display: context => panel(context, { unit: "°", max: widest }),
 };

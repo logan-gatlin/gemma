@@ -421,7 +421,7 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
         act(&mut graph, ms, "tap", json!({}));
     }
     assert_eq!(graph.nodes[0].config["tempo"], 120);
-    let turn = |tempo: &str| json!({"binding":"tempo","rules":{"min":20,"max":300},"gesture":"type","begin":true,"text":tempo});
+    let turn = |tempo: &str| json!({"binding":"tempo","rules":{"min":0},"gesture":"type","begin":true,"text":tempo});
     let [beat, bar, length] = act(&mut graph, 6250, "$gemma.edit", turn("75"));
     assert!(
         (beat - 0.5).abs() < 0.01 && (bar - 2.5).abs() < 0.01,
