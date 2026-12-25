@@ -1,5 +1,5 @@
 import { glance, gp, input, instruments, light, number, texture, ui } from "@gemma/core";
-import { grip, pin } from "./board.js";
+import { pin } from "./board.js";
 import { budget, pass } from "./pass.js";
 
 const { ceil, floor, hypot, log, max, min } = Math;
@@ -138,10 +138,8 @@ export default {
       }
       p.draw.image(image, ...back(0), w, h, { opacity: 0.6 });
       p.draw.rect(...back(0), w, h, { stroke: ivory, strokeWidth: 1.2 });
-      const net = lines(map, ([x, y], age) => back(age).map((n, i) => n + [x * w, y * h][i]));
-      p.path(net, "#0b1013a0", 3);
-      p.path(net, mint, 1.2);
-      const color = locked ? low : amber, far = part * hypot(...way), aside = (along, out) => corner(0).map((n, i) => n + ahead[i] * along + [-ahead[1], ahead[0]][i] * out);
+      p.guide(lines(map, ([x, y], age) => back(age).map((n, i) => n + [x * w, y * h][i])), mint, 1.2);
+      const color = locked ? mint : amber, far = part * hypot(...way), aside = (along, out) => corner(0).map((n, i) => n + ahead[i] * along + [-ahead[1], ahead[0]][i] * out);
       for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
       p.span(aside(0, 8), aside(far, 8), color);
       pin(p, knob, { locked, dot: amber });
@@ -149,7 +147,7 @@ export default {
     });
     return [
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
-        : ui.fixed(width, well.height, face.children(shown && !locked ? [grip(knob, "stretch", 13)] : [])),
+        : ui.fixed(width, well.height, face.children(shown ? [instruments.grip(knob, !locked && "stretch")] : [])),
       { image: 56, map: 116 }, { image: well.height / 2 }),
       ui.number("duration", { format: "duration", min: 0 }),
     ];

@@ -16,7 +16,7 @@ function alphaSwitch(on) {
     draw.rect(x, 8, cap, 21, { radius: 4, fill: gp.linear("#fffef8", "#cdcdc5"), stroke: "#f6f5ee", strokeWidth: 0.7 });
     text(x + cap / 2, 23, "Alpha", instruments.ink, 13);
   });
-  return panel.cursor("pointer").onPress(ui.flip("alpha"));
+  return panel.onPress(ui.flip("alpha"));
 }
 
 const parts = ["hue", "saturation", "brightness"];
@@ -45,10 +45,11 @@ export default {
       return { ...settings({ hue: saturation ? hue : config.hue / 360, saturation: value ? saturation : config.saturation, value }), ...(a !== undefined && { alpha: true, opacity: a }) };
     },
     turn(event) {
-      const { config, connected, inputs: { hue }, data: part } = event, way = connected.includes("hue") && Number.isFinite(hue) ? hue / 360 : undefined;
-      return settings(instruments.moveColor(mixed(...parts.map(key => config[key])), event, part, way));
+      const { connected, inputs, data: part } = event, held = parts.map(key => inputs[key]);
+      const spot = held.every(Number.isFinite) && instruments.moveColor(mixed(...held), event, part, connected.includes("hue") ? held[0] / 360 : undefined);
+      return spot ? settings(spot) : {};
     },
-    slideOpacity: ({ x }) => ({ opacity: instruments.opacityAt(x, sliderWidth) }),
+    slideOpacity: event => ({ opacity: instruments.slide(event, event.start.opacity, { width: sliderWidth }) ?? event.start.opacity }),
   },
   display(context) {
     const { config: { alpha }, ports } = context, values = parts.map(key => instruments.sample(context, key));
@@ -59,9 +60,8 @@ export default {
       wired: { hue: ports.hue.connected, saturation: ports.saturation.connected, value: ports.brightness.connected },
     });
     const slider = instruments.opacityFace([...solid ?? [0, 0, 0], clamp(opacity ?? 0)], { width: sliderWidth, off: !alpha || opacity === null, wired: driven });
-    const held = alpha && !driven ? slider.cursor("ew-resize").onDrag(ui.action("slideOpacity")) : slider.cursor("OperationNotAllowed");
     const face = gp.div().relative().size(width, 281).child(wheel).child(alphaSwitch(alpha).size(switchWidth, height).absolute().left(0).top(241))
-      .child(held.size(sliderWidth, height).absolute().left(switchWidth + gap).top(241));
+      .child(slider.onDrag(alpha && !driven && ui.action("slideOpacity")).size(sliderWidth, height).absolute().left(switchWidth + gap).top(241));
     return [instruments.mount(ui.fixed(width, 281, face), { hue: 40, saturation: 94, brightness: 148, opacity: 261 }, { color: 215 })];
   },
   description: "A color that you pick, opaque or see-through",

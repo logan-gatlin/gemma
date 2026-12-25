@@ -1,5 +1,5 @@
-import { choice, gp, input, instruments, texture, transform, transforms, ui } from "@gemma/core";
-import { clip, grip, pin } from "./board.js";
+import { choice, gp, input, instruments, texture, transform, transforms, ui, vectors } from "@gemma/core";
+import { clip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, resample, taps } from "./resample.js";
 
@@ -13,7 +13,7 @@ const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 const still = transforms.identity(2);
-const { atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math;
+const { atan2, cos, floor, hypot, log2, max, min, PI, round, sin } = Math, { minus, plus } = vectors;
 
 function place(image, through, edges) {
   const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
@@ -31,7 +31,7 @@ function place(image, through, edges) {
 
 const face = { width: 266, height: 182 }, margin = [36, 30], foot = 16, ring = 34, near = ring + 13;
 const center = [face.width / 2, (face.height - foot) / 2];
-const inside = ([x, y]) => [max(10, min(face.width - 10, x)), max(10, min(face.height - foot - 6, y))];
+const inside = ([x, y]) => [max(10, min(face.width - 10, x)), max(10, min(face.height - foot - 10, y))];
 const scaleOf = ({ width, height }) => min(...[width, height].map((n, i) => 2 * (center[i] - margin[i]) / n));
 const flipped = ({ x, y }) => x[0] * y[1] < x[1] * y[0];
 const angleOf = through => (flipped(through) ? atan2(-through.y[0], through.y[1]) : atan2(through.x[1], through.x[0])) * 180 / PI;
@@ -47,7 +47,8 @@ function stage(size, through) {
     return inside(away.map((n, i) => middle[i] + n * max(1, near / length)));
   });
   const reach = hypot(...corners[0].map((n, i) => n - at([0, 0])[i])), on = away => [middle[0] + away * cos(angle), middle[1] - away * sin(angle)];
-  return { scale, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? reach + 3 : 0), knob: on(ring) };
+  const ends = [1, -1].map(way => inside(on(way * ring))), [ahead, behind] = ends.map(end => hypot(...minus(end, middle))), turned = ahead < 24 && ahead < behind;
+  return { scale, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? (turned ? -1 : 1) * (reach + 3) : 0), knob: ends[turned ? 1 : 0] };
 }
 
 export default {
@@ -83,10 +84,11 @@ export default {
       const size = moved(old, (dx * arm[0] + dy * arm[1]) / length, old / length, { stops: [1], min: 0.01 });
       return { transform: shaped(transform, axis => axis.map(n => n * size / old)) };
     },
-    turn({ start: { transform }, dx, dy, settled }) {
-      if (!dx && !dy) return {};
-      const old = angleOf(transform), at = old * PI / 180, next = atan2(ring * sin(at) - dy, ring * cos(at) + dx) * 180 / PI;
-      const by = transforms.from({ rotation: settled(next, 1, 45) - old });
+    turn({ start: { transform }, inputs: { image }, dx, dy, settled }) {
+      if (!image || !dx && !dy) return {};
+      const { middle, knob } = stage(image.texture, transform), arm = minus(knob, middle), old = angleOf(transform);
+      const [from, to] = [arm, plus(arm, [dx, dy])].map(([x, y]) => atan2(-y, x) * 180 / PI);
+      const by = transforms.from({ rotation: settled(old + to - from, 1, 45) - old });
       return { transform: shaped(transform, axis => transforms.direction(by, axis)) };
     },
   },
@@ -95,31 +97,23 @@ export default {
     const through = instruments.sample(context, "transform"), shown = image && through && stage(image.texture, through);
     const over = shown && gp.div().absolute().inset(4).overflowHidden().child(gp.div().absolute().left(-4).top(-4).size(face.width, face.height)
       .child(instruments.face(face.width, face.height, p => {
-        const { corners, pins, middle: [x, y], small, tiny, spoke, knob } = shown, { amber, ivory } = instruments, red = "#ff7658";
-        if (!tiny) for (const line of clip([...corners, corners[0]], face)) {
-          const outline = "M" + line.map(point => point.map(n => n.toFixed(1)).join(" ")).join("L");
-          p.path(outline, "#0b1013b0", 3.6);
-          p.path(outline, amber, 1.6);
-        }
-        if (small) p.path(pins.map((at, i) => `M${corners[i].join(" ")}L${at.join(" ")}`).join(""), amber + "90", 1);
-        p.draw.circle(x, y, ring, { stroke: "#0b1013a0", strokeWidth: 4 });
-        p.draw.circle(x, y, ring, { stroke: ivory, strokeWidth: 1.6 });
-        p.path(`M${spoke.join(" ")}L${knob.join(" ")}`, "#0b1013a0", 3.6);
-        p.path(`M${spoke.join(" ")}L${knob.join(" ")}`, ivory, 1.6);
+        const { corners, pins, middle: [x, y], small, tiny, spoke, knob } = shown, { amber, ivory, mint } = instruments, red = "#ff7658", [ink, rail] = locked ? [mint, mint] : [amber, ivory];
+        if (!tiny) for (const line of clip([...corners, corners[0]], face)) p.guide(gp.trail(line), ink);
+        if (small) p.path(pins.map((at, i) => gp.trail([corners[i], at])).join(""), ink + "90", 1);
+        p.guide(gp.oval([x, y], ring) + gp.trail([spoke, knob]), rail);
         pins.forEach(at => pin(p, at, { r: 5.5, locked, dot: amber }));
         if (!tiny) pin(p, [x, y], { locked, cross: true });
         if (!locked) {
-          const at = atan2(knob[1] - y, knob[0] - x), rim = by => [x + ring * cos(at + by), y + ring * sin(at + by)], sweep = `M${rim(-0.7).join(" ")}A${ring} ${ring} 0 0 1 ${rim(0.7).join(" ")}`;
-          p.path(sweep, "#0b1013b0", 5);
-          p.path(sweep, red, 2.4);
+          const at = atan2(knob[1] - y, knob[0] - x), rim = by => [x + ring * cos(at + by), y + ring * sin(at + by)], sweep = `M${gp.point(rim(-0.7))}A${ring} ${ring} 0 0 1 ${gp.point(rim(0.7))}`;
+          p.guide(sweep, red, 2.4);
           for (const side of [1, -1]) p.head(rim(0.7 * side), at + side * (0.77 + PI / 2), red);
         }
         pin(p, knob, { locked, dot: red });
       }).absolute().inset(0))
-      .children(locked ? [] : [
-        gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("move")),
-        ...shown.pins.map((at, i) => grip(at, "grow", 13, { i })),
-        grip(shown.knob, "turn", 13),
+      .children([
+        gp.div().absolute().inset(0).onDrag(!locked && ui.action("move")),
+        ...shown.pins.map((at, i) => instruments.grip(at, !locked && "grow", { i })),
+        instruments.grip(shown.knob, !locked && "turn"),
       ]));
     const panel = instruments.picturePanel(null, {
       ...face, note: shown ? "" : "—", of: result,

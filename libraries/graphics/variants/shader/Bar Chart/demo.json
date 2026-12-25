@@ -1,0 +1,19 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.11, 0.294, 0.49]}},
+      "image": {
+        "node": "@Bar Chart",
+        "port": "image",
+        "config": {"high": 100, "gap": 0.22, "ink": [1, 0.773, 0.18], "size": [1020, 680]},
+        "inputs": {
+          "numbers": {
+            "node": "list",
+            "inputs": {"in0": 18, "in1": 34, "in2": 58, "in3": 86, "in4": 94, "in5": 72, "in6": 49, "in7": 30, "in8": 21, "in9": 12}
+          }
+        }
+      }
+    }
+  }
+}

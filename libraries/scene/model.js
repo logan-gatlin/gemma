@@ -73,7 +73,7 @@ export default {
       p.text(width - 12, height - 11, [plural(parts, "part"), plural(triangles, "triangle"), ...(moves ? [plural(moves, "animation")] : [])].join(", "), low, 11, "end");
       if (lacks.length) p.text(12, 36, lacks[0] + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), instruments.amber, 11, "start", width - 24);
     });
-    if (seen) panel.cursor("grab").onDrag(ui.action("look"));
+    if (seen) panel.onDrag(ui.action("look"));
     return [
       ui.ports(ui.fixed(width, height, panel), { output: "objects" }),
       ui.textLine("file", { press: ui.file("file", kinds) }),

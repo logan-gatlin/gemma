@@ -1,0 +1,8 @@
+{
+  "show": {
+    "node": "@Kaleidoscope",
+    "port": "image",
+    "config": {"mirrors": 8, "zoom": 0.8, "center": [-210, -40]},
+    "inputs": {"image": {"node": "@flowers", "inputs": {"back": [0.11, 0.294, 0.49]}}}
+  }
+}

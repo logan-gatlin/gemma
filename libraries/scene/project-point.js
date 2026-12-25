@@ -91,7 +91,7 @@ function mark(p, camera, seen, size) {
       marks.arrow += gp.trail([tip, corner(1), corner(-1)], true);
     } else {
       const r = size * (state === "visible" ? 3 : 2.6);
-      marks[state === "visible" || state === "hidden" ? state : "away"] += `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`;
+      marks[state === "visible" || state === "hidden" ? state : "away"] += gp.oval([x, y], r);
     }
   }
   if (marks.away) draw.path(marks.away, { fill: "#9fb1b1" });

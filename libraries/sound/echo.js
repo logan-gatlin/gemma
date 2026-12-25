@@ -5,7 +5,7 @@ const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = 
 const shortest = 0.001, longest = 60, most = 0.98;
 
 function scope(time, feedback, free, sounding) {
-  const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
+  const { mint, amber, low } = instruments, color = sounding ? mint : low;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     const view = viewOf(time ?? 0, 2);
@@ -20,10 +20,9 @@ function scope(time, feedback, free, sounding) {
       bars += `M${(rim + k * step).toFixed(1)} ${foot - 1}V${(foot - level).toFixed(1)}`;
     }
     if (bars) p.draw.path(bars, { stroke: color, strokeWidth: Math.max(1, Math.min(5, 0.6 * step)) });
-    const x = rim + step, y = foot - Math.max(2, tall * feedback), hand = free ? amber : low;
+    const x = rim + step, y = foot - Math.max(2, tall * feedback), hand = free ? amber : mint;
     p.line(x, foot - 2, x, y, hand, Math.max(1.4, Math.min(5, 0.6 * step)));
-    p.draw.circle(x, y, 6, { fill: glass });
-    p.draw.circle(x, y, 4.4, { fill: hand });
+    p.bead([x, y], 6, !free, amber);
   });
 }
 
@@ -56,9 +55,8 @@ export default {
     const { ports } = context, [delay, feedback] = ["delay", "feedback"].map(key => instruments.sample(context, key));
     const free = !(ports.delay.connected && ports.feedback.connected);
     const face = scope(delay === null ? null : clamp(delay, shortest, longest), feedback === null ? null : clamp(feedback, 0, most), free, ports.sound.value !== null);
-    if (free) face.cursor("grab").onDrag(ui.action("move"));
     return [
-      instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
+      instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("move"))), { sound: height / 2 }, { sound: height / 2 }),
       ui.number("delay", { format: "duration", min: shortest, max: longest }),
       ui.number("feedback", { format: "percentage", min: 0, max: most }),
     ];

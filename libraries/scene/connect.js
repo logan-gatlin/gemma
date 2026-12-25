@@ -1,11 +1,11 @@
-import { array, choice, createPoints, input, number, plural, ui, union } from "@gemma/core";
+import { array, choice, createPoints, input, number, ui, union } from "@gemma/core";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { onlyDots, tableOf } from "./dots.js";
 import { pairs } from "./near.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { faultOf, placesOf, spot, spots } from "./places.js";
-import { portrait, width } from "./portrait.js";
+import { portrait } from "./portrait.js";
 import { linesShape } from "./shapes.js";
 
 const { max } = Math, modes = ["In order", "Near"], most = 500_000;
@@ -58,8 +58,7 @@ export default {
   display(context) {
     const { ports: { points }, report, error } = context;
     return [ui.column([
-      ui.ports(ui.readout(points.value && plural(points.value.length, "point"), { width }), { input: "points" }),
-      ui.ports(solidScreen(report, { preview: !points.connected, error }), { output: "lines" }),
+      ui.ports(solidScreen(report, { preview: !points.connected, error }), { input: "points", output: "lines" }),
       ui.select("mode", { options: modes }),
       ui.number("distance", { min: 0, step: 1 }),
       ui.number("width", { min: 0, step: 0.1 }),

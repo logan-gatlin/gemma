@@ -1,0 +1,57 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [1, 0.773, 0.18]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "sweep",
+                    "port": "mesh",
+                    "config": {"curveSteps": 24, "join": "Round"},
+                    "inputs": {
+                      "path": {
+                        "node": "path",
+                        "port": "path",
+                        "config": {"points": [[-430, -120], [-250, 170], [-60, -150], [130, 170], [300, -120], [440, 60]]}
+                      },
+                      "profile": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 100, "height": 100}}
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"rotation": [8, -14, 0]}},
+                  "material": {"node": "material", "port": "material", "config": {"roughness": 0.35, "tint": [1, 0.337, 0.22]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.05, "rotation": -30, "tilt": 55, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.4, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

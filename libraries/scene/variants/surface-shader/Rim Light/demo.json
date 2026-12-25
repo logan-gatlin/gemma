@@ -1,0 +1,71 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.043, 0.114, 0.208]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 60, 1000], "target": [0, 0, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 34, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 48}
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-190, 0, 0]}},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
+                }
+              },
+              "in1": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "deform",
+                    "port": "result",
+                    "config": {"source": "@cone"},
+                    "inputs": {
+                      "tall": 400,
+                      "mesh": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Sphere", "width": 400, "height": 400, "depth": 400, "divisions": 64}
+                      }
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [210, 0, 0]}},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 0.25, "rotation": -30, "tilt": 45, "shadows": false, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.1, "color": [0.8, 0.88, 1]}}
+            }
+          },
+          "surfaceShader": {"node": "@Rim Light", "port": "surfaceShader", "config": {"glow": [1, 0.773, 0.18], "strength": 2, "spread": 0.45}}
+        }
+      }
+    }
+  }
+}

@@ -10,16 +10,15 @@ function seat([x, y, z]) {
   return flat > 1e-9 ? [middle + x / flat * reach, middle - y / flat * reach] : [middle, middle - reach];
 }
 
-const driven = connected => connected.includes("rotation") || connected.includes("tilt");
-
-function aim({ config, connected, x, y, turned }) {
-  if (driven(connected)) return {};
-  const px = x - middle, py = middle - y, reach = Math.hypot(px, py);
+function aim({ start: { rotation, tilt }, taken, turned }) {
+  const at = taken(seat(lightFrom(rotation, tilt)), knob + 2);
+  if (!at) return {};
+  const px = at[0] - middle, py = middle - at[1], reach = Math.hypot(px, py);
   const away = reach <= ball ? Math.asin(reach / ball) : (90 + behind * Math.min(1, (reach - ball) / ring)) * radians;
   const side = reach && Math.sin(away) / reach;
   const toward = [px * side, py * side, Math.cos(away)];
-  const tilt = turned(Math.asin(Math.max(-1, Math.min(1, toward[1]))) / radians, 0);
-  return { tilt, rotation: Math.abs(tilt) === 90 ? config.rotation : turned(Math.atan2(toward[0], toward[2]) / radians, config.rotation) };
+  const lean = turned(Math.asin(Math.max(-1, Math.min(1, toward[1]))) / radians, 0);
+  return { tilt: lean, rotation: Math.abs(lean) === 90 ? rotation : turned(Math.atan2(toward[0], toward[2]) / radians, 0) };
 }
 
 const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.display(Math.min(1, rules.linear(Math.max(0, n)) * level))));
@@ -46,17 +45,8 @@ function matte({ draw }, [x, y, z], color, intensity) {
   }
 }
 
-function bead(p, [x, y], fixed) {
-  const { draw } = p, { amber, mint, tint } = instruments, color = fixed ? mint : amber;
-  draw.circle(x, y, knob, {
-    fill: fixed ? gp.linear("#c5cbcc", "#687477") : gp.linear("#596164", "#14191b"),
-    stroke: fixed ? "#5a666a" : "#0c1012", strokeWidth: 0.8, shadow: p.cast(1.8),
-  });
-  draw.circle(x, y, 3.8, { fill: gp.linear(tint(color, 0.6), color), shadow: { color: color + "a0", blur: 5 } });
-}
-
 function dial({ rotation, tilt, color, intensity }, fixed) {
-  const seen = rotation !== null && tilt !== null && lightFrom(rotation, tilt);
+  const seen = rotation !== null && tilt !== null && lightFrom(rotation, tilt), { amber, mint, tint } = instruments;
   const face = instruments.face(dish, dish, p => {
     const { draw } = p;
     draw.circle(middle, middle, middle, { fill: gp.linear("#5d6162", "#ffffff") });
@@ -65,11 +55,11 @@ function dial({ rotation, tilt, color, intensity }, fixed) {
     if (!color || intensity === null || !seen) return draw.circle(middle, middle, ball, { fill: "#3f4a4d" });
     matte(p, seen, color, intensity);
     draw.circle(middle, middle, ball + 0.5, { stroke: "#12191b", strokeWidth: 1.8 });
-    bead(p, seat(seen), fixed);
+    const at = seat(seen), lit = fixed ? mint : amber;
+    p.bead(at, knob, fixed);
+    draw.circle(...at, 3.6, { fill: gp.linear(tint(lit, 0.6), lit), shadow: { color: lit + "a0", blur: 5 } });
   });
-  if (fixed || !seen) face.cursor("OperationNotAllowed").onPress(ui.action("aim"));
-  else face.cursor("grab").onDrag(ui.action("aim"));
-  return ui.fixed(dish, dish, face);
+  return ui.fixed(dish, dish, face.cursor("crosshair").onDrag(!fixed && seen && ui.action("aim")));
 }
 
 export const aimed = {

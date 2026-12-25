@@ -1,0 +1,20 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@town"},
+      "after": {
+        "node": "@over",
+        "inputs": {
+          "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+          "image": {
+            "node": "@Edges",
+            "port": "image",
+            "config": {"width": 3, "ink": [1, 0.773, 0.18], "strength": 4},
+            "inputs": {"image": {"node": "@town"}}
+          }
+        }
+      }
+    }
+  }
+}

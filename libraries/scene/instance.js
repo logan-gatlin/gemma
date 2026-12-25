@@ -33,7 +33,7 @@ export default {
   config: { held: "Origin", view: home },
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: [connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together."] }),
-  pixels: [],
+  pixels: ["places"],
   execute({ inputs: { original, places }, config: { held, view }, connected, report }) {
     if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;
     if (!original || !places) return null;

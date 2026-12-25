@@ -1,6 +1,6 @@
 import { gp, instruments, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
-import { grip, pin as peg } from "@gemma/graphics/board.js";
+import { pin as peg } from "@gemma/graphics/board.js";
 import { memo } from "@gemma/graphics/drawing.js";
 import { along, distance, inverse, locate, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
@@ -9,7 +9,7 @@ import { previewBox } from "./primitives.js";
 
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const degree = PI / 180, arm = 40;
-export const reach = 11, width = 300;
+export const width = 300;
 
 export function mark(outline) {
   const corners = outline.map(p => p.slice(0, 2)), middle = times(corners.reduce((sum, p) => plus(sum, p)), 1 / corners.length);
@@ -170,7 +170,7 @@ function* marks(scene, faces) {
 const footing = ({ look, on }, { x, y, z, origin }) => ({
   foot: on(origin), near: look(z)[2] > 0, tips: [x, y, z].map(axis => times(look(axis), arm)),
 });
-const upright = tip => hypot(tip[0], tip[1]) > reach;
+const upright = tip => hypot(tip[0], tip[1]) > 11;
 
 export function tag(p, [x, y], id, chosen, ink, size) {
   if (chosen) p.draw.circle(x, y, 8.5, { fill: instruments.amber, shadow: p.cast(1) });
@@ -190,7 +190,6 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
   const stand = scene && placed && footing(scene, placed), spot = stand && [cx + stand.foot[0], cy - stand.foot[1]];
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
-    const { draw } = p, { linear } = gp;
     if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces)) {
       if (id !== chosen) p.text(cx + x, cy - y + 5, String(id), "#0c1517b0", 12);
       tag(p, [cx + x, cy - y], id, id === chosen, instruments.ivory, 12);
@@ -202,20 +201,19 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
       if (stand.near) p.line(...spot, ...end(tip), "#0c1517c0", 4.6);
       p.line(...spot, ...end(tip), instruments.axisGlow[i] + dim, 2.4);
     }
-    if (!fixed && upright(stand.tips[0])) draw.circle(...end(stand.tips[0]), 5, { fill: linear("#ff8a70", "#c8281a"), stroke: "#6e1a12", shadow: p.cast(1.2) });
+    if (upright(stand.tips[0])) p.bead(end(stand.tips[0]), 5.4, fixed, instruments.axisGlow[0]);
     peg(p, spot, { cross: true, locked: held });
   }));
-  board.child(gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("look")));
-  if (stand && !fixed && upright(stand.tips[0])) board.child(grip(end(stand.tips[0]), "turn", reach));
-  if (stand && !held) board.child(grip(spot, "pin", reach));
+  board.child(gp.div().absolute().inset(0).onDrag(ui.action("look")));
+  if (stand && upright(stand.tips[0])) board.child(instruments.grip(end(stand.tips[0]), !fixed && "turn"));
+  if (stand) board.child(instruments.grip(spot, !held && "pin"));
   return ui.fixed(width, height, board);
 }
 
-export function start({ start, inputs, connected }) {
-  const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), keys = ["face", "across", "up"];
-  const [face, u, v, rotation] = [...keys, "rotation"].map(key => connected.includes(key) ? inputs[key] : start[key]);
+export function start({ inputs, connected }) {
+  const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), { face, across: u, up: v, rotation } = inputs;
   const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null;
-  return { mesh, spot, face, u, v, rotation, free: keys.filter(key => !connected.includes(key)) };
+  return { mesh, spot, face, u, v, rotation, free: ["face", "across", "up"].filter(key => !connected.includes(key)) };
 }
 export function turn({ config, dx, dy, turned }, ways, tip) {
   const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;

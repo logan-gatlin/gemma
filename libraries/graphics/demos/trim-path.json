@@ -1,0 +1,58 @@
+{
+  "parts": {
+    "knot": {
+      "node": "path",
+      "port": "path",
+      "config": {"points": [[0, 0], [250, 210], [400, 0], [250, -210], [0, 0], [-250, 210], [-400, 0], [-250, -210]], "ends": "Closed"}
+    }
+  },
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"width": 26, "stroke": [0.11, 0.294, 0.49], "cap": "Round", "join": "Round"},
+            "inputs": {"path": {"node": "@knot"}}
+          },
+          "drawing1": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"width": 54, "stroke": [1, 0.773, 0.18], "cap": "Round", "join": "Round"},
+            "inputs": {
+              "path": {
+                "node": "trim-path",
+                "port": "path",
+                "config": {"start": 0, "end": 0.38},
+                "inputs": {
+                  "path": {"node": "@knot"},
+                  "offset": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Divide"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Mod"},
+                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                      },
+                      "b": 3
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 3
+}

@@ -1,0 +1,98 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {
+              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
+            }
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "connect",
+                    "port": "lines",
+                    "config": {"distance": 175, "width": 6},
+                    "inputs": {
+                      "points": {
+                        "node": "distribute",
+                        "port": "places",
+                        "config": {"layout": "Scatter", "count": 46, "seed": 3},
+                        "inputs": {
+                          "guide": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 960, "height": 620}}
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.565, 0.718, 0.878]}}
+                }
+              },
+              "in1": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "instance",
+                    "port": "copies",
+                    "inputs": {
+                      "original": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 48}
+                      },
+                      "places": {
+                        "node": "pose",
+                        "port": "items",
+                        "config": {"move": [0, 0, 50]},
+                        "inputs": {
+                          "items": {
+                            "node": "distribute",
+                            "port": "places",
+                            "config": {"layout": "Scatter", "count": 46, "seed": 3},
+                            "inputs": {
+                              "guide": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 960, "height": 620}}
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          },
+          "surfaceShader": {
+            "node": "surface-shader",
+            "port": "surfaceShader",
+            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
+          }
+        }
+      }
+    }
+  }
+}

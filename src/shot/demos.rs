@@ -159,7 +159,7 @@ impl Kit<'_> {
                 let source = self.read(&format!("{name}.wgsl"))? + &self.read(WORLD)?;
                 value["node"] = "shader".into();
                 value["port"] = "image".into();
-                value["config"] = json!({ "source": source, "size": SIZE });
+                value["config"] = json!({ "source": source, "size": SIZE, "resize": true });
             }
         } else if let Some(name) = named(value.get("source")) {
             value["source"] = self.read(&format!("{name}.wgsl"))?.into();

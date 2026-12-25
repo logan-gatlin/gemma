@@ -1,0 +1,56 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.043, 0.114, 0.208]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "@Bumps",
+                    "port": "result",
+                    "config": {"height": 150, "scale": 150, "detail": 4},
+                    "inputs": {
+                      "mesh": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Sphere", "width": 440, "height": 440, "depth": 440, "divisions": 160}
+                      }
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform"},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.984, 0.863, 0.769]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.2, "rotation": -50, "tilt": 35, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.2, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

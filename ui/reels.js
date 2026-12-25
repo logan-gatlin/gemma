@@ -33,7 +33,7 @@ function reels() {
     else draw.circle(x, top, 7.5, { fill: "#ffffff" });
   }
 
-  const recordSpot = (x, y) => gp.div().absolute().left(x - cap - 4).top(y - cap - 8).size(2 * cap + 8, 2 * cap + 12).cursor("pointer");
+  const recordSpot = (x, y) => gp.div().absolute().left(x - cap - 4).top(y - cap - 8).size(2 * cap + 8, 2 * cap + 12);
 
   return { around, clock, recordKey, recordSpot, reelFoot };
 }

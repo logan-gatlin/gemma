@@ -10,14 +10,10 @@ const titles = { position: "Position", target: "Target" }, jacks = { position: 1
 const rods = { position: heights + 18, target: heights + 48 }, grip = 28;
 const closest = 0.1;
 
-
-function settingsOf(config, inputs, connected) {
-  const read = key => connected.includes(key) ? inputs[key] : config[key];
-  const given = read("position"), pose = given?.origin ? given : null;
-  const position = pose ? pose.origin : given, up = pose ? pose.y : [0, 1, 0];
-  const oriented = !!pose && !connected.includes("target");
-  let target = read("target");
-  if (oriented) target = minus(position, unit(pose.z) ?? pose.z);
+function settingsOf(inputs, connected) {
+  const { position: given } = inputs, pose = given?.origin ? given : null;
+  const position = pose ? pose.origin : given, up = pose ? pose.y : [0, 1, 0], oriented = !!pose && !connected.includes("target");
+  const target = oriented ? minus(position, unit(pose.z) ?? pose.z) : inputs.target;
   const lens = connected.includes("lens") ? inputs.lens : plain;
   return { ...lens, lens: lens?.projection, position, target, up, oriented };
 }
@@ -29,9 +25,8 @@ function fit(settings) {
 
 function slide(key, along) {
   return ({ start, inputs, connected, dx, dy, moved }) => {
-    const settings = settingsOf(start, inputs, connected);
-    if (!dx && !dy || key === "target" && settings.oriented || connected.includes(key)) return {};
-    const reach = Math.max(start.reach, fit(settings)), place = [...start[key]], way = [dx, -dy, dy];
+    if (!dx && !dy) return {};
+    const reach = Math.max(start.reach, fit(settingsOf(inputs, connected))), place = [...start[key]], way = [dx, -dy, dy];
     for (const i of along) place[i] = moved(place[i], way[i], reach / throwOf);
     return { [key]: place, reach: Math.max(reach, gp.roundUp(Math.max(closest, ...place.map(Math.abs)))) };
   };
@@ -39,15 +34,14 @@ function slide(key, along) {
 
 function zoom(factor) {
   return ({ config, inputs, connected }) => {
-    const least = fit(settingsOf(config, inputs, connected));
+    const least = fit(settingsOf(inputs, connected));
     return { reach: Math.max(least, gp.roundUp(Math.max(config.reach, least) * factor)) };
   };
 }
 
-function orbit({ start, inputs, connected, dx, dy }) {
-  if (!dx && !dy || connected.includes("position")) return {};
-  const { position, target, up } = settingsOf(start, inputs, connected);
-  if (!target) return {};
+function orbit({ inputs, connected, dx, dy }) {
+  const { position, target, up } = settingsOf(inputs, connected);
+  if (!dx && !dy || !target) return {};
   const offset = minus(position, target), distance = Math.hypot(...offset);
   if (!distance) return {};
   const { right, up: ahead } = aim([0, 0, 0], up, [0, 0, -1]);
@@ -61,40 +55,38 @@ function orbit({ start, inputs, connected, dx, dy }) {
   }) };
 }
 
-const carbon = driven => driven ? gp.linear("#c5cbcc", "#687477") : gp.linear("#596164", "#14191b");
-const edging = driven => driven ? "#5a666a" : "#0c1012";
-
 function body(p, x, y, heading, driven) {
   const turn = (ahead, side) => [
     x + heading[0] * ahead - heading[1] * side, y + heading[1] * ahead + heading[0] * side,
   ];
   const slab = (a, b, w) => gp.trail([turn(a, -w), turn(b, -w), turn(b, w), turn(a, w)], true);
+  if (driven) {
+    p.driven(slab(4, 13, 4.5));
+    p.driven(slab(-8, 4.5, 8));
+    return p.draw.circle(...turn(-1.5, 0), 2.6, { fill: instruments.mint });
+  }
   y += 1.6;
   p.draw.path(slab(-7.6, 10, 5) + slab(-7.6, 5, 7), { fill: "#0b101360" });
   y -= 1.6;
-  p.draw.path(slab(4, 13, 4.5), { fill: driven ? "#7d888b" : "#30383b", stroke: edging(driven), strokeWidth: 1.4 });
-  p.draw.path(slab(-8, 4.5, 8), { fill: driven ? "#a3adaf" : "#41494c", stroke: edging(driven), strokeWidth: 1.6 });
+  p.draw.path(slab(4, 13, 4.5), { fill: "#30383b", stroke: "#0c1012", strokeWidth: 1.4 });
+  p.draw.path(slab(-8, 4.5, 8), { fill: "#41494c", stroke: "#0c1012", strokeWidth: 1.6 });
   for (const a of [7, 9, 11]) p.line(...turn(a, -4), ...turn(a, 4), "#909da0", 0.9);
-  p.line(...turn(13, -4), ...turn(13, 4), driven ? "#d5dcdd" : instruments.ivory, 1.6);
-  p.draw.circle(...turn(-1.5, 0), 2.6, { fill: driven ? "#c3cbcd" : "#8f999c" });
+  p.line(...turn(13, -4), ...turn(13, 4), instruments.ivory, 1.6);
+  p.draw.circle(...turn(-1.5, 0), 2.6, { fill: "#8f999c" });
 }
 
 function puck(p, x, y, driven) {
-  const { draw, line } = p;
-  draw.circle(x, y, 9, { fill: carbon(driven), stroke: edging(driven), strokeWidth: 0.8, shadow: p.cast(1.6) });
-  draw.circle(x, y, 5.6, { fill: "#fbf9ef", stroke: edging(driven), strokeWidth: 0.8 });
-  const color = driven ? "#5a666a" : "#bf2f22";
-  line(x - 5, y, x + 5, y, color, 1.2);
-  line(x, y - 5, x, y + 5, color, 1.2);
+  const ink = p.bead([x, y], 9, driven);
+  if (!driven) p.draw.circle(x, y, 5.6, { fill: "#fbf9ef", stroke: "#0c1012", strokeWidth: 0.8 });
+  p.plus(x, y, driven ? ink : instruments.axisInk[0], 4);
 }
 
 function rider(p, x, y, key, driven) {
-  const { draw, line } = p, light = driven ? "#eef2f2" : instruments.ivory;
-  draw.rect(x - 13, y - 7, 26, 14, { radius: 3, fill: carbon(driven), stroke: edging(driven), strokeWidth: 0.8, shadow: p.cast(1.6) });
-  line(x - 12, y, x - 6, y, light, 1.4);
-  line(x + 6, y, x + 12, y, light, 1.4);
-  if (key === "position") draw.circle(x, y, 3.2, { stroke: light, strokeWidth: 1.4 });
-  else p.path(`M${x - 3.6} ${y}h7.2M${x} ${y - 3.6}v7.2`, light, 1.4);
+  const { draw, line } = p, ink = p.handle(x - 13, y - 7, 26, 14, 3, driven);
+  line(x - 10.5, y, x - 6, y, ink, 1.4);
+  line(x + 6, y, x + 10.5, y, ink, 1.4);
+  if (key === "position") draw.circle(x, y, 3.2, { stroke: ink, strokeWidth: 1.4 });
+  else p.plus(x, y, ink, 3.4);
 }
 
 function table(settings, camera, config, connected) {
@@ -143,13 +135,9 @@ function table(settings, camera, config, connected) {
   });
   const panel = gp.div().sizeFull().relative().child(sheet);
   const handle = (x, y, key, action, paint) => {
-    const free = !connected.includes(key);
-    const part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
+    const free = !connected.includes(key), part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
       .absolute().left(-4).top(-4).size(grip + 8);
-    const target = gp.div().absolute().left(x - grip / 2).top(y - grip / 2).size(grip).child(part);
-    if (free) target.cursor("grab").onDrag(ui.action(action));
-    else target.cursor("OperationNotAllowed").onPress(ui.action(action));
-    panel.child(target);
+    panel.child(instruments.grip([x, y], free && action, undefined, grip).child(part));
   };
   const flat = camera && Math.hypot(camera.forward[0], camera.forward[2]);
   const heading = flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : [0, -1];
@@ -167,8 +155,7 @@ function table(settings, camera, config, connected) {
       p.draw.rect(0.5, 0.5, 19, 17.5, { radius: 3.5, fill: gp.linear("#fffef8", "#d3d4cd") });
       instruments.magnifier(p.draw, 9, 8.2, sign > 0, free ? ink : "#a7adab");
     });
-    panel.child(gp.div().absolute().left(6).top(28 - i * 22).size(20).child(key)
-      .cursor(free ? "pointer" : "OperationNotAllowed").onPress(ui.action(action)));
+    panel.child(gp.div().absolute().left(6).top(28 - i * 22).size(20).child(key).onPress(free && ui.action(action)));
   });
   const slot = ui.fixed(width, board, panel);
   return Object.entries(jacks).reduce((part, [key, y]) => ui.ports(part, { input: key, at: y / board }), slot);
@@ -206,8 +193,8 @@ export default {
   view: ["reach"],
   validate: { position: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: [cameraShape, "The camera, for Render."] },
-  execute({ inputs, config, connected }) {
-    const camera = createCamera(settingsOf(config, inputs, connected));
+  execute({ inputs, connected }) {
+    const camera = createCamera(settingsOf(inputs, connected));
     return camera && { camera };
   },
   actions: {
@@ -217,27 +204,21 @@ export default {
     wider: zoom(1.5), closer: zoom(1 / 3),
   },
   display(context) {
-    const { config, ports } = context;
-    const connected = Object.keys(ports).filter(key => ports[key].connected);
-    const inputs = Object.fromEntries(connected.map(key => [key, ports[key].value]));
-    const settings = settingsOf(config, inputs, connected);
-    const camera = createCamera(settings), fault = Object.values(inputs).includes(null) ? undefined : cameraFault(settings);
+    const { config, ports } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
+    const inputs = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)])), settings = settingsOf(inputs, connected);
+    const camera = createCamera(settings), fault = Object.values(inputs).includes(null) ? undefined : cameraFault(settings), driven = connected.includes("position");
 
     const view = instruments.face(width, glass, p => {
       const tools = finder(p, camera, { width, height: glass, fault });
       if (!tools) return;
-      const [x, y] = [width / 2, glass / 2], { target } = settings;
+      const [x, y] = [width / 2, glass / 2], { target } = settings, ink = driven ? instruments.mint : instruments.amber;
       const plumb = !settings.oriented && target[1] && tools.sight(target, [target[0], 0, target[2]]);
-      if (plumb) p.line(...plumb[0], ...plumb[1], instruments.amber + "90", 1.2);
-      p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, instruments.amber, 1.6);
+      if (plumb) p.line(...plumb[0], ...plumb[1], ink + "90", 1.2);
+      p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, ink, 1.6);
     });
-    const turned = connected.includes("position");
-    if (turned || !camera) view.cursor("OperationNotAllowed").onPress(ui.action("orbit"));
-    else view.cursor("grab").onDrag(ui.action("orbit"));
-
     return [
       ui.column([
-        ui.ports(ui.fixed(width, glass, view), { output: "camera" }),
+        ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"))), { output: "camera" }),
         readout(settings),
         table(settings, camera, config, connected),
       ], { gap: "tight" }),

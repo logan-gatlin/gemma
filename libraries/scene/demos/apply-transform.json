@@ -1,0 +1,82 @@
+{
+  "show": {
+    "node": "@carried",
+    "inputs": {
+      "first": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": -190}},
+          "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": 60}},
+          "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -300, "in1": 190}},
+          "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": 60}},
+          "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": -190}}
+        }
+      },
+      "after": {
+        "node": "list",
+        "inputs": {
+          "in0": {
+            "node": "apply-transform",
+            "port": "result",
+            "inputs": {
+              "transform": {
+                "node": "transform",
+                "port": "transform",
+                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
+              },
+              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": -190}}
+            }
+          },
+          "in1": {
+            "node": "apply-transform",
+            "port": "result",
+            "inputs": {
+              "transform": {
+                "node": "transform",
+                "port": "transform",
+                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
+              },
+              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": 60}}
+            }
+          },
+          "in2": {
+            "node": "apply-transform",
+            "port": "result",
+            "inputs": {
+              "transform": {
+                "node": "transform",
+                "port": "transform",
+                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
+              },
+              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -300, "in1": 190}}
+            }
+          },
+          "in3": {
+            "node": "apply-transform",
+            "port": "result",
+            "inputs": {
+              "transform": {
+                "node": "transform",
+                "port": "transform",
+                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
+              },
+              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": 60}}
+            }
+          },
+          "in4": {
+            "node": "apply-transform",
+            "port": "result",
+            "inputs": {
+              "transform": {
+                "node": "transform",
+                "port": "transform",
+                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
+              },
+              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": -190}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

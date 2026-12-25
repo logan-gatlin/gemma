@@ -1,0 +1,192 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@pole"},
+      "image": {
+        "node": "mesh-warp",
+        "port": "image",
+        "config": {"grid": [7, 4]},
+        "inputs": {
+          "image": {"node": "@flag"},
+          "points": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Add"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Divide"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Mod"},
+                            "inputs": {
+                              "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 27, "count": 28}},
+                              "b": 7
+                            }
+                          },
+                          "b": 6
+                        }
+                      },
+                      "b": 740
+                    }
+                  },
+                  "b": -380
+                }
+              },
+              "in1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Add"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Subtract"},
+                    "inputs": {
+                      "a": 230,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Floor"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Divide"},
+                                "inputs": {
+                                  "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 27, "count": 28}},
+                                  "b": 7
+                                }
+                              }
+                            }
+                          },
+                          "b": 142
+                        }
+                      }
+                    }
+                  },
+                  "b": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "trig",
+                            "port": "result",
+                            "config": {"op": "Sin"},
+                            "inputs": {
+                              "angle": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Subtract"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Mod"},
+                                            "inputs": {
+                                              "a": {
+                                                "node": "number-series",
+                                                "port": "numbers",
+                                                "config": {"from": 0, "to": 27, "count": 28}
+                                              },
+                                              "b": 7
+                                            }
+                                          },
+                                          "b": 6
+                                        }
+                                      },
+                                      "b": 400
+                                    }
+                                  },
+                                  "b": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180}
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          "b": 46
+                        }
+                      },
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Min"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Divide"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Mod"},
+                                    "inputs": {
+                                      "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 27, "count": 28}},
+                                      "b": 7
+                                    }
+                                  },
+                                  "b": 6
+                                }
+                              },
+                              "b": 3
+                            }
+                          },
+                          "b": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 2
+}

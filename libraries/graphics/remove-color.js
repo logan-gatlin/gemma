@@ -132,8 +132,7 @@ export default {
       }
       return sum[3] ? { color: sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000) } : {};
     },
-    slide({ start, inputs, connected, from, dx, moved }) {
-      const { tolerance, softness } = { ...start, ...inputs };
+    slide({ inputs: { tolerance, softness }, connected, from, dx, moved }) {
       if (!dx || tolerance === null || softness === null) return {};
       const ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
       const away = key => hypot(room.x + clamp(ends[key][0]) * room.w - from.x, (room.y + ends[key][1] * room.h - from.y) / 2);
@@ -147,10 +146,10 @@ export default {
     const { ports, output } = context, image = ports.image.value, result = output("image");
     const [value, tolerance, softness] = ["color", "tolerance", "softness"].map(key => instruments.sample(context, key));
     const known = tolerance !== null && softness !== null, heaps = image && value && mediaError(image) === null ? sorted(image, value) : null;
-    const { amber, mint } = instruments, tone = key => ports[key].connected ? mint : amber;
+    const { amber, mint } = instruments, driven = key => ports[key].connected, fixed = driven("tolerance") && driven("softness");
     const x = part => room.x + room.w * clamp(part), foot = room.y + room.h;
     const scope = instruments.face(chart.width, chart.height, p => {
-      const { draw, path } = p;
+      const { draw } = p;
       p.well(0, 0, chart.width, chart.height);
       heaps?.forEach(({ level, color }, i) => {
         if (level) draw.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, { fill: color });
@@ -159,22 +158,18 @@ export default {
       const start = clamp(tolerance), end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
       const line = `M${x(0)} ${foot}H${x(start)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       draw.path(`M${x(0)} ${room.y}V${foot}H${x(start)}L${x(cut)} ${top}V${room.y}Z`, { fill: "#0b1013a0" });
-      path(line, "#0b1013b0", 3.6);
-      path(line, amber, 1.6);
-      for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]]) {
-        draw.circle(...at, 5.4, { fill: "#0b1013" });
-        draw.circle(...at, 4, { fill: tone(key) });
-      }
+      p.guide(line, fixed ? mint : amber);
+      for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]]) p.bead(at, 5.6, driven(key), amber);
     });
-    if (known && !(ports.tolerance.connected && ports.softness.connected)) scope.cursor("ew-resize").onDrag(ui.action("slide"));
+    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
     const field = key => ui.number(key, { format: "percentage", min: 0, max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {
       const [line, x, y] = signs[key];
       path(line, color, 1.4);
       draw.circle(x, y, 2.6, { fill: color });
     } });
-    const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(ui.action("pick"));
+    const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(!driven("color") && ui.action("pick"));
     return [
-      ui.ports(instruments.picturePanel(result, { ...face, grips: result && !ports.color.connected ? [picker] : [] }), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(result, { ...face, grips: result ? [picker] : [] }), { input: "image", output: "image" }),
       ui.row([
         ui.column([ui.ports(instruments.colorField(context, "color", { width: rail, height: row, alpha: false }), { input: "color" }), field("tolerance"), field("softness")], { gap: "joined" }),
         ui.ports(ui.fixed(chart.width, chart.height, scope), { output: "mask" }),

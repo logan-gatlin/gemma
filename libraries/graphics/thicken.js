@@ -1,6 +1,6 @@
-import { input, instruments, number, texture, ui } from "@gemma/core";
-import { grip, pin } from "./board.js";
-import { middle, slack } from "./ring.js";
+import { gp, input, instruments, number, texture, ui } from "@gemma/core";
+import { pin } from "./board.js";
+import { middle } from "./ring.js";
 import { spread } from "./spread.js";
 
 const { abs, cos, max, min, PI, sign, sin, sqrt } = Math;
@@ -14,7 +14,7 @@ const amountOf = (reach, image) => {
 const open = PI / 4;
 const at = (r, turn) => [x + r * cos(turn), y + r * sin(turn)];
 const arc = (r, sweep) => `${r} ${r} 0 0 ${sweep} ${at(r, sweep ? open : -open).join(" ")}`;
-const dashes = Array.from({ length: 6 }, (_, i) => [i, i + 0.55].map(n => at(still, (2 * n / 5.55 - 1) * open)));
+const dashes = Array.from({ length: 6 }, (_, i) => gp.trail([i, i + 0.55].map(n => at(still, (2 * n / 5.55 - 1) * open)))).join("");
 
 function edges(ports, amount) {
   const image = ports.image.value, locked = ports.amount.connected, { amber, ivory, mint } = instruments;
@@ -23,18 +23,12 @@ function edges(ports, amount) {
   return {
     paint(p) {
       if (amount) p.draw.path(`M${at(still, -open).join(" ")}A${arc(still, 1)}L${at(reach, open).join(" ")}A${arc(reach, 0)}Z`, { fill: color + "60" });
-      for (const line of dashes) {
-        p.line(...line.flat(), slack, 3.4);
-        p.line(...line.flat(), ivory, 1.6);
-      }
-      const edge = `M${at(reach, -open).join(" ")}A${arc(reach, 1)}`;
-      p.path(edge, slack, 4);
-      p.path(edge, color, 1.8);
-      if (locked) return;
-      p.ways([x + reach, y], 6.5, color);
-      pin(p, [x + reach, y], { dot: amber });
+      p.guide(dashes, ivory);
+      p.guide(`M${at(reach, -open).join(" ")}A${arc(reach, 1)}`, color, 1.8);
+      if (!locked) p.ways([x + reach, y], 6.5, color);
+      pin(p, [x + reach, y], { locked, dot: amber });
     },
-    grips: locked ? [] : [grip([x + reach, y], "pull", 13)],
+    grips: [instruments.grip([x + reach, y], !locked && "pull")],
   };
 }
 

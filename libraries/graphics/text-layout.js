@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
-import { board, grip, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
+import { board, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { drawing, memo } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./stops.js";
@@ -70,9 +70,9 @@ export default {
   actions: {
     rescale,
     move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
-    resize({ start, inputs, connected, dx, dy, moved }) {
-      const { size, align, square } = start, values = { ...start, ...inputs }, text = connected.includes("text") ? inputs.text ?? "" : specimen;
-      const [x, y] = corner(typeset({ ...values, text }), align, values.position), length = hypot(x, y);
+    resize({ start: { align, weight, square }, inputs, connected, dx, dy, moved }) {
+      const { size, position } = inputs, text = connected.includes("text") ? inputs.text ?? "" : specimen;
+      const [x, y] = corner(typeset({ ...inputs, text, align, weight }), align, position), length = hypot(x, y);
       return length ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
     },
   },
@@ -97,7 +97,7 @@ export default {
       if (preview) p.veil({ ground: instruments.paper });
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);
-    }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
+    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action)));
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([

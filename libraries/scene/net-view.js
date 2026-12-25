@@ -1,9 +1,9 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
 import { dash, markup, polyline } from "@gemma/graphics";
-import { grip, pin as peg } from "@gemma/graphics/board.js";
+import { pin as peg } from "@gemma/graphics/board.js";
 import { chain } from "@gemma/graphics/drawing.js";
 import { along, at, axes, inverse, nearest, plan } from "./attachment.js";
-import { mark, reach, start, tag, turn } from "./surface-view.js";
+import { mark, start, tag, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
 const { ceil, hypot, log10, max, min } = Math, { plus, times } = vectors;
@@ -98,15 +98,14 @@ export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixe
       ruler(p, sheet.scale);
       if (tip) {
         p.rod(x, y, ...end, 3.4);
-        draw.circle(...end, 5, { fill: fixed ? "#59666b" : "#6e1a12", shadow: p.cast(1.2) });
-        draw.circle(...end, 4, { fill: fixed ? linear("#e4e9e9", "#98a4a8") : linear("#ff8a70", "#c8281a") });
+        p.bead(end, 5.4, fixed, instruments.axisGlow[0]);
       }
       if (place) peg(p, [x, y], { cross: true, locked: held });
       draw.rect(0.5, 0.5, width - 1, height - 1, { radius: 4, stroke: "#5e686b", strokeWidth: 1 });
       p.lip(0, 0, width, height, { ends: 5 });
     }));
-    if (tip && !fixed) board.child(grip(end, "turn", reach));
-    if (place && !held) board.child(grip([x, y], "pin", reach));
+    if (tip) board.child(instruments.grip(end, !fixed && "turn"));
+    if (place) board.child(instruments.grip([x, y], !held && "pin"));
   } else board.child(layer(p => p.lip(0, 0, width, height, { ends: 5 })));
   return ui.fixed(width, height, board);
 }

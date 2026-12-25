@@ -1,0 +1,73 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
+              },
+              "places": {
+                "node": "distribute",
+                "port": "places",
+                "config": {"layout": "Ring", "count": 14, "radius": 150, "position": [-300, 140, 0]}
+              }
+            }
+          },
+          "drawing1": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"fill": [[1, 0.773, 0.18]], "width": 0},
+                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
+              },
+              "places": {
+                "node": "distribute",
+                "port": "places",
+                "config": {"layout": "Grid", "count": 5, "rows": 4, "spacing": [84, 84], "position": [250, 150, 0]}
+              }
+            }
+          },
+          "drawing2": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"fill": [[0.565, 0.718, 0.878]], "width": 0},
+                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 30, "height": 30}}}
+              },
+              "places": {
+                "node": "distribute",
+                "port": "places",
+                "config": {"layout": "Path", "count": 34},
+                "inputs": {
+                  "guide": {
+                    "node": "path",
+                    "port": "path",
+                    "config": {"points": [[-440, -200], [-220, -90], [0, -260], [220, -110], [440, -220]]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

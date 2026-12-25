@@ -69,7 +69,12 @@ class Element {
     (this.data.anchors ??= []).push({ ...ports });
     return this;
   }
+  locked() {
+    this.data.locked = true;
+    return this;
+  }
   onPress(action) {
+    if (!action) return this.locked();
     this.data.press = action;
     return this;
   }
@@ -79,6 +84,7 @@ class Element {
     return this;
   }
   onDrag(action) {
+    if (!action) return this.locked();
     this.data.drag = action;
     return this;
   }
@@ -328,6 +334,10 @@ const gp = Object.freeze({
   round: n => Math.round(n * 100) / 100,
   point: ([x, y]) => gp.round(x) + " " + gp.round(y),
   trail: (points, closed) => "M" + points.map(gp.point).join("L") + (closed === true ? "Z" : ""),
+  oval([x, y], across, up = across) {
+    const half = way => `a${gp.point([across, up])} 0 0 1 ${gp.round(way * across)} 0`;
+    return `M${gp.point([x - across, y])}${half(2)}${half(-2)}Z`;
+  },
   hex: channels => "#" + channels.map(byte).join(""),
   fade: (color, share) => color + byte(share),
   blend: (from, to, share) => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),

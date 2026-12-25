@@ -88,7 +88,6 @@ impl Editor {
         let cells = kinds.into_iter().enumerate().map(|(at, kind)| {
             let (id, stem) = (channel.id.clone(), kind.stem.clone());
             let chosen = channel.icon == stem;
-            let icon = badge(&kind.metadata.icon, ink(color));
             row()
                 .id(at)
                 .size(px(CELL))
@@ -97,7 +96,7 @@ impl Editor {
                 .cursor_pointer()
                 .hover(|s| s.bg(paper::lit()))
                 .when(chosen, |s| s.bg(paper::lit()))
-                .child(disc(icon, color, 28.))
+                .child(disc(Some(&kind.metadata.icon), color, 28.))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {

@@ -10,8 +10,8 @@ const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 const part = hz => max(0, min(1, hz > 0 ? place(hz) : 0));
 
 function scope(band, free, shown) {
-  const { mint, amber, low } = instruments, foot = room.y + room.h;
-  const ends = band.includes(null) ? [] : band.map((hz, i) => [room.x + room.w * part(hz), free[i] ? amber : low]).sort(([a], [b]) => a - b);
+  const { mint, amber } = instruments, foot = room.y + room.h;
+  const ends = band.includes(null) ? [] : band.map((hz, i) => [room.x + room.w * part(hz), free[i] ? amber : mint]).sort(([a], [b]) => a - b);
   return instruments.face(chart.width, chart.height, p => {
     p.well(0, 0, chart.width, chart.height);
     const [from = 0, to = 0] = ends.map(([at]) => at);
@@ -62,21 +62,20 @@ export default {
     return { level: levels(heard, [min(low, high), max(low, high)])[0] };
   },
   actions: {
-    slide({ start, connected, inputs, from, dx, moved }) {
-      const values = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
+    slide({ connected, inputs: values, from, dx, moved }) {
       if (keys.some(key => values[key] === null)) return {};
       const press = (from.x - room.x) / room.w, places = keys.map(key => part(values[key]));
       const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1;
       const inside = press > min(...places) && press < max(...places) && away[near] > min(0.06, abs(places[1] - places[0]) / 4);
       const held = (inside ? keys : [keys[near]]).filter(key => !connected.includes(key)), ends = held.map(key => places[keys.indexOf(key)]);
       const step = way => max(-min(...ends), min(1 - max(...ends), way / room.w));
-      return Object.fromEntries(held.map((key, i) => [key, moved(start[key], dx, way => pitch(ends[i] + step(way)))]));
+      return Object.fromEntries(held.map((key, i) => [key, moved(values[key], dx, way => pitch(ends[i] + step(way)))]));
     },
   },
   display(context) {
     const { ports, output, report } = context, [low, high] = keys.map(key => instruments.sample(context, key));
     const face = scope([low, high], keys.map(key => !ports[key].connected), report ?? []);
-    if (low !== null && high !== null && !keys.every(key => ports[key].connected)) face.cursor("ew-resize").onDrag(ui.action("slide"));
+    if (low !== null && high !== null) face.cursor("ew-resize").onDrag(!keys.every(key => ports[key].connected) && ui.action("slide"));
     const field = (key, i) => ui.number(key, {
       unit: "Hz", min: 0, width: rail, height: row, inset: 23,
       sign: ({ draw, height }, { color }) => draw.path(i ? `M19 ${height / 2 - 6}h-7l7 8ZM19 ${height / 2 - 6}v14` : `M11 ${height / 2 - 6}h7l-7 8ZM11 ${height / 2 - 6}v14`, { fill: color, stroke: color, strokeWidth: 1.4 }),

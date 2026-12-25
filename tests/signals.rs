@@ -225,8 +225,8 @@ async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
     let mut live = engine.live(&g).unwrap();
     live.refresh(&["on".into()]).unwrap();
     let mut slide = |x: f64| {
-        live.ui_action("on", "slideOpacity", &json!({"gesture":"drag","x":x}))
-            .unwrap()
+        let press = json!({"gesture":"drag","begin":true,"x":x,"y":20});
+        live.ui_action("on", "slideOpacity", &press).unwrap()
     };
     for (x, opacity) in [(0., 0.), (83., 0.5), (166., 1.)] {
         assert_eq!(slide(x)["opacity"], opacity);

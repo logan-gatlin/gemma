@@ -1,0 +1,83 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Rectangle", "width": 230, "height": 230, "position": [-300, 155], "cornerRadius": 0}
+              }
+            }
+          },
+          "drawing1": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.773, 0.18]], "width": 0},
+            "inputs": {
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 230, "height": 230, "position": [0, 155]}}
+            }
+          },
+          "drawing2": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.565, 0.718, 0.878]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [300, 150], "sides": 3}
+              }
+            }
+          },
+          "drawing3": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.976, 0.925, 0.851]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [-300, -155], "sides": 6}
+              }
+            }
+          },
+          "drawing4": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.247, 0.447, 0.706]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Rectangle", "width": 250, "height": 160, "position": [0, -155], "cornerRadius": 80}
+              }
+            }
+          },
+          "drawing5": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [300, -155], "sides": 5, "cornerRadius": 30}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

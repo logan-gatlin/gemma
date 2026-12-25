@@ -5,7 +5,7 @@ use crate::editor::controls::{
     ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
 };
 use crate::editor::digits::Digits;
-use crate::editor::display::{Language, Page, Widget, legible};
+use crate::editor::display::{Widget, legible};
 use crate::editor::layout::WidgetLayout;
 use gpui::ContentMask;
 use std::{cell::Cell, ops::Range, rc::Rc};
@@ -432,9 +432,10 @@ impl Editor {
     }
 }
 
-fn locked_field(element: Div, cx: &mut Context<Editor>) -> Div {
-    let cover = Editor::part_of_canvas(div().absolute().inset_0(), cx);
-    element.child(cover.cursor(CursorStyle::OperationNotAllowed))
+pub(super) fn locked(element: Div) -> Div {
+    element
+        .cursor(CursorStyle::OperationNotAllowed)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 impl Editor {
@@ -496,7 +497,6 @@ impl Editor {
             layout.bounds.origin * scale,
             layout.bounds.size.map(|n| n * scale),
         );
-        let driven = widget.binding().and_then(|key| display.driven.get(key));
         let content = match widget {
             Ports { widget, .. } => {
                 return self.widget(card, widget, layout, path, cx);
@@ -525,6 +525,11 @@ impl Editor {
                         },
                     ))
             }
+            TextEditor { binding, .. } if display.driven.contains_key(binding) => {
+                let text = display.driven[binding].as_str().unwrap_or("—").to_owned();
+                let print = instruments::readout(scale).items_start().p(px(8. * scale));
+                locked(print.child(div().flex_1().min_w_0().child(text)))
+            }
             TextEditor {
                 binding,
                 label,
@@ -540,31 +545,16 @@ impl Editor {
                 cx,
             ),
         };
-        let interactive = !matches!(widget,Surface(s) if !s.root.interactive())
-            && !matches!(widget, Row { .. } | Column { .. });
-        let id = card.id.to_string();
-        let placed =
-            |part: Div| super::cards::place(column(), bounds).child(part.size_full().flex_none());
-        let element = placed(content);
+        let element = super::cards::place(column(), bounds).child(content.size_full().flex_none());
+        let interactive = match widget {
+            Surface(s) => s.root.interactive(),
+            Row { .. } | Column { .. } => false,
+            _ => true,
+        };
         if !interactive {
             return element;
         }
-        if let Some(value) = driven {
-            let drawn = matches!(
-                widget,
-                Surface(_)
-                    | TextEditor {
-                        page: Page { sheet: true, .. },
-                        language: Language::Text,
-                        ..
-                    }
-            );
-            if value.is_null() && !drawn {
-                let unknown = instruments::readout(scale).justify_center().child("—");
-                return locked_field(placed(unknown), cx);
-            }
-            return locked_field(element, cx);
-        }
+        let id = card.id.to_string();
         element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {

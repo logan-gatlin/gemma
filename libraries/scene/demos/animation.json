@@ -1,0 +1,46 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [1, 0.773, 0.18]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [340, 160, 360], "target": [0, 110, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 32, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "animation",
+            "port": "objects",
+            "config": {"animation": "Walk", "loop": true},
+            "inputs": {
+              "objects": {"node": "model", "port": "objects", "config": {"file": "tests/models/figure.glb"}},
+              "time": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Mod"},
+                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 1}
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.05, "rotation": -10, "tilt": 45, "shadows": false, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.4, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 1
+}

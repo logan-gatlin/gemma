@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@balloon"},
+      "after": {
+        "node": "@Four-Color Print",
+        "port": "image",
+        "config": {"spacing": 24, "paper": [1, 0.98, 0.95]},
+        "inputs": {"image": {"node": "@balloon"}}
+      }
+    }
+  }
+}

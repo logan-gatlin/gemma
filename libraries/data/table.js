@@ -54,10 +54,11 @@ export default {
   execute: ({ config: { table } }) => ({ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }),
   actions: {
     mix(event) {
-      const { config: { table }, data: { at: [i, k], part } } = event, [r, g, b, a = 1] = instruments.turnedColor(({ table }) => shadeAt(table, i, k), event, part);
-      const rows = [...table.rows], line = [...rows[i] ?? []], shade = gp.hex(Math.round(255 * a) < 255 ? [r, g, b, a] : [r, g, b]);
+      const { config: { table }, start, data: { at: [i, k], part } } = event, shade = instruments.turnedColor(shadeAt(start.table, i, k), event, part);
+      if (!shade) return {};
+      const rows = [...table.rows], line = [...rows[i] ?? []];
       while (line.length < k) line.push("");
-      line[k] = shade.toUpperCase();
+      line[k] = gp.hex(Math.round(255 * (shade[3] ?? 1)) < 255 ? shade : shade.slice(0, 3)).toUpperCase();
       rows[i] = line;
       return { table: { ...table, rows } };
     },

@@ -34,26 +34,24 @@ export function stand({ length, at }, fraction, side, view) {
 }
 export const inside = ([x, y], { width, height }, rim = 8) => x > -rim && x < width + rim && y > -rim && y < height + rim;
 
-const finish = locked => locked ? { edge: "#6f7c80", body: "#a9b5b8", light: "#eef2f1", ink: "#59666b" }
-  : { edge: "#0f1416", body: "#2a3337", light: "#66737a", ink: instruments.ivory };
+const { ivory, mint } = instruments;
 const spot = ([x, y], [ux, uy]) => (along, aside, down = 0) => `${x + along * ux - aside * uy} ${y + along * uy + aside * ux + down}`;
 
+function bar(lay, wide, locked) {
+  if (locked) return lay("#0c1517", wide), lay(mint, wide - 1.8), lay("#17302f", wide - 4.2), mint;
+  lay("#0b101338", wide, 1.8);
+  lay("#0f1416", wide);
+  lay("#2a3337", wide - 1.8);
+  lay("#66737a", wide * 0.32, -wide * 0.22);
+  return ivory;
+}
 export function carriage({ path }, place, way, locked, length = 28, width = 13) {
-  const { edge, body, light, ink } = finish(locked), half = (length - width) / 2, at = spot(place, way);
-  const lay = (color, wide, down) => path(`M${at(-half, 0, down)}L${at(half, 0, down)}`, color, wide);
-  lay("#0b101338", width, 1.8);
-  lay(edge, width);
-  lay(body, width - 1.8);
-  lay(light, width * 0.32, -width * 0.22);
-  return ink;
+  const half = (length - width) / 2, at = spot(place, way);
+  return bar((color, wide, down) => path(`M${at(-half, 0, down)}L${at(half, 0, down)}`, color, wide), width, locked);
 }
 export function clamp({ path }, place, way, locked) {
-  const { edge, body, light } = finish(locked), at = spot(place, way);
-  const lay = (color, wide, down) => path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, color, wide);
-  lay("#0b101338", 6, 1.8);
-  lay(edge, 6);
-  lay(body, 4.2);
-  lay(light, 1.3, -0.8);
+  const at = spot(place, way);
+  bar((color, wide, down) => path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, color, wide), 6, locked);
 }
 export function chevron({ path }, place, way, along, color) {
   const at = spot(place, way);

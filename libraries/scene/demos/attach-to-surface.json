@@ -1,0 +1,173 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.565, 0.718, 0.878]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 120, 1000], "target": [0, 0, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 38, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 12}
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform"},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
+                }
+              },
+              "in1": {
+                "node": "instance",
+                "port": "copies",
+                "inputs": {
+                  "original": {
+                    "node": "object",
+                    "port": "object",
+                    "inputs": {
+                      "geometry": {
+                        "node": "deform",
+                        "port": "result",
+                        "config": {"source": "@cone"},
+                        "inputs": {
+                          "tall": 105,
+                          "mesh": {
+                            "node": "mesh",
+                            "port": "mesh",
+                            "config": {"shape": "Sphere", "width": 105, "height": 105, "depth": 105, "divisions": 64}
+                          }
+                        }
+                      },
+                      "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 0, 48], "rotation": [90, 0, 0]}},
+                      "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
+                    }
+                  },
+                  "places": {
+                    "node": "attach-to-surface",
+                    "port": "transform",
+                    "config": {"rotation": 0},
+                    "inputs": {
+                      "mesh": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 12}
+                      },
+                      "face": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Floor"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Divide"},
+                            "inputs": {
+                              "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 53, "count": 54}},
+                              "b": 9
+                            }
+                          }
+                        }
+                      },
+                      "across": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Divide"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Add"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 53, "count": 54}},
+                                  "b": 3
+                                }
+                              },
+                              "b": 0.5
+                            }
+                          },
+                          "b": 3
+                        }
+                      },
+                      "up": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Divide"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Add"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Floor"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "number-series",
+                                            "port": "numbers",
+                                            "config": {"from": 0, "to": 53, "count": 54}
+                                          },
+                                          "b": 3
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 3
+                                }
+                              },
+                              "b": 0.5
+                            }
+                          },
+                          "b": 3
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.1, "rotation": -30, "tilt": 45, "shadows": false, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.45, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

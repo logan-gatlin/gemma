@@ -1,5 +1,5 @@
 import { choice, glance, gp, input, instruments, number, texture, ui, union, vector } from "@gemma/core";
-import { grip, pin } from "./board.js";
+import { hub, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, taps } from "./resample.js";
 
@@ -139,27 +139,25 @@ export default {
   },
   display(context) {
     const { ports, output } = context, image = ports.image.value, map = ports.map.value, result = output("image");
-    const amount = instruments.sample(context, "amount"), shown = image && map && amount && both(amount), locked = ports.amount.connected;
+    const amount = instruments.sample(context, "amount"), shown = image && map && amount && both(amount), locked = ports.amount.connected, ink = locked ? instruments.mint : instruments.amber;
     const pulled = shown && !measured(map), scale = shown && scaleOf(image.texture), size = shown && [image.texture.width, image.texture.height].map(n => max(1, n * scale));
     const tip = shown && shown.map((n, i) => max(10, min(2 * center[i] - 10, center[i] + (i ? -1 : 1) * n * scale)));
     const panel = instruments.picturePanel(null, {
       ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
-        const frame = [...size.map((n, i) => center[i] - n / 2), ...size], line = `M${center.join(" ")}L${tip.join(" ")}`;
+        const frame = [...size.map((n, i) => center[i] - n / 2), ...size];
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         const net = thread(map, image.texture, reachOf(map, image.texture, shown), frame);
         p.path(net, "#0b101370", 2.6);
         p.path(net, instruments.ivory + "d0", 1);
         if (!pulled) return;
-        p.draw.circle(...center, 4.4, { fill: "#0b1013b0" });
-        p.path(line, "#0b1013b0", 4.6);
-        p.path(line, instruments.amber, 2);
-        p.draw.circle(...center, 2.8, { fill: instruments.amber });
+        p.guide(gp.trail([center, tip]), ink, 1.8);
+        hub(p, center, ink);
         pin(p, tip, { locked, dot: instruments.amber });
       },
-      grips: pulled && !locked ? [grip(tip, "push", 13)] : [],
+      grips: pulled ? [instruments.grip(tip, !locked && "push")] : [],
     });
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),

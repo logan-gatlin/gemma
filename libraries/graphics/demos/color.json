@@ -1,0 +1,41 @@
+{
+  "show": {
+    "node": "@wheel",
+    "inputs": {
+      "strong": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "color", "port": "color", "config": {"hue": 0, "saturation": 0.85}},
+          "in1": {"node": "color", "port": "color", "config": {"hue": 30, "saturation": 0.85}},
+          "in2": {"node": "color", "port": "color", "config": {"hue": 60, "saturation": 0.85}},
+          "in3": {"node": "color", "port": "color", "config": {"hue": 90, "saturation": 0.85}},
+          "in4": {"node": "color", "port": "color", "config": {"hue": 120, "saturation": 0.85}},
+          "in5": {"node": "color", "port": "color", "config": {"hue": 150, "saturation": 0.85}},
+          "in6": {"node": "color", "port": "color", "config": {"hue": 180, "saturation": 0.85}},
+          "in7": {"node": "color", "port": "color", "config": {"hue": 210, "saturation": 0.85}},
+          "in8": {"node": "color", "port": "color", "config": {"hue": 240, "saturation": 0.85}},
+          "in9": {"node": "color", "port": "color", "config": {"hue": 270, "saturation": 0.85}},
+          "in10": {"node": "color", "port": "color", "config": {"hue": 300, "saturation": 0.85}},
+          "in11": {"node": "color", "port": "color", "config": {"hue": 330, "saturation": 0.85}}
+        }
+      },
+      "gentle": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "color", "port": "color", "config": {"hue": 0, "saturation": 0.35}},
+          "in1": {"node": "color", "port": "color", "config": {"hue": 30, "saturation": 0.35}},
+          "in2": {"node": "color", "port": "color", "config": {"hue": 60, "saturation": 0.35}},
+          "in3": {"node": "color", "port": "color", "config": {"hue": 90, "saturation": 0.35}},
+          "in4": {"node": "color", "port": "color", "config": {"hue": 120, "saturation": 0.35}},
+          "in5": {"node": "color", "port": "color", "config": {"hue": 150, "saturation": 0.35}},
+          "in6": {"node": "color", "port": "color", "config": {"hue": 180, "saturation": 0.35}},
+          "in7": {"node": "color", "port": "color", "config": {"hue": 210, "saturation": 0.35}},
+          "in8": {"node": "color", "port": "color", "config": {"hue": 240, "saturation": 0.35}},
+          "in9": {"node": "color", "port": "color", "config": {"hue": 270, "saturation": 0.35}},
+          "in10": {"node": "color", "port": "color", "config": {"hue": 300, "saturation": 0.35}},
+          "in11": {"node": "color", "port": "color", "config": {"hue": 330, "saturation": 0.35}}
+        }
+      }
+    }
+  }
+}

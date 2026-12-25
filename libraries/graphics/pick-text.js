@@ -74,27 +74,27 @@ export default {
     pick({ start: { by }, inputs, connected, from, dx, dy }) {
       const elements = connected.includes("textPieces") ? inputs.textPieces : specimen();
       if (!elements?.length) return {};
-      const { places, at } = still(elements);
+      const { places, at } = still(elements), driven = connected.includes("first");
       const [a, b] = [[from.x, from.y], [from.x + dx, from.y + dy]]
         .map(spot => elements[nearest(places, at.from(spot))][kinds[by]]);
-      const first = min(a[0], b[0]);
-      return { first, count: max(a[1], b[1]) - first + 1 };
+      const first = driven ? floor(inputs.first) : min(a[0], b[0]);
+      return { first, count: max(0, max(a[1], b[1]) - first + 1) };
     },
   },
   display(context) {
     const { config: { by }, ports } = context, preview = !ports.textPieces.connected;
     const elements = preview ? specimen() : ports.textPieces.value ?? [], range = { first: instruments.sample(context, "first"), count: instruments.sample(context, "count") };
     const { places, at, outline, picture } = still(elements), known = range.first !== null && range.count !== null;
-    const picked = new Set(known ? split(elements, range, by).picked : []);
+    const picked = new Set(known ? split(elements, range, by).picked : []), fixed = ports.first.connected && ports.count.connected;
     const base = (p, size) => {
       blank(p, size);
       const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
-      if (marked) p.draw.path(marked, { fill: "#ffd84ac0" });
+      if (marked) p.draw.path(marked, { fill: fixed ? instruments.mint + "90" : "#ffd84ac0" });
     };
     const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture }, p => {
       hairline(p, outline, at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
-    }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
+    }, elements.length ? [gp.div().absolute().inset(0).cursor("text").onDrag(known && !fixed && ui.action("pick"))] : []);
     return [ui.column([
       instruments.mount(face, { textPieces: sheet.height / 2 }, { pickedPieces: sheet.height / 2 - instruments.jack - 12, restPieces: sheet.height / 2, restDrawing: sheet.height / 2 + instruments.jack + 12 }),
       ui.number("first", { format: "integer", min: 0 }),

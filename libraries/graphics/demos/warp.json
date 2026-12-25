@@ -1,0 +1,8 @@
+{
+  "show": {
+    "node": "warp",
+    "port": "image",
+    "config": {"amount": [150, 150], "edges": "Mirrored"},
+    "inputs": {"image": {"node": "@bands"}, "map": {"node": "@swirls"}}
+  }
+}

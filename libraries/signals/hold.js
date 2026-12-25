@@ -2,7 +2,7 @@ import { any, boolean, gp, input, instruments, ui } from "@gemma/core";
 
 const width = 212, height = 128, feed = 17, valve = feed + instruments.jack, kept = 108, middle = width / 2, bore = 25;
 
-function pipe(context, open) {
+function pipe(context, open, driven) {
   const { amber, mint } = instruments, { value } = context.ports, wired = value.connected, live = open && wired;
   const turn = instruments.travel("valve", open ? 1 : 0) * 0.47 * Math.PI, [across, up] = [Math.cos(turn) * bore, Math.sin(turn) * bore];
   return instruments.face(width, height, p => {
@@ -16,7 +16,8 @@ function pipe(context, open) {
       path(`M${x - 5} 75l5 6l5 -6`, live ? mint : idle, 2);
     }
     p.rod(middle - across, valve + up, middle + across, valve - up, 8);
-    p.disc(middle, valve, 6.5, "brass");
+    if (driven) p.bead([middle, valve], 6.5, true, mint);
+    else p.disc(middle, valve, 6.5, "brass");
     p.well(0, 0, width, 2 * feed);
     p.value(value.value, { x: 12, y: feed, width: width - 24, size: 18, shape: value.shape });
     p.well(0, height - 40, width, 40);
@@ -44,8 +45,8 @@ export default {
     return { value: capture ? inputs.value : previous?.outputs.value ?? null };
   },
   display(context) {
-    const face = pipe(context, instruments.sample(context, "open") === true);
-    if (!context.ports.open.connected) face.cursor("pointer").onPress(ui.flip("open"));
+    const driven = context.ports.open.connected, face = pipe(context, instruments.sample(context, "open") === true, driven);
+    face.onPress(!driven && ui.flip("open"));
     return [instruments.mount(ui.fixed(width, height, face), { value: feed, open: valve }, { value: kept })];
   },
 };

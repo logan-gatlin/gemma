@@ -1,0 +1,39 @@
+{
+  "show": {
+    "node": "time-map",
+    "port": "image",
+    "config": {"duration": 1.5},
+    "inputs": {
+      "image": {
+        "node": "@blades",
+        "inputs": {
+          "part": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Multiply"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Divide"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Mod"},
+                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+                  },
+                  "b": 2
+                }
+              },
+              "b": 2
+            }
+          }
+        }
+      },
+      "map": {"node": "gradient", "port": "image", "config": {"shape": "Radial", "color": [[0, 0, 0], [1, 1, 1]], "size": [1020, 680]}}
+    }
+  },
+  "from": 2,
+  "seconds": 2
+}

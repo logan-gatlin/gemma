@@ -49,9 +49,9 @@ export default {
   outputs: ({ shapes }) => ({ item: [itemOf(shapes.list), "The item at that index."] }),
   execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {
-    roll({ start, inputs, connected, dx }) {
+    roll({ start, inputs, connected, data: { pitch }, dx }) {
       const list = connected.includes("list") ? inputs.list : example;
-      return !dx || !list?.length ? {} : { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx / pitchOf(list)))) };
+      return !dx || !list?.length ? {} : { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx / pitch))) };
     },
   },
   display(context) {
@@ -59,7 +59,7 @@ export default {
     const taken = new Set((free ? [value] : index.all).filter(n => n !== null).map(Math.floor));
     const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.output("item")] : [example, number(), at(example, value)];
     const row = face(values, kind, value, taken, item, !free, !list.connected);
-    if (free) row.cursor("ew-resize").onDrag(ui.action("roll"));
+    if (values?.length > 1) row.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }));
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),
       ui.number("index", { format: "integer", step: 1 }),

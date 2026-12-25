@@ -1,0 +1,81 @@
+{
+  "show": {
+    "node": "composite",
+    "port": "image",
+    "config": {"mode": "Multiply"},
+    "inputs": {
+      "background": {
+        "node": "composite",
+        "port": "image",
+        "config": {"mode": "Multiply"},
+        "inputs": {
+          "background": {
+            "node": "composite",
+            "port": "image",
+            "config": {"mode": "Multiply"},
+            "inputs": {
+              "background": {"node": "@plain", "inputs": {"tint": [1, 0.98, 0.95]}},
+              "foreground": {
+                "node": "cel",
+                "port": "image",
+                "config": {"width": 1020, "height": 680},
+                "inputs": {
+                  "drawing0": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[1, 0.8, 0.2]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 410, "height": 410, "position": [0, 110]}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "foreground": {
+            "node": "cel",
+            "port": "image",
+            "config": {"width": 1020, "height": 680},
+            "inputs": {
+              "drawing0": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"fill": [[1, 0.45, 0.35]], "width": 0},
+                "inputs": {
+                  "path": {
+                    "node": "shape",
+                    "port": "path",
+                    "config": {"shape": "Ellipse", "width": 410, "height": 410, "position": [-135, -110]}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "foreground": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.45, 0.68, 0.95]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 410, "height": 410, "position": [135, -110]}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

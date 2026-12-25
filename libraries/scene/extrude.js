@@ -44,10 +44,9 @@ function caliper(look, [left, bottom, width, height], depth) {
   return { back, front, beside, ends: [beside(back, 9, -11), beside(front, 9, 11)] };
 }
 
-function measured({ path, text }, { back, front, beside, ends }, free) {
+function measured({ path, text }, { back, front, beside, ends }) {
   const { ivory, low } = instruments, line = points => "M" + points.map(at => at.map(n => n.toFixed(2)).join(" ")).join("L");
-  path(line([beside(back, 5), beside(back, 13)]) + line([beside(front, 5), beside(front, 13)]) +
-    line(free ? ends : [beside(back, 9), beside(front, 9)]), low, 1);
+  path(line([beside(back, 5), beside(back, 13)]) + line([beside(front, 5), beside(front, 13)]) + line(ends), low, 1);
   const [x, y] = beside([(back[0] + front[0]) / 2, (back[1] + front[1]) / 2], 22);
   text(x, y + 4, "D", ivory, 12);
 }
@@ -89,7 +88,7 @@ export default {
     const note = given && depth !== null ? faultOf(path, drawn) : "—";
     const need = !note && reachOf(drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const look = need && lookAt(config.view, drawn.box, instruments.travel("reach", context.hold(need, reach => reach >= need)));
-    const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
+    const ruler = look && caliper(look, drawn.box, deep);
     const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note }, p => {
       if (!look) return;
       const { x, y } = drawn;
@@ -100,8 +99,7 @@ export default {
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-    }, ruler && free ? ruler.ends.map((at, end) => ({ at, action: end ? "pullFront" : "pullBack" })) : [],
-    p => ruler && measured(p, ruler, free));
+    }, ruler ? ruler.ends.map((at, end) => ({ at, action: !ports.depth.connected && (end ? "pullFront" : "pullBack") })) : [], p => ruler && measured(p, ruler));
     return [
       glass,
       ui.number("depth", { min: 0, step: 10 }),

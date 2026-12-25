@@ -1,0 +1,82 @@
+{
+  "parts": {
+    "road": {
+      "node": "path",
+      "port": "path",
+      "config": {"points": [[-330, -150], [-300, 170], [0, 40], [300, 210], [340, -140], [60, -220]], "ends": "Closed"}
+    }
+  },
+  "show": {
+    "node": "@rider",
+    "inputs": {
+      "image": {
+        "node": "@over",
+        "inputs": {
+          "under": {"node": "@plain", "inputs": {"tint": [1, 0.773, 0.18]}},
+          "image": {
+            "node": "cel",
+            "port": "image",
+            "config": {"width": 1020, "height": 680},
+            "inputs": {
+              "drawing0": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 74, "stroke": [0.067, 0.161, 0.282], "cap": "Round", "join": "Round"},
+                "inputs": {"path": {"node": "@road"}}
+              },
+              "drawing1": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 8, "stroke": [0.976, 0.925, 0.851], "dash": [36, 34]},
+                "inputs": {"path": {"node": "@road"}}
+              }
+            }
+          }
+        }
+      },
+      "position": {
+        "node": "point-on-path",
+        "port": "position",
+        "inputs": {
+          "path": {"node": "@road"},
+          "progress": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Divide"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Mod"},
+                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
+              },
+              "b": 4
+            }
+          }
+        }
+      },
+      "tangent": {
+        "node": "point-on-path",
+        "port": "tangent",
+        "inputs": {
+          "path": {"node": "@road"},
+          "progress": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Divide"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Mod"},
+                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
+              },
+              "b": 4
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 4
+}

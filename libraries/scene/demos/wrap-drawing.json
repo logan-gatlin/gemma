@@ -1,0 +1,94 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.247, 0.447, 0.706]}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "pose",
+            "port": "drawing",
+            "config": {"scale": [1.12, 1.12, 1]},
+            "inputs": {
+              "items": {
+                "node": "wrap-drawing",
+                "port": "flatNet",
+                "config": {"face": 4, "scale": 1},
+                "inputs": {
+                  "mesh": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Box", "width": 170, "height": 170, "depth": 170, "divisions": 1}
+                  },
+                  "drawing0": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 400, "height": 400, "position": [0, 0]}
+                      }
+                    }
+                  },
+                  "drawing1": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[1, 0.98, 0.95]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 320, "height": 320, "position": [0, 0]}
+                      }
+                    }
+                  },
+                  "drawing2": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[0.247, 0.447, 0.706]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 240, "height": 240, "position": [0, 0]}
+                      }
+                    }
+                  },
+                  "drawing3": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[1, 0.773, 0.18]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 160, "height": 160, "position": [0, 0]}
+                      }
+                    }
+                  },
+                  "drawing4": {
+                    "node": "paint",
+                    "port": "drawing",
+                    "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+                    "inputs": {
+                      "path": {
+                        "node": "shape",
+                        "port": "path",
+                        "config": {"shape": "Ellipse", "width": 80, "height": 80, "position": [0, 0]}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

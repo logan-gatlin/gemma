@@ -29,7 +29,7 @@ function crowd(p, transforms, to) {
     arrow(p, at, [uy, -ux], 17, axisInk[1]);
     arrow(p, at, [ux, uy], 17, axisInk[0]);
   }
-  p.draw.path(spots.map(({ at: [x, y] }) => `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1${-2 * r} 0Z`).join(""), { fill: "#0f1416" });
+  p.draw.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
 }
 
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"];
@@ -115,8 +115,8 @@ export default {
       arrow(p, at, [ux, uy], 36, axisInk[0]);
       p.draw.circle(...at, 3.4, { fill: "#0f1416" });
       p.draw.circle(...at, 2.2, { fill: ink });
-    }, wired || !shown ? [] : [gp.div().id("carriage").absolute().left(spot.place[0] - 13).top(spot.place[1] - 13).size(26)
-      .cursor("grab").onDrag(ui.action("ride"))]);
+    }, shown ? [gp.div().id("carriage").absolute().left(spot.place[0] - 13).top(spot.place[1] - 13).size(26)
+      .onDrag(!wired && ui.action("ride"))] : []);
 
     const results = Object.fromEntries(lines.map(name => [name, output(name)]));
     return [

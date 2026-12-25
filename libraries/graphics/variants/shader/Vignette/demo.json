@@ -1,0 +1,8 @@
+{
+  "show": {
+    "node": "@Vignette",
+    "port": "image",
+    "config": {"strength": 1, "clear": 0.2, "tint": [0.043, 0.114, 0.208]},
+    "inputs": {"image": {"node": "@town"}}
+  }
+}

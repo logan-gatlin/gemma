@@ -1,5 +1,5 @@
 import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
-import { coordinates, free, hold, mark, neighbors, shrink, sizeFor, snap, windowHeight, zoomKeys } from "./table.js";
+import { coordinates, free, mark, neighbors, shrink, sizeFor, snap, tag, windowHeight, zoomKeys } from "./table.js";
 
 const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 32;
 const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5], { minus, plus } = vectors;
@@ -59,7 +59,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     return n + clamp(shift, i ? -59 : -45, i ? 59 : 45) - shift;
   });
   const px = ([x, y]) => [origin[0] + x / size * square, origin[1] - y / size * square];
-  const { axisInk } = instruments, { linear } = gp;
+  const { axisInk, axisGlow, mint } = instruments, { linear } = gp;
   const locked = Object.fromEntries(["position", "rotation", "scale", "pivot"].map(key => [key, !free(connected, key)]));
   const hub = present ? px(plus(position, pivot)) : null;
   const [ux, uy] = present ? heading(rotation) : [1, 0];
@@ -111,30 +111,18 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       const edge = [card(a), card(b)].map(([cx, cy]) => [cx + outward[0] * 9, cy + outward[1] * 9]);
       line(...edge[0], ...edge[1], axisInk[i], 1);
       for (const [cx, cy] of edge) line(cx - outward[0] * 4, cy - outward[1] * 4, cx + outward[0] * 4, cy + outward[1] * 4, axisInk[i], 1.2);
-      if (Math.hypot(center[0] - x, center[1] - y) > 16) {
-        draw.rect(center[0] - 14, center[1] - 7, 28, 14, { radius: 3, fill: "#fffdf3ed" });
-        p.number(uniform[i], { x: center[0] - 13, y: center[1], width: 26, align: "middle", size: 11, digits: 3, color: axisInk[i] });
-      }
+      if (Math.hypot(center[0] - x, center[1] - y) > 16) tag(p, center, 30, uniform[i], { ink: axisInk[i], locked: locked.scale, size: 11, digits: 3 });
     }
-    const grip = (sx, sy, red) => {
-      draw.circle(x + sx * wheel, y + sy * wheel, 6.6, { fill: "#20272a", shadow: p.cast(1.2) });
-      draw.circle(x + sx * wheel, y + sy * wheel, 5.6, {
-        fill: locked.rotation ? linear("#e0e5e7", "#a8b4b7") : red ? linear("#ff7658", "#bf2c1c") : linear("#fffef8", "#cdcdc5"),
-      });
-    };
-    grip(-ux, -uy, false);
-    grip(ux, uy, true);
-    const [ax, ay] = angleTag;
-    draw.rect(ax - 18, ay - 9, 36, 18, { radius: 4, fill: "#fffdf2", stroke: "#8b8d81" });
-    p.number(rotation, { x: ax - 16, y: ay, width: 32, size: 11, digits: 4, unit: "°", color: "#98351e" });
-
-    if (!locked.scale) {
-      const [cx, cy] = card([1, 1]);
-      draw.rect(cx - 5, cy - 5, 10, 10, { radius: 2, fill: "#20272a", shadow: p.cast(1) });
-      draw.rect(cx - 4, cy - 4, 8, 8, { radius: 1.4, fill: linear("#fffef8", "#cdcdc5") });
+    p.bead([x - ux * wheel, y - uy * wheel], 6.6, locked.rotation, "#cdcdc5");
+    p.bead([x + ux * wheel, y + uy * wheel], 6.6, locked.rotation, axisGlow[0]);
+    tag(p, angleTag, 38, rotation, { ink: axisInk[0], locked: locked.rotation, size: 11, unit: "°" });
+    const [cx, cy] = card([1, 1]);
+    p.handle(cx - 5.5, cy - 5.5, 11, 11, 2, locked.scale, "#cdcdc5");
+    if (locked.pivot) p.bead(hub, 7, true, mint);
+    else {
+      p.disc(x, y, 7, "brass");
+      draw.circle(x, y, 1.8, { fill: "#20272a" });
     }
-    p.disc(x, y, 7, locked.pivot ? "steel" : "brass");
-    draw.circle(x, y, 1.8, { fill: "#20272a" });
   }
 
   const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
@@ -175,11 +163,9 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     coordinates(p, height + 6, result, 2);
     if (!present) return;
     const carriage = (cx, cy, i) => {
-      const w = i ? 14 : 20, h = i ? 20 : 14;
-      draw.rect(cx - w / 2, cy - h / 2, w, h, { radius: 3, fill: "#20272a", shadow: p.cast(1.2) });
-      draw.rect(cx - w / 2 + 1, cy - h / 2 + 1, w - 2, h - 2, { radius: 2.2, fill: locked.position ? linear("#dfe4e5", "#9ba7aa") : linear("#5b6467", "#2a3033") });
-      if (i) line(cx - 5, cy, cx + 5, cy, axisInk[i], 2.4);
-      else line(cx, cy - 5, cx, cy + 5, axisInk[i], 2.4);
+      const w = i ? 14 : 20, h = i ? 20 : 14, ink = p.handle(cx - w / 2, cy - h / 2, w, h, 3, locked.position);
+      if (i) line(cx - 4, cy, cx + 4, cy, ink, 2);
+      else line(cx, cy - 4, cx, cy + 4, ink, 2);
     };
     carriage(hub[0], 11, 0);
     carriage(left - 11, hub[1], 1);
@@ -190,31 +176,25 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   const board = gp.div().sizeFull().relative().child(paper.absolute().left(0).top(0).size(width, height));
   if (present) board.child(inside().child(instruments.face(width, height, hang).absolute().left(-left).top(-top).size(width, height)));
   board.child(frame.absolute().inset(0));
-  const grips = inside(), handle = (key, x, y, w, h, cursor, action, data, part = grips) => {
-    const grip = gp.div().absolute().size(w, h)
-      .left(x - w / 2 - (part === grips ? left : 0)).top(y - h / 2 - (part === grips ? top : 0));
-    part.child(locked[key] ? hold(grip, key) : grip.cursor(cursor).onDrag(ui.action(action, data)));
-  };
   if (present) {
-    const [x, y] = hub;
-    if (!locked.position) handle("position", width / 2, height / 2, width, height, "grab", "slide", size);
-    if (!locked.scale) dimensions.forEach(({ center }, i) => {
-      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", ...center, 30, 18, "grab", "measure", { i, axis: i ? [uy, -ux] : [ux, uy], unit: k });
+    const [x, y] = hub, grips = inside().child(gp.div().absolute().inset(0).onDrag(!locked.position && ui.action("slide", size)));
+    const handle = (key, [x, y], action, data, size) => {
+      const part = instruments.grip([x - left, y - top], !locked[key] && action, data, size);
+      grips.child(part);
+      return part;
+    };
+    dimensions.forEach(({ center }, i) => {
+      if (Math.hypot(center[0] - x, center[1] - y) > 16) handle("scale", center, "measure", { i, axis: i ? [uy, -ux] : [ux, uy], unit: k }, [30, 18]);
     });
-    handle("rotation", ...angleTag, 36, 18, "grab", "turn");
-    handle("rotation", x - ux * wheel, y - uy * wheel, 22, 22, "grab", "swing");
-    handle("rotation", x + ux * wheel, y + uy * wheel, 22, 22, "grab", "turn");
-    if (!locked.scale) {
-      const corner = card([1, 1]), arm = minus(corner, hub), far = Math.hypot(...arm);
-      const way = far > k / 2 ? arm : minus(corner, card([-1, -1])), long = Math.hypot(...way);
-      handle("scale", ...corner, 16, 16, "crosshair", "stretch", { way: long ? way.map(n => n / long) : heading(rotation + 45), far: Math.max(far, k / 2) });
-    }
-    handle("pivot", x, y, 20, 20, "crosshair", "pin", size);
-    board.child(grips);
-    if (!locked.position) {
-      handle("position", x, 11, 22, 20, "ew-resize", "across", size, board);
-      handle("position", left - 12, y, 24, 22, "ns-resize", "up", size, board);
-    }
+    handle("rotation", angleTag, "turn", undefined, [36, 18]);
+    handle("rotation", [x - ux * wheel, y - uy * wheel], "swing");
+    handle("rotation", [x + ux * wheel, y + uy * wheel], "turn");
+    const corner = card([1, 1]), arm = minus(corner, hub), far = Math.hypot(...arm);
+    const way = far > k / 2 ? arm : minus(corner, card([-1, -1])), long = Math.hypot(...way);
+    handle("scale", corner, "stretch", { way: long ? way.map(n => n / long) : heading(rotation + 45), far: Math.max(far, k / 2) }, 18).cursor("crosshair");
+    handle("pivot", [x, y], "pin", size, 20).cursor("crosshair");
+    board.child(grips).children([[[x, 11], "across", "ew-resize"], [[left - 12, y], "up", "ns-resize"]]
+      .map(([at, action, cursor]) => instruments.grip(at, !locked.position && action, size).cursor(cursor)));
   }
   zoomKeys.mount(board, ...plate, steps);
   return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at }),

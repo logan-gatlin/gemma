@@ -36,7 +36,7 @@ function drawn(initial, pixels, { step, min, max, unit, integer, room, fine }, l
   if (unit === "°" && stop !== initial && Math.abs(stop - value) < 3 * pixel) return stop;
   return rounded(Math.round(value / by) * by, decimals(by));
 }
-function hand({ shift, zoom = 1 }) {
+function hand({ shift, zoom = 1, from, dx, dy }) {
   const pixel = (shift ? 0.1 : 1) / zoom;
   function settled(value, unit, stops = []) {
     const least = unit * pixel, near = typeof stops === "number" ? [stops * Math.round(value / stops) || 0] : stops;
@@ -56,7 +56,8 @@ function hand({ shift, zoom = 1 }) {
     const at = settled(degrees, 1, 45);
     return at + 360 * Math.round((near - at) / 360);
   };
-  return { settled, moved, turned };
+  const taken = ([x, y], reach) => Math.hypot(from.x - x, from.y - y) > reach ? [from.x + dx, from.y + dy] : dx || dy ? [x + dx, y + dy] : null;
+  return { settled, moved, turned, taken };
 }
 
 function parseScalar(text) {

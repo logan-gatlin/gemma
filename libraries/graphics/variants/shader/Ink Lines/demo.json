@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@flowers", "inputs": {"back": [0.11, 0.294, 0.49]}},
+      "after": {
+        "node": "@Ink Lines",
+        "port": "image",
+        "config": {"width": 3, "ink": [0.067, 0.161, 0.282], "paper": [0.976, 0.925, 0.851], "darkness": 0.2},
+        "inputs": {"image": {"node": "@flowers", "inputs": {"back": [0.11, 0.294, 0.49]}}}
+      }
+    }
+  }
+}

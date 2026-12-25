@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@album",
+    "inputs": {"image": {"node": "image", "port": "image", "config": {"file": "libraries/graphics/demos/photo.webp"}}}
+  }
+}

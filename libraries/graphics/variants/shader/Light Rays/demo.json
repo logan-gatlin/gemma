@@ -1,0 +1,8 @@
+{
+  "show": {
+    "node": "@Light Rays",
+    "port": "image",
+    "config": {"light": [50, 70], "threshold": 0.9, "reach": 0.75, "strength": 1.4, "tint": [1, 0.773, 0.18]},
+    "inputs": {"image": {"node": "@woods"}}
+  }
+}

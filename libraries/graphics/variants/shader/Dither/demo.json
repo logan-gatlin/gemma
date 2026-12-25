@@ -1,0 +1,9 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@balls"},
+      "after": {"node": "@Dither", "port": "image", "config": {"pixel": 9, "steps": 1}, "inputs": {"image": {"node": "@balls"}}}
+    }
+  }
+}

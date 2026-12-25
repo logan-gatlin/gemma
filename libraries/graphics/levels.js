@@ -39,10 +39,9 @@ export default {
       settings: { black, span: spanOf(black, white), gamma: curved(gamma) } }) };
   },
   actions: {
-    slide({ start, connected, inputs, from, dx, moved }) {
-      if (!dx) return {};
-      const free = keys.filter(key => !connected.includes(key)), values = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
-      if (keys.some(key => values[key] === null)) return {};
+    slide({ connected, inputs: values, from, dx, moved }) {
+      const free = keys.filter(key => !connected.includes(key));
+      if (!dx || keys.some(key => values[key] === null)) return {};
       const places = placesOf(values), press = (from.x - room.x) / room.w;
       const away = key => {
         const i = keys.indexOf(key), at = max(0, min(1, places[i]));
@@ -60,9 +59,9 @@ export default {
     const { ports, output } = context, image = ports.image.value;
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), known = !Object.values(values).includes(null);
     const counts = image && mediaError(image) === null ? histogram(image) : null, places = known ? placesOf(values) : [];
-    const x = part => room.x + room.w * max(0, min(1, part)), foot = room.y + room.h;
+    const x = part => room.x + room.w * max(0, min(1, part)), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
     const scope = instruments.face(chart.width, chart.height, p => {
-      const { draw, path } = p, { grid, amber } = instruments;
+      const { draw } = p, { grid, amber, mint } = instruments;
       p.well(0, 0, chart.width, chart.height);
       p.graticule(room.x, room.y, room.x + room.w, foot, 4, 2);
       if (counts) {
@@ -77,18 +76,17 @@ export default {
           const part = max(0, min(1, (i / 60 - values.black) / spanOf(values.black, values.white)));
           line += `${i ? "L" : "M"}${x(i / 60).toFixed(1)} ${(foot - room.h * part ** (1 / curved(values.gamma))).toFixed(1)}`;
         }
-        path(line, "#0b1013b0", 3.6);
-        path(line, amber, 1.6);
+        p.guide(line, fixed ? mint : amber);
       }
       draw.rect(room.x, foot + 4, room.w, 6, { radius: 1, fill: gp.linear("#000000", "#ffffff", 90), stroke: grid, strokeWidth: 0.8 });
       for (const i of [1, 0, 2]) if (known) {
         const at = x(places[i]), top = foot + 6, locked = ports[keys[i]].connected;
         const tip = grow => `M${at} ${top - grow}L${at + 6 + grow} ${top + 11 + grow}H${at - 6 - grow}Z`;
-        draw.path(tip(1.4), { fill: locked ? "#6f7c80" : "#e8eeec" });
+        draw.path(tip(1.4), { fill: locked ? mint : "#e8eeec" });
         draw.path(tip(0), { fill: shades[i] });
       }
     });
-    if (known && !keys.every(key => ports[key].connected)) scope.cursor("ew-resize").onDrag(ui.action("slide"));
+    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
     const field = (key, i) => ui.number(key, {
       width: rail, height: row, inset: 26, step: 0.01, ...key === "gamma" && { min: 1 / steepest, max: steepest },
       sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),

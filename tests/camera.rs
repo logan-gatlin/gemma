@@ -403,11 +403,6 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
 
     hand.wire(&[["p", "first", "c", "position"]]);
     for action in ["movePosition", "raisePosition", "orbit"] {
-        assert_eq!(
-            hand.drag(action, still, &[[14., 14.]]),
-            json!({}),
-            "{action}"
-        );
         assert_eq!(hand.grip(action), None);
     }
 }

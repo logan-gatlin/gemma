@@ -1,0 +1,16 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@checks"},
+      "image": {
+        "node": "transform-image",
+        "port": "image",
+        "inputs": {
+          "image": {"node": "@flowers", "inputs": {"back": [0.247, 0.447, 0.706]}},
+          "transform": {"node": "transform", "port": "transform", "config": {"position": [40, 10], "rotation": 18, "scale": [0.62, 0.62]}}
+        }
+      }
+    }
+  }
+}

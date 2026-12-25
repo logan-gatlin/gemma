@@ -77,14 +77,14 @@ function select(w, value, driven) {
   for (const seat of seats) {
     const key = put(gp.row().justifyCenter().rounded(corners.control), seat.x, seat.y, seat.w, pitch)
       .child(word(seat.print, !driven ? ink : seat === chosen ? mint : low));
-    if (!driven) key.cursor("pointer").hover({ bg: gp.fade(amber, 0.2) }).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
+    if (!driven) key.hover({ bg: gp.fade(amber, 0.2) }).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
     board.child(key);
   }
   if (chosen) {
     const [x, y, w] = ["x", "y", "w"].map(side => travel(`choice:${binding}.${side}`, chosen[side]));
     board.child(put(gp.div().child(choiceFrame(driven)), x, y, w, pitch));
   }
-  return { ...ui.fill({ width, height }, driven ? board.cursor("OperationNotAllowed") : board), ...(w.unused && { unused: true }) };
+  return { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
 }
 
 const typedAs = (profile, { edit, unit }) => ({ text: edit, ...profile === "duration" && unit && { unit } });

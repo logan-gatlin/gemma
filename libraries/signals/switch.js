@@ -53,12 +53,14 @@ const rail = (names, position, locked, latched) => instruments.face(track, (name
   });
   const y = Math.min(bottom, instruments.travel("contact", position < 0 ? pitch : row(position)));
   if (y > pitch) blade(p, y);
-  p.draw.rect(rod - 11, y - 9, 22, 19, { radius: 5, fill: "#303739", shadow: { y: 2, blur: 3, color: "#11111170" } });
-  p.draw.rect(rod - 10, y - 8, 20, 15, { radius: 4,
-    fill: !locked && latched ? gp.linear("#ffd796", "#da8f37") : gp.linear("#fcfcf6", "#aeb6b7") });
+  if (locked) p.handle(rod - 11, y - 9, 22, 18, 5, true);
+  else {
+    p.draw.rect(rod - 11, y - 9, 22, 19, { radius: 5, fill: "#303739", shadow: { y: 2, blur: 3, color: "#11111170" } });
+    p.draw.rect(rod - 10, y - 8, 20, 15, { radius: 4, fill: latched ? gp.linear("#ffd796", "#da8f37") : gp.linear("#fcfcf6", "#aeb6b7") });
+  }
   for (const dy of [-4, -1, 2]) {
-    p.line(rod - 6, y + dy + 1, rod + 6, y + dy + 1, "#ffffffa0", 1);
-    p.line(rod - 6, y + dy, rod + 6, y + dy, "#33373885", 1);
+    if (!locked) p.line(rod - 6, y + dy + 1, rod + 6, y + dy + 1, "#ffffffa0", 1);
+    p.line(rod - 6, y + dy, rod + 6, y + dy, locked ? instruments.mint : "#33373885", 1);
   }
 });
 
@@ -97,15 +99,13 @@ export default {
     const { config, ports } = context, names = rows(ports), locked = ports.index.connected;
     const active = selected(names, config.index, locked, name => ports[name].value), position = names.indexOf(active);
     const slider = rail(names, position, locked, names.includes(config.index));
-    if (locked) slider.cursor("OperationNotAllowed").onPress(ui.action("slide"));
-    else slider.cursor("ns-resize").onDrag(ui.action("slide"));
     return [
       ui.row([
         ui.column([
           ui.ports(header(ports.index, position), { input: "index" }),
           ...names.map(name => ui.ports(pane(pitch, pitch / 2, ports[name].value, ports[name].shape, name === active), { input: name })),
         ], { gap: "joined" }),
-        ui.fixed(track, (names.length + 1) * pitch, slider),
+        ui.fixed(track, (names.length + 1) * pitch, slider.cursor("ns-resize").onDrag(!locked && ui.action("slide"))),
         ui.ports(pane(2 * pitch, 1.5 * pitch, context.output("selected"), ports[active]?.shape), { output: "selected", at: 0.75 }),
       ], { gap: "joined", align: "center" }),
       instruments.addInput("case"),

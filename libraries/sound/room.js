@@ -35,7 +35,7 @@ function hall(size, decay, free, sounding) {
         { stroke: gp.fade(color, 0.9 * (1 - i / shades) ** 2), strokeWidth: 1.1 });
     });
     p.draw.circle(x + 0.24 * side, y + 0.7 * side, 2.6, { fill: color });
-    p.line(x + side, y, x + side, y + side, free ? amber : low, 2.6);
+    p.line(x + side, y, x + side, y + side, free ? amber : mint, 2.6);
   });
 }
 
@@ -50,7 +50,7 @@ function tail(decay, free, sounding) {
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
     p.draw.path(bars, { stroke: sounding ? mint : low, strokeWidth: 1.7 });
-    const hand = free ? amber : low;
+    const hand = free ? amber : mint;
     p.line(rim, top, rim + end, foot, hand, 1.2);
     p.draw.path(`M${rim + end - 4.5} ${foot - 8}h9l-4.5 8Z`, { fill: hand });
   });
@@ -91,9 +91,8 @@ export default {
       const value = instruments.sample(context, key);
       return value === null ? null : clamp(value, from, to);
     });
-    const left = hall(size, decay, free("size"), sounding), right = tail(decay, free("decay"), sounding);
-    if (free("size")) left.cursor("ew-resize").onDrag(ui.action("wall"));
-    if (free("decay")) right.cursor("ew-resize").onDrag(ui.action("end"));
+    const left = hall(size, decay, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
+    const right = tail(decay, free("decay"), sounding).cursor("ew-resize").onDrag(free("decay") && ui.action("end"));
     return [
       ui.ports(ui.row([ui.fixed(plan.width, height, left), ui.fixed(fade.width, height, right)], { gap: "joined" }), { input: "sound", output: "sound" }),
       ui.number("size", { unit: "m", min: smallest, max: largest, step: 1 }),

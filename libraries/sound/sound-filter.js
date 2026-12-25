@@ -21,7 +21,7 @@ function gain(pass, hz, frequency, resonance) {
 }
 
 function scope(pass, frequency, resonance, free, sounding) {
-  const { mint, amber, low, grid, glass } = instruments, zero = heightOf(1);
+  const { mint, amber, low, grid } = instruments, zero = heightOf(1);
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.line(rim, zero, width - rim, zero, grid, 1);
@@ -34,8 +34,7 @@ function scope(pass, frequency, resonance, free, sounding) {
     p.draw.path(`M${rim} ${foot}L${points.join("L")}L${width - rim} ${foot}Z`, { fill: sounding ? "#78edcb30" : "#b1c4c41c" });
     p.trace(points.map((point, i) => silent(i) && silent(i - 1) && silent(i + 1) ? "" : (silent(i - 1) && silent(i) || !i ? "M" : "L") + point).join(""), sounding ? mint : low, 1.8);
     const x = rim + span * at, y = pass === "Notch" ? zero : heightOf(gain(pass, pitch(at), frequency, resonance));
-    p.draw.circle(x, y, 6, { fill: glass });
-    p.draw.circle(x, y, 4.4, { fill: free ? amber : low });
+    p.bead([x, y], 6, !free, amber);
   });
 }
 
@@ -71,9 +70,8 @@ export default {
     const { ports, config: { pass } } = context, [frequency, resonance] = ["frequency", "resonance"].map(key => instruments.sample(context, key));
     const free = !(ports.frequency.connected && ports.resonance.connected);
     const face = scope(pass, frequency, resonance === null ? null : clamp(resonance, least, most), free, ports.sound.value !== null);
-    if (free) face.cursor("grab").onDrag(ui.action("bend"));
     return [
-      instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
+      instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("bend"))), { sound: height / 2 }, { sound: height / 2 }),
       ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
       ui.number("resonance", { min: least, max: most, step: 0.1 }),
       ui.select("pass", { options: names }),

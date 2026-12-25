@@ -53,10 +53,8 @@ function armOf(kind, { count, rows, items, spacing, radius, rotation }) {
 const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "rotation"])
   .every(key => connected.includes(key));
 
-const side = 22;
-function drag({ start, inputs, connected, dx, dy, data: { square } }) {
-  const now = { ...start, ...Object.fromEntries(keys.filter(key => connected.includes(key)).map(key => [key, inputs[key]])) };
-  if (connected.includes("items")) now.items = inputs.items;
+function drag({ start, inputs: { items, ...inputs }, connected, dx, dy, data: { square } }) {
+  const now = { ...start, ...inputs, ...connected.includes("items") && { items } };
   if (!dx && !dy || [...keys, "items"].some(key => now[key] === null)) return null;
   Object.assign(now, sized(start.layout, now));
   const unit = square / pitch, at = position => flatten[start.plane](originOf(position, start.plane));
@@ -147,7 +145,7 @@ function studs({ draw, path: stroke }, spots, tipOf, gap) {
     const y = down[i];
     if (!inside(x, y)) return;
     const [u, v] = tipOf(i), length = hypot(u, v), reach = r * (1 + 0.95 * length);
-    if (length < 0.1) return bodies += `M${at(x - r, y)}a${r} ${r} 0 1 1 ${2 * r} 0a${r} ${r} 0 1 1 ${-2 * r} 0Z`;
+    if (length < 0.1) return bodies += gp.oval([x, y], r);
     const [cos, sin] = [r / reach, Math.sqrt(1 - (r / reach) ** 2)], [a, b] = [u / length, v / length];
     const side = sign => at(x + r * (a * cos - sign * b * sin), y + r * (b * cos + sign * a * sin));
     bodies += `M${at(x + a * reach, y + b * reach)}L${side(1)}A${r} ${r} 0 1 1 ${side(-1)}Z`;
@@ -271,8 +269,7 @@ export default {
       if (count) label(0);
       if (count > 1) label(count - 1);
       for (const { at, ...options } of pins) pin(p, at, options);
-    }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
-      .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
+    }, pins.map(({ at, action, locked }) => instruments.grip(at, !locked && action, { square })));
 
     return [ui.row([
       ui.column([

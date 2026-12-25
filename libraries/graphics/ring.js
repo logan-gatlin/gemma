@@ -1,9 +1,9 @@
-import { instruments } from "@gemma/core";
-import { grip, pin } from "./board.js";
+import { gp, instruments } from "@gemma/core";
+import { hub, pin } from "./board.js";
 
-const { abs, atan2, hypot, max, min, PI, round, sqrt } = Math;
+const { abs, atan2, cos, hypot, max, min, PI, round, sin, sqrt } = Math;
 const width = 266, height = 154;
-export const middle = [width / 2, height / 2], slack = "#0b1013a0";
+export const middle = [width / 2, height / 2];
 const largest = image => max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
 const armed = (least, most) => ({
   armOf: (radius, image) => least + (most - least) * sqrt(max(0, min(1, radius / largest(image)))),
@@ -18,26 +18,27 @@ export function polar(old, to) {
   return { grown: abs(grown) < 0.3 * along ? 0 : grown, angle: along < 0.3 * abs(grown) ? 0 : angle };
 }
 
+export function heads(p, [x, y], out, along, across) {
+  for (const angle of [...along ? [out] : [], ...across ? [out + PI / 2, out - PI / 2] : []])
+    p.head([x + 9 * cos(angle), y + 9 * sin(angle)], angle, instruments.amber);
+}
+
 export function pull({ start: { radius }, inputs: { image }, dx, moved }) {
   const long = beam.armOf(radius, image);
   return { radius: moved(radius, dx, way => beam.radiusOf(long + way, image)) };
 }
 
 export function ring(ports, radii) {
-  const image = ports.image.value, locked = ports.radius.connected, color = locked ? instruments.ivory : instruments.amber;
+  const image = ports.image.value, locked = ports.radius.connected, color = locked ? instruments.mint : instruments.amber;
   if (!radii || !image) return {};
   const [x, y] = middle, [across, up] = radii.map(n => beam.armOf(n, image));
   return {
     paint(p) {
-      const oval = `M${x - across} ${y}a${across} ${up} 0 0 1 ${2 * across} 0a${across} ${up} 0 0 1 ${-2 * across} 0Z`;
-      const spokes = `M${x + across} ${y}H${x}` + (radii[0] === radii[1] ? "" : `V${y - up}`);
-      p.path(oval + spokes, slack, 4);
-      p.path(oval + spokes, color, 1.8);
-      p.draw.circle(x, y, 3.4, { fill: slack });
-      p.draw.circle(x, y, 2.4, { fill: color });
+      p.guide(gp.oval(middle, across, up) + `M${x + across} ${y}H${x}` + (radii[0] === radii[1] ? "" : `V${y - up}`), color, 1.8);
+      hub(p, middle, color);
       if (!locked) across < 26 ? p.head([x + across + 9, y], 0, color) : p.ways([x + across, y], 6.5, color);
       pin(p, [x + across, y], { locked, dot: instruments.amber });
     },
-    grips: locked ? [] : [grip([x + across, y], "pull", 13)],
+    grips: [instruments.grip([x + across, y], !locked && "pull")],
   };
 }

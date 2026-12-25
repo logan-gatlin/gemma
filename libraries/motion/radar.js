@@ -118,8 +118,7 @@ function paintBlips({ draw }, view, places, weights, chosen) {
     for (const [x, y, share] of cells.values()) add(share, `M${x * pitch} ${y * pitch}h3v3h-3Z`);
   } else places.forEach((at, i) => {
     if (!at) return;
-    const [x, y] = view.screen(view.flatten(at)).map(n => Math.round(n * 10) / 10);
-    add(weights?.[i], `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1${-2 * r} 0Z`);
+    add(weights?.[i], gp.oval(view.screen(view.flatten(at)), r));
   });
   for (const [level, d] of [...groups].sort(([a], [b]) => a - b)) {
     const share = Math.max(0, level) / shades;
@@ -186,17 +185,15 @@ export function radar({ field, places, weights, chosen, fault, weightAt, free, h
 radar.weight = 0.5;
 radar.height = height;
 
-const knob = 22;
 function mountHandles(root, field, view, section, free) {
-  const { amber, face, glass } = instruments;
+  const { amber, face, glass, grip, mint } = instruments, front = free.reach || free.angle;
   const hub = view.screen(section.center), way = section.way ?? (field.normal ? null : [1, 0]), unit = 1 / view.scale;
-  const mount = ([x, y], action) => root.child(gp.div().absolute().left(plot.x + x - knob / 2).top(plot.y + y - knob / 2)
-    .size(knob).rounded(knob / 2).hover({ bg: gp.fade(amber, 0.2) }).cursor("grab").onDrag(action));
+  const mount = ([x, y], action, data) => root.child(grip([plot.x + x, plot.y + y], action, data));
   const distance = section.at(field.reach), shown = Math.abs(distance) * view.scale < 18 ? 18 / view.scale : Math.abs(distance);
   const side = distance < 0 && shown === -distance ? -1 : 1;
-  const grip = way && (free.reach || free.angle) && times(way, side * shown);
+  const lever = way && times(way, side * shown);
   const inside = ([x, y]) => [Math.max(8, Math.min(plot.w - 8, x)), Math.max(8, Math.min(plot.h - 8, y))];
-  const front = grip && view.screen(plus(section.center, grip)), tip = front && inside(front), seat = inside(hub);
+  const end = lever && view.screen(plus(section.center, lever)), tip = end && inside(end), seat = inside(hub);
   const outer = way && section.at(field.reach + field.soft);
   const direction = field.normal ? way : [Math.SQRT1_2, Math.SQRT1_2];
   const rim = direction && view.screen(plus(section.center, direction, outer));
@@ -208,30 +205,23 @@ function mountHandles(root, field, view, section, free) {
   if (square && [seat, tip].some(pt => pt && Math.hypot(square[0] - pt[0], square[1] - pt[1]) < 17)) {
     square[1] += square[1] < plot.h / 2 ? 22 : -22;
   }
-  const lit = (at, shown) => at.every((n, i) => Math.abs(n - shown[i]) < 1) ? "" : "80";
-  root.child(gp.div().absolute().left(plot.x).top(plot.y).size(plot.w, plot.h).overflowHidden().child(face(plot.w, plot.h, ({ draw, line }) => {
-    if (square && free.soft) {
-      draw.rect(square[0] - 5, square[1] - 5, 10, 10, { radius: 2, fill: "#152727", stroke: "#d6ffff" + lit(rim, square), strokeWidth: 1.8 });
-    }
-    if (tip) line(...seat, ...tip, amber + "a0", 1.2);
-    const [x, y] = free.center ? seat : hub, color = amber + (free.center ? lit(hub, seat) : "");
-    for (const [dx, dy] of [[1, 0], [0, 1]]) line(x - 8 * dx, y - 8 * dy, x + 8 * dx, y + 8 * dy, color, 1.3);
-    if (free.center) draw.circle(x, y, 5.2, { fill: glass, stroke: color, strokeWidth: 1.6 });
-    if (tip) {
-      const shade = lit(front, tip);
-      draw.circle(...tip, 6, { fill: glass });
-      draw.circle(...tip, 4.8, { fill: gp.linear("#ffd9a4" + shade, amber + shade) });
-    }
+  const lit = (color, at, shown) => at.every((n, i) => Math.abs(n - shown[i]) < 1) ? color : gp.blend(color, glass, 0.5);
+  root.child(gp.div().absolute().left(plot.x).top(plot.y).size(plot.w, plot.h).overflowHidden().child(face(plot.w, plot.h, p => {
+    if (square) p.handle(square[0] - 5.5, square[1] - 5.5, 11, 11, 2, !free.soft, lit("#d6ffff", rim, square));
+    if (tip) p.line(...seat, ...tip, (front ? amber : mint) + "a0", 1.2);
+    p.plus(...seat, free.center ? lit(amber, hub, seat) : mint, 9);
+    p.bead(seat, 6, !free.center, lit(amber, hub, seat));
+    if (tip) p.bead(tip, 6, !front, lit(amber, end, tip));
   })));
   const { right, up, through } = view;
-  if (square && free.soft) mount(square, ui.action("soften", {
+  if (square) mount(square, free.soft && "soften", {
     unit, direction, outer, reach: field.reach, below: section.below, slope: section.slope, round: !field.normal,
-  }));
-  if (free.center) mount(seat, ui.action("center", { right, up, unit }));
-  if (tip) mount(tip, ui.action("front", {
-    right, up, through, unit, grip, side, distance, free,
+  });
+  mount(seat, free.center && "center", { right, up, unit });
+  if (tip) mount(tip, front && "front", {
+    right, up, through, unit, lever, side, distance, free,
     slope: section.slope, rise: section.rise ?? 0, below: section.below, round: !field.normal,
-  }));
+  });
 }
 
 export function pullCenter({ start, dx, dy, moved, data: { right, up, unit } }) {
@@ -241,11 +231,11 @@ export function pullCenter({ start, dx, dy, moved, data: { right, up, unit } }) 
 }
 
 export function pullFront({ config, start, dx, dy, moved, settled, turned, data }) {
-  const { right, up, through, unit, grip, side, distance, slope, rise, below, round, free } = data;
+  const { right, up, through, unit, lever, side, distance, slope, rise, below, round, free } = data;
   if (!dx && !dy) return {};
-  const by = [dx * unit, -dy * unit], held = Math.hypot(...grip), pulled = plus(grip, by), length = Math.hypot(...pulled);
+  const by = [dx * unit, -dy * unit], held = Math.hypot(...lever), pulled = plus(lever, by), length = Math.hypot(...pulled);
   if (round) return { reach: moved(start.reach, (length - held) / unit, way => Math.hypot(Math.max(0, distance + way * unit), below)) };
-  const next = {}, travel = side * (free.angle ? length - held : dot(by, grip) / held);
+  const next = {}, travel = side * (free.angle ? length - held : dot(by, lever) / held);
   if (free.reach) next.reach = settled((distance + travel) * slope + rise * below, slope * unit);
   if (free.angle && length > 0) {
     const normal = [0, 0, 0], degrees = n => n * 180 / Math.PI;

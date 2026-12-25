@@ -1,0 +1,12 @@
+{
+  "show": {
+    "node": "@pawn",
+    "inputs": {
+      "under": {
+        "node": "@Checkerboard",
+        "port": "image",
+        "config": {"firstColor": [0.976, 0.925, 0.851], "secondColor": [0.247, 0.447, 0.706], "square": 136, "size": [1020, 680]}
+      }
+    }
+  }
+}

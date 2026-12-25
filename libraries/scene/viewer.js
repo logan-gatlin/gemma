@@ -34,7 +34,7 @@ export function viewer(context, { mesh, flat, effective }) {
   const handles = [];
   const place = p => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
 
-  const { low, ivory } = instruments;
+  const { low, ivory, amber, mint } = instruments;
   const gauges = mesh ? [0, 1, 2].map(measure).filter(Boolean) : [];
   function measure(axis) {
     const [i, k] = [0, 1, 2].filter(other => other !== axis);
@@ -60,17 +60,16 @@ export function viewer(context, { mesh, flat, effective }) {
     const x = Math.min(width - 32, Math.max(31, mx)), y = Math.min(height - 14, Math.max(13, my));
     const key = ["width", "height", "depth"][axis];
     const locked = context.ports[key].connected;
-    const color = locked ? low : instruments.amber;
+    const color = locked ? mint : amber;
     const dir = [right[axis], -up[axis]], norm = Math.hypot(...dir);
     const drag = (point, sign, w, h) => {
-      if (locked || norm < 0.08) return;
-      handles.push({ point, w, h, key, way: dir.map(n => n / norm), unit: 2 * sign / (scale * norm) });
+      if (norm >= 0.08) handles.push({ point, w, h, locked, data: { key, way: dir.map(n => n / norm), unit: 2 * sign / (scale * norm) } });
     };
     drag(beside(from, 7), -1, 16, 16);
     drag(beside(to, 7), 1, 16, 16);
     if (long >= 19) {
       drag([x, y], 1, 54, 18);
-      if (!flat && Math.abs(toward[axis]) > 0.1) {
+      if (!locked && !flat && Math.abs(toward[axis]) > 0.1) {
         const side = Math.sign(toward[axis]);
         drag(place(sizes.map((n, i) => i === axis ? n * side / 2 : 0)), side, 28, 28);
       }
@@ -78,16 +77,16 @@ export function viewer(context, { mesh, flat, effective }) {
     return p => {
       const { draw, text, path } = p;
       path([[beside(from, 4), beside(from, 10)], [beside(to, 4), beside(to, 10)], [beside(from, 7), beside(to, 7)]].map(gp.trail).join(""), low, 1);
-      for (const end of [from, to]) draw.circle(...beside(end, 7), 3.2, { fill: color, stroke: "#172528" });
+      for (const end of [from, to]) p.bead(beside(end, 7), 4.4, locked, amber);
       if (long < 19) return;
       draw.rect(x - 27, y - 9, 54, 18, { radius: 3, fill: instruments.glass, stroke: color });
       text(x - 22, y + 4, "WHD"[axis], color, 11, "start");
-      p.number(sizes[axis], { x: x - 10, y, width: 33, color: ivory, size: 12, digits: 4 });
+      p.number(sizes[axis], { x: x - 10, y, width: 33, color: locked ? mint : ivory, size: 12, digits: 4 });
     };
   }
 
   const panel = instruments.face(width, height, p => {
-    const { draw, path } = p, { mint } = instruments;
+    const { draw, path } = p;
     p.well(0, 0, width, height);
     if (!mesh) return p.note("—");
     const { faces } = mesh;
@@ -156,11 +155,8 @@ export function viewer(context, { mesh, flat, effective }) {
       }
     }
   });
-  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).cursor("grab").onDrag(ui.action("look")));
-  for (const { point: [x, y], w, h, ...data } of handles) {
-    board.child(gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(4)
-      .cursor("grab").hover({ bg: gp.fade(instruments.amber, 0.2) }).onDrag(ui.action("resize", data)));
-  }
+  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).onDrag(ui.action("look")));
+  board.children(handles.map(({ point, w, h, locked, data }) => instruments.grip(point, !locked && "resize", data, [w, h])));
   return ui.ports(ui.fixed(width, height, board), { output: "mesh", at: jack / height });
 }
 

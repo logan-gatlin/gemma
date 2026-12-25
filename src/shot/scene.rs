@@ -3,7 +3,7 @@ use crate::{
     editor::{OWN_NODES, own_kind},
     windows::Monitor,
 };
-use gemma::{Connection, Endpoint, Graph, Node, Project, Values};
+use gemma::{Channel, Connection, Endpoint, Graph, Node, Project, Values};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -461,6 +461,22 @@ impl<'a> Plan<'a> {
                 Source::Node(feed) => feed.clone(),
             };
             let from = self.source(&feed, at)?;
+            let source = self
+                .graph
+                .nodes
+                .iter()
+                .find(|source| source.id == from.node);
+            if let Some(id) = source.and_then(Node::transmits).map(str::to_owned) {
+                if self.graph.channel(&id).is_none() {
+                    self.graph.channels.push(Channel {
+                        name: id.clone(),
+                        id,
+                        sender: Some(from.node),
+                        ..Channel::default()
+                    });
+                }
+                continue;
+            }
             let (node, port) = (node.into(), port.clone());
             let to = Endpoint { node, port };
             self.graph.connections.push(Connection::new(from, to));

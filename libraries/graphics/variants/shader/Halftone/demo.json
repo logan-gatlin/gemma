@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@balls"},
+      "after": {
+        "node": "@Halftone",
+        "port": "image",
+        "config": {"spacing": 26, "ink": [0.067, 0.161, 0.282], "paper": [0.976, 0.925, 0.851]},
+        "inputs": {"image": {"node": "@balls"}}
+      }
+    }
+  }
+}

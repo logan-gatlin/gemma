@@ -1,0 +1,46 @@
+{
+  "show": {
+    "node": "@set",
+    "inputs": {
+      "image": {
+        "node": "@White Noise",
+        "port": "image",
+        "config": {"cell": 28, "size": [1020, 680]},
+        "inputs": {
+          "time": {
+            "node": "item",
+            "port": "item",
+            "inputs": {
+              "list": {
+                "node": "list",
+                "inputs": {"in0": 0.001, "in1": 0.043, "in2": 0.084, "in3": 0.126, "in4": 0.168, "in5": 0.209, "in6": 0.251, "in7": 0.293}
+              },
+              "index": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Floor"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Mod"},
+                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.8}
+                      },
+                      "b": 10
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 0.8
+}

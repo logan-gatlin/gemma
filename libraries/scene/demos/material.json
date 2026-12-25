@@ -1,0 +1,94 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.11, 0.294, 0.49]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 150, 1000], "target": [0, 115, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 38, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 9000, "height": 9000, "divisions": 1}},
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 0, 0], "rotation": [-90, 0, 0]}},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
+                }
+              },
+              "in1": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 48}
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-300, 130, 0]}},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
+                }
+              },
+              "in2": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 48}
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 130, 0]}},
+                  "material": {
+                    "node": "material",
+                    "port": "material",
+                    "config": {"roughness": 0.18, "tint": [1, 0.773, 0.18]},
+                    "inputs": {"environment": {"node": "@landscape"}}
+                  }
+                }
+              },
+              "in3": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 48}
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [300, 130, 0]}},
+                  "material": {
+                    "node": "material",
+                    "port": "material",
+                    "config": {"roughness": 0.03, "metalness": 1, "tint": [1, 0.98, 0.95]},
+                    "inputs": {"environment": {"node": "@landscape"}}
+                  }
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

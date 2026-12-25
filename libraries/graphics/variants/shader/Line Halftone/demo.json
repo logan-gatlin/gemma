@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}},
+      "after": {
+        "node": "@Line Halftone",
+        "port": "image",
+        "config": {"spacing": 22, "ink": [0.11, 0.294, 0.49], "paper": [1, 0.98, 0.95], "rotation": -20},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      }
+    }
+  }
+}

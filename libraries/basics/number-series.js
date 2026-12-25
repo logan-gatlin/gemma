@@ -1,6 +1,6 @@
 import { array, gp, input, instruments, number, ui } from "@gemma/core";
 
-const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, size = 24, limit = 1_000_000;
+const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
 const ends = ["from", "to"];
 const whole = count => Math.max(0, Math.floor(count));
 
@@ -16,7 +16,7 @@ function scaleOf(from, to) {
 }
 
 function ruler(from, to, count, locked, hold) {
-  const { mint, amber, ivory, dim, paper, measure, formatNumber, travel } = instruments;
+  const { mint, amber, dim, paper, measure, formatNumber, travel } = instruments;
   const ready = [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
   const scale = ready && hold(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
   const [low, high] = ready ? scale.ends.map((n, i) => travel("end" + i, n)) : [], at = n => edge + room * (n - low) / (high - low);
@@ -49,16 +49,12 @@ function ruler(from, to, count, locked, hold) {
       if (roomy || !i || i === shown - 1 && Math.abs(last - first) > 2 * side) p.text(Math.max(side, Math.min(width - side, x)), 26, texts[i], mint, 12);
     });
     [first, last].forEach((x, i) => {
-      p.draw.circle(x, row, 6.5, { fill: "#0b1013" });
-      p.draw.circle(x, row, 5, { fill: locked[i] ? ivory : amber });
+      p.bead([x, row], 6.5, locked[i], amber);
       if (!locked[i]) p.ways([x, row], 6.5, amber);
     });
   });
   const board = gp.div().sizeFull().relative().child(face);
-  if (ready) [from, to].forEach((value, i) => {
-    if (!locked[i]) board.child(gp.div().absolute().left(at(value) - size / 2).top(row - size / 2).size(size).rounded(size / 2)
-      .cursor("ew-resize").hover({ bg: "#ffc06b45" }).onDrag(ui.action("pull", ends[i])));
-  });
+  if (ready) board.children([from, to].map((value, i) => instruments.grip([at(value), row], !locked[i] && "pull", ends[i]).cursor("ew-resize")));
   return ui.fixed(width, height, board);
 }
 
@@ -84,10 +80,9 @@ export default {
     return { numbers: spread(from, to, count) };
   },
   actions: {
-    pull({ start, inputs, connected, dx, moved, data: name }) {
-      const [from, to] = ends.map(key => connected.includes(key) ? inputs[key] : start[key]);
-      const [low, high] = scaleOf(from, to).ends;
-      return { [name]: moved(start[name], dx, (high - low) / room) };
+    pull({ inputs, dx, moved, data: name }) {
+      const [low, high] = scaleOf(inputs.from, inputs.to).ends;
+      return { [name]: moved(inputs[name], dx, (high - low) / room) };
     },
   },
   display(context) {

@@ -1,4 +1,4 @@
-import { boolean, clamp, input, instruments, mediaError, number, role, ui, vector } from "@gemma/core";
+import { boolean, clamp, gp, input, instruments, mediaError, number, role, ui, vector } from "@gemma/core";
 import { mount } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
@@ -19,16 +19,6 @@ function shown(camera, things, hit) {
   const { image } = paint(camera, size, things, lamps, standard);
   return { picture: hit ? mark(image, camera, things, hit, lit) : image };
 }
-
-const answers = ["object", "copy", "over"], middle = row => (row + 0.5) * line;
-const register = values => ui.fixed(pane, 3 * line, instruments.face(pane, 3 * line, p => {
-  const { low, mint, dim, grid } = instruments, right = pane - 12;
-  p.well(0, 0, pane, 3 * line);
-  p.path(`M12 ${line}H${right}M12 ${2 * line}H${right}`, grid, 1);
-  ["Object", "Copy", "Over"].forEach((name, row) => p.text(12, middle(row) + 5, name, low, 14, "start"));
-  values.slice(0, 2).forEach((n, row) => p.text(right, middle(row) + 5, String(n ?? "—"), n === null ? dim : mint, 14, "end"));
-  p.lamp(right - 7, middle(2), values[2], 6);
-}));
 
 export default {
   name: "Pick Object",
@@ -81,19 +71,17 @@ export default {
       const { left, top, w, h, at } = viewOf(camera);
       p.picture(picture, left, top, w, h, { backed: true });
       if (!position) return;
-      const [x, y] = at(spotOf(camera, position, size)), color = free ? instruments.amber : instruments.ivory, gap = 7;
+      const [x, y] = at(spotOf(camera, position, size)), color = free ? instruments.amber : instruments.mint, gap = 7;
       if (x < left || x > left + w || y < top || y > top + h) return;
       const cross = `M${left} ${y}H${Math.max(left, x - gap)}M${Math.min(left + w, x + gap)} ${y}H${left + w}M${x} ${top}V${Math.max(top, y - gap)}M${x} ${Math.min(top + h, y + gap)}V${top + h}`;
-      p.path(cross, "#0b1013b0", 3);
-      p.path(cross, color, 1.2);
-      p.draw.circle(x, y, gap, { stroke: "#0b1013b0", strokeWidth: 3.4 });
-      p.draw.circle(x, y, gap, { stroke: hit ? instruments.mint : color, strokeWidth: 1.8 });
+      p.guide(cross, color, 1.2);
+      p.guide(gp.oval([x, y], gap), hit ? instruments.mint : color, 1.8);
       if (hit) p.draw.circle(x, y, 2.4, { fill: instruments.mint, stroke: "#0b1013b0" });
     });
-    if (free && picture && !fault) face.cursor("crosshair").onDrag(ui.action("aim"));
+    if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"));
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "objects", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1.5) * line])), { position: glass / 2 }),
-      instruments.mount(register(answers.map(output)), {}, Object.fromEntries(answers.map((name, row) => [name, middle(row)]))),
+      ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(output(name), { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },
 };

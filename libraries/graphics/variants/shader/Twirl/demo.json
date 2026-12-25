@@ -1,0 +1,1 @@
+{"show": {"node": "@Twirl", "port": "image", "config": {"rotation": 150, "radius": 560}, "inputs": {"image": {"node": "@rays"}}}}

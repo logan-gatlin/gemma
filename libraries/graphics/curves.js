@@ -58,7 +58,7 @@ function sample(points, at) {
 }
 
 const rail = 62, seat = instruments.jack, graph = { width: 200, height: 5 * seat + 4 }, room = { x: 13, y: 13, w: graph.width - 26, h: graph.height - 26 };
-const place = ([x, y]) => [room.x + room.w * x, room.y + room.h * (1 - y)], reach = 11, bead = 6;
+const place = ([x, y]) => [room.x + room.w * x, room.y + room.h * (1 - y)], bead = 6;
 const held = ([x, y]) => place([clamp(x), clamp(y)]);
 const inks = { all: instruments.amber, red: instruments.axisGlow[0], green: instruments.axisGlow[1], blue: instruments.axisGlow[2], alpha: instruments.ivory };
 const trail = points => gp.trail(Array.from({ length: 101 }, (_, i) => held([i / 100, sample(points, i / 100)])));
@@ -143,16 +143,13 @@ export default {
       p.graticule(room.x, room.y, room.x + room.w, foot, 4, 4);
       for (const [other, line] of Object.entries(curves)) if (other !== key) p.path(trail(line), inks[other] + "60", 1.2);
       if (!points) return p.note("—");
-      p.path(trail(points), "#0b1013b0", 4);
-      p.path(trail(points), inks[key], 2);
-      if (locked) return pins.forEach(at => p.draw.circle(...at, 2.8, { fill: instruments.mint }));
-      pins.forEach((at, i) => pin(p, at, { dot: i === chosen ? instruments.amber : instruments.ivory }));
-      p.draw.circle(...pins[chosen], 9.5, { stroke: instruments.amber, strokeWidth: 1.8 });
+      p.guide(trail(points), inks[key], 2);
+      pins.forEach((at, i) => pin(p, at, { locked, dot: i === chosen ? instruments.amber : instruments.ivory }));
+      p.draw.circle(...pins[chosen], 9.5, { stroke: locked ? instruments.mint : instruments.amber, strokeWidth: 1.8 });
     });
-    const spot = ([x, y], r, cursor) => gp.div().absolute().left(x - r).top(y - r).size(2 * r).rounded(r).cursor(cursor).hover({ bg: "#ffffff30" });
-    if (locked) scope.cursor("OperationNotAllowed");
-    else scope.children(beads(points).map(at => spot(held([at, sample(points, at)]), bead, "DragCopy").onDrag(ui.action("add", { at }))))
-      .children(pins.map((at, i) => spot(at, reach, "grab").onDrag(ui.action("pull", { i })).onRightPress(ui.action("remove", { i }))));
+    if (locked) scope.locked();
+    else scope.children(beads(points).map(at => instruments.grip(held([at, sample(points, at)]), "add", { at }, 2 * bead).cursor("DragCopy")))
+      .children(pins.map((at, i) => instruments.grip(at, "pull", { i }).onRightPress(ui.action("remove", { i }))));
     const field = axis => {
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);
       return ui.number(key, { path: [chosen ?? 0, axis], from: points?.[chosen][axis], label: "XY"[axis], min: least, max: max(least, most), step: 0.01 });

@@ -2,7 +2,7 @@ import { boolean, gp, input, instruments, number, role, ui } from "@gemma/core";
 import { key } from "./transport.js";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
-const size = 24, middle = 0.2, farthest = 0.96, idle = { stage: "idle", level: 0 };
+const middle = 0.2, farthest = 0.96, idle = { stage: "idle", level: 0 };
 const times = ["attack", "decay", "release"], held = ["attack", "decay", "sustain"];
 const stretch = seconds => Math.max(0, seconds) / (Math.max(0, seconds) + middle);
 const unit = n => Math.max(0, Math.min(1, n));
@@ -46,6 +46,7 @@ function bead({ stage, level, from }, { start, attack, decay, sustain, release }
 
 function screen(values, locked, state) {
   const { mint, amber, ivory } = instruments, at = Object.values(values).includes(null) ? null : corners(values);
+  const free = name => !locked[name] || name === "decay" && !locked.sustain;
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.graticule(left, top, width - left, bottom, 6, 4);
@@ -58,19 +59,10 @@ function screen(values, locked, state) {
       p.line(x, y, x, bottom, gp.fade(ivory, 0.5), 1.2);
       p.draw.circle(x, y, 4, { fill: ivory });
     }
-    for (const name of times) {
-      const [x, y] = at[name], free = name === "decay" ? !locked.decay || !locked.sustain : !locked[name];
-      p.draw.circle(x, y, 6.5, { fill: "#0b1013" });
-      p.draw.circle(x, y, 5, { fill: free ? amber : ivory });
-    }
+    for (const name of times) p.bead(at[name], 6.5, !free(name), amber);
   });
-  const board = gp.div().sizeFull().relative().child(face);
-  for (const name of at ? times : []) {
-    const [x, y] = at[name], free = !locked[name] || name === "decay" && !locked.sustain;
-    if (free) board.child(gp.div().absolute().left(x - size / 2).top(y - size / 2).size(size).rounded(size / 2)
-      .cursor(name === "decay" ? "grab" : "ew-resize").hover({ bg: "#ffc06b45" }).onDrag(ui.action("pull", name)));
-  }
-  return ui.fixed(width, height, board);
+  const grips = at ? times.map(name => instruments.grip(at[name], free(name) && "pull", name).cursor(name === "decay" ? "grab" : "ew-resize")) : [];
+  return ui.fixed(width, height, gp.div().sizeFull().relative().child(face).children(grips));
 }
 
 export default {

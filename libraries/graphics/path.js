@@ -181,7 +181,7 @@ export default {
       for (const hand of hands) if (inside(hand)) pin(p, hand, { r: 4.6, dot: "#00000000" });
     }, [
       gp.div().absolute().left(0).top(0).size(paper.width, paper.height).overflowHidden()
-        .cursor(wired ? "Arrow" : "crosshair").onDrag(ui.action("draw"))
+        .cursor(wired ? "OperationNotAllowed" : "crosshair").onDrag((!wired || points.length) && ui.action("draw"))
         .children([...pins.map(([place]) => place), ...hands.filter(inside)].map(([x, y], i) => gp.div().absolute()
           .left(x - 9).top(y - 9).size(18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);

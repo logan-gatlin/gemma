@@ -1,0 +1,22 @@
+{
+  "parts": {
+    "haze": {
+      "node": "composite",
+      "port": "image",
+      "config": {"opacity": 0.62},
+      "inputs": {"background": {"node": "@town"}, "foreground": {"node": "@plain", "inputs": {"tint": [0.5, 0.5, 0.5]}}}
+    }
+  },
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@haze"},
+      "after": {
+        "node": "levels",
+        "port": "image",
+        "config": {"black": 0.33, "white": 0.8, "gamma": 1.25},
+        "inputs": {"image": {"node": "@haze"}}
+      }
+    }
+  }
+}

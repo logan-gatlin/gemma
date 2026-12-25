@@ -61,7 +61,7 @@ export default {
     const { ports, output, config: { fit } } = context, image = ports.image.value, result = output("image");
     const [size, align] = ["size", "align"].map(key => instruments.sample(context, key));
     const whole = image && size && align && stage(pixels(image), pixels(size), fit, align);
-    const free = whole && fit !== "Stretch" && whole.room.some(Boolean) && !ports.align.connected;
+    const loose = whole && fit !== "Stretch" && whole.room.some(Boolean), driven = ports.align.connected, { amber, ivory, mint } = instruments;
     const face = instruments.picturePanel(null, {
       note: whole ? "" : "—",
       of: result,
@@ -71,12 +71,12 @@ export default {
         draw.image(image, ...picture, { opacity: 0.3 });
         draw.checks(...frame, 6);
         if (result) draw.image(result, ...frame);
-        for (const [box, color] of [[picture, instruments.amber], [frame, instruments.ivory]]) {
+        for (const [box, color] of [[picture, loose && driven ? mint : amber], [frame, ivory]]) {
           draw.rect(...box, { stroke: "#0b1013b0", strokeWidth: 3.4 });
           draw.rect(...box, { stroke: color, strokeWidth: 1.6 });
         }
       },
-      grips: free ? [gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("move"))] : [],
+      grips: loose ? [gp.div().absolute().inset(0).onDrag(!driven && ui.action("move"))] : [],
     });
     return [
       ui.ports(face, { input: "image", output: "image" }),

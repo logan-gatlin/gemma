@@ -52,6 +52,8 @@ pub struct Primitive {
     pub drag: Option<Drag>,
     pub edit: Option<Edit>,
     #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
     pub anchors: Vec<Anchor>,
     #[serde(default)]
     pub children: Vec<Primitive>,
@@ -90,7 +92,8 @@ impl Primitive {
     }
 
     pub fn interactive(&self) -> bool {
-        self.press.is_some()
+        self.locked
+            || self.press.is_some()
             || self.right_press.is_some()
             || self.drag.is_some()
             || self.edit.is_some()

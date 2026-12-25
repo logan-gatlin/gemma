@@ -1,0 +1,92 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@fireflies"},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "inputs": {
+                  "path": {
+                    "node": "path",
+                    "port": "path",
+                    "config": {"points": [[-66, -30], [-66, -66], [-30, -66]], "bends": ["Sharp", "Sharp", "Sharp"]}
+                  }
+                }
+              },
+              "places": {"node": "find-blobs", "port": "blobs", "config": {"smallest": 20}, "inputs": {"image": {"node": "@fireflies"}}}
+            }
+          },
+          "drawing1": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "inputs": {
+                  "path": {
+                    "node": "path",
+                    "port": "path",
+                    "config": {"points": [[-66, 30], [-66, 66], [-30, 66]], "bends": ["Sharp", "Sharp", "Sharp"]}
+                  }
+                }
+              },
+              "places": {"node": "find-blobs", "port": "blobs", "config": {"smallest": 20}, "inputs": {"image": {"node": "@fireflies"}}}
+            }
+          },
+          "drawing2": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "inputs": {
+                  "path": {
+                    "node": "path",
+                    "port": "path",
+                    "config": {"points": [[66, -30], [66, -66], [30, -66]], "bends": ["Sharp", "Sharp", "Sharp"]}
+                  }
+                }
+              },
+              "places": {"node": "find-blobs", "port": "blobs", "config": {"smallest": 20}, "inputs": {"image": {"node": "@fireflies"}}}
+            }
+          },
+          "drawing3": {
+            "node": "instance",
+            "port": "copies",
+            "inputs": {
+              "original": {
+                "node": "paint",
+                "port": "drawing",
+                "config": {"width": 13, "stroke": [1, 0.337, 0.22], "cap": "Round", "join": "Round"},
+                "inputs": {
+                  "path": {
+                    "node": "path",
+                    "port": "path",
+                    "config": {"points": [[66, 30], [66, 66], [30, 66]], "bends": ["Sharp", "Sharp", "Sharp"]}
+                  }
+                }
+              },
+              "places": {"node": "find-blobs", "port": "blobs", "config": {"smallest": 20}, "inputs": {"image": {"node": "@fireflies"}}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 0.5
+}

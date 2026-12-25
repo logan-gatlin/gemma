@@ -341,10 +341,6 @@ impl Editor {
             Some(from) => one_line(div()).child(from.clone()),
             None => faint(div()).child("Nobody"),
         };
-        let icon = line
-            .icon
-            .as_ref()
-            .and_then(|icon| badge(icon, ink(line.color)));
         let name = column()
             .flex_1()
             .min_w_0()
@@ -383,7 +379,7 @@ impl Editor {
             .cursor_pointer()
             .hover(|s| s.bg(paper::lit()))
             .when(marked || chosen, |s| s.bg(paper::lit()))
-            .child(disc(icon, line.color, 28.))
+            .child(disc(line.icon.as_deref(), line.color, 28.))
             .child(name)
             .child(faint(one_line(div()).w(px(88.)).flex_none()).child(line.word.clone()))
             .child(row().flex_none().w(px(108.)).justify_end().child(face))

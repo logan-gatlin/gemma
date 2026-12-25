@@ -167,7 +167,7 @@ export default {
     },
     divide({ start, inputs: { image }, path: [axis], value }) {
       const grid = start.grid.with(axis, value), [columns, rows] = grid;
-      if (!image || !start.points.length) return { grid };
+      if (!image || start.points.length !== start.grid[0] * start.grid[1]) return { grid };
       const place = surface(knotsOf(pointsOf(start.points, image.texture, start.grid), start.grid)), scale = start.grid.map((n, i) => (n - 1) / (grid[i] - 1));
       return { grid, points: Array.from({ length: columns * rows }, (_, i) => place(i % columns * scale[0], floor(i / columns) * scale[1])) };
     },
@@ -187,35 +187,30 @@ export default {
       ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
-        const place = surface(knotsOf(points, grid)), { amber, ivory } = instruments, frame = [center[0] - w / 2, center[1] - h / 2, w, h];
+        const place = surface(knotsOf(points, grid)), { amber, ivory, mint } = instruments, frame = [center[0] - w / 2, center[1] - h / 2, w, h];
         const across = some(columns, gaps[0]), down = some(rows, gaps[1]), [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         const net = [...down.map(y => line(columns, stepsX, x => spot(place(x, y)))), ...across.map(x => line(rows, stepsY, y => spot(place(x, y))))].join("");
         p.path(net, "#0b101370", 2.6);
         p.path(net, ivory + "d0", 1);
-        if (away) {
-          const trail = gp.trail([home, pins[chosen]]);
-          p.path(trail, "#0b101390", 2.8);
-          p.path(trail, amber + "b0", 1);
-        }
+        if (away) p.guide(gp.trail([home, pins[chosen]]), amber + "b0", 1);
         const seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
         if (seen.length <= 64) seen.forEach(at => pin(p, at, { r, locked }));
         else {
           p.draw.path(dots(seen, r), { fill: "#0f1416" });
-          p.draw.path(dots(seen, r / 2), { fill: locked ? "#98a4a8" : ivory });
+          p.draw.path(dots(seen, r / 2), { fill: locked ? mint : ivory });
         }
         if (away) {
-          p.draw.circle(...home, 5, { fill: "#0b101360", stroke: "#0b1013b0", strokeWidth: 3.6 });
-          p.draw.circle(...home, 5, { stroke: amber + "d0", strokeWidth: 1.3 });
+          p.draw.circle(...home, 5, { fill: "#0b101360" });
+          p.guide(gp.oval(home, 5), amber + "d0", 1.3);
         }
         pin(p, pins[chosen], { r, locked, dot: amber });
-        p.draw.circle(...pins[chosen], r + 3, { stroke: "#0b1013b0", strokeWidth: 4 });
-        p.draw.circle(...pins[chosen], r + 3, { stroke: amber, strokeWidth: 1.8 });
+        p.guide(gp.oval(pins[chosen], r + 3), locked ? mint : amber, 1.8);
       },
       grips: shown ? [
-        locked ? area.cursor("pointer") : area.cursor("grab").onRightPress(ui.action("home")),
-        ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover({ bg: "#ffffff40" }).cursor("pointer").onPress(ui.action("home", { i: chosen }))] : [],
+        locked ? area.cursor("pointer") : area.onRightPress(ui.action("home")),
+        ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover({ bg: "#ffffff40" }).onPress(ui.action("home", { i: chosen }))] : [],
       ] : [],
     });
     return [

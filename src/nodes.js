@@ -2690,10 +2690,11 @@ export default ({
     if (!edit) {
       if (event.rules && ["type", "drag"].includes(event.gesture)) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
-      Object.assign(event, toolkit.hand(event), { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
+      Object.assign(event, { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
+      Object.assign(event, toolkit.hand(event));
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
-      event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
+      event.inputs = grabbed.inputs ??= lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
     if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = start[key];

@@ -1,0 +1,25 @@
+{
+  "show": {
+    "node": "@reel",
+    "inputs": {
+      "image": {"node": "video", "port": "image", "config": {"file": "libraries/graphics/demos/clip.webm"}},
+      "part": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Divide"},
+        "inputs": {
+          "a": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Mod"},
+            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+          },
+          "b": 2
+        }
+      }
+    }
+  },
+  "from": 0,
+  "seconds": 2,
+  "opens": 0.3
+}

@@ -1,0 +1,31 @@
+{
+  "show": {
+    "node": "@quarters",
+    "inputs": {
+      "one": {
+        "node": "@Hue and Saturation",
+        "port": "image",
+        "config": {"hue": 0},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      },
+      "two": {
+        "node": "@Hue and Saturation",
+        "port": "image",
+        "config": {"hue": -150},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      },
+      "three": {
+        "node": "@Hue and Saturation",
+        "port": "image",
+        "config": {"hue": 100},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      },
+      "four": {
+        "node": "@Hue and Saturation",
+        "port": "image",
+        "config": {"hue": -60},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { choice, gp, input, instruments, number, ui, vector } from "@gemma/core";
-import { board, clip, grip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
+import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
 
@@ -14,11 +14,11 @@ function draw(shape, values) {
 }
 
 const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
-  if (!dx && !dy) return {};
+  if (!dx && !dy || !inputs.position) return {};
   const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], size = {}, ways = [dx, -dy];
   ["width", "height"].forEach((key, axis) => {
     if (connected.includes(key)) return;
-    const middle = (inputs.position ?? start.position)[axis], half = side * start[key] / 2;
+    const middle = inputs.position[axis], half = side * start[key] / 2;
     const end = moved(middle + half, ways[axis], start.square / pitch);
     const other = connected.includes("position") ? 2 * middle - end : middle - half;
     position[axis] = tidy((end + other) / 2);
@@ -84,7 +84,7 @@ export default {
           p.path(gp.trail(box, true), "#5d6a6e70", 0.8);
       }
       for (const { at, ...options } of shown) pin(p, at, options);
-    }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
+    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action)));
     return [
       ui.ports(face, { output: "path" }),
       ui.select("shape", { options: names }),

@@ -1,0 +1,9 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@glare"},
+      "after": {"node": "@Tone Map", "port": "image", "config": {"exposure": -2.4}, "inputs": {"image": {"node": "@glare"}}}
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { gp, instruments, ui } from "@gemma/core";
 import { scaleOf } from "./follow.js";
 
-const glass = 218, side = 255, grip = 26;
+const glass = 218, side = 255;
 export const width = 292, height = 150;
 const left = 14, right = glass - 14, top = 16, bottom = 104, foot = height - 8, wide = right - left, middle = (top + bottom) / 2;
 
@@ -35,7 +35,7 @@ function eject(on) {
     draw.rect(w / 2 - 7, 16.5, 14, 2.6, { fill: color });
   });
   const spot = gp.div().absolute().left(side - w / 2).top(height - h - 8).size(w, h).child(key);
-  return on ? spot.cursor("pointer").onPress(ui.set("file", "")) : spot;
+  return on ? spot.onPress(ui.set("file", "")) : spot;
 }
 
 export function deck({ report, error, file, ejects, live, down }) {
@@ -61,10 +61,7 @@ export function deck({ report, error, file, ejects, live, down }) {
         const [a, b] = [x(cut.start), x(cut.end)];
         for (const [from, to] of [[left, a], [b, right]]) if (to - from > 0.5) p.draw.rect(from, top - 4, to - from, bottom - top + 8, { fill: "#0d1518b0" });
         p.path(`M${a} ${bottom + 4}V${top - 5}H${b}V${bottom + 4}`, amber, 1.6);
-        for (const pin of [a, b]) {
-          p.draw.circle(pin, bottom + 4, 6.5, { fill: "#0b1013" });
-          p.draw.circle(pin, bottom + 4, 5, { fill: amber });
-        }
+        for (const x of [a, b]) p.bead([x, bottom + 4], 6.5, false, amber);
         if (at !== null) p.line(x(cut.start + at), top - 4, x(cut.start + at), bottom + 4, ivory, 1.6);
         instruments.reelFoot(p, { width: glass - 4, base: foot, seconds: cut.end - cut.start, at });
         if (full) p.text(left, foot, "Full: " + full, amber, 11, "start");
@@ -77,7 +74,6 @@ export function deck({ report, error, file, ejects, live, down }) {
   });
   const parts = [panel, instruments.recordSpot(side, 48).onPress(ui.hold("recordPressed")), eject(ejects)];
   if (taken) for (const key of ["start", "end"])
-    parts.push(gp.div().id(key).absolute().left(x(cut[key]) - grip / 2).top(bottom + 4 - grip / 2).size(grip).rounded(grip / 2)
-      .hover({ bg: "#ffc06b45" }).cursor("ew-resize").onDrag(ui.action("trim", { key, cut, seconds, of, unit: seconds / wide })));
+    parts.push(instruments.grip([x(cut[key]), bottom + 4], "trim", { key, cut, seconds, of, unit: seconds / wide }).id(key).cursor("ew-resize"));
   return ui.fixed(width, height, gp.div().relative().size(width, height).children(parts));
 }

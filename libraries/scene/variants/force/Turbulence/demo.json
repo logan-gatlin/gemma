@@ -1,0 +1,82 @@
+{
+  "parts": {
+    "bits": {
+      "node": "particles",
+      "port": "places",
+      "config": {"rate": 34, "duration": 3.4, "velocity": [330, 0, 0], "spread": 0, "variation": 0.1, "seed": 1},
+      "inputs": {
+        "places": {
+          "node": "distribute",
+          "port": "places",
+          "config": {"layout": "Line", "count": 14, "spacing": [44, 44], "position": [-540, 0, 0], "rotation": 90, "turn": "Upright"}
+        },
+        "forces": {
+          "node": "list",
+          "inputs": {
+            "in0": {
+              "node": "@Turbulence",
+              "port": "force",
+              "config": {"strength": 620, "scale": 210},
+              "inputs": {"time": {"node": "clock", "port": "elapsed"}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [1, 0.337, 0.22]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {
+              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
+            }
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "trail",
+                    "port": "lines",
+                    "config": {"duration": 2.6, "width": 5},
+                    "inputs": {"points": {"node": "@bits"}}
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          },
+          "surfaceShader": {
+            "node": "surface-shader",
+            "port": "surfaceShader",
+            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
+          }
+        }
+      }
+    }
+  },
+  "from": 3
+}

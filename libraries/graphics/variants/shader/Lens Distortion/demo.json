@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@Lens Distortion",
+    "port": "image",
+    "config": {"bend": 0.9, "fringe": 1, "zoom": 1},
+    "inputs": {
+      "image": {
+        "node": "@Checkerboard",
+        "port": "image",
+        "config": {"firstColor": [0.067, 0.161, 0.282], "secondColor": [1, 0.773, 0.18], "square": 85, "size": [1020, 680]}
+      }
+    }
+  }
+}

@@ -22,7 +22,7 @@ export function key(port, down, width) {
     draw.rect(3, y, width - 6, 25, { radius: 4, fill: linear(light, dark), stroke: edge, strokeWidth: 0.8 });
     draw.path(marks.map(points => gp.trail(points.map(([dx, dy]) => [width / 2 + dx, y + 12.5 + dy]), true)).join(""), { fill: ink });
   });
-  return ui.fixed(width, height, cap.cursor("pointer").onPress(ui.hold(port + "Pressed")));
+  return ui.fixed(width, height, cap.onPress(ui.hold(port + "Pressed")));
 }
 
 export const keys = {

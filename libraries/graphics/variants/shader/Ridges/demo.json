@@ -1,0 +1,17 @@
+{
+  "show": {
+    "node": "recolor",
+    "port": "image",
+    "config": {
+      "color": [[0.043, 0.114, 0.208], [1, 0.337, 0.22], [1, 0.773, 0.18], [1, 0.98, 0.95]],
+      "stops": {"color0": 0.2, "color1": 0.55, "color2": 0.8, "color3": 0.95}
+    },
+    "inputs": {
+      "image": {
+        "node": "@Ridges",
+        "port": "image",
+        "config": {"position": [620, 300], "scale": 560, "detail": 5, "sharpness": 3, "size": [1020, 680]}
+      }
+    }
+  }
+}

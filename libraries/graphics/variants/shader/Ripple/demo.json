@@ -1,0 +1,25 @@
+{
+  "show": {
+    "node": "@Ripple",
+    "port": "image",
+    "config": {"height": 26, "spacing": 150, "reach": 680, "shine": 0.4},
+    "inputs": {
+      "image": {"node": "@landscape"},
+      "time": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Divide"},
+        "inputs": {
+          "a": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Mod"},
+            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+          },
+          "b": 2
+        }
+      }
+    }
+  },
+  "seconds": 2
+}

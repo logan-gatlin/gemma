@@ -1,0 +1,1 @@
+{"show": {"node": "@Move Pixels by Map", "port": "image", "inputs": {"image": {"node": "@balloon"}, "map": {"node": "@shuffle"}}}}

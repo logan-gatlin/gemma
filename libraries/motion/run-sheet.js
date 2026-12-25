@@ -67,11 +67,9 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
   const root = gp.div().sizeFull().relative().child(sheet.absolute().inset(0));
   for (const { start, end, y, factor } of bars) {
     const grip = (key, begin, end, slope) => {
-      if (ports[key].connected || !slope || end <= begin) return;
-      const w = end - begin;
-      root.child(gp.div().absolute().left(begin).top(y - pitch / 2).size(w, pitch).rounded(2)
-        .hover({ bg: "#ffc06b45" }).cursor(key === "duration" ? "ew-resize" : "grab")
-        .onDrag(ui.action("adjust", { key, unit: unit / slope })));
+      if (!slope || end <= begin) return;
+      root.child(instruments.grip([(begin + end) / 2, y], !ports[key].connected && "adjust", { key, unit: unit / slope }, [end - begin, pitch])
+        .cursor(key === "duration" ? "ew-resize" : "grab"));
     };
     const cut = Math.max(start + 2, end - 10);
     grip("delay", start - 7, cut, factor);

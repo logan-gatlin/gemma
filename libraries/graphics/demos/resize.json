@@ -1,0 +1,25 @@
+{
+  "show": {
+    "node": "@sizes",
+    "inputs": {
+      "wide": {
+        "node": "resize",
+        "port": "image",
+        "config": {"fit": "Fill", "size": [570, 240]},
+        "inputs": {"image": {"node": "@balloon"}}
+      },
+      "tall": {
+        "node": "resize",
+        "port": "image",
+        "config": {"fit": "Fill", "size": [330, 600]},
+        "inputs": {"image": {"node": "@balloon"}}
+      },
+      "small": {
+        "node": "resize",
+        "port": "image",
+        "config": {"fit": "Fill", "size": [260, 240]},
+        "inputs": {"image": {"node": "@balloon"}}
+      }
+    }
+  }
+}

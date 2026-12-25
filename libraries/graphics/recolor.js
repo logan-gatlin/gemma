@@ -15,9 +15,7 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
   }
   return c.a * color.a * vec4f(linearRGB(color.rgb), 1);
 }`;
-const { abs, min } = Math;
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
-const reach = 12;
 
 const shaded = (values, connected, stops) => ramp(values, connected, stops, { ends: true });
 
@@ -52,14 +50,11 @@ export default {
       settings: { colors, stops: stops.map(stop => [stop]) } }) };
   },
   actions: {
-    slide({ start, inputs, connected, from, dx, moved }) {
+    slide({ start, inputs, connected, data: { i }, dx, moved }) {
       const shade = shaded(inputs, connected, start.stops);
-      if (!dx || !(shade?.used.length > 1)) return {};
-      const { used, stops } = shade, away = stops.map(stop => abs(room.x + stop * room.w - from.x));
-      const near = min(...away);
-      if (near > reach) return {};
-      const place = stops[away.indexOf(near)], held = dx > 0 ? stops.lastIndexOf(place) : stops.indexOf(place);
-      const next = moved(place, dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });
+      if (!dx || !(i < shade?.used.length)) return {};
+      const { used, stops } = shade, held = dx > 0 ? stops.lastIndexOf(stops[i]) : stops.indexOf(stops[i]);
+      const next = moved(stops[held], dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });
       return { stops: { ...start.stops, [used[held]]: next } };
     },
   },
@@ -91,8 +86,7 @@ export default {
       stops.slice(1).forEach((stop, i) => piece(stops[i], stop, colors[i], colors[i + 1]));
       piece(stops.at(-1), 1, colors.at(-1), colors.at(-1));
       for (const { at, color } of beads) drop(p, at, color, 8.5);
-    }).children(beads.map(({ at: [x, y] }) => gp.div().absolute().left(x - reach).top(y - reach).size(2 * reach).cursor("ew-resize")));
-    if (beads.length) face.onDrag(ui.action("slide"));
+    }).children(beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")));
     return [
       ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
       ui.fixed(strip.width, strip.height, face),

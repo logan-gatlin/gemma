@@ -38,7 +38,7 @@ thread_local! {
 fn badge(icon: &str, color: u32) -> Option<Arc<RenderImage>> {
     BADGES.with_borrow_mut(|badges| {
         let known = badges.entry((icon.to_owned(), color));
-        let drawn = known.or_insert_with(|| crate::icons::node(icon, color).ok());
+        let drawn = known.or_insert_with(|| crate::icons::stencil(icon, color).ok());
         drawn.clone()
     })
 }
@@ -86,7 +86,9 @@ fn tone(shape: &Shape) -> u32 {
     }
 }
 
-fn disc(icon: Option<Arc<RenderImage>>, color: u32, size: f32) -> Div {
+fn disc(icon: Option<&str>, color: u32, size: f32) -> Div {
+    let ink = if color == DEAD { CREAM } else { INK };
+    let icon = icon.and_then(|icon| badge(icon, ink));
     let blank = icon.is_none().then(|| {
         let mark = div().text_color(rgb(if color == DEAD { CREAM } else { DEAD }));
         let mark = mark.text_size(px(size * 0.6)).line_height(px(size));
@@ -125,8 +127,6 @@ impl Sign {
         let (paper, ink) = (self.color, ink(self.color));
         let dead = paper == DEAD;
         let ink = if dead { CREAM } else { ink };
-        let (on, color) = if dead { (CREAM, INK) } else { (INK, paper) };
-        let icon = self.icon.as_ref().and_then(|icon| badge(icon, color));
         row()
             .size_full()
             .px(u(6.))
@@ -135,7 +135,7 @@ impl Sign {
             .bg(rgb(paper))
             .shadow(vec![shadow(scale, 1., 1., 0x00000060)])
             .text_color(rgb(ink))
-            .child(disc(icon, on, DISC * scale))
+            .child(disc(self.icon.as_deref(), CREAM, DISC * scale))
             .child(
                 div()
                     .flex_1()

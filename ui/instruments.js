@@ -100,6 +100,10 @@ const instruments = (() => {
     const line = (x1, y1, x2, y2, color, width = 1) => draw.line(x1, y1, x2, y2, { color, width, round: true });
     const cross = (x, y, color, r = 3) => path(`M${x - r} ${y - r}l${2 * r} ${2 * r}M${x + r} ${y - r}l${-2 * r} ${2 * r}`, color, 1.6);
     const plus = (x, y, color, r = 5) => path(`M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`, color, 1.8);
+    const guide = (d, color, weight = 1.6) => {
+      path(d, "#0b1013b0", weight + 2);
+      path(d, color, weight);
+    };
     const trace = (d, color, weight = 2) => {
       path(d, color + "25", weight + 3);
       path(d, color, weight);
@@ -125,7 +129,7 @@ const instruments = (() => {
     };
     const ways = ([x, y], r, color) => [1, -1].forEach(side => head([x + side * (r + 2.5), y], side > 0 ? 0 : Math.PI, color));
     const p = {
-      draw, width, height, text, note, rail, veil, path, line, cross, plus, trace, graticule, span, head, ways,
+      draw, width, height, text, note, rail, veil, path, line, cross, plus, guide, trace, graticule, span, head, ways,
       number: (value, options) => paintNumber({ draw, width, height }, value, options),
       lamp: (...args) => lamp(draw, ...args),
       well: (...args) => well(draw, ...args),
@@ -224,9 +228,15 @@ const instruments = (() => {
       const at = share(value), angle = turn(at);
       if (bounded && at) p.path(`M${gp.point(point(turn(0), path))}A${path} ${path} 0 ${at > 2 / 3 ? 1 : 0} 1 ${gp.point(point(angle, path))}`, mint, 4);
       p.line(...point(angle, bounded ? r - 9 : 6), ...point(angle, r - 4), mint, 2.6);
-    }).cursor("OperationNotAllowed"));
+    }).locked());
   }
-  function gauge({ draw, line }, x, y, w, h, share) {
+  function grip([x, y], action, data, size = 24) {
+    const [w, h = w] = [size].flat();
+    return gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(w === h ? w / 2 : 4)
+      .hover({ bg: gp.fade(amber, 0.25) }).onDrag(action && ui.action(action, data));
+  }
+
+  function gauge({ draw, line }, x, y, w, h, share, from = 0) {
     const tall = h > w;
     draw.rect(x, y, w, h, { radius: 3, fill: linear("#101a1e", "#243537"), stroke: "#101718", strokeWidth: 1, shadow: { y: 1, blur: 0.5, color: "#ffffffdc" } });
     for (let i = 0; i <= 10; i++) {
@@ -234,8 +244,8 @@ const instruments = (() => {
       if (tall) line(x + w - 3 - long, y + at, x + w - 3, y + at, low, 1);
       else line(x + at, y + h - 1 - long, x + at, y + h - 1, low, 1);
     }
-    const full = (tall ? h : w) - 4;
-    if (share) draw.rect(...tall ? [x + 4, y + 2 + full * (1 - share), 7, full * share] : [x + 2, y + 3, full * share, 5], { radius: 1.5, fill: mint });
+    const full = (tall ? h : w) - 4, long = full * Math.abs(share - from);
+    if (long) draw.rect(...tall ? [x + 4, y + 2 + full * (1 - Math.max(share, from)), 7, long] : [x + 2 + full * Math.min(share, from), y + 3, long, 5], { radius: 1.5, fill: mint });
   }
 
   function keycap(color) {
@@ -264,7 +274,7 @@ const instruments = (() => {
       draw.rect(middle - wide / 2, y - tall / 2, wide, tall, { radius: 3, fill: linear("#fbfaf3", "#a9afaa"), shadow: p.cast(2) });
       draw.rect(middle - 1.2, y - tall / 2 + 2, 2.4, tall - 4, { fill: color });
     });
-    return ui.fixed(width, height, live ? panel.cursor("OperationNotAllowed") : drag ? panel.cursor("ew-resize").onDrag(drag) : panel);
+    return ui.fixed(width, height, at === undefined ? panel : panel.cursor("ew-resize").onDrag(!live && drag));
   }
 
   const edge = paneEdge, grounds = {
@@ -272,15 +282,13 @@ const instruments = (() => {
     paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
   };
   const inkOf = (value, live) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
-  const within = (left, right, field) => ({
-    position: "Absolute", inset: edges(0), padding: { left: length(left), right: length(right) }, ...(field === null && { mouse_cursor: "OperationNotAllowed" }),
-  });
+  const within = (left, right) => ({ position: "Absolute", inset: edges(0), padding: { left: length(left), right: length(right) } });
   function line(value, { width, height, size, left, right, hint, press, color, quiet, field }) {
     const blank = field && !value, text = blank ? hint : value == null ? "—" : prints.legible(value) || "“”", cut = !press ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
     return {
       text,
       style: {
-        ...within(left, width - right, field), overflow: { x: "Hidden", y: "Hidden" },
+        ...within(left, width - right), overflow: { x: "Hidden", y: "Hidden" },
         text: { color: blank ? quiet : color, font_size: length(0.9 * size), line_height: length(height), white_space: "Nowrap", text_overflow: { [cut]: "…" } },
       },
       ...(field && { edit: { ...field, text: value } }),
@@ -292,7 +300,7 @@ const instruments = (() => {
   };
   function sideKey(press, height) {
     const [sign, weight] = signs[press.type === "action" ? "again" : "folder"], high = height - 6;
-    return gp.div().absolute().right(3).top(3).size(24, high).overflowHidden().rounded(corners.control - 1).cursor("pointer").onPress(press)
+    return gp.div().absolute().right(3).top(3).size(24, high).overflowHidden().rounded(corners.control - 1).onPress(press)
       .child(gp.div().absolute().inset(0).hover({ opacity: 0.93 }).active({ inset: { top: "1px", bottom: "-1px" } })
         .child(keycap("#efeee6")).child(face(24, high, p => p.path(sign, ink, weight)).absolute().inset(0))).build(24, high);
   }
@@ -307,7 +315,7 @@ const instruments = (() => {
     return {
       text: print.text,
       style: {
-        ...within(right - room, edge, field), display: "Flex", align_items: "Center", justify_content: "End",
+        ...within(right - room, edge), display: "Flex", align_items: "Center", justify_content: "End",
         text: { color, font_size: length(type), white_space: "Nowrap", font_features: { tnum: 1 } },
       },
       ...(field && { edit: { ...field, ...typedAs(format, print) } }),
@@ -348,7 +356,7 @@ const instruments = (() => {
         drag: { ...ui.slide(field.binding, { min, max, step: field.rules.step ?? (whole ? 1 : (max - min) / 100), ...whole && { format: "integer" } }), path: field.path },
       });
     }
-    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...face, ...text, children } };
+    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...face, ...text, children, ...(field === null && { locked: true }) } };
   }
   function ledger(edits, width, height, { strip, rules, paint }) {
     const touched = "#292e3212", sheet = face(width, height, p => {
@@ -365,7 +373,7 @@ const instruments = (() => {
     return {
       whole, put, cell,
       name: (box, name, title, edit, look) => cell(box, name || title, edit, { ...look, color: !name ? "#7b8584" : name === title ? ink : odd }),
-      key: (box, press) => put(gp.div().rounded(3).hover({ bg: touched }).cursor("pointer").onPress(press), ...box),
+      key: (box, press) => put(gp.div().rounded(3).hover({ bg: touched }).onPress(press), ...box),
     };
   }
   const inlay = (key, value, look) =>
@@ -379,7 +387,7 @@ const instruments = (() => {
   }
   function crossKey(press, width, height) {
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
-      .size(width, height).rounded(3).hover({ bg: "#292e3212" }).cursor("pointer").onPress(press);
+      .size(width, height).rounded(3).hover({ bg: "#292e3212" }).onPress(press);
   }
   function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
     const bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
@@ -391,9 +399,7 @@ const instruments = (() => {
         .children(press.type === "learn" ? [keycap(amber).opacity(0).armed({ opacity: 1 })] : [])
         .child(long ? words.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } })
           : words.truncate().fontSize(13));
-      if (press.type === "action" || !locked) key.onPress(press);
-      if (locked) key.cursor("OperationNotAllowed");
-      else key.cursor("pointer").hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } });
+      key.hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } }).onPress(!locked && press);
       bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(corners.control).child(key));
     }
     return ui.fill({ width, height }, bed);
@@ -401,6 +407,6 @@ const instruments = (() => {
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

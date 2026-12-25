@@ -1,0 +1,138 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {
+        "node": "@halves",
+        "inputs": {
+          "before": {"node": "@balloon"},
+          "after": {
+            "node": "curves",
+            "port": "image",
+            "config": {"all": [[0, 0], [0.3, 0.06], [0.62, 0.9], [1, 1]]},
+            "inputs": {"image": {"node": "@balloon"}}
+          }
+        }
+      },
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"width": 30, "stroke": [0.067, 0.161, 0.282], "cap": "Round", "join": "Round"},
+            "inputs": {
+              "path": {
+                "node": "path",
+                "port": "path",
+                "config": {"points": [[-510, -340], [-204.0, -299.2], [122.39999999999998, 272.0], [510, 340]], "ends": "Open"}
+              }
+            }
+          },
+          "drawing1": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"width": 16, "stroke": [1, 0.98, 0.95], "cap": "Round", "join": "Round"},
+            "inputs": {
+              "path": {
+                "node": "path",
+                "port": "path",
+                "config": {"points": [[-510, -340], [-204.0, -299.2], [122.39999999999998, 272.0], [510, 340]], "ends": "Open"}
+              }
+            }
+          },
+          "drawing2": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 68, "height": 68, "position": [-510, -340]}
+              }
+            }
+          },
+          "drawing3": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 50, "height": 50, "position": [-510, -340]}
+              }
+            }
+          },
+          "drawing4": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 68, "height": 68, "position": [-204.0, -299.2]}
+              }
+            }
+          },
+          "drawing5": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 50, "height": 50, "position": [-204.0, -299.2]}
+              }
+            }
+          },
+          "drawing6": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 68, "height": 68, "position": [122.39999999999998, 272.0]}
+              }
+            }
+          },
+          "drawing7": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 50, "height": 50, "position": [122.39999999999998, 272.0]}
+              }
+            }
+          },
+          "drawing8": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[0.067, 0.161, 0.282]], "width": 0},
+            "inputs": {
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 68, "height": 68, "position": [510, 340]}}
+            }
+          },
+          "drawing9": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill": [[1, 0.337, 0.22]], "width": 0},
+            "inputs": {
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 50, "height": 50, "position": [510, 340]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

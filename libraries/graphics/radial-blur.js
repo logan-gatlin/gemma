@@ -1,6 +1,6 @@
 import { gp, input, instruments, number, texture, ui, vector } from "@gemma/core";
-import { grip, pin } from "./board.js";
-import { polar, slack } from "./ring.js";
+import { pin } from "./board.js";
+import { heads, polar } from "./ring.js";
 import { smearer } from "./smear.js";
 
 const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
@@ -49,39 +49,31 @@ export default {
       const unit = 1 / scaleOf(image.texture);
       return { center: [dx, -dy].map((way, i) => moved(start.center[i], way, unit, { stops: [0] })) };
     },
-    pull({ config, start, inputs, connected, dx, dy, moved, turned }) {
-      if (!inputs.image || !dx && !dy) return {};
-      const { center, spin, zoom } = { ...start, ...Object.fromEntries(connected.map(key => [key, inputs[key]])) };
-      const { side, long, angle } = stage(inputs.image, center, spin, zoom);
+    pull({ config, inputs: { image, center, spin, zoom }, dx, dy, moved, turned }) {
+      if ([image, center, spin, zoom].includes(null) || !dx && !dy) return {};
+      const { side, long, angle } = stage(image, center, spin, zoom);
       const old = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx, old[1] - side * dy]);
       return {
-        ...!connected.includes("spin") && way.angle && { spin: turned(spin + way.angle * degrees, config.spin) },
-        ...!connected.includes("zoom") && { zoom: moved(zoom, way.grown, 1 / rest, { stops: [0], min: 0 }) },
+        ...way.angle && { spin: turned(spin + way.angle * degrees, config.spin) },
+        zoom: moved(zoom, way.grown, 1 / rest, { stops: [0], min: 0 }),
       };
     },
   },
   display(context) {
     const { ports, output } = context, image = ports.image.value, [center, spin, zoom] = ["center", "spin", "zoom"].map(key => instruments.sample(context, key));
-    const shown = image && ![center, spin, zoom].includes(null) && stage(image, center, spin, zoom), { amber, ivory } = instruments;
+    const shown = image && ![center, spin, zoom].includes(null) && stage(image, center, spin, zoom), { amber, ivory, mint } = instruments;
     const still = ports.center.connected, locked = ports.spin.connected && ports.zoom.connected;
     const handle = shown ? {
       paint(p) {
         const { middle, side, at, long, angle, start, knob } = shown, turns = min(2 * PI, abs(angle)), way = angle < 0 ? -1 : 1, count = max(2, round(turns * 12));
         const arc = turns > 0.02 ? gp.trail(Array.from({ length: count + 1 }, (_, i) => at(way * turns * i / count, long))) : "";
-        const spoke = `M${at(0, 0).join(" ")}L${start.join(" ")}`, arm = `M${at(0, 0).join(" ")}L${knob.join(" ")}`, color = locked ? ivory : amber;
-        for (const [line, tint, wide] of [[spoke, ivory + "90", 1.2], [arc, color, 2], [arm, color, 2]]) if (line) {
-          p.path(line, slack, wide + 2.6);
-          p.path(line, tint, wide);
-        }
-        if (!locked) {
-          const out = atan2(-side * sin(angle), side * cos(angle));
-          const free = [...ports.zoom.connected ? [] : [out], ...ports.spin.connected ? [] : [out + PI / 2, out - PI / 2]];
-          for (const angle of free) p.head([knob[0] + 9 * cos(angle), knob[1] + 9 * sin(angle)], angle, amber);
-        }
+        p.guide(gp.trail([middle, start]), ivory + "90", 1.2);
+        p.guide(arc + gp.trail([middle, knob]), locked ? mint : amber, 2);
+        heads(p, knob, atan2(-side * sin(angle), side * cos(angle)), !ports.zoom.connected, !ports.spin.connected);
         pin(p, middle, { r: 6, locked: still, cross: true });
         pin(p, knob, { locked, dot: amber });
       },
-      grips: [...still ? [] : [grip(shown.middle, "move", 13)], ...locked ? [] : [grip(shown.knob, "pull", 13)]],
+      grips: [instruments.grip(shown.middle, !still && "move"), instruments.grip(shown.knob, !locked && "pull")],
     } : {};
     return [
       ui.ports(instruments.picturePanel(output("image"), { ...face, ...handle }), { input: "image", output: "image" }),

@@ -7,8 +7,6 @@ export const tidy = n => Number(n.toPrecision(12)) || 0;
 export const snap = (n, step) => tidy(Math.round(n / step) * step);
 export const free = (connected, key) => !connected.includes(key);
 
-export const hold = (grip, key) => grip.onPress(ui.set(key, null));
-
 export function sizeFor({ position, pivot, square }, reach) {
   const need = position.reduce((n, p, i) => Math.max(n, Math.abs(p + pivot[i]) / reach[i], Math.abs(pivot[i]) / 3), 0);
   return sizes.find(size => size >= square && size >= need * (1 - 1e-9)) ?? sizes.at(-1);
@@ -60,14 +58,19 @@ export const zoomKeys = {
   },
   mount(board, x, y, sizes) {
     sizes.forEach((next, i) => {
-      const key = gp.div().absolute().left(x + 4 + 24 * i).top(y + 3).size(22, 22);
-      board.child(next ? key.cursor("pointer").hover({ bg: "#ffffff30" }).onPress(ui.set("square", next)) : key);
+      board.child(gp.div().absolute().left(x + 4 + 24 * i).top(y + 3).size(22, 22)
+        .hover({ bg: "#ffffff30" }).onPress(next && ui.set("square", next)));
     });
   },
 };
 export function neighbors(size, fits) {
   const i = sizes.indexOf(size), nearer = sizes[i - 1];
   return [sizes[i + 1], nearer !== undefined && fits(nearer) ? nearer : undefined];
+}
+
+export function tag(p, [x, y], width, value, { ink, locked, size = 12, digits = 4, unit }) {
+  p.draw.rect(x - width / 2, y - 9, width, 18, { radius: 3, fill: locked ? "#101c20" : "#fffdf2", stroke: locked ? "#0c1517" : ink });
+  p.number(value, { x: x - width / 2 + 2, y, width: width - 4, align: "middle", size, digits, unit, color: locked ? instruments.mint : ink });
 }
 
 export const setting = (key, i, width, height) => ui.number(key, {

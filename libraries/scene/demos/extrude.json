@@ -1,0 +1,71 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.247, 0.447, 0.706]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "extrude",
+                    "port": "mesh",
+                    "config": {"depth": 130},
+                    "inputs": {
+                      "path": {
+                        "node": "path",
+                        "port": "path",
+                        "config": {
+                          "points": [
+                            [0, 270],
+                            [79, 109],
+                            [257, 83],
+                            [128, -42],
+                            [159, -218],
+                            [0, -135],
+                            [-159, -218],
+                            [-128, -42],
+                            [-257, 83],
+                            [-79, 109]
+                          ],
+                          "ends": "Closed",
+                          "bends": ["Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp"]
+                        }
+                      }
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, -10, 0], "rotation": [14, 34, -6]}},
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.05, "rotation": -30, "tilt": 40, "shadows": false, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

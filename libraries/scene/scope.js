@@ -59,7 +59,8 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
       before.forEach((v, i) => {
         if (kind === "Point" && after[i]) line(...px(v), ...px(after[i]), shade("#88b9ae", i), i < faint ? 1 : 1.3);
         if (kind !== "Point") vector(v, shade(instruments.amber, i), i < faint ? 1 : 1.5);
-        draw.circle(...px(v), i < faint ? 3 : 5, { stroke: shade(instruments.amber, i), strokeWidth: i < faint ? 1.2 : 1.6, fill: instruments.glass });
+        if (i >= faint && editable) p.bead(px(v), 6, false, instruments.amber);
+        else draw.circle(...px(v), i < faint ? 3 : 5, { stroke: shade(instruments.amber, i), strokeWidth: i < faint ? 1.2 : 1.6, fill: instruments.glass });
       });
       after.forEach((v, i) => {
         if (kind !== "Point") vector(v, shade(instruments.mint, i), i < faint ? 1.4 : 2.3);
@@ -70,10 +71,6 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
     if (count) coordinates(p, window, result, count, fault);
   });
   const board = gp.div().relative().sizeFull().child(screen.absolute().inset(0));
-  if (editable && before.length) {
-    const [x, y] = px(before[0]);
-    board.child(gp.div().absolute().left(x - 12).top(y - 12).size(24).cursor("grab")
-      .onDrag(ui.action("move", { unit: size / square, solid })));
-  }
+  if (before.length > faint) board.child(instruments.grip(px(before.at(-1)), editable && "move", { unit: size / square, solid }));
   return { board, face: ui.fixed(width, tall, board), tall, window: (window + windowHeight / 2) / tall, at: y => y / tall };
 }

@@ -176,11 +176,8 @@ impl Tree<'_> {
                 _ => None,
             })
             .or(part.edit.as_ref().map(|edit| edit.binding.as_str()));
-        if bound.is_some_and(|key| self.display.driven.contains_key(key)) {
-            return el
-                .cursor(CursorStyle::OperationNotAllowed)
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                .into_any_element();
+        if part.locked || bound.is_some_and(|key| self.display.driven.contains_key(key)) {
+            return controls::locked(el).into_any_element();
         }
         if let Some(style) = &part.hover {
             let style = style.project(scale);
@@ -368,6 +365,14 @@ impl Tree<'_> {
                 },
             };
             el = controls::draggable(el, gesture, cx);
+        }
+        let hand = match (&part.drag, &part.press) {
+            (Some(_), _) => Some(CursorStyle::OpenHand),
+            (_, Some(_)) => Some(CursorStyle::PointingHand),
+            _ => None,
+        };
+        if let Some(cursor) = hand {
+            el.style().mouse_cursor.get_or_insert(cursor);
         }
         if let Some((Input::Field(field), edit, None | Some((_, false)))) = edit {
             let cursor = match field.rules {

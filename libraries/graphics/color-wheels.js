@@ -1,4 +1,4 @@
-import { clamp, color, gp, input, instruments, number, texture, ui } from "@gemma/core";
+import { color, gp, input, instruments, number, texture, ui } from "@gemma/core";
 import { pass } from "./pass.js";
 
 const code = `const light = vec3f(0.2126, 0.7152, 0.0722);
@@ -17,23 +17,10 @@ fn draw(at: vec2f) -> vec4f {
 
 const parts = { shadows: "Shadows", middle: "Middle", highlights: "Highlights" }, keys = Object.keys(parts);
 const levelOf = key => key + "Level", levels = keys.map(levelOf), bright = n => Math.max(-1, Math.min(1, n));
-const dial = instruments.smallDial, rail = 146, field = 32, board = dial.side - field, groove = { x: 16, y: 52, w: rail - 32, h: 10 };
+const dial = instruments.smallDial, rail = 146, field = 32, board = dial.side - field;
 const neutral = [1, 1, 1];
 
-function slider(key, level, locked) {
-  const { x, y, w, h } = groove, { linear } = gp, middle = x + w / 2;
-  return instruments.face(rail, board, p => {
-    const { draw, line, text, cast } = p, { legend, amber, mint } = instruments;
-    text(x - 8, 20, parts[key], instruments.ink, 14, "start");
-    for (let i = 0; i <= 10; i++) line(x + w * i / 10, y - 10, x + w * i / 10, y - (i % 5 ? 13 : 16), legend);
-    draw.rect(x - 5, y - 2, w + 10, h + 4, { radius: 4, fill: linear("#6e7678", "#ffffff") });
-    draw.rect(x - 4, y - 1, w + 8, h + 2, { radius: 3, fill: linear("#000000", "#ffffff", 90), stroke: "#161c1d", strokeWidth: 1 });
-    if (level === null) return;
-    const at = middle + bright(level) * w / 2, wide = 15, tall = 25, top = y + h / 2 - tall / 2;
-    draw.rect(at - wide / 2, top, wide, tall, { radius: 3, fill: locked ? "#17302f" : linear("#fbfaf3", "#a9afaa"), stroke: "#14191b", strokeWidth: 1, shadow: cast(2) });
-    draw.rect(at - 1.2, top + 3, 2.4, tall - 6, { fill: locked ? mint : amber });
-  });
-}
+const slider = (level, wired) => instruments.slider(level === null ? 0.5 : (bright(level) + 1) / 2, (draw, ...room) => draw.rect(...room, { fill: gp.linear("#000000", "#ffffff", 90) }), { width: rail, wired, middle: 0.5 });
 
 export default {
   name: "Color Wheels",
@@ -60,11 +47,11 @@ export default {
     } }) };
   },
   actions: {
-    turn({ config, data: { key }, settled, ...event }) {
-      const spot = instruments.moveColor({ ...instruments.splitColor(config[key]), value: 1 }, event, "wheel", undefined, dial);
-      return { [key]: instruments.joinColor({ ...spot, saturation: clamp(settled(spot.saturation, 2 / dial.disc, [0])) }) };
+    turn(event) {
+      const { start, data: { key } } = event, spot = instruments.moveColor({ ...instruments.splitColor(start[key]), value: 1 }, event, "wheel", undefined, dial);
+      return spot ? { [key]: instruments.joinColor(spot) } : {};
     },
-    slide: ({ data: { key }, x, settled }) => ({ [key]: bright(settled(2 * (x - groove.x) / groove.w - 1, 2 / groove.w, [0])) }),
+    slide: ({ data: { key }, ...event }) => ({ [key]: instruments.slide(event, event.start[key], { width: rail, min: -1, stops: [0] }) ?? event.start[key] }),
   },
   display(context) {
     const { ports, output } = context;
@@ -73,12 +60,13 @@ export default {
       ...keys.map(key => {
         const level = levelOf(key), locked = ports[key].connected, driven = ports[level].connected, held = instruments.sample(context, key);
         const shown = held && { ...instruments.splitColor(held.slice(0, 3)), value: 1 };
-        const wheel = instruments.colorDial(shown, { hue: locked, saturation: locked }, dial), strip = slider(key, instruments.sample(context, level), driven);
-        const free = (part, cursor, action, key) => part.cursor(cursor).onDrag(ui.action(action, { key }));
+        const wheel = instruments.colorDial(shown, { hue: locked, saturation: locked }, dial);
+        const word = instruments.face(rail, field, p => p.text(8, 20, parts[key], instruments.ink, 14, "start")).size(rail, field).absolute().left(0).top(0);
+        const strip = slider(instruments.sample(context, level), driven).onDrag(!driven && ui.action("slide", { key: level })).size(rail, 40).absolute().left(0).top(board - 40);
         return ui.row([
-          instruments.mount(ui.fixed(dial.side, dial.side, locked ? wheel.cursor("OperationNotAllowed") : free(wheel, "crosshair", "turn", key)), { [key]: 30, [level]: dial.side - field / 2 }),
+          instruments.mount(ui.fixed(dial.side, dial.side, wheel.cursor("crosshair").onDrag(!locked && ui.action("turn", { key }))), { [key]: 30, [level]: dial.side - field / 2 }),
           ui.column([
-            ui.fixed(rail, board, driven ? strip.cursor("OperationNotAllowed") : free(strip, "ew-resize", "slide", level)),
+            ui.fixed(rail, board, gp.div().relative().size(rail, board).child(word).child(strip)),
             ui.number(level, { format: "percentage", min: -1, max: 1, width: rail, height: field }),
           ], { gap: "joined" }),
         ], { gap: "tight" });

@@ -1,0 +1,20 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@cat", "inputs": {"back": [0.22, 0.78, 0.36]}},
+      "after": {
+        "node": "@over",
+        "inputs": {
+          "under": {"node": "@checks"},
+          "image": {
+            "node": "remove-color",
+            "port": "image",
+            "config": {"color": [0.22, 0.78, 0.36], "tolerance": 0.25, "softness": 0.2},
+            "inputs": {"image": {"node": "@cat", "inputs": {"back": [0.22, 0.78, 0.36]}}}
+          }
+        }
+      }
+    }
+  }
+}

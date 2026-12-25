@@ -94,10 +94,9 @@ export default {
     const note = preview || ports.path.value ? faultOf(path, profile) : "—";
     const look = note ? null : lookAt(config, path, profile), handles = [];
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
-      if (ports[key].connected) continue;
       const guide = guides(path), { position: [x, y], tangent: [tx, ty] } = guide.at(values[key] * guide.length);
       const at = look.at([x, y, 0]), way = vectors.minus(look.at([x + tx, y + ty, 0]), at);
-      handles.push({ at, action, way: key === "end" && hypot(...way) > 0.15 * look.scale ? vectors.unit(way) : null });
+      handles.push({ at, action: !ports[key].connected && action, way: key === "end" && hypot(...way) > 0.15 * look.scale ? vectors.unit(way) : null });
     }
     return [
       solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note },
@@ -108,7 +107,7 @@ export default {
             ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
           ui.number("rotation", { unit: "°", step: 1 }),
         ], { gap: "tight" }),
-        ui.fixed(die, die, dieFace(config, profile, rotation, ports.rotation.connected).cursor("grab").onDrag(ui.action("turnDie"))),
+        ui.fixed(die, die, dieFace(config, profile, rotation, ports.rotation.connected).onDrag(!ports.rotation.connected && ui.action("turnDie"))),
       ]),
       ...["start", "end"].map(key => ui.number(key, { format: "percentage", min: 0, max: 1, span: [0, 1] })),
       ui.number("curveSteps", { format: "integer", min: 1, max: 32, span: [1, 32] }),

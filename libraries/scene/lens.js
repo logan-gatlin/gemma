@@ -7,29 +7,29 @@ const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1
 function barrel(context, settings) {
   const key = settings.projection === "Orthographic" ? "viewHeight" : "viewAngle";
   const active = settings[key], locked = context.ports[key].connected, angle = key === "viewAngle";
-  const step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5)), round = 75, turn = 0.55;
+  const ink = locked ? instruments.mint : instruments.ivory, step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5)), round = 75, turn = 0.55;
   const ring = instruments.face(ringWidth, 66, p => {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
-    draw.rect(4, 4, ringWidth - 8, 58, { fill: gp.linear("#20292d", "#475157") });
+    draw.rect(4, 4, ringWidth - 8, 58, { fill: locked ? "#101c20" : gp.linear("#20292d", "#475157") });
     const index = (active ?? 0) / step;
     for (let i = -14; i <= 14; i++) {
       const tick = Math.floor(index * 5) + i, n = tick * step / 5;
       const a = (tick / 5 - index) * turn, x = mid + round * Math.sin(a);
       if (Math.abs(a) > 1.45) continue;
       const w = 6.8 * Math.cos(a);
-      draw.rect(x - w / 2, 35, w, 24, { fill: gp.linear("#929c9b", "#242c2e", 90) });
+      draw.rect(x - w / 2, 35, w, 24, { fill: locked ? "#24413f" : gp.linear("#929c9b", "#242c2e", 90) });
       if (n <= 0 || (angle && n >= 180) || active == null) continue;
-      line(x, 32, x, tick % 5 ? 29 : 25, instruments.ivory, 1);
+      line(x, 32, x, tick % 5 ? 29 : 25, ink, 1);
       if (!(tick % 5) && Math.abs(a) < 1.05) {
         const label = instruments.formatNumber("default", n, { digits: 4 }).text;
-        text(x, 21, label + (angle ? "°" : ""), instruments.ivory, 11, "middle", 32);
+        text(x, 21, label + (angle ? "°" : ""), ink, 11, "middle", 32);
       }
     }
-    draw.path(`M${mid - 5} 3h10l-5 7Z`, { fill: locked ? "#aab4b7" : "#ff6c4e" });
+    draw.path(`M${mid - 5} 3h10l-5 7Z`, { fill: locked ? ink : "#ff6c4e" });
     p.lip(0, 0, ringWidth, 66);
   });
-  if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key, unit: step / (round * turn) }));
+  ring.cursor("ew-resize").onDrag(!locked && ui.action("focus", { key, unit: step / (round * turn) }));
   const window = { width: fields, height: 33 };
   return ui.row([ui.column([ui.number("viewAngle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
     ui.number("viewHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);

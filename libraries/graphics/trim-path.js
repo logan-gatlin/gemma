@@ -1,4 +1,4 @@
-import { choice, gp, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, instruments, number, ui } from "@gemma/core";
 import { board, outline, rescale, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, chevron, clamp, inside, neat, pull, stand } from "./rail.js";
@@ -47,13 +47,11 @@ export default {
   },
   actions: {
     rescale,
-    pull({ config, start: before, inputs, connected, data: key, dx, dy, settled }) {
-      const path = connected.includes("path") ? inputs.path : practice;
-      const line = path && railOf(path, before.contours);
-      if (!line || !dx && !dy) return {};
-      const read = settings => Object.fromEntries(keys.map(key => [key, connected.includes(key) ? inputs[key] : settings[key]]));
-      const first = read(before), now = read(config), { scale } = view({ ...sheet, square: before.square });
-      if (Object.values(first).includes(null)) return {};
+    pull({ config, start: { contours, square }, inputs: first, connected, data: key, dx, dy, settled }) {
+      const path = connected.includes("path") ? first.path : practice;
+      const line = path && railOf(path, contours);
+      if (!line || !dx && !dy || keys.some(key => first[key] === null)) return {};
+      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square });
       const place = pull(line, standing(line, first)[key], standing(line, now)[key], [dx, dy], scale), unit = 1 / (line.length * scale);
       if (key === "offset") return { offset: settled(place - (first.start + first.end) / 2, unit, 1) };
       const value = settled(place - first.offset, unit, 1), other = key === "start" ? "end" : "start", wall = first[other];
@@ -86,10 +84,9 @@ export default {
           for (const along of [-3, 3]) chevron(p, place, [ux, uy], along, ink);
         }
       }
-    }, shown.filter(({ key }) => !locked(key)).map(({ key, side, place: [x, y], along: [ux, uy] }) => {
-      const wide = 26, out = roomy ? 0 : 9 * side;
-      return gp.div().id(key).absolute().left(x - out * ux - wide / 2).top(y - out * uy - wide / 2).size(wide)
-        .cursor("grab").onDrag(ui.action("pull", key));
+    }, shown.map(({ key, side, place: [x, y], along: [ux, uy] }) => {
+      const out = roomy ? 0 : 9 * side;
+      return instruments.grip([x - out * ux, y - out * uy], !locked(key) && "pull", key).id(key);
     }));
 
     const share = { format: "percentage", span: [0, 1], ...!line?.ring && { min: 0, max: 1 } };

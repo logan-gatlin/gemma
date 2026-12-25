@@ -1,11 +1,10 @@
-import { array, choice, color, gp, input, instruments, literal, number, role, texture, ui, union, variadic, vector } from "@gemma/core";
+import { array, choice, color, gp, input, instruments, literal, number, role, texture, ui, union, variadic, vector, vectors } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { pixels, widest } from "./resample.js";
-import { slack } from "./ring.js";
 import { drop, grabbed, ramp } from "./stops.js";
 
-const { abs, atan2, cos, max, min, PI, sin } = Math, degrees = 180 / PI;
+const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
 const shapes = ["Linear", "Radial", "Angular", "Corners"], corners = ["Top left", "Top right", "Bottom right", "Bottom left"];
 
 const along = {
@@ -52,6 +51,7 @@ function stage(size, shape, { position, rotation, scale }, stops) {
 }
 
 const keys = ["position", "rotation", "scale"];
+const shifted = ({ inputs: { position }, dx, dy, moved }, size) => ({ position: [dx, -dy].map((n, i) => moved(position[i], n, 1 / scaleOf(size), { stops: [0] })) });
 
 export default {
   name: "Gradient",
@@ -86,39 +86,42 @@ export default {
     return { image: pass({ width: size[0], height: size[1], code: code(shape, count), settings }) };
   },
   actions: {
-    pull({ config, start, inputs, connected, from, dx, dy, moved, settled, turned }) {
-      const size = pixels(inputs.size), shade = ramp(inputs, connected, start.stops), { shape } = start, free = key => !connected.includes(key);
-      const now = { ...start, ...Object.fromEntries(keys.filter(key => !free(key)).map(key => [key, inputs[key]])) };
-      if (!size || !shade || !dx && !dy || keys.some(key => now[key] === null)) return {};
-      const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, now, stops), round = shape === "Angular";
-      const angle = round && atan2(from.x + dx - middle[0], from.y + dy - middle[1]) - atan2(from.x - middle[0], from.y - middle[1]), spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;
+    move(event) {
+      const { position, size } = event.inputs, extent = pixels(size);
+      return position && extent ? shifted(event, extent) : {};
+    },
+    pull(event) {
+      const { config, start: { shape, stops: kept }, inputs, connected, data: { i }, dx, dy, moved, settled, turned } = event, { position, rotation, scale } = inputs;
+      const size = pixels(inputs.size), shade = ramp(inputs, connected, kept);
+      if (!size || !(i < shade?.stops.length) || !dx && !dy || [position, rotation, scale].includes(null)) return {};
+      const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, inputs, stops), round = shape === "Angular";
+      const [x, y] = minus(within(spots[i]), middle), angle = round && atan2(x + dx, y + dy) - atan2(x, y), spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;
       const [forward, aside] = round ? [spin, 0] : shape === "Radial" ? [dx, dy] : [dx * way[0] - dy * way[1], dx * way[1] + dy * way[0]];
-      const held = grabbed(spots.map(within), stops, from, forward, aside), move = () => free("position") ? { position: [dx, -dy].map((n, i) => moved(now.position[i], n, 1 / unit, { stops: [0] })) } : {};
-      if (held === undefined || !held && shape === "Radial") return move();
+      const held = grabbed(spots.map(within), stops, i, forward, aside);
       if (held > 0 && held < last) {
         const reach = round ? 2 * PI * arm : long, name = used[held], turn = round && Math.round((config.stops[name] ?? stops[held]) - stops[held] - forward / reach);
         const place = reach ? moved(stops[held], forward + turn * reach, 1 / reach, { min: stops[held - 1], max: stops[held + 1] }) : stops[held];
-        return { stops: { ...start.stops, [name]: place } };
+        return { stops: { ...kept, [name]: place } };
       }
-      if (round) return free("rotation") ? { rotation: turned(now.rotation + spin / arm * degrees, config.rotation) } : {};
-      if (shape === "Radial") return free("scale") ? { scale: moved(now.scale, dx, 1 / unit / spanOf(size, shape, way), { min: 0, stops: [1] }) } : {};
-      const side = held ? 1 : -1, half = side * long / unit / 2, tip = now.position.map((n, i) => n + half * way[i] + [dx, -dy][i] / unit);
-      const still = free("position") ? now.position.map((n, i) => n - half * way[i]) : now.position, to = tip.map((n, i) => side * (n - still[i]));
-      const rotation = free("rotation") ? turned(atan2(to[1], to[0]) * degrees, config.rotation) : now.rotation, next = wayOf(rotation);
+      if (round) return { rotation: turned(rotation + spin / arm * degrees, config.rotation) };
+      if (shape === "Radial") return held ? { scale: moved(scale, dx, 1 / unit / spanOf(size, shape, way), { min: 0, stops: [1] }) } : shifted(event, size);
+      const free = key => !connected.includes(key), side = held ? 1 : -1, half = side * long / unit / 2;
+      const still = position.map((n, i) => free("position") ? n - half * way[i] : n), to = position.map((n, i) => side * (n + half * way[i] + [dx, -dy][i] / unit - still[i]));
+      const lean = free("rotation") ? turned(atan2(to[1], to[0]) * degrees, config.rotation) : rotation, next = wayOf(lean);
       const span = spanOf(size, shape, next), whole = max(0, to[0] * next[0] + to[1] * next[1]) * (free("position") ? 1 : 2);
-      const scale = free("scale") ? settled(whole / span, 1 / unit / span, [1]) : now.scale;
-      return {
-        ...free("rotation") && { rotation }, ...free("scale") && { scale },
-        ...free("position") && { position: still.map((n, i) => settled(n + side * scale * span * next[i] / 2, 1 / unit, [0])) },
-      };
+      const times = free("scale") ? settled(whole / span, 1 / unit / span, [1]) : scale;
+      return { rotation: lean, scale: times, position: still.map((n, i) => settled(n + side * times * span * next[i] / 2, 1 / unit, [0])) };
     },
   },
   display(context) {
     const { ports, output, config: { shape, stops } } = context, image = output("image"), size = instruments.sample(context, "size"), extent = pixels(size);
     const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value])), connected = Object.keys(ports).filter(name => ports[name].connected);
     const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, connected, stops);
-    const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null)), { ivory } = instruments;
-    const held = shown && shape !== "Corners" && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1, wired = ports.position.connected;
+    const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));
+    const held = shown && shape !== "Corners" && shade.stops.length > 1 && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1;
+    const [placed, turned, scaled] = keys.map(key => ports[key].connected), tied = { Linear: turned && scaled, Radial: scaled, Angular: turned }[shape];
+    const locked = i => !(i % last) && (shape === "Radial" && !i ? placed : tied);
+    const order = held ? held.spots.map((_, i) => i).sort((a, b) => (a % last ? 0 : 1) - (b % last ? 0 : 1) || b - a) : [];
     const panel = instruments.picturePanel(null, {
       ...face, note: shown ? "" : "—", of: image,
       paint(p) {
@@ -127,16 +130,15 @@ export default {
         p.draw.checks(center[0] - w / 2, center[1] - h / 2, w, h, 6);
         if (image) p.draw.image(image, center[0] - w / 2, center[1] - h / 2, w, h);
         if (!held) return;
-        const { middle: [x, y], long, spots } = held, circle = r => r < 1e5 ? `M${x - r} ${y}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z` : "";
-        const line = shape === "Angular" ? circle(arm) + `M${x} ${y}L${spots[0].join(" ")}` : `M${spots[0].join(" ")}L${spots[last].join(" ")}` + (shape === "Radial" ? circle(long) : "");
-        p.path(line, slack, 4);
-        p.path(line, ivory, 1.6);
-        if (shape !== "Radial") pin(p, [x, y], { r: 6, locked: wired, cross: true });
-        const order = spots.map((_, i) => i).sort((a, b) => (a % last ? 0 : 1) - (b % last ? 0 : 1) || b - a);
-        for (const i of order) drop(p, within(spots[i]), shade.colors[i], i % last ? 6 : 7.5);
+        const { middle, long, spots } = held;
+        p.guide(shape === "Angular" ? gp.oval(middle, arm) + gp.trail([middle, spots[0]]) : gp.trail([spots[0], spots[last]]) + (shape === "Radial" && long < 1e5 ? gp.oval(middle, long) : ""), tied ? instruments.mint : instruments.ivory);
+        if (shape !== "Radial") pin(p, middle, { r: 6, locked: placed, cross: true });
+        for (const i of order) drop(p, within(spots[i]), shade.colors[i], i % last ? 6 : 7.5, locked(i));
       },
-      grips: held ? [gp.div().absolute().inset(0).cursor(wired ? "default" : "grab").onDrag(ui.action("pull"))
-        .children(held.spots.map(spot => within(spot)).map(([x, y]) => gp.div().absolute().left(x - 11).top(y - 11).size(22).rounded(11).cursor("grab").hover({ bg: "#ffffff30" })))] : [],
+      grips: held ? [
+        gp.div().absolute().inset(0).onDrag(!placed && ui.action("move")),
+        ...order.map(i => instruments.grip(within(held.spots[i]), !locked(i) && "pull", { i })),
+      ] : [],
     });
     return [
       ui.ports(panel, { output: "image" }),

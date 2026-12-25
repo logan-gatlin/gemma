@@ -1,0 +1,1 @@
+{"show": {"node": "@Bloom", "port": "image", "inputs": {"shader.image": {"node": "@town", "inputs": {"night": true}}}}}

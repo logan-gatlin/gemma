@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@measure",
+    "inputs": {"image": {"node": "@balloon"}, "measured": {"node": "image-size", "port": "size", "inputs": {"image": {"node": "@balloon"}}}}
+  }
+}

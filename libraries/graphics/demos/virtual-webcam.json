@@ -1,0 +1,10 @@
+{
+  "show": {
+    "node": "@call",
+    "inputs": {
+      "image": {"node": "@landscape"},
+      "two": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}},
+      "three": {"node": "@cat", "inputs": {"back": [0.984, 0.863, 0.769]}}
+    }
+  }
+}

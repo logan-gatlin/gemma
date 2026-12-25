@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@billboard"},
+      "image": {
+        "node": "corner-pin",
+        "port": "image",
+        "config": {"corners": [[-390, 300], [400, 170], [400, -140], [-390, -220]]},
+        "inputs": {"image": {"node": "@landscape"}}
+      }
+    }
+  }
+}

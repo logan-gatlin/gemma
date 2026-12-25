@@ -48,13 +48,13 @@ function materials({ draw, path, line }) {
     draw.rect(x + 1, y + 1, ends, height - 2, { fill: linear("#060b0dc0", "#060b0d00", 90) });
     draw.rect(x + width - 1 - ends, y + 1, ends, height - 2, { fill: linear("#060b0d00", "#060b0dc0", 90) });
   }
-  function tape(x, y, width, height, { pitch = 12, origin = x + 9 } = {}) {
-    draw.rect(x, y, width, height, { fill: linear("#f7f3e4", "#ebe6d2") });
+  function tape(x, y, width, height, { pitch = 12, origin = x + 9, locked } = {}) {
+    draw.rect(x, y, width, height, { fill: locked ? linear("#101a1e", "#243537") : linear("#f7f3e4", "#ebe6d2") });
     let holes = "";
     for (let at = origin + pitch * Math.ceil((x - 2 - origin) / pitch); at < x + width + 2; at += pitch)
       for (const edge of [y + 5, y + height - 5])
         holes += `M${Math.round(100 * (at - 2)) / 100} ${edge}a2 2 0 0 1 4 0a2 2 0 0 1-4 0Z`;
-    draw.path(holes, { fill: "#1a2123" });
+    draw.path(holes, { fill: locked ? "#070c0e" : "#1a2123" });
   }
   function shutter(x, y, width, height, { slat = 8, shade = 6 } = {}) {
     draw.rect(x, y, width, height, { fill: "#39454a", shadow: cast(1.4) });
@@ -63,5 +63,26 @@ function materials({ draw, path, line }) {
     draw.rect(x, y, shade, height, { fill: linear("#060b0dc0", "#060b0d00", 90) });
     draw.rect(x + width - shade, y, shade, height, { fill: linear("#060b0d00", "#060b0dc0", 90) });
   }
-  return { cast, rod, wire, disc, screw, opening, lip, tape, shutter };
+  const still = { edge: "#0c1517", fill: "#17302f" };
+  function driven(d) {
+    draw.path(d, { stroke: still.edge, strokeWidth: 3.6, round: true });
+    draw.path(d, { fill: still.fill, stroke: host.mint, strokeWidth: 1.2, round: true });
+  }
+  function handle(x, y, width, height, radius, locked, color) {
+    const { ivory, mint } = host, lay = (by, look) => draw.rect(x + by, y + by, width - 2 * by, height - 2 * by, { radius: Math.max(0, radius - by), ...look });
+    if (locked) {
+      lay(0, { fill: still.edge });
+      lay(0.9, { fill: still.fill, stroke: mint, strokeWidth: 1.2 });
+    } else {
+      lay(0, { fill: "#0f1416", ...(!color && { shadow: cast(1.3) }) });
+      lay(color ? 1.4 : 0.9, { fill: color ? linear(gp.blend(color, "#ffffff", 0.4), color) : linear("#626d72", "#1a2023") });
+    }
+    return locked ? mint : ivory;
+  }
+  function bead([x, y], r, locked, color) {
+    const ink = handle(x - r, y - r, 2 * r, 2 * r, r, locked, color);
+    if (locked && color) draw.circle(x, y, 0.32 * r, { fill: ink });
+    return ink;
+  }
+  return { cast, rod, wire, disc, screw, opening, lip, tape, shutter, driven, handle, bead };
 }

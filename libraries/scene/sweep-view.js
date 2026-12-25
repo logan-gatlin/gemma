@@ -93,12 +93,13 @@ const middle = die / 2, seat = 23, hole = 17.5;
 export function dieFace(config, profile, rotation, locked) {
   const { x, y, caps, walls } = profile ? profiles(profile, config) : { x: [], y: [], caps: [], walls: [] };
   return instruments.face(die, die, p => {
-    const { draw, path, disc } = p;
+    const { draw, path, disc } = p, { mint } = instruments;
     const on = (far, degrees) => [middle + far * cos(degrees * PI / 180), middle - far * sin(degrees * PI / 180)];
     disc(middle, middle, 29);
     path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 26 : 28, 15 * i)])).join(""), "#4d585c", 1);
     draw.circle(middle, middle, seat, { fill: "#20272a" });
-    disc(middle, middle, seat - 1, locked ? "steel" : "brass", { shadow: false });
+    if (locked) p.handle(middle - seat + 1, middle - seat + 1, 2 * seat - 2, 2 * seat - 2, seat - 1, true);
+    else disc(middle, middle, seat - 1, "brass", { shadow: false });
     if (rotation === null) return;
     const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(rotation * PI / 180) * scale);
     const at = point => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];
@@ -106,7 +107,7 @@ export function dieFace(config, profile, rotation, locked) {
     if (cut) draw.path(cut, { fill: "#0e1416", stroke: "#fff6dc90", strokeWidth: 0.8 });
     const slits = thinned(walls.filter(wall => wall.open).map(({ stops }) => stops.map(stop => at(stop.point)))).map(gp.trail).join("");
     if (slits) path(slits, "#fff6dc90", 4), path(slits, "#0e1416", 2.6);
-    if (cut || slits) draw.circle(middle, middle, 1.5, { fill: instruments.mint });
-    path(gp.trail([on(seat - 4.2, rotation), on(seat - 1.6, rotation)]), "#d8402c", 2.4);
+    if (cut || slits) draw.circle(middle, middle, 1.5, { fill: mint });
+    path(gp.trail([on(seat - 4.2, rotation), on(seat - 1.6, rotation)]), locked ? mint : "#d8402c", 2.4);
   });
 }

@@ -1,0 +1,9 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@landscape"},
+      "after": {"node": "@Screen Colors to Light", "port": "image", "inputs": {"image": {"node": "@landscape"}}}
+    }
+  }
+}

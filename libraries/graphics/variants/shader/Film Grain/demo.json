@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@balloon"},
+      "after": {
+        "node": "@Film Grain",
+        "port": "image",
+        "config": {"strength": 0.75, "grain": 6},
+        "inputs": {"image": {"node": "@balloon"}}
+      }
+    }
+  }
+}

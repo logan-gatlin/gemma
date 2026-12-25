@@ -9,7 +9,7 @@ function gains(position) {
 }
 
 function scene(position, free, sounding) {
-  const { mint, amber, low, grid, glass } = instruments, { x, y, r } = ear, color = sounding ? mint : low;
+  const { mint, amber, low, grid } = instruments, { x, y, r } = ear, color = sounding ? mint : low;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.path(`M${x - reach} ${y}A${reach} ${reach} 0 0 1 ${x + reach} ${y}`, grid, 1.4);
@@ -27,9 +27,7 @@ function scene(position, free, sounding) {
     p.draw.circle(x, y, r, { fill: gp.linear("#8d979a", "#4a5458") });
     p.draw.path(`M${x - 5} ${y - r + 1.5}L${x} ${y - r - 6}L${x + 5} ${y - r + 1.5}Z`, { fill: "#8d979a" });
     for (const sign of [-1, 1]) p.draw.rect(x + sign * (r + 0.5) - 2.5, y - 6, 5, 12, { radius: 2.5, fill: "#b7c1c3" });
-    if (position === null) return;
-    p.draw.circle(...at, 7.5, { fill: glass });
-    p.draw.circle(...at, 5.6, { fill: free ? amber : low });
+    if (position !== null) p.bead(at, 7.5, !free, amber);
   });
 }
 
@@ -56,9 +54,8 @@ export default {
   display(context) {
     const { ports } = context, held = instruments.sample(context, "pan"), free = !ports.pan.connected;
     const face = scene(held === null ? null : clamp(held, -1, 1), free, ports.sound.value !== null);
-    if (free) face.cursor("ew-resize").onDrag(ui.action("swing"));
     return [
-      instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
+      instruments.mount(ui.fixed(width, height, face.cursor("ew-resize").onDrag(free && ui.action("swing"))), { sound: height / 2 }, { sound: height / 2 }),
       ui.number("pan", { min: -1, max: 1, step: 0.01 }),
     ];
   },

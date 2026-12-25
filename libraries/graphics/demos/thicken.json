@@ -1,0 +1,45 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {
+        "node": "@over",
+        "inputs": {
+          "under": {
+            "node": "@over",
+            "inputs": {
+              "under": {"node": "@plain", "inputs": {"tint": [0.11, 0.294, 0.49]}},
+              "image": {
+                "node": "recolor",
+                "port": "image",
+                "config": {"color": [[1, 0.773, 0.18], [1, 0.773, 0.18]]},
+                "inputs": {
+                  "image": {
+                    "node": "thicken",
+                    "port": "image",
+                    "config": {"amount": 64},
+                    "inputs": {"image": {"node": "@cat", "inputs": {"clear": true}}}
+                  }
+                }
+              }
+            }
+          },
+          "image": {
+            "node": "recolor",
+            "port": "image",
+            "config": {"color": [[1, 0.98, 0.95], [1, 0.98, 0.95]]},
+            "inputs": {
+              "image": {
+                "node": "thicken",
+                "port": "image",
+                "config": {"amount": 30},
+                "inputs": {"image": {"node": "@cat", "inputs": {"clear": true}}}
+              }
+            }
+          }
+        }
+      },
+      "image": {"node": "@cat", "inputs": {"clear": true}}
+    }
+  }
+}

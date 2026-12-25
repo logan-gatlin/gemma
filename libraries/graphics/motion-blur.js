@@ -1,6 +1,6 @@
-import { input, instruments, number, texture, ui, union, vector, vectors } from "@gemma/core";
-import { grip, pin } from "./board.js";
-import { lever, middle, slack } from "./ring.js";
+import { gp, input, instruments, number, texture, ui, union, vector, vectors } from "@gemma/core";
+import { hub, pin } from "./board.js";
+import { lever, middle } from "./ring.js";
 import { smearer } from "./smear.js";
 import { stream } from "./stream.js";
 import { pushOf, reachOf } from "./warp.js";
@@ -46,19 +46,16 @@ export default {
   },
   display(context) {
     const { ports, output } = context, image = ports.image.value, motion = instruments.sample(context, "motion"), locked = ports.motion.connected;
-    const shown = image && motion && !motion.texture, [x, y] = middle, away = shown && tipOf(motion, image), color = locked ? instruments.ivory : instruments.amber;
+    const shown = image && motion && !motion.texture, [x, y] = middle, away = shown && tipOf(motion, image), color = locked ? instruments.mint : instruments.amber;
     const tip = shown && [x + away[0], y + away[1]], angle = shown && atan2(away[1], away[0]);
     const arrow = shown ? {
       paint(p) {
-        const shaft = `M${x - away[0]} ${y - away[1]}L${tip.join(" ")}`;
-        p.path(shaft, slack, 4.6);
-        p.path(shaft, color, 2);
-        p.draw.circle(x, y, 3.4, { fill: slack });
-        p.draw.circle(x, y, 2.4, { fill: color });
+        p.guide(gp.trail([[x - away[0], y - away[1]], tip]), color, 2);
+        hub(p, middle, color);
         p.head([tip[0] + 8.5 * cos(angle), tip[1] + 8.5 * sin(angle)], angle, color);
         pin(p, tip, { locked, dot: instruments.amber });
       },
-      grips: locked ? [] : [grip(tip, "aim", 13)],
+      grips: [instruments.grip(tip, !locked && "aim")],
     } : {};
     return [
       ui.ports(instruments.picturePanel(output("image"), arrow), { input: "image", output: "image" }),

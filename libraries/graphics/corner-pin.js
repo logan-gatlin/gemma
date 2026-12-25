@@ -1,5 +1,5 @@
 import { array, gp, input, instruments, integer, texture, ui, vector } from "@gemma/core";
-import { clip, grip, pin } from "./board.js";
+import { clip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { copies, scaled } from "./resample.js";
 
@@ -112,20 +112,17 @@ export default {
       paint(p) {
         if (!shown) return;
         const [w, h] = [image.texture.width, image.texture.height].map(n => max(1, n * scale)), frame = [center[0] - w / 2, center[1] - h / 2, w, h];
-        const { amber, ivory, red } = instruments;
+        const { amber, ivory, mint, red } = instruments, ink = locked ? mint : amber;
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
         p.draw.rect(...frame, { stroke: ivory, strokeWidth: 1.4 });
-        for (const line of clip([...spots, spots[0]], face)) {
-          p.path(gp.trail(line), "#0b1013b0", 3.6);
-          p.path(gp.trail(line), whole ? amber : red, 1.6);
-        }
+        for (const line of clip([...spots, spots[0]], face)) p.guide(gp.trail(line), whole ? ink : red);
         if (!whole) p.text(center[0], face.height - 8, trouble(points), red, 12);
-        pins.forEach((at, i) => hypot(at[0] - spots[i][0], at[1] - spots[i][1]) > 1 && p.path(gp.trail([spots[i], at]), amber + "90", 1));
+        pins.forEach((at, i) => hypot(at[0] - spots[i][0], at[1] - spots[i][1]) > 1 && p.path(gp.trail([spots[i], at]), ink + "90", 1));
         pins.forEach((at, i) => pin(p, at, { locked, dot: i === selected ? amber : ivory }));
-        if (!locked) p.draw.circle(...pins[selected], 9.5, { stroke: amber, strokeWidth: 1.8 });
+        p.draw.circle(...pins[selected], 9.5, { stroke: ink, strokeWidth: 1.8 });
       },
-      grips: shown && !locked ? [gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("move")), ...pins.map((at, i) => grip(at, "pull", 13, { i }))] : [],
+      grips: shown ? [gp.div().absolute().inset(0).onDrag(!locked && ui.action("move")), ...pins.map((at, i) => instruments.grip(at, "pull", { i }).cursor(locked ? "pointer" : "grab"))] : [],
     });
     return [
       instruments.mount(panel, { image: center[1] }, { image: center[1] }),

@@ -1,0 +1,10 @@
+{
+  "parts": {"soft": {"node": "blur", "port": "image", "config": {"radius": 7}, "inputs": {"image": {"node": "@town"}}}},
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@soft"},
+      "after": {"node": "@Sharpen", "port": "image", "config": {"strength": 4, "radius": 7}, "inputs": {"image": {"node": "@soft"}}}
+    }
+  }
+}

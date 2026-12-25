@@ -29,6 +29,16 @@ pub fn node(icon: &str, accent: u32) -> Result<Arc<RenderImage>, String> {
     render(icon, accent, SIZE, SIZE).map_err(|e| format!("icon: {e}"))
 }
 
+pub fn stencil(icon: &str, ink: u32) -> Result<Arc<RenderImage>, String> {
+    let drawn = node(icon, ink)?;
+    let size = drawn.size(0);
+    let mut bytes = drawn.as_bytes(0).expect("a drawn icon").to_vec();
+    for pixel in bytes.as_chunks_mut::<4>().0 {
+        pixel[..3].copy_from_slice(&ink.to_le_bytes()[..3]);
+    }
+    Ok(framed(size.width.0 as u32, size.height.0 as u32, bytes))
+}
+
 pub fn render(
     icon: &str,
     accent: u32,
@@ -84,6 +94,10 @@ pub fn texture(pixmap: tiny_skia::Pixmap) -> Arc<RenderImage> {
             }
         }
     }
+    framed(width, height, bytes)
+}
+
+fn framed(width: u32, height: u32, bytes: Vec<u8>) -> Arc<RenderImage> {
     let bgra = image::RgbaImage::from_raw(width, height, bytes).unwrap();
     Arc::new(RenderImage::new(vec![image::Frame::new(bgra)]))
 }

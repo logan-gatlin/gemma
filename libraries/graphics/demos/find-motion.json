@@ -1,0 +1,31 @@
+{
+  "parts": {
+    "moving": {
+      "node": "@movers",
+      "inputs": {
+        "part": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Divide"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Mod"},
+              "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+            },
+            "b": 3
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@arrows",
+    "inputs": {
+      "image": {"node": "@moving"},
+      "motionMap": {"node": "find-motion", "port": "motionMap", "inputs": {"image": {"node": "@moving"}}}
+    }
+  },
+  "from": 0.5
+}

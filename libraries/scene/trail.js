@@ -1,8 +1,8 @@
-import { array, createPoints, input, number, plural, ui, union, vector } from "@gemma/core";
+import { array, createPoints, input, number, ui, union, vector } from "@gemma/core";
 import { solidScreen } from "./copies-screen.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { spot, spots } from "./places.js";
-import { portrait, width } from "./portrait.js";
+import { portrait } from "./portrait.js";
 import { linesShape } from "./shapes.js";
 import { bare, trailed } from "./tails.js";
 
@@ -58,8 +58,7 @@ export default {
   display(context) {
     const { ports: { points }, report, error } = context;
     return [ui.column([
-      ui.ports(ui.readout(points.value && plural(points.value.length, "point"), { width }), { input: "points" }),
-      ui.ports(solidScreen(report, { preview: !points.connected, error }), { output: "lines" }),
+      ui.ports(solidScreen(report, { preview: !points.connected, error }), { input: "points", output: "lines" }),
       ui.number("duration", { format: "duration", min: 0, max: longest }),
       ui.number("width", { min: 0, step: 0.1 }),
     ])];

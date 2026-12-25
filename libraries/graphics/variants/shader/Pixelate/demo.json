@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}},
+      "after": {
+        "node": "@Pixelate",
+        "port": "image",
+        "config": {"pixel": 48},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [1, 0.773, 0.18]}}}
+      }
+    }
+  }
+}

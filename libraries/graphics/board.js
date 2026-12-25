@@ -98,15 +98,17 @@ export function outline({ draw }, path, { matrix }, size, color, { trace = false
     for (let i = 0; i < line.length - 1; i += 4000) draw.path(gp.trail(line.slice(i, i + 4001)), stroke);
 }
 
-export function pin({ draw, line, cast }, [x, y], { r = 6.5, locked = false, cross = false, dot = instruments.ivory } = {}) {
-  const { linear } = gp;
-  draw.circle(x, y, r, { fill: locked ? "#6f7c80" : "#0f1416", shadow: cast(1.3) });
-  draw.circle(x, y, r - 0.9, { fill: locked ? linear("#e4e9e9", "#98a4a8") : linear("#626d72", "#1a2023") });
-  const color = locked ? "#59666b" : dot;
+export function pin({ draw, line, bead }, [x, y], { r = 6.5, locked = false, cross = false, dot = instruments.ivory } = {}) {
+  const ink = bead([x, y], r, locked), color = locked ? ink : dot;
   if (cross) {
     line(x - r * 0.5, y, x + r * 0.5, y, color, 1.5);
     line(x, y - r * 0.5, x, y + r * 0.5, color, 1.5);
   } else draw.circle(x, y, r * 0.33, { fill: color });
+}
+
+export function hub({ draw }, [x, y], color) {
+  draw.circle(x, y, 3.4, { fill: "#0b1013b0" });
+  draw.circle(x, y, 2.4, { fill: color });
 }
 
 function stepped(squares, square, by) {
@@ -124,11 +126,7 @@ function key(label, press) {
   }, { width: 26, height: 19 });
   return gp.div().absolute().size(26, 19).child(face)
     .child(gp.div().absolute().inset(0).rounded(4).hover({ bg: "#ffffff30" }).active({ bg: "#0b101330" }))
-    .cursor("pointer").onPress(press);
-}
-
-export function grip([x, y], action, r = 11, data) {
-  return gp.div().absolute().left(x - r).top(y - r).size(2 * r).cursor("grab").onDrag(ui.action(action, data));
+    .onPress(press);
 }
 
 export function slats() {

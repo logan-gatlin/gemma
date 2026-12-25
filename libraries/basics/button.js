@@ -32,6 +32,6 @@ export default {
   outputs: { pressed: [boolean(), "On while the button is held down."] },
   execute: ({ config }) => ({ pressed: config.pressed }),
   display({ config }) {
-    return [ui.ports(ui.fixed(size, size, plunger(config.pressed).cursor("pointer").onPress(ui.hold("pressed"))), { output: "pressed" })];
+    return [ui.ports(ui.fixed(size, size, plunger(config.pressed).onPress(ui.hold("pressed"))), { output: "pressed" })];
   },
 };

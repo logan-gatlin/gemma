@@ -1,0 +1,23 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {
+        "node": "@over",
+        "inputs": {"under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}}, "image": {"node": "@fringed"}}
+      },
+      "after": {
+        "node": "@over",
+        "inputs": {
+          "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+          "image": {
+            "node": "@Clean Edges",
+            "port": "image",
+            "config": {"width": 26, "tighten": 0.5},
+            "inputs": {"image": {"node": "@fringed"}}
+          }
+        }
+      }
+    }
+  }
+}

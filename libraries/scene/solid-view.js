@@ -1,7 +1,6 @@
 import { gp, instruments, ui, vectors } from "@gemma/core";
 import { behind, counts, orbit, scaleBar, shade } from "./orbit.js";
 import { digits } from "./viewer.js";
-import { grip } from "@gemma/graphics/board.js";
 
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 const width = 322, height = 228, center = [width / 2, 106], radius = 94;
@@ -237,7 +236,7 @@ function picture(eye, bodies, sorted) {
 }
 
 export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], measure) {
-  const { amber, tint } = instruments, { linear } = gp;
+  const { amber, tint } = instruments;
   const panel = instruments.face(width, height, p => {
     const { draw } = p;
     p.well(0, 0, width, height);
@@ -247,21 +246,18 @@ export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], 
     if (scale) scaleBar(p, scale);
     measure?.(p);
     p.note(note);
-    handles.forEach(({ at: [x, y], way }, i) => {
+    handles.forEach(({ at: [x, y], way, action }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
-      if (!way) {
-        draw.circle(x, y, 5.6, { fill: "#12191b" });
-        draw.circle(x, y, 4.4, { fill: linear(tint(amber, 0.4), amber) });
-        return;
-      }
+      if (!way) return p.bead([x, y], 5.8, !action, amber);
       const head = gp.trail([[8, 0], [-4.5, 6], [-2, 0], [-4.5, -6]]
         .map(([far, side]) => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
+      if (!action) return p.driven(head);
       draw.path(head, { fill: "#12191b", stroke: "#12191b", strokeWidth: 2.6, round: true });
       draw.path(head, { fill: tint(amber, 0.15) });
     });
   });
   const glass = gp.div().sizeFull().relative()
-    .child(gp.div().absolute().inset(0).child(panel).cursor("grab").onDrag(ui.action("look")))
-    .children(handles.map(({ at, action }) => grip(at, action, 9)));
+    .child(gp.div().absolute().inset(0).child(panel).onDrag(ui.action("look")))
+    .children(handles.map(({ at, action }) => instruments.grip(at, action, undefined, 18)));
   return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

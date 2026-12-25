@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@car",
+    "inputs": {"under": {"node": "motion-blur", "port": "image", "config": {"motion": [260, 0]}, "inputs": {"image": {"node": "@town"}}}}
+  }
+}

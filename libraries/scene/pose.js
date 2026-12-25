@@ -1,6 +1,6 @@
 import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
-import { around, blank, board, grip, hairline, picture, pin, view } from "@gemma/graphics/board.js";
+import { around, blank, board, hairline, picture, pin, view } from "@gemma/graphics/board.js";
 import { boxOf, frozen, memo } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
@@ -104,7 +104,7 @@ function flat({ from, by, drawing, fault }, strength, { preview, locked, hold })
     hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
     pin(p, rod[1], { locked });
-  }, note || locked ? [] : [grip(rod[1], "move")]);
+  }, note ? [] : [instruments.grip(rod[1], !locked && "move")]);
 }
 
 function gapOf(position) {
@@ -175,9 +175,8 @@ export default {
     look: lookAround,
     move({ start, inputs, connected, dx, dy, settled }) {
       const given = connected.includes("items") ? inputs.items : specimen();
-      const values = Object.fromEntries(settings.map(key => [key, connected.includes(key) ? inputs[key] : start[key]]));
-      if (!given || !dx && !dy || lacks(values, connected)) return {};
-      const from = piecesOf(given), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], unit = 1 / at.scale;
+      if (!given || !dx && !dy || lacks(inputs, connected)) return {};
+      const from = piecesOf(given), { at } = stage(from, changeOf(inputs)), own = from.at(-1)?.position ?? [0, 0], unit = 1 / at.scale;
       const [x, y] = [dx, -dy].map((way, axis) => {
         const half = ([width, height][axis] / 2 - 8) * unit, low = at.center[axis] - half - own[axis];
         return way ? settled(max(low, min(low + 2 * half, start.move[axis] + way * unit)), unit) : start.move[axis];

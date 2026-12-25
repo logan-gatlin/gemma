@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@cat", "inputs": {"back": [0.247, 0.447, 0.706]}},
+      "after": {
+        "node": "@Emboss",
+        "port": "image",
+        "config": {"depth": 8, "strength": 1.5, "colors": 0.35},
+        "inputs": {"image": {"node": "@cat", "inputs": {"back": [0.247, 0.447, 0.706]}}}
+      }
+    }
+  }
+}

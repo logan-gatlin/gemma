@@ -1,0 +1,22 @@
+{
+  "parts": {
+    "rough": {
+      "node": "@Film Grain",
+      "port": "image",
+      "config": {"strength": 0.22, "grain": 3},
+      "inputs": {"image": {"node": "@cat", "inputs": {"back": [0.565, 0.718, 0.878]}}}
+    }
+  },
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@rough"},
+      "after": {
+        "node": "surface-blur",
+        "port": "image",
+        "config": {"radius": 18, "tolerance": 0.45},
+        "inputs": {"image": {"node": "@rough"}}
+      }
+    }
+  }
+}

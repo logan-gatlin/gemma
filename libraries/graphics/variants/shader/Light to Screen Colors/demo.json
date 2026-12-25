@@ -1,0 +1,9 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@balls"},
+      "after": {"node": "@Light to Screen Colors", "port": "image", "inputs": {"image": {"node": "@balls"}}}
+    }
+  }
+}

@@ -1,8 +1,8 @@
 import { gp, input, instruments, number, role, texture, ui, vectors } from "@gemma/core";
-import { grip, pin } from "./board.js";
+import { hub, pin } from "./board.js";
 import { lens } from "./lens.js";
 import { paintedOf } from "./pass.js";
-import { lever, middle, polar, slack } from "./ring.js";
+import { heads, lever, middle, polar } from "./ring.js";
 
 const { cos, min, PI, round, sin } = Math;
 const { minus, plus } = vectors;
@@ -33,8 +33,8 @@ export default {
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   },
   actions: {
-    pull({ config, start: { radius, rotation }, inputs: { image }, dx, dy, moved, turned }) {
-      if (!image || !dx && !dy) return {};
+    pull({ config, inputs: { image, radius, rotation }, dx, dy, moved, turned }) {
+      if ([image, radius, rotation].includes(null) || !dx && !dy) return {};
       const long = lever.armOf(radius, image), old = minus(at(long, rotation), middle), { grown, angle } = polar(old, plus(old, [dx, dy]));
       return {
         radius: moved(radius, grown, way => lever.radiusOf(long + way, image)),
@@ -45,25 +45,17 @@ export default {
   display(context) {
     const { ports, output, config } = context, image = ports.image.value, corners = cornersOf(config.blades);
     const [radius, rotation] = ["radius", "rotation"].map(key => instruments.sample(context, key));
-    const shown = image && radius !== null && rotation !== null, locked = ports.radius.connected || ports.rotation.connected;
-    const color = locked ? instruments.ivory : instruments.amber, long = shown && lever.armOf(radius, image), tip = shown && at(long, rotation);
+    const shown = image && radius !== null && rotation !== null, locked = ports.radius.connected && ports.rotation.connected;
+    const color = locked ? instruments.mint : instruments.amber, long = shown && lever.armOf(radius, image), tip = shown && at(long, rotation);
     const iris = shown && {
       paint(p) {
-        const [x, y] = middle, points = Array.from({ length: corners }, (_, i) => at(long, rotation + 360 * i / corners));
-        const hole = corners ? gp.trail(points, true) : `M${x - long} ${y}a${long} ${long} 0 0 1 ${2 * long} 0a${long} ${long} 0 0 1 ${-2 * long} 0Z`;
-        p.path(hole, slack, 4.4);
-        p.path(hole, color, 1.8);
-        p.path(`M${x} ${y}L${tip.join(" ")}`, slack, 4);
-        p.path(`M${x} ${y}L${tip.join(" ")}`, color, 1.8);
-        p.draw.circle(x, y, 3.4, { fill: slack });
-        p.draw.circle(x, y, 2.4, { fill: color });
-        if (!locked) for (const side of [0, 1]) {
-          const angle = (180 * side - 90 - rotation) * PI / 180;
-          p.head([tip[0] + 9 * cos(angle), tip[1] + 9 * sin(angle)], angle, color);
-        }
+        const points = Array.from({ length: corners }, (_, i) => at(long, rotation + 360 * i / corners));
+        p.guide((corners ? gp.trail(points, true) : gp.oval(middle, long)) + gp.trail([middle, tip]), color, 1.8);
+        hub(p, middle, color);
+        heads(p, tip, (-90 - rotation) * PI / 180, !ports.radius.connected, !ports.rotation.connected);
         pin(p, tip, { locked, dot: instruments.amber });
       },
-      grips: locked ? [] : [grip(tip, "pull", 13)],
+      grips: [instruments.grip(tip, !locked && "pull")],
     };
     return [
       instruments.mount(instruments.picturePanel(output("image"), iris || {}), { image: middle[1] - 30, radiusMap: middle[1] + 30 }, { image: middle[1] }),

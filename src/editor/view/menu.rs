@@ -462,11 +462,11 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let whose = match end {
-            Ok(socket) => Whose::Port(socket),
-            Err(wire) => Whose::Cable(wire),
+        let socket = match end {
+            Ok(socket) => socket,
+            Err(wire) => return self.open_choices(Whose::Cable(wire), at, window, cx),
         };
-        self.open_choices(whose, at, window, cx);
+        self.open_choices(Whose::Port(socket), at, window, cx);
         let nine = self.choices().map(|choices| self.nine(choices, cx));
         let tap = nine.is_some_and(|nine| {
             !matches!(

@@ -1,0 +1,110 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 700, 900], "target": [0, 20, 20]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 40, "size": [1020, 680]}}}
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "@Push by Picture",
+                    "port": "result",
+                    "config": {"height": 330},
+                    "inputs": {
+                      "image": {
+                        "node": "levels",
+                        "port": "image",
+                        "config": {"black": 0.4, "white": 1},
+                        "inputs": {
+                          "image": {
+                            "node": "@Noise",
+                            "port": "image",
+                            "config": {"scale": 230, "detail": 4, "position": [140, 60], "size": [512, 512]}
+                          }
+                        }
+                      },
+                      "mesh": {
+                        "node": "mesh",
+                        "port": "mesh",
+                        "config": {"shape": "Plane", "width": 900, "height": 700, "divisions": 200}
+                      }
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, -40, 0], "rotation": [-90, 0, 20]}},
+                  "material": {
+                    "node": "material",
+                    "port": "material",
+                    "inputs": {
+                      "image": {
+                        "node": "recolor",
+                        "port": "image",
+                        "config": {
+                          "color": [
+                            [0.247, 0.447, 0.706],
+                            [0.247, 0.447, 0.706],
+                            [0.976, 0.925, 0.851],
+                            [0.976, 0.925, 0.851],
+                            [1, 0.773, 0.18],
+                            [1, 0.773, 0.18],
+                            [1, 0.337, 0.22],
+                            [1, 0.337, 0.22],
+                            [1, 0.98, 0.95],
+                            [1, 0.98, 0.95]
+                          ],
+                          "stops": {
+                            "color0": 0,
+                            "color1": 0.4,
+                            "color2": 0.4,
+                            "color3": 0.45,
+                            "color4": 0.45,
+                            "color5": 0.56,
+                            "color6": 0.56,
+                            "color7": 0.68,
+                            "color8": 0.68,
+                            "color9": 1
+                          }
+                        },
+                        "inputs": {
+                          "image": {
+                            "node": "@Noise",
+                            "port": "image",
+                            "config": {"scale": 230, "detail": 4, "position": [140, 60], "size": [512, 512]}
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.1, "rotation": -60, "tilt": 35, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

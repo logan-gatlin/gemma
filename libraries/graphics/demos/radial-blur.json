@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@stick",
+    "inputs": {"image": {"node": "radial-blur", "port": "image", "config": {"spin": 38}, "inputs": {"image": {"node": "@pinwheel"}}}}
+  }
+}

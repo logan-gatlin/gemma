@@ -68,7 +68,7 @@ export default {
   outputs: { on: [boolean(), "Whether the switch is on."] },
   execute: ({ config }) => ({ on: config.on }),
   display({ config }) {
-    return [ui.ports(ui.fixed(size, size, lever(config.on).cursor("grab").onDrag(ui.flick("on"))), { output: "on" })];
+    return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];
   },
   description: "Switch between true and false", tags: ["logic", "toggle", "switch"],
 };

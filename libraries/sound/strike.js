@@ -132,7 +132,7 @@ export default {
     const down = config.startPressed || ports.start.value === true;
     return [
       instruments.mount(ui.fixed(width, height, strip(report?.starts ?? [], ports.sound.connected)), { sound: height / 2 }, { sound: height / 2 }),
-      ui.ports(ui.fixed(width, plate, pad(down, report?.struck ?? null).cursor("pointer").onPress(ui.hold("startPressed"))), { input: "start" }),
+      ui.ports(ui.fixed(width, plate, pad(down, report?.struck ?? null).onPress(ui.hold("startPressed"))), { input: "start" }),
     ];
   },
 };

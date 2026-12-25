@@ -49,7 +49,7 @@ function pad(beat) {
     text(x + 30, y + 5, "Tap", instruments.ink, 14, "start");
   });
   return ui.fixed(width, plate, gp.div().relative().size(width, plate).child(bed)
-    .child(gp.div().absolute().left(3).top(2).size(width - 6, plate - 6).cursor("pointer").active({ inset: { top: "4px" } }).onPress({ ...ui.action("tap"), joins: pause }).child(cap)));
+    .child(gp.div().absolute().left(3).top(2).size(width - 6, plate - 6).active({ inset: { top: "4px" } }).onPress({ ...ui.action("tap"), joins: pause }).child(cap)));
 }
 
 export default {

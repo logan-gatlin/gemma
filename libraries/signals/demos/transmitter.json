@@ -1,0 +1,50 @@
+{
+  "parts": {
+    "sent": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {"node": "list", "inputs": {"in0": [1, 0.337, 0.22], "in1": [1, 0.773, 0.18], "in2": [1, 0.98, 0.95]}},
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Floor"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Divide"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                },
+                "b": 1.0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@radio",
+    "inputs": {
+      "sent": {"node": "@sent"},
+      "heard": {
+        "node": "receiver",
+        "port": "value",
+        "config": {"receives": "color"},
+        "inputs": {
+          "value": {"node": "transmitter", "port": "value", "config": {"transmits": "color"}, "inputs": {"value": {"node": "@sent"}}}
+        }
+      },
+      "part": {"node": "clock", "port": "elapsed"},
+      "close": false
+    }
+  },
+  "seconds": 3,
+  "opens": 0.35
+}

@@ -79,7 +79,7 @@ export default {
     const { ports: { objects, obstacles, forces, floor }, report, error } = context, preview = !objects.connected;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const list = forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [];
-    const screen = solidScreen(report?.view ? report : null, { preview, error, floor: { level: report?.floor, free: !floor.connected } });
+    const screen = solidScreen(report?.view ? report : null, { preview, error, floor: { level: report?.floor, locked: floor.connected } });
     return [ui.row([
       ui.column([
         told("objects", report?.count >= 0 && plural(report.count, "object")),

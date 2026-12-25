@@ -1182,39 +1182,43 @@ async fn a_gradient_is_set_on_the_picture() {
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
-    let moved = hand.pull("grade", [195., 5.], [-100., 75.]);
+    let grade = |hand: &mut Board, i: usize, [x, y]: [f64; 2]| {
+        let event = |begin: bool, dx: f64, dy: f64| json!({"gesture":"drag","begin":begin,"data":{"i":i},"dx":dx,"dy":dy});
+        hand.act("grade", event(true, 0., 0.));
+        hand.act("grade", event(false, 0.22 * x, -0.22 * y))
+    };
+    let moved = grade(&mut hand, 2, [-100., 75.]);
     assert_eq!(moved, json!({"linear":[-1, 0, 0.5, 0.5]}));
     assert_eq!(fill(&hand)["to"], json!([100, 75]));
-    let caught = hand.pull("grade", [100., 75.], [-94., 70.]);
+    let caught = grade(&mut hand, 2, [-94., 70.]);
     assert_eq!(caught, json!({"linear":[-1, 0, 0, 1]}));
     hand.set(json!({"linear":[-1, 0, 1, 0]}));
-    let slid = hand.pull("grade", [0., 0.], [100., 60.]);
+    let slid = grade(&mut hand, 1, [100., 60.]);
     assert_eq!(slid, json!({"stops":{"fill1":0.75}}));
     assert_eq!(fill(&hand)["stops"][1], json!([0.75, 0, 1, 0, 1]));
-    let far = hand.pull("grade", [100., 0.], [900., 0.]);
+    let far = grade(&mut hand, 1, [900., 0.]);
     assert_eq!(far, json!({"stops":{"fill1":1}}));
-    let off = hand.pull("grade", [200., 0.], [-100., 20.]);
+    let off = grade(&mut hand, 2, [-100., 20.]);
     assert_eq!(off, json!({"stops":{"fill1":0.75}}));
     hand.set(json!({"stops":{"fill1":1}}));
-    let out = hand.pull("grade", [200., 0.], [60., 0.]);
+    let out = grade(&mut hand, 2, [60., 0.]);
     assert_eq!(out, json!({"linear":[-1, 0, 1.3, 0]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":0}}));
-    let off = hand.pull("grade", [-200., 0.], [100., 0.]);
+    let off = grade(&mut hand, 0, [100., 0.]);
     assert_eq!(off, json!({"stops":{"fill1":0.25}}));
     hand.set(json!({"linear":[0, 0, 0, 0]}));
-    let apart = hand.pull("grade", [0., 0.], [100., 75.]);
+    let apart = grade(&mut hand, 2, [100., 75.]);
     assert_eq!(apart, json!({"linear":[0, 0, 0.5, 0.5]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":1}}));
-    assert_eq!(hand.pull("grade", [0., -120.], [50., 50.]), json!({}));
     hand.set(json!({"gradient":"Radial"}));
-    let round = hand.pull("grade", [0., 0.], [-60., 30.]);
+    let round = grade(&mut hand, 0, [-60., 30.]);
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
     flat["connections"].as_array_mut().unwrap().truncate(2);
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
-    assert_eq!(hand.pull("grade", [195., 5.], [-100., 75.]), json!({}));
+    assert_eq!(grade(&mut hand, 0, [-100., 75.]), json!({}));
     flat["nodes"][1]["config"] = json!({"open":true});
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);

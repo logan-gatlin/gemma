@@ -1,0 +1,49 @@
+{
+  "show": {
+    "node": "composite",
+    "port": "image",
+    "config": {"mode": "Multiply"},
+    "inputs": {
+      "background": {
+        "node": "recolor",
+        "port": "image",
+        "config": {
+          "color": [
+            [1, 0.337, 0.22],
+            [1, 0.337, 0.22],
+            [1, 0.773, 0.18],
+            [1, 0.773, 0.18],
+            [0.976, 0.925, 0.851],
+            [0.976, 0.925, 0.851],
+            [0.565, 0.718, 0.878],
+            [0.565, 0.718, 0.878],
+            [0.247, 0.447, 0.706],
+            [0.247, 0.447, 0.706]
+          ],
+          "stops": {
+            "color0": 0,
+            "color1": 0.45,
+            "color2": 0.45,
+            "color3": 0.58,
+            "color4": 0.58,
+            "color5": 0.7,
+            "color6": 0.7,
+            "color7": 0.82,
+            "color8": 0.82,
+            "color9": 1
+          }
+        },
+        "inputs": {"image": {"node": "@Cells", "port": "shades", "config": {"scale": 190, "size": [1020, 680]}}}
+      },
+      "foreground": {
+        "node": "recolor",
+        "port": "image",
+        "config": {
+          "color": [[0.067, 0.161, 0.282], [0.067, 0.161, 0.282], [1, 0.98, 0.95], [1, 0.98, 0.95]],
+          "stops": {"color0": 0, "color1": 0.12, "color2": 0.16, "color3": 1}
+        },
+        "inputs": {"image": {"node": "@Cells", "port": "borders", "config": {"scale": 190, "size": [1020, 680]}}}
+      }
+    }
+  }
+}

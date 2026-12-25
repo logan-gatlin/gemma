@@ -1,0 +1,546 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.11, 0.294, 0.49]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {
+              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
+            }
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "trail",
+                    "port": "lines",
+                    "config": {"duration": 1.1, "width": 34},
+                    "inputs": {
+                      "points": {
+                        "node": "list",
+                        "inputs": {
+                          "in0": {
+                            "node": "list",
+                            "config": {"kind": "Vector"},
+                            "inputs": {
+                              "in0": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                          },
+                                          "b": 0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 400
+                                }
+                              },
+                              "in1": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+                                          },
+                                          "b": 0.0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 240
+                                }
+                              },
+                              "in2": 0
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
+                }
+              },
+              "in1": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 78, "height": 78, "depth": 78, "divisions": 48}
+                  },
+                  "transform": {
+                    "node": "transform-3d",
+                    "port": "transform",
+                    "inputs": {
+                      "position": {
+                        "node": "list",
+                        "config": {"kind": "Vector"},
+                        "inputs": {
+                          "in0": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                      },
+                                      "b": 0
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 400
+                            }
+                          },
+                          "in1": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+                                      },
+                                      "b": 0.0
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 240
+                            }
+                          },
+                          "in2": 40
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
+                }
+              },
+              "in2": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "trail",
+                    "port": "lines",
+                    "config": {"duration": 1.1, "width": 34},
+                    "inputs": {
+                      "points": {
+                        "node": "list",
+                        "inputs": {
+                          "in0": {
+                            "node": "list",
+                            "config": {"kind": "Vector"},
+                            "inputs": {
+                              "in0": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+                                          },
+                                          "b": 120
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 360
+                                }
+                              },
+                              "in1": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                          },
+                                          "b": 204.0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 230
+                                }
+                              },
+                              "in2": 0
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
+                }
+              },
+              "in3": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 78, "height": 78, "depth": 78, "divisions": 48}
+                  },
+                  "transform": {
+                    "node": "transform-3d",
+                    "port": "transform",
+                    "inputs": {
+                      "position": {
+                        "node": "list",
+                        "config": {"kind": "Vector"},
+                        "inputs": {
+                          "in0": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+                                      },
+                                      "b": 120
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 360
+                            }
+                          },
+                          "in1": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                      },
+                                      "b": 204.0
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 230
+                            }
+                          },
+                          "in2": 40
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
+                }
+              },
+              "in4": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "trail",
+                    "port": "lines",
+                    "config": {"duration": 1.1, "width": 34},
+                    "inputs": {
+                      "points": {
+                        "node": "list",
+                        "inputs": {
+                          "in0": {
+                            "node": "list",
+                            "config": {"kind": "Vector"},
+                            "inputs": {
+                              "in0": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                          },
+                                          "b": 250
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 280
+                                }
+                              },
+                              "in1": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Multiply"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "trig",
+                                    "port": "result",
+                                    "config": {"op": "Sin"},
+                                    "inputs": {
+                                      "angle": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Add"},
+                                        "inputs": {
+                                          "a": {
+                                            "node": "math",
+                                            "port": "result",
+                                            "config": {"op": "Multiply"},
+                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                          },
+                                          "b": 425.0
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "b": 250
+                                }
+                              },
+                              "in2": 0
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [0.565, 0.718, 0.878]}}
+                }
+              },
+              "in5": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "mesh",
+                    "port": "mesh",
+                    "config": {"shape": "Sphere", "width": 78, "height": 78, "depth": 78, "divisions": 48}
+                  },
+                  "transform": {
+                    "node": "transform-3d",
+                    "port": "transform",
+                    "inputs": {
+                      "position": {
+                        "node": "list",
+                        "config": {"kind": "Vector"},
+                        "inputs": {
+                          "in0": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                      },
+                                      "b": 250
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 280
+                            }
+                          },
+                          "in1": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                      },
+                                      "b": 425.0
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 250
+                            }
+                          },
+                          "in2": 40
+                        }
+                      }
+                    }
+                  },
+                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
+                }
+              }
+            }
+          },
+          "lights": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "sun",
+                "port": "light",
+                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
+              },
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
+            }
+          },
+          "surfaceShader": {
+            "node": "surface-shader",
+            "port": "surfaceShader",
+            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3
+}

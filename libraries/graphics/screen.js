@@ -57,7 +57,7 @@ export default {
       if (fault) instruments.complain(p, fault, width, height);
     });
     const presses = shown.map(m => gp.div().absolute().left(m.x).top(m.y).size(m.w, m.h)
-      .cursor("pointer").onPress(ui.window("monitor", m.id)));
+      .onPress(ui.window("monitor", m.id)));
     return [ui.ports(ui.fixed(width, height, gp.div().relative().size(width, height).children([face, ...presses])), { input: "image" })];
   },
 };

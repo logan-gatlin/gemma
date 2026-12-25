@@ -69,7 +69,7 @@ shot *args:
 demos *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; exec cargo run --quiet --locked -- demos "$@"'
+    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; cargo b --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- demos "$@"'
     exec {{ if burst == "" { "" } else { "burst --remote --" } }} bash -c "$render" demos "$@" 2> >(grep -v ^Warning: >&2)
 
 test:
