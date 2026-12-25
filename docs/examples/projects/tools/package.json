@@ -1,0 +1,7 @@
+{
+  "name": "gemma-project",
+  "type": "module",
+  "private": true,
+  "workspaces": ["libraries/*"],
+  "dependencies": { "warm-colors": "workspace:*" }
+}

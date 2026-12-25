@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dir, "../..");
 export const at = (...path) => join(root, ...path);
+export const source = () => process.env.GEMMA_DOCS || at("docs");
 export const text = path => readFileSync(path, "utf8");
 export const read = path => JSON.parse(text(path));
 export const families = ["graphics", "scene", "motion", "sound", "devices", "basics", "data", "math", "signals"]

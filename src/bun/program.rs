@@ -1,4 +1,4 @@
-use super::bun_command;
+use crate::bun_command;
 use crate::scripts::{Scripts, Texts, embedded_ui, wrapped};
 use sha2::{Digest, Sha256};
 use std::{
@@ -91,7 +91,7 @@ fn prepared(engine: &Texts) -> io::Result<PathBuf> {
 }
 
 impl Scripts {
-    pub(super) fn program(&self) -> Result<PathBuf, String> {
+    pub(crate) fn program(&self) -> Result<PathBuf, String> {
         static KNOWN: Mutex<Vec<(Texts, PathBuf)>> = Mutex::new(Vec::new());
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         let at = known.iter().position(|(engine, _)| *engine == self.engine);

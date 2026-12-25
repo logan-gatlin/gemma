@@ -1,26 +1,15 @@
+mod plug;
 mod sound;
 use super::plugs::Want;
 use super::stash::Saved;
 use super::*;
+pub(super) use plug::*;
 use sound::Click;
 use std::time::{Duration, Instant};
 
-pub(super) const RADIUS: f32 = 3.55;
-pub(super) const STRAND: f32 = 1.35;
-pub(super) const LIP: f32 = 12.5;
-pub(super) const CAP: f32 = 10.5;
-pub(super) const BEZEL_EDGE: f32 = PORT_INSET + RADIUS;
-pub(super) const TAIL: f32 = BEZEL_EDGE;
-pub(super) const BODY: f32 = TAIL + 2.;
 const GAP: f32 = 4.;
 pub(super) const APPROACH: f32 = -LIP - GAP;
 const CLEAR: f32 = APPROACH - CAP;
-
-pub(super) fn magnification(lift: f32) -> f32 {
-    1. + 0.16 * lift
-}
-
-pub(super) const DRAWN_LENGTH: f32 = 8.;
 const DRAWN: f32 = BEZEL_EDGE + DRAWN_LENGTH + TAIL;
 
 const ALIGN: u64 = 90;
@@ -40,11 +29,6 @@ fn stage(age: Duration, before: u64, length: u64) -> f32 {
     }
     let passed = age.saturating_sub(motion::span(before));
     (passed.as_secs_f32() / length.as_secs_f32()).min(1.)
-}
-
-pub(super) fn ease(t: f32) -> f32 {
-    let t = t.clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,38 +177,7 @@ impl Port {
     }
 }
 
-pub(super) fn tilt(delta: Pos) -> f32 {
-    let limit = (PORT_INSET / TAIL).acos();
-    let slope = f32::from(delta.y).atan2(f32::from(delta.x).max(2. * TAIL));
-    (0.8 * slope).clamp(-limit, limit)
-}
-
-pub(super) fn axis(angle: f32) -> Pos {
-    pos(angle.cos(), angle.sin())
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct Head {
-    pub shoulder: Pos,
-    pub angle: f32,
-    pub guided: bool,
-    pub alignment: f32,
-}
-
 impl Head {
-    pub fn straight(shoulder: Pos) -> Self {
-        Self {
-            shoulder,
-            angle: 0.,
-            guided: false,
-            alignment: 1.,
-        }
-    }
-
-    pub fn axis(self) -> Pos {
-        axis(self.angle)
-    }
-
     fn towards(self, end: Self, progress: f32) -> Self {
         if progress >= 1. {
             return end;
@@ -637,6 +590,21 @@ impl Cables {
                 || !self.returning.is_empty(),
             layout,
         )
+    }
+}
+
+impl CardLayout {
+    pub fn footprint(&self) -> Bounds<Pixels> {
+        let mut bounds = self.bounds;
+        if !self.ports.inputs.is_empty() {
+            let reach = px((-cable::Port::LOCKED.span().0 - PORT_INSET).max(0.));
+            bounds.origin.x -= reach;
+            bounds.size.width += reach;
+        }
+        if !self.ports.outputs.is_empty() {
+            bounds.size.width += px((cable::Port::OUTLET.span().1 - PORT_INSET).max(0.));
+        }
+        bounds
     }
 }
 

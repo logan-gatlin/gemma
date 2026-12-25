@@ -1,0 +1,27 @@
+import { createSound, input, now, number, output, sound, string, ui } from "@gemma/core";
+
+export default {
+  name: "Play File",
+  description: "Play a sound file over and over",
+  accent: "#f0a35e",
+  inputs: { file: input(string(), "", "The path of the sound file.") },
+  outputs: {
+    sound: output(sound(), "The sound of the file."),
+    length: output(number(), "How long it lasts, in seconds."),
+  },
+  execute({ inputs, openSound }) {
+    if (!inputs.file) return null;
+    const file = openSound(inputs.file);
+    if (!file) return null;
+    const position = now() % file.seconds;
+    const clip = createSound("clip", { file: inputs.file, position, loop: true });
+    return { sound: clip, length: file.seconds };
+  },
+  display({ output }) {
+    const pick = ui.file("file", { filters: [["Sounds", ["wav", "mp3", "ogg", "flac"]]] });
+    return [
+      ui.ports(ui.textLine("file", { press: pick }), { input: "file", output: "sound" }),
+      ui.ports(ui.readout(output("length")), { output: "length" }),
+    ];
+  },
+};

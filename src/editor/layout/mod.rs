@@ -1,7 +1,6 @@
-use super::display::{Align, Justify, Language, Packing, Widget, single_line};
 use super::surface::{Anchor, Primitive};
+use super::widget::{Align, Justify, Language, Packing, Widget, single_line};
 use super::*;
-use crate::fonts;
 use std::sync::Arc;
 
 mod legends;
@@ -11,12 +10,16 @@ mod shorten;
 mod sockets;
 mod terminals;
 mod tracks;
+#[cfg(not(target_family = "wasm"))]
+mod typography;
 pub(super) use legends::{Legend, PRINT, SIGN_GAP, Spare};
 use legends::{feet, legends};
 pub(super) use shorten::ellipsize;
 use shorten::short_title;
 use sockets::{Sockets, Span};
 use tracks::{Flow, Role, Tracks};
+#[cfg(not(target_family = "wasm"))]
+pub(super) use typography::Typography;
 
 use gemma::ui_metrics::SECTION_GAP;
 pub(super) use gemma::ui_metrics::{CONTROL_HEIGHT, FIELD, GAP, PORT_STEP, TIGHT_GAP};
@@ -32,57 +35,6 @@ const MIN_BODY: f32 = 116.;
 pub(super) enum Type {
     Title,
     Port,
-}
-
-pub(super) struct Typography {
-    system: std::rc::Rc<gpui::WindowTextSystem>,
-    style: gpui::TextStyle,
-}
-
-impl Typography {
-    pub fn new(window: &Window) -> Self {
-        let mut style = window.text_style();
-        style.font_family = fonts::TEXT.into();
-        Self {
-            system: window.text_system().clone(),
-            style,
-        }
-    }
-
-    pub fn width(&self, text: &str, role: Type) -> Pixels {
-        use gpui::FontWeight;
-        let mut font = self.style.font();
-        let size = match role {
-            Type::Title => {
-                font.family = fonts::TITLE.into();
-                font.weight = FontWeight::BOLD;
-                16.
-            }
-            Type::Port => {
-                font.weight = FontWeight(PRINT.weight);
-                PRINT.size
-            }
-        };
-        self.line(text, size, font)
-    }
-
-    pub fn line(&self, text: &str, size: f32, font: gpui::Font) -> Pixels {
-        if text.is_empty() {
-            return px(0.);
-        }
-        let text = single_line(text);
-        let mut run = self.style.to_run(text.len());
-        run.font = font;
-        self.system
-            .layout_line(
-                gpui::SharedString::from(text.into_owned()),
-                px(size),
-                &[run],
-                None,
-            )
-            .width
-            .ceil()
-    }
 }
 
 struct Measure<'a> {
@@ -201,19 +153,6 @@ pub(super) fn piece(spec: &gemma::Interface, widget: &Widget, room: f32) -> Widg
 }
 
 impl CardLayout {
-    pub fn footprint(&self) -> Bounds<Pixels> {
-        let mut bounds = self.bounds;
-        if !self.ports.inputs.is_empty() {
-            let reach = px((-cable::Port::LOCKED.span().0 - PORT_INSET).max(0.));
-            bounds.origin.x -= reach;
-            bounds.size.width += reach;
-        }
-        if !self.ports.outputs.is_empty() {
-            bounds.size.width += px((cable::Port::OUTLET.span().1 - PORT_INSET).max(0.));
-        }
-        bounds
-    }
-
     pub fn reserve_row(&mut self, y: Pixels) {
         self.bounds.size.height += px(PORT_STEP);
         let ports = &mut self.ports;

@@ -1,0 +1,671 @@
+import { Cable } from "./cables.js";
+import { boundTo, el, make, painter, patch } from "./card.js";
+import { Desk } from "./engine/desk.js";
+import { compiled, cut } from "./engine/script.js";
+import { hands } from "./hands.js";
+import { call, whenLost } from "./live.js";
+import { Pane, saved, still, thumb, tool } from "./pane.js";
+
+const pen = document.createElement("canvas").getContext("2d"), wide = new Map();
+export function measure(text, size, bold) {
+  const key = `${bold ? 700 : 400} ${size}px 'Adwaita Sans'|${text}`;
+  if (!wide.has(key)) {
+    if (wide.size > 4000) wide.clear();
+    pen.font = key.slice(0, key.indexOf("|"));
+    wide.set(key, pen.measureText(text).width);
+  }
+  return wide.get(key);
+}
+
+const running = new Set();
+let last = 0, frame = 0;
+function turn(now) {
+  const spent = Math.min(0.1, Math.max(0, now - last) / 1000);
+  last = now;
+  for (const bench of running) bench.pass(spent);
+  frame = running.size ? requestAnimationFrame(turn) : 0;
+}
+function run(bench) {
+  running.add(bench);
+  if (!frame) {
+    last = performance.now();
+    frame = requestAnimationFrame(turn);
+  }
+}
+
+let cap;
+
+const sign = d => `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">${d}</svg>`;
+const signs = {
+  play: sign(`<path d="M4.5 2.6v10.8L13 8z"/>`), pause: sign(`<path d="M3.8 3h3v10h-3zM9.2 3h3v10h-3z"/>`),
+  more: sign(`<path d="M6.8 3h2.4v3.8H13v2.4H9.2V13H6.8V9.2H3V6.8h3.8z"/>`), less: sign(`<path d="M3 6.8h10v2.4H3z"/>`), all: sign(`<path d="M2 2h5v2.2H4.2V7H2zM9 11.8h2.8V9H14v5H9z"/>`),
+  step: sign(`<path d="M3 3v10l6.6-5zM10.6 3h2.4v10h-2.4z"/>`), start: sign(`<path d="M13 3v10L6.4 8zM3 3h2.4v10H3z"/>`),
+};
+export const key = (name, label, act) => {
+  const button = document.createElement("button");
+  Object.assign(button, { type: "button", className: "key", title: label, innerHTML: signs[name] });
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", act);
+  return button;
+};
+
+export function where(source) {
+  return new Promise(done => {
+    const script = document.createElement("script"), blob = URL.createObjectURL(new Blob([`(function () { async function $() { ${compiled(source).code}\n} });`], { type: "text/javascript" }));
+    const over = line => {
+      removeEventListener("error", told, true);
+      URL.revokeObjectURL(blob);
+      script.remove();
+      done(line);
+    };
+    const told = event => {
+      if (event.filename !== blob) return;
+      event.preventDefault();
+      over(event.lineno);
+    };
+    addEventListener("error", told, true);
+    script.onload = script.onerror = () => setTimeout(over);
+    script.src = blob;
+    document.head.append(script);
+  });
+}
+
+const benches = new Set();
+whenLost(() => { for (const bench of benches) bench.lost(); });
+
+const plain = said => String(said).split(/\n\s+at /)[0].replace(/^(Syntax|Type|Reference|Range)?Error: /, "").replace(/\s+at \S+ \(.*$/s, "");
+const bare = said => said.replace(/^"(.*)"$/s, "$1");
+function coreOf(said) {
+  if (/^"?[\w$]+"?$/.test(said)) return bare(said);
+  return /"([\w$]+)"/.exec(said)?.[1] ?? /^(?:inputs|config|outputs|previous)\.([\w$]+)$/.exec(said)?.[1];
+}
+
+const ENDLESS = /^Endless/, SWINGS = /^(Pitch bend|Left stick|Right stick)/, LACKS = /^This page has no /;
+const lacking = desk => [...Object.values(desk.errors), ...Object.values(desk.displays).map(({ error }) => error)].find(error => LACKS.test(error ?? ""));
+
+export class Bench {
+  constructor(root) {
+    Object.assign(this, { root, scale: 1, clock: 0, playing: !still.matches, edits: new Map(), cards: new Map(), leads: new Map(), stretched: new Map(), lines: {} });
+    this.stand();
+    hands(this, this.fit);
+    this.linked();
+    new ResizeObserver(() => this.fitted()).observe(this.bed);
+    benches.add(this);
+  }
+
+  stand() {
+    const { root } = this, add = (name, inside = root) => inside.appendChild(Object.assign(document.createElement("div"), { className: name }));
+    this.bed = root.querySelector(".bed") ?? add("bed");
+    this.fit = this.bed.querySelector(".fit") ?? add("fit", this.bed);
+    const glass = root.querySelector(".glass") ?? Object.assign(add("glass"), { innerHTML: `<div class="tabs"><b></b></div><pre class="code"><code></code></pre>` });
+    this.tape = document.createElement("div");
+    this.tape.className = "tape";
+    glass.before(this.tape);
+    root.querySelector("p.fault")?.remove();
+    this.print = this.fit.innerHTML;
+    this.told = document.createElement("div");
+    this.told.className = "told";
+    this.tape.append(this.told, this.keyed(), this.faulty());
+    this.pane = new Pane(glass, source => this.typed(source), () => this.typed(this.example.source));
+    tool(this.pane.tabs, "Download", () => saved(this.example.slot ? this.example.path.split("/").at(-1) + ".wgsl" : this.example.title.split("/").at(-1).replace(/ /g, "-") + (this.example.own ? "" : ".js"), new Blob([this.code], { type: "text/javascript" })));
+  }
+  keyed() {
+    const keys = document.createElement("div");
+    keys.className = "keys";
+    this.pause = key("pause", "Pause", () => this.hold(this.playing));
+    keys.append(key("start", "To the start", () => this.rewind()), this.pause, key("step", "One step", () => this.single()));
+    this.tick = keys.appendChild(document.createElement("output"));
+    return keys;
+  }
+  faulty() {
+    this.fault = document.createElement("button");
+    Object.assign(this.fault, { className: "fault", hidden: true, type: "button" });
+    this.fault.setAttribute("aria-live", "polite");
+    this.fault.addEventListener("click", () => this.fault.$go?.());
+    return this.fault;
+  }
+
+  get code() { return this.edits.get(this.example.id) ?? this.example.source; }
+  get id() { return this.desk?.ids[0]; }
+
+  async load(example, { fresh = true } = {}) {
+    if (this.example === example && fresh) return;
+    this.example = example;
+    this.typing = undefined;
+    this.written();
+    if (fresh) this.pane.scroller.scrollTop = 0;
+    if (example.fresh?.length) this.pane.seen(Math.min(...example.fresh), Math.max(...example.fresh), false);
+    this.clock = example.time;
+    await this.open(true);
+  }
+
+  async open(anew) {
+    const mine = this.turn = {}, before = this.desk;
+    let good = false, fault, desk;
+    try {
+      desk = new Desk(call, this.given(!anew && before?.interfaces ? before : undefined));
+      cap ??= await call("cap").catch(() => undefined);
+      good = await desk.open();
+      cap ??= await call("cap").catch(() => undefined);
+      if (good) {
+        desk.time = this.clock;
+        await desk.play(1000);
+      } else fault = Object.values(desk.faults)[0];
+    } catch (error) {
+      [good, fault] = [false, error];
+    }
+    if (this.turn !== mine) return desk?.close().catch(() => {});
+    if (fault?.refused) return this.refused();
+    if (!good) {
+      desk?.close().catch(() => {});
+      if (anew && !this.panes && this.showing !== this.example) this.emptied();
+      const place = await this.blamed(fault, desk);
+      if (this.turn === mine) this.broken(fault.message ?? fault, place);
+      return;
+    }
+    this.desk = desk;
+    this.showing = this.example;
+    this.root.classList.remove("empty");
+    before?.close().catch(() => {});
+    this.stretched.clear();
+    this.dead = false;
+    this.lines = {};
+    this.heard = undefined;
+    this.stale = false;
+    this.wrong = undefined;
+    this.written();
+    this.waking();
+    this.paint();
+    if (this.desk && this.visible !== false) run(this);
+    this.judged();
+  }
+
+  async judged() {
+    const { example: { slot }, desk, code } = this;
+    this.verdict = undefined;
+    if (!slot || !desk) return;
+    const verdict = await call("check", desk.stage, this.id, slot, code.trimEnd()).catch(() => true);
+    if (this.desk !== desk || this.code !== code || !verdict?.message) return;
+    this.verdict = { said: verdict.message, line: verdict.place?.[0] };
+    this.shownNote = undefined;
+    this.telling();
+  }
+
+  emptied() {
+    this.desk?.close().catch(() => {});
+    this.desk = this.showing = this.shownNote = this.toldTree = undefined;
+    this.cards.clear();
+    this.fit.replaceChildren();
+    this.told.replaceChildren();
+    this.root.classList.add("empty");
+    running.delete(this);
+  }
+
+  refused() {
+    const several = this.example.nodes.length > 1;
+    this.resting(`This browser doesn't let the node${several ? "s" : ""} run, so this is a picture of ${several ? "them" : "it"}.`);
+    for (const pane of this.panes?.values() ?? [this.pane]) pane.locked();
+  }
+
+  resting(why) {
+    const { root, example } = this;
+    if (this.print !== undefined) this.fit.innerHTML = root.matches(".table") ? document.getElementById(example.id)?.querySelector(".fit")?.innerHTML ?? "" : this.print;
+    this.fitted();
+    this.sorry ??= Object.assign(document.createElement("p"), { className: "sorry" });
+    this.sorry.textContent = why;
+    root.classList.add("still");
+    this.bed.after(this.sorry);
+  }
+  waking() {
+    this.sorry?.remove();
+    this.root.classList.remove("still");
+  }
+  lacks() {
+    const lack = !this.spots && this.desk && lacking(this.desk);
+    if (!lack) return false;
+    this.desk.close().catch(() => {});
+    this.desk = undefined;
+    running.delete(this);
+    this.cards.clear();
+    this.resting(plain(lack).replace(/\.$/, ", so this is a picture of the node."));
+    return true;
+  }
+
+  given(before) {
+    const { example } = this;
+    return {
+      nodes: example.nodes.map(node => example.slot ? { ...node, values: { ...node.values, [example.slot]: this.code.trimEnd() } } : node).map(node => before ? { ...node, values: { ...node.values, ...before.node(node.id).config, ...before.node(node.id).given } } : { ...node }),
+      cables: example.cables, files: example.own ? { [example.nodes[0].kind + ".js"]: this.code } : example.files,
+    };
+  }
+  async blamed(fault) {
+    const said = fault.message ?? fault, rows = this.code.split("\n");
+    if (/^SyntaxError|Unexpected|Invalid|missing/.test(said)) return { line: await where(this.code).catch(() => undefined) };
+    const told = said.split(this.example.nodes[0].kind + ".js:").slice(1).map(rest => parseInt(rest)).find(line => line <= rows.length), key = /^(?:[\w$]+\.)*([\w$]+):/.exec(said)?.[1];
+    return { line: told ?? (rows.findIndex(row => key && new RegExp(`(^|[\\s,{])${key.replace(/\$/g, "\\$&")}\\s*[:(,]`).test(row)) + 1 || undefined) };
+  }
+
+  lost() {
+    this.desk = undefined;
+    running.delete(this);
+    this.dead = true;
+  }
+
+  shown(visible) {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (!visible) running.delete(this);
+    else if (this.desk) run(this);
+    else if (this.example && this.dead) this.open(true);
+  }
+
+  async pass(spent) {
+    if (this.playing) this.clock += spent;
+    const { desk } = this, { next, running } = desk?.went ?? {};
+    if (!desk || this.busy) return;
+    if (!this.dirty && !desk.moving && !running && (next === null || next === undefined || next > this.clock)) return this.counted();
+    this.busy = true;
+    this.dirty = false;
+    try {
+      desk.time = this.clock;
+      await desk.play();
+      if (this.playing && desk.went.time < this.clock - 0.2) this.clock = desk.went.time;
+      if (this.desk === desk) this.paint();
+    } catch (error) {
+      if (this.desk === desk) this.failed(error);
+    }
+    this.busy = false;
+  }
+
+  hold(on) {
+    this.playing = !on;
+    this.pause.innerHTML = signs[on ? "play" : "pause"];
+    this.pause.title = on ? "Go on" : "Pause";
+    this.pause.setAttribute("aria-label", this.pause.title);
+  }
+  single() {
+    this.hold(true);
+    this.clock = (Math.round(this.clock * 120) + 1) / 120 + 1e-6;
+    this.dirty = true;
+  }
+  async rewind() {
+    if (!this.desk) return;
+    this.clock = 0;
+    await call("reset", this.desk.stage);
+    this.desk.whole = true;
+    this.dirty = true;
+  }
+
+  async act(id, name, event) {
+    const { desk } = this, changed = await call("act", desk.stage, id, name, event);
+    if (changed && Object.keys(changed).length) await this.set(id, changed);
+    else this.dirty = true;
+  }
+  async set(id, changed) {
+    const { desk } = this, node = desk.node(id);
+    if (Object.keys(changed).every(key => JSON.stringify(node.config[key] ?? desk.interfaces[id].config[key]) === JSON.stringify(changed[key]))) return;
+    const { slot, source } = this.example, code = changed[slot], before = node.config;
+    node.config = { ...before, ...changed };
+    if (code === undefined) try {
+      await desk.update(false);
+    } catch (error) {
+      node.config = before;
+      this.dirty = desk.whole = true;
+      return this.failed(new Error(`${desk.titles[id]}: ${error.message}`));
+    }
+    this.wrong = undefined;
+    this.touchedNames = new Set(Object.keys(changed));
+    if (slot && code !== undefined && code !== this.code.trimEnd()) {
+      if (code === source.trimEnd()) this.edits.delete(this.example.id); else this.edits.set(this.example.id, code + "\n");
+      this.written();
+    }
+    if (code !== undefined) await desk.update(false);
+    this.dirty = true;
+    this.wokeUp?.();
+    if (slot && code !== undefined) this.judged();
+    return true;
+  }
+  async feed(port, value) {
+    const { desk } = this, node = desk.node(this.id);
+    if (value === undefined) delete node.given[port];
+    else node.given[port] = value;
+    await desk.update(false);
+    this.dirty = true;
+  }
+  removed() {}
+
+  failed(error) {
+    this.wrong = error.message;
+    this.telling();
+  }
+
+  paint() {
+    const { desk, fit } = this;
+    if (!desk || this.lacks()) return;
+    for (const id of desk.ids) {
+      const layout = desk.layouts[id], display = desk.displays[id], node = desk.node(id), { kind } = node;
+      if (!layout || !display) continue;
+      const card = this.cards.get(id) ?? this.cards.set(id, {}).get(id), spot = this.spots?.(id) ?? fit;
+      const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stretched: this.stretched });
+      const error = desk.errors[id] ?? display.error, wires = { ...this.wires?.[id], ...Object.fromEntries(Object.keys(node.given).map(port => [">" + port, [this.leads.get(port)?.angle ?? 0]])) };
+      const draw = () => paint({ id, layout: desk.layouts[id], display, facts: desk.facts[kind], wires, fault: error, stale: this.staleOf(id), sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...node.config } } });
+      const now = draw();
+      if (card.dom?.isConnected) card.dom = patch(card.dom, card.tree, now);
+      else {
+        card.dom = make(now);
+        spot.replaceChildren(card.dom);
+      }
+      card.tree = now;
+      const shape = JSON.stringify(layout.size) + kind;
+      if (card.shape !== shape) {
+        card.shape = shape;
+        if (this.spread(id, card)) {
+          const again = draw();
+          card.dom = patch(card.dom, card.tree, again);
+          card.tree = again;
+        }
+        this.fitted();
+      }
+      if (layout.asks) this.sized(id, card);
+    }
+    this.telling();
+    this.tied();
+    this.painted?.();
+  }
+
+  tied() {
+    const node = this.pane && this.desk?.node(this.id), dom = this.cards.get(this.id)?.dom;
+    if (!node || !dom) return;
+    const ports = Object.keys(node.given), frame = this.root.getBoundingClientRect();
+    for (const [port, cable] of this.leads) if (!ports.includes(port)) {
+      cable.remove();
+      this.leads.delete(port);
+    }
+    for (const port of ports) {
+      const chip = this.told.querySelector(`[data-feed="${CSS.escape(port)}"]`), jack = dom.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="input"]`);
+      if (!chip || !jack) continue;
+      const from = chip.getBoundingClientRect(), to = jack.getBoundingClientRect(), ends = [[from.right - frame.left - 13, from.top - frame.top + from.height / 2], [to.left - frame.left + to.width / 2, to.top - frame.top + to.height / 2]], at = JSON.stringify(ends);
+      const cable = this.leads.get(port) ?? this.leads.set(port, new Cable(this.ties ??= this.tying())).get(port);
+      if (cable.at === at) continue;
+      if (cable.lay(...ends, { plugs: [true, false] })) cable.at = at;
+    }
+  }
+  tying() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "ties");
+    svg.setAttribute("aria-hidden", "true");
+    this.root.append(svg);
+    return svg;
+  }
+
+  staleOf() { return !!this.stale; }
+
+  spread(id, { dom }) {
+    let changed = false;
+    for (const part of dom.querySelectorAll(".part[data-canvas]")) {
+      const key = id + part.dataset.at, size = [part.offsetWidth, part.offsetHeight], old = this.stretched.get(key);
+      if (old && old[0] === size[0] && old[1] === size[1]) continue;
+      this.stretched.set(key, size);
+      changed = true;
+    }
+    return changed;
+  }
+
+  sized(id, { dom }) {
+    const found = [];
+    for (const slot of dom.querySelectorAll(".slot")) {
+      const marks = [], room = slot.getBoundingClientRect();
+      for (const part of slot.querySelectorAll(".part")) for (const anchor of part.$part.anchors ?? []) {
+        const box = part.getBoundingClientRect();
+        marks.push([anchor, (box.top - room.top + box.height * (anchor.at ?? 0.5)) / this.scale]);
+      }
+      if (marks.length) found.push(marks);
+    }
+    const text = JSON.stringify(found);
+    if (!found.length || this.asked === text) return;
+    this.asked = text;
+    this.desk.sizes[id] = found;
+    this.desk.whole = true;
+    this.dirty = true;
+  }
+
+  fitted() {
+    const node = this.fit.querySelector(".node");
+    if (!node || this.spots) return;
+    if (this.root.matches(".table") && this.root.clientHeight) this.most = Math.max(230, this.root.clientHeight - 420);
+    const room = this.bed.clientWidth - 24, scale = Math.min(1, room / node.offsetWidth, (this.most ?? Infinity) / node.offsetHeight);
+    this.scale = scale;
+    this.fit.style.zoom = scale === 1 ? "" : scale;
+    this.painted?.();
+  }
+
+  counted() {
+    const tick = Math.floor(this.clock * 120 + 1e-6), text = `Tick ${tick}`;
+    if (this.counting !== text) this.tick.textContent = this.counting = text;
+  }
+
+  telling() {
+    this.counted();
+    const { desk } = this;
+    if (!desk) return;
+    const { id } = this, node = desk.node(id), note = desk.notes[node.kind], spec = desk.interfaces[id], error = desk.errors[id] ?? desk.displays[id]?.error, wrong = Object.values(desk.wrong[id] ?? {})[0] ?? this.wrong;
+    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note?.got, note?.gave, note?.kept, node.given, fault, this.stale, desk.outside, this.heard]);
+    if (this.shownNote !== shown) {
+      this.shownNote = shown;
+      const row = (name, parts) => el("div", null, el("dt", null, name), el("dd", null, parts));
+      const tree = el("dl", null,
+        Object.keys(spec.inputs).length > 0 && row("Gets", Object.keys(spec.inputs).map(port => el("button", { type: "button", class: port in node.given ? "value wired" : "value", "data-feed": port, "data-word": port, title: port in node.given ? "A cable brings this value. Click to change it." : "Click to plug in a cable with another value." }, el("b", null, port), " ", note?.got?.[port] ?? "null"))),
+        note?.kept && row("Keeps", el("span", { class: "value" }, note.kept)),
+        Object.keys(spec.outputs).length > 0 && row("Gives", note?.gave === null ? el("span", { class: "value" }, "null") : Object.keys(spec.outputs).map(port => el("span", { class: "value", "data-word": port }, el("b", null, port), " ", note?.gave?.[port] ?? "null"))),
+        this.outer(desk.outside));
+      if (this.toldTree && this.told.firstChild) patch(this.told.firstChild, this.toldTree, tree);
+      else this.told.replaceChildren(make(tree));
+      this.toldTree = tree;
+      if (!this.stale && verdict) this.complain(fault, verdict.line && this.example.title, verdict.line, this.pane);
+      else if (!this.stale) this.complain(fault, error && note?.fell?.[0] && this.example.title, note?.fell?.[0], this.pane);
+    }
+    const fell = verdict?.line ? { [verdict.line]: fault } : error && note?.fell?.length ? { [note.fell[0]]: error } : {};
+    if (!this.stale && JSON.stringify(fell) !== JSON.stringify(this.lines)) {
+      this.lines = fell;
+      this.written();
+    }
+  }
+
+  outer({ pages = [], controls = [], driven = [], files = [] } = {}) {
+    if (!pages.length && !controls.length && !driven.length && !files.length) return false;
+    const gone = (name, said) => el("span", { class: "value" }, el("b", null, name), " ", said);
+    return el("div", null, el("dt", null, "Outside"), el("dd", null,
+      pages.flatMap(page => [el("button", { type: "button", class: "value", "data-knock": page }, el("b", null, "Open"), " ", page.replace("http://", "")), this.heard?.[0] === page && gone("It says", this.heard[1])]),
+      controls.map(control => el("label", { class: "value turn" }, el("b", null, control), ENDLESS.test(control) ? [["-0.05", "−"], ["0.05", "+"]].map(([by, sign]) => el("button", { type: "button", "data-turn": control, "data-by": by, "aria-label": by > 0 ? "Turn right" : "Turn left" }, sign)) : el("input", { type: "range", min: SWINGS.test(control) ? "-1" : "0", max: "1", step: "0.01", "data-turn": control }))),
+      driven.map(([control, value]) => gone(control, value)), files.map(([path, words]) => gone(path, words))));
+  }
+  async knock(page) {
+    const { desk } = this, said = await call("knock", desk.stage, page).catch(({ message }) => message);
+    if (this.desk !== desk) return;
+    this.heard = [page, said];
+    this.dirty = true;
+  }
+  async turned(control, value) {
+    await call("turn", this.desk.stage, control, value);
+    this.dirty = true;
+  }
+
+  complain(said, file, line, pane) {
+    this.fault.hidden = !said;
+    this.fault.$go = line && pane ? () => { pane.seen(+line, +line); if (thumb.matches) pane.writing(true); else pane.pad.focus({ preventScroll: true }); } : undefined;
+    const place = document.createElement("code");
+    place.textContent = file ? `${file}${line ? `, line ${line}` : ""}` : "";
+    this.fault.replaceChildren(plain(said), ...file ? [place] : []);
+  }
+
+  broken(fault, { line } = {}) {
+    this.stale = plain(fault);
+    this.lines = line ? { [line]: this.stale } : {};
+    this.shownNote = undefined;
+    this.complain(this.stale, this.example.title, line, this.pane);
+    this.written();
+    this.paint();
+  }
+
+  written() {
+    const { example } = this, changed = this.edits.has(example.id);
+    this.pane.write(this.code, { title: example.title, fresh: changed ? undefined : new Set(example.fresh), faults: this.lines, changed, locked: !example.own && !example.slot, language: example.language });
+  }
+
+  typed(source) {
+    if (source === this.example.source) this.edits.delete(this.example.id); else this.edits.set(this.example.id, source);
+    this.written();
+    clearTimeout(this.typing);
+    const { slot } = this.example;
+    this.typing = setTimeout(() => {
+      if (slot && this.desk) this.set(this.id, { [slot]: this.code.trimEnd() });
+      else this.open(false);
+      document.dispatchEvent(new CustomEvent("coded", { detail: { id: this.example.id, source: this.code } }));
+    }, 300);
+  }
+
+  spoken(said) {
+    const source = this.code, line = at => source.slice(0, at).split("\n").length, found = new Set(), word = coreOf(said), simple = word === bare(said);
+    if (!simple) for (let at = source.indexOf(said); at >= 0; at = source.indexOf(said, at + 1)) for (let i = line(at); i <= line(at + said.length - 1); i++) found.add(i);
+    if (found.size) return { lines: found };
+    const place = simple && !this.example.slot ? cut(source, word) : null;
+    if (place) for (let i = line(place.from); i <= line(place.to); i++) found.add(i);
+    const at = simple ? `[data-word="${CSS.escape(word)}"]` : `[data-name="${CSS.escape(said.replace(/\(.*$/s, ""))}"]`;
+    for (const [i, row] of this.pane.rows.entries()) if (row.querySelector(at)) found.add(i + 1);
+    return { lines: found, place: place && [line(place.from), line(place.to)] };
+  }
+
+  partsOf(lines) {
+    const parts = this.desk?.notes[this.desk.node(this.id)?.kind]?.parts ?? {}, near = [];
+    for (const [at, own] of Object.entries(parts)) {
+      const rank = own.findIndex(line => lines.has(line));
+      if (rank >= 0) near.push([at.split("#")[0], rank]);
+    }
+    const best = Math.min(...near.map(([, rank]) => rank)), found = new Set(near.filter(([, rank]) => rank === best).map(([at]) => at));
+    const dom = this.cards.get(this.id)?.dom, places = [...found].map(at => at.includes(":") ? dom?.querySelector(`[data-at="${at}"]`) : dom?.querySelector(`[data-path="${at}"]`)).filter(Boolean);
+    return places.filter(place => !places.some(other => other !== place && other.contains(place)));
+  }
+
+  targets(said) {
+    const dom = this.cards.get(this.id)?.dom, word = coreOf(said), shown = /^(ui|instruments|p|draw)\./.test(said);
+    if (!dom) return [];
+    const jacks = word && !shown ? [...dom.querySelectorAll(`.jack[data-port="${CSS.escape(word)}"]`)] : [];
+    const bound = word ? [...dom.querySelectorAll(".part")].filter(part => boundTo(part.$part).includes(word)) : [], field = word && dom.querySelector(`[data-field="${CSS.escape(word)}"]`);
+    const outer = bound.filter(part => !bound.some(other => other !== part && other.contains(part)));
+    if (jacks.length || outer.length || field) return [...jacks, ...outer, field].filter(Boolean);
+    const { lines, place } = this.spoken(said);
+    if (!place && word === bare(said)) return [];
+    return this.partsOf(new Set(place ? Array.from({ length: place[1] - place[0] + 1 }, (_, i) => place[0] + i) : lines));
+  }
+
+  light({ lines = new Set(), parts = [] } = {}, scroll) {
+    this.pane.light(lines);
+    this.haloed(parts);
+    if (scroll && lines.size) this.pane.seen(Math.min(...lines), Math.max(...lines));
+  }
+  haloed(parts) {
+    const frame = this.fit.getBoundingClientRect();
+    this.halos ??= [];
+    while (this.halos.length < parts.length) this.halos.push(Object.assign(document.createElement("i"), { className: "halo" }));
+    for (const [i, halo] of this.halos.entries()) {
+      const part = parts[i];
+      if (!part) {
+        halo.remove();
+        continue;
+      }
+      const box = part.getBoundingClientRect(), round = part.classList.contains("jack"), whole = part.classList.contains("node"), unit = 1 / this.scale, grow = (round || whole ? 5 : 3) * Math.max(1, unit * 0.7);
+      halo.style.cssText = `left:${(box.left - frame.left) / this.scale - grow}px;top:${(box.top - frame.top) / this.scale - grow}px;width:${box.width / this.scale + 2 * grow}px;height:${box.height / this.scale + 2 * grow}px;border-radius:${round ? "50%" : whole ? "18px" : "8px"};border-width:${2.5 * Math.max(1, unit)}px`;
+      if (halo.parentNode !== this.fit) this.fit.append(halo);
+    }
+  }
+
+  point(word) {
+    const { lines, place } = this.spoken(word), parts = this.targets(word);
+    this.light({ lines, parts });
+    if (lines.size) this.pane.seen(place?.[0] ?? Math.min(...lines), place?.[1] ?? Math.min(...lines));
+    return { lines, parts };
+  }
+
+  linked() {
+    const clear = () => { if (this.pinned === undefined) this.light(); };
+    const over = target => {
+      const port = target.closest("[data-port]"), part = target.closest("[data-at], [data-path]");
+      if (port) return this.light({ lines: this.spoken(port.dataset.port).lines, parts: [this.fit.querySelector(`.jack[data-port="${CSS.escape(port.dataset.port)}"][data-side="${port.dataset.side}"]`)].filter(Boolean) }, true);
+      if (!part) return clear();
+      const lines = this.linesOf(part);
+      this.light({ lines, parts: [] }, true);
+    };
+    this.fit.addEventListener("pointerover", ({ target, pointerType }) => { if (pointerType !== "touch" && !this.fit.classList.contains("held")) over(target); });
+    this.fit.addEventListener("click", ({ target }) => { if (thumb.matches) over(target); });
+    this.fit.addEventListener("pointerleave", clear);
+    const { scroller } = this.pane;
+    const point = event => {
+      const { line, word } = this.pane.spot(event), key = line + " " + word;
+      if (this.over === key) return;
+      this.over = key;
+      if (!line) return clear();
+      const named = word && this.targets(word);
+      this.light({ lines: new Set([line]), parts: named?.length ? named : this.partsOf(new Set([line])) });
+    };
+    scroller.addEventListener("pointermove", event => { if (event.pointerType !== "touch" && !event.buttons) point(event); });
+    scroller.addEventListener("click", event => { if (thumb.matches) point(event); });
+    scroller.addEventListener("pointerleave", () => { this.over = undefined; clear(); });
+    this.told.addEventListener("click", event => {
+      const chip = event.target.closest("[data-feed]"), page = event.target.closest("[data-knock]"), step = event.target.closest("[data-by]");
+      if (chip) this.feeding(chip.dataset.feed);
+      if (page && this.desk) this.knock(page.dataset.knock);
+      if (step && this.desk) this.turned(step.dataset.turn, { by: +step.dataset.by });
+    });
+    this.told.addEventListener("input", ({ target }) => { if (target.dataset.turn && this.desk) this.turned(target.dataset.turn, +target.value); });
+    this.fit.addEventListener("click", ({ target }) => {
+      const jack = target.closest('.jack[data-side="input"]');
+      if (jack && !target.closest(".entry")) this.feeding(jack.dataset.port);
+    });
+  }
+
+  linesOf(part, id = this.id) {
+    const note = this.desk?.notes[this.desk.node(id)?.kind], parts = note?.parts ?? {}, found = new Set(), at = part.dataset.at ?? part.dataset.path;
+    let key = at;
+    while (key && !parts[key]) key = /[.:/]/.test(key) ? key.replace(/[.:/][^.:/]*$/, "") || "" : "";
+    for (const [place, lines] of Object.entries(parts)) if (place === key || place.startsWith(at + "#") || place.startsWith(key + ":#")) lines.forEach(line => found.add(line));
+    for (const bound of boundTo(part.$part ?? {})) for (const line of note?.reads[bound] ?? []) found.add(line);
+    return found;
+  }
+
+  feeding(port) {
+    if (!this.desk) return;
+    const node = this.desk.node(this.id), field = document.createElement("form"), now = port in node.given ? node.given[port] : this.desk.notes[node.kind]?.got?.[port];
+    field.className = "feed";
+    field.innerHTML = `<label><b></b><input spellcheck="false" autocomplete="off"></label><button type="submit">Plug in</button><button type="button">Pull out</button>`;
+    field.querySelector("b").textContent = port;
+    const [input] = field.getElementsByTagName("input"), [, out] = field.getElementsByTagName("button");
+    input.value = port in node.given ? JSON.stringify(now) : now ?? "";
+    out.hidden = !(port in node.given);
+    this.tape.querySelector(".feed")?.remove();
+    this.told.after(field);
+    input.focus({ preventScroll: true });
+    input.select();
+    const over = () => field.remove();
+    out.addEventListener("click", () => { this.feed(port, undefined); over(); });
+    field.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape") over(); });
+    field.addEventListener("focusout", ({ relatedTarget }) => { if (!field.contains(relatedTarget)) setTimeout(over, 120); });
+    field.addEventListener("submit", event => {
+      event.preventDefault();
+      let value = input.value.trim();
+      try { value = JSON.parse(value); } catch { value = value === "" ? null : value; }
+      this.feed(port, value);
+      over();
+    });
+  }
+
+  say(dom, text) {
+    const box = dom.getBoundingClientRect(), frame = this.fit.getBoundingClientRect(), note = Object.assign(document.createElement("span"), { className: "say", textContent: text });
+    note.style.cssText = `left:${(box.left + box.width / 2 - frame.left) / this.scale}px;top:${(box.top - frame.top) / this.scale - 8}px;transform:scale(${1 / this.scale})`;
+    this.fit.querySelector(".say")?.remove();
+    this.fit.append(note);
+    setTimeout(() => note.remove(), 2200);
+  }
+  touched(dom) {
+    if (this.pane && boundTo(dom.$part).length) this.light({ lines: this.linesOf(dom), parts: [] }, true);
+  }
+}

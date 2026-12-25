@@ -9,10 +9,11 @@ use crate::editor::{
     Drag,
     controls::{Entry, Input, Target},
     display::{Face as Alone, Widget},
+    fit::{Fit, HEAD, HEADING, LEAST_SMALL, NAME, NAME_HIGH, NAME_TOP, columns, room},
     layout::{self, WidgetLayout},
     motion::{self, Slide},
     names::{Name, told_apart},
-    plate::{Cell, Control, Landing, PITCH, Plate, Stroke, UNIT, Zone},
+    plate::{Cell, Control, Landing, Plate, Stroke, UNIT, Zone},
 };
 use gpui::{Hsla, LineCap, LineJoin, StrokeOptions, WeakEntity};
 use serde_json::json;
@@ -30,19 +31,10 @@ const EDGE: f32 = 24.;
 const SLIM: f32 = 10.;
 const SMALL: f32 = 900.;
 const LEAST: f32 = 0.5;
-const LEAST_SMALL: f32 = 0.72;
-const DENSE: f32 = 0.8;
 const AMPLE: f32 = 1.1;
 const STILL: Duration = Duration::from_millis(60);
 const HALF: f32 = 130.;
-const HEADING: f32 = 20.;
-const NAME: f32 = 15.;
-const NAME_TOP: f32 = 3.;
-const NAME_HIGH: f32 = 20.;
-const HEAD: f32 = 28.;
 const STRIP_PAD: f32 = 7.;
-const LOOSE: f32 = 0.9;
-const GROWTH: f32 = 2.;
 const FULL: &str = "No room left";
 const LANDING: u32 = 0x6f777a;
 
@@ -347,54 +339,6 @@ fn sight(widget: &Widget, scale: f32) -> Option<[u32; 2]> {
         }
     });
     sight
-}
-
-fn room(wide: u16) -> f32 {
-    let cell = Cell {
-        x: 0,
-        y: 0,
-        w: wide.min(2),
-        h: 1,
-    };
-    cell.extent()[0]
-}
-
-struct Fit {
-    whole: f32,
-    high: f32,
-}
-
-impl Fit {
-    fn of(layout: &WidgetLayout) -> Self {
-        Self {
-            whole: f32::from(layout.bounds.size.width).max(1.),
-            high: f32::from(layout.bounds.size.height).max(1.),
-        }
-    }
-
-    fn full(&self, cell: Cell) -> f32 {
-        let most = GROWTH * f32::from(cell.w.max(2)) / 2.;
-        (cell.extent()[0] / self.whole).min(most)
-    }
-
-    fn scale(&self, cell: Cell) -> f32 {
-        let high = (cell.extent()[1] - HEAD) / self.high;
-        self.full(cell).min(high).max(0.1)
-    }
-
-    fn fills(&self, cell: Cell) -> bool {
-        self.scale(cell) >= LOOSE * self.full(cell)
-    }
-
-    fn rows(&self, wide: u16) -> u16 {
-        let cell = |h| Cell {
-            x: 0,
-            y: 0,
-            w: wide,
-            h,
-        };
-        (2..=200).find(|h| self.fills(cell(*h))).unwrap_or(200)
-    }
 }
 
 fn part_bounds(widgets: &[WidgetLayout], path: &[usize]) -> Option<Bounds<Pixels>> {
@@ -749,7 +693,7 @@ impl Editor {
             least,
         } = frame;
         if frame.scale(&self.plate) < least {
-            let columns = (across / (PITCH * DENSE)).max(1.) as u16;
+            let columns = columns(across);
             let wide = self.plate.controls().filter(|control| control.cell.w > 2);
             let half = |control: &Control| control.cell.h.div_ceil(2);
             let tall =

@@ -1,0 +1,75 @@
+import { el } from "./card.js";
+import { tokens } from "./engine/script.js";
+
+const kinds = { keyword: "k", value: "n", number: "n", string: "s", comment: "c", regex: "s" };
+const simple = /^[\w$]+$/;
+const WGSL = /(\/\/.*|\/\*[^]*?\*\/)|("(?:[^"\\\n]|\\.)*"?)|(#[\da-fA-F]{3,8}\b|\b(?:0x[\da-f]+|\d[\d_]*\.?\d*(?:e[+-]?\d+)?)[iufh]?\b)|(@?[A-Za-z_]\w*)|(\s+)|([^])/g;
+const SPOKEN = new Set("alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if input let loop name output override return struct switch true var while to".split(" "));
+const KIND = /^(?:f16|f32|i32|u32|bool|color|picture|gray|map|array|atomic|ptr|sampler|[A-Z]\w*|vec[234]\w?|mat[234]x[234]\w?|texture_\w+)$/;
+
+function shaded(source, names) {
+  const list = [...source.matchAll(WGSL)].map(([text, comment, string, number, name, space]) => ({ text, look: comment ? "c" : string ? "s" : number ? "n" : undefined, plain: !!(comment || space), named: !!name })), solid = list.filter(({ plain }) => !plain);
+  for (const [i, token] of solid.entries()) {
+    if (!token.named) continue;
+    const { text } = token, before = solid[i - 1]?.text, after = solid[i + 1]?.text, top = before === undefined || before === ";" || before === "}";
+    if (text[0] === "@" || SPOKEN.has(text) && (!["input", "output", "name", "to"].includes(text) || top || text === "to" && /\d$/.test(before))) token.look = "k";
+    else {
+      token.word = text;
+      token.look = before === "." ? "p" : KIND.test(text) ? "f" : after === "(" ? "f" : "v";
+      if (after === "(" && before !== "fn" && names?.[text]?.to.startsWith("shaders")) token.name = text;
+    }
+  }
+  return list;
+}
+
+function rowed(list) {
+  const rows = [[]];
+  for (const { text, look, word, name } of list) for (const [i, part] of text.split("\n").entries()) {
+    if (i) rows.push([]);
+    if (part) rows.at(-1).push({ text: part, look, word, name });
+  }
+  if (rows.length > 1 && !rows.at(-1).length) rows.pop();
+  return rows;
+}
+
+export function pieces(source, names, language) {
+  if (language === "wgsl") return rowed(shaded(source, names));
+  const list = tokens(source), solid = list.filter(({ type }) => type !== "space" && type !== "comment");
+  for (const [i, token] of solid.entries()) {
+    const before = solid[i - 1]?.text, after = solid[i + 1]?.text;
+    if (token.type === "string") {
+      const word = token.text.slice(1, -1);
+      if (simple.test(word)) token.word = word;
+      if (after === ":") token.look = "p";
+    }
+    if (token.type !== "name") continue;
+    token.word = token.text;
+    token.look = after === "(" || after === "=>" ? "f" : before === "." || after === ":" ? "p" : "v";
+    const whole = before !== "." ? token.text : solid[i - 2]?.type === "name" && names && Object.hasOwn(names, `${solid[i - 2].text}.${token.text}`) ? `${solid[i - 2].text}.${token.text}` : "." + token.text;
+    if (names && Object.hasOwn(names, whole) && (whole[0] !== "." || after === "(")) token.name = whole;
+  }
+  return rowed(list.map(token => ({ ...token, look: token.look ?? kinds[token.type] })));
+}
+
+const token = names => ({ text, look, word, name }) => name ? el("a", { class: "name " + (look ?? ""), href: names[name].to, "data-word": word, "data-name": name, tabindex: "-1" }, text)
+  : look || word ? el("span", { class: look, "data-word": word }, text) : text;
+
+export function code(source, { names, fresh, from = 1, faults = {}, numbers = true, language } = {}) {
+  return pieces(source, names, language).map((row, i) => el("span", { class: "line", "data-line": from + i, "data-fresh": fresh?.has(from + i) ? "" : undefined, "data-fault": faults[from + i] },
+    numbers && el("i", { "aria-hidden": "true" }, from + i), el("span", null, row.map(token(names)), "\n")));
+}
+
+export function fresh(old, now) {
+  const a = old.split("\n"), b = now.split("\n"), rows = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) rows[i][j] = a[i] === b[j] ? rows[i + 1][j + 1] + 1 : Math.max(rows[i + 1][j], rows[i][j + 1]);
+  const found = new Set();
+  for (let i = 0, j = 0; j < b.length;) {
+    if (i < a.length && a[i] === b[j]) i++, j++;
+    else if (i < a.length && rows[i + 1][j] >= rows[i][j + 1]) i++;
+    else {
+      if (b[j].trim()) found.add(j + 1);
+      j++;
+    }
+  }
+  return found;
+}

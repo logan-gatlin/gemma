@@ -1,24 +1,25 @@
 use crate::{
-    profiler,
     project::moved,
     scripts::{Scripts, embedded_ui, wrapped},
-    words,
 };
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    fs::File,
-    io::{self, BufRead, BufReader, Read, Seek, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, Command},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 
+#[cfg_attr(target_family = "wasm", path = "../../website/engine/src/pipes.rs")]
+mod pipes;
 mod preview;
+#[cfg(not(target_family = "wasm"))]
 mod program;
 mod starved;
+use pipes::Pipes;
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame, Rooms};
 pub use starved::Starved;
 use starved::this_thread;
@@ -371,96 +372,6 @@ impl Disabled {
     }
 }
 
-struct Pipes {
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    ours: Option<NamedTempFile>,
-    theirs: Option<File>,
-    recording: Option<u64>,
-}
-
-impl Pipes {
-    fn send(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
-        let recording = profiler::recording();
-        if recording != self.recording {
-            let command = format!("[\"profile\",{}]\n", recording.is_some());
-            self.recording = recording;
-            let _ = self.exchange(command.as_bytes(), &[])?;
-        }
-        let _span = profiler::named_span(|| {
-            let name = bytes[2..].split(|b| *b == b'"').next().unwrap_or_default();
-            format!("request: {}", String::from_utf8_lossy(name))
-        });
-        self.exchange(bytes, blocks)
-    }
-
-    fn exchange(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
-        self.lend(blocks)?;
-        self.input.write_all(bytes)?;
-        let mut blocks = Vec::new();
-        let (kind, line) = loop {
-            let mut kind = [0];
-            if self.output.read(&mut kind)? == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            let mut line = Vec::new();
-            self.output.read_until(b'\n', &mut line)?;
-            line.pop();
-            match kind[0] {
-                b'p' => {
-                    if let Some(epoch) = self.recording {
-                        profiler::merge(serde_json::from_slice(&line)?, epoch);
-                    }
-                }
-                b's' => {
-                    let path: PathBuf = serde_json::from_slice(&line)?;
-                    self.theirs = Some(gemma_shared::open(&path)?);
-                }
-                b'm' => blocks.push(self.block(&line)?),
-                kind => break (kind, words::spell(line)),
-            }
-        };
-        match kind {
-            b'j' if blocks.is_empty() => Ok(Ok(Response::Json(line))),
-            b'j' => Ok(Ok(Response::Blocks { json: line, blocks })),
-            b'e' => Ok(Err(serde_json::from_slice(&line)
-                .unwrap_or_else(|_| String::from_utf8_lossy(&line).into_owned()))),
-            b'b' | b'f' => Ok(Ok(Response::Buffer {
-                floats: kind == b'f',
-                bytes: self.block(&line)?,
-            })),
-            _ => Err(io::ErrorKind::InvalidData.into()),
-        }
-    }
-
-    fn lend(&mut self, blocks: &[&[u8]]) -> io::Result<()> {
-        if blocks.is_empty() {
-            return Ok(());
-        }
-        if self.ours.is_none() {
-            let ours = self.ours.insert(gemma_shared::make()?);
-            writeln!(self.input, "s{}", json!(ours.path()))?;
-        }
-        let Some(ours) = &mut self.ours else {
-            return Ok(());
-        };
-        ours.rewind()?;
-        let mut at = 0;
-        for block in blocks {
-            ours.write_all(block)?;
-            writeln!(self.input, "m[{at},{}]", block.len())?;
-            at += block.len();
-        }
-        Ok(())
-    }
-
-    fn block(&self, place: &[u8]) -> io::Result<Vec<u8>> {
-        let (at, size) = serde_json::from_slice(place)?;
-        let theirs = self.theirs.as_ref().ok_or(io::ErrorKind::InvalidData)?;
-        gemma_shared::read(theirs, at, size)
-    }
-}
-
 pub(crate) struct Bun {
     root: PathBuf,
     scripts: Arc<Scripts>,
@@ -588,30 +499,10 @@ impl Bun {
             let state = self.interrupt.0.0.lock().unwrap();
             state.beat.as_ref().map(|beat| beat.file.path().to_owned())
         };
-        let start = format!("require({})", json!(self.scripts.program()?));
-        let mut child = bun_command()
-            .current_dir(&self.root)
-            .args(["--no-install", "--eval", &start])
-            .args(beat)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| match e.kind() {
-                std::io::ErrorKind::NotFound if self.root.is_dir() => {
-                    "Gemma's engine is missing. Install Gemma again.".into()
-                }
-                _ => format!("Cannot start Bun in {}: {e}.", self.root.display()),
-            })?;
-        let pipes = Pipes {
-            input: child.stdin.take().unwrap(),
-            output: BufReader::new(child.stdout.take().unwrap()),
-            ours: None,
-            theirs: None,
-            recording: None,
-        };
+        let (child, pipes) = Pipes::open(&self.root, &self.scripts, beat)?;
         {
             let mut state = self.interrupt.0.0.lock().unwrap();
-            state.child = Some(child);
+            state.child = child;
             state.starting = true;
         }
         self.pipes = Some(pipes);

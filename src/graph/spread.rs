@@ -72,7 +72,7 @@ impl Shape {
         self.fits(output) || self.spreads(output)
     }
 
-    pub(super) fn flattened(&self, output: &Self) -> Option<Self> {
+    pub(crate) fn flattened(&self, output: &Self) -> Option<Self> {
         let flat = output.flat().filter(|_| !self.holds(output));
         flat.filter(|flat| self.holds(flat))
     }
@@ -105,7 +105,7 @@ impl Shape {
         self.accepts(output) || output.items().is_some_and(|(_, item)| self.spreads(&item))
     }
 
-    pub(super) fn wraps(&self, output: &Self) -> bool {
+    pub(crate) fn wraps(&self, output: &Self) -> bool {
         match (self, output) {
             (_, Self::Union { union }) => {
                 let mut members = union.iter().filter(|member| **member != Self::NULL);

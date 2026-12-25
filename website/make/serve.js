@@ -1,17 +1,42 @@
+import { watch } from "node:fs";
 import { join } from "node:path";
 import { build, out } from "./build.js";
+import { at, source } from "./kinds.js";
 
 const latest = { version: "0.0.1", name: "Barium", files: {} };
-build();
+const open = new Set();
+const tell = message => { for (const page of open) try { page.enqueue(`data: ${JSON.stringify(message)}\n\n`); } catch { open.delete(page); } };
+
+let building = build(), soon;
+await building;
+for (const folder of new Set([source(), at("website/site"), at("docs")])) try {
+  watch(folder, { recursive: true }, (_, file) => {
+    if (/(^|\/)\.|~$|\.swp$/.test(file ?? "")) return;
+    clearTimeout(soon);
+    soon = setTimeout(() => {
+      building = building.then(build).then(() => tell({ file }), error => tell({ file, fault: String(error?.message ?? error) }));
+    }, 90);
+  });
+} catch {}
 
 const { url } = Bun.serve({
   hostname: "127.0.0.1",
   port: process.argv[2],
+  idleTimeout: 0,
   async fetch(request) {
     const { pathname } = new URL(request.url), headers = { "Cache-Control": "no-cache" };
     if (pathname === "/latest.json") return Response.json(latest, { headers });
-    const path = decodeURIComponent(pathname), file = Bun.file(join(out, path.endsWith("/") ? path + "index.html" : path));
+    if (pathname === "/saved.js") return new Response(Bun.file(at("website/make/saved.js")), { headers });
+    if (pathname === "/saved") {
+      let own;
+      return new Response(new ReadableStream({ start(page) { open.add(own = page); page.enqueue(": \n\n"); }, cancel() { open.delete(own); } }), { headers: { ...headers, "Content-Type": "text/event-stream" } });
+    }
+    const path = decodeURIComponent(pathname);
+    if (path === "/docs") return Response.redirect("/docs/");
+    let file = Bun.file(join(out, path.endsWith("/") ? path + "index.html" : path));
+    if (!await file.exists()) file = Bun.file(join(out, path + ".html"));
     if (path.includes("..") || !await file.exists()) return new Response("There is nothing here.\n", { status: 404, headers });
+    if (path.startsWith("/docs") && file.type.startsWith("text/html")) return new Response((await file.text()).replace("</head>", `<script type="module" src="/saved.js"></script></head>`), { headers: { ...headers, "Content-Type": file.type } });
     const [, first, last] = request.headers.get("Range")?.match(/^bytes=(\d+)-(\d*)$/) ?? [];
     Object.assign(headers, { "Accept-Ranges": "bytes", "Content-Type": file.type });
     if (first === undefined) return new Response(file, { headers });

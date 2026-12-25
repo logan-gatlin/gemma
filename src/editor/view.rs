@@ -4,6 +4,7 @@ mod backdrop;
 mod bar;
 mod cables;
 mod cards;
+mod colors;
 mod controls;
 mod device;
 mod diagnostics;
@@ -34,6 +35,7 @@ mod sights;
 mod stash;
 mod strip;
 mod surface;
+mod tone;
 mod wall;
 mod writing;
 use super::{

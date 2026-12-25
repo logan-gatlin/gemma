@@ -8,9 +8,10 @@ use super::{
     instruments::{CONTROL_RADIUS, shadow},
     menu::{Choice, Whose},
     palette::{
-        ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, GREEN, INK, LOW, MIST, ORANGE, PINK, PRESS,
-        RED, ROYAL, SKY, SMALL_WORD, VIOLET, WORD, YELLOW, blend, ink,
+        ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, GREEN, INK, LOW, MIST, PINK, PRESS, RED, SKY,
+        SMALL_WORD, VIOLET, WORD, YELLOW, blend, ink,
     },
+    tone::{CHOOSE, DEAD, tone},
     *,
 };
 use crate::editor::{
@@ -27,7 +28,6 @@ pub(super) use beams::{Beam, Beams};
 pub(super) use icons::{Ask, Icons};
 pub(super) use list::Channels;
 
-const DEAD: u32 = 0x4a5058;
 const DISC: f32 = 22.;
 const ASIDE: f32 = 56.;
 
@@ -43,49 +43,6 @@ fn badge(icon: &str, color: u32) -> Option<Arc<RenderImage>> {
         let drawn = known.or_insert_with(|| crate::icons::stencil(icon, color).ok());
         drawn.clone()
     })
-}
-
-fn tone(shape: &Shape) -> u32 {
-    match shape {
-        Shape::Number => YELLOW,
-        Shape::Boolean => GREEN,
-        Shape::String => CREAM,
-        Shape::Sound => SKY,
-        Shape::Texture { .. } => RED,
-        Shape::Mesh { .. } => VIOLET,
-        Shape::Array { points: true, .. } => ROYAL,
-        Shape::Array {
-            name: Some(name), ..
-        }
-        | Shape::Record {
-            name: Some(name), ..
-        } => match name.as_str() {
-            "color" => PINK,
-            "path" | "drawing" => ROYAL,
-            _ => ORANGE,
-        },
-        Shape::Array { items, .. } => tone(items),
-        Shape::Optional { optional } => tone(optional),
-        Shape::Union { union } => {
-            let mut tones = union
-                .iter()
-                .filter(|shape| **shape != Shape::NULL)
-                .map(tone);
-            let first = tones.next().unwrap_or(ORANGE);
-            if tones.all(|tone| tone == first) {
-                first
-            } else {
-                ORANGE
-            }
-        }
-        Shape::Literal { literal } => match literal {
-            gemma::Literal::Number(_) => YELLOW,
-            gemma::Literal::Boolean(_) => GREEN,
-            gemma::Literal::String(_) => CREAM,
-            gemma::Literal::Null => DEAD,
-        },
-        Shape::Any | Shape::One | Shape::Record { .. } | Shape::Tuple { .. } => ORANGE,
-    }
 }
 
 fn on_cream(tone: u32) -> u32 {
@@ -121,7 +78,7 @@ pub(in crate::editor) struct Sign {
 impl Sign {
     fn choose() -> Self {
         Self {
-            name: "Choose channel".into(),
+            name: CHOOSE.into(),
             icon: None,
             color: DEAD,
             lost: false,

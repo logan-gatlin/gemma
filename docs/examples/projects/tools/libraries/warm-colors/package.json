@@ -1,0 +1,13 @@
+{
+  "name": "warm-colors",
+  "version": "0.1.0",
+  "type": "module",
+  "peerDependencies": { "@gemma/core": "^0.1.0" },
+  "peerDependenciesMeta": { "@gemma/core": { "optional": true } },
+  "gemma": {
+    "displayName": "Warm colors",
+    "description": "Bring colors nearer to a fire or to the sea",
+    "groups": { "Move a color": ["warmer", "colder"] },
+    "nodes": { "warmer": "./warmer.js", "colder": "./colder.js" }
+  }
+}

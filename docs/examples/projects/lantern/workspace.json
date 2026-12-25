@@ -1,0 +1,77 @@
+{
+  "graph": {
+    "nodes": [
+      { "id": "breath", "kind": "breath", "config": { "pace": 12 } },
+      { "id": "send", "kind": "@gemma/signals#transmitter", "config": { "transmits": "calm" } },
+      { "id": "color", "kind": "@gemma/graphics#color", "config": { "hue": 28, "saturation": 0.8 } },
+      { "id": "hear", "kind": "@gemma/signals#receiver", "config": { "receives": "calm" } },
+      { "id": "size", "kind": "@gemma/math#linear-interpolate", "config": { "toLow": 300, "toHigh": 900 } },
+      { "id": "circle", "kind": "@gemma/graphics#shape", "config": { "shape": "Ellipse" } },
+      { "id": "light", "kind": "@gemma/graphics#paint", "config": { "thickness": 60 } },
+      { "id": "picture", "kind": "@gemma/graphics#cel", "config": { "size": [1000, 1000] } }
+    ],
+    "connections": [
+      { "from": { "node": "breath", "port": "level" }, "to": { "node": "send", "port": "value" } },
+      { "from": { "node": "hear", "port": "value" }, "to": { "node": "size", "port": "progress" } },
+      { "from": { "node": "size", "port": "result" }, "to": { "node": "circle", "port": "width" } },
+      { "from": { "node": "size", "port": "result" }, "to": { "node": "circle", "port": "height" } },
+      { "from": { "node": "circle", "port": "path" }, "to": { "node": "light", "port": "path" } },
+      { "from": { "node": "color", "port": "color" }, "to": { "node": "lantern", "port": "Color" } },
+      { "from": { "node": "lantern/in", "port": "Color" }, "to": { "node": "light", "port": "stroke" } },
+      { "from": { "node": "light", "port": "drawing" }, "to": { "node": "lantern/out", "port": "Drawing" } },
+      { "from": { "node": "lantern", "port": "Drawing" }, "to": { "node": "picture", "port": "drawing0" } }
+    ],
+    "groups": [
+      {
+        "id": "lantern",
+        "name": "Lantern",
+        "members": ["hear", "size", "circle", "light"],
+        "inputs": ["Color"],
+        "outputs": ["Drawing"]
+      }
+    ],
+    "channels": [
+      {
+        "id": "calm",
+        "name": "Breath",
+        "description": "Rises and falls between 0 and 1",
+        "icon": "breath",
+        "category": "Movement",
+        "sender": "send"
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "breath": [0, 0],
+      "send": [460, 0],
+      "color": [0, 420],
+      "lantern": [460, 420],
+      "picture": [920, 0],
+      "lantern/in": [-460, 300],
+      "hear": [0, 0],
+      "size": [360, 0],
+      "circle": [820, 0],
+      "light": [1280, 0],
+      "lantern/out": [2020, 0]
+    },
+    "placed": { "lantern": [460, 420] },
+    "plate": {
+      "zones": [
+        {
+          "titles": [],
+          "controls": [{ "node": "color", "key": "opacity", "cell": [0, 0, 2, 8] }]
+        },
+        {
+          "name": "Lamp",
+          "titles": [[2, 0, 2, 1]],
+          "controls": [
+            { "node": "breath", "key": ">level", "cell": [2, 1, 2, 5] },
+            { "node": "breath", "key": "pace", "cell": [2, 6, 2, 3] },
+            { "node": "breath", "key": "way", "name": "Way", "cell": [2, 9, 2, 2] }
+          ]
+        }
+      ]
+    }
+  }
+}

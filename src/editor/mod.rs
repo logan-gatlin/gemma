@@ -10,6 +10,7 @@ mod document;
 mod files;
 mod film;
 mod finger;
+mod fit;
 mod groups;
 mod guests;
 mod held_key;
@@ -26,6 +27,7 @@ mod plan;
 mod plate;
 mod playback;
 mod plugs;
+mod ports;
 mod profiling;
 mod project_preview;
 mod projects;
@@ -40,6 +42,7 @@ mod tabs;
 mod trace;
 mod typing;
 mod view;
+mod widget;
 mod windows;
 mod wires;
 mod worker;
@@ -49,8 +52,9 @@ pub use disk::{FULL, blank, plain, stage};
 use layout::CardLayout;
 use placement::GroupMove;
 use plan::{Plan, Tracked};
+use ports::*;
 use view::Change;
-use wires::{Lane, PortLayout, WirePath};
+use wires::{Lane, WirePath};
 
 use crate::shot::Scenes;
 use document::{NEW_PORT, TOO_FEW};
@@ -142,15 +146,6 @@ impl Camera {
 }
 
 const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * (RAIL + layout::GAP);
-const HEADER: f32 = 32.;
-const BODY_MARGIN: f32 = 17.;
-const BODY_TOP: f32 = HEADER + BODY_MARGIN;
-const FACE_INSET: f32 = 3.;
-const RAIL: f32 = 68.;
-const BARE_RAIL: f32 = 38.;
-
-const PORT_INSET: f32 = (RAIL + FACE_INSET) * 0.5;
-
 fn lay_out(layouts: &mut HashMap<String, CardLayout>, id: String, layout: CardLayout) -> bool {
     let size = layout.bounds.size;
     layouts.insert(id, layout).is_none_or(|old| {

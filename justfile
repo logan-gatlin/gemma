@@ -80,10 +80,24 @@ test:
       cargo fmt --all --check
       mkdir -p target
       (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
-      bunx --bun oxlint@1.99.0 src libraries release website
+      bunx --bun oxlint@1.99.0 src libraries release website docs
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --all-targets -- -D warnings
       cargo test --locked --all-targets'
+
+docs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bun docs/check.js
+    exec {{ if burst == "" { "" } else { "burst --remote --out target/docs/drawn/sheet.png --" } }} bash -c '
+      set -e
+      if ! command -v Xvfb || ! ls /usr/share/vulkan/icd.d/lvp_icd*; then
+        sudo apt-get -o DPkg::Lock::Timeout=120 update && sudo apt-get -o DPkg::Lock::Timeout=120 install -y xvfb mesa-vulkan-drivers
+      fi >/dev/null 2>&1
+      [ -d node_modules ] || bun install --frozen-lockfile >/dev/null 2>&1
+      bun docs/check.js "$PWD/target/docs/stage"
+      cargo b --quiet --locked --bin gemma-film
+      GEMMA_PROJECT=$PWD/target/docs/stage exec cargo run --quiet --locked --bin gemma -- shot --out target/docs/drawn $(cat target/docs/stage/names)'
 
 export +args: editor
     #!/usr/bin/env bash
@@ -110,6 +124,9 @@ publish:
 
 website port="8318":
     @exec bun website/make/serve.js {{port}}
+
+website-engine:
+    {{ if burst == "" { "" } else { "burst --remote --out target/website-engine --" } }} bash website/make/engine.sh
 
 website-cards *nodes:
     #!/usr/bin/env bash

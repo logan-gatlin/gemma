@@ -36,9 +36,9 @@ film() {
 encode() {
   local to=$out/$1 crf=$2 small=$3 filter=$4; shift 4
   ffmpeg -v error -y "$@" -vf "$filter" -c:v libx264 -preset slow -crf "$crf" -pix_fmt yuv420p -movflags +faststart -an "$to.mp4"
-  SVT_LOG=1 ffmpeg -v error -y "$@" -vf "$filter" -c:v libsvtav1 -preset 4 -crf "$small" -g 150 -pix_fmt yuv420p10le -an "$to.webm"
+  SVT_LOG=1 ffmpeg -v error -y "$@" -vf "$filter" -c:v libsvtav1 -preset 4 -crf "$small" -g 150 -pix_fmt yuv420p -an "$to.webm"
 }
-still() { magick "$1" -resize "$3" "$house/still.png"; avifenc -q "$4" -s 4 "$house/still.png" "$out/$2.avif" > /dev/null; }
+still() { magick "$1" -resize "$3" "$house/still.png"; avifenc -d 8 -q "$4" -s 4 "$house/still.png" "$out/$2.avif" > /dev/null; }
 
 window() {
   rm -rf "$house"/Documents/Gemma/Projects/* "$house"/.local/state

@@ -1,0 +1,129 @@
+use super::Response;
+use crate::{bun_command, profiler, scripts::Scripts, words};
+use serde_json::json;
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Read, Seek, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, ChildStdout, Stdio},
+};
+use tempfile::NamedTempFile;
+
+pub(super) struct Pipes {
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    ours: Option<NamedTempFile>,
+    theirs: Option<File>,
+    recording: Option<u64>,
+}
+
+impl Pipes {
+    pub fn open(
+        root: &Path,
+        scripts: &Scripts,
+        beat: Option<PathBuf>,
+    ) -> Result<(Option<Child>, Self), String> {
+        let start = format!("require({})", json!(scripts.program()?));
+        let mut child = bun_command()
+            .current_dir(root)
+            .args(["--no-install", "--eval", &start])
+            .args(beat)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound if root.is_dir() => {
+                    "Gemma's engine is missing. Install Gemma again.".into()
+                }
+                _ => format!("Cannot start Bun in {}: {e}.", root.display()),
+            })?;
+        let pipes = Self {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            ours: None,
+            theirs: None,
+            recording: None,
+        };
+        Ok((Some(child), pipes))
+    }
+
+    pub fn send(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
+        let recording = profiler::recording();
+        if recording != self.recording {
+            let command = format!("[\"profile\",{}]\n", recording.is_some());
+            self.recording = recording;
+            let _ = self.exchange(command.as_bytes(), &[])?;
+        }
+        let _span = profiler::named_span(|| {
+            let name = bytes[2..].split(|b| *b == b'"').next().unwrap_or_default();
+            format!("request: {}", String::from_utf8_lossy(name))
+        });
+        self.exchange(bytes, blocks)
+    }
+
+    fn exchange(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {
+        self.lend(blocks)?;
+        self.input.write_all(bytes)?;
+        let mut blocks = Vec::new();
+        let (kind, line) = loop {
+            let mut kind = [0];
+            if self.output.read(&mut kind)? == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            let mut line = Vec::new();
+            self.output.read_until(b'\n', &mut line)?;
+            line.pop();
+            match kind[0] {
+                b'p' => {
+                    if let Some(epoch) = self.recording {
+                        profiler::merge(serde_json::from_slice(&line)?, epoch);
+                    }
+                }
+                b's' => {
+                    let path: PathBuf = serde_json::from_slice(&line)?;
+                    self.theirs = Some(gemma_shared::open(&path)?);
+                }
+                b'm' => blocks.push(self.block(&line)?),
+                kind => break (kind, words::spell(line)),
+            }
+        };
+        match kind {
+            b'j' if blocks.is_empty() => Ok(Ok(Response::Json(line))),
+            b'j' => Ok(Ok(Response::Blocks { json: line, blocks })),
+            b'e' => Ok(Err(serde_json::from_slice(&line)
+                .unwrap_or_else(|_| String::from_utf8_lossy(&line).into_owned()))),
+            b'b' | b'f' => Ok(Ok(Response::Buffer {
+                floats: kind == b'f',
+                bytes: self.block(&line)?,
+            })),
+            _ => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+
+    fn lend(&mut self, blocks: &[&[u8]]) -> io::Result<()> {
+        if blocks.is_empty() {
+            return Ok(());
+        }
+        if self.ours.is_none() {
+            let ours = self.ours.insert(gemma_shared::make()?);
+            writeln!(self.input, "s{}", json!(ours.path()))?;
+        }
+        let Some(ours) = &mut self.ours else {
+            return Ok(());
+        };
+        ours.rewind()?;
+        let mut at = 0;
+        for block in blocks {
+            ours.write_all(block)?;
+            writeln!(self.input, "m[{at},{}]", block.len())?;
+            at += block.len();
+        }
+        Ok(())
+    }
+
+    fn block(&self, place: &[u8]) -> io::Result<Vec<u8>> {
+        let (at, size) = serde_json::from_slice(place)?;
+        let theirs = self.theirs.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+        gemma_shared::read(theirs, at, size)
+    }
+}

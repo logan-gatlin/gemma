@@ -1,0 +1,118 @@
+const GIVEN = `import { any } from "@gemma/core";
+export default {
+  name: "Given",
+  config: { value: null, shape: "any" },
+  validate: { value: any(), shape: any() },
+  outputs: ({ config }) => ({ value: config.shape }),
+  execute: ({ config }) => ({ value: config.value }),
+};
+`;
+
+const deep = shape => shape?.items ? 1 + deep(shape.items) : 0;
+const levels = value => Array.isArray(value) ? 1 + Math.max(0, ...value.map(levels)) : 0;
+const leaf = value => Array.isArray(value) ? leaf(value.find(item => item !== null)) : value;
+const wholeOf = (value, shape) => typeof shape === "string" ? typeof value === shape : deep(shape) === levels(value) && (shape.length === "*" || shape.length === value.length) && typeof leaf(value) === shape.items;
+const fits = (value, port) => port.union ? port.union.some(shape => wholeOf(value, shape)) : JSON.stringify(shaped(value, port)) === JSON.stringify(port);
+export function shaped(value, port) {
+  if (port?.union && value !== null && value !== undefined) return shaped(value, port.union.find(shape => wholeOf(value, shape)) ?? port.union[0]);
+  if (port === "any" || value === null || value === undefined) return port;
+  const first = leaf(value), kind = typeof first, known = ["number", "string", "boolean"];
+  if (deep(port) > levels(value)) return known.includes(kind) ? kind : "any";
+  let shape = known.includes(port) && known.includes(kind) && kind !== port ? kind : port;
+  if (deep(port) && known.includes(port.items) && first !== undefined && kind !== port.items) shape = { length: "*", items: kind };
+  for (let i = deep(shape); i < levels(value); i++) shape = { length: "*", items: shape };
+  return shape;
+}
+
+export class Desk {
+  constructor(call, { nodes, cables = [], files = {}, groups = [], channels = [], plate, across }) {
+    Object.assign(this, { call, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, channels, plate, across, time: 0, sizes: {}, strange: [] });
+    this.clear();
+  }
+
+  clear() {
+    Object.assign(this, { displays: {}, layouts: {}, notes: {}, parts: {}, prints: {}, errors: {}, whole: true, played: 0 });
+  }
+
+  get ids() { return this.nodes.map(({ id }) => id); }
+  get titles() { return Object.fromEntries(this.nodes.map(({ id, kind, title }) => [id, title ?? this.facts?.[kind]?.name ?? id])); }
+  node(id) { return this.nodes.find(node => node.id === id); }
+
+  graph() {
+    const nodes = this.nodes.map(({ id, kind, config }) => ({ id, kind, config })), connections = [...this.cables];
+    for (const { id, given } of this.nodes) for (const [port, value] of Object.entries(given)) {
+      const from = id + ">" + port, spec = this.interfaces?.[id], group = port.replace(/\d+$/, "");
+      nodes.push({ id: from, kind: "given", config: { value, shape: shaped(value, spec?.inputs?.[port] ?? spec?.variadic?.[group]?.shape ?? "any") } });
+      connections.push({ from: { node: from, port: "value" }, to: { node: id, port } });
+    }
+    return { nodes, connections, groups: this.groups, channels: this.channels };
+  }
+
+  async open() {
+    const kinds = [...new Set([...this.nodes.map(({ kind }) => kind), "given"])];
+    const { stage, faults, facts, ...ports } = await this.call("open", kinds, { ...this.files, "given.js": GIVEN }, this.graph());
+    this.clear();
+    Object.assign(this, { stage, faults, facts });
+    if (Object.keys(faults).length) return false;
+    this.taken(ports);
+    if (this.plate) await this.mount(this.plate, this.across);
+    const left = this.nodes.flatMap(({ id, values = {} }) => Object.entries(values).map(([name, value]) => ({ id, name, value })));
+    for (const node of this.nodes) delete node.values;
+    for (let more = true; more && left.length;) {
+      more = false;
+      for (const { id, name, value } of left.splice(0)) {
+        const { config, given } = this.node(id), { config: own, inputs, variadic = {} } = this.interfaces[id];
+        if (name in own && (!(name in inputs) || value !== null && fits(value, inputs[name]))) config[name] = value;
+        else if (name in inputs || variadic[name.replace(/\d+$/, "")]) given[name] = value;
+        else {
+          left.push({ id, name, value });
+          continue;
+        }
+        more = true;
+      }
+      if (more) await this.update();
+    }
+    this.strange = left.map(({ id, name }) => ({ id, name }));
+    return true;
+  }
+
+  taken({ interfaces, wrong, signs }) {
+    Object.assign(this, { interfaces, wrong, signs });
+  }
+
+  sign(id) {
+    const sign = this.signs[id];
+    if (!sign) return undefined;
+    const named = Object.keys(this.facts).find(kind => kind.split("#").pop() === sign.icon);
+    return { ...sign, icon: this.facts[sign.icon ? named : sign.kind]?.icon };
+  }
+
+  async update(whole = true) {
+    this.taken(await this.call("graph", this.stage, this.graph()));
+    if (whole) this.whole = true;
+  }
+
+  async mount(plate, across) {
+    await this.call("panel", this.stage, plate, across ?? null);
+    Object.assign(this, { plate, across, whole: true });
+  }
+
+  async close() {
+    if (this.stage !== undefined) await this.call("close", this.stage);
+    this.stage = undefined;
+  }
+
+  async play(limit = 8) {
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, board } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, whole, sizes: this.sizes });
+    if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
+    Object.assign(this.displays, displays);
+    Object.assign(this.layouts, layouts);
+    if (board) this.board = board;
+    this.laid ||= Object.keys(layouts).length > 0;
+    Object.assign(this.notes, notes);
+    Object.assign(this.parts, parts);
+    Object.assign(this.prints, prints);
+    Object.assign(this, { errors, went, outside, moving: animate || transitioning });
+    return { displays, layouts, notes };
+  }
+}

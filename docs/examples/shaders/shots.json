@@ -1,0 +1,25 @@
+{
+  "wobble": { "inputs": { "image": { "node": "stripes", "port": "image" }, "time": 1 } },
+  "two-pictures": { "inputs": { "image": { "node": "ripples", "port": "image" } } },
+  "bars": {
+    "inputs": {
+      "numbers": {
+        "node": "@gemma/basics#list",
+        "inputs": { "in0": 0.3, "in1": 0.9, "in2": 0.55, "in3": 0.7, "in4": 0.15 }
+      }
+    }
+  },
+  "sway": {
+    "node": "@gemma/scene#deform",
+    "inputs": {
+      "time": 1,
+      "mesh": {
+        "node": "@gemma/scene#mesh",
+        "port": "mesh",
+        "config": { "shape": "Plane", "width": 300, "height": 200, "divisions": 24 }
+      }
+    }
+  },
+  "rim": { "node": "@gemma/scene#surface-shader" },
+  "breeze": { "node": "@gemma/scene#force" }
+}

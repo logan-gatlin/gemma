@@ -1,0 +1,31 @@
+{
+  "show": {
+    "node": "@gemma/graphics#cel",
+    "port": "image",
+    "config": { "size": [1020, 680] },
+    "inputs": { "drawing0": { "node": "@ring" } }
+  },
+  "parts": {
+    "ring": {
+      "node": "@gemma/graphics#paint",
+      "port": "drawing",
+      "config": { "thickness": 120 },
+      "inputs": { "path": { "node": "@circle" }, "stroke": { "node": "@color" } }
+    },
+    "circle": {
+      "node": "@gemma/graphics#shape",
+      "port": "path",
+      "config": { "shape": "Ellipse", "width": 400, "height": 400 }
+    },
+    "color": {
+      "node": "warm-colors#warmer",
+      "port": "color",
+      "inputs": { "color": [0.1, 0.5, 0.15], "share": { "node": "@swing" } }
+    },
+    "swing": {
+      "node": "@gemma/motion#oscillator",
+      "config": { "rate": 0.5 }
+    }
+  },
+  "seconds": 2
+}

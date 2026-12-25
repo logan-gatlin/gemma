@@ -18,7 +18,7 @@ def cut(name):
 def save(picture, name, quality):
     raw = f"{shots}/{name}.cut.png"
     picture.save(raw)
-    subprocess.run(["avifenc", "-q", str(quality), "-s", "4", "-j", "1", raw, f"{out}/{name}.avif"], check=True, capture_output=True)
+    subprocess.run(["avifenc", "-d", "8", "-q", str(quality), "-s", "4", "-j", "1", raw, f"{out}/{name}.avif"], check=True, capture_output=True)
     os.remove(raw)
 
 

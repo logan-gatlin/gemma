@@ -1,0 +1,871 @@
+{
+  "breath": {
+    "full": {
+      "at": 2.5
+    },
+    "steady": {
+      "at": 1.5,
+      "config": {
+        "way": "Steady"
+      }
+    },
+    "driven": {
+      "at": 1.5,
+      "inputs": {
+        "pace": 20
+      }
+    }
+  },
+  "second-hand": {
+    "later": {
+      "at": 20
+    }
+  },
+  "double": {
+    "fed": {
+      "inputs": {
+        "value": 21
+      }
+    }
+  },
+  "standby": {
+    "fed": {
+      "inputs": {
+        "value": 21
+      }
+    }
+  },
+  "is-there": {
+    "fed": {
+      "inputs": {
+        "value": 21
+      }
+    }
+  },
+  "warmth": {
+    "warm": {
+      "inputs": {
+        "warmth": 0.9
+      }
+    },
+    "list": {
+      "inputs": {
+        "warmth": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": 0,
+            "in1": 0.5,
+            "in2": 1
+          }
+        }
+      }
+    }
+  },
+  "average": {
+    "three": {
+      "inputs": {
+        "numbers": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": 2,
+            "in1": 4,
+            "in2": 9
+          }
+        }
+      }
+    },
+    "one": {
+      "inputs": {
+        "numbers": 7
+      }
+    }
+  },
+  "root": {
+    "negative": {
+      "config": {
+        "value": -4
+      },
+      "error": "A number below 0 has no root"
+    },
+    "list": {
+      "inputs": {
+        "value": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": 4,
+            "in1": 9,
+            "in2": -1
+          }
+        }
+      },
+      "error": "A number below 0 has no root"
+    },
+    "picked": {
+      "inputs": {
+        "value": {
+          "node": "@gemma/data#pick",
+          "port": "value",
+          "config": {
+            "picks": [
+              {
+                "port": "value",
+                "path": [],
+                "type": "number",
+                "lists": 1
+              }
+            ]
+          },
+          "inputs": {
+            "data": {
+              "node": "@gemma/data#parse",
+              "port": "data",
+              "inputs": {
+                "text": "[9, 16, 25]"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "counter": {
+    "step-1": {
+      "module": "steps/counter-1.js",
+      "at": 1
+    },
+    "step-2": {
+      "module": "steps/counter-2.js",
+      "at": 1,
+      "inputs": {
+        "add": true
+      }
+    },
+    "step-3": {
+      "module": "steps/counter-3.js",
+      "at": 1,
+      "inputs": {
+        "add": true
+      }
+    },
+    "step-4": {
+      "module": "steps/counter-4.js",
+      "at": 1,
+      "inputs": {
+        "add": true
+      }
+    },
+    "fed": {
+      "at": 1,
+      "inputs": {
+        "add": true
+      }
+    }
+  },
+  "longest-word": {
+    "fed": {
+      "inputs": {
+        "text": "Never odd or even"
+      }
+    }
+  },
+  "wall-clock": {
+    "now": {
+      "at": 0.1
+    }
+  },
+  "swing": {
+    "quarter": {
+      "at": 0.25
+    },
+    "fed": {
+      "inputs": {
+        "time": 0.1
+      }
+    }
+  },
+  "peek": {
+    "text": {
+      "inputs": {
+        "value": "rain"
+      }
+    },
+    "list": {
+      "inputs": {
+        "value": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": 1,
+            "in1": 2,
+            "in2": 3
+          }
+        }
+      }
+    }
+  },
+  "later": {
+    "on": {
+      "at": 1.5,
+      "inputs": {
+        "value": 4
+      }
+    }
+  },
+  "sum": {
+    "three": {
+      "inputs": {
+        "term0": 1,
+        "term1": 2,
+        "term2": 3
+      }
+    }
+  },
+  "budget": {
+    "wired": {
+      "inputs": {
+        "cost1": 30
+      }
+    }
+  },
+  "first": {
+    "list": {
+      "inputs": {
+        "list": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": "red",
+            "in1": "green"
+          }
+        }
+      }
+    }
+  },
+  "seconds-in": {
+    "days": {
+      "config": {
+        "way": "Days"
+      }
+    }
+  },
+  "frame": {
+    "free": {
+      "config": {
+        "sides": "Free"
+      }
+    }
+  },
+  "match": {
+    "yes": {
+      "inputs": {
+        "text": "rain"
+      }
+    }
+  },
+  "chase": {
+    "wave": {
+      "at": 3.2,
+      "inputs": {
+        "target": {
+          "node": "hop"
+        }
+      }
+    }
+  },
+  "podium": {
+    "full": {
+      "inputs": {
+        "place0": "Ada",
+        "place1": "Ben",
+        "place2": "Cleo",
+        "place3": "Dora"
+      }
+    }
+  },
+  "notice-board": {
+    "fed": {
+      "inputs": {
+        "value": 12
+      },
+      "config": {
+        "port": 4011
+      }
+    }
+  },
+  "knob": {
+    "chosen": {
+      "config": {
+        "control": "Knob 21 on Desk"
+      }
+    }
+  },
+  "chord": {
+    "minor": {
+      "config": {
+        "kind": "Minor"
+      }
+    }
+  },
+  "muffle": {
+    "fed": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "hum",
+          "port": "sound"
+        }
+      }
+    }
+  },
+  "swarm": {
+    "three": {
+      "at": 1,
+      "inputs": {
+        "pitches": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": 220,
+            "in1": 277,
+            "in2": 330
+          }
+        }
+      }
+    }
+  },
+  "loudness": {
+    "hum": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "hum",
+          "port": "sound"
+        }
+      }
+    },
+    "chord": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "chord",
+          "port": "sound"
+        }
+      }
+    },
+    "muffled": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "muffle",
+          "port": "sound",
+          "config": {
+            "cut": 100
+          },
+          "inputs": {
+            "sound": {
+              "node": "hum",
+              "port": "sound"
+            }
+          }
+        }
+      }
+    },
+    "swarm": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "swarm",
+          "port": "sound",
+          "inputs": {
+            "pitches": {
+              "node": "@gemma/basics#list",
+              "inputs": {
+                "in0": 220,
+                "in1": 277,
+                "in2": 330
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "loudspeaker": {
+    "fed": {
+      "at": 1,
+      "inputs": {
+        "sound": {
+          "node": "hum",
+          "port": "sound"
+        }
+      }
+    }
+  },
+  "mirror": {
+    "gradient": {
+      "inputs": {
+        "image": {
+          "node": "@gemma/graphics#gradient",
+          "port": "image"
+        }
+      }
+    }
+  },
+  "middle-color": {
+    "stripes": {
+      "inputs": {
+        "image": {
+          "node": "stripes",
+          "port": "image",
+          "config": {
+            "count": 1
+          }
+        }
+      }
+    },
+    "glow": {
+      "inputs": {
+        "image": {
+          "node": "glow",
+          "port": "image"
+        }
+      }
+    },
+    "ripples": {
+      "inputs": {
+        "image": {
+          "node": "ripples",
+          "port": "image"
+        }
+      }
+    }
+  },
+  "ripples": {
+    "later": {
+      "at": 0.4
+    }
+  },
+  "glow": {
+    "bright": {
+      "config": {
+        "strength": 8
+      }
+    }
+  },
+  "shades": {
+    "gradient": {
+      "inputs": {
+        "image": {
+          "node": "@gemma/graphics#gradient",
+          "port": "image"
+        }
+      }
+    },
+    "stripes": {
+      "inputs": {
+        "image": {
+          "node": "stripes",
+          "port": "image"
+        }
+      }
+    },
+    "ripples": {
+      "inputs": {
+        "image": {
+          "node": "ripples",
+          "port": "image"
+        }
+      }
+    }
+  },
+  "film-facts": {
+    "rings": {
+      "config": {
+        "file": "assets/rings.mp4"
+      }
+    }
+  },
+  "dim": {
+    "stripes": {
+      "inputs": {
+        "image": {
+          "node": "stripes",
+          "port": "image"
+        }
+      }
+    },
+    "ripples": {
+      "inputs": {
+        "image": {
+          "node": "ripples",
+          "port": "image"
+        }
+      }
+    }
+  },
+  "orbit": {
+    "later": {
+      "config": {
+        "day": 75
+      }
+    }
+  },
+  "line-count": {
+    "ferry": {
+      "config": {
+        "file": "assets/ferry.txt"
+      }
+    },
+    "gone": {
+      "config": {
+        "file": "assets/lost.txt"
+      },
+      "error": "There is no such file: assets/lost.txt"
+    }
+  },
+  "turn-knob": {
+    "chosen": {
+      "config": {
+        "device": "Synthesizer",
+        "value": 0.4
+      }
+    }
+  },
+  "primes": {
+    "small": {
+      "config": {
+        "place": 1000
+      }
+    },
+    "busy": {
+      "config": {
+        "place": 3000000
+      },
+      "busy": true
+    }
+  },
+  "tank": {
+    "over": {
+      "module": "steps/tank-5.js",
+      "config": {
+        "water": 95
+      }
+    },
+    "broken": {
+      "module": "steps/tank-5.js",
+      "config": {
+        "size": 0
+      },
+      "error": "A tank needs a size above 0"
+    },
+    "broken-4": {
+      "module": "steps/tank-4.js",
+      "config": {
+        "size": 0
+      },
+      "error": "A tank needs a size above 0"
+    },
+    "wired": {
+      "module": "steps/tank-5.js",
+      "inputs": {
+        "water": 60
+      }
+    }
+  },
+  "heat-strip": {
+    "list": {
+      "item": 2,
+      "inputs": {
+        "warmth": {
+          "node": "@gemma/basics#number-series",
+          "port": "numbers",
+          "config": {
+            "from": 0,
+            "to": 1,
+            "count": 8
+          }
+        }
+      }
+    }
+  },
+  "spread": {
+    "many": {
+      "inputs": {
+        "numbers": {
+          "node": "@gemma/motion#noise",
+          "port": "value",
+          "config": {
+            "size": 3
+          },
+          "inputs": {
+            "place": {
+              "node": "@gemma/basics#number-series",
+              "port": "numbers",
+              "config": {
+                "from": 0,
+                "to": 3000,
+                "count": 3000
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "courier": {
+    "way": {
+      "at": 1.4,
+      "inputs": {
+        "value": 4
+      }
+    }
+  },
+  "walk": {
+    "wired": {
+      "inputs": {
+        "way": 7.5,
+        "breaks": 0.35
+      }
+    }
+  },
+  "greeting": {
+    "loud": {
+      "config": {
+        "language": "Turkish",
+        "loud": true
+      }
+    },
+    "empty": {
+      "config": {
+        "name": ""
+      }
+    }
+  },
+  "distance": {
+    "near": {
+      "config": {
+        "to": [
+          3,
+          4
+        ]
+      }
+    }
+  },
+  "thermometer": {
+    "cold": {
+      "config": {
+        "heat": -11
+      }
+    }
+  },
+  "ticket": {
+    "long": {
+      "config": {
+        "from": "Newcastle upon Tyne"
+      }
+    }
+  },
+  "moon": {
+    "new": {
+      "config": {
+        "phase": 0
+      }
+    },
+    "half": {
+      "config": {
+        "phase": 0.25
+      }
+    },
+    "more": {
+      "config": {
+        "phase": 0.4
+      }
+    },
+    "full": {
+      "config": {
+        "phase": 0.5
+      }
+    },
+    "less": {
+      "config": {
+        "phase": 0.62
+      }
+    },
+    "last": {
+      "config": {
+        "phase": 0.9
+      }
+    }
+  },
+  "throw": {
+    "flat": {
+      "config": {
+        "angle": 20
+      }
+    },
+    "wired": {
+      "inputs": {
+        "angle": 70
+      }
+    }
+  },
+  "metronome": {
+    "out": {
+      "at": 0.33
+    },
+    "back": {
+      "at": 1.0,
+      "config": {
+        "pace": 160
+      }
+    }
+  },
+  "barrier": {
+    "open": {
+      "config": {
+        "open": true
+      },
+      "inputs": {
+        "value": 7
+      }
+    }
+  },
+  "shelf": {
+    "words": {
+      "inputs": {
+        "things": {
+          "node": "@gemma/basics#list",
+          "inputs": {
+            "in0": "rain",
+            "in1": "wind",
+            "in2": "snow",
+            "in3": "fog",
+            "in4": "sun"
+          }
+        }
+      }
+    },
+    "colors": {
+      "inputs": {
+        "things": {
+          "node": "warmth",
+          "port": "color",
+          "inputs": {
+            "warmth": {
+              "node": "@gemma/basics#number-series",
+              "port": "numbers",
+              "config": {
+                "from": 0,
+                "to": 1,
+                "count": 8
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "pad": {
+    "off": {
+      "config": {
+        "place": [
+          0.6,
+          0.3
+        ]
+      }
+    }
+  },
+  "name-plate": {
+    "empty": {
+      "config": {
+        "name": ""
+      }
+    }
+  },
+  "long-bar": {
+    "large": {
+      "config": {
+        "value": 130
+      }
+    }
+  },
+  "wall": {
+    "closed": {
+      "monitors": [
+        {
+          "id": "DP-1",
+          "name": "Desk",
+          "place": [
+            0,
+            0,
+            2560,
+            1440
+          ],
+          "width": 2560,
+          "height": 1440
+        },
+        {
+          "id": "HDMI-A-1",
+          "name": "Projector",
+          "place": [
+            2560,
+            180,
+            1920,
+            1080
+          ],
+          "width": 1920,
+          "height": 1080
+        }
+      ],
+      "inputs": {
+        "image": {
+          "node": "stripes",
+          "port": "image"
+        }
+      }
+    },
+    "open": {
+      "config": {
+        "monitor": "HDMI-A-1"
+      },
+      "monitors": [
+        {
+          "id": "DP-1",
+          "name": "Desk",
+          "place": [
+            0,
+            0,
+            2560,
+            1440
+          ],
+          "width": 2560,
+          "height": 1440
+        },
+        {
+          "id": "HDMI-A-1",
+          "name": "Projector",
+          "place": [
+            2560,
+            180,
+            1920,
+            1080
+          ],
+          "width": 1920,
+          "height": 1080
+        }
+      ],
+      "open": "HDMI-A-1",
+      "inputs": {
+        "image": {
+          "node": "stripes",
+          "port": "image"
+        }
+      }
+    }
+  },
+  "film-still": {
+    "early": {
+      "inputs": {
+        "file": "assets/rings.mp4",
+        "moment": 0.4
+      }
+    }
+  }
+}

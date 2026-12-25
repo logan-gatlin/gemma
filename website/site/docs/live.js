@@ -1,0 +1,60 @@
+const place = new URL("engine/worker.js", import.meta.url);
+let worker, ready, endless = "", asked = 0, limit;
+let refused;
+const waiting = new Map(), lost = new Set();
+
+function refuse(why) {
+  refused = Object.assign(new Error(why), { refused: true });
+  clearTimeout(limit);
+  for (const { fail } of waiting.values()) fail(refused);
+  waiting.clear();
+}
+
+function start() {
+  try { worker = new Worker(place, { type: "module" }); } catch (error) {
+    refuse(error.message);
+    throw refused;
+  }
+  const mine = worker;
+  let stands = false;
+  ready = new Promise((done, fail) => waiting.set(0, { done: told => { endless = told.endless; stands = true; done(); }, fail }));
+  ready.catch(() => {});
+  worker.onerror = event => { if (!stands && worker === mine) refuse(event.message); };
+  worker.onmessage = ({ data: [number, good, value] }) => {
+    const wait = waiting.get(number);
+    waiting.delete(number);
+    clearTimeout(limit);
+    if (waiting.size) watch();
+    if (good) wait?.done(value); else if (number) wait?.fail(new Error(value)); else {
+      wait.fail(new Error(value));
+      refuse(value);
+    }
+  };
+}
+
+function watch() {
+  clearTimeout(limit);
+  limit = setTimeout(() => {
+    worker.terminate();
+    const left = [...waiting.values()];
+    waiting.clear();
+    worker = undefined;
+    for (const { fail } of left) fail(Object.assign(new Error(endless), { late: true }));
+    for (const tell of lost) tell();
+  }, 5000);
+}
+
+export async function call(name, ...given) {
+  if (refused) throw refused;
+  if (!worker) start();
+  const here = worker;
+  try { await ready; } catch { throw refused; }
+  if (here !== worker) throw Object.assign(new Error(endless), { late: true });
+  return new Promise((done, fail) => {
+    waiting.set(++asked, { done, fail });
+    here.postMessage([asked, name, ...given]);
+    if (waiting.size === 1) watch();
+  });
+}
+
+export const whenLost = tell => lost.add(tell);

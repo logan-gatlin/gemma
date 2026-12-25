@@ -1,0 +1,162 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "pace",
+        "kind": "@gemma/basics#number",
+        "config": {
+          "value": 12
+        }
+      },
+      {
+        "id": "breath",
+        "kind": "breath",
+        "config": {
+          "way": "Calm"
+        }
+      },
+      {
+        "id": "size",
+        "kind": "@gemma/math#linear-interpolate",
+        "config": {
+          "toLow": 300,
+          "toHigh": 900
+        }
+      },
+      {
+        "id": "circle",
+        "kind": "@gemma/graphics#shape",
+        "config": {
+          "shape": "Ellipse"
+        }
+      },
+      {
+        "id": "light",
+        "kind": "@gemma/graphics#paint",
+        "config": {
+          "fill0": [
+            1,
+            0.55,
+            0.2
+          ],
+          "thickness": 0
+        }
+      },
+      {
+        "id": "picture",
+        "kind": "@gemma/graphics#cel",
+        "config": {
+          "size": [
+            1000,
+            1000
+          ]
+        }
+      }
+    ],
+    "connections": [
+      {
+        "from": {
+          "node": "pace",
+          "port": "value"
+        },
+        "to": {
+          "node": "breath",
+          "port": "pace"
+        }
+      },
+      {
+        "from": {
+          "node": "breath",
+          "port": "level"
+        },
+        "to": {
+          "node": "size",
+          "port": "progress"
+        }
+      },
+      {
+        "from": {
+          "node": "size",
+          "port": "result"
+        },
+        "to": {
+          "node": "circle",
+          "port": "width"
+        }
+      },
+      {
+        "from": {
+          "node": "size",
+          "port": "result"
+        },
+        "to": {
+          "node": "circle",
+          "port": "height"
+        }
+      },
+      {
+        "from": {
+          "node": "circle",
+          "port": "path"
+        },
+        "to": {
+          "node": "light",
+          "port": "path"
+        }
+      },
+      {
+        "from": {
+          "node": "light",
+          "port": "drawing"
+        },
+        "to": {
+          "node": "picture",
+          "port": "drawing0"
+        }
+      }
+    ]
+  },
+  "layout": {
+    "positions": {
+      "pace": [
+        0,
+        80
+      ],
+      "breath": [
+        420,
+        0
+      ],
+      "size": [
+        880,
+        60
+      ],
+      "circle": [
+        1340,
+        0
+      ],
+      "light": [
+        1800,
+        0
+      ],
+      "picture": [
+        2540,
+        0
+      ]
+    },
+    "order": [
+      "pace",
+      "breath",
+      "size",
+      "circle",
+      "light",
+      "picture"
+    ],
+    "camera": {
+      "zoom": 0.45,
+      "center": [
+        1350,
+        250
+      ]
+    }
+  }
+}

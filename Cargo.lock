@@ -2192,6 +2192,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gemma-page"
+version = "0.0.0"
+dependencies = [
+ "glob",
+ "indexmap",
+ "lyon_geom",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "gemma-shared"
 version = "0.0.0"
 dependencies = [

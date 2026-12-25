@@ -1,0 +1,107 @@
+---
+after: make-a-node, ports, types
+---
+
+# The parts of a node
+
+After this page you know every field that a node can have, and where to read more about it.
+
+A node is one file with one object. The file gives the object to Gemma with `export default`.
+
+```node nodes/breath pace=12
+```
+
+```js nodes/breath
+```
+
+Everything above the object is ordinary JavaScript: imports, constants, small functions. Gemma reads only the object.
+
+Not one field has to be there. An empty object is a node too, only without ports and without work.
+
+## What it says about itself
+
+### name
+
+The title of the node.
+
+Without it the node is called like its file.
+
+### description
+
+One sentence that says what the node does.
+
+It stands beside the node in the library, and the search looks into it.
+
+### tags
+
+A list of other words under which the search finds the node.
+
+```js
+tags: ["wave", "slow", "calm"],
+```
+
+Good words are those that somebody would type who doesn't know the name.
+
+### icon
+
+The sign of the node, as the text of an SVG picture.
+
+The signs that come with Gemma are drawn on a square of 18 × 18. A line with the color `currentColor` gets the accent color of the node. Without an icon the node has a diamond.
+
+### accent
+
+The color of the sign, written as `"#ffb45f"`.
+
+`display` gets it as [`accent`](faces.md) and can use it for its own lamps and lines.
+
+## All fields
+
+| Field | What it is | Page |
+| --- | --- | --- |
+| `name`, `description`, `tags` | how the node is called and found | above |
+| `icon`, `accent` | its sign and its color | above |
+| `inputs` | the ports on the left, or a function that gives them | [Ports and cables](ports.md#input-kind-value-words-role) |
+| `outputs` | the ports on the right, or a function that gives them | [Ports and cables](ports.md#output-kind-words) |
+| `labels` | other words for ports and for the title | [Ports in any number](many-ports.md#labels) |
+| `when` | when a port or a setting is of use | [Ports in any number](many-ports.md#when) |
+| `config` | the settings and their first values | [Settings](settings.md) |
+| `validate` | what a setting may be | [Settings](settings.md#validate) |
+| `view` | the settings that change only the look of the face | [Settings](settings.md#view) |
+| `execute` | the work | [Execute](execute.md) |
+| `stateful` | whether it runs in every tick and remembers | [Memory](memory.md) |
+| `delay` | the input that says how long each result waits | [Memory](memory.md#delay) |
+| `connect` | a connection to something outside | [Live connections](live.md) |
+| `inFilm` | whether a node with `connect` works in a film | [Live connections](live.md#infilm) |
+| `restart` | the inputs that stop a slow run at once | [Slow work](background.md) |
+| `heavy` | from which size on it works in the background | [Slow work](background.md) |
+| `speaker` | whether it plays sounds | [Sound](sound.md#speaker) |
+| `saves` | whether it writes files | [Files and devices](files.md#write-a-file) |
+| `drives` | whether it turns devices | [Files and devices](files.md#turn-a-device) |
+| `window` | that it shows its picture on a monitor | [Files and devices](files.md#window) |
+| `camera` | that other programs see its picture as a camera | [Files and devices](files.md#camera) |
+| `channel` | whether it sends on a channel or listens to one | [Order on the canvas](order.md#channel) |
+| `lasts` | the port that says how long a film of it is | [Exported films](films.md) |
+| `display` | the face | [The face of a node](faces.md#display) |
+| `preview` | what only the face needs | [The face of a node](faces.md#preview) |
+| `shows` | the ports of which the face shows the pictures | [The face of a node](faces.md#shows) |
+| `all` | the ports of which the face reads the whole list | [The face of a node](faces.md#all) |
+| `actions` | what happens when a hand does something | [Hands](hands.md) |
+
+## Which fields don't go together
+
+Some fields want opposite things. Gemma refuses the file and says which.
+
+- A node with `connect` can't be `stateful`, can't have a `delay`, and its `execute` can't be `async`.
+- `inFilm` is only for a node with `connect` and `execute`.
+- `delay` doesn't go with an `async execute`.
+- `restart` is only for an `async execute`.
+- `heavy` is only for a node without `stateful`, `connect`, `delay` and `async`.
+
+## A field that doesn't exist
+
+A field with a wrong name is a fault, not a field that nobody reads. When the name is close to a real one, Gemma asks.
+
+```repair repairs/no-such-field
+Gemma refuses this file and says `statful: unknown property. Did you mean stateful?`.
+One letter is missing in the name of a field.
+```

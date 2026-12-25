@@ -1,0 +1,25 @@
+import { gp, input, number, ui } from "@gemma/core";
+
+const width = 212, height = 84, middle = 34;
+const left = 48, right = 194, low = -20, high = 40;
+const place = heat => left + ((right - left) * (heat - low)) / (high - low);
+
+function glass(heat) {
+  return gp.canvas(({ draw }) => {
+    draw.rect(20, middle - 7, 184, 14, { radius: 7, fill: "#ffffff" });
+    const end = heat === null ? 24 : Math.max(left, Math.min(right, place(heat)));
+    draw.rect(24, middle - 4, end - 24, 8, { radius: 4, fill: "#d63a26" });
+    draw.circle(24, middle, 15, { fill: "#d63a26" });
+  }, { width, height });
+}
+
+export default {
+  name: "Thermometer",
+  inputs: { heat: input(number(), 21) },
+  display({ ports }) {
+    return [
+      ui.fixed(width, height, glass(ports.heat.value)),
+      ui.number("heat", { unit: "°C", min: low, max: high, step: 0.5 }),
+    ];
+  },
+};

@@ -1,0 +1,12 @@
+{
+  "version": "0.0.2",
+  "name": "Caesium",
+  "files": {
+    "linux-x86_64": {
+      "file": "/releases/0.0.2/linux-x86_64/Gemma-Caesium.tar.xz",
+      "size": 187204608,
+      "sha256": "73300871f44c168e7c949de2c750e60c2c9bb8ff530017c5a267234e9cb4db8e",
+      "signature": "fa861bc3089693141c0baf0ef8a76fa61b5932b2896ed43dd27f5b0165d82dd0debca8cb2cd187a226620084610795a7147a9828364a2dfbf8e8e3d931c2b900"
+    }
+  }
+}

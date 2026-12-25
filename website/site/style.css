@@ -168,6 +168,12 @@ footer { border-top: 1px solid #e6f1fb66; margin: 0 var(--edge); padding: 26px 0
   .picked .shelves { margin-top: 30px; }
   .name { position: sticky; top: 44px; z-index: 5; margin: 0 calc(var(--edge) * -1) 0 calc(var(--edge) * -.6); padding: 14px var(--edge) 14px calc(var(--edge) * .6); background: var(--deep); box-shadow: 0 6px 14px #04101f60; }
 }
+@media (min-width: 861px) and (max-width: 1239px) {
+  .made .told { left: 56%; top: 1.6%; width: 40%; gap: 1vw; }
+  .made h2 { font-size: 3.2vw; }
+  .made .told p { font-size: clamp(15.5px, 1.55vw, 19px); line-height: 1.4; }
+  .made .told .hint { font-size: clamp(14px, 1.3vw, 15px); }
+}
 @media (pointer: coarse) { .mouse { display: none; } .touch { display: inline; } }
 @media (max-width: 860px) {
   body { font-size: 18px; background-size: 1440px auto; }

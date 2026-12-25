@@ -1,0 +1,12 @@
+{
+  "parts": {
+    "grass": { "node": "@gemma/graphics#color", "port": "color", "config": { "hue": 120 } }
+  },
+  "warmer": {
+    "grass": { "inputs": { "color": { "node": "@grass" } } },
+    "whole-way": { "inputs": { "color": { "node": "@grass" }, "share": 1 } }
+  },
+  "colder": {
+    "grass": { "inputs": { "color": { "node": "@grass" } } }
+  }
+}

@@ -155,7 +155,7 @@ pub fn wrapped(ui: &str) -> String {
     format!("\"use strict\";\n{ui}\nreturn {{ {TOOLKIT} }};")
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, target_family = "wasm"))]
 mod shipped {
     use super::Code;
     use std::{fs, path::Path};
@@ -179,7 +179,7 @@ mod shipped {
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, target_family = "wasm")))]
 mod shipped {
     use super::{Code, PathBuf};
     use rust_embed::RustEmbed;
