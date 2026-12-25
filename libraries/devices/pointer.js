@@ -12,7 +12,11 @@ export default {
   tags: ["mouse", "cursor", "position", "click", "hover", "input"],
   config: { position: [0, 0] },
   validate: { position: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) },
-  outputs: { position: vector(2), windowSize: vector(2), pressed: boolean() },
+  outputs: {
+    position: [vector(2), "Where the mouse is, in pixels from the middle of the window."],
+    windowSize: [vector(2), "The width and height of the window, in pixels."],
+    pressed: [boolean(), "On while the mouse button is held."],
+  },
   connect({ watch, emit }) {
     watch("Pointer", ([x, y, pressed, ...windowSize]) => emit({ position: [x, y], windowSize, pressed }));
   },

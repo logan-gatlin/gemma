@@ -6,7 +6,7 @@ export default {
   </svg>`,
   name: "Number",
   config: { value: 0 },
-  outputs: { value: number() },
+  outputs: { value: [number(), "The number on the card."] },
   execute: ({ config: { value } }) => ({ value }),
   display: context => [ui.ports(instruments.encoder(context, "value"), { output: "value" })],
   description: "A number that you set", tags: ["scalar", "constant", "value"],

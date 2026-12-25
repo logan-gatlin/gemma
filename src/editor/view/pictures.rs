@@ -183,7 +183,7 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
         source = source.thumbnail(width, height);
     }
     source.apply_orientation(turned);
-    let mut source = source.into_rgba8();
+    let mut source = shown(source).into_rgba8();
     back(&mut source);
     let extent = fit(source.dimensions(), room);
     let mut pixels = if extent == source.dimensions() {
@@ -206,6 +206,25 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
         extent,
         mat,
     })
+}
+
+fn shown(source: image::DynamicImage) -> image::DynamicImage {
+    use image::DynamicImage::{ImageRgb32F, ImageRgba32F};
+    if !matches!(source, ImageRgb32F(_) | ImageRgba32F(_)) {
+        return source;
+    }
+    let mut source = source.into_rgba32f();
+    for image::Rgba([r, g, b, alpha]) in source.pixels_mut() {
+        for light in [r, g, b] {
+            let one = *light / alpha.max(1e-5);
+            *light = if one <= 0.003_130_8 {
+                12.92 * one
+            } else {
+                1.055 * one.powf(1. / 2.4) - 0.055
+            };
+        }
+    }
+    source.into()
 }
 
 fn back(artwork: &mut image::RgbaImage) {

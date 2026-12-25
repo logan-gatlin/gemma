@@ -15,7 +15,11 @@ export default {
   drives: true,
   config: { device: "", kind: "Knob" },
   validate: { device: value => typeof value === "string", kind: choice(...kinds) },
-  inputs: { value: input(number(), 0), number: input(number(), 1), channel: input(number(), 1) },
+  inputs: {
+    value: input(number(), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
+    number: input(number(), 1, "Which knob to turn, by its MIDI number."),
+    channel: input(number(), 1, "The MIDI channel, from 1 to 16."),
+  },
   when: { number: { kind: "Knob" } },
   outputs: {},
   execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {

@@ -175,10 +175,12 @@ impl<T: Clone> Memo<T> {
     }
 }
 
+type Names = BTreeMap<String, String>;
+
 #[derive(Default)]
 struct PortCache {
     inputs: Memo<Interface>,
-    outputs: Memo<(crate::Ports, BTreeMap<String, String>)>,
+    outputs: Memo<(crate::Ports, Names, Names)>,
 }
 
 struct Seen {
@@ -214,10 +216,12 @@ impl Seen {
     }
 }
 
+type Made = Vec<(Arc<Interface>, Arc<PlanStep>)>;
+
 struct Settled {
     feedback: Option<usize>,
     seen: Vec<Seen>,
-    made: Vec<(Arc<Interface>, Arc<PlanStep>)>,
+    made: Made,
 }
 
 impl Settled {
@@ -231,6 +235,35 @@ impl Settled {
 struct Resolved {
     interfaces: Interfaces,
     settled: HashMap<String, Arc<Settled>>,
+}
+
+impl Resolved {
+    fn strict(self) -> Result<Self, Error> {
+        for (node, spec) in &self.interfaces {
+            let gone = spec.gone.first().map(|port| {
+                GraphError::UnknownOutput(Endpoint {
+                    node: node.clone(),
+                    port: port.clone(),
+                })
+            });
+            if let Some(error) = spec.misfits.values().next().cloned().or(gone) {
+                return Err(error.into());
+            }
+        }
+        Ok(self)
+    }
+}
+
+pub struct Prepared {
+    resolved: Resolved,
+    plan: Vec<Arc<PlanStep>>,
+    simulation_hz: u32,
+}
+
+impl Prepared {
+    pub fn interfaces(&self) -> &Interfaces {
+        &self.resolved.interfaces
+    }
 }
 
 pub struct Engine {
@@ -373,7 +406,11 @@ impl Engine {
             connected,
             feedback
         ]);
-        (interface.outputs, interface.labels.outputs) = self
+        (
+            interface.outputs,
+            interface.labels.outputs,
+            interface.words.outputs,
+        ) = self
             .ports
             .outputs
             .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))?;
@@ -454,109 +491,8 @@ impl Engine {
             }
             let steps = group.steps.iter();
             let seen = steps.map(|step| Seen::new(step, &interfaces)).collect();
-            let mut made = Vec::with_capacity(group.steps.len());
-            let mut members = Vec::new();
-            for mut step in group.steps {
-                let spec = self.declare_step(&step)?;
-                step.sources.retain(|port, _| !spec.unused.contains(port));
-                members.push((step, spec));
-            }
-            if group.feedback {
-                let unstable = || {
-                    GraphError::FeedbackType(
-                        members.iter().map(|(s, _)| s.node.id.clone()).collect(),
-                    )
-                };
-                let indices: BTreeMap<_, _> = members
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (step, _))| (step.node.id.as_str(), i))
-                    .collect();
-                let mut users = vec![vec![]; members.len()];
-                for (i, (step, _)) in members.iter().enumerate() {
-                    for from in step.sources.values() {
-                        if let Some(&producer) = indices.get(from.node.as_str()) {
-                            users[producer].push(i);
-                        }
-                    }
-                }
-                let order = self.tick_order(&members, &users)?;
-                let mut work: VecDeque<_> = order.iter().copied().collect();
-                let mut queued = vec![true; members.len()];
-                let mut visits = vec![0; members.len()];
-                while let Some(i) = work.pop_front() {
-                    queued[i] = false;
-                    visits[i] += 1;
-                    if visits[i] > members.len() + 16 {
-                        return Err(unstable().into());
-                    }
-                    let (step, base) = &members[i];
-                    let (mut spec, inputs) =
-                        self.resolve_step(step, base.clone(), &interfaces, known, Pass::Infer)?;
-                    self.collect(step, &mut spec, &inputs);
-                    if interfaces
-                        .get(&step.node.id)
-                        .is_some_and(|prev| prev.outputs == spec.outputs)
-                    {
-                        continue;
-                    }
-                    if !crate::graph::finite_feedback(&spec.outputs) {
-                        return Err(unstable().into());
-                    }
-                    interfaces.insert(step.node.id.clone(), Arc::new(spec));
-                    for &user in &users[i] {
-                        if !std::mem::replace(&mut queued[user], true) {
-                            work.push_back(user);
-                        }
-                    }
-                }
-
-                let mut rank = vec![0; members.len()];
-                for (position, i) in order.into_iter().enumerate() {
-                    rank[i] = position;
-                }
-                members.sort_by_key(|(step, _)| rank[indices[step.node.id.as_str()]]);
-            }
-
-            for (step, base) in members {
-                let (mut spec, inputs) = self.resolve_step(
-                    &step,
-                    base,
-                    &interfaces,
-                    known,
-                    if group.feedback {
-                        Pass::Feedback
-                    } else {
-                        Pass::Once
-                    },
-                )?;
-                let json = json!({
-                    "actual": inputs.actual,
-                    "id": step.node.id,
-                    "kind": step.node.kind,
-                    "sources": step.sources,
-                    "feedback": feedback,
-                    "unsure": inputs.unsure,
-                    "single": inputs.single,
-                    "flat": inputs.flat,
-                    "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
-                    "interface": spec,
-                });
-                let look = self.metadata[&step.node.kind].look(&step.node.config);
-                let planned = Arc::new(PlanStep {
-                    id: step.node.id.clone(),
-                    json: serde_json::to_vec(&json)?.into(),
-                    look: serde_json::to_vec(&look)?,
-                });
-                self.finish(&step, &mut spec, &inputs);
-                if group.feedback && interfaces[&step.node.id].outputs != spec.outputs {
-                    return Err(GraphError::FeedbackType(vec![step.node.id.clone()]).into());
-                }
-                let interface = Arc::new(spec);
-                plan.push(planned.clone());
-                made.push((interface.clone(), planned));
-                interfaces.insert(step.node.id.clone(), interface);
-            }
+            let made = self.settle_loosely(group.steps, feedback, &mut interfaces, known)?;
+            plan.extend(made.iter().map(|(_, step)| step.clone()));
             let same = Settled {
                 feedback,
                 seen,
@@ -564,12 +500,36 @@ impl Engine {
             };
             settled.insert(first, Arc::new(same));
         }
-        let lost = |from: &&Endpoint| {
-            let spec = interfaces.get(&from.node);
-            spec.is_some_and(|spec| !spec.outputs.contains_key(&from.port))
-        };
-        if let Some(from) = graph.connections.iter().map(|c| &c.from).find(lost) {
-            return Err(GraphError::UnknownOutput(from.clone()).into());
+        for wire in &graph.connections {
+            let Endpoint { node, port } = &wire.from;
+            let given = interfaces.get_mut(node);
+            if let Some(spec) = given.filter(|spec| !spec.outputs.contains_key(port)) {
+                let spec = Arc::make_mut(spec);
+                spec.outputs.insert(port.clone(), Shape::NULL);
+                spec.gone.insert(port.clone());
+            }
+        }
+        for wire in &graph.connections {
+            let ends = [(&wire.from, &wire.lost.from), (&wire.to, &wire.lost.to)];
+            for (input, (Endpoint { node, port }, name)) in [false, true].into_iter().zip(ends) {
+                let Some(spec) = interfaces.get_mut(node) else {
+                    continue;
+                };
+                if !spec.lost(input, port) {
+                    continue;
+                }
+                let old = known.and_then(|all| all.get(node));
+                let old = old.filter(|old| old.told(input, port).is_some());
+                let old = old.map(|old| old.name(input, port));
+                if let Some(name) = old.or_else(|| name.clone()) {
+                    let labels = &mut Arc::make_mut(spec).labels;
+                    let labels = match input {
+                        true => &mut labels.inputs,
+                        false => &mut labels.outputs,
+                    };
+                    labels.insert(port.clone(), name);
+                }
+            }
         }
         let resolved = Resolved {
             interfaces,
@@ -578,7 +538,199 @@ impl Engine {
         Ok((resolved, plan))
     }
 
+    fn settle_loosely(
+        &mut self,
+        mut steps: Vec<Step<'_>>,
+        feedback: Option<usize>,
+        interfaces: &mut Interfaces,
+        known: Option<&Interfaces>,
+    ) -> Result<Made, Error> {
+        loop {
+            let error = match self.settle(&steps, feedback, interfaces, known) {
+                Err(Error::Graph(error)) => error,
+                Err(error) => self.blame(&steps, feedback, interfaces, error)?,
+                done => return done,
+            };
+            for step in &steps {
+                interfaces.remove(&step.node.id);
+            }
+            let one = error.is_loop();
+            if one {
+                steps.sort_by_key(|step| self.metadata[&step.node.kind].delay.is_none());
+            }
+            let mut loosened = false;
+            for step in &mut steps {
+                loosened |= !(one && loosened) && step.loosen(&error);
+            }
+            if !loosened {
+                return Err(error.into());
+            }
+        }
+    }
+
+    fn blame(
+        &mut self,
+        steps: &[Step<'_>],
+        feedback: Option<usize>,
+        around: &Interfaces,
+        error: Error,
+    ) -> Result<GraphError, Error> {
+        let Error::Resolve { id, message, .. } = &error else {
+            return Err(error);
+        };
+        let Some(step) = steps.iter().find(|step| step.node.id == *id) else {
+            return Err(error);
+        };
+        let mut works = |ports: &[&String]| {
+            let mut step = step.clone();
+            for port in ports {
+                step.sources.remove(*port);
+                step.open.insert((*port).clone());
+            }
+            let pass = feedback.map_or(Pass::Once, |_| Pass::Infer);
+            self.sketch(&step, around, pass).is_ok()
+        };
+        let ports: Vec<_> = step.sources.keys().collect();
+        if ports.is_empty() || !works(&ports) {
+            return Err(error);
+        }
+        let alone = ports.iter().rfind(|port| works(&[**port]));
+        let first = || {
+            let mut kept = (0..ports.len()).rev();
+            kept.find(|&kept| works(&ports[kept..])).map(|at| ports[at])
+        };
+        let Some(port) = alone.copied().or_else(first) else {
+            return Err(error);
+        };
+        Ok(GraphError::Complaint {
+            from: step.sources[port].clone(),
+            to: Endpoint {
+                node: id.clone(),
+                port: port.clone(),
+            },
+            message: message.clone(),
+        })
+    }
+
+    fn settle(
+        &mut self,
+        steps: &[Step<'_>],
+        feedback: Option<usize>,
+        interfaces: &mut Interfaces,
+        known: Option<&Interfaces>,
+    ) -> Result<Made, Error> {
+        let mut made = Vec::with_capacity(steps.len());
+        let mut members = Vec::new();
+        for step in steps {
+            let mut step = step.clone();
+            let spec = self.declare_step(&step)?;
+            step.sources.retain(|port, _| !spec.unused.contains(port));
+            members.push((step, spec));
+        }
+        if feedback.is_some() {
+            let unstable = || {
+                GraphError::FeedbackType(members.iter().map(|(s, _)| s.node.id.clone()).collect())
+            };
+            let indices: BTreeMap<_, _> = members
+                .iter()
+                .enumerate()
+                .map(|(i, (step, _))| (step.node.id.as_str(), i))
+                .collect();
+            let mut users = vec![vec![]; members.len()];
+            for (i, (step, _)) in members.iter().enumerate() {
+                for from in step.sources.values() {
+                    if let Some(&producer) = indices.get(from.node.as_str()) {
+                        users[producer].push(i);
+                    }
+                }
+            }
+            let order = self.tick_order(&members, &users)?;
+            let mut work: VecDeque<_> = order.iter().copied().collect();
+            let mut queued = vec![true; members.len()];
+            let mut visits = vec![0; members.len()];
+            while let Some(i) = work.pop_front() {
+                queued[i] = false;
+                visits[i] += 1;
+                if visits[i] > members.len() + 16 {
+                    return Err(unstable().into());
+                }
+                let (step, base) = &members[i];
+                let (mut spec, inputs) =
+                    self.resolve_step(step, base.clone(), interfaces, known, Pass::Infer)?;
+                self.collect(step, &mut spec, &inputs);
+                if interfaces
+                    .get(&step.node.id)
+                    .is_some_and(|prev| prev.outputs == spec.outputs)
+                {
+                    continue;
+                }
+                if !crate::graph::finite_feedback(&spec.outputs) {
+                    return Err(unstable().into());
+                }
+                interfaces.insert(step.node.id.clone(), Arc::new(spec));
+                for &user in &users[i] {
+                    if !std::mem::replace(&mut queued[user], true) {
+                        work.push_back(user);
+                    }
+                }
+            }
+
+            let mut rank = vec![0; members.len()];
+            for (position, i) in order.into_iter().enumerate() {
+                rank[i] = position;
+            }
+            members.sort_by_key(|(step, _)| rank[indices[step.node.id.as_str()]]);
+        }
+
+        for (step, base) in members {
+            let (mut spec, inputs) = self.resolve_step(
+                &step,
+                base,
+                interfaces,
+                known,
+                if feedback.is_some() {
+                    Pass::Feedback
+                } else {
+                    Pass::Once
+                },
+            )?;
+            let json = json!({
+                "actual": inputs.actual,
+                "id": step.node.id,
+                "kind": step.node.kind,
+                "sources": step.sources,
+                "feedback": feedback,
+                "unsure": inputs.unsure,
+                "single": inputs.single,
+                "flat": inputs.flat,
+                "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
+                "interface": spec,
+            });
+            let look = self.metadata[&step.node.kind].look(&step.node.config);
+            let planned = Arc::new(PlanStep {
+                id: step.node.id.clone(),
+                json: serde_json::to_vec(&json)?.into(),
+                look: serde_json::to_vec(&look)?,
+            });
+            self.finish(&step, &mut spec, &inputs);
+            if feedback.is_some() && interfaces[&step.node.id].outputs != spec.outputs {
+                let ids = steps.iter().map(|step| step.node.id.clone());
+                return Err(GraphError::FeedbackType(ids.collect()).into());
+            }
+            let interface = Arc::new(spec);
+            made.push((interface.clone(), planned));
+            interfaces.insert(step.node.id.clone(), interface);
+        }
+        Ok(made)
+    }
+
     fn finish(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
+        for (port, error) in &step.misfits {
+            if matches!(error, GraphError::UnknownInput(_)) {
+                spec.inputs.insert(port.clone(), Shape::Any);
+            }
+            spec.misfits.insert(port.clone(), error.clone());
+        }
         self.collect(step, spec, inputs);
         let look = self.metadata[&step.node.kind].look(&step.node.config);
         spec.config.extend(look);
@@ -679,13 +831,6 @@ impl Engine {
                     .filter_map(|name| pins.take(name))
                     .collect();
             }
-            if let Some(port) = pins.pop_first() {
-                return Err(GraphError::InvalidPin(Endpoint {
-                    node: node.id.clone(),
-                    port,
-                })
-                .into());
-            }
         }
         Ok(interface)
     }
@@ -737,12 +882,40 @@ impl Engine {
         Ok((interface, shapes))
     }
 
+    fn sketch(
+        &mut self,
+        step: &Step<'_>,
+        around: &Interfaces,
+        pass: Pass,
+    ) -> Result<Interface, Error> {
+        let spec = self.declare_step(step)?;
+        let (mut spec, inputs) = self.resolve_step(step, spec, around, Some(around), pass)?;
+        self.finish(step, &mut spec, &inputs);
+        Ok(spec)
+    }
+
     pub fn check(&mut self, graph: &Graph) -> Result<Interfaces, Error> {
-        Ok(self.resolve_graph(graph, None)?.0.interfaces)
+        let (resolved, _) = self.resolve_graph(graph, None)?;
+        Ok(resolved.strict()?.interfaces)
     }
 
     pub fn compile(&mut self, graph: &Graph) -> Result<CompiledGraph<'_>, Error> {
-        let resolved = self.prepare(graph, "compile", None)?;
+        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        self.compiled(graph, resolved.strict()?, plan)
+    }
+
+    pub fn compile_loosely(&mut self, graph: &Graph) -> Result<CompiledGraph<'_>, Error> {
+        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        self.compiled(graph, resolved, plan)
+    }
+
+    fn compiled(
+        &mut self,
+        graph: &Graph,
+        resolved: Resolved,
+        plan: Vec<Arc<PlanStep>>,
+    ) -> Result<CompiledGraph<'_>, Error> {
+        self.install("compile", plan, graph.simulation_hz)?;
         Ok(CompiledGraph {
             engine: self,
             interfaces: resolved.interfaces,
@@ -753,7 +926,9 @@ impl Engine {
     }
 
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
-        let resolved = self.prepare(graph, "live", None)?;
+        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        let resolved = resolved.strict()?;
+        self.install("live", plan, graph.simulation_hz)?;
         Ok(LiveGraph {
             engine: self,
             resolved,
@@ -774,17 +949,14 @@ impl Engine {
         })
     }
 
-    fn prepare(
+    fn install(
         &mut self,
-        graph: &Graph,
         operation: &'static str,
-        previous: Option<&Resolved>,
-    ) -> Result<Resolved, Error> {
-        let (resolved, plan) = self.resolve_graph(graph, previous)?;
-        self.runtime
-            .install(operation, plan, graph.simulation_hz)
-            .map_err(Error::Runtime)?;
-        Ok(resolved)
+        plan: Vec<Arc<PlanStep>>,
+        hz: u32,
+    ) -> Result<(), Error> {
+        let installed = self.runtime.install(operation, plan, hz);
+        installed.map_err(Error::Runtime)
     }
 
     fn request(&mut self, payload: serde_json::Value) -> Result<Response, String> {
@@ -814,6 +986,11 @@ pub struct LiveGraph {
 pub type TakenFile = (String, String, String);
 
 pub type Rehearsal = (Interfaces, BTreeMap<String, serde_json::Value>);
+
+const REHEARSAL: Duration = Duration::from_millis(100);
+const PATIENCE: Duration = Duration::from_secs(60);
+const GLANCE: Duration = Duration::from_millis(20);
+const BLINK: Duration = Duration::from_millis(1);
 
 type Ears = (u32, Vec<(sound::Id, Vec<Sample>)>);
 
@@ -1091,11 +1268,7 @@ impl LiveGraph {
         node: &Node,
         cables: BTreeMap<&str, Option<&Endpoint>>,
     ) -> Result<Interface, Error> {
-        let mut step = Step {
-            node,
-            sources: BTreeMap::new(),
-            open: Default::default(),
-        };
+        let mut step = Step::new(node);
         for (name, source) in cables {
             let name = name.to_owned();
             if let Some(source) = source {
@@ -1104,24 +1277,42 @@ impl LiveGraph {
                 step.open.insert(name);
             }
         }
-        let spec = self.engine.declare_step(&step)?;
-        let (mut spec, inputs) = self.engine.resolve_step(
-            &step,
-            spec,
-            &self.resolved.interfaces,
-            Some(&self.resolved.interfaces),
-            Pass::Once,
-        )?;
-        self.engine.finish(&step, &mut spec, &inputs);
-        Ok(spec)
+        loop {
+            match self
+                .engine
+                .sketch(&step, &self.resolved.interfaces, Pass::Once)
+            {
+                Err(Error::Graph(error)) if step.loosen(&error) => {}
+                done => return done,
+            }
+        }
     }
 
     pub fn update(&mut self, graph: &Graph) -> Result<(), Error> {
-        let resolved = self.engine.prepare(graph, "live", Some(&self.resolved))?;
-        if self.simulation_hz != graph.simulation_hz {
+        let prepared = self.prepare(graph)?;
+        self.install(prepared)
+    }
+
+    pub fn prepare(&mut self, graph: &Graph) -> Result<Prepared, Error> {
+        let (resolved, plan) = self.engine.resolve_graph(graph, Some(&self.resolved))?;
+        Ok(Prepared {
+            resolved,
+            plan,
+            simulation_hz: graph.simulation_hz,
+        })
+    }
+
+    pub fn install(&mut self, prepared: Prepared) -> Result<(), Error> {
+        let Prepared {
+            resolved,
+            plan,
+            simulation_hz,
+        } = prepared;
+        self.engine.install("live", plan, simulation_hz)?;
+        if self.simulation_hz != simulation_hz {
             self.results.clear();
             self.errors.clear();
-            self.simulation_hz = graph.simulation_hz;
+            self.simulation_hz = simulation_hz;
         }
         self.resolved = resolved;
         self.idle_requests = None;
@@ -1172,7 +1363,7 @@ impl LiveGraph {
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
-        self.play_from(None, target, slice)
+        self.play_from(None, target, slice, false)
     }
 
     fn play_from(
@@ -1180,11 +1371,12 @@ impl LiveGraph {
         began: Option<Duration>,
         target: Duration,
         slice: Duration,
+        busy: bool,
     ) -> Result<Progress, Error> {
         self.idle_requests = None;
         self.learn()?;
         let ms = |time: Duration| time.as_secs_f64() * 1000.;
-        let pace = (ms(slice), began.map(ms));
+        let pace = (ms(slice), began.map(ms), busy);
         let mut request = json!(["play", target.as_secs_f64(), pace, self.shows_clock()]);
         let (about, blocks) = packed(std::mem::take(&mut self.ears));
         if !blocks.is_empty()
@@ -1197,7 +1389,12 @@ impl LiveGraph {
         self.progress(result.map_err(Error::Execution)?)
     }
 
-    pub fn rehearse_to(&mut self, target: Duration, began: Duration) -> Result<Progress, Error> {
+    pub fn rehearse_to(
+        &mut self,
+        target: Duration,
+        began: Duration,
+        busy: bool,
+    ) -> Result<Progress, Error> {
         let film = self
             .film
             .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
@@ -1205,8 +1402,24 @@ impl LiveGraph {
             self.ears = (FILM, film.listen(&beat));
             film.sound.clear();
         }
-        let progress = self.play_from(Some(began), target, Duration::ZERO)?;
-        self.open_files(Duration::from_secs(1));
+        let mut progress = self.play_from(Some(began), target, REHEARSAL, busy)?;
+        let start = Instant::now();
+        while progress.running > 0 {
+            if start.elapsed() > PATIENCE {
+                let endless = "The work in the background did not end";
+                return Err(Error::Execution(endless.into()));
+            }
+            if self.settle(GLANCE)? {
+                std::thread::sleep(BLINK);
+            }
+            let now = self.advance_to(Duration::from_secs_f64(progress.time), 1)?;
+            progress = Progress {
+                reached: progress.reached,
+                steps: progress.steps,
+                restarted: progress.restarted | now.restarted,
+                ..now
+            };
+        }
         Ok(progress)
     }
 
@@ -1273,7 +1486,7 @@ impl LiveGraph {
     }
 
     fn learn(&mut self) -> Result<(), Error> {
-        let news = self.scout.as_mut().map_or_else(Vec::new, Scout::news);
+        let news = self.scout.as_ref().map_or_else(Vec::new, Scout::news);
         if !news.is_empty() {
             let learned = self.engine.request(json!(["learn", news]));
             learned.map_err(Error::Execution)?;
@@ -1307,11 +1520,6 @@ impl LiveGraph {
             restarted,
             ..progress
         })
-    }
-
-    pub fn open_files(&mut self, timeout: Duration) -> bool {
-        let scout = self.scout.as_mut();
-        scout.is_some_and(|scout| scout.wait(timeout))
     }
 
     pub fn restarted(&self) -> bool {

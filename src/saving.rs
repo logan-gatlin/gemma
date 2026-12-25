@@ -1,4 +1,9 @@
 use crate::editor::{self, blank, plain};
+use exr::{
+    image::{Encoding, SpecificChannels, write::WritableImage as _},
+    math::Vec2,
+    prelude::f16,
+};
 use gemma::{Interrupt, Picture, project, sound::Sample};
 use image::{
     ExtendedColorType, ImageEncoder as _, ImageError,
@@ -60,6 +65,26 @@ pub fn develop(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathB
         })?;
     paper.flush().map_err(plain)?;
     drop(paper);
+    put(file.into_temp_path(), path, taken)
+}
+
+pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf> {
+    let mut file = blank(path.parent().unwrap_or(path))?;
+    let size = (picture.width as usize, picture.height as usize);
+    let pixels = picture.pixels.as_chunks::<8>().0;
+    let channels = SpecificChannels::rgba(|at: Vec2<usize>| {
+        let pixel = pixels[at.1 * size.0 + at.0].as_chunks::<2>().0;
+        let [red, green, blue, alpha] = [0, 1, 2, 3].map(|i| f16::from_le_bytes(pixel[i]).to_f32());
+        let light = [red, green, blue].map(|light| f16::from_f32(light * alpha));
+        (light[0], light[1], light[2], f16::from_f32(alpha))
+    });
+    exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels)
+        .write()
+        .to_buffered(BufWriter::new(&mut file))
+        .map_err(|error| match error {
+            exr::error::Error::Io(error) => plain(error),
+            error => io::Error::other(error),
+        })?;
     put(file.into_temp_path(), path, taken)
 }
 

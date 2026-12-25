@@ -52,10 +52,10 @@ export function face(context, models) {
     ui.column([
       ui.ports(picturePanel(picture, { note, fault: damaged ?? (failed || undefined) }), { input: "image", output: "image" }),
       ui.ports(ui.row([
-        ...rough.connected ? [picturePanel(rough.value, small)] : [],
+        ...rough.connected ? [picturePanel(rough.value, { ...small, fault: null })] : [],
         idle ? instruments.springKeys([[ui.again(), label]], { width: narrow, height: small.height })
           : gauge(narrow, running && (report ?? { stage: "Starting" }), !!picture),
-        picturePanel(output("mask"), small),
+        picturePanel(output("mask"), { ...small, fault: null }),
       ], { gap }), { input: "mask", output: "mask" }),
     ], { gap }),
     band,

@@ -31,8 +31,8 @@ export default {
   restart: ["file"],
   config: { view: home },
   validate: { view: angles },
-  inputs: { file: input(string(), "") },
-  outputs: { objects: array(part) },
+  inputs: { file: input(string(), "", "The path of the 3D file.") },
+  outputs: { objects: [array(part), "The parts of the file, each with its place and material."] },
   pixels: [],
   async execute({ inputs: { file }, config: { view }, previous, again, changed, signal, watchFile, saveState, report }) {
     if (!file?.trim()) return null;

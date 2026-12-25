@@ -42,11 +42,19 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
     <circle cx="10.4" cy="3.4" r="1.7"/><path d="M9.6 6.6 7.4 10.4l3 2 .4 3.6M7.6 10.8 5 13.4 2.6 13M9.4 6.8 6 7 4.4 9M9.8 7l2 2.4 2.8-.2"/>
   </svg>`,
-  inputs: { objects: array(union(thing, literal(null))), animation: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
+  inputs: {
+    objects: [array(union(thing, literal(null))), "The objects of a 3D file, from Model."],
+    animation: input(string(), "", "The name of the animation to play."),
+    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    loop: input(boolean(), true, "Whether it starts again after the end."),
+  },
   config: { view: home, top: 0 },
   view: ["top"],
   validate: { view: angles, top: value => Number.isInteger(value) && value >= 0 },
-  outputs: ({ shapes }) => ({ objects: shapes.objects, duration: number() }),
+  outputs: ({ shapes }) => ({
+    objects: [shapes.objects, "The objects as they stand at this moment."],
+    duration: [number(), "How long it lasts, in seconds."],
+  }),
   pixels: [],
   execute({ inputs: { objects, animation, time, loop }, connected, config: { view }, report }) {
     const at = connected.includes("time") ? time : now();

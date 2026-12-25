@@ -19,7 +19,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name White Noise;\ninput cell: f32 = 4, 1 to 500 px;\ninput colors: bool = false;\ninput seed: f32;\ninput time: f32;\n\nfn random(p: vec3f) -> vec3f {\n  let q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = random(vec3f(floor(at / max(cell, 1)), 7 * seed + floor(time * 24)));\n  return toLight(vec4f(select(c.rrr, c, colors), 1));\n}"
+            "source": "name White Noise;\ninput cell: f32 = 4, 1 to 500 px, \"How large each square is, in pixels.\";\ninput colors: bool = false, \"Whether each square gets a color instead of a gray.\";\ninput seed: f32, \"Each number gives a different random pattern.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\n\nfn random(p: vec3f) -> vec3f {\n  let q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = random(vec3f(floor(at / max(cell, 1)), 7 * seed + floor(time * 24)));\n  return toLight(vec4f(select(c.rrr, c, colors), 1));\n}"
           }
         }
       ],

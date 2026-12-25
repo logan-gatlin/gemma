@@ -1,5 +1,5 @@
 use crate::editor::{FULL, blank, stage};
-use crate::saving::{Failure, Film, Reel, Taken, Wave, develop, folder, put};
+use crate::saving::{Failure, Film, Reel, Taken, Wave, develop, folder, keep, put};
 use gemma::{Interrupt, Picture, sound::Sample};
 use image::{
     DynamicImage, RgbaImage,
@@ -143,9 +143,10 @@ fn save(
 ) -> Result<Option<PathBuf>, Failure> {
     let place = folder(file)?;
     let ending = file.extension().unwrap_or_default().to_ascii_lowercase();
+    let deep = ending == "exr";
     let look = |place: &Place| -> io::Result<Picture> {
         let (width, height) = (place.width, place.height);
-        let size = 4 * width as usize * height as usize;
+        let size = if deep { 8 } else { 4 } * width as usize * height as usize;
         let pixels = gemma_shared::read(ring, place.at, size)?;
         tell(News::Free(place.slot));
         Ok(Picture {
@@ -191,7 +192,8 @@ fn save(
             for piece in pieces {
                 match piece {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
-                        return Ok(Some(develop(&look(&taken)?, file, Taken::Next)?));
+                        let write = if deep { keep } else { develop };
+                        return Ok(Some(write(&look(&taken)?, file, Taken::Next)?));
                     }
                     Piece::Text(text) => {
                         let page = match &mut page {

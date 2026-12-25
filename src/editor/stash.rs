@@ -244,7 +244,7 @@ impl Fit {
             clip.layout.forget(std::slice::from_ref(&main));
             doc.refit(clip.graph, &main, id).inspect_err(|_| {
                 if doc.graph != before.0 {
-                    let _ = doc.commit(before.0, false);
+                    let _ = doc.commit(before.0);
                     doc.next_id = before.1;
                 }
             })?

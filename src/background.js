@@ -271,6 +271,7 @@ export default (api) => {
   }
 
   const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
+  const unfinished = busy => jobs.values().filter(({ run, result }) => result || run && !(busy && run.report != null)).toArray().length;
 
   function drop(job) {
     jobs.delete(job.id);
@@ -330,7 +331,7 @@ export default (api) => {
       state.edited = progress.io_changed = true;
       progress.next ??= (tick + 1) / live.hz;
     }
-    progress.running = running();
+    progress.running = unfinished(live.busy);
     if (steps.some(step => step.def.background && !observed.has(step.id) || busy(step, observed.get(step.id)))) {
       progress.next ??= (tick + 1) / live.hz;
     }

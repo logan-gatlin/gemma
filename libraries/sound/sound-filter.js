@@ -46,10 +46,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 8.5h4.4c2 0 2.6-4.5 4-4.5 2 0 2.4 7 6 11"/>
   </svg>`,
-  inputs: { sound: sound(), frequency: input(number(), 1000), resonance: input(number(), 0.7) },
+  inputs: {
+    sound: [sound(), "The sound to filter."],
+    frequency: input(number(), 1000, "The pitch where the filter takes hold, in hertz."),
+    resonance: input(number(), 0.7, "How strongly the pitches around Frequency stand out."),
+  },
   config: { pass: "Low" },
   validate: { pass: choice(...names) },
-  outputs: { sound: sound() },
+  outputs: { sound: [sound(), "The filtered sound."] },
   execute({ inputs: { sound, frequency, resonance }, config: { pass } }) {
     if (sound === null || frequency === null || resonance === null) return null;
     return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: clamp(resonance, least, most) }) };

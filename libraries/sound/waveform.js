@@ -50,8 +50,15 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 9C3 3 5 3 6.5 9s3 6 4.5 0 3.5-6 5.5 0"/>
   </svg>`,
-  inputs: { sound: sound(), duration: input(number(), 0.02), count: input(number(), 128) },
-  outputs: { left: array(number()), right: array(number()) },
+  inputs: {
+    sound: [sound(), "The sound to look at."],
+    duration: input(number(), 0.02, "How much of the sound the lists hold, in seconds."),
+    count: input(number(), 128, "How many values each list has."),
+  },
+  outputs: {
+    left: [array(number()), "The shape of the left side, as values from -1 to 1."],
+    right: [array(number()), "The shape of the right side, as values from -1 to 1."],
+  },
   execute({ inputs: { sound, duration, count }, listen }) {
     const heard = listen(sound);
     if (!heard || duration === null || count === null) return null;

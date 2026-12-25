@@ -12,6 +12,7 @@ autotests = false
 [dependencies]
 cpal = { version = "0.18", features = ["pulseaudio"] }
 dirs = "7"
+exr = "1.74"
 film-length = { path = "film/length" }
 futures = "0.3"
 gemma-shared = { path = "shared" }
@@ -20,7 +21,7 @@ glob = "0.3"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
-image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "jpeg", "png", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
 memmap2 = "0.9"

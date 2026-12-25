@@ -205,10 +205,8 @@ async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
     }
     for invalid in ["fixed", "left", "right01", "gone2"] {
         restored.nodes[1].pinned_inputs = [invalid.to_string()].into();
-        assert!(matches!(
-            engine.check(&restored),
-            Err(Error::Graph(GraphError::InvalidPin(_)))
-        ));
+        let b = &engine.check(&restored).unwrap()["b"];
+        assert!(b.variadic.values().all(|group| group.pinned.is_empty()));
     }
 }
 
@@ -1308,9 +1306,9 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
     assert_eq!(live.results()["c"]["calls"], 3);
     assert_eq!(live.results()["b"]["calls"], 2);
     g.connections[0].from.port = "missing".into();
-    assert!(live.update(&g).is_err());
+    live.update(&g).unwrap();
     live.refresh(&all).unwrap();
-    assert_eq!(live.results()["c"]["calls"], 3);
+    assert_eq!(live.results()["c"]["calls"], 4);
 }
 
 #[tokio::test]
@@ -1627,9 +1625,11 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             r#"export default {
               outputs: { n: number(), none: number(), text: string(), pick: choice("a", "b"),
                 color: color(3), pair: vector(2), maybe: union(literal(null), string()),
-                mixed: union(number(), string()), unknown: any() },
+                mixed: union(number(), string()), unknown: any(), small: struct({ n: number(), x: number() }),
+                large: struct({ n: union(number(), literal(null)), x: string(), size: number() }) },
               execute: () => ({ n: 2, none: null, text: "hi", pick: "b", color: [1, 0, 0.5],
-                pair: [3, 4], maybe: "yes", mixed: 1, unknown: null }),
+                pair: [3, 4], maybe: "yes", mixed: 1, unknown: null,
+                small: { n: 1, x: 2 }, large: { n: null, x: "a", size: 3 } }),
             }"#
             .into(),
         ),
@@ -1667,6 +1667,13 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         ),
         (&["unknown", "text"], json!("string"), json!([null, "hi"])),
         (&["unknown"], json!("any"), json!([null])),
+        (
+            &["small", "large"],
+            json!({"fields": {
+                "n": {"union": ["number", {"literal": null}]}, "x": "any", "size": {"optional": "number"},
+            }}),
+            json!([{"n": 1, "x": 2}, {"n": null, "x": "a", "size": 3}]),
+        ),
     ] {
         plan.update(&graph(ports)).unwrap();
         plan.refresh(&["l".into()]).unwrap();
@@ -1680,18 +1687,18 @@ async fn a_list_holds_the_type_of_its_first_cable() {
     for (ports, message) in [
         (
             &["n", "text"][..],
-            "Item 1 is text, but item 0 is a number. A list holds one type.",
+            "Item 1 is text, but item 0 is a number.",
         ),
         (
             &["color", "n"],
-            "Item 1 is a number, but item 0 is a color. A list holds one type.",
+            "Item 1 is a number, but item 0 is a color.",
         ),
-        (
-            &["mixed"],
-            "Item 0 can be a number or text. A list holds one type.",
-        ),
+        (&["mixed"], "Item 0 can be a number or text."),
     ] {
-        let error = plan.update(&graph(ports)).unwrap_err().to_string();
+        plan.update(&graph(ports)).unwrap();
+        let misfits = &plan.interfaces()["l"].misfits;
+        assert_eq!(misfits.len(), 1, "{ports:?}");
+        let error = misfits.values().next().unwrap().to_string();
         assert!(error.ends_with(message), "{error}");
     }
 }
@@ -2962,4 +2969,34 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
         assert_eq!(live.results()["d"]["n"], expected);
         assert!(live.errors().is_empty(), "{:?}", live.errors());
     }
+}
+
+#[test]
+fn a_port_says_what_it_does_whatever_kind_of_port_it_is() {
+    let mut engine = Engine::new().unwrap();
+    let node = r#"export default {
+        inputs: () => ({
+            radius: input(number(), 20, "How far it spreads."),
+            image: [any(), "The picture to soften."],
+            map: { role: "optional", port: [any(), "Where it spreads."] },
+            item: [variadic(any()), "One more."],
+            quiet: any(),
+        }),
+        outputs: { image: [any(), "The soft picture."] },
+    }"#;
+    engine.register_at("blur", node, None).unwrap();
+    let words = engine.resolve("blur", &Values::new()).unwrap();
+    assert_eq!(words.words(true, "radius"), Some("How far it spreads."));
+    assert_eq!(words.words(true, "image"), Some("The picture to soften."));
+    assert_eq!(words.words(true, "map"), Some("Where it spreads."));
+    assert_eq!(words.words(true, "item12"), Some("One more."));
+    assert_eq!(words.words(true, "quiet"), None);
+    assert_eq!(words.words(false, "image"), Some("The soft picture."));
+    assert_eq!(words.role("map"), gemma::Role::Optional);
+    assert_eq!(words.locals["radius"], 20);
+    let node = "export default { inputs: { image: [any(), 3] } }";
+    assert!(
+        engine.register_at("wrong", node, None).is_err()
+            || engine.resolve("wrong", &Values::new()).is_err()
+    );
 }

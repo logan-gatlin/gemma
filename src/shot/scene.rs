@@ -22,6 +22,7 @@ pub struct Scene {
     pub subject: String,
     pub config: Values,
     pub lit: bool,
+    pub busy: bool,
     pub at: f64,
     pub item: usize,
     pub monitors: Vec<Monitor>,
@@ -52,6 +53,7 @@ pub struct State {
     pub config: Values,
     pub inputs: IndexMap<String, Source>,
     pub lit: bool,
+    pub busy: bool,
     pub at: Option<f64>,
     pub module: Option<PathBuf>,
     pub error: Option<String>,
@@ -291,6 +293,7 @@ impl Gallery {
                         .map_err(|e| format!("{name}: {e}"))?,
                     config: state.config.clone(),
                     lit: state.lit,
+                    busy: state.busy,
                     at,
                     item: state.item,
                     monitors: state.monitors.clone(),
@@ -421,16 +424,16 @@ impl Plan<'_> {
                 input_groups: Default::default(),
             });
             self.positions.insert(id.clone(), at);
-            self.graph.connections.push(Connection {
-                from: Endpoint {
+            self.graph.connections.push(Connection::new(
+                Endpoint {
                     node: id.clone(),
                     port: feed.port.unwrap_or_else(|| "value".into()),
                 },
-                to: Endpoint {
+                Endpoint {
                     node: node.into(),
                     port: port.clone(),
                 },
-            });
+            ));
             self.feed(&id, &feed.inputs, at)?;
         }
         Ok(())

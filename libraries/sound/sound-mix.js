@@ -32,9 +32,9 @@ export default {
   </svg>`,
   config: { levels: {} },
   validate: { levels: levels => Object.values(levels).every(level => Number.isFinite(level) && level >= 0) },
-  inputs: { sound: variadic(array(union(sound(), literal(null)))) },
+  inputs: { sound: [variadic(array(union(sound(), literal(null)))), "A sound to mix in."] },
   labels: { inputs: { sound: "Sound" } },
-  outputs: { sound: sound() },
+  outputs: { sound: [sound(), "All sounds together."] },
   execute({ inputs, config: { levels }, listen, report }) {
     const channels = Object.entries(inputs).map(([name, value]) => {
       const from = (value ?? []).filter(Boolean);

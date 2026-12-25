@@ -16,8 +16,11 @@ export default {
   drives: true,
   config: { device: "" },
   validate: { device: value => typeof value === "string" },
-  inputs: { value: role("optional", array(union(one, array(one)))), speed: input(number(), 9600) },
-  outputs: { value: any() },
+  inputs: {
+    value: [role("optional", array(union(one, array(one)))), "What to send to the board."],
+    speed: input(number(), 9600, "How fast the two talk, in baud; the board needs the same number."),
+  },
+  outputs: { value: [any(), "The last line that the board sent."] },
   connect({ config, watch, emit }) {
     const { device } = config;
     let stop, now;

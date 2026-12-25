@@ -192,8 +192,8 @@ export default {
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
   </svg>`,
   stateful: true,
-  inputs: { image: texture() },
-  outputs: { motionMap: texture() },
+  inputs: { image: [texture(), "The moving picture to watch."] },
+  outputs: { motionMap: [texture(), "How far and which way each pixel moved."] },
   execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
     if (!image) return null;
     const old = alike(previous?.inputs.image, image) ? previous.state : null;

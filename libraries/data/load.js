@@ -37,8 +37,11 @@ function clock(at, now) {
 
 export default {
   name: "Load",
-  inputs: { from: input(string(), ""), every: input(number(), 600) },
-  outputs: { text: string() },
+  inputs: {
+    from: input(string(), "", "The path of a file or a web address."),
+    every: input(number(), 600, "How long until a web address is asked again, in seconds."),
+  },
+  outputs: { text: [string(), "The whole text found there."] },
   restart: ["from"],
   when: { every: { from: from => isAddress(from.trim()) } },
   async execute({ inputs: { from, every }, again, exporting, watchFile, againIn, report, warn }) {

@@ -13,8 +13,15 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="2" y="3" width="14" height="12" rx="1.6"/><path d="M7.4 6.4v5.2L11.8 9z" fill="currentColor"/>
   </svg>`,
-  inputs: { file: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
-  outputs: { image: texture(), duration: number() },
+  inputs: {
+    file: input(string(), "", "The path of the film."),
+    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    loop: input(boolean(), true, "Whether it starts again after the end."),
+  },
+  outputs: {
+    image: [texture(), "The picture of the film at this moment."],
+    duration: [number(), "How long it lasts, in seconds."],
+  },
   lasts: "duration",
   execute({ inputs: { file: path, time, loop }, connected, openFilm, report }) {
     if (!path?.trim()) return null;

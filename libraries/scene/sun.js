@@ -10,7 +10,7 @@ export default {
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
   inputs: aimed,
-  outputs: { light: lightShape },
+  outputs: { light: [lightShape, "The light, for Render."] },
   execute: ({ inputs }) => Object.values(inputs).includes(null) ? null : { light: beam(inputs) },
   actions,
   display: panel,

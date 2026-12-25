@@ -191,14 +191,14 @@ impl Document {
         }
 
         let mut graph = self.graph.clone();
-        for Connection { from, to } in &mut graph.connections {
+        for Connection { from, to, .. } in &mut graph.connections {
             match [&*from, &*to].map(|end| inside.contains(end.node.as_str())) {
                 [false, true] => *from = port(&inlet, &sources[&*from]),
                 [true, false] => *from = port(&group.id, &results[&*from]),
                 _ => {}
             }
         }
-        let mut connect = |from, to| graph.connections.push(Connection { from, to });
+        let mut connect = |from, to| graph.connections.push(Connection::new(from, to));
         for (from, name) in sources {
             connect(from, port(&group.id, &name));
         }
@@ -217,7 +217,7 @@ impl Document {
         let id = group.id.clone();
         (group.inputs, group.outputs) = (inputs.0, outputs.0);
         graph.groups.push(group);
-        self.commit(graph, false)?;
+        self.commit(graph)?;
         self.next_id += 1;
         Ok(id)
     }
@@ -225,7 +225,7 @@ impl Document {
     pub fn ungroup(&mut self, id: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
         dissolve(&mut graph, id)?;
-        self.commit(graph, true)
+        self.commit(graph)
     }
 
     pub fn rename_group(&mut self, id: &str, name: &str) -> Result<(), Refusal> {
@@ -236,13 +236,13 @@ impl Document {
             return Err("A group needs a name.".into());
         }
         group.ok_or(GROUP_GONE)?.name = name;
-        self.commit(graph, false)
+        self.commit(graph)
     }
 
     pub fn add_port(&mut self, panel: &str) -> Result<Endpoint, Refusal> {
         let mut graph = self.graph.clone();
         let port = new_port(&mut graph, panel, None)?;
-        self.commit(graph, false)?;
+        self.commit(graph)?;
         Ok(port)
     }
 
@@ -299,7 +299,7 @@ impl Document {
             return Err(format!("There is a port {name} already.").into());
         }
         names[at].clone_from(&name);
-        for Connection { from, to } in &mut graph.connections {
+        for Connection { from, to, .. } in &mut graph.connections {
             let (start, end) = if inlet {
                 (&old.node, &id)
             } else {
@@ -311,7 +311,7 @@ impl Document {
                 }
             }
         }
-        self.commit(graph, false)
+        self.commit(graph)
     }
 
     pub fn remove_port(&mut self, port: &Endpoint) -> Result<(), Refusal> {
@@ -333,7 +333,7 @@ impl Document {
         graph
             .connections
             .retain(|wire| !at(&wire.from, start) && !at(&wire.to, end));
-        self.commit(graph, true)
+        self.commit(graph)
     }
 }
 
@@ -708,7 +708,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cable_that_moves_away_takes_what_depended_on_it_through_a_group() {
+    async fn what_depended_on_a_cable_that_moves_away_stays_through_a_group() {
         let mut doc = Document::demo().await.unwrap();
         let (mix, hold) = (doc.add("mix").unwrap(), doc.add("hold").unwrap());
         doc.connect(port("color-1", "color"), port(&mix, "color"))
@@ -722,7 +722,12 @@ mod tests {
         let inner = inner.clone().find(|wire| wire.from.node == inlet);
         let inner = inner.unwrap().clone();
         doc.rewire(inner, port(&outlet, "Output")).unwrap();
-        assert!(doc.live.interfaces()[&mix].outputs.is_empty());
+        let whys = doc.misfits(&doc.routes());
+        for end in [port(&hold, "value"), port(&outlet, "Mixed")] {
+            let why = &whys[&end.node][&end.port];
+            assert_eq!(why, "Mix has no output “Mixed” any more.");
+        }
+        assert_eq!(whys.len(), 2);
         let mut left = wires(&doc);
         left.retain(|wire| wire.contains(&id));
         assert_eq!(
@@ -731,6 +736,7 @@ mod tests {
                 format!("color-1.color > {id}.Color"),
                 format!("{id}.Mixed > {hold}.value"),
                 format!("{inlet}.Color > {outlet}.Output"),
+                format!("{mix}.mixed > {outlet}.Mixed"),
             ]
         );
     }

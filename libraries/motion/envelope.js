@@ -83,9 +83,13 @@ export default {
   stateful: true,
   config: { startPressed: false },
   inputs: {
-    start: role("optional", boolean()), attack: input(number(), 0.1), decay: input(number(), 0.2), sustain: input(number(), 0.6), release: input(number(), 0.5),
+    start: [role("optional", boolean()), "Rises when this turns on, and falls when it turns off."],
+    attack: input(number(), 0.1, "How long it takes to rise to 1, in seconds."),
+    decay: input(number(), 0.2, "How long it takes to sink from 1 to the held level, in seconds."),
+    sustain: input(number(), 0.6, "The level it holds while Start stays on, from 0 to 1."),
+    release: input(number(), 0.5, "How long it takes to fall to 0 after Start turns off, in seconds."),
   },
-  outputs: { value: number() },
+  outputs: { value: [number(), "The rising and falling number, from 0 to 1."] },
   execute({ inputs: { start, ...values }, config, previous, delta, saveState, report, rest }) {
     if (Object.values(values).includes(null)) {
       saveState(null);

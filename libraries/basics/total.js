@@ -115,11 +115,14 @@ export default {
   </svg>`,
   config: { way: "Sum" },
   validate: { way: choice(...Object.keys(ways)) },
-  inputs: { list: array(union(...numeric, ...countable, literal(null))) },
+  inputs: { list: [array(union(...numeric, ...countable, literal(null))), "The numbers or sounds to combine."] },
   outputs({ shapes: { list }, config, connected }) {
     const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
     const value = item === sound() || (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
-    return { value, soFar: array(value, lengthOf(list)) };
+    return {
+      value: [value, "The result for the whole list."],
+      soFar: [array(value, lengthOf(list)), "The result up to each item, as a list."],
+    };
   },
   labels: ({ config }) => ({ outputs: { value: config.way } }),
   execute({ inputs: { list }, config: { way }, shapes }) {

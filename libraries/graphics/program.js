@@ -4,7 +4,8 @@ import { check, levelsOf, pack, paintedOf } from "./pass.js";
 const gap = "[ \\t]*", word = "([A-Za-z][A-Za-z0-9_]*)", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+";
 const levels = { gray: levelsOf, map: paintedOf }, isPicture = ({ type }) => type === "picture" || type in levels;
 const several = count => Array(count).fill(numeral).join(`(?:${gap},${gap}|[ \\t]+)`);
-const range = one => `(?:${gap},${gap}(${one})[ \\t]+to[ \\t]+(${one}))?(?:${gap}(%|°|[A-Za-z]{1,4}))?`;
+const said = `(?:${gap},${gap}"(?<words>[^"]*)")?${gap};`;
+const range = one => `(?:${gap},${gap}(?<least>${one})[ \\t]+to[ \\t]+(?<highest>${one}))?(?:${gap}(?<unit>%|°|[A-Za-z]{1,4}))?`;
 const numbers = text => text.split(/[\s,]+/).map(Number), join = value => value.join(", ");
 const inks = hex => hex.match(/[0-9A-Fa-f]{2}/g).map(pair => parseInt(pair, 16) / 255);
 const drawn = c => {
@@ -54,8 +55,8 @@ const rulesOf = (taken, results) => [
   [`${gapped("output")}(image)${gap}:`, null, "The name NAME is taken by what draw returns. Choose another one."],
   [`${gapped("(?:input|output)")}${word}[^;]*$`, null, "This line needs a ; at its end."],
   ...Object.entries(types).map(([type, { start: value, range: rest = "", adds }]) =>
-    [`${gapped("input")}${word}${gap}:${gap}${type}${value ? `(?:${gap}=${gap}(${value}))?${rest}` : ""}${gap};`, adds, null]),
-  ...Object.entries(results ?? {}).map(([type, { adds }]) => [`${gapped("output")}${word}${gap}:${gap}${type}${gap};`, adds, null]),
+    [`${gapped("input")}${word}${gap}:${gap}${type}${value ? `(?:${gap}=${gap}(?<first>${value}))?${rest}` : ""}${said}`, adds, null]),
+  ...Object.entries(results ?? {}).map(([type, { adds }]) => [`${gapped("output")}${word}${gap}:${gap}${type}${said}`, adds, null]),
   ...Object.entries(types).map(([type, { example }]) =>
     [`${gapped("input")}${word}${gap}:${gap}${type}(?:[^A-Za-z0-9_<]|$)`, null, `Write it like this: input NAME: ${example};`]),
   [`${gapped("input")}[^:]*:${gap}([^ \\t=,;]*)`, null, `There is no type NAME for an input. Choose ${wanted} or a list such as array<f32>.`],
@@ -68,6 +69,8 @@ const nice = n => {
   const power = 10 ** Math.floor(Math.log10(n)), digit = n / power;
   return Number((power * (digit < 1.5 ? 1 : digit < 3.5 ? 2 : digit < 7.5 ? 5 : 10)).toPrecision(1));
 };
+
+export const spoken = (port, words) => words?.trim() ? [port, words] : port;
 
 export function field(input) {
   const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
@@ -87,7 +90,7 @@ function read(code, { rules, tools, results, place, most, lacks }) {
   const lines = code.split("\n").map((line, i) => {
     const [pattern, adds, wrong] = rules.find(([pattern]) => pattern.test(line)) ?? [];
     if (!pattern) return line;
-    const [all, name, first, least, highest, unit] = pattern.exec(line), start = [i + 1, 1 + line.search(/\S/)];
+    const found = pattern.exec(line), [all, name] = found, { first, least, highest, unit, words } = found.groups ?? {}, start = [i + 1, 1 + line.search(/\S/)];
     if (wrong) {
       blame(wrong.replaceAll("NAME", name), line, start);
       return "";
@@ -99,14 +102,14 @@ function read(code, { rules, tools, results, place, most, lacks }) {
     }
     const rest = line.slice(all.length), type = /:\s*([a-z0-9]+(?:<[a-z0-9]+>)?)/.exec(all)[1], text = adds.replaceAll("NAME", name);
     if (/^\s*output/.test(all)) {
-      outputs.push({ name, type });
+      outputs.push({ name, type, words });
       return text + rest;
     }
     const { read, none } = types[type], limits = least === undefined ? null : [Number(least), Number(highest)].sort((a, b) => a - b);
     const value = first === undefined ? limits && !Array.isArray(none) ? Math.max(limits[0], Math.min(limits[1], none)) : none : read(first);
     if (type in lists && inputs.filter(({ type }) => type in lists).length === most.lists) blame(`A program can take at most ${most.lists} lists.`, line, start);
     if (isPicture({ type }) && inputs.filter(isPicture).length === most.pictures) blame(`A program can take at most ${most.pictures} pictures.`, line, start);
-    inputs.push(field({ name, type, value, limits, unit, text }));
+    inputs.push(field({ name, type, value, limits, unit, text, words }));
     return { input: inputs.at(-1), rest };
   });
   const pictures = inputs.filter(isPicture), arrays = inputs.filter(({ type }) => type in lists), bound = [...pictures, ...arrays];
@@ -121,13 +124,14 @@ function read(code, { rules, tools, results, place, most, lacks }) {
     ...arrays.map(({ name }) => `${name}Count = i32(settings.${name}Count);`)].join(" ") + " ";
   return {
     title, inputs, outputs, pictures, arrays, settings, fault, spot, starts, initialize, body, code: body + "\n" + tools,
-    ports: Object.fromEntries(inputs.map(({ name, type, value }) =>
-      [name, "input" in types[type].port ? input(types[type].port.input, value) : role("optional", types[type].port)])),
+    ports: Object.fromEntries(inputs.map(({ name, type, value, words }) =>
+      [name, spoken("input" in types[type].port ? input(types[type].port.input, value) : role("optional", types[type].port), words)])),
     also: Object.fromEntries(outputs.map(({ name, type }) => [name, { format: results[type].format, value: results[type].value(name) }])),
   };
 }
 
-const heads = [["name Ripples;", "The name of this card"], ["input gain: f32 = 1, 0 to 2;", "A port with its first value and its limits"]];
+const heads = [["name Ripples;", "The name of this card"], ["input gain: f32 = 1, 0 to 2;", "A port with its first value and its limits"],
+  ['input time: f32, "The seconds.";', "A port that says what it does"]];
 const kinds = [["f32 i32 bool vec2f vec3f vec4f color picture gray map array<f32>", "Types of ports"], ["gray", "How bright a picture is, as light"],
   ["map", "The numbers of a picture, as painted or stored"]];
 const colors = [["toScreen(color)", "Its screen colors, from 0 to 1"], ["toLight(color)", "Back again, for maps too"]];

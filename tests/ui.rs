@@ -197,6 +197,7 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             ...amounts.map((n, i) => gp.text(n).edit("amounts", { path:[i], format:"percentage", min:0, max:2 })),
             gp.text("Twice").edit("turns", { text:"2" }),
             gp.text("Black").edit("ink", { text:"000000" }),
+            gp.text("Red").edit("turns", { text:"FF0000", action:"fill" }),
           ]))],
         }"#,
         )
@@ -222,6 +223,10 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         json!({"binding":"turns","rules":{},"text":"2"})
     );
     assert_eq!(cells[6]["edit"], json!({"binding":"ink","text":"000000"}));
+    assert_eq!(
+        cells[7]["edit"],
+        json!({"binding":"turns","action":"fill","text":"FF0000"})
+    );
     let mut act = |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap());
     let typed = json!({"gesture":"type","begin":true,"binding":"title","path":"","rules":null,"text":"New"});
     assert_eq!(act("$gemma.edit", typed), json!({"title":"New"}));
@@ -1762,14 +1767,14 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
     let mut graph = single("timer");
     let mut live = engine.live(&graph).unwrap();
     for (time, text, unit, pulled) in [
-        (0.0000375, "0.0375", "ms", 0.0002875),
-        (0.999, "999", "ms", 1.009),
+        (0.0000375, "0.0375", "ms", 0.001),
+        (0.999, "999", "ms", 1.005),
         (1., "1", "s", 1.01),
-        (59.999, "59.999", "s", 60.399),
-        (59.9999, "1:00", "", 60.3999),
-        (90.5, "1:30.5", "", 91.5),
-        (3600., "1:00:00", "", 3640.),
-        (97845.678, "27:10:45.678", "", 98845.678),
+        (59.999, "59.999", "s", 60.5),
+        (59.9999, "1:00", "", 60.5),
+        (90.5, "1:30.5", "", 91.),
+        (3600., "1:00:00", "", 3620.),
+        (97845.678, "27:10:45.678", "", 98500.),
     ] {
         graph.nodes[0].config.insert("time".into(), json!(time));
         live.update(&graph).unwrap();
@@ -1784,8 +1789,9 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
             changed.map(|patch| patch.get("time").map_or(time, |n| n.as_f64().unwrap()))
         };
         assert_eq!(edit(json!({"text":shown[2]})).unwrap(), time);
-        assert_eq!(edit(json!({"pixels":0})).unwrap(), time);
-        assert_eq!(edit(json!({"pixels":2})).unwrap(), pulled);
+        let pull = |pixels: u32| json!({"pixels":pixels, "room":100, "fine":1});
+        assert_eq!(edit(pull(0)).unwrap(), time);
+        assert_eq!(edit(pull(2)).unwrap(), pulled);
         for (text, expected) in [
             ("1:30.5", 90.5),
             ("00:01:30.500", 90.5),
@@ -1805,33 +1811,37 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
 }
 
 #[tokio::test]
-async fn a_dragged_number_moves_by_round_steps_and_keeps_its_fraction() {
+async fn a_dragged_number_lands_on_round_values() {
     let mut engine = editor();
     engine
-        .register("n", "export default { config:{x:3} }")
+        .register("n", "export default { config:{x:-1} }")
         .await
         .unwrap();
     let mut live = engine.live(&single("n")).unwrap();
     let third = 1. / 3.;
-    for (profile, initial, pixels, expected) in [
-        ("default", 3., 40., 4.),
-        ("default", 3., -40., 2.),
-        ("default", 3., 4., 3.1),
-        ("default", 3., 0.1, 3.0025),
-        ("default", 0.7, 4., 0.8),
-        ("percentage", 0.5, 40., 0.6),
-        ("percentage", 1., 40., 1.1),
-        ("percentage", 16., 40., 18.),
-        ("duration", 0.003, 40., 0.008),
-        ("default", third, 40., third + 1.),
-        ("default", third, 0., third),
-        ("default", 980., 40., 1180.),
-        ("integer", 8., 8., 9.),
-        ("integer", 8., 10., 9.),
-        ("integer", 1000., 20., 1100.),
+    for (rules, initial, pixels, fine, expected) in [
+        (json!({}), 3., 40., 1., 5.),
+        (json!({}), 1000., 1., 1., 1010.),
+        (json!({}), 1000., 1., 0.1, 1001.),
+        (json!({}), 1001.25, 2., 1., 1010.),
+        (json!({}), third, 1., 1., 0.34),
+        (json!({"min":0,"max":1}), 0.5, 25., 1., 0.75),
+        (json!({"min":0,"max":1}), 0., 100., 1., 1.),
+        (
+            json!({"min":1,"max":65535,"profile":"integer"}),
+            80.,
+            8.,
+            1.,
+            82.,
+        ),
+        (json!({"profile":"percentage"}), 0.5, 20., 1., 0.6),
+        (json!({"step":1,"unit":"°"}), 0., 6., 1., 3.),
+        (json!({"step":1,"unit":"°"}), 0., 88., 1., 45.),
+        (json!({"step":1,"unit":"°"}), 45., 2., 1., 46.),
     ] {
-        let rules = json!({"profile":profile, "from":initial});
-        let edit = json!({"binding":"x", "rules":rules, "pixels":pixels});
+        let mut rules = rules;
+        rules["from"] = json!(initial);
+        let edit = json!({"binding":"x", "rules":rules, "pixels":pixels, "room":100, "fine":fine});
         assert_eq!(
             live.ui_action("n", "$gemma.edit", &edit).unwrap()["x"].as_f64(),
             Some(expected),
@@ -1860,7 +1870,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
           numberProfiles.gain = {{
             format: n => ({{text:String(n*{factor}),unit:"db"}}),
             parse: text => Number(text)/{factor},
-            scrub: (n,px) => n+px*{factor}
+            least: () => {factor}
           }};
           components.Gain = (_, context) => ui.readout(context.config.level, {{ format:"gain" }});"#,
             embedded_ui()
@@ -1877,8 +1887,9 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
             live.ui_action("n", "$gemma.edit", &gesture)
         };
         assert_eq!(edit(json!({"text":"30"})).unwrap()["level"], 30 / factor);
-        let pulled = edit(json!({"begin":true,"pixels":3})).unwrap();
-        assert_eq!(pulled["level"], 2 + 3 * factor);
+        let pull = json!({"begin":true,"pixels":4,"room":100,"fine":1});
+        let pulled = edit(pull).unwrap()["level"].as_f64().unwrap();
+        assert!(pulled > 2. && pulled % f64::from(factor) == 0., "{pulled}");
         assert!(edit(json!({"text":"bad"})).is_err());
     }
 }

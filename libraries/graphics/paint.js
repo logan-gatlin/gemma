@@ -41,14 +41,14 @@ export default {
     <path d="M9.8 8.2C11.8 9.8 11 13 8.2 14.4C6 15.5 3.6 15.3 2 14.6C3.4 13.9 3.6 12.8 4 11.4C4.7 8.6 7.6 6.6 9.8 8.2Z" fill="#ff9f6b"/>
   </svg>`,
   inputs: {
-    path: path(),
-    fill: role("optional", variadic(color(), { items: "fill", min: 0 })),
-    stroke: input(color(), [0, 0, 0]),
-    width: input(number(), 8),
-    dash: input(vector(2), [0, 0]),
-    dashOffset: input(number(), 0),
+    path: [path(), "The path to paint."],
+    fill: [role("optional", variadic(color(), { items: "fill", min: 0 })), "A color for the inside; two or more make a gradient."],
+    stroke: input(color(), [0, 0, 0], "The color of the outline."),
+    width: input(number(), 8, "How thick the outline is."),
+    dash: input(vector(2), [0, 0], "How long the dashes and the gaps between them are."),
+    dashOffset: input(number(), 0, "How far the dashes are pushed along the outline."),
   },
-  outputs: { drawing: drawing() },
+  outputs: { drawing: [drawing(), "The painted path."] },
   config: {
     fill: [], gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
     cap: "Flat", join: "Sharp", square: 100,

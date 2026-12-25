@@ -92,14 +92,17 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
-  inputs: { a: union(number(), sound()), b: input(union(number(), sound()), 0)},
+  inputs: {
+    a: [union(number(), sound()), "The first number or sound."],
+    b: input(union(number(), sound()), 0, "The second number or sound."),
+  },
   config: { op: "Add" },
   validate: { op: choice(...names) },
   when: { b: { op: Object.keys(pairs) } },
   outputs({ shapes, connected }) {
     const kinds = ["a", "b"].filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
-    if (kinds.some(kind => kind.every(shape => shape === sound()))) return { result: sound() };
-    return { result: may(any()) ? any() : may(sound()) ? union(number(), sound()) : number() };
+    const result = kinds.some(kind => kind.every(shape => shape === sound())) ? sound() : may(any()) ? any() : may(sound()) ? union(number(), sound()) : number();
+    return { result: [result, "What comes out of the calculation."] };
   },
   execute({ inputs: { a, b }, config: { op } }) {
     const { value, kind, from, levels } = calculate(op, a, b);

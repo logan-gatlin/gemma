@@ -21,12 +21,12 @@ pub use bun::{
 use indexmap::IndexMap;
 
 pub use graph::{
-    Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, MAX_SIMULATION_HZ,
-    Node, NodeGroup, Place, Routes, Settings,
+    Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, Lost,
+    MAX_SIMULATION_HZ, Misfits, Node, NodeGroup, Place, Routes, Settings,
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,
-    Progress, Reel, Rehearsal, Verdict, ui_metrics,
+    Prepared, Progress, Reel, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
 use serde::{Deserialize, Serialize};
@@ -276,11 +276,23 @@ pub struct Labels {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Words {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub inputs: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub outputs: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Interface {
     #[serde(skip)]
     pub kept: Ports,
     #[serde(skip)]
     pub spread: Vec<Vec<String>>,
+    #[serde(skip)]
+    pub misfits: Misfits,
+    #[serde(skip)]
+    pub gone: std::collections::BTreeSet<String>,
     pub config: Values,
     #[serde(default)]
     pub locals: Values,
@@ -290,6 +302,8 @@ pub struct Interface {
     pub unused: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
+    #[serde(default)]
+    pub words: Words,
     pub inputs: Ports,
     #[serde(default)]
     pub variadic: InputGroups,
@@ -306,13 +320,21 @@ impl Interface {
         })
     }
 
-    pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
+    pub fn told<'a>(&'a self, input: bool, port: &str) -> Option<&'a str> {
         let labels = if input {
             &self.labels.inputs
         } else {
             &self.labels.outputs
         };
-        labels.get(port).map_or(port, String::as_str)
+        labels.get(port).map(String::as_str)
+    }
+
+    pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
+        self.told(input, port).unwrap_or(match input {
+            _ if !self.lost(input, port) => port,
+            true => "Lost input",
+            false => "Lost output",
+        })
     }
 
     pub fn owner(&self, input: bool, port: &str) -> Option<&str> {
@@ -325,13 +347,30 @@ impl Interface {
 
     pub fn name(&self, input: bool, port: &str) -> String {
         let label = self.label(input, port);
-        match self
-            .owner(input, port)
+        let owner = self.owner(input, port);
+        match owner
+            .filter(|_| !self.lost(input, port))
             .map(|whole| self.label(input, whole))
         {
             Some(whole) if !label.starts_with(whole) => format!("{whole} {label}"),
             _ => label.to_owned(),
         }
+    }
+
+    pub fn words(&self, input: bool, port: &str) -> Option<&str> {
+        let words = if input {
+            &self.words.inputs
+        } else {
+            &self.words.outputs
+        };
+        let whole = || words.get(self.owner(input, port)?);
+        words.get(port).or_else(whole).map(String::as_str)
+    }
+
+    pub fn tells(&self, has: impl Fn(&str) -> bool) -> bool {
+        let sides = [&self.words.inputs, &self.words.outputs];
+        let mut told = sides.into_iter().flat_map(|words| words.values());
+        told.any(|text| has(text))
     }
 
     pub fn role(&self, input: &str) -> Role {

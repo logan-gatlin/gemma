@@ -28,6 +28,8 @@ pub enum Grade {
     Side,
 }
 
+const MOST: usize = 5;
+
 pub type Seat = (Grade, usize);
 
 impl Grade {
@@ -147,6 +149,35 @@ impl Want {
         }
     }
 
+    pub fn between<'a>(
+        &self,
+        other: &Self,
+        nodes: impl Iterator<Item = (&'a str, &'a str, &'a Interface)>,
+    ) -> Vec<&'a str> {
+        let (given, wanted) = if self.input {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        if given.input == wanted.input || fit(&wanted.shape, &given.shape).is_some() {
+            return vec![];
+        }
+        let mut steps: Vec<_> = nodes
+            .filter_map(|(kind, name, spec)| {
+                let (into, port) = *given.seats(spec).first()?;
+                let (out, _) = *wanted.seats(spec).first()?;
+                let mut names = spec.inputs.keys();
+                let alone = names.all(|name| name == port || spec.role(name) != Role::Required);
+                let fits = |grade: Grade| grade.likely() || grade == Grade::Side;
+                let row = (into.0.max(out.0), into, out, name);
+                (alone && into.0.likely() && fits(out.0)).then_some((row, kind))
+            })
+            .collect();
+        steps.sort();
+        steps.truncate(MOST);
+        steps.into_iter().map(|(_, kind)| kind).collect()
+    }
+
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
         let needs = |(name, _): (&String, _)| spec.role(name) == Role::Required;
         let waits = self.input && (spec.inputs.iter().any(needs) || !spec.variadic.is_empty());
@@ -247,5 +278,47 @@ mod tests {
         assert_eq!(ports(want(json!("number"), false))[0], "all");
         assert_eq!(ports(want(json!("string"), true)), ["text"]);
         assert_eq!(ports(want(place, true)), ["tint"]);
+    }
+
+    #[test]
+    fn a_step_between_two_ports_takes_one_and_makes_the_other() {
+        let nodes = [
+            (
+                "layout",
+                json!({ "text": "string", "size": "number" }),
+                json!({ "size": "override" }),
+                json!({ "at": "number", "letters": "boolean" }),
+            ),
+            (
+                "count",
+                json!({ "text": "string" }),
+                json!({}),
+                json!({ "count": "number" }),
+            ),
+            (
+                "both",
+                json!({ "text": "string", "more": "string" }),
+                json!({}),
+                json!({ "letters": "boolean" }),
+            ),
+            (
+                "has",
+                json!({ "text": "string" }),
+                json!({}),
+                json!({ "letters": "boolean" }),
+            ),
+        ];
+        let nodes =
+            nodes.map(|(name, inputs, roles, outputs)| (name, node(inputs, roles, outputs)));
+        let between = |from: Want, to: Want| {
+            let nodes = nodes.iter().map(|(name, spec)| (*name, *name, spec));
+            from.between(&to, nodes).join(" ")
+        };
+        let text = || want(json!("string"), false);
+        let flag = || want(json!("boolean"), true);
+        assert_eq!(between(text(), flag()), "has layout");
+        assert_eq!(between(flag(), text()), "has layout");
+        assert_eq!(between(text(), want(json!("string"), true)), "");
+        assert_eq!(between(text(), want(json!("any"), true)), "");
     }
 }

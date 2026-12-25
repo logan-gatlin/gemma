@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import { fileFault } from "@gemma/core";
 import { toSrgb } from "./color-profile.js";
+import { isDeep } from "./deep-png.js";
 
 const megapixels = 100;
 
@@ -46,6 +47,34 @@ export async function decodeImage(bytes, opaque = false) {
   }
 }
 
+const waiting = new Map();
+let port, serial = 0;
+
+function open() {
+  port = globalThis[Symbol.for("gemma.connect")](new URL("./light-worker.js", import.meta.url));
+  port.onmessage = ({ data }) => {
+    waiting.get(data.id)?.(data);
+    waiting.delete(data.id);
+  };
+  port.addEventListener("close", () => {
+    port = undefined;
+    for (const answer of waiting.values()) answer({ fault: "The loading stopped" });
+    waiting.clear();
+  });
+}
+
+const kindOf = bytes => bytes.length < 12 ? null : bytes.toString("latin1", 0, 2) === "#?" ? "hdr" : bytes.readUInt32LE(0) === 20000630 ? "exr" : isDeep(bytes) ? "png" : null;
+
+async function readLight(kind, bytes) {
+  if (!port) open();
+  const { fault, data, ...rest } = await new Promise(answer => {
+    waiting.set(++serial, answer);
+    port.postMessage({ id: serial, kind, bytes, megapixels });
+  });
+  if (fault) throw fault;
+  return { width: rest.width, height: rest.height, format: "rgba16f", brightest: rest.brightest, data: new Float16Array(data.buffer) };
+}
+
 export async function readBytes(path, signal, name = path) {
   try {
     const about = await stat(path);
@@ -59,7 +88,8 @@ export async function readBytes(path, signal, name = path) {
 export async function readImage(path, signal, name = path) {
   const bytes = await readBytes(path, signal, name);
   try {
-    return await decodeImage(bytes);
+    const kind = kindOf(bytes);
+    return await (kind ? readLight(kind, bytes) : decodeImage(bytes));
   } catch (reason) {
     throw fileFault(reason, name);
   }

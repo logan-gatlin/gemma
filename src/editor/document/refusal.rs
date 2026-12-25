@@ -1,6 +1,10 @@
-use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place, words};
+use std::collections::BTreeMap;
+
+use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place, Routes, words};
 
 use super::Document;
+
+pub type Misplaced = BTreeMap<String, BTreeMap<String, String>>;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Refusal {
@@ -45,39 +49,21 @@ impl Document {
         }
     }
 
-    fn lost(&self, graph: &Graph, port: &Endpoint, input: bool) -> String {
-        let card = self.title(graph, &port.node);
-        let spec = self.live.interfaces().get(&port.node);
-        let spec = spec.filter(|spec| {
-            let ports = if input { &spec.inputs } else { &spec.outputs };
-            ports.contains_key(&port.port)
-        });
-        match spec.map(|spec| spec.name(input, &port.port)) {
-            Some(name) => format!("{card} would lose {name}, which has a cable. Unplug it first."),
-            None if input => format!("{card} has no input {}.", port.port),
-            None => format!("{card} has no output {}.", port.port),
-        }
-    }
-
     fn mismatch(
-        &mut self,
+        &self,
         graph: &Graph,
         [from, to]: [&Endpoint; 2],
         [actual, expected]: [&gemma::Shape; 2],
+        port: &str,
     ) -> String {
-        let port = self.input_name(graph, to);
-        let port = port.as_ref().unwrap_or(&to.port);
-        let homes = [from, to].map(|end| home(graph, &end.node));
-        let apart = homes[0].map(|group| &group.id) != homes[1].map(|group| &group.id);
-        let card = |end: &Endpoint, home: Option<&NodeGroup>| {
-            let title = self.title(graph, &end.node);
-            match home.filter(|_| apart) {
-                Some(group) => format!("{title} in “{}”", group.name),
-                None => title,
-            }
-        };
-        let (giver, taker) = (card(from, homes[0]), card(to, homes[1]));
-        words::refusal(&taker, port, &giver, expected, actual)
+        let mut taker = self.title(graph, &to.node);
+        let [source, group] = [from, to].map(|end| home(graph, &end.node));
+        if let Some(group) = group
+            && source.is_none_or(|source| source.id != group.id)
+        {
+            taker = format!("{taker} in “{}”", group.name);
+        }
+        words::refusal(&taker, port, expected, actual)
     }
 
     pub fn failure(&self, error: Error) -> Refusal {
@@ -92,21 +78,62 @@ impl Document {
     }
 
     pub fn refuse(&mut self, error: Error, graph: &Graph) -> Refusal {
+        let Error::Graph(error) = error else {
+            return self.failure(error);
+        };
+        let input = match &error {
+            GraphError::Mismatch { to, .. } => self.input_name(graph, to),
+            _ => None,
+        };
+        self.explain(error, graph, input)
+    }
+
+    pub fn misfits(&self, routes: &Routes) -> Misplaced {
+        let mut found = Misplaced::new();
+        for (end, error) in self.graph.astray(routes, self.live.interfaces()) {
+            let text = self.explain(error, &self.graph, None).text;
+            found.entry(end.node).or_default().insert(end.port, text);
+        }
+        found
+    }
+
+    fn explain(&self, error: GraphError, graph: &Graph, input: Option<String>) -> Refusal {
         let names = |ids: &[String]| {
             let names = ids.iter().map(|id| self.title(graph, id));
             words::list(names, 3).unwrap_or_default()
         };
+        let spec = |end: &Endpoint| self.live.interfaces().get(&end.node);
+        let left = |end: Endpoint, side: &str| {
+            let card = self.title(graph, &end.node);
+            let spec = spec(&end);
+            let name = spec.and_then(|spec| spec.told(side == "input", &end.port));
+            Refusal {
+                text: match name {
+                    Some(name) => format!("{card} has no {side} “{name}” any more."),
+                    None => format!("{card} has lost this {side}."),
+                },
+                cards: vec![end.node],
+            }
+        };
         match error {
-            Error::Graph(GraphError::Mismatch {
+            GraphError::Mismatch {
                 from,
                 to,
                 actual,
                 expected,
-            }) => Refusal {
-                text: self.mismatch(graph, [&from, &to], [&actual, &expected]),
-                cards: vec![to.node, from.node],
+            } => {
+                let name = || spec(&to).map(|spec| spec.name(true, &to.port));
+                let port = input.or_else(name).unwrap_or_else(|| to.port.clone());
+                Refusal {
+                    text: self.mismatch(graph, [&from, &to], [&actual, &expected], &port),
+                    cards: vec![to.node, from.node],
+                }
+            }
+            GraphError::Complaint { to, message, .. } => Refusal {
+                text: format!("{}: {message}", self.title(graph, &to.node)),
+                cards: vec![to.node],
             },
-            Error::Graph(GraphError::InstantFeedback(cards)) => {
+            GraphError::InstantFeedback(cards) => {
                 let delays = |kind: &str| {
                     let meta = self.live.metadata(kind);
                     meta.is_some_and(|meta| meta.delay.is_some())
@@ -122,22 +149,16 @@ impl Document {
                 };
                 Refusal { text, cards }
             }
-            Error::Graph(GraphError::FeedbackType(cards)) => Refusal {
+            GraphError::FeedbackType(cards) => Refusal {
                 text: format!(
                     "The loop through {} turns its value into another kind on every round.",
                     names(&cards)
                 ),
                 cards,
             },
-            Error::Graph(GraphError::UnknownInput(port)) => Refusal {
-                text: self.lost(graph, &port, true),
-                cards: vec![port.node],
-            },
-            Error::Graph(GraphError::UnknownOutput(port)) => Refusal {
-                text: self.lost(graph, &port, false),
-                cards: vec![port.node],
-            },
-            other => self.failure(other),
+            GraphError::UnknownInput(end) => left(end, "input"),
+            GraphError::UnknownOutput(end) => left(end, "output"),
+            other => self.failure(other.into()),
         }
     }
 }
@@ -164,10 +185,7 @@ mod tests {
         let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
-        assert_eq!(
-            wrong.text,
-            "Mix in “Group” takes a color for Color 0, but Repeat gives a list of numbers."
-        );
+        assert_eq!(wrong.text, "Color 0 takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
 
         doc.connect(port(&hold, "value"), port(&delay, "value"))
@@ -184,8 +202,20 @@ mod tests {
             own.unwrap_err().text,
             "The loop through Hold needs a Delay."
         );
-        doc.set(&delay, Values::from([("delay".into(), json!(1))]))
-            .unwrap();
+        let set = |doc: &mut Document, time: u32| {
+            doc.set(&delay, Values::from([("delay".into(), json!(time))]))
+                .unwrap();
+        };
+        set(&mut doc, 1);
         wire(&mut doc).unwrap();
+        let before = (doc.graph.clone(), doc.live.interfaces().clone());
+        set(&mut doc, 0);
+        assert_eq!(
+            doc.misfits(&doc.routes())[&delay]["value"],
+            "In a loop, the time of Delay must be above 0 and not come from a cable."
+        );
+        assert_eq!(doc.graph.connections, before.0.connections);
+        set(&mut doc, 1);
+        assert_eq!((doc.graph, doc.live.interfaces().clone()), before);
     }
 }

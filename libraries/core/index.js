@@ -11,8 +11,9 @@ export function string() {
   return "string";
 }
 
-export function input(shape, value) {
-  return { input: shape, value };
+export function input(shape, value, words) {
+  const port = { input: shape, value };
+  return words === undefined ? port : [port, words];
 }
 
 export function role(name, port) {
@@ -28,7 +29,7 @@ export function one() {
 }
 
 export const endings = {
-  Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp"],
+  Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
   Films: ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "mxf", "wmv", "flv", "ogv", "gif"],
   Sounds: ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aiff", "aif", "caf", "mka", "webm", "mkv", "mp4", "mov"],
   Models: ["glb", "gltf", "obj", "stl", "ply"],

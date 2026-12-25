@@ -61,8 +61,15 @@ export default {
   </svg>`,
   stateful: true,
   config: { first: 0, taps: { count: 0, last: 0, sum: 0, lean: 0, tempo: 0 } },
-  inputs: { tempo: input(number(), 120), beatsPerBar: input(number(), 4) },
-  outputs: { beatPhase: number(), barPosition: number(), beatDuration: number() },
+  inputs: {
+    tempo: input(number(), 120, "How many beats there are in a minute."),
+    beatsPerBar: input(number(), 4, "How many beats make a bar."),
+  },
+  outputs: {
+    beatPhase: [number(), "How far the present beat has come, from 0 to 1."],
+    barPosition: [number(), "How far the present bar has come, counted in beats."],
+    beatDuration: [number(), "How long a beat lasts, in seconds."],
+  },
   execute({ inputs: { tempo, beatsPerBar }, config: { first }, previous, saveState }) {
     if (tempo === null || beatsPerBar === null) return null;
     const at = now(), old = previous?.state, known = old?.first === first;

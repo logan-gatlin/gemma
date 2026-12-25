@@ -29,8 +29,13 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="1.7" fill="currentColor" stroke="none"/><path d="M4.8 9A4.2 4.2 0 0 1 9 4.8M13.2 9A4.2 4.2 0 0 1 9 13.2" stroke-opacity=".6"/><path d="M9 1.6A7.4 7.4 0 0 1 16.4 9M9 16.4A7.4 7.4 0 0 1 1.6 9"/>
   </svg>`,
-  inputs: { image: texture(), center: input(vector(2), [0, 0]), spin: input(number(), 15), zoom: input(number(), 0) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to smear."],
+    center: input(vector(2), [0, 0], "The point it smears around."),
+    spin: input(number(), 15, "How far it turns while it smears, in degrees."),
+    zoom: input(number(), 0, "How far it grows while it smears."),
+  },
+  outputs: { image: [texture(), "The smeared picture."] },
   pixels: ["image"],
   execute({ inputs: { image, center, spin, zoom } }) {
     if ([image, center, spin, zoom].includes(null)) return null;

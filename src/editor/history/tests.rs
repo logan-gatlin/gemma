@@ -332,7 +332,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     press!(Edit::SimulationHz(250));
     press!(Edit::Plug(
         Box::new(Edit::Add("compare".into(), Pos::default())),
-        WireSource::Output(port(&two, "result")),
+        vec![WireSource::Output(port(&two, "result"))],
     ));
     let mut wires = desk.worker.snapshot.graph.connections.iter();
     assert!(wires.any(|wire| wire.from.node == two && wire.to.node.starts_with("compare")));
@@ -574,12 +574,14 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
     let steps = desk.steps();
 
     let next = |desk: &Desk, kind: &str| desk.kind("gauge").is_some_and(|next| next != kind);
-    let check = |desk: &Desk, old: Value, wired: bool| {
+    let check = |desk: &Desk, old: Value, fits: bool| {
         assert_eq!(desk.error, None);
         assert_eq!(desk.setting(&id, "old"), old);
         assert_eq!(desk.setting(&id, "kept"), json!(3));
-        let mut wires = desk.worker.snapshot.graph.connections.iter();
-        assert_eq!(wires.any(|wire| wire.from.node == id), wired);
+        let snapshot = &desk.worker.snapshot;
+        let mut wires = snapshot.graph.connections.iter();
+        let wire = wires.find(|wire| wire.from.node == id).unwrap();
+        assert_eq!(snapshot.misfit(&wire.to).is_none(), fits);
     };
     desk.write("gauge.js", &gauge("next: 1, kept: 1", "y"));
     desk.until(|desk| next(desk, &kind)).await;

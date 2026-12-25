@@ -8,8 +8,11 @@ export default {
   name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
   stateful: true,
-  inputs: { signal: boolean(), reset: role("optional", input(boolean(), false)) },
-  outputs: { total: number() },
+  inputs: {
+    signal: [boolean(), "Adds one each time this turns on."],
+    reset: role("optional", input(boolean(), false, "Goes back to 0 and stays there while this is on.")),
+  },
+  outputs: { total: [number(), "The count so far."] },
   execute({ inputs, previous, rises, rest }) {
     rest();
     const count = previous?.outputs.total ?? 0;

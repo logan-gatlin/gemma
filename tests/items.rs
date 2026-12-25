@@ -914,14 +914,14 @@ fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round(
 }
 
 #[test]
-fn a_list_of_the_wrong_items_is_refused_with_its_whole_type() {
+fn a_list_of_the_wrong_items_is_refused_by_what_the_items_are() {
     let folder = tempfile::tempdir_in("target").unwrap();
     let graph = plan(
         json!({"in": ["words", ["a"]], "double": "double"}),
         &["in.out > double.x"],
     );
     let error = engine(&folder).check(&graph).unwrap_err().to_string();
-    let said = "double takes a number for x, but in gives a list of text.";
+    let said = "double: x takes a number, not text.";
     assert_eq!(error, said);
 }
 

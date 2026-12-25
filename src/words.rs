@@ -332,17 +332,124 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
     field.map(|(key, _)| key.as_str())
 }
 
-pub fn refusal(taker: &str, port: &str, giver: &str, expected: &Shape, actual: &Shape) -> String {
-    match lacking(expected, actual) {
-        Some(part) => format!(
-            "{taker} needs “{part}” in the {} for {port}, which {giver} does not give.",
-            kind(actual)
-        ),
-        None => format!(
-            "{taker} takes {} for {port}, but {giver} gives {}.",
-            a_kind(expected),
-            a_kind(actual)
-        ),
+fn members(shape: &Shape) -> Vec<&Shape> {
+    match shape {
+        Shape::Union { union } => union.iter().flat_map(members).collect(),
+        Shape::Optional { optional } => members(optional),
+        &Shape::NULL => vec![],
+        _ => vec![shape],
+    }
+}
+
+struct Only {
+    noun: Noun,
+    alone: bool,
+    listed: bool,
+}
+
+impl Only {
+    fn of(shape: &Shape) -> Option<Self> {
+        let mut found: Option<Self> = None;
+        for member in members(shape) {
+            let only = match member {
+                Shape::Any | Shape::One => return None,
+                Shape::Array {
+                    name: None, items, ..
+                } => Self {
+                    alone: false,
+                    listed: true,
+                    ..Self::of(items)?
+                },
+                _ => Self {
+                    noun: Noun::of(member),
+                    alone: true,
+                    listed: false,
+                },
+            };
+            match &mut found {
+                Some(same) if same.noun.many != only.noun.many => return None,
+                Some(same) => {
+                    same.alone |= only.alone;
+                    same.listed |= only.listed;
+                }
+                None => found = Some(only),
+            }
+        }
+        found
+    }
+}
+
+fn wanted(shape: &Shape) -> Option<String> {
+    let only = Only::of(shape)?;
+    Some(match (only.alone, only.listed) {
+        (true, true) => only.noun.many,
+        (true, false) => only.noun.one,
+        _ => a_kind(shape),
+    })
+}
+
+fn arrival(expected: &Shape, actual: &Shape) -> Noun {
+    let refused = |shape| {
+        members(shape)
+            .into_iter()
+            .find(|kind| !expected.takes(kind))
+    };
+    let wanted = members(expected);
+    let given = refused(actual).unwrap_or(actual);
+    match given {
+        Shape::Array {
+            items,
+            name: None,
+            vector: false,
+            ..
+        } => {
+            let sized = |kind: &&Shape| match kind {
+                Shape::Array { items: part, .. } => part.accepts(items),
+                _ => false,
+            };
+            match refused(items).filter(|_| !wanted.iter().any(sized)) {
+                Some(item) => Noun::mass(arrival(expected, item).many),
+                None => Noun::of(given),
+            }
+        }
+        Shape::Tuple { .. } => Noun::thing("list"),
+        Shape::Record { name: None, .. } => Noun::thing("record"),
+        Shape::Texture { .. }
+            if Only::of(expected).is_none_or(|only| only.noun.bare != "image") =>
+        {
+            Noun::thing("image")
+        }
+        Shape::Literal { literal }
+            if !wanted
+                .iter()
+                .any(|kind| matches!(kind, Shape::Literal { .. })) =>
+        {
+            Noun::of(&match literal {
+                Literal::String(_) => Shape::String,
+                Literal::Number(_) => Shape::Number,
+                Literal::Boolean(_) => Shape::Boolean,
+                Literal::Null => Shape::NULL,
+            })
+        }
+        _ => Noun::of(given),
+    }
+}
+
+pub fn refusal(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> String {
+    if let Some(part) = lacking(expected, actual) {
+        let mut whole = actual;
+        while let Shape::Array {
+            name: None, items, ..
+        } = whole
+        {
+            whole = items;
+        }
+        return format!("{taker} needs {} with “{part}”.", a_kind(whole));
+    }
+    let given = arrival(expected, actual).one;
+    match wanted(expected) {
+        Some(wanted) => format!("{port} takes {wanted}, not {given}."),
+        None => format!("{taker} can't use {given} here."),
     }
 }
 
@@ -448,6 +555,81 @@ mod tests {
     fn long_counts_stay_short() {
         let shown = [7, 999, 1000, 1536, 12_345, 999_999, 16_777_216].map(short);
         assert_eq!(shown, ["7", "999", "1k", "1.5k", "12k", "999k", "16M"]);
+    }
+
+    #[test]
+    fn a_refusal_names_what_came_and_not_every_type() {
+        let list = |items| json!({"length": "*", "items": items});
+        let color =
+            |length| json!({"length": length, "items": "number", "vector": true, "name": "color"});
+        let numbers = |length| json!({"length": length, "items": "number", "vector": true});
+        let any = |union: &[serde_json::Value]| json!({ "union": union });
+        let null = json!({"literal": null});
+        let small = json!({"texture": {"width": 4, "height": 4}});
+        let mesh = |parts: &[&str]| {
+            let parts = parts
+                .iter()
+                .map(|part| (part.to_string(), list(json!("number"))));
+            json!({"mesh": parts.collect::<serde_json::Map<_, _>>()})
+        };
+        let (number, text) = (json!("number"), json!("string"));
+        let paint = any(&[color(3), color(4)]);
+        let several = any(&[
+            number.clone(),
+            numbers(2),
+            numbers(3),
+            json!("boolean"),
+            paint.clone(),
+        ]);
+        for (takes, gives, said) in [
+            (&number, &text, "Rate takes a number, not text."),
+            (&several, &list(text.clone()), "Smooth can't use text here."),
+            (
+                &several,
+                &list(any(&[number.clone(), text.clone(), null])),
+                "Smooth can't use text here.",
+            ),
+            (
+                &several,
+                &list(list(small.clone())),
+                "Smooth can't use images here.",
+            ),
+            (
+                &several,
+                &json!({"literal": "a"}),
+                "Smooth can't use text here.",
+            ),
+            (
+                &paint,
+                &list(number.clone()),
+                "Rate takes a color, not a list of numbers.",
+            ),
+            (&paint, &numbers(2), "Rate takes a color, not 2 numbers."),
+            (
+                &list(paint.clone()),
+                &list(small),
+                "Rate takes a list of colors, not images.",
+            ),
+            (
+                &any(&[number.clone(), list(number.clone())]),
+                &list(paint.clone()),
+                "Rate takes numbers, not a list of colors.",
+            ),
+            (
+                &any(&[number.clone(), numbers(2)]),
+                &json!({"fields": {"x": "number"}}),
+                "Rate takes numbers, not a record.",
+            ),
+            (
+                &mesh(&["at", "normals"]),
+                &list(mesh(&["at"])),
+                "Smooth needs a mesh with “normals”.",
+            ),
+        ] {
+            let [takes, gives] =
+                [takes, gives].map(|shape| serde_json::from_value(shape.clone()).unwrap());
+            assert_eq!(refusal("Smooth", "Rate", &takes, &gives), said);
+        }
     }
 
     #[test]

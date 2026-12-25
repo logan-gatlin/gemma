@@ -13,7 +13,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Wind;\ninput speed: vec3f = 100, 0, 0;\ninput grip: f32 = 1, 0 to 10;\n\nfn push(p: Particle) -> vec3f {\n  return grip * (speed - p.velocity);\n}"
+            "source": "name Wind;\ninput velocity: vec3f = 100, 0, 0, \"How fast and which way the wind blows.\";\ninput grip: f32 = 1, 0 to 10, \"How quickly they take on the speed of the wind.\";\n\nfn push(p: Particle) -> vec3f {\n  return grip * (velocity - p.velocity);\n}"
           }
         }
       ],

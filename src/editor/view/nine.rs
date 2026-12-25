@@ -3,8 +3,8 @@ use super::{
     flower::{Drawn, Form, HUB, Nine, Stem, toward},
     menu::{Choice, Choices, Item, Whose, printed},
     palette::{
-        CREAM, DROP_DARK, GREEN, HEART, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD, VIOLET,
-        WORD, YELLOW,
+        CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
+        VIOLET, WORD, YELLOW,
     },
     plant::Level,
     popup::Face,
@@ -26,6 +26,7 @@ const ORDER: [usize; 8] = [1, 5, 7, 3, 2, 8, 6, 0];
 const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
 ];
+const ICON: f32 = 32.;
 const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 62.,
     height: 40.,
@@ -138,8 +139,12 @@ impl Editor {
             let choice = nine[label.seat].as_ref().expect("a petal");
             let hub = label.seat == HUB;
             let long =
-                choice.short().is_some() || choice.text.split(' ').any(|word| word.len() > 10);
-            let wide = if long { 82. } else { 70. };
+                choice.short().is_some() || choice.text.split(' ').any(|word| word.len() > 9);
+            let wide = match (long, choice.wraps() && !hub) {
+                (true, _) => 82.,
+                (_, true) => 58.,
+                _ => 70.,
+            };
             let small = if hub || long { SMALL_WORD } else { WORD };
             let lines = if choice.side.is_some() || hub { 1 } else { 2 };
             let photo = choice.photo().map(|saved| {
@@ -150,6 +155,18 @@ impl Editor {
                     .top(place.top())
                     .rounded(px(5.))
                     .when(!choice.able, |s| s.opacity(0.4))
+            });
+            let icon = choice.icon.clone().map(|icon| {
+                let place = Bounds::centered_at(label.picture, size(px(ICON), px(ICON)));
+                div()
+                    .absolute()
+                    .left(place.left())
+                    .top(place.top())
+                    .size(px(ICON))
+                    .p(px(ICON * 0.15))
+                    .rounded(px(6.))
+                    .bg(rgb(INK))
+                    .child(gpui::img(icon).size_full())
             });
             let word = |text: String| div().w_full().text_center().child(text);
             let side = choice.side.clone().map(|side| {
@@ -181,6 +198,7 @@ impl Editor {
                 .inset_0()
                 .opacity(label.clear)
                 .children(photo)
+                .children(icon)
                 .child(words)
         });
         let labels: Vec<_> = labels.collect();

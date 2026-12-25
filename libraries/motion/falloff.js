@@ -71,15 +71,17 @@ export default {
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
   inputs: {
-    place,
-    center: input(union(vector(2), vector(3)), [0, 0, 0]),
-    reach: input(number(), 200), softness: input(number(), 200),
-    rotation: input(number(), 0), tilt: input(number(), 0),
+    place: [place, "The place to weigh, or a list of places."],
+    center: input(union(vector(2), vector(3)), [0, 0, 0], "Where the effect starts from."),
+    reach: input(number(), 200, "How far from the center the effect stays full."),
+    softness: input(number(), 200, "How far it takes to fade from full to nothing."),
+    rotation: input(number(), 0, "The direction of the line, in degrees."),
+    tilt: input(number(), 0, "How far the line leans into the depth, in degrees."),
   },
   config: { shape: "Line", mode: "Fill" },
   validate: { shape: choice(...shapes), mode: choice(...modes) },
   when: { rotation: { shape: "Line" }, tilt: { shape: "Line" } },
-  outputs: { weight: number() },
+  outputs: { weight: [number(), "How strong the effect is at each place, from 0 to 1."] },
   execute({ inputs, config }) {
     const field = sameField(inputs, config), { place } = inputs;
     return { weight: field && place && weightAt(field, place.position ?? place) };

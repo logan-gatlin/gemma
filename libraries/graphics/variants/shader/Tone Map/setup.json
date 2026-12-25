@@ -18,7 +18,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Tone Map;\ninput image: picture;\ninput exposure: f32 = 0, -10 to 10 EV;\ninput soft: bool = true;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let light = max(c.rgb, vec3f(0)) / max(c.a, 1e-5) * exp2(exposure);\n  return vec4f(select(light, light / (1 + light), soft) * c.a, c.a);\n}"
+            "source": "name Tone Map;\ninput image: picture, \"The picture to change.\";\ninput exposure: f32 = 0, -10 to 10 EV, \"How much brighter it gets; each 1 doubles the light.\";\ninput soft: bool = true, \"Keeps detail in the brightest parts instead of cutting them off.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let light = max(c.rgb, vec3f(0)) / max(c.a, 1e-5) * exp2(exposure);\n  return vec4f(select(light, light / (1 + light), soft) * c.a, c.a);\n}"
           }
         }
       ],

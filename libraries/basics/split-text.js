@@ -20,11 +20,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 6h4.6v6H1.8zM11.6 6h4.6v6h-4.6zM9 2.4v2.4M9 7.8v2.4M9 13.2v2.4"/>
   </svg>`,
-  inputs: { text: string(), mark: input(string(), ",") },
+  inputs: {
+    text: [string(), "The text to cut."],
+    mark: input(string(), ",", "The sign to cut at; it is left out."),
+  },
   config: { at: "Words" },
   validate: { at: choice(...Object.keys(ways)) },
   when: { mark: { at: "Mark" } },
-  outputs: { parts: array(string()) },
+  outputs: { parts: [array(string()), "The pieces in order."] },
   execute: ({ inputs: { text, mark }, config: { at } }) => text === null || at === "Mark" && mark === null ? null : { parts: ways[at](text, mark) },
   display({ ports: { text }, output }) {
     const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : output("parts") ?? [];

@@ -8,8 +8,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 4v10m14-10v10M2 9h14M6 6l-3 3 3 3m6-6 3 3-3 3"/>
   </svg>`,
-  inputs: { value: number(), min: input(number(), 0), max: input(number(), 1) },
-  outputs: { result: number() },
+  inputs: {
+    value: [number(), "The number to limit."],
+    min: input(number(), 0, "The lowest number that comes out."),
+    max: input(number(), 1, "The highest number that comes out."),
+  },
+  outputs: { result: [number(), "The number, kept between the limits."] },
   execute({ inputs: { value, min, max } }) {
     if (value == null || min == null || max == null) return { result: null };
     return { result: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };

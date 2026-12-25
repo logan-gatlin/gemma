@@ -12,14 +12,14 @@ export default {
     <rect x="1.6" y="5" width="10" height="8.6" rx="1.6"/><path d="m11.6 8.2 4.8-2.6v7.4l-4.8-2.6"/>
   </svg>`,
   config: { device: "" },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The live picture."] },
   execute({ config: { device }, openLive }) {
     const live = device && openLive(device);
     return live ? { image: develop(live, live.picture) } : null;
   },
   display({ error, output, config: { device } }) {
     const image = output("image");
-    const panel = instruments.picturePanel(image, { width, height, foot, fault: device ? error : undefined, paint(p) {
+    const panel = instruments.picturePanel(image, { width, height, foot, fault: device ? error : null, paint(p) {
       if (device) p.lamp(16, base, true, 5, image ? mint : amber);
       if (image) p.text(width - 10, base + 4, instruments.extent(image), low, 11, "end");
     } });

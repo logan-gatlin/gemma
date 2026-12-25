@@ -11,27 +11,31 @@ function decimal(value, { digits = 6, whole = 15, places = 3, fixed } = {}) {
   return exponent(value, Math.max(0, Math.min(places, digits - 5)));
 }
 
-function adaptiveRate(initial, floor) {
-  const target = Math.abs(initial) / 200;
-  if (target <= floor) return floor;
-  const base = 10 ** Math.floor(Math.log10(target));
-  const n = target / base;
-  return Math.max(floor, base * (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10));
-}
-
 const rounded = (value, places) => Number(value.toFixed(Math.max(0, Math.min(100, places))));
 function decimals(value) {
   const [digits, power = 0] = String(value).split("e");
   return Math.max(0, (digits.split(".")[1] ?? "").length - power);
 }
 const sum = (a, b) => rounded(a + b, Math.max(decimals(a), decimals(b)));
-const scrubbed = (initial, pixels, rate) => sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
+function scrubbed(initial, pixels, { step, integer }) {
+  const rate = step / (integer ? 8 : 4);
+  return sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
+}
 function placed(at, { min, max, step }, fine) {
   const by = (step ?? (max - min) / 1000) / (fine ? 10 : 1);
   return sum(min, rounded(Math.round((max - min) * at / by) * by, decimals(by)));
 }
 
 const grain = unit => Number((1 / gp.roundUp(1 / unit)).toPrecision(1));
+function drawn(initial, pixels, { step, min, max, unit, integer, room, fine }, least) {
+  if (!pixels) return initial;
+  const span = max - min <= 1000 * (step ?? least(0)) ? (max - min) / room : 0, base = span ? step ?? 0 : step ?? least(initial);
+  const size = span ? 1.5 * span : Math.abs(initial) / 100, coarse = size > base ? Math.max(base, grain(size)) : base;
+  const pixel = fine * (span || coarse / (integer ? 4 : 2)), by = fine < 1 ? grain(coarse * fine) : coarse;
+  const value = initial + pixels * pixel, stop = 45 * Math.round(value / 45);
+  if (unit === "°" && stop !== initial && Math.abs(stop - value) < 3 * pixel) return stop;
+  return rounded(Math.round(value / by) * by, decimals(by));
+}
 function hand({ shift, zoom = 1 }) {
   const pixel = (shift ? 0.1 : 1) / zoom;
   function settled(value, unit, stops = []) {
@@ -55,10 +59,6 @@ function hand({ shift, zoom = 1 }) {
   return { settled, moved, turned };
 }
 
-function increment({ step, min, max, integer }) {
-  return step ?? (integer ? 1 : min != null && max != null ? (max - min) / 100 : 0.1);
-}
-
 function parseScalar(text) {
   if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim())) return NaN;
   return Number(text);
@@ -69,13 +69,9 @@ numberProfiles.default = {
     text: decimal(value, options), edit: String(value),
   }),
   parse: parseScalar,
-  scrub(initial, pixels, options) {
-    const rate = increment(options) / (options.integer ? 8 : 4);
-    const calibrated = options.step != null || (options.min != null && options.max != null);
-    return scrubbed(initial, pixels, calibrated ? rate : adaptiveRate(initial, rate));
-  },
+  least: value => value ? grain(Math.max(0.01, Math.min(0.1, Math.abs(value) / 10))) : 0.1,
 };
-numberProfiles.integer = numberProfiles.default;
+numberProfiles.integer = { ...numberProfiles.default, least: () => 1 };
 function shiftDecimal(token, amount) {
   const [base, power = 0] = token.split(/e/i);
   return base + "e" + (Number(power) + amount);
@@ -95,8 +91,7 @@ numberProfiles.percentage = {
     const token = text.trim().replace(/%$/, "").trim();
     return Number.isNaN(parseScalar(token)) ? NaN : Number(shiftDecimal(token, -2));
   },
-  scrub: (initial, pixels, { min, max }) =>
-    scrubbed(initial, pixels, min != null && max != null ? 1 / 400 : adaptiveRate(initial / 2, 1 / 400)),
+  least: () => 0.01,
 };
 
 const durationUnits = [["d", 86400000], ["h", 3600000], ["min", 60000], ["s", 1000], ["ms", 1]];
@@ -132,10 +127,7 @@ numberProfiles.duration = {
     const seconds = Number(parts[2] ?? 0) * 3600 + Number(parts[3]) * 60 + Number(parts[4]);
     return Number(parts[1] + seconds + (parts[5] ?? ""));
   },
-  scrub(initial, pixels) {
-    const share = 1000 / shortTime(inMs(initial))[1];
-    return scrubbed(initial, pixels, adaptiveRate(initial * share, share > 1 ? 1 / 8 : 0.005) / share);
-  },
+  least: value => value ? 0.001 : 0.01,
 };
 
 function formatNumber(profile = "default", value, options = {}) {

@@ -13,7 +13,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Vignette;\ninput image: picture;\ninput strength: f32 = 0.7, 0 to 1 %;\ninput clear: f32 = 0.35, 0 to 1 %;\ninput tint: color = #000000;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let far = length(fromMiddle(at) / size) * 1.4142136;\n  return mix(c, tint * c.a, strength * smoothstep(min(clear, 0.99), 1, far));\n}"
+            "source": "name Vignette;\ninput image: picture, \"The picture to darken at the corners.\";\ninput strength: f32 = 0.7, 0 to 1 %, \"How strongly the corners are tinted, from 0 to 1.\";\ninput clear: f32 = 0.35, 0 to 1 %, \"How much of the middle stays as it is, from 0 to 1.\";\ninput tint: color = #000000, \"The color of the corners.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let far = length(fromMiddle(at) / size) * 1.4142136;\n  return mix(c, tint * c.a, strength * smoothstep(min(clear, 0.99), 1, far));\n}"
           }
         }
       ],

@@ -139,7 +139,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
         for &(point, position, depth, visible) in shared.iter().chain(own) {
             let seen = project(&mut engine, &view, json!(point));
             let expected = json!([position, depth, visible]);
-            let found = json!([seen["screen"], seen["depth"], seen["visible"]]);
+            let found = json!([seen["position"], seen["depth"], seen["visible"]]);
             assert!(close(&found, &expected), "{lens} {point:?}: {found}");
         }
     }
@@ -147,7 +147,7 @@ async fn landmarks_fall_where_the_lens_puts_them() {
     for (view, point) in [(&view, Value::Null), (&Value::Null, json!([0, 0, 0]))] {
         assert_eq!(
             json!(project(&mut engine, view, point)),
-            json!({"screen": null, "depth": null, "visible": null})
+            json!({"position": null, "depth": null, "visible": null})
         );
     }
 }
@@ -225,8 +225,8 @@ async fn every_lens_makes_a_camera() {
     for config in [
         json!({"viewAngle":0}),
         json!({"viewAngle":180}),
-        json!({"projection":"Orthographic","orthoHeight":-1}),
-        json!({"frame":[0,1080]}),
+        json!({"projection":"Orthographic","viewHeight":-1}),
+        json!({"size":[0,1080]}),
         json!({"clipping":[0,10]}),
         json!({"clipping":[10,10]}),
     ] {
@@ -343,12 +343,12 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
             assert!(count(&free["visible"]) > 100, "{eye} {lens}");
             assert_eq!(count(&seen["visible"]), 0, "{eye} {lens}");
             assert_eq!(
-                [&seen["screen"], &seen["depth"]],
-                [&free["screen"], &free["depth"]]
+                [&seen["position"], &seen["depth"]],
+                [&free["position"], &free["depth"]]
             );
             let (seen, free) = run(lift(0.), json!([1080, 1080]));
             assert_eq!(seen["visible"], json!(vec![Value::Null; ground.len()]));
-            assert_eq!(seen["screen"], free["screen"]);
+            assert_eq!(seen["position"], free["position"]);
             let (seen, free) = run(lift(0.), json!([16, 9]));
             assert_eq!(seen, free, "{eye} {lens}");
         }

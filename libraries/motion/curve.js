@@ -49,8 +49,8 @@ export default {
     ],
     selected: 1,
   },
-  inputs: { progress: number() },
-  outputs: { value: number() },
+  inputs: { progress: [number(), "Where along the curve to read, from 0 to 1."] },
+  outputs: { value: [number(), "How high the curve is there."] },
   validate({ config: { keys, selected } }) {
     const reason = curve.flaw(keys);
     if (reason) throw RangeError(reason);

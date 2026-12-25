@@ -41,15 +41,18 @@ export default {
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/><path d="M5.6 7v4.4L9 13.3l3.4-1.9V7L9 8.8Z" fill="currentColor" stroke="none"/>
   </svg>`,
   inputs: {
-    mesh: Surface,
-    drawing: role("optional", variadic(array(union(drawing(), literal(null))))),
-    face: input(number(), 0),
-    u: input(number(), 0.5),
-    v: input(number(), 0.5),
-    rotation: input(number(), 0),
-    scale: input(number(), 1),
+    mesh: [Surface, "The mesh to wrap."],
+    drawing: [role("optional", variadic(array(union(drawing(), literal(null))))), "A drawing to stick on, from back to front."],
+    face: input(number(), 0, "Which face the drawing is centered on, by its number."),
+    across: input(number(), 0.5, "How far across the face its middle lies, from 0 to 1."),
+    up: input(number(), 0.5, "How far up the face its middle lies, from 0 to 1."),
+    rotation: input(number(), 0, "How far the drawing is turned, in degrees."),
+    scale: input(number(), 1, "How large the drawing is, where 1 is unchanged."),
   },
-  outputs: { drawingPieces: Pieces, flatNet: drawing() },
+  outputs: {
+    drawingPieces: [Pieces, "The part of the drawing on each face."],
+    flatNet: [drawing(), "The mesh unfolded flat with the drawing on it."],
+  },
   config: { sheet: "Paper", view: home },
   view: ["view"],
   validate: {
@@ -57,15 +60,15 @@ export default {
     view: angles,
   },
   execute({ inputs, config }) {
-    const { mesh, face, u, v, rotation, scale } = inputs;
-    if ([mesh, face, u, v, rotation, scale].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
+    const { mesh, face, across, up, rotation, scale } = inputs;
+    if ([mesh, face, across, up, rotation, scale].includes(null)) return null;
+    return wrapped(mesh.faces, face, across, up, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
-    const [face, u, v, rotation] = ["face", "u", "v", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
+    const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
     const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("drawingPieces");
     const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.output("flatNet") }
       : spot && rotation !== null && scale !== null && wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]);
@@ -77,8 +80,8 @@ export default {
           Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
         ui.column([
           ui.number("face", { format: "integer" }),
-          ui.number("u", { format: "percentage", span: [0, 1] }),
-          ui.number("v", { format: "percentage", span: [0, 1] }),
+          ui.number("across", { format: "percentage", span: [0, 1] }),
+          ui.number("up", { format: "percentage", span: [0, 1] }),
           ui.number("rotation", { unit: "°", step: 1 }),
           ui.number("scale", { min: least, step: 0.01 }),
         ]),
@@ -86,7 +89,7 @@ export default {
       ui.column([
         mat({
           preview, mesh, spot, rotation, net: shown?.flatNet, unit, bare: config.sheet === "Clear",
-          held: locked("u") && locked("v"), fixed: locked("rotation"),
+          held: locked("across") && locked("up"), fixed: locked("rotation"),
         }),
         ui.column([
           ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "drawingPieces" }),

@@ -18,12 +18,15 @@ export default {
     <circle cx="9" cy="9" r="7.2"/><path d="M9 5.2 12.3 7.1V10.9L9 12.8 5.7 10.9V7.1Z" fill="currentColor" fill-opacity=".35"/><path d="M9 5.2 14.6 4.4M12.3 7.1 15.7 11.7M12.3 10.9 10.1 16.1M9 12.8 3.4 13.6M5.7 10.9 2.3 6.3M5.7 7.1 7.9 1.9"/>
   </svg>`,
   inputs: {
-    image: texture(), radiusMap: role("optional", texture()), radius: input(number(), 30),
-    rotation: input(number(), 0), highlights: input(number(), 4),
+    image: [texture(), "The picture to put out of focus."],
+    radiusMap: [role("optional", texture()), "Where to blur: black stays sharp, white blurs in full."],
+    radius: input(number(), 30, "How large a point of light grows, in pixels."),
+    rotation: input(number(), 0, "How far the shape of the spots is turned, in degrees."),
+    highlights: input(number(), 4, "How many times brighter bright points shine in the blur."),
   },
   config: { blades: 6 },
   validate: { blades: number() },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The blurred picture."] },
   pixels: ["image"],
   execute({ inputs: { image, radiusMap, radius, rotation, highlights }, config: { blades }, connected }) {
     if ([image, radius, rotation, highlights].includes(null) || radiusMap === null && connected.includes("radiusMap")) return null;

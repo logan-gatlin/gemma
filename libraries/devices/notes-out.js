@@ -14,7 +14,12 @@ export default {
   drives: true,
   config: { device: "" },
   validate: { device: value => typeof value === "string" },
-  inputs: { pitch: input(number(), 60), velocity: input(number(), 0.8), pressed: input(boolean(), false), channel: input(number(), 1) },
+  inputs: {
+    pitch: input(number(), 60, "The pitch of the note, where 60 is middle C."),
+    velocity: input(number(), 0.8, "How hard the note is struck, from 0 to 1."),
+    pressed: input(boolean(), false, "Plays the note while this is on."),
+    channel: input(number(), 1, "The MIDI channel, from 1 to 16."),
+  },
   outputs: {},
   all: ["pitch", "pressed"],
   execute({ inputs: { pitch, velocity, pressed, channel }, config: { device }, drive }) {

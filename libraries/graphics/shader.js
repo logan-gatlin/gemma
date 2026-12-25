@@ -1,10 +1,10 @@
 import { input, instruments, texture, ui, union, vector } from "@gemma/core";
-import { passes, shaderOf } from "./pass.js";
-import { feed, language, row, startsOf } from "./program.js";
+import { passes, shaderOf, whole } from "./pass.js";
+import { feed, language, row, spoken, startsOf } from "./program.js";
 import { pixels, widest } from "./resample.js";
 
 const results = {
-  picture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: name => `vec4f(${name}.rgb, saturate(${name}.a))` },
+  picture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: whole },
   gray: { adds: "var<private> NAME: f32;", format: "r32f", value: name => `vec4f(${name}, 0, 0, 1)` },
   vec2f: { adds: "var<private> NAME: vec2f;", format: "rg32f", value: name => `vec4f(${name}, 0, 1)` },
 };
@@ -19,7 +19,7 @@ var<private> size: vec2f;`,
     ["toPixel(position)", "From the middle to a pixel"], ["fromMiddle(at)", "The other way around"]],
 });
 
-const start = `input image: picture;
+const start = `input image: picture, "The picture to work on.";
 fn draw(at: vec2f) -> vec4f {
   return look(image, at);
 }`;
@@ -37,8 +37,14 @@ export default {
     <rect x="1.5" y="2.5" width="15" height="13" rx="2"/><path d="M6.5 6.5 4 9l2.5 2.5M11.5 6.5 14 9l-2.5 2.5M9.8 5.5l-1.6 7"/>
   </svg>`,
   config: { source: start, resize: false },
-  inputs: ({ config }) => ({ ...program(config.source).ports, size: input(union(vector(2), texture()), [1920, 1080]) }),
-  outputs: ({ config }) => ({ image: texture(), ...Object.fromEntries(program(config.source).outputs.map(({ name }) => [name, texture()])) }),
+  inputs: ({ config }) => ({
+    ...program(config.source).ports,
+    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
+  }),
+  outputs: ({ config }) => ({
+    image: [texture(), "The picture that the code makes."],
+    ...Object.fromEntries(program(config.source).outputs.map(({ name, words }) => [name, spoken(texture(), words)])),
+  }),
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: ["image"],
   check: { source: text => judge(text, made => shaderOf(recipe(made, startsOf(made), [1, 1])).code) },

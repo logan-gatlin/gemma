@@ -32,7 +32,7 @@ export default {
   </svg>`,
   speaker: true,
   config: { device: "" },
-  inputs: { sound: variadic(array(union(sound(), literal(null)))) },
+  inputs: { sound: [variadic(array(union(sound(), literal(null)))), "A sound to play."] },
   labels: { inputs: { sound: "Sound" } },
   outputs: {},
   execute({ inputs, config: { device }, play, listen, report }) {

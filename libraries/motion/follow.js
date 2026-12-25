@@ -5,7 +5,7 @@ export const followed = union(number(), boolean(), vector(2), vector(3), vector(
 export function followedOf({ shapes, connected }) {
   const kinds = connected.includes("value") ? members(shapes.value).map(kind => kind === boolean() ? number() : kind) : [number()];
   const unlike = kinds.filter((kind, i) => kinds.findIndex(other => JSON.stringify(other) === JSON.stringify(kind)) === i);
-  return { result: kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number() };
+  return { result: [kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number(), "The value on its way to the one it follows."] };
 }
 
 const colors = new WeakMap();

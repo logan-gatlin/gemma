@@ -34,8 +34,8 @@ export default {
   name: "Parse",
   config: { form: "Auto", names: "Auto" },
   validate: { form: choice("Auto", ...forms), names: choice(...titles) },
-  inputs: { text: string() },
-  outputs: { data: any() },
+  inputs: { text: [string(), "The JSON, CSV or XML text to read."] },
+  outputs: { data: [any(), "The values found in the text."] },
   heavy: 200_000,
   execute({ config, inputs: { text } }) {
     return text?.trim() ? { data: read(text, config.form, config.names) } : null;

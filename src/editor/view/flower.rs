@@ -468,7 +468,7 @@ impl Drawn {
             _ => 8. * (1. - fold),
         };
         let picture = at - pos(0., up * size);
-        if choice.photo().is_none() && !petal.empty && scale > 0. {
+        if !choice.pictured() && !petal.empty && scale > 0. {
             self.petals
                 .picture(choice.art, picture, scale, lit, (color, pale));
         }

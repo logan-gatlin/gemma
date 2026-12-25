@@ -12,11 +12,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 6h4.6v6H1.8zM11.6 6h4.6v6h-4.6z"/><path d="M6.4 9h5.2" stroke-width="3"/>
   </svg>`,
-  inputs: { parts: array(union(number(), string(), boolean(), literal(null))), mark: input(string(), ", ") },
+  inputs: {
+    parts: [array(union(number(), string(), boolean(), literal(null))), "The texts to put together, in order."],
+    mark: input(string(), ", ", "What goes between two parts."),
+  },
   config: { with: "Mark" },
   validate: { with: choice(...Object.keys(marks), "Mark") },
   when: { mark: { with: "Mark" } },
-  outputs: { text: string() },
+  outputs: { text: [string(), "All parts as one text."] },
   execute({ inputs: { parts, mark }, config }) {
     const between = marks[config.with] ?? mark;
     return parts === null || between === null ? null : { text: joined(parts, between) };

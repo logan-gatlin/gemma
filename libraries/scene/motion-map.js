@@ -70,8 +70,17 @@ export default {
   </svg>`,
   stateful: true,
   pixels: ["motionMap"],
-  inputs: { camera: cameraShape, objects: thingsShape, depthMap: texture(), objectMap: texture(), reset: role("optional", boolean()) },
-  outputs: { motionMap: texture(), seenBefore: texture() },
+  inputs: {
+    camera: [cameraShape, "The camera to look through."],
+    objects: [thingsShape, "The objects in the picture."],
+    depthMap: [texture(), "The depth map that Render made with the same camera and objects."],
+    objectMap: [texture(), "The object map that Render made with the same camera and objects."],
+    reset: [role("optional", boolean()), "Forgets what was visible before while this is on."],
+  },
+  outputs: {
+    motionMap: [texture(), "How far and which way each pixel moved."],
+    seenBefore: [texture(), "White where the same point was already visible a moment ago, black where it was hidden."],
+  },
   execute({ inputs, connected, previous, changed, rest }) {
     const { camera, objects, depthMap: depth, objectMap: ids, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();

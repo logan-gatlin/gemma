@@ -59,8 +59,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 3h14l-5.4 6.4v5.2l-3.2-1.8V9.4z"/>
   </svg>`,
-  inputs: { list: array(any()), keep: role("optional", array(union(boolean(), literal(null)))) },
-  outputs: ({ shapes }) => ({ kept: array(itemOf(shapes.list)) }),
+  inputs: {
+    list: [array(any()), "The list to choose from."],
+    keep: [role("optional", array(union(boolean(), literal(null)))), "For each item, whether it stays."],
+  },
+  outputs: ({ shapes }) => ({ kept: [array(itemOf(shapes.list)), "The items that stay."] }),
   execute({ inputs: { list, keep }, connected }) {
     const wired = connected.includes("keep");
     if (!list || wired && !keep) return null;

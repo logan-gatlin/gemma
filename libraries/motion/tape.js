@@ -53,12 +53,18 @@ export default {
   saves: true,
   config: { recordPressed: false, trim: { start: 0, end: 0, of: 0 } },
   inputs: {
-    value: role("optional", any()), record: role("optional", boolean()), time: role("optional", number()),
-    loop: input(boolean(), true), file: input(string(), ""),
+    value: [role("optional", any()), "The value to record."],
+    record: [role("optional", boolean()), "Records while this is on."],
+    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    loop: input(boolean(), true, "Whether it starts again after the end."),
+    file: input(string(), "", "The path of the file that keeps the recording."),
   },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw others;
-    return { value: connected.includes("value") ? shapes.value : any(), duration: number() };
+    return {
+      value: [connected.includes("value") ? shapes.value : any(), "The recorded value at this moment."],
+      duration: [number(), "How long it lasts, in seconds."],
+    };
   },
   lasts: "duration",
   execute(context) {

@@ -5,7 +5,7 @@ import { grainOf, moved, originOf, outOf } from "./moved.js";
 import { geometry } from "./shapes.js";
 import { once } from "./surface.js";
 
-const initial = `input amount: f32 = 10, -100 to 100;
+const initial = `input amount: f32 = 10, -100 to 100, "How far each point is pushed outward.";
 fn place(v: Vertex) -> vec3f {
   let push = amount * v.normal;
   return v.position + push;
@@ -85,8 +85,11 @@ export default {
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
   </svg>`,
   config: { source: initial },
-  inputs: ({ config }) => ({ mesh: geometry, ...program(config.source).ports }),
-  outputs: ({ shapes }) => ({ result: shapes.mesh }),
+  inputs: ({ config }) => ({
+    mesh: [geometry, "The mesh to bend."],
+    ...program(config.source).ports,
+  }),
+  outputs: ({ shapes }) => ({ result: [shapes.mesh, "The bent mesh."] }),
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
   check: { source: text => judge(text, moving) },

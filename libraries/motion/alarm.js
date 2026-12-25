@@ -8,8 +8,15 @@ export default {
   tags: ["boolean", "clock", "alarm", "countdown", "timer", "pulse", "window", "loop"],
   stateful: true,
   config: keys.config,
-  inputs: { duration: input(number(), 1), ringDuration: input(number(), 0.1), ...keys.inputs },
-  outputs: { ringing: boolean(), remaining: number() },
+  inputs: {
+    duration: input(number(), 1, "How long it counts down, in seconds."),
+    ringDuration: input(number(), 0.1, "How long it rings at the end, in seconds."),
+    ...keys.inputs,
+  },
+  outputs: {
+    ringing: [boolean(), "On while it rings."],
+    remaining: [number(), "The seconds left until it rings."],
+  },
   execute(context) {
     const { inputs: { duration, ringDuration }, previous, tick, simulationHz, ticksFor, saveState, rest } = context;
     const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? { due: null, until: 0 };

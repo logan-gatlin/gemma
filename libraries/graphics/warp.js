@@ -1,4 +1,4 @@
-import { choice, glance, gp, input, instruments, mediaError, number, texture, ui, union, vector } from "@gemma/core";
+import { choice, glance, gp, input, instruments, number, texture, ui, union, vector } from "@gemma/core";
 import { grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, taps } from "./resample.js";
@@ -118,12 +118,13 @@ export default {
     <path d="M2 2H16V16H2Z" fill="currentColor" fill-opacity=".2"/><path d="M6.7 2C9.5 6.5 4 11.5 6.7 16M11.3 2C14.1 6.5 8.6 11.5 11.3 16M2 6.7C6.5 9.5 11.5 4 16 6.7M2 11.3C6.5 14.1 11.5 8.6 16 11.3"/>
   </svg>`,
   inputs: {
-    image: texture(), map: texture(),
-    amount: input(union(vector(2), number()), [100, 100]),
+    image: [texture(), "The picture to push around."],
+    map: [texture(), "Which way each pixel is pushed: red for across, green for up."],
+    amount: input(union(vector(2), number()), [100, 100], "How far the pixels are pushed at most, in pixels."),
   },
   config: { edges: "Held" },
   validate: { amount: vector(2), edges: choice(...edgeKinds) },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The pushed picture."] },
   execute({ inputs: { image, map, amount }, config: { edges } }) {
     if ([image, map, amount].includes(null)) return null;
     const [across, up] = reachOf(map, image.texture, both(amount)), { width, height } = image.texture;
@@ -142,7 +143,7 @@ export default {
     const pulled = shown && !measured(map), scale = shown && scaleOf(image.texture), size = shown && [image.texture.width, image.texture.height].map(n => max(1, n * scale));
     const tip = shown && shown.map((n, i) => max(10, min(2 * center[i] - 10, center[i] + (i ? -1 : 1) * n * scale)));
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", fault: result && mediaError(result),
+      ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
         const frame = [...size.map((n, i) => center[i] - n / 2), ...size], line = `M${center.join(" ")}L${tip.join(" ")}`;

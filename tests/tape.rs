@@ -48,7 +48,7 @@ impl Deck {
     fn step(&mut self) -> Value {
         self.tick += 1;
         let time = Duration::from_secs_f64((self.tick as f64 + 0.01) / f64::from(HZ));
-        self.live.rehearse_to(time, Duration::ZERO).unwrap();
+        self.live.rehearse_to(time, Duration::ZERO, false).unwrap();
         self.live.refresh_at(&["tape".into()], time).unwrap();
         assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
         self.live.results()["tape"]["value"].clone()

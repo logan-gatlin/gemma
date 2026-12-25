@@ -21,7 +21,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Bulge;\ninput image: picture;\ninput strength: f32 = 0.6, -1 to 1 %;\ninput radius: f32 = 350, 1 to 2000 px;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let far = length(p) / max(radius, 1);\n  if (far >= 1) { return look(image, at); }\n  let rim = (1 - far * far) * (1 - far * far);\n  return look(image, toPixel(center + p * (1 - 0.75 * strength * rim)));\n}"
+            "source": "name Bulge;\ninput image: picture, \"The picture to bulge.\";\ninput strength: f32 = 0.6, -1 to 1 %, \"How far it swells, from -1 for inward to 1 for outward.\";\ninput radius: f32 = 350, 1 to 2000 px, \"How far from the center it works, in pixels.\";\ninput center: vec2f, \"Where the middle of the bulge lies.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let far = length(p) / max(radius, 1);\n  if (far >= 1) { return look(image, at); }\n  let rim = (1 - far * far) * (1 - far * far);\n  return look(image, toPixel(center + p * (1 - 0.75 * strength * rim)));\n}"
           }
         }
       ],

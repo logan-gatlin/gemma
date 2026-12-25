@@ -12,10 +12,14 @@ export default {
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
   stateful: true,
-  inputs: { value: any(), duration: input(number(), 1), count: input(number(), 10) },
+  inputs: {
+    value: [any(), "The value to remember."],
+    duration: input(number(), 1, "How far back the list goes, in seconds."),
+    count: input(number(), 10, "How many values the list has, spread evenly over Duration."),
+  },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes.";
-    return { history: array(connected.includes("value") ? shapes.value : number()) };
+    return { history: [array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one."] };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
     if (value === null || duration === null || count === null) {

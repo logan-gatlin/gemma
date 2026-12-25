@@ -15,7 +15,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Pull;\ninput center: vec3f;\ninput strength: f32 = 200, -2000 to 2000;\ninput reach: f32 = 50, 0 to 1000;\n\nfn push(p: Particle) -> vec3f {\n  let way = center - p.position;\n  return strength * 2 * reach * way / max(reach * reach + dot(way, way), 0.0001);\n}"
+            "source": "name Pull;\ninput center: vec3f, \"The point they are pulled to.\";\ninput strength: f32 = 200, -2000 to 2000, \"How strongly they are pulled; below 0 they are pushed away.\";\ninput reach: f32 = 50, 0 to 1000, \"How far from the center the pull is strongest.\";\n\nfn push(p: Particle) -> vec3f {\n  let way = center - p.position;\n  return strength * 2 * reach * way / max(reach * reach + dot(way, way), 0.0001);\n}"
           }
         }
       ],

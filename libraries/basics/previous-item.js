@@ -34,8 +34,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 9.2h5v5.4h-5z" fill="currentColor"/><path d="M11.2 9.2h5v5.4h-5zM4.3 6C5.4 2.6 11 2.2 13.2 5.4M13.6 2.6v3.2h-3.2"/>
   </svg>`,
-  inputs: { list: array(any()) },
-  outputs: ({ shapes }) => ({ previous: mapLength(shapes.list, n => n) }),
+  inputs: { list: [array(any()), "The list whose neighbors you want."] },
+  outputs: ({ shapes }) => ({ previous: [mapLength(shapes.list, n => n), "For each item, the one before it."] }),
   execute: ({ inputs: { list } }) => list && { previous: shifted(list) },
   display({ ports: { list } }) {
     const panel = list.connected ? face(list.value, itemOf(list.shape)) : face(example, number(), true);

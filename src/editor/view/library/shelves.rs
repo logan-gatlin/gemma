@@ -296,8 +296,8 @@ pub fn stock(
             ));
         }
         let all = rank.filter(|_| open).map(|rank| {
-            let mut last = [true; 9];
-            last[0] = rank[0];
+            let mut last = [true; 10];
+            last[..2].copy_from_slice(&rank[..2]);
             last
         });
         for (i, item) in own.iter().enumerate() {
@@ -341,10 +341,11 @@ pub fn stock(
         ..row(LOST)
     };
     let mut rows: Vec<_> = rows.into_values().chain([lost]).collect();
-    let mut found = rows.iter().flat_map(|row| &row.stock);
-    if found.any(|(_, item)| !item.rank[0]) {
+    let near = |item: &Stock| [item.rank[0], item.rank[1]];
+    let found = rows.iter().flat_map(|row| &row.stock);
+    if let Some(nearest) = found.map(|(_, item)| near(item)).min() {
         for row in &mut rows {
-            row.stock.retain(|(_, item)| !item.rank[0]);
+            row.stock.retain(|(_, item)| near(item) == nearest);
         }
     }
     let mut rows: Vec<_> = rows

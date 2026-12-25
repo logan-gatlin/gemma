@@ -132,11 +132,19 @@ export default {
   config: { view: home },
   validate: { view: angles },
   inputs: {
-    places: role("optional", union(spots, array(spot))), forces: role("optional", array(union(forceShape, literal(null)))),
-    rate: input(number(), 100), duration: input(number(), 2), velocity: input(vector(3), [0, 200, 0]),
-    spread: input(number(), 20), variation: input(number(), 0.3), seed: input(number(), 0),
+    places: [role("optional", union(spots, array(spot))), "Where the particles start."],
+    forces: [role("optional", array(union(forceShape, literal(null)))), "What pushes the particles, from Force."],
+    rate: input(number(), 100, "How many start in a second."),
+    duration: input(number(), 2, "How long each one lives, in seconds."),
+    velocity: input(vector(3), [0, 200, 0], "How fast and which way they start."),
+    spread: input(number(), 20, "How far they stray from that direction, in degrees."),
+    variation: input(number(), 0.3, "How much they differ in speed and life, from 0 to 1."),
+    seed: input(number(), 0, "Each number gives a different random pattern."),
   },
-  outputs: { places: points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), age: array(number()) },
+  outputs: {
+    places: [points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), "Where each particle is now."],
+    age: [array(number()), "How much of its life each one has behind it, from 0 to 1."],
+  },
   execute({ inputs: { places: given, forces, ...inputs }, config: { view }, connected, previous, saveState, delta, report }) {
     const from = given ? placesOf(given) : connected.includes("places") ? null : origin;
     const next = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta), { places, age } = next, count = age.length;

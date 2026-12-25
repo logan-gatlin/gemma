@@ -8,7 +8,7 @@ export default ({
   let lastDefinition;
   let toolkit, editorUi = false;
   let motionFrame;
-  let mediaErrors;
+  let mediaErrors, cardError;
   let grabbed;
   Object.defineProperty(globalThis, Symbol.for("gemma.ui"), {get: () => toolkit});
 
@@ -199,10 +199,10 @@ export default ({
   };
   const film = makeFilm({ ...reels, program: programs.film }), eyes = makeLive({ ...reels, viewer });
   const savers = makeSaver({ ...reels, channel, note: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, moment.tick, key, hear), program: programs.save });
-  function copy(handle, place) {
+  function copy(handle, format, place) {
     const data = buffers.get(handle), { width, height } = handle.texture;
-    if (data instanceof Undrawn && !data.samples && data.remote) return data.glance(width, height, false, { format: "rgba8", place: () => place });
-    sharing.write(place, pictures.read(handle, "rgba8"));
+    if (data instanceof Undrawn && !data.samples && data.remote) return data.glance(width, height, false, { format, place: () => place });
+    sharing.write(place, pictures.read(handle, format));
     return { done: () => true, take: () => true };
   }
 
@@ -467,6 +467,8 @@ export default ({
     return error;
   }
 
+  const nodeError = () => cardError?.() ?? null;
+
   const shared = data => data.buffer instanceof SharedArrayBuffer ? data : owned(data);
 
   function lend(item, sends) {
@@ -617,7 +619,7 @@ export default ({
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError,
+      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError, nodeError,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);
@@ -880,18 +882,25 @@ export default ({
       fail(path, "role must be required, override or optional");
   }
 
-  function splitRoles(declarations) {
-    const ports = Object.create(null), roles = Object.create(null);
-    for (const [key, field] of Object.entries(record(declarations, "inputs"))) {
-      const stated = field !== null && typeof field === "object" && Object.hasOwn(field, "role");
-      if (stated) {
-        exactKeys(field, ["role", "port"], "inputs." + key);
-        checkRole(field.role, "inputs." + key);
-        roles[key] = field.role;
+  function splitPorts(declarations, side) {
+    const ports = Object.create(null), roles = Object.create(null), words = Object.create(null);
+    for (const key of Object.keys(record(declarations, side))) {
+      const path = side + "." + key;
+      let port = declarations[key];
+      for (;;) {
+        if (Array.isArray(port)) {
+          if (port.length !== 2 || typeof port[1] !== "string" || !port[1].trim()) fail(path, 'expected a port or [port, "What it does."]');
+          [port, words[key]] = port;
+        } else if (side === "inputs" && port !== null && typeof port === "object" && Object.hasOwn(port, "role")) {
+          exactKeys(port, ["role", "port"], path);
+          checkRole(port.role, path);
+          roles[key] = port.role;
+          port = port.port;
+        } else break;
       }
-      ports[key] = stated ? field.port : field;
+      ports[key] = port;
     }
-    return [ports, roles];
+    return { ports, roles, words };
   }
 
   function inputRoles(ports, locals, stated, owners, unused) {
@@ -1019,7 +1028,7 @@ export default ({
     const outputs = declaration(outputSpec, "outputs");
     const locals = new Map();
     if (typeof inputSpec !== "function") {
-      for (const [key, field] of Object.entries(splitRoles(inputs())[0])) {
+      for (const [key, field] of Object.entries(splitPorts(inputs(), "inputs").ports)) {
         if (!field || !Object.hasOwn(field, "input")) continue;
         if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
@@ -1077,7 +1086,7 @@ export default ({
     try { config = mapRecord(def.config ?? {}, "config", snapshot); } catch {}
     try {
       const declared = typeof def.inputs === "function" ? def.inputs({ config }) : def.inputs;
-      for (const [key, value] of Object.entries(splitRoles(declared)[0])) {
+      for (const [key, value] of Object.entries(splitPorts(declared, "inputs").ports)) {
         try {
           if (value && Object.hasOwn(value, "input")) config[key] = snapshot(value.value, key);
           inputs[key] = shape(value?.input ?? value, key);
@@ -1086,7 +1095,7 @@ export default ({
     } catch {}
     try {
       const declared = typeof def.outputs === "function" ? def.outputs({ config, shapes: inputs, connected: [] }) : def.outputs;
-      for (const [key, value] of Object.entries(declared)) {
+      for (const [key, value] of Object.entries(splitPorts(declared, "outputs").ports)) {
         try {
           outputs[key] = shape(value, key);
         } catch {}
@@ -1197,7 +1206,7 @@ export default ({
     def.sees({ ...def.look, ...seen });
     for (const name of Object.keys(others)) if (!def.open) fail(`config.${name}`, "unknown option");
     const fixed = def.validate({ ...def.config, ...own });
-    const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config: fixed })));
+    const { ports: declared, roles: stated, words } = splitPorts(def.inputs(Object.freeze({ config: fixed })), "inputs");
     const config = def.open ? shut({ ...fixed, ...openSettings(declared, fixed, others) }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);
     const ports = Object.create(null);
@@ -1258,7 +1267,7 @@ export default ({
     const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
     const { title, inputs: printed } = def.labels({ config, connected: names });
     return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
-      labels: { title, inputs: printLabels(printed, ports, groups) }, outputs: {} };
+      labels: { title, inputs: printLabels(printed, ports, groups) }, words: { inputs: words }, outputs: {} };
   }
 
   function misfits(kind, overrides) {
@@ -1280,7 +1289,7 @@ export default ({
       const pick = keys => Object.fromEntries(keys.map(key => [key, overrides[key]])), fixed = { ...config, ...pick(fit) };
       const others = pick(keys.filter(key => !Object.hasOwn(config, key) && !Object.hasOwn(look, key)));
       try {
-        const found = openSettings(splitRoles(inputs(Object.freeze({ config: fixed })))[0], fixed, others);
+        const found = openSettings(splitPorts(inputs(Object.freeze({ config: fixed })), "inputs").ports, fixed, others);
         fit = fit.concat(Object.keys(others).filter(key => Object.hasOwn(found, key) && sameValue(found[key], others[key])));
       } catch {}
     }
@@ -1303,15 +1312,15 @@ export default ({
   }
 
   function resolveOutputs({ outputs, hidden }, config, shapes, connected, feedback = false) {
-    const ports = outputs(Object.freeze({
+    const { ports, words } = splitPorts(outputs(Object.freeze({
       config: shut(config, hidden), shapes: freezeTree(shapes),
       connected: Object.freeze(connected),
-    }));
+    })), "outputs");
     const declared = mapRecord(ports, "outputs", shape);
     if (feedback) {
       for (const key of Object.keys(declared)) declared[key] = feedbackShape(declared[key]);
     }
-    return declared;
+    return [declared, words];
   }
 
   function mediaMatches(spec, value, path) {
@@ -2188,7 +2197,7 @@ export default ({
         }
       }
     }
-    const outputs = resolveOutputs(def, settings, declared, Object.keys(values));
+    const [outputs] = resolveOutputs(def, settings, declared, Object.keys(values));
     const instance = { ...def, connected: Object.freeze(Object.keys(values)) };
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
@@ -2237,7 +2246,7 @@ export default ({
     if (news.size) revive(news);
     const batch = background.advance(live, time, options), { state, progress } = batch;
     for (const reels of [film, eyes]) reels.flush(ranAt(live));
-    const opening = sound.opening() + film.waiting() + savers.busy();
+    const opening = sound.opening() + film.waiting() + (live.began == null ? savers.busy() : 0);
     live.state = state;
     if (savers.flush(ranAt(live))) pictures.flush();
     if (learned && !progress.steps) progress.io_changed = true;
@@ -2494,11 +2503,12 @@ export default ({
     const { state } = live, samples = state.observed ?? state.previews ?? state.samples;
     const errors = Object.create(null), flowing = [];
     if (!layout) {
+      const near = new Set(visible);
       for (const group of live.demand(inspect ? [...visible, inspect.node] : visible)) {
         for (const {id} of group) {
           const sample = samples.get(id);
           if (!sample) continue;
-          const error = sample.error ?? faultOf(id) ?? slippedOf(toldOf(live.plan.get(id), sample));
+          const error = sample.error ?? faultOf(id) ?? (near.has(id) ? slipOf : slippedOf)(toldOf(live.plan.get(id), sample));
           if (error) errors[id] = error;
           for (const port of Object.keys(sample.value)) {
             if (sample.value[port] !== null) flowing.push(id, port);
@@ -2650,12 +2660,6 @@ export default ({
     return copy;
   }
 
-  function usedPorts(id) {
-    const used = new Set();
-    for (const { wires } of live.plan.values()) for (const [, from] of wires) if (from.node === id) used.add(from.port);
-    return [...used];
-  }
-
   const AGAIN = "$gemma.again", EDIT = "$gemma.edit", COLOR = "$gemma.color";
 
   function act(step, name, values, tick, inputs) {
@@ -2678,7 +2682,6 @@ export default ({
       Object.assign(event, toolkit.hand(event), { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       event.inputNames = step.bindings.map(([name]) => name);
       event.connected = step.def.connected;
-      event.used = usedPorts(id);
       event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
@@ -2982,6 +2985,7 @@ export default ({
           },
           trace: cache?.tracePoints ? freezeTree({points:cache.tracePoints, now:cursor, span:TRACE_SECONDS}) : null,
         });
+        cardError = () => context.busy ? null : context.error;
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
         const widgets = snapshot(toolkit.compose(raw, context, sentence), "display");
@@ -3161,7 +3165,7 @@ export default ({
       return { widgets: [], item: cache?.item, error: trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
-      motionFrame = mediaErrors = undefined;
+      motionFrame = mediaErrors = cardError = undefined;
       step.clockTick = clocks.leave() ? tick : clockTick;
       leave(null);
     }
@@ -3219,8 +3223,8 @@ export default ({
       case "inputs":
         return JSON.stringify(resolveInputs(arg, config, values, extra));
       case "outputs": {
-        const def = definitions.get(arg), ports = resolveOutputs(def, config, values, extra, more);
-        return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports)]);
+        const def = definitions.get(arg), [ports, words] = resolveOutputs(def, config, values, extra, more);
+        return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports), words]);
       }
       case "execute":
         return withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values)))));
@@ -3307,8 +3311,8 @@ export default ({
       }
       case "play": {
         exposed.clear();
-        const [slice, began] = config, end = clocks.wall() + slice;
-        live.began = began;
+        const [slice, began, busy] = config, end = clocks.wall() + slice;
+        Object.assign(live, { began, busy });
         if (extra) sound.receive(...extra, more);
         let steps = 0, io_changed = false;
         const beats = [], drives = [];
@@ -3320,7 +3324,7 @@ export default ({
             drives.push(...driven(live));
           }
           io_changed ||= !!progress.io_changed;
-          if (progress.reached || progress.listening || clocks.wall() >= end)
+          if (progress.reached || progress.listening || began !== null && progress.running || clocks.wall() >= end)
             return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
         }
       }

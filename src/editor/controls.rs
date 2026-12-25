@@ -1,5 +1,6 @@
 use super::buffer::{Buffer, Selection};
 use super::clipboard::Transfer;
+use super::digits::{self, Digits};
 use super::display::{Display, Language, Widget};
 use super::document::LONGEST_NAME;
 use super::history::Way;
@@ -38,6 +39,7 @@ pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
+    unit: Option<String>,
     below: Option<String>,
     action: Option<String>,
 }
@@ -65,6 +67,7 @@ impl Field {
             target,
             path,
             rules,
+            unit: None,
             below: None,
             action: None,
         }
@@ -73,6 +76,7 @@ impl Field {
     pub fn placed(node: &str, edit: &surface::Edit) -> Self {
         let target = Target::new(node, &edit.binding);
         Self {
+            unit: edit.unit.clone(),
             below: edit.below.clone(),
             action: edit.action.clone(),
             ..Self::new(target, edit.path.clone(), edit.rules.clone())
@@ -149,6 +153,14 @@ pub struct Entry {
     pub(super) sweep: Option<Sweep>,
     pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(super) laid: Rc<RefCell<Option<Laid>>>,
+    pub(super) turns: Turns,
+}
+
+#[derive(Default)]
+pub(super) struct Turns {
+    wheel: f32,
+    pointed: Option<(Pixels, i32)>,
+    before: Option<(String, u64)>,
 }
 
 pub(super) struct Sweep {
@@ -176,7 +188,61 @@ pub(super) struct Laid {
     pub ends: Vec<(usize, Pixels)>,
 }
 
+pub(super) struct Dial {
+    whole: bool,
+    pointed: Option<(Pixels, i32)>,
+}
+
+impl Dial {
+    pub fn place(&self, laid: &Laid, text: &str, x: Pixels) -> Option<i32> {
+        let digits = Digits::of(text)?;
+        let (least, most) = digits.range();
+        let least = if self.whole { 0 } else { least };
+        let held = self.pointed.filter(|(at, _)| (*at - x).abs() < px(4.));
+        let near = |place: &i32| {
+            let (from, to) = laid.seat(&digits, *place);
+            (x - from).max(to - x).max(px(0.)) - (to - from)
+        };
+        let nearest = || {
+            let mut places = (least..=most).map(|place| (place, near(&place)));
+            let first = places.next()?;
+            let (place, off) = places.fold(
+                first,
+                |best, next| if next.1 < best.1 { next } else { best },
+            );
+            (off < laid.digit()).then_some(place)
+        };
+        held.map(|(_, place)| place)
+            .filter(|place| (least..=most).contains(place))
+            .or_else(nearest)
+    }
+}
+
 impl Laid {
+    fn digit(&self) -> Pixels {
+        let ways = self.ends.windows(2).map(|ends| ends[1].1 - ends[0].1);
+        ways.fold(px(1.), Pixels::max)
+    }
+
+    fn spot(&self, at: usize) -> Pixels {
+        let end = self.ends.iter().find(|(end, _)| *end >= at);
+        self.left + end.or(self.ends.last()).map_or(px(0.), |(_, x)| *x)
+    }
+
+    pub fn seat(&self, digits: &Digits, place: i32) -> (Pixels, Pixels) {
+        if let Some(seat) = digits.seat(place) {
+            return (self.spot(seat.start), self.spot(seat.end));
+        }
+        let digit = self.digit();
+        if place < 0 {
+            let end = self.spot(usize::MAX);
+            (end, end + digit)
+        } else {
+            let start = self.spot(digits.start());
+            (start - digit, start)
+        }
+    }
+
     fn place(&self, x: Pixels) -> usize {
         let x = x - self.left;
         let near = |(_, at): &&(usize, Pixels)| (*at - x).abs();
@@ -200,6 +266,75 @@ impl Entry {
             sweep: None,
             caret: Rc::default(),
             laid: Rc::default(),
+            turns: Turns::default(),
+        }
+    }
+
+    pub(super) fn dial(&self) -> Option<Dial> {
+        let Input::Field(Field {
+            rules: Some(rules), ..
+        }) = &self.target
+        else {
+            return None;
+        };
+        Some(Dial {
+            whole: rules["profile"] == "integer",
+            pointed: self.turns.pointed,
+        })
+    }
+
+    fn turn(&mut self, x: Pixels, by: f32) -> Option<String> {
+        let text = self.buffer.text.to_string();
+        let digits = Digits::of(&text)?;
+        let place = self.dial()?.place(self.laid.borrow().as_ref()?, &text, x)?;
+        if self.turns.pointed.is_none_or(|(_, held)| held != place) {
+            self.turns.wheel = 0.;
+            self.turns.pointed = Some((x, place));
+        }
+        self.turns.wheel += by;
+        let steps = self.turns.wheel.trunc();
+        self.turns.wheel -= steps;
+        if steps == 0. {
+            return None;
+        }
+        let next = digits.turned(place, steps as i64);
+        self.buffer.select(0..text.len());
+        self.buffer.replace(0..text.len(), &next);
+        let seat = Digits::of(&next).and_then(|digits| digits.seat(place));
+        self.buffer
+            .select(Selection::at(seat.map_or(next.len(), |seat| seat.end)));
+        Some(text)
+    }
+
+    fn stated(&self, text: &str) -> String {
+        match &self.target {
+            Input::Field(Field {
+                unit: Some(unit), ..
+            }) => format!("{text}{unit}"),
+            _ => text.to_owned(),
+        }
+    }
+
+    fn settle(&mut self, field: Field, text: &str) {
+        let units = match &mut self.target {
+            Input::Field(held) => [&held.unit, &field.unit].map(|unit| unit.clone()),
+            Input::Name(_) => return,
+        };
+        let shift = match units.each_ref().map(Option::as_deref) {
+            [Some("ms"), Some("s")] => -3,
+            [Some("s"), Some("ms")] => 3,
+            _ => 0,
+        };
+        let moves = units[0] != units[1];
+        if let Some((_, place)) = &mut self.turns.pointed {
+            *place += shift;
+        }
+        if moves && shift == 0 {
+            self.turns.pointed = self.turns.pointed.filter(|(_, place)| *place < 2);
+        }
+        self.target = Input::Field(field);
+        if moves || !digits::same(&self.buffer.text.to_string(), text) {
+            self.buffer.load(text);
         }
     }
 
@@ -446,6 +581,10 @@ impl Pull {
     }
 }
 
+const TREMBLE: f64 = 3.;
+const CALM: f32 = 40.;
+const FINER: [f64; 7] = [1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
+
 #[derive(Clone, Copy)]
 pub struct Grip {
     scale: f32,
@@ -504,11 +643,22 @@ pub enum Gesture {
     },
     Scrub {
         field: Field,
-        turn: bool,
         start: Pos,
         pull: Pull,
-        click: Option<String>,
     },
+    Draw {
+        field: Field,
+        press: Pos,
+        click: Option<String>,
+        from: f64,
+        fine: f64,
+    },
+}
+
+fn fineness(y: Pixels, field: Bounds<Pixels>, fine: bool) -> f64 {
+    let beyond = f32::from((field.top() - y).max(y - field.bottom()));
+    let step = ((beyond / CALM) as usize).min(FINER.len() - 1);
+    FINER[step] * if fine { 0.1 } else { 1. }
 }
 
 #[derive(Clone)]
@@ -521,7 +671,7 @@ pub struct ControlDrag {
 
 impl ControlDrag {
     pub(super) fn relative(&self) -> bool {
-        matches!(self.gesture, Gesture::Scrub { .. })
+        matches!(self.gesture, Gesture::Scrub { .. } | Gesture::Draw { .. })
     }
 }
 
@@ -532,7 +682,9 @@ impl Gesture {
 
     pub fn target(&self) -> &Target {
         match self {
-            Self::Slide { field, .. } | Self::Scrub { field, .. } => &field.target,
+            Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
+                &field.target
+            }
             Self::Action { target, .. } | Self::Flick { target, .. } => target,
         }
     }
@@ -624,7 +776,7 @@ impl Editor {
     }
 
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos) {
-        if let Gesture::Scrub {
+        if let Gesture::Draw {
             field,
             click: Some(text),
             ..
@@ -694,27 +846,51 @@ impl Editor {
                 let sent = &mut drag.sent;
                 self.worker.drag_number(field, "at", at.min(1.), fine, sent);
             }
-            Gesture::Scrub {
-                field,
-                turn,
-                start,
-                pull,
-                click,
-            } => {
+            Gesture::Scrub { field, start, pull } => {
                 let way = pointer - *start;
-                let (way, speed) = if *turn {
-                    (way.x - way.y, 4.)
-                } else {
-                    (way.x, 1.)
-                };
-                if way.abs() < px(3.) && (click.is_some() || self.controls.entry.is_some()) {
+                if (way.x - way.y).abs() < px(3.) && self.controls.entry.is_some() {
                     return;
                 }
-                *click = None;
                 self.controls.entry = None;
-                let pixels = pull.to(drag.travel.distance(way), fine).pixels() * speed;
+                let pixels = pull.to(drag.travel.distance(way.x - way.y), fine).pixels();
                 self.worker
-                    .drag_number(field, "pixels", pixels, fine, &mut drag.sent);
+                    .drag_number(field, "pixels", pixels * 4., fine, &mut drag.sent);
+            }
+            Gesture::Draw {
+                field,
+                press,
+                click,
+                from,
+                fine: held,
+            } => {
+                let way = drag.travel.distance(pointer.x - press.x);
+                let way = way - way.clamp(-TREMBLE, TREMBLE);
+                let fine = fineness(pointer.y, drag.bounds, fine);
+                if click.is_some() {
+                    if way == 0. {
+                        return;
+                    }
+                    (*click, *held) = (None, fine);
+                }
+                if *held != fine {
+                    (*from, *held) = (way, fine);
+                    if drag.sent.take().is_some()
+                        && let Some(rules) = field.rules.as_mut().and_then(Value::as_object_mut)
+                    {
+                        rules.remove("from");
+                    }
+                }
+                let pixels = way - *from;
+                if pixels == 0. && drag.sent.is_none() || drag.sent == Some(pixels) {
+                    return;
+                }
+                let event = json!({
+                    "gesture": "drag", "begin": drag.sent.is_none(), "pixels": pixels,
+                    "room": f32::from(drag.bounds.size.width), "fine": fine,
+                });
+                if self.worker.edit_value(field, event) {
+                    drag.sent = Some(pixels);
+                }
             }
         }
     }
@@ -728,6 +904,48 @@ impl Editor {
             self.begin_step();
             self.worker.hand_over(&field, "paste", text);
             self.begin_step();
+        }
+    }
+
+    pub(super) fn turn_digit(&mut self, x: Pixels, by: f32) {
+        let Some(entry) = &mut self.controls.entry else {
+            return;
+        };
+        let Some(before) = entry.turn(x, by).map(|text| entry.stated(&text)) else {
+            return;
+        };
+        if entry.turns.before.is_none() {
+            self.begin_step();
+            let step = self.worker.step();
+            if let Some(entry) = &mut self.controls.entry {
+                entry.turns.before = Some((before, step));
+            }
+        }
+        self.show_turned();
+    }
+
+    fn show_turned(&mut self) {
+        if let Some(entry) = &mut self.controls.entry
+            && let Some((_, step)) = entry.turns.before
+        {
+            let text = entry.buffer.text.to_string();
+            entry.buffer.start_from(&text);
+            let text = entry.stated(&text);
+            let Input::Field(field) = &entry.target else {
+                return;
+            };
+            self.worker
+                .within(step, |worker| worker.hand_over(field, "type", &text));
+        }
+    }
+
+    fn leave_entry(&mut self) {
+        if let Some(entry) = self.controls.entry.take()
+            && let (Input::Field(field), Some((before, step))) =
+                (&entry.target, &entry.turns.before)
+        {
+            self.worker
+                .within(*step, |worker| worker.hand_over(field, "type", before));
         }
     }
 
@@ -824,8 +1042,12 @@ impl Editor {
         let at = at.map(|at| at + usize::from(*ahead));
         if let Some(at) = at.filter(|at| *at < fields.len()) {
             let (field, text) = fields.swap_remove(at);
-            let entry = self.controls.entry.as_mut();
-            entry.unwrap().meet(field, text);
+            let entry = self.controls.entry.as_mut().unwrap();
+            if entry.turns.before.is_none() {
+                entry.meet(field, text);
+            } else if self.worker.shows_edits(&field.target.node) {
+                entry.settle(field, &text);
+            }
         } else if self.worker.shows_every_edit() {
             let entry = self.controls.entry.as_mut().unwrap();
             let goal = std::mem::take(&mut entry.seeks).then(|| entry.target.clone());
@@ -847,6 +1069,7 @@ impl Editor {
         let key = stroke.key.as_str();
         if let Some(way) = Way::of(stroke) {
             if entry.travel(way) {
+                self.show_turned();
                 return true;
             }
             self.controls.entry = None;
@@ -884,7 +1107,7 @@ impl Editor {
         }
         match key {
             "enter" | "return" => self.move_entry(if extend { Move::Above } else { Move::Below }),
-            "escape" => self.controls.entry = None,
+            "escape" => self.leave_entry(),
             "home" => buffer.move_to(0, extend),
             "end" => buffer.move_to(buffer.text.len(), extend),
             "left" | "right" if stroke.modifiers.platform => {

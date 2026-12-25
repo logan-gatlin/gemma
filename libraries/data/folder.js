@@ -11,9 +11,12 @@ export default {
   name: "Folder",
   config: { kind: "All" },
   validate: { kind: choice(...kinds) },
-  inputs: { folder: input(string(), "") },
+  inputs: { folder: input(string(), "", "The path of the folder.") },
   restart: ["folder"],
-  outputs: { files: array(string()), folders: array(string()) },
+  outputs: {
+    files: [array(string()), "The paths of the files in the folder."],
+    folders: [array(string()), "The paths of the folders in it."],
+  },
   async execute({ config: { kind }, inputs: { folder: path }, watchFile }) {
     if (!path?.trim()) return null;
     const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();

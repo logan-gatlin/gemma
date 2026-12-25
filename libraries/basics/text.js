@@ -64,8 +64,9 @@ export default {
     <path d="M4 2h10v1.6H10V15H8V3.6H4Z"/>
   </svg>`,
   config: { text: "" },
-  inputs: ({ config }) => Object.fromEntries(names(config.text).map(name => [name, role("optional", union(number(), string(), boolean()))])),
-  outputs: { text: string() },
+  inputs: ({ config }) => Object.fromEntries(names(config.text).map(name =>
+    [name, [role("optional", union(number(), string(), boolean())), "What goes in the place of this name."]])),
+  outputs: { text: [string(), "The text with every name filled in."] },
   labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
   execute({ config, inputs, connected }) {
     if (connected.some(name => inputs[name] === null)) return null;

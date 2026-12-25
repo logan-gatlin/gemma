@@ -14,7 +14,7 @@
           "id": "shader",
           "kind": "@gemma/scene#surface-shader",
           "config": {
-            "source": "name Rim Light;\ninput glow: color = #7fd0ff;\ninput strength: f32 = 1.5, 0 to 4;\ninput spread: f32 = 0.4, 0 to 1 %;\n\nfn shade(s: Surface) -> vec3f {\n  let edge = 1 - saturate(dot(s.normal, s.toEye));\n  return s.lit + strength * glow.rgb * pow(edge, exp2(mix(4, -1, spread)));\n}"
+            "source": "name Rim Light;\ninput glow: color = #7fd0ff, \"The color of the light at the edges.\";\ninput strength: f32 = 1.5, 0 to 4, \"How bright that light is.\";\ninput spread: f32 = 0.4, 0 to 1 %, \"How far that light comes in from the edges, from 0 to 1.\";\n\nfn shade(s: Surface) -> vec3f {\n  let edge = 1 - saturate(dot(s.normal, s.toEye));\n  return s.lit + strength * glow.rgb * pow(edge, exp2(mix(4, -1, spread)));\n}"
           }
         }
       ],

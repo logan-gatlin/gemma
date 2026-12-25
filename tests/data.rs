@@ -56,8 +56,11 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
             ]),
         ),
         (
-            "1;2,5\n3;4",
-            json!([{"Column 0": 1, "Column 1": 2.5}, {"Column 0": 3, "Column 1": 4}]),
+            "1;2,5;#F00\n3;4;#00FF0000",
+            json!([
+                {"Column 0": 1, "Column 1": 2.5, "Column 2": [1, 0, 0, 1]},
+                {"Column 0": 3, "Column 1": 4, "Column 2": [0, 1, 0, 0]},
+            ]),
         ),
         (
             "<!-- x --><r v='1'><i n='a'>5 &amp; 6</i><i><![CDATA[<b>]]></i><t/></r>",
@@ -246,4 +249,41 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     assert_eq!(mix([0, 0], "opacity", 0.), "#FF880000");
     assert_eq!(mix([0, 1], "opacity", 1000.), "#FF8800");
     assert_eq!(mix([3, 6], "opacity", 0.), "#FFFFFF00");
+}
+
+async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
+    let engine = reader(kind).await;
+    let nodes = json!({"nodes": [{"id": "node", "kind": kind}]});
+    let mut graph: Graph = serde_json::from_value(nodes).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    for (path, text) in blocks {
+        let event = json!({"gesture": "paste", "begin": true, "path": path, "text": text});
+        let patch = live.ui_action("node", "fill", &event).unwrap();
+        graph.nodes[0].config.extend(patch);
+        live.update(&graph).unwrap();
+    }
+    live.refresh(&["node".into()]).unwrap();
+    assert!(live.errors().is_empty());
+    json!(live.results()["node"][port])
+}
+
+#[tokio::test]
+async fn a_table_takes_a_block_of_cells() {
+    let blocks = [
+        ("/names/1", "size\tok\na\t1,5\tTRUE\n\"b\nc\"\t2"),
+        ("/rows/2/0", "1,234"),
+    ];
+    let rows = json!([
+        {"Name": null, "size": "a", "ok": 1.5, "Column 3": true},
+        {"Name": null, "size": "b\nc", "ok": 2, "Column 3": null},
+        {"Name": "1,234", "size": null, "ok": null, "Column 3": null},
+    ]);
+    assert_eq!(pasted("table", &blocks, "data").await, rows);
+}
+
+#[tokio::test]
+async fn a_record_takes_a_block_of_cells() {
+    let blocks = [("/0/name", "city\t1,5\nfile\tgone\ncity")];
+    let record = json!({"city": 1.5, "file": "gone", "city 1": null});
+    assert_eq!(pasted("record", &blocks, "record").await, record);
 }

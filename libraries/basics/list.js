@@ -58,11 +58,12 @@ export default {
   name: "List",
   config: { kind: "List" },
   validate: { kind: choice(...kinds) },
-  inputs: ({ config }) => ({ in: variadic(config.kind === "Vector" ? number() : any()) }),
+  inputs: ({ config }) => ({ in: [variadic(config.kind === "Vector" ? number() : any()), "One item of the list."] }),
   labels: ({ config }) => ({ inputs: { in: "Item" }, outputs: { value: config.kind } }),
   outputs({ shapes, connected, config }) {
     const count = Object.keys(shapes).length;
-    return { value: config.kind === "Vector" ? vector(count) : array(itemShape(shapes, connected), count) };
+    const value = config.kind === "Vector" ? vector(count) : array(itemShape(shapes, connected), count);
+    return { value: [value, "All items as one list, from top to bottom."] };
   },
   execute({ inputs, config }) {
     const value = Object.values(inputs);

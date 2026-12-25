@@ -32,10 +32,14 @@ export default {
   </svg>`,
   stateful: true,
   pixels: [],
-  inputs: { points: union(spots, array(spot)), duration: input(number(), 0.5), width: input(number(), 5) },
+  inputs: {
+    points: [union(spots, array(spot)), "The moving points to follow."],
+    duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),
+    width: input(number(), 5, "How thick the lines are."),
+  },
   config: { view: home },
   validate: { view: angles },
-  outputs: { lines: linesShape },
+  outputs: { lines: [linesShape, "The lines, for Render or Object."] },
   execute({ inputs: { points, duration, width }, config: { view }, connected, previous, saveState, delta, simulationHz, report, rest }) {
     if (duration === null || width === null || !connected.includes("points")) {
       saveState(null);

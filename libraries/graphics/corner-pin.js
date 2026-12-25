@@ -1,4 +1,4 @@
-import { array, gp, input, instruments, integer, mediaError, texture, ui, vector } from "@gemma/core";
+import { array, gp, input, instruments, integer, texture, ui, vector } from "@gemma/core";
 import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { copies, scaled } from "./resample.js";
@@ -68,8 +68,11 @@ export default {
     <path d="M3 5 15 2.8V15.2L3 12Z" fill="currentColor" fill-opacity=".3"/>
     <circle cx="3" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="2.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="15.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.7" fill="currentColor" stroke="none"/>
   </svg>`,
-  inputs: { image: texture(), corners: input(array(vector(2)), []) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to pull into place."],
+    corners: input(array(vector(2)), [], "Where the four corners go."),
+  },
+  outputs: { image: [texture(), "The pulled picture."] },
   config: { selected: 0 },
   view: ["selected"],
   validate: { selected: integer({ min: 0, max: 3 }) },
@@ -105,7 +108,7 @@ export default {
       return [max(10, min(face.width - 10, x)), max(10, min(face.height - 10, y))];
     });
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", fault: result && mediaError(result),
+      ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
         const [w, h] = [image.texture.width, image.texture.height].map(n => max(1, n * scale)), frame = [center[0] - w / 2, center[1] - h / 2, w, h];

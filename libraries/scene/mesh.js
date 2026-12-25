@@ -20,12 +20,14 @@ export default {
   config: { shape: "Box", view: home },
   view: ["view"],
   inputs: {
-    width: input(number(), 100), height: input(number(), 100), depth: input(number(), 100),
-    divisions: input(number(), 16),
+    width: input(number(), 100, "How wide it is."),
+    height: input(number(), 100, "How high it is."),
+    depth: input(number(), 100, "How deep it is."),
+    divisions: input(number(), 16, "How many pieces each side is cut into; more look smoother and bend better."),
   },
   when: { depth: { shape: ["Box", "Sphere"] } },
   validate: { shape: choice(...shapes), view: angles },
-  outputs: { mesh: Surface },
+  outputs: { mesh: [Surface, "The finished mesh."] },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
     if (Math.max(...size) > largest) throw "The mesh is too large.";

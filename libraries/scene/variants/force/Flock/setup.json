@@ -18,7 +18,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Flock;\ninput reach: f32 = 60, 1 to 500;\ninput together: f32 = 1, 0 to 5;\ninput along: f32 = 1, 0 to 5;\ninput apart: f32 = 1, 0 to 5;\ninput speed: f32 = 200, 0 to 1000;\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = other.position - p.position;\n  let far = max(length(way), 0.001);\n  let near = 1 - far / reach;\n  let turn = along * 3 * (other.velocity - p.velocity);\n  return turn + speed * (together * way / reach - apart * 4 * near * near * way / far);\n}\nfn push(p: Particle) -> vec3f {\n  return 2 * p.velocity * (speed / max(length(p.velocity), 0.001) - 1);\n}",
+            "source": "name Flock;\ninput reach: f32 = 60, 1 to 500, \"How far each one sees the others.\";\ninput together: f32 = 1, 0 to 5, \"How strongly they move toward each other.\";\ninput along: f32 = 1, 0 to 5, \"How strongly they fly the same way as the others.\";\ninput apart: f32 = 1, 0 to 5, \"How strongly they keep from bumping into each other.\";\ninput speed: f32 = 200, 0 to 1000, \"How fast they fly.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = other.position - p.position;\n  let far = max(length(way), 0.001);\n  let near = 1 - far / reach;\n  let turn = along * 3 * (other.velocity - p.velocity);\n  return turn + speed * (together * way / reach - apart * 4 * near * near * way / far);\n}\nfn push(p: Particle) -> vec3f {\n  return 2 * p.velocity * (speed / max(length(p.velocity), 0.001) - 1);\n}",
             "square": 20
           }
         }

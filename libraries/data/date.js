@@ -46,8 +46,18 @@ const calendar = known => instruments.face(width, height, p => {
 
 export default {
   name: "Date",
-  inputs: { date: role("override", union(string(), number())) },
-  outputs: { weekday: string(), day: number(), month: number(), monthName: string(), year: number(), hour: number(), minute: number(), second: number(), time: number() },
+  inputs: { date: [role("override", union(string(), number())), "The date to read, as text or seconds since 1970, instead of now."] },
+  outputs: {
+    weekday: [string(), "The name of the day, such as Monday."],
+    day: [number(), "The day of the month, from 1 to 31."],
+    month: [number(), "The month, from 1 to 12."],
+    monthName: [string(), "The name of the month, such as March."],
+    year: [number(), "The year."],
+    hour: [number(), "The hour, from 0 to 23."],
+    minute: [number(), "The minute, from 0 to 59."],
+    second: [number(), "The second, from 0 to 59."],
+    time: [number(), "The whole date as one number, to add to and compare."],
+  },
   labels: { outputs: { time: "Seconds since 1970" } },
   execute({ inputs: { date }, connected, realTime }) {
     if (!connected.includes("date")) return partsOf(new Date(realTime()));

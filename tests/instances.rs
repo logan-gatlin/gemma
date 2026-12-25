@@ -35,7 +35,7 @@ async fn probe(kind: &str, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
-        const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
+        const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, [port].flat()[0].value])) }});
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));

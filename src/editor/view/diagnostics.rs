@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::editor::sources::home_of;
 
@@ -74,8 +76,11 @@ impl Editor {
             note,
             badge: FAILURE,
         };
+        let misfits = self.worker.snapshot.misfits.get(id);
+        let misfits: BTreeSet<_> = misfits.iter().flat_map(|all| all.values()).collect();
         let ran = self.worker.previews.errors.get(id);
-        let mut list: Vec<_> = ran.map(|trace| failure(trace, None)).into_iter().collect();
+        let told = misfits.into_iter().chain(ran);
+        let mut list: Vec<_> = told.map(|trace| failure(trace, None)).collect();
         if let Some(display) = self.worker.previews.displays.get(id) {
             let drawn = display.error.as_ref();
             list.extend(display.media_error.iter().map(|trace| failure(trace, None)));

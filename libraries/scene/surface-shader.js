@@ -14,7 +14,7 @@ export default {
   </svg>`,
   config: { source: standard.source },
   inputs: ({ config }) => program(config.source).ports,
-  outputs: { surfaceShader: shaderShape },
+  outputs: { surfaceShader: [shaderShape, "The code, for Material or Render."] },
   labels: ({ config }) => ({ title: program(config.source).title }),
   check: { source: text => judge(text, shaded) },
   execute({ config, inputs }) {

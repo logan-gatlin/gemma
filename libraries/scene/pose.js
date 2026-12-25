@@ -136,13 +136,13 @@ export default {
     <path d="M2 10.5H7V15.5H2Z"/><path d="M11.4 2 16 5.2 12.8 9.8 8.2 6.6Z" fill="currentColor"/><path d="M9.5 13.5h6M13.2 11.2l2.3 2.3-2.3 2.3" stroke-linecap="round"/>
   </svg>`,
   inputs: {
-    items: union(drawing(), array(union(drawing(), piece)), spots, array(point)),
-    strength: input(union(number(), array(union(number(), literal(null)))), 1),
-    move: input(union(vector(2), vector(3)), [0, 0, 0]),
-    rotation: input(union(number(), vector(3)), [0, 0, 0]),
-    scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),
-    color: role("override", color()),
-    opacity: input(number(), 1),
+    items: [union(drawing(), array(union(drawing(), piece)), spots, array(point)), "The drawings, text pieces or places to change."],
+    strength: input(union(number(), array(union(number(), literal(null)))), 1, "How much of the change each item gets, from 0 to 1."),
+    move: input(union(vector(2), vector(3)), [0, 0, 0], "How far the items move."),
+    rotation: input(union(number(), vector(3)), [0, 0, 0], "How far each item is turned, in degrees."),
+    scale: input(union(number(), vector(2), vector(3)), [1, 1, 1], "How large each item is, where 1 is unchanged."),
+    color: [role("override", color()), "The color the items take on."],
+    opacity: input(number(), 1, "How solid the items are, from 0 for clear to 1."),
   },
   config: { view: home, color: null },
   validate: {
@@ -152,10 +152,16 @@ export default {
     view: angles,
   },
   outputs({ shapes: { items }, connected }) {
-    if (!connected.includes("items")) return { drawing: drawing(), items: pieces() };
-    if (items.fields?.layers) return { drawing: drawing() };
+    if (!connected.includes("items")) return {
+      drawing: [drawing(), "All changed items as one drawing."],
+      items: [pieces(), "The changed items, one by one."],
+    };
+    if (items.fields?.layers) return { drawing: [drawing(), "All changed items as one drawing."] };
     const drawn = isDrawn(items), kinds = drawn ? kindsOf(items) : [struct({ ...Object.assign({}, ...kindsOf(items).map(kind => kind.fields)), ...whole }, "place")];
-    return { ...(drawn && { drawing: drawing() }), items: array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)) };
+    return {
+      ...(drawn && { drawing: drawing() }),
+      items: [array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)), "The changed items, one by one."],
+    };
   },
   pixels: [],
   execute({ inputs, shapes, connected, config, report }) {

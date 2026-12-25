@@ -53,11 +53,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.6 9c2.4-7.6 4.9-7.6 7.4 0s5 7.6 7.4 0"/>
   </svg>`,
-  inputs: { frequency: input(number(), 440) },
+  inputs: { frequency: input(number(), 440, "How high the tone is, in hertz.") },
   config: { wave: "Sine" },
   validate: { wave: choice(...kinds) },
   when: { frequency: { wave: Object.keys(waves) } },
-  outputs: { sound: sound() },
+  outputs: { sound: [sound(), "The tone."] },
   execute({ inputs: { frequency }, config: { wave } }) {
     if (wave === "Noise") return { sound: createSound("noise") };
     return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase(), frequency }) };

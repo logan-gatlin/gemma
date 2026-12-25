@@ -336,10 +336,8 @@ impl Tree<'_> {
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
                     field: field(binding, "", rules),
-                    turn: true,
                     start: Pos::default(),
                     pull: Default::default(),
-                    click: None,
                 },
                 SurfaceDrag::Slide {
                     binding,

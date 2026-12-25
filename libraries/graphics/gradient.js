@@ -1,4 +1,4 @@
-import { array, choice, color, gp, input, instruments, literal, mediaError, number, role, texture, ui, union, variadic, vector } from "@gemma/core";
+import { array, choice, color, gp, input, instruments, literal, number, role, texture, ui, union, variadic, vector } from "@gemma/core";
 import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { pixels, widest } from "./resample.js";
@@ -62,12 +62,14 @@ export default {
     <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
   </svg>`,
   inputs: {
-    color: role("optional", variadic(color(), { items: "color", min: 0 })),
-    position: input(vector(2), [0, 0]), rotation: input(number(), 0), scale: input(number(), 1),
-    size: input(union(vector(2), texture()), [1920, 1080]),
+    color: [role("optional", variadic(color(), { items: "color", min: 0 })), "One color of the gradient."],
+    position: input(vector(2), [0, 0], "Where the middle lies."),
+    rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
+    scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
+    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
   },
   when: { position: { shape: shapes.slice(0, 3) }, rotation: { shape: ["Linear", "Angular"] }, scale: { shape: ["Linear", "Radial"] } },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The picture of the gradient."] },
   config: { color: [], shape: "Linear", stops: {} },
   validate: {
     color: array(union(color(), literal(null))), shape: choice(...shapes),
@@ -118,7 +120,7 @@ export default {
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null)), { ivory } = instruments;
     const held = shown && shape !== "Corners" && stage(extent, shape, now, shade.stops), last = held && held.spots.length - 1, wired = ports.position.connected;
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", fault: image && mediaError(image),
+      ...face, note: shown ? "" : "—", of: image,
       paint(p) {
         if (!shown) return;
         const [w, h] = extent.map(n => max(1, n * scaleOf(extent)));

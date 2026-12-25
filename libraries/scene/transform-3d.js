@@ -13,15 +13,18 @@ export default {
     <path d="M9 10V2M7 4l2-2 2 2M9 10l-6.5 4M9 10l6.5 4M2.5 11.4V14h2.600M15.5 11.4V14h-2.600"/>
   </svg>`,
   inputs: {
-    position: input(vector(3), [0, 0, 0]),
-    rotation: input(vector(3), [0, 0, 0]),
-    scale: input(union(number(), vector(3)), [1, 1, 1]),
-    pivot: input(vector(3), [0, 0, 0]),
+    position: input(vector(3), [0, 0, 0], "Where it goes."),
+    rotation: input(vector(3), [0, 0, 0], "How far it is turned around each axis, in degrees."),
+    scale: input(union(number(), vector(3)), [1, 1, 1], "How large it is on each axis, where 1 is unchanged."),
+    pivot: input(vector(3), [0, 0, 0], "The point it turns and scales around."),
   },
   config: { square: 100 },
   view: ["square"],
   validate: { square: n => sizes.includes(n), scale: Array.isArray },
-  outputs: { transform: transform(3), position: vector(3) },
+  outputs: {
+    transform: [transform(3), "Position, rotation and scale together."],
+    position: [vector(3), "Where the pivot ends up."],
+  },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
     const result = place(inputs);

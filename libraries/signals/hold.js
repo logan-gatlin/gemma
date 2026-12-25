@@ -32,8 +32,11 @@ export default {
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
   tags: ["capture", "latch", "sample"],
   stateful: true,
-  inputs: { value: any(), open: input(boolean(), false) },
-  outputs: ({ shapes }) => ({ value: shapes.value }),
+  inputs: {
+    value: [any(), "The value to follow and keep."],
+    open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
+  },
+  outputs: ({ shapes }) => ({ value: [shapes.value, "The live value while open, else the last one."] }),
   execute({ inputs, connected, previous, rest }) {
     rest();
     const wasOpen = connected.includes("open") ? previous?.inputs.open : previous?.config.open;

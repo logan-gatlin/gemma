@@ -36,8 +36,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>
   </svg>`,
-  inputs: { image: texture(), color: role("optional", variadic(color(), { items: "color", min: 0 })) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to recolor."],
+    color: [role("optional", variadic(color(), { items: "color", min: 0 })), "A new color; the first replaces the dark parts, the last the bright ones."],
+  },
+  outputs: { image: [texture(), "The recolored picture."] },
   labels: { inputs: { color: (i, count) => count === 1 ? "Color" : i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
   config: { color: [], stops: {} },
   validate: { color: array(union(color(), literal(null))), stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1) },

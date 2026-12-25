@@ -30,8 +30,13 @@ export default {
     <path d="M6 9C7 6.6 8.2 7 9 9S11 11.4 12 9" stroke="#b18cff" stroke-width="2"/>
     <path d="M5.8 3.6H3.6v10.8h2.2M12.2 3.6h2.2v10.8h-2.2" stroke="#ffd27a" stroke-linejoin="round"/>
   </svg>`,
-  inputs: { path: path(), start: input(number(), 0), end: input(number(), 1), offset: input(number(), 0) },
-  outputs: { path: path() },
+  inputs: {
+    path: [path(), "The path to cut."],
+    start: input(number(), 0, "Where the kept part begins, from 0 to 1 along the path."),
+    end: input(number(), 1, "Where the kept part ends, from 0 to 1 along the path."),
+    offset: input(number(), 0, "How far the kept part slides along the path, where 1 is once around."),
+  },
+  outputs: { path: [path(), "The part that is kept."] },
   config: { contours: "In turn", square: 100 },
   view: ["square"],
   validate: { contours: choice(...orders), square: squareRule },

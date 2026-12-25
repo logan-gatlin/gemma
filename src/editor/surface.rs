@@ -267,6 +267,7 @@ pub struct Edit {
     #[serde(default)]
     pub path: String,
     pub text: String,
+    pub unit: Option<String>,
     pub rules: Option<Value>,
     pub below: Option<String>,
     pub action: Option<String>,

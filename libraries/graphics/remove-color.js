@@ -102,8 +102,16 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="m10.2 4.4 3.4 3.4-7 7-3.9.5.5-3.9Z" fill="currentColor" fill-opacity=".35"/><path d="m8.8 5.8 3.4 3.4M10.9 5.1l2-2a1.6 1.6 0 0 1 2.3 2.3l-2 2" /><path d="M10.5 15.5h5" stroke-dasharray="1.2 2.4"/>
   </svg>`,
-  inputs: { image: texture(), color: input(color(), [0, 0.7, 0.25]), tolerance: input(number(), 0.25), softness: input(number(), 0.45) },
-  outputs: { image: texture(), mask: texture() },
+  inputs: {
+    image: [texture(), "The picture to take the color out of."],
+    color: input(color(), [0, 0.7, 0.25], "The color that becomes clear."),
+    tolerance: input(number(), 0.25, "How different a color may be and still vanish, from 0 to 1."),
+    softness: input(number(), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
+  },
+  outputs: {
+    image: [texture(), "The picture without that color."],
+    mask: [texture(), "White where the picture stays, black where it vanished."],
+  },
   execute({ inputs: { image, color: value, tolerance, softness } }) {
     if ([image, value, tolerance, softness].includes(null)) return null;
     const { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);

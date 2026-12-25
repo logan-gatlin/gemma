@@ -120,7 +120,7 @@ impl Document {
             self.keep_wired(&mut fresh, id, &graph.connections)?;
             *node = fresh;
         }
-        self.commit(graph, true)
+        self.commit(graph)
     }
 
     pub fn refit(
@@ -419,7 +419,7 @@ mod tests {
         doc.refit(plain.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!((wires(&doc), ids(&doc).len()), before);
 
-        doc.commit(old, false).unwrap();
+        doc.commit(old).unwrap();
         doc.refit(blue.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!(ids(&doc).len(), 4);
 
@@ -469,7 +469,7 @@ mod tests {
         doc.refit(red, "mix-3", "mix-3").unwrap();
         let known = doc.batches();
         let mut next = Document::demo().await.unwrap();
-        next.commit(doc.graph.clone(), false).unwrap();
+        next.commit(doc.graph.clone()).unwrap();
         next.next_id = doc.next_id;
         next.recall(known);
         next.refit(plain, "mix-3", "mix-3").unwrap();

@@ -1,5 +1,5 @@
-import { array, choice, gp, input, instruments, integer, mediaError, struct, texture, ui, union, vector } from "@gemma/core";
-import { grip, pin } from "./board.js";
+import { array, choice, gp, input, instruments, integer, struct, texture, ui, union, vector } from "@gemma/core";
+import { pin } from "./board.js";
 import { pass } from "./pass.js";
 import { copies, edgeKinds, scaled } from "./resample.js";
 
@@ -112,6 +112,19 @@ function warped(image, points, grid, edges) {
 
 const face = { width: 266, height: 182 }, margin = 26, center = [face.width / 2, face.height / 2];
 const scaleOf = ({ width, height }) => min((face.width - 2 * margin) / width, (face.height - 2 * margin) / height);
+const pinsOf = (points, size) => {
+  const scale = scaleOf(size);
+  return points.map(([x, y]) => [max(8, min(face.width - 8, center[0] + x * scale)), max(8, min(face.height - 8, center[1] - y * scale))]);
+};
+function grabbed({ image, points: given }, grid, { x, y }) {
+  const points = pointsOf(given, image.texture, grid), away = pinsOf(points, image.texture).map(at => hypot(at[0] - x, at[1] - y)), near = min(...away);
+  return { points, i: near < 12 ? away.indexOf(near) : -1 };
+}
+const some = (count, gap) => {
+  const by = ceil(12 / gap);
+  return Array.from({ length: count }, (_, i) => i).filter(i => i === count - 1 || i % by === 0 && i < count - by);
+};
+const dots = (spots, r) => spots.map(([x, y]) => `M${gp.point([x - r, y])}a${r} ${r} 0 0 1 ${2 * r} 0a${r} ${r} 0 0 1 ${-2 * r} 0Z`).join("");
 const line = (count, steps, place) => gp.trail(Array.from({ length: steps * (count - 1) + 1 }, (_, i) => place(i / steps)));
 
 export default {
@@ -122,8 +135,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
-  inputs: { image: texture(), points: input(array(union(vector(2), vector(3), struct({ position: union(vector(2), vector(3)) }, "place"))), []) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to bend."],
+    points: input(array(union(vector(2), vector(3), struct({ position: union(vector(2), vector(3)) }, "place"))), [], "Where each point of the grid goes, row by row."),
+  },
+  outputs: { image: [texture(), "The bent picture."] },
   config: { grid: [4, 4], edges: "Clear", selected: 5 },
   view: ["selected"],
   validate: { grid: grid => grid?.length === 2 && grid.every(n => Number.isInteger(n) && n >= 2 && n <= most), edges: choice(...edgeKinds), selected: integer({ min: 0 }) },
@@ -133,14 +149,16 @@ export default {
     return { image: `${at}` === `${own(image.texture, grid)}` ? image : warped(image, at, grid, edges) };
   },
   actions: {
-    pull({ start, inputs: { image }, data: { i }, dx, dy, moved }) {
-      if (!image || !dx && !dy) return { selected: i };
-      const points = pointsOf(start.points, image.texture, start.grid), home = own(image.texture, start.grid)[i], unit = 1 / scaleOf(image.texture);
+    pull({ start, inputs, from, dx, dy, moved }) {
+      const { image } = inputs, { points, i } = grabbed(inputs, start.grid, from);
+      if (i < 0) return {};
+      if (!dx && !dy) return { selected: i };
+      const home = own(image.texture, start.grid)[i], unit = 1 / scaleOf(image.texture);
       return { selected: i, points: points.with(i, [dx, -dy].map((way, k) => moved(points[i][k], way, unit, { stops: [home[k]] }))) };
     },
-    home({ config, inputs: { image }, data: { i } }) {
-      if (!image || !config.points.length) return { selected: i };
-      return { selected: i, points: pointsOf(config.points, image.texture, config.grid).with(i, own(image.texture, config.grid)[i]) };
+    home({ config, inputs, from, data }) {
+      const { points, i } = data ? { points: pointsOf(inputs.points, inputs.image.texture, config.grid), i: data.i } : grabbed(inputs, config.grid, from);
+      return i < 0 ? {} : { selected: i, points: points.with(i, own(inputs.image.texture, config.grid)[i]) };
     },
     place({ config, inputs: { image }, path: [i, axis], value }) {
       if (!image) return {};
@@ -159,27 +177,46 @@ export default {
     const image = ports.image.value, result = output("image"), locked = ports.points.connected, given = instruments.sample(context, "points");
     const shown = image && given && (!given.length || given.length === count), points = shown && pointsOf(given, image.texture, grid);
     const scale = shown && scaleOf(image.texture), spot = ([x, y]) => [center[0] + x * scale, center[1] - y * scale];
-    const pins = points && points.map(point => spot(point).map((n, i) => max(8, min((i ? face.height : face.width) - 8, n))));
+    const pins = points && pinsOf(points, image.texture);
     const [w, h] = shown ? [image.texture.width, image.texture.height].map(n => max(1, n * scale)) : [];
-    const gap = shown && min(w / (columns - 1), h / (rows - 1)), r = max(2, min(5.5, gap / 4)), chosen = min(selected, count - 1);
+    const gaps = shown && [w / (columns - 1), h / (rows - 1)], gap = shown && max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(selected, count - 1);
+    const area = gp.div().absolute().inset(0).onDrag(ui.action("pull"));
+    const home = shown && !locked && spot(own(image.texture, grid)[chosen]), away = home && hypot(...home.map((n, i) => n - pins[chosen][i])) > r + 10;
+    const back = away && pins.every(at => hypot(at[0] - home[0], at[1] - home[1]) > 9);
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", fault: result && mediaError(result),
+      ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
-        const place = surface(knotsOf(points, grid)), steps = max(1, min(6, ceil(gap / 4))), { amber, ivory } = instruments, frame = [center[0] - w / 2, center[1] - h / 2, w, h];
+        const place = surface(knotsOf(points, grid)), { amber, ivory } = instruments, frame = [center[0] - w / 2, center[1] - h / 2, w, h];
+        const across = some(columns, gaps[0]), down = some(rows, gaps[1]), [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
         p.draw.checks(...frame, 6);
         if (result) p.draw.image(result, ...frame);
-        const net = Array.from({ length: rows }, (_, y) => line(columns, steps, x => spot(place(x, y)))).join("") + Array.from({ length: columns }, (_, x) => line(rows, steps, y => spot(place(x, y)))).join("");
+        const net = [...down.map(y => line(columns, stepsX, x => spot(place(x, y)))), ...across.map(x => line(rows, stepsY, y => spot(place(x, y))))].join("");
         p.path(net, "#0b101370", 2.6);
         p.path(net, ivory + "d0", 1);
-        pins.forEach((at, i) => pin(p, at, { r, locked, dot: i === chosen ? amber : ivory }));
+        if (away) {
+          const trail = gp.trail([home, pins[chosen]]);
+          p.path(trail, "#0b101390", 2.8);
+          p.path(trail, amber + "b0", 1);
+        }
+        const seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
+        if (seen.length <= 64) seen.forEach(at => pin(p, at, { r, locked }));
+        else {
+          p.draw.path(dots(seen, r), { fill: "#0f1416" });
+          p.draw.path(dots(seen, r / 2), { fill: locked ? "#98a4a8" : ivory });
+        }
+        if (away) {
+          p.draw.circle(...home, 5, { fill: "#0b101360", stroke: "#0b1013b0", strokeWidth: 3.6 });
+          p.draw.circle(...home, 5, { stroke: amber + "d0", strokeWidth: 1.3 });
+        }
+        pin(p, pins[chosen], { r, locked, dot: amber });
         p.draw.circle(...pins[chosen], r + 3, { stroke: "#0b1013b0", strokeWidth: 4 });
         p.draw.circle(...pins[chosen], r + 3, { stroke: amber, strokeWidth: 1.8 });
       },
-      grips: shown ? pins.map((at, i) => {
-        const part = grip(at, "pull", max(4, min(12, gap / 2)), { i });
-        return locked ? part.cursor("pointer") : part.onRightPress(ui.action("home", { i }));
-      }) : [],
+      grips: shown ? [
+        locked ? area.cursor("pointer") : area.cursor("grab").onRightPress(ui.action("home")),
+        ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover({ bg: "#ffffff40" }).cursor("pointer").onPress(ui.action("home", { i: chosen }))] : [],
+      ] : [],
     });
     return [
       instruments.mount(panel, { image: center[1] }, { image: center[1] }),

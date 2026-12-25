@@ -64,14 +64,17 @@ export default {
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   inputs: {
-    time: role("optional", number()),
-    list: array(any()),
-    delay: input(number(), 0.04),
-    duration: input(number(), 0.3),
+    time: [role("optional", number()), "The moment of the whole run, in seconds, instead of running by itself."],
+    list: [array(any()), "The items to start one after another."],
+    delay: input(number(), 0.04, "How much later each item starts than the one before, in seconds."),
+    duration: input(number(), 0.3, "How long each item takes, in seconds."),
   },
   config: { by: "Order", from: "First" },
   validate: { by: choice(...measures), from: choice(...origins) },
-  outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.list)), totalDuration: number() }),
+  outputs: ({ shapes }) => ({
+    progress: [array(number(), lengthOf(shapes.list)), "How far each item has come, from 0 to 1."],
+    totalDuration: [number(), "How long it takes until the last item is done, in seconds."],
+  }),
   execute({ inputs, config: { by, from }, connected, column }) {
     const { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;
     const { delays, length, total = null } = schedule({ elements: order ?? inputs.list, order, delay, duration, by, from });

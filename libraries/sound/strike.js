@@ -84,8 +84,11 @@ export default {
   </svg>`,
   stateful: true,
   config: { startPressed: false },
-  inputs: { sound: sound(), start: role("optional", boolean()) },
-  outputs: { sound: sound() },
+  inputs: {
+    sound: [sound(), "The sound to start."],
+    start: [role("optional", boolean()), "Starts the sound anew each time this turns on."],
+  },
+  outputs: { sound: [sound(), "All starts that still ring, together."] },
   execute({ inputs, config, connected, previous, tick, simulationHz, saveState, report, rest }) {
     const step = 1 / simulationHz, held = inputs.start || config.startPressed, after = at => at === null ? null : (tick - at) * step;
     let { starts, last, due } = previous?.state ?? { starts: [], last: null, due: false };

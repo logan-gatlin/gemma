@@ -12,7 +12,11 @@ export default {
     <path d="M1.5 14.5h3C6 6.5 9 4 16.5 3.5"/><path d="M4.5 10V3.5H8" stroke-width="1.2" opacity=".6"/>
   </svg>`,
   stateful: true,
-  inputs: { value: followed, rise: input(number(), 0.3), fall: input(number(), 0.3) },
+  inputs: {
+    value: [followed, "The value to follow."],
+    rise: input(number(), 0.3, "How long it takes to climb to a higher value, in seconds."),
+    fall: input(number(), 0.3, "How long it takes to drop to a lower value, in seconds."),
+  },
   outputs: followedOf,
   execute: context => follow(context, ({ gap }, shift) => {
     const { inputs: { rise, fall }, delta } = context, time = gap => gap < 0 ? rise : fall;

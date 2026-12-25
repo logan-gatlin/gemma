@@ -800,7 +800,7 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
-    fn settings_and_cables_of_an_older_node_get_left_out_with_a_word_about_it() {
+    fn settings_of_an_older_node_get_left_out_with_a_word_about_it() {
         let mut desk = Desk::new();
         let graph = json!({
             "nodes":[
@@ -811,7 +811,6 @@ pub(in crate::editor) mod tests {
         let place = desk.save("Old", desk.setup(graph, "m"), false).unwrap();
         let text = fs::read_to_string(place.join(FILE)).unwrap();
         let text = text.replace("\"value\": 3", "\"value\": 3, \"old\": 1");
-        let text = text.replace("\"port\": \"in0\"", "\"port\": \"former\"");
         fs::write(place.join(FILE), text).unwrap();
         let saved = desk.list()[0].clone();
         let goal = Goal::Add {
@@ -822,10 +821,7 @@ pub(in crate::editor) mod tests {
         desk.fit(&saved, goal).unwrap();
         assert_eq!(desk.doc.graph.nodes.len(), 2);
         let note = desk.doc.note.take().unwrap();
-        assert_eq!(
-            note.text,
-            "Left out 1 setting and 1 cable that no longer fit."
-        );
+        assert_eq!(note.text, "Left out 1 setting that no longer fits.");
     }
 
     #[test]
@@ -980,8 +976,7 @@ pub(in crate::editor) mod tests {
                 {"id":"m", "kind":"mix", "pinned_inputs":["color3"]},
                 {"id":"i", "kind":"image", "config":{"file":"art/sun.png"}}],
             "connections":[
-                {"from":{"node":"n", "port":"color"}, "to":{"node":"m", "port":"color0"}},
-                {"from":{"node":"o", "port":"value"}, "to":{"node":"m", "port":"color1"}}],
+                {"from":{"node":"n", "port":"color"}, "to":{"node":"m", "port":"color0"}}],
             "groups":[
                 {"id":"g", "name":"Group", "members":["n", "o", "m"], "outputs":["Mean"]}]});
         let mix = desk.setup(graph.clone(), "m");

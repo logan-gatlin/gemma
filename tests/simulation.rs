@@ -416,10 +416,7 @@ async fn a_large_chain_runs_with_a_flat_stack() {
             input_groups: Default::default(),
         });
         if i > 0 {
-            g.connections.push(Connection {
-                from: port(i - 1),
-                to: port(i),
-            });
+            g.connections.push(Connection::new(port(i - 1), port(i)));
         }
     }
     let mut live = engine.live(&g).unwrap();
@@ -757,10 +754,8 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
         });
-        g.connections.push(Connection {
-            from: port(i),
-            to: port((i + 1) % count),
-        });
+        g.connections
+            .push(Connection::new(port(i), port((i + 1) % count)));
     }
     let mut plan = engine.compile(&g).unwrap();
     assert!(

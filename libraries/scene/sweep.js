@@ -68,10 +68,14 @@ export default {
     <ellipse cx="13" cy="5.6" rx="2.4" ry="3"/>
   </svg>`,
   inputs: {
-    path: path(), profile: path(),
-    rotation: input(number(), 0), start: input(number(), 0), end: input(number(), 1), curveSteps: input(number(), 8),
+    path: [path(), "The way to go along."],
+    profile: [path(), "The outline that is carried along."],
+    rotation: input(number(), 0, "How far the outline is turned, in degrees."),
+    start: input(number(), 0, "Where on the path the mesh begins, from 0 to 1."),
+    end: input(number(), 1, "Where on the path the mesh ends, from 0 to 1."),
+    curveSteps: input(number(), 8, "How many pieces each curve is cut into; more look smoother."),
   },
-  outputs: { mesh: Surface },
+  outputs: { mesh: [Surface, "The finished mesh."] },
   config: { join: "Sharp", view: home },
   view: ["view"],
   validate: { join: choice(...joins), view: angles },

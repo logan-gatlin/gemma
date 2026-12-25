@@ -443,7 +443,7 @@ async fn number_fields_edit_the_chosen_key_inside_the_list() {
         expected[2][key] = json!(value);
         assert_eq!(edit(fields[field], json!({"text":text})), expected);
     }
-    let pulled = edit(fields[1], json!({"pixels":40}));
+    let pulled = edit(fields[1], json!({"pixels":40,"room":100,"fine":1}));
     assert!(pulled[2]["value"].as_f64().unwrap() > -0.25, "{pulled}");
 }
 

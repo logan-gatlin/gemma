@@ -3,8 +3,8 @@ import { pendulum } from "./pendulum.js";
 
 export default {
   name: "Oscillator",
-  inputs: { rate: input(number(), 0.5) },
-  outputs: { value: number() },
+  inputs: { rate: input(number(), 0.5, "How many swings there are in a second.") },
+  outputs: { value: [number(), "The swinging number, from 0 to 1."] },
   stateful: true,
   execute({ inputs: { rate }, previous, saveState, recordTrace }) {
     const now = performance.now() / 1000, prior = previous?.state ?? { start: 0, since: 0, rate };

@@ -638,9 +638,19 @@ impl Editor {
             &interface.outputs
         };
         let shape = side.get(&port.port)?;
-        let open = !socket.input && self.worker.snapshot.routes.source(port).is_none();
+        let snapshot = &self.worker.snapshot;
+        let gone = interface.gone.contains(&port.port) && !socket.input;
+        let mut wires = snapshot.graph.connections.iter();
+        let end = if gone {
+            wires.find(|wire| wire.from == *port).map(|wire| &wire.to)
+        } else {
+            socket.input.then_some(port)
+        };
+        let misfit = end.and_then(|end| snapshot.misfit(end));
+        let open = !socket.input && snapshot.routes.source(port).is_none();
         let click = self.port_click(socket);
         let name = interface.name(socket.input, &port.port);
+        let words = interface.words(socket.input, &port.port).map(str::to_owned);
         let kind = if open {
             Some("Nothing connected".into())
         } else {
@@ -672,27 +682,40 @@ impl Editor {
                 .snap_to_window_with_margin(px(8.))
                 .child(
                     tip()
-                        .flex()
-                        .items_center()
                         .max_w(px(420.).min(view.width - px(16.)))
-                        .gap(px(6.))
-                        .child(label(name).text_color(rgb(BLUE)).truncate())
-                        .children(kind.map(|kind| muted(kind).min_w_0().truncate()))
-                        .when(self.unused(socket), |s| s.child("· Not in use"))
-                        .when(
-                            socket.input
-                                && !self.unused(socket)
-                                && !self.is_panel(&port.node)
-                                && !self.controls.closed.contains(socket),
-                            |s| {
-                                s.child(match self.card_data(&port.node).role(&port.port) {
-                                    gemma::Role::Required => "· Required",
-                                    gemma::Role::Override => "· Overrides setting",
-                                    gemma::Role::Optional => "· Optional",
-                                })
-                            },
+                        .child(
+                            row()
+                                .gap(px(6.))
+                                .child(label(name).text_color(rgb(BLUE)).truncate())
+                                .children(
+                                    kind.filter(|_| misfit.is_none())
+                                        .map(|kind| muted(kind).min_w_0().truncate()),
+                                )
+                                .when(self.unused(socket), |s| s.child("· Not in use"))
+                                .when(
+                                    socket.input
+                                        && misfit.is_none()
+                                        && !self.unused(socket)
+                                        && !self.is_panel(&port.node)
+                                        && !self.controls.closed.contains(socket),
+                                    |s| {
+                                        s.child(match self.card_data(&port.node).role(&port.port) {
+                                            gemma::Role::Required => "· Required",
+                                            gemma::Role::Override => "· Overrides setting",
+                                            gemma::Role::Optional => "· Optional",
+                                        })
+                                    },
+                                )
+                                .children(
+                                    click.map(|(does, _)| format!("· Right-click to {does}")),
+                                ),
                         )
-                        .children(click.map(|(does, _)| format!("· Right-click to {does}"))),
+                        .children(
+                            words
+                                .filter(|_| misfit.is_none())
+                                .map(|words| div().max_w(px(300.)).child(words)),
+                        )
+                        .children(misfit.map(complaint)),
                 ),
         )
     }
@@ -710,6 +733,7 @@ impl Editor {
             Some(_) => sample.map_or("…", |(_, value)| value.as_str()),
             None => "Nothing connected",
         };
+        let misfit = self.worker.snapshot.misfit(&wire.to);
         let above = self.pointer.y > px(100.);
         gpui::anchored()
             .position(self.pointer + pos(14., if above { -14. } else { 18. }))
@@ -728,12 +752,13 @@ impl Editor {
                             .child(label(name).text_color(rgb(BLUE)).truncate())
                             .children(kind.map(|kind| muted(kind).truncate())),
                     )
-                    .child(
-                        div()
+                    .child(match misfit {
+                        Some(why) => complaint(why),
+                        None => div()
                             .text_size(px(14.))
                             .truncate()
                             .child(sample.to_string()),
-                    ),
+                    }),
             )
     }
 
@@ -931,6 +956,7 @@ impl Render for Editor {
                 path,
                 look: Look {
                     live: self.flows(wire),
+                    misfit: snapshot.misfit(&wire.to).is_some(),
                     selected: self.selected_wire.as_ref() == Some(wire),
                     hovered: self.hovered_wire.as_ref() == Some(wire),
                     strands: snapshot.lists.carried(&wire.to),
@@ -1093,19 +1119,6 @@ impl Render for Editor {
             .children(flying)
             .children(self.remark(view, cx))
             .child(Self::haulage(cx))
-            .when_some(self.film.as_ref(), |s, film| {
-                s.child(
-                    row()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .children(film.mark().map(|lit| {
-                            div()
-                                .size(px(film::MARK))
-                                .bg(rgb(if lit { 0xffffff } else { 0 }))
-                        })),
-                )
-            })
             .when_some(self.draft_panel().filter(|_| !files), |s, panel| {
                 s.child(panel)
             })
@@ -1115,7 +1128,7 @@ impl Render for Editor {
             .children(last)
             .map(|s| {
                 phases.built();
-                s
+                self.framed(s, view)
             })
     }
 }

@@ -212,7 +212,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
 }
 
 export function start({ start, inputs, connected }) {
-  const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), keys = ["face", "u", "v"];
+  const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), keys = ["face", "across", "up"];
   const [face, u, v, rotation] = [...keys, "rotation"].map(key => connected.includes(key) ? inputs[key] : start[key]);
   const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null;
   return { mesh, spot, face, u, v, rotation, free: keys.filter(key => !connected.includes(key)) };
@@ -273,7 +273,7 @@ export const actions = height => ({
     const scene = stage(mesh, view, height), hand = plus(scene.on(placed.origin).slice(0, 2), [dx, -dy]);
     const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
     if (!best) return {};
-    const [u, v] = best.uv.map((n, i) => settled(n, 1 / (best.size[i] * scene.scale), 0.5)), found = { face: best.id, u, v };
+    const [u, v] = best.uv.map((n, i) => settled(n, 1 / (best.size[i] * scene.scale), 0.5)), found = { face: best.id, across: u, up: v };
     return Object.fromEntries(free.map(key => [key, found[key]]));
   },
   turn(drag) {

@@ -68,14 +68,15 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
   </svg>`,
-  inputs: { list: variadic(array(any())) },
+  inputs: { list: [variadic(array(any())), "A list to join on, in order from the top."] },
   labels: { inputs: { list: "List" } },
   outputs({ shapes, connected }) {
     const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
       `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.first} holds ${inWords(a.type, "many")}`);
     const lengths = wired.filter(Boolean).map(reach);
-    return { chain: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
+    const total = lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*";
+    return { chain: [array(type ?? any(), total), "The items of all lists in one list."] };
   },
   execute({ inputs, shapes }) {
     const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name])).filter(Boolean);

@@ -12,7 +12,7 @@ function spotted(faces, spot, fault) {
   return instruments.screen(28, p => {
     if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.amber : instruments.dim, 13, "start", width - 20);
     p.text(10, 18.6, name, instruments.mint, 13, "start", 66);
-    [["U", spot.u, 100], ["V", spot.v, 200]].forEach(([letter, value, x]) => {
+    [["Across", spot.u, 100], ["Up", spot.v, 200]].forEach(([letter, value, x]) => {
       p.number(value, { x, y: 14, width: 88, label: letter, format: "percentage", size: 15, digits: 4 });
     });
   }, width);
@@ -26,33 +26,39 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.6 9.6 1.8 11.7 9 15.8l7.2-4.1-3.8-2.1"/><path d="M9 11.8C6.6 9 5.4 7.4 5.4 5.6a3.6 3.6 0 0 1 7.2 0C12.6 7.4 11.4 9 9 11.8Z"/><circle cx="9" cy="5.5" r=".9" fill="currentColor"/>
   </svg>`,
-  inputs: { mesh: Surface, face: input(number(), 0), u: input(number(), 0.5), v: input(number(), 0.5), rotation: input(number(), 0) },
-  outputs: { transform: transform(3) },
+  inputs: {
+    mesh: [Surface, "The mesh to sit on."],
+    face: input(number(), 0, "Which face to sit on, by its number."),
+    across: input(number(), 0.5, "How far across the face it sits, from 0 to 1."),
+    up: input(number(), 0.5, "How far up the face it sits, from 0 to 1."),
+    rotation: input(number(), 0, "How far it is turned on the face, in degrees."),
+  },
+  outputs: { transform: [transform(3), "The place and direction on the face, to put something there."] },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
-    const { mesh, rotation } = inputs, spot = locate(mesh.faces, inputs);
+    const { mesh, face, across, up, rotation } = inputs, spot = locate(mesh.faces, { face, u: across, v: up });
     return { transform: spot && pose(mesh, spot, rotation) };
   },
   actions: actions(height),
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
-    const [face, u, v, rotation] = ["face", "u", "v", "rotation"].map(read), known = mesh && ![face, u, v].includes(null);
+    const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), known = mesh && ![face, u, v].includes(null);
     const spot = known ? locate(mesh.faces, { face, u, v }) : null;
     const placed = !preview ? context.output("transform") : spot && rotation !== null ? pose(mesh, spot, rotation) : null;
     const fault = !known ? undefined : !spot ? "No face " + face : spot.lost ? "Off the surface" : placed || rotation === null ? undefined : "Not on the mesh";
     return [
       ui.ports(solid({
         mesh, view: config.view, height, placed, preview, chosen: spot?.face,
-        held: locked("u") && locked("v"), fixed: locked("rotation"),
+        held: locked("across") && locked("up"), fixed: locked("rotation"),
       }), { input: "mesh" }),
       ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),
       ui.number("face", { format: "integer" }),
-      ui.number("u", { format: "percentage", span: [0, 1] }),
-      ui.number("v", { format: "percentage", span: [0, 1] }),
+      ui.number("across", { format: "percentage", span: [0, 1] }),
+      ui.number("up", { format: "percentage", span: [0, 1] }),
       ui.number("rotation", { unit: "°", step: 1 }),
     ];
   },

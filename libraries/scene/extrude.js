@@ -66,8 +66,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
-  inputs: { path: path(), depth: input(number(), 100), curveSteps: input(number(), 16) },
-  outputs: { mesh: Surface },
+  inputs: {
+    path: [path(), "The outline to give a depth."],
+    depth: input(number(), 100, "How thick it gets."),
+    curveSteps: input(number(), 16, "How many pieces each curve is cut into; more look smoother."),
+  },
+  outputs: { mesh: [Surface, "The finished mesh."] },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

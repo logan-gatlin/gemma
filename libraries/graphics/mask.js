@@ -20,8 +20,12 @@ export default {
   </svg>`,
   config: { channel: "Alpha" },
   validate: { channel: choice(...channels) },
-  inputs: { image: texture(), mask: texture(), invert: input(boolean(), false) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to cut out."],
+    mask: [texture(), "The picture whose solid or bright parts are kept."],
+    invert: input(boolean(), false, "Cuts out what the mask covers instead of keeping it."),
+  },
+  outputs: { image: [texture(), "The cut-out picture."] },
   execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
     if (image === null || !connected.includes("mask")) return { image };
     if (mask === null || invert === null) return null;

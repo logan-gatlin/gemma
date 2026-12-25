@@ -1,30 +1,31 @@
 use super::{Edit, Editor, controls::Target, playback::Command, pos};
-use crate::shot::{Scene, Take};
-use gpui::{Bounds, Context, Pixels, Window, point, px, size};
-use screen::Screen;
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
+use crate::shot::{Scene, Scenes, Take};
+use gpui::{
+    AnyElement, Bounds, Context, IntoElement, ParentElement as _, Pixels, Size, Styled as _,
+    Window, div, point, px, rgb, size,
 };
+use image::ExtendedColorType::Rgb8;
+use screen::Screen;
+use std::time::{Duration, Instant};
 
 #[cfg_attr(not(target_os = "linux"), path = "film/screen_none.rs")]
 mod screen;
 
-const PATIENCE: Duration = Duration::from_secs(30);
-const RESULTS: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_secs(90);
 const MARGIN: f32 = 14.;
 const PLUG: f32 = 58.;
 const BITS: u16 = 16;
-pub const MARK: f32 = 8.;
+const MARK: f32 = 8.;
 
 enum Phase {
     Loading,
     Settling,
-    Exposing,
+    Exposing(Vec<String>),
 }
 
 pub struct Film {
-    scenes: VecDeque<Scene>,
+    scene: Option<Scene>,
+    later: Scenes,
     phase: Phase,
     since: Instant,
     walked: u64,
@@ -33,9 +34,10 @@ pub struct Film {
 }
 
 impl Film {
-    pub fn new(scenes: Vec<Scene>) -> Self {
+    pub fn new(mut scenes: Scenes) -> Self {
         Self {
-            scenes: scenes.into(),
+            scene: scenes.next(),
+            later: scenes,
             phase: Phase::Loading,
             since: Instant::now(),
             walked: 0,
@@ -45,15 +47,11 @@ impl Film {
     }
 
     pub fn first(&self) -> String {
-        let scene = self.scenes.front();
+        let scene = self.scene.as_ref();
         scene.map_or_else(String::new, |scene| scene.workspace.clone())
     }
 
-    fn subject(&self) -> &str {
-        &self.scenes.front().expect("a scene").subject
-    }
-
-    pub fn mark(&self) -> impl Iterator<Item = bool> + use<> {
+    fn mark(&self) -> impl Iterator<Item = bool> + use<> {
         let frame = self.frame;
         std::iter::once(true).chain((0..BITS).map(move |bit| frame >> bit & 1 == 1))
     }
@@ -80,7 +78,7 @@ impl Editor {
         let Some(film) = &mut self.film else {
             return false;
         };
-        let Some(scene) = film.scenes.front().cloned() else {
+        let Some(scene) = film.scene.clone() else {
             return false;
         };
         if film.screen.is_none() {
@@ -97,7 +95,7 @@ impl Editor {
             let phase = match film.phase {
                 Phase::Loading => "loading",
                 Phase::Settling => "waiting for the last sample",
-                Phase::Exposing => "drawing",
+                Phase::Exposing(_) => "drawing",
             };
             let mut problems = self.problems();
             if problems.is_empty() {
@@ -122,40 +120,41 @@ impl Editor {
                     .windows
                     .pose(subject, scene.monitors, scene.open);
                 self.worker.set(subject, scene.config);
-                let at = Duration::from_secs_f64(scene.at);
-                self.worker.queue(Edit::Transport(Command::Seek(at)));
+                self.worker.queue(Edit::Transport(Command::Rehearse {
+                    until: Duration::from_secs_f64(scene.at),
+                    busy: scene.busy,
+                }));
+                self.worker.look_at_feeders(subject);
                 cx.notify();
             }
             Phase::Settling
                 if self.worker.settled()
                     && self.canvas.still()
-                    && (film.since.elapsed() > RESULTS || !self.worker.busy(&scene.subject)) =>
+                    && self.worker.busy(&scene.subject) == scene.busy =>
             {
-                if film.since.elapsed() <= RESULTS && !self.told(scene.error.as_deref()) {
-                    return true;
-                }
                 let lit = scene.lit && self.light(&scene.subject, cx);
                 if !lit && self.frame_subject(scene.zoom, window) {
-                    self.film.as_mut().unwrap().frame += 1;
-                    self.film.as_mut().unwrap().phase = Phase::Exposing;
+                    let problems = self.problems();
+                    let film = self.film.as_mut().unwrap();
+                    film.frame += 1;
+                    film.phase = Phase::Exposing(problems);
                 }
                 cx.notify();
             }
-            Phase::Exposing => {
-                let shown = film.screen.as_ref().unwrap().shows(film.mark());
-                if shown {
-                    let (origin, extent) = self.crop();
-                    let screen = self.film.as_ref().unwrap().screen.as_ref().unwrap();
-                    let result = screen.read(origin, extent).and_then(|image| {
-                        image.save(&scene.file)?;
-                        Ok(image.dimensions())
-                    });
-                    let mut problems = self.problems();
-                    let size = result
-                        .map_err(|error| problems.push(format!("No picture: {error}")))
-                        .ok();
-                    return self.wrap(size, problems, cx);
-                }
+            Phase::Exposing(_) if !film.screen.as_ref().unwrap().shows(film.mark()) => (),
+            Phase::Exposing(ref mut problems) => {
+                let mut problems = std::mem::take(problems);
+                let crop = self.crop().expect("a card");
+                let screen = self.film.as_ref().unwrap().screen.as_ref().unwrap();
+                let result = screen.read(crop).and_then(|image| {
+                    let (width, height) = image.dimensions();
+                    image::save_buffer(&scene.file, &image, width, height, Rgb8)?;
+                    Ok((width, height))
+                });
+                let size = result
+                    .map_err(|error| problems.push(format!("No picture: {error}")))
+                    .ok();
+                return self.wrap(size, problems, cx);
             }
             _ => (),
         }
@@ -169,7 +168,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> bool {
         let film = self.film.as_mut().unwrap();
-        let scene = film.scenes.pop_front().unwrap();
+        let scene = film.scene.take().unwrap();
         let take = Take {
             name: scene.name,
             size,
@@ -184,7 +183,8 @@ impl Editor {
         if take.size.is_none() && self.worker.workspace_error.is_none() {
             return false;
         }
-        let Some(next) = film.scenes.front() else {
+        film.scene = film.later.next();
+        let Some(next) = &film.scene else {
             return false;
         };
         self.worker.load_scene(next.workspace.clone());
@@ -204,9 +204,41 @@ impl Editor {
         true
     }
 
-    fn picture(&self) -> Bounds<Pixels> {
-        let subject = self.film.as_ref().expect("a film").subject();
-        let card = &self.layouts[subject].bounds;
+    pub(super) fn framed(&self, editor: impl IntoElement, view: Size<Pixels>) -> AnyElement {
+        let Some(film) = &self.film else {
+            return editor.into_any_element();
+        };
+        let drawn = match film.phase {
+            Phase::Loading | Phase::Settling => None,
+            Phase::Exposing(_) => self.crop(),
+        };
+        let Bounds { origin, size } = drawn.unwrap_or_default();
+        let marks = film.mark().enumerate().map(|(i, lit)| {
+            let color = rgb(if lit { 0xffffff } else { 0 });
+            div()
+                .absolute()
+                .left(px(i as f32 * MARK))
+                .size(px(MARK))
+                .bg(color)
+        });
+        let whole = div().absolute().left(-origin.x).top(-origin.y);
+        let frame = div().absolute().left(origin.x).top(origin.y);
+        div()
+            .size_full()
+            .child(
+                frame
+                    .w(size.width)
+                    .h(size.height)
+                    .overflow_hidden()
+                    .child(whole.w(view.width).h(view.height).child(editor)),
+            )
+            .children(marks)
+            .into_any_element()
+    }
+
+    fn picture(&self) -> Option<Bounds<Pixels>> {
+        let subject = self.film.as_ref()?.scene.as_ref()?.subject.as_str();
+        let card = &self.layouts.get(subject)?.bounds;
         let wires = &self.worker.snapshot.graph.connections;
         let side = |end: fn(&gemma::Connection) -> &gemma::Endpoint| {
             let wired = wires.iter().any(|wire| end(wire).node == subject);
@@ -215,11 +247,11 @@ impl Editor {
         let (left, right) = (side(|wire| &wire.to), side(|wire| &wire.from));
         let corner = self.positions[subject] - pos(left, MARGIN);
         let extent = card.size + size(px(left + right), px(2. * MARGIN));
-        Bounds::new(corner, extent)
+        Some(Bounds::new(corner, extent))
     }
 
     fn frame_subject(&mut self, zoom: f32, window: &Window) -> bool {
-        let picture = self.picture();
+        let picture = self.picture().expect("a card");
         let view = window.viewport_size();
         let room = view - size(px(4. * MARK), px(4. * MARK));
         let fit = (room.width / picture.size.width).min(room.height / picture.size.height);
@@ -235,23 +267,14 @@ impl Editor {
         false
     }
 
-    fn crop(&self) -> ([i16; 2], [u16; 2]) {
-        let picture = self.picture();
+    fn crop(&self) -> Option<Bounds<Pixels>> {
+        let picture = self.picture()?;
         let corner = self.camera.project(picture.origin);
         let extent = self.camera.project_size(picture.size);
-        let whole = |v: Pixels| f32::from(v).round();
-        (
-            [whole(corner.x) as i16, whole(corner.y) as i16],
-            [whole(extent.width) as u16, whole(extent.height) as u16],
-        )
-    }
-
-    fn told(&self, error: Option<&str>) -> bool {
-        error.is_none_or(|error| {
-            self.problems()
-                .iter()
-                .any(|problem| problem.contains(error))
-        })
+        Some(Bounds::new(
+            corner.map(|v| v.round()),
+            extent.map(|v| v.round()),
+        ))
     }
 
     fn problems(&self) -> Vec<String> {

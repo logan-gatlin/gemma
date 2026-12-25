@@ -389,6 +389,8 @@ impl WirePath {
     }
 
     pub fn paint(&self, look: Look, origin: Pos, pen: &mut Pen) {
+        const RUBBER: [u32; 5] = [0x1b222c, 0x343c47, 0x566270, 0x707d8b, 0x94a1ae];
+        const MISFIT: [u32; 5] = [0x2c1312, 0x5c211c, 0x99362b, 0xd34f3e, 0xff8f7a];
         if self.points.len() < 2 {
             return;
         }
@@ -396,7 +398,8 @@ impl WirePath {
         let mut coat = |offset: f32, width: f32, color: u32, opacity: f32| {
             let mut ink = gpui::rgb(color);
             ink.a = opacity;
-            if !look.live && !look.selected && !look.hovered {
+            let marked = look.selected || look.hovered || look.misfit;
+            if !look.live && !marked {
                 let gray = (ink.r + ink.g + ink.b) * 0.28;
                 ink.r = gray;
                 ink.g = gray;
@@ -410,6 +413,7 @@ impl WirePath {
             edges[1].reverse();
             pen.ribbon(edges, ink);
         };
+        let rubber = if look.misfit { MISFIT } else { RUBBER };
         let r = cable::RADIUS;
         coat(1.7, 2. * r + 0.6, 0x000000, 0.32);
         if look.selected || look.hovered {
@@ -425,11 +429,11 @@ impl WirePath {
         let thin = if look.strands { cable::STRAND } else { r };
         for place in strands {
             let at = place * 2. * (r - thin);
-            coat(at, 2. * thin, 0x1b222c, 1.);
-            coat(at - thin * 0.12, thin * 1.72, 0x343c47, 1.);
-            coat(at - thin * 0.25, thin * 1.36, 0x566270, 1.);
-            coat(at - thin * 0.42, thin * 0.9, 0x707d8b, 1.);
-            coat(at - thin * 0.53, thin * 0.42, 0x94a1ae, 1.);
+            coat(at, 2. * thin, rubber[0], 1.);
+            coat(at - thin * 0.12, thin * 1.72, rubber[1], 1.);
+            coat(at - thin * 0.25, thin * 1.36, rubber[2], 1.);
+            coat(at - thin * 0.42, thin * 0.9, rubber[3], 1.);
+            coat(at - thin * 0.53, thin * 0.42, rubber[4], 1.);
         }
     }
 
@@ -613,6 +617,7 @@ impl WirePath {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Look {
     pub live: bool,
+    pub misfit: bool,
     pub selected: bool,
     pub hovered: bool,
     pub strands: bool,
@@ -621,6 +626,7 @@ pub(super) struct Look {
 impl Look {
     pub const LIVE: Self = Self {
         live: true,
+        misfit: false,
         selected: false,
         hovered: false,
         strands: false,

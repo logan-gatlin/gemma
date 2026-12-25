@@ -6,25 +6,28 @@ const kinds = { filters: [["Images", endings.Images]] };
 
 export default {
   name: "Image",
-  inputs: { file: input(string(), "") },
+  inputs: { file: input(string(), "", "The path of the picture.") },
   restart: ["file"],
-  outputs: { image: texture() },
-  async execute({ inputs: { file }, signal, watchFile }) {
+  outputs: { image: [texture(), "The picture in the file."] },
+  async execute({ inputs: { file }, signal, watchFile, report }) {
     if (!file?.trim()) return null;
-    const { data, ...size } = await readImage(watchFile(file), signal, file.trim());
+    const { data, brightest = 1, ...size } = await readImage(watchFile(file), signal, file.trim());
+    report({ brightest });
     return { image: createTexture(size, data) };
   },
   display(context) {
-    const { busy, error } = context, image = context.output("image");
+    const { brightest } = context.report ?? {}, above = !context.busy && brightest > 1 && context.output("image");
     return [
-      instruments.mount(instruments.picturePanel(image,
-        { width: 212, height, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
+      instruments.mount(instruments.picturePanel(context.output("image"), {
+        width: 212, height, sized: true,
+        paint: p => above && p.text(10, height - 7.5, `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, instruments.amber, 11, "start"),
+      }), {}, { image: height / 2 }),
       ui.textLine("file", { press: ui.file("file", kinds) }),
     ];
   },
 
-  description: "A picture from a file, such as a JPEG or PNG",
-  tags: ["photo", "picture", "file", "jpeg", "png", "webp", "gif", "bmp", "texture", "open", "import"],
+  description: "A picture from a file, such as a JPEG, PNG or EXR",
+  tags: ["photo", "picture", "file", "jpeg", "png", "webp", "gif", "bmp", "exr", "hdr", "hdri", "openexr", "radiance", "16 bit", "texture", "open", "import"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="2" y="3" width="14" height="12" rx="1.6"/><path d="m2.6 13.4 4-4.6 3 3.2 2.2-2 3.6 3.6"/><circle cx="11.8" cy="6.6" r="1" fill="currentColor"/>
   </svg>`,

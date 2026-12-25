@@ -24,7 +24,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Focus;\ninput depth: map;\ninput focus: f32 = 0;\ninput range: f32 = 0.1;\ninput fade: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depth, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
+            "source": "name Focus;\ninput depthMap: map, \"The depth map from Render, which says how far away each pixel is.\";\ninput focus: f32 = 0, \"How far from the camera the sharp part lies.\";\ninput range: f32 = 0.1, \"How deep the sharp part is.\";\ninput fade: f32 = 1, \"How far it takes to go from sharp to fully blurred.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depthMap, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
           }
         }
       ],

@@ -310,7 +310,7 @@ const instruments = (() => {
         ...within(right - room, edge, field), display: "Flex", align_items: "Center", justify_content: "End",
         text: { color, font_size: length(type), white_space: "Nowrap", font_features: { tnum: 1 } },
       },
-      ...(field && { edit: { ...field, text: print.edit } }),
+      ...(field && { edit: { ...field, ...typedAs(format, print) } }),
       ...(print.unit && { children: [suffix] }),
     };
   }

@@ -16,12 +16,12 @@ export default {
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
   </svg>`,
   inputs: {
-    drawing: role("optional", variadic(array(union(drawing(), literal(null))))),
-    width: input(number(), 1920),
-    height: input(number(), 1080),
-    resolution: input(number(), 1),
+    drawing: [role("optional", variadic(array(union(drawing(), literal(null))))), "A drawing to lay on the sheet, from back to front."],
+    width: input(number(), 1920, "How wide the sheet is."),
+    height: input(number(), 1080, "How high the sheet is."),
+    resolution: input(number(), 1, "How sharp the picture is, where 2 gives twice as many pixels each way."),
   },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The sheet as a picture."] },
   labels: { inputs: {
     drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i,
   } },
@@ -34,7 +34,7 @@ export default {
     return { image: picture(drawings, { width: pixels(width), height: pixels(height), scale }) };
   },
   display(context) {
-    const { ports } = context, { sample } = instruments, names = numbered(ports, "drawing"), image = context.output("image");
+    const { ports, error } = context, { sample } = instruments, names = numbered(ports, "drawing"), image = context.output("image");
     const sides = ["width", "height"].map(key => sample(context, key));
     const framed = !sides.includes(null), [width, height] = sides.map(length => max(1, length));
     const scale = framed ? min(field.width / width, field.height / height) : 0, w = width * scale, h = height * scale;
@@ -59,6 +59,7 @@ export default {
       draw.path("M6 80L80 6H88L6 88Z", { fill: "#ffffff16" });
       if (framed) draw.rect(x - 0.5, y - 0.5, w + 1, h + 1, { stroke: "#2b3336", strokeWidth: 1 });
       else p.note("—", { y: field.y + field.height / 2 });
+      if (error && !image) instruments.complain(p, error, table.width, 2 * field.y + field.height);
       for (const side of [-1, 1]) {
         draw.rect(table.width / 2 + side * 78 - 11, 164.5, 22, 8, { radius: 4, fill: "#1f2629" });
         draw.rect(table.width / 2 + side * 78 - 9.5, 165.5, 19, 5.5, { radius: 2.7, fill: gp.linear("#ffffff", "#7d8a8e") });

@@ -27,7 +27,10 @@ export function key(port, down, width) {
 
 export const keys = {
   config: { startPressed: false, resetPressed: false },
-  inputs: Object.fromEntries(ports.map(port => [port, role("optional", boolean())])),
+  inputs: {
+    start: [role("optional", boolean()), "Starts a run when this turns on, and repeats it while it stays on."],
+    reset: [role("optional", boolean()), "Stops the run and sets it back while this is on."],
+  },
   read: ({ inputs, config, previous, rises }) => ({
     held: inputs.start || config.startPressed,
     pressed: rises("start") || config.startPressed && !previous?.config.startPressed,

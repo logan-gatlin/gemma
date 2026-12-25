@@ -13,7 +13,7 @@
           "id": "shader",
           "kind": "@gemma/scene#surface-shader",
           "config": {
-            "source": "name Toon;\ninput shades: i32 = 3, 2 to 8;\ninput outline: f32 = 0.3, 0 to 1 %;\ninput ink: color = #14181d;\n\nfn shade(s: Surface) -> vec3f {\n  let light = brightnessOf(vec4f(s.lit, 1)) / max(brightnessOf(vec4f(s.color, 1)), 0.001);\n  let level = saturate(light) * f32(shades);\n  let soft = smoothstep(1 - fwidth(level), 1, fract(level));\n  let flat = (min(floor(level) + soft, f32(shades - 1)) + 0.5) / (f32(shades) - 0.5);\n  let edge = dot(s.normal, s.toEye);\n  let line = ink.a * saturate((outline - edge) / max(fwidth(edge), 0.0001));\n  return mix(s.color * linearRGB(vec3f(flat)), ink.rgb / max(ink.a, 0.001), line);\n}"
+            "source": "name Toon;\ninput shades: i32 = 3, 2 to 8, \"How many steps there are from dark to bright.\";\ninput outline: f32 = 0.3, 0 to 1 %, \"How thick the outline is, from 0 to 1.\";\ninput ink: color = #14181d, \"The color of the outline.\";\n\nfn shade(s: Surface) -> vec3f {\n  let light = brightnessOf(vec4f(s.lit, 1)) / max(brightnessOf(vec4f(s.color, 1)), 0.001);\n  let level = saturate(light) * f32(shades);\n  let soft = smoothstep(1 - fwidth(level), 1, fract(level));\n  let flat = (min(floor(level) + soft, f32(shades - 1)) + 0.5) / (f32(shades) - 0.5);\n  let edge = dot(s.normal, s.toEye);\n  let line = ink.a * saturate((outline - edge) / max(fwidth(edge), 0.0001));\n  return mix(s.color * linearRGB(vec3f(flat)), ink.rgb / max(ink.a, 0.001), line);\n}"
           }
         }
       ],

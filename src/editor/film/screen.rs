@@ -1,6 +1,7 @@
 use super::{BITS, MARK};
 use crate::shot::VIEW;
-use image::RgbImage;
+use gpui::{Bounds, Pixels, Point, px, size};
+use image::{DynamicImage, RgbImage, RgbaImage};
 use x11rb::{
     connection::Connection as _,
     protocol::xproto::{self, ConnectionExt as _},
@@ -36,29 +37,31 @@ impl Screen {
         Ok(Self { x11, window })
     }
 
-    pub fn read(
-        &self,
-        [x, y]: [i16; 2],
-        [width, height]: [u16; 2],
-    ) -> Result<RgbImage, Box<dyn std::error::Error>> {
+    pub fn read(&self, part: Bounds<Pixels>) -> Result<RgbImage, Box<dyn std::error::Error>> {
+        let [x, y] = [part.origin.x, part.origin.y].map(|v| f32::from(v) as i16);
+        let [width, height] = [part.size.width, part.size.height].map(|v| f32::from(v) as u16);
         let format = xproto::ImageFormat::Z_PIXMAP;
         let image = self
             .x11
             .get_image(format, self.window, x, y, width, height, !0)?
             .reply()?;
-        let (pixels, _) = image.data.as_chunks::<4>();
-        let rgb = pixels.iter().flat_map(|&[b, g, r, _]| [r, g, b]).collect();
-        RgbImage::from_raw(width.into(), height.into(), rgb).ok_or_else(|| "short image".into())
+        let mut pixels = image.data;
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            *pixel = [pixel[2], pixel[1], pixel[0], 255];
+        }
+        let image =
+            RgbaImage::from_raw(width.into(), height.into(), pixels).ok_or("short image")?;
+        Ok(DynamicImage::from(image).into_rgb8())
     }
 
     pub fn shows(&self, mark: impl Iterator<Item = bool>) -> bool {
-        let cell = MARK as u16;
-        let Ok(strip) = self.read([0, 0], [cell * (BITS + 1), cell]) else {
+        let strip = size(px(MARK * f32::from(BITS + 1)), px(MARK));
+        let Ok(strip) = self.read(Bounds::new(Point::default(), strip)) else {
             return false;
         };
         mark.enumerate().all(|(i, lit)| {
-            let center = (u32::from(cell) * i as u32 + u32::from(cell) / 2, 4);
-            (strip.get_pixel(center.0, center.1).0[0] > 127) == lit
+            let x = (i as f32 + 0.5) * MARK;
+            (strip.get_pixel(x as u32, MARK as u32 / 2).0[0] > 127) == lit
         })
     }
 }

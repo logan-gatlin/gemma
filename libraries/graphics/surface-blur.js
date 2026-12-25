@@ -10,12 +10,16 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M9 2V16" stroke-width="2"/><path d="M5.8 5.5V12.5M12.2 5.5V12.5" stroke-opacity=".5"/><path d="M2.8 7.5V10.5M15.2 7.5V10.5" stroke-opacity=".28"/>
   </svg>`,
-  inputs: { image: texture(), radius: input(number(), 20), threshold: input(number(), 0.1) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to smooth."],
+    radius: input(number(), 20, "How far each pixel spreads, in pixels."),
+    tolerance: input(number(), 0.1, "How different two pixels may be and still mix, from 0 to 1."),
+  },
+  outputs: { image: [texture(), "The smoothed picture."] },
   pixels: ["image"],
-  execute({ inputs: { image, radius, threshold } }) {
-    if ([image, radius, threshold].includes(null)) return null;
-    return { image: surface(image, radius, Math.max(0.02, Math.min(1, threshold))) };
+  execute({ inputs: { image, radius, tolerance } }) {
+    if ([image, radius, tolerance].includes(null)) return null;
+    return { image: surface(image, radius, Math.max(0.02, Math.min(1, tolerance))) };
   },
   actions: { pull },
   display(context) {
@@ -23,7 +27,7 @@ export default {
     return [
       ui.ports(instruments.picturePanel(output("image"), ring(ports, radius === null ? null : [radius, radius])), { input: "image", output: "image" }),
       ui.number("radius", { unit: "px", min: 0, step: 1 }),
-      ui.number("threshold", { format: "percentage", min: 0.02, max: 1 }),
+      ui.number("tolerance", { format: "percentage", min: 0.02, max: 1 }),
     ];
   },
 };

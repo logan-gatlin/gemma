@@ -63,9 +63,17 @@ export default {
     <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>
     <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
   </svg>`,
-  inputs: { path: path(), progress: input(number(), 0.5) },
+  inputs: {
+    path: [path(), "The path to follow."],
+    progress: input(number(), 0.5, "How far along the path to go, from 0 to 1."),
+  },
   outputs: {
-    position: vector(2), tangent: vector(2), normal: vector(2), transform: transform(2), distance: number(), length: number(),
+    position: [vector(2), "The place reached on the path."],
+    tangent: [vector(2), "The direction the path runs there."],
+    normal: [vector(2), "The direction straight away from the path there."],
+    transform: [transform(2), "The place and direction together, to put something on the path."],
+    distance: [number(), "How far that is from the start, along the path."],
+    length: [number(), "How long the whole path is."],
   },
   config: { square: 100 },
   view: ["square"],

@@ -29,8 +29,11 @@ export default {
   </svg>`,
   stateful: true,
   config: keys.config,
-  inputs: { duration: input(number(), 1), ...keys.inputs },
-  outputs: { progress: number() },
+  inputs: {
+    duration: input(number(), 1, "How long a run takes, in seconds."),
+    ...keys.inputs,
+  },
+  outputs: { progress: [number(), "How far the run has come, from 0 to 1."] },
   lasts: "duration",
   execute(context) {
     const { inputs: { duration }, previous, tick, simulationHz, saveState, rest } = context;

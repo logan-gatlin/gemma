@@ -26,15 +26,15 @@ export default {
     <path d="M2 16V9M2 16h7M5.5 12.5l8-8M9.3 4H14v4.7"/><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/>
   </svg>`,
   inputs: {
-    transform: union(transform(2), transform(3)),
-    point: input(union(vector(2), vector(3)), [0, 0, 0]),
+    transform: [union(transform(2), transform(3)), "The move to carry it through."],
+    point: input(union(vector(2), vector(3)), [0, 0, 0], "The point, direction or normal to carry."),
   },
   config: { kind: "Point", to: "To world" },
   validate: { kind: choice(...kinds), to: choice(...ways), point: value => value.length === 3 && value.every(Number.isFinite) },
   outputs({ shapes, connected }) {
     const through = connected.includes("transform") ? depths(shapes.transform) : [2];
     const unique = [...new Set(through.flatMap(depth => depth === 3 || !connected.includes("point") ? depth : lengths(shapes.point)))];
-    return { result: unique.length > 1 ? union(...unique.map(vector)) : vector(unique[0]) };
+    return { result: [unique.length > 1 ? union(...unique.map(vector)) : vector(unique[0]), "What it becomes."] };
   },
   all: ["point", "result"],
   execute({ inputs: { transform: through, point }, config: { kind, to }, connected }) {

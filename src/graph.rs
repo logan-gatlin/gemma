@@ -7,9 +7,11 @@ use thiserror::Error;
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
 mod groups;
+mod misfits;
 mod spread;
 
 pub use groups::{NodeGroup, Place, Routes};
+pub use misfits::Misfits;
 pub(crate) use spread::Level;
 
 pub const DEFAULT_SIMULATION_HZ: u32 = 120;
@@ -109,6 +111,33 @@ impl Node {
 pub struct Connection {
     pub from: Endpoint,
     pub to: Endpoint,
+    #[serde(default, skip_serializing_if = "Lost::is_empty")]
+    pub lost: Lost,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lost {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+impl Lost {
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Connection {
+    pub fn new(from: Endpoint, to: Endpoint) -> Self {
+        Self {
+            from,
+            to,
+            lost: Lost::default(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -128,7 +157,7 @@ fn some(cards: &[String]) -> String {
     words::list(cards.iter().cloned(), 3).unwrap_or_default()
 }
 
-#[derive(Debug, Error)]
+#[derive(Clone, Debug, PartialEq, Error)]
 pub enum GraphError {
     #[error("Simulation rate must be between 1 and {MAX_SIMULATION_HZ} Hz, got {0}.")]
     SimulationRate(u32),
@@ -144,29 +173,35 @@ pub enum GraphError {
     UnknownOutput(Endpoint),
     #[error("unknown input {0}")]
     UnknownInput(Endpoint),
-    #[error("{0} is not a numbered variadic input")]
-    InvalidPin(Endpoint),
     #[error("input {0} already has a connection")]
     DuplicateInput(Endpoint),
     #[error("cannot connect {from} to {to}, which is not on the same canvas")]
     Crossing { from: Endpoint, to: Endpoint },
     #[error("group {0:?} {1}")]
     Group(String, String),
-    #[error("{}", words::refusal(&.to.node, &.to.port, &.from.node, .expected, .actual))]
+    #[error("{}: {}", .to.node, words::refusal(&.to.node, &.to.port, .expected, .actual))]
     Mismatch {
         from: Endpoint,
         to: Endpoint,
         actual: Box<Shape>,
         expected: Box<Shape>,
     },
+    #[error("{message}")]
+    Complaint {
+        from: Endpoint,
+        to: Endpoint,
+        message: String,
+    },
     #[error("Feedback needs a finite, stable type. Check for recursive shapes in {}.", some(.0))]
     FeedbackType(Vec<String>),
 }
 
+#[derive(Clone)]
 pub(crate) struct Step<'a> {
     pub node: &'a Node,
     pub sources: BTreeMap<String, Endpoint>,
     pub open: BTreeSet<String>,
+    pub misfits: Misfits,
 }
 
 pub(crate) struct Group<'a> {
@@ -182,7 +217,16 @@ pub(crate) struct InputShapes {
     pub flat: Vec<String>,
 }
 
-impl Step<'_> {
+impl<'a> Step<'a> {
+    pub fn new(node: &'a Node) -> Self {
+        Self {
+            node,
+            sources: BTreeMap::new(),
+            open: BTreeSet::new(),
+            misfits: Misfits::new(),
+        }
+    }
+
     pub fn input_shapes(
         &self,
         interface: &Interface,
@@ -276,13 +320,9 @@ impl Graph {
         let mut steps = Vec::with_capacity(self.nodes.len());
         for (i, node) in self.nodes.iter().enumerate() {
             index.insert(node.id.as_str(), i);
-            steps.push(Step {
-                node,
-                sources: BTreeMap::new(),
-                open: BTreeSet::new(),
-            });
+            steps.push(Step::new(node));
         }
-        for Connection { from, to } in &self.connections {
+        for Connection { from, to, .. } in &self.connections {
             let Some(&target) = index.get(to.node.as_str()) else {
                 continue;
             };

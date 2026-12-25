@@ -519,7 +519,9 @@ impl Editor {
     fn request_samples(&mut self, cx: &mut Context<Self>) -> bool {
         self.depart(cx);
         let wire = self.hovered_wire.as_ref();
-        let source = wire.and_then(|wire| self.worker.snapshot.routes.source(&wire.from));
+        let snapshot = &self.worker.snapshot;
+        let wire = wire.filter(|wire| snapshot.misfit(&wire.to).is_none());
+        let source = wire.and_then(|wire| snapshot.routes.source(&wire.from));
         let source = source.cloned();
         let hand = match &self.drag {
             Some(Drag::Control(drag)) => Some(drag.gesture.target().node.as_str()),

@@ -36,8 +36,11 @@ export default {
   name: "Mix",
   config: { weights: {} },
   validate: { weights: weights => Object.values(weights).every(n => Number.isFinite(n) && n >= 0) },
-  inputs: { color: variadic(color()), weights: role("optional", array(number())) },
-  outputs: context => numbered(context.shapes, "color").length ? { mixed: color(seeThrough(context) ? 4 : 3) } : {},
+  inputs: {
+    color: [variadic(color()), "A color to mix in."],
+    weights: [role("optional", array(number())), "How much of each color goes in, instead of the faders."],
+  },
+  outputs: context => numbered(context.shapes, "color").length ? { mixed: [color(seeThrough(context) ? 4 : 3), "The mixed color."] } : {},
   labels: { inputs: { color: "Color" } },
   execute(context) {
     const { inputs, config } = context, names = numbered(inputs, "color"), wired = context.connected.includes("weights");

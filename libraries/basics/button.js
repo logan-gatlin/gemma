@@ -29,7 +29,7 @@ export default {
   name: "Button", description: "True while the button is pressed",
   tags: ["gate", "trigger", "manual"],
   config: { pressed: false },
-  outputs: { pressed: boolean() },
+  outputs: { pressed: [boolean(), "On while the button is held down."] },
   execute: ({ config }) => ({ pressed: config.pressed }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, plunger(config.pressed).cursor("pointer").onPress(ui.hold("pressed"))), { output: "pressed" })];

@@ -1,5 +1,5 @@
-import { any, instruments, one, role, ui } from "@gemma/core";
-import { blockOf, columnsOf, valueOf } from "./formats.js";
+import { instruments, literal, one, role, struct, ui, union } from "@gemma/core";
+import { blockOf, columnsOf, entryOf } from "./formats.js";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
 const words = width - gutter - names;
@@ -15,7 +15,7 @@ const known = new WeakMap();
 function typed(fields) {
   if (!known.has(fields)) {
     const titles = titlesOf(fields);
-    known.set(fields, fields.map((field, i) => ({ port: key(field), title: titles[i], value: valueOf(field.text) })));
+    known.set(fields, fields.map((field, i) => ({ port: key(field), title: titles[i], ...entryOf(field.text) })));
   }
   return known.get(fields);
 }
@@ -27,8 +27,11 @@ export default {
     if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts.";
     if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port.";
   },
-  inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), role("optional", one())])),
-  outputs: { record: any() },
+  inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), [role("optional", one()), "The value to keep under this name."]])),
+  outputs({ config: { fields }, shapes, connected }) {
+    const typeOf = ({ port, title, type }) => [title, connected.includes(port) ? union(shapes[port], literal(null)) : type];
+    return { record: [struct(Object.fromEntries(typed(fields).map(typeOf))), "All names and values together."] };
+  },
   labels({ config: { fields } }) {
     const titles = titlesOf(fields);
     return { inputs: Object.fromEntries(fields.map((field, i) => [key(field), titles[i]])) };

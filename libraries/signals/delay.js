@@ -6,8 +6,11 @@ export default {
   name: "Delay", description: "Pass every change on after a time",
   tags: ["wait", "feedback", "later", "lag", "transport"],
   delay: "delay",
-  inputs: { value: any(), delay: input(number(), 0.1) },
-  outputs: ({ shapes }) => ({ value: shapes.value }),
+  inputs: {
+    value: [any(), "The value to delay."],
+    delay: input(number(), 0.1, "How much later it comes out, in seconds."),
+  },
+  outputs: ({ shapes }) => ({ value: [shapes.value, "The value as it was that long ago."] }),
   execute: ({ forward }) => forward("value"),
   display: context => [
     ui.ports(hourglass(context.delayCycle(1.2)), { input: "value", output: "value" }),

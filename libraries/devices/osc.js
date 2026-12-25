@@ -10,8 +10,11 @@ export default {
   accent: "#ffb45c",
   name: "OSC", description: "Receive values from other programs and phones",
   tags: ["osc", "network", "udp", "touchosc", "message", "receive", "remote", "phone", "tablet", "learn", "input"],
-  inputs: { address: input(string(), "/value"), port: portInput(8000) },
-  outputs: { value: any() },
+  inputs: {
+    address: input(string(), "/value", "The name of the messages to listen for, such as /value."),
+    port: [portInput(8000), "The network port to listen on."],
+  },
+  outputs: { value: [any(), "What the last message said."] },
   connect({ watch, emit, complain }) {
     let stop, now;
     return ({ inputs: { address, port } }) => {

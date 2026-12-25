@@ -43,14 +43,18 @@ export default {
     <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
   </svg>`,
   inputs: {
-    text: string(),
-    position: input(vector(2), [0, 0]),
-    size: input(number(), 160),
-    leading: input(number(), 1.2),
-    tracking: input(number(), 0),
-    color: input(color(), [0, 0, 0]),
+    text: [string(), "The text to set."],
+    position: input(vector(2), [0, 0], "Where the text stands."),
+    size: input(number(), 160, "How large the letters are."),
+    leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
+    tracking: input(number(), 0, "How much room is added between letters, in thousandths of their size."),
+    color: input(color(), [0, 0, 0], "The color of the letters."),
   },
-  outputs: { drawing: drawing(), path: path(), textPieces: pieces() },
+  outputs: {
+    drawing: [drawing(), "The finished text."],
+    path: [path(), "The outlines of the letters."],
+    textPieces: [pieces(), "The letters, words or lines, one by one."],
+  },
   config: { weight: "Regular", align: "Center", unit: "Letters", square: 100 },
   view: ["square"],
   validate: {

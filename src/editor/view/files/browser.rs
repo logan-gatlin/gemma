@@ -40,7 +40,9 @@ const SHAPE: Shape = Shape {
 };
 const LOOK: Duration = Duration::from_millis(500);
 const LARGEST: u64 = 128 << 20;
-const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "json"];
+const PICTURES: [&str; 10] = [
+    "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "json",
+];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
 pub(in crate::editor) enum BrowserEvent {

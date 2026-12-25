@@ -1,5 +1,5 @@
-import { any, array, boolean, clamp, color, gp, instruments, literal, number, string, struct, ui, union } from "@gemma/core";
-import { blockOf, clear, columnsOf, kindOf, recordsOf } from "./formats.js";
+import { any, array, clamp, gp, instruments, struct, ui } from "@gemma/core";
+import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf } from "./formats.js";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
 const page = rows * pitch, inner = width - gutter - side;
@@ -7,23 +7,20 @@ const page = rows * pitch, inner = width - gutter - side;
 const isPlace = n => Number.isInteger(n) && n >= 0;
 const isTexts = list => Array.isArray(list) && list.every(text => typeof text === "string");
 const sides = { number: "Right", comma: "Right", truth: "Center" };
-const types = { number: number(), comma: number(), truth: boolean(), color: color(3), glass: color(4), text: string() };
 
 const reads = words => {
-  const kind = kindOf(1, () => words, clear, true);
-  return kind === "comma" ? "number" : kind;
+  const kind = kindOf(1, () => words, clear);
+  return { comma: "number", glass: "color" }[kind] ?? kind;
 };
 
 function columnAt(rows, k) {
-  const kind = kindOf(rows.length, i => rows[i][k], clear, true), side = sides[kind], gaps = rows.some(row => !row[k]);
-  if (kind === "color") return { kind: rows.some(row => [5, 9].includes(row[k]?.length)) ? "glass" : kind, wanted: kind, gaps };
+  const kind = kindOf(rows.length, i => rows[i][k], clear), side = sides[kind], gaps = rows.some(row => !row[k]);
+  if (kind === "color" || kind === "glass") return { kind, wanted: "color", gaps };
   if (kind !== "text") return { kind, side, gaps };
   const found = Map.groupBy(rows.map(row => row[k]).filter(Boolean).map(reads), kind => kind), count = found.values().reduce((sum, { length }) => sum + length, 0);
   const [wanted] = [...found].find(([, { length }]) => length > count / 2) ?? [];
   return { kind, gaps, empty: !count, loose: found.size > 1 || !count, wanted: wanted === kind ? undefined : wanted };
 }
-
-const typeOf = ({ kind, gaps, loose }) => loose ? any() : gaps ? union(types[kind], literal(null)) : types[kind];
 
 const known = new WeakMap();
 function columnsIn(table) {
@@ -51,7 +48,8 @@ export default {
   },
   outputs({ config: { table } }) {
     const titles = columnsOf(table.names);
-    return { data: array(struct(Object.fromEntries(columnsIn(table).map((column, k) => [titles[k], typeOf(column)])))) };
+    const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
+    return { data: [array(record), "One record for each row, with the columns as names."] };
   },
   execute: ({ config: { table } }) => ({ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }),
   actions: {

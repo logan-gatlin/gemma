@@ -32,8 +32,11 @@ export default {
   accent: "#c5acff",
   name: "Equals", description: "Test whether two values match",
   tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
-  inputs: { a: one(), b: one() },
-  outputs: { result: boolean() },
+  inputs: {
+    a: [one(), "The first value."],
+    b: [one(), "The value that should match it."],
+  },
+  outputs: { result: [boolean(), "Whether both are the same."] },
   execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),
   display: context => [instruments.mount(ui.fixed(width, height, lamps(context.output("result"))), { a, b }, { result: y })],
 };

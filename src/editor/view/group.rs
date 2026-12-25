@@ -104,7 +104,11 @@ impl Editor {
             Some(Thread {
                 from: view.project(from),
                 to: view.project(to),
-                lit: self.flows(wire),
+                ink: match snapshot.misfit(&wire.to) {
+                    Some(_) => RED,
+                    None if self.flows(wire) => MINT,
+                    None => glimpse::DULL,
+                },
                 strands: self.worker.snapshot.lists.carried(&wire.to),
             })
         });
@@ -116,7 +120,9 @@ impl Editor {
     }
 
     pub(super) fn flows(&self, wire: &Connection) -> bool {
-        let source = self.worker.snapshot.routes.source(&wire.from);
+        let snapshot = &self.worker.snapshot;
+        let source = snapshot.routes.source(&wire.from);
+        let source = source.filter(|_| snapshot.misfit(&wire.to).is_none());
         source.is_some_and(|source| self.worker.previews.flowing.contains(source))
     }
 

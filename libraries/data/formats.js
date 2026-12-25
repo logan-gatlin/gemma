@@ -1,4 +1,4 @@
-import { withGaps } from "@gemma/core";
+import { any, boolean, color, literal, number, string, union, withGaps } from "@gemma/core";
 
 export const forms = ["JSON", "CSV", "XML"];
 
@@ -123,7 +123,11 @@ const readers = {
   text: words => words,
 };
 
-export function kindOf(count, cell, comma, colors) {
+const types = { number: number(), comma: number(), truth: boolean(), color: color(3), glass: color(4), text: string() };
+
+export const typeOf = (kind, gaps) => gaps ? union(types[kind], literal(null)) : types[kind];
+
+export function kindOf(count, cell, comma) {
   let filled = false;
   const all = kind => {
     for (let i = 0; i < count; i++) {
@@ -133,8 +137,10 @@ export function kindOf(count, cell, comma, colors) {
     }
     return true;
   };
-  const kind = all(plain) ? "number" : comma && all(comma) ? "comma" : all(truth) ? "truth" : colors && all(shade) ? "color" : "text";
-  return filled ? kind : "text";
+  const kind = all(plain) ? "number" : comma && all(comma) ? "comma" : all(truth) ? "truth" : all(shade) ? "color" : "text";
+  if (!filled) return "text";
+  if (kind === "color") for (let i = 0; i < count; i++) if ([5, 9].includes(cell(i)?.length)) return "glass";
+  return kind;
 }
 
 function separatorOf(text) {
@@ -223,7 +229,10 @@ export function recordsOf(names, rows, kinds) {
   });
 }
 
-export const valueOf = text => text ? readers[kindOf(1, () => text, clear)](text) : null;
+export function entryOf(text) {
+  const kind = kindOf(1, () => text, clear);
+  return text ? { type: types[kind], value: readers[kind](text) } : { type: any(), value: null };
+}
 
 export function blockOf(text) {
   if (!/[\n\t]/.test(text)) return [[text.trim()]];

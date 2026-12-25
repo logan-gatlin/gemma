@@ -187,6 +187,10 @@ pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + us
         .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into())
 }
 
+pub(super) fn complaint(why: &str) -> Div {
+    label(why.to_owned()).text_color(rgb(RED))
+}
+
 pub(super) fn tip() -> Div {
     div()
         .px(px(9.))

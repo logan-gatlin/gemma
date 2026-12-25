@@ -145,13 +145,15 @@ impl Take {
     }
 }
 
-pub fn command(args: impl Iterator<Item = String>) -> Result<Vec<Scene>, i32> {
+pub type Scenes = Box<dyn Iterator<Item = Scene>>;
+
+pub fn command(args: impl Iterator<Item = String>) -> Result<Scenes, i32> {
     let args: Vec<_> = args.collect();
     if args.first().is_some_and(|arg| arg == FILM) {
         let scenes = std::io::stdin().lines().map_while(Result::ok);
-        return Ok(scenes
-            .map(|line| serde_json::from_str(&line).expect("a scene from gemma shot"))
-            .collect());
+        return Ok(Box::new(scenes.map(|line| {
+            serde_json::from_str(&line).expect("a scene from gemma shot")
+        })));
     }
     Err(match run(args) {
         Ok(true) => 0,
@@ -197,25 +199,21 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     let cores = thread::available_parallelism().map_or(1, usize::from);
     let jobs = options
         .jobs
-        .unwrap_or_else(|| (cores / 3).clamp(1, 6).min(scenes.len().div_ceil(3)))
+        .unwrap_or_else(|| (cores / 2).clamp(1, 12).min(scenes.len().div_ceil(3)))
         .min(scenes.len());
     let threads = (cores / jobs).clamp(1, 8);
     let library = scene::library(&scenes).map_err(|e| format!("Cannot write a node: {e}"))?;
 
-    let mut shares = vec![VecDeque::new(); jobs];
-    for (i, scene) in scenes.iter().enumerate() {
-        shares[i % jobs].push_back(scene.clone());
-    }
+    let set = Set {
+        driver,
+        threads,
+        library: library.path(),
+        scenes: Mutex::new(scenes.iter().cloned().collect()),
+    };
     let takes = Mutex::new(vec![]);
     thread::scope(|scope| {
-        for share in shares {
-            let set = Set {
-                driver,
-                threads,
-                library: library.path(),
-            };
-            let takes = &takes;
-            scope.spawn(move || film(share, &set, &|take| takes.lock().unwrap().push(take)));
+        for _ in 0..jobs {
+            scope.spawn(|| film(&set, &|take| takes.lock().unwrap().push(take)));
         }
     });
     let mut takes = takes.into_inner().unwrap();
@@ -274,12 +272,20 @@ struct Set<'a> {
     driver: &'a Path,
     threads: usize,
     library: &'a Path,
+    scenes: Mutex<VecDeque<Scene>>,
 }
 
-fn film(mut scenes: VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) {
-    while !scenes.is_empty() {
-        if let Err(error) = shoot(&mut scenes, set, done)
-            && let Some(scene) = scenes.pop_front()
+impl Set<'_> {
+    fn next(&self) -> Option<Scene> {
+        self.scenes.lock().unwrap().pop_front()
+    }
+}
+
+fn film(set: &Set, done: &dyn Fn(Take)) {
+    while let Some(scene) = set.next() {
+        let mut scene = Some(scene);
+        if let Err(error) = shoot(&mut scene, set, done)
+            && let Some(scene) = scene
         {
             done(Take {
                 name: scene.name,
@@ -330,7 +336,7 @@ fn software_vulkan() -> Option<PathBuf> {
         })
 }
 
-fn shoot(scenes: &mut VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<(), String> {
+fn shoot(scene: &mut Option<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<(), String> {
     let (_server, display) = display()?;
     let program = env::current_exe().map_err(|e| e.to_string())?;
     let log = tempfile::tempfile().map_err(|e| e.to_string())?;
@@ -353,21 +359,25 @@ fn shoot(scenes: &mut VecDeque<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result
     let mut input = editor.stdin.take().unwrap();
     let output = editor.stdout.take().unwrap();
     let mut editor = Running(editor);
-    let before = scenes.len();
-    for scene in scenes.iter() {
+    let mut send = |scene: &Scene| {
         let _ = writeln!(input, "{}", serde_json::to_string(scene).unwrap());
-    }
-    drop(input);
+    };
+    scene.iter().for_each(&mut send);
+    let mut drawn = false;
     for line in BufReader::new(output).lines().map_while(Result::ok) {
         let Ok(take) = serde_json::from_str::<Take>(&line) else {
             continue;
         };
-        scenes.pop_front();
         done(take);
+        drawn = true;
+        *scene = set.next();
+        let Some(scene) = scene else {
+            return Ok(());
+        };
+        send(scene);
     }
-    if scenes.is_empty()
-        || scenes.len() < before && editor.0.wait().is_ok_and(|status| status.success())
-    {
+    if drawn && editor.0.wait().is_ok_and(|status| status.success()) {
+        set.scenes.lock().unwrap().extend(scene.take());
         return Ok(());
     }
     Err(format!("The editor stopped.\n{}", tail(log)))

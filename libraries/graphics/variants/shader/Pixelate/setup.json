@@ -14,7 +14,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Pixelate;\ninput image: picture;\ninput pixel: f32 = 24, 1 to 200 px;\n\nfn draw(at: vec2f) -> vec4f {\n  let block = max(pixel, 1);\n  let corner = floor((at - size / 2) / block) * block + size / 2;\n  var sum = vec4f(0);\n  for (var y = 0; y < 8; y++) {\n    for (var x = 0; x < 8; x++) {\n      sum += look(image, clamp(corner + block * (vec2f(f32(x), f32(y)) + 0.5) / 8, vec2f(0), size));\n    }\n  }\n  return sum / 64;\n}"
+            "source": "name Pixelate;\ninput image: picture, \"The picture to turn into blocks.\";\ninput pixel: f32 = 24, 1 to 200 px, \"How large each block is, in pixels.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let block = max(pixel, 1);\n  let corner = floor((at - size / 2) / block) * block + size / 2;\n  var sum = vec4f(0);\n  for (var y = 0; y < 8; y++) {\n    for (var x = 0; x < 8; x++) {\n      sum += look(image, clamp(corner + block * (vec2f(f32(x), f32(y)) + 0.5) / 8, vec2f(0), size));\n    }\n  }\n  return sum / 64;\n}"
           }
         }
       ],

@@ -78,9 +78,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
     <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>
   </svg>`,
-  inputs: { image: texture(), radius: input(union(number(), vector(2)), 20) },
+  inputs: {
+    image: [texture(), "The picture to soften."],
+    radius: input(union(number(), vector(2)), 20, "How far each pixel spreads, in pixels."),
+  },
   validate: { radius: number() },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The softened picture."] },
   pixels: ["image"],
   execute({ inputs: { image, radius } }) {
     if (!image || radius === null) return null;

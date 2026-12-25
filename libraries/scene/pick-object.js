@@ -41,12 +41,17 @@ export default {
   </svg>`,
   stateful: true,
   inputs: {
-    camera: role("override", cameraShape),
-    objects: thingsShape,
-    position: input(vector(2), [0, 0]),
-    windowSize: role("optional", vector(2)),
+    camera: [role("override", cameraShape), "The camera to look through."],
+    objects: [thingsShape, "The objects to choose among."],
+    position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
+    windowSize: [role("optional", vector(2)), "The size of the window that the position belongs to."],
   },
-  outputs: { object: number(), copy: number(), position: vector(3), over: boolean() },
+  outputs: {
+    object: [number(), "Which object lies under the point, counted from 0."],
+    copy: [number(), "Which copy of that object lies under the point, counted from 0."],
+    position: [vector(3), "The place in space that was hit."],
+    over: [boolean(), "Whether there is an object under the point."],
+  },
   execute({ inputs, connected, changed, previous, saveState, report, rest }) {
     const { objects, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
     if (![camera, objects, position].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), report(null), null;

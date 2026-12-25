@@ -686,7 +686,7 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
     assert!(ended <= time + 1. && time <= now() + 1.);
     live.reset().unwrap();
     let [at, five] = [Duration::from_millis(20), Duration::from_secs(5)];
-    live.rehearse_to(at, five).unwrap();
+    live.rehearse_to(at, five, false).unwrap();
     assert_eq!(read(&mut live), 5020.);
 }
 

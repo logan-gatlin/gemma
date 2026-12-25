@@ -25,11 +25,15 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.5 3.5h7M2.5 14.5h13M5.5 3.5L2.5 14.5M12.5 3.5l3 11"/>
   </svg>`,
-  inputs: { progress: number(), toLow: input(either, 0), toHigh: input(either, 1) },
+  inputs: {
+    progress: [number(), "Where to go between the two ends, from 0 to 1."],
+    toLow: input(either, 0, "What comes out when Progress is 0."),
+    toHigh: input(either, 1, "What comes out when Progress is 1."),
+  },
   outputs({ shapes, connected }) {
-    const kinds = Object.keys(ends).filter(key => connected.includes(key)).map(key => members(shapes[key]));
-    if (kinds.some(kind => kind.every(shape => shape === sound()))) return { result: sound() };
-    return { result: kinds.flat().includes(any()) ? any() : kinds.flat().includes(sound()) ? either : number() };
+    const kinds = Object.keys(ends).filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
+    const result = kinds.some(kind => kind.every(shape => shape === sound())) ? sound() : may(any()) ? any() : may(sound()) ? either : number();
+    return { result: [result, "The value between the two ends."] };
   },
   labels: { inputs: ends },
   execute({ inputs }) {

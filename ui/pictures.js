@@ -2,12 +2,16 @@ function pictures() {
   const rim = 5, size = { width: 266, height: 154 };
 
   function complain(p, text, width, height) {
-    const lines = [""], type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
-    if (width < 120) lines[0] = "Failed";
-    else for (const word of text.split("\n")[0].split(" ")) {
-      const line = lines.at(-1);
-      if (line && type * instruments.measure(line + " " + word) > width - 20) lines.push(word);
-      else lines[lines.length - 1] = line ? line + " " + word : word;
+    const type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
+    const broken = room => text.split("\n")[0].split(" ").reduce((lines, word) => {
+      const line = lines.at(-1) && lines.at(-1) + " " + word;
+      return line && type * instruments.measure(line) <= room ? lines.with(-1, line) : [...lines, word];
+    }, []);
+    let lines = width < 120 ? ["Failed"] : broken(width - 20);
+    for (let room = width - 40; width >= 120 && lines.length > 1 && room > width / 3; room -= 20) {
+      const even = broken(room);
+      if (even.length > lines.length) break;
+      lines = even;
     }
     const shown = lines.slice(0, most);
     if (shown.length < lines.length) shown[most - 1] += " …";
@@ -20,8 +24,13 @@ function pictures() {
   const extent = (picture, gray = false) => picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") +
     picture.texture.width + " × " + picture.texture.height;
 
+  function faultOf(picture) {
+    const media = globalThis[Symbol.for("gemma.media")];
+    return picture ? media.mediaError(picture) : media.nodeError();
+  }
+
   function picturePanel(picture, {
-    note = "—", width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, paint, grips = [], fault = picture && globalThis[Symbol.for("gemma.core")].mediaError(picture),
+    note = "—", width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, paint, grips = [], of = picture, fault = faultOf(of),
   } = {}) {
     const room = height - foot;
     return ui.fixed(width, height, instruments.face(width, height, p => {
@@ -34,5 +43,5 @@ function pictures() {
     }).children(fault ? [] : grips));
   }
 
-  return { picturePanel, complain, extent };
+  return { picturePanel, complain, faultOf, extent };
 }

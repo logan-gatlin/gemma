@@ -75,13 +75,13 @@ export default {
     choices: values => Array.isArray(values) && values.length >= 2 && values.every(v => v === null),
   },
   inputs: {
-    index: role("override", union(boolean(), number())),
-    case: variadic(any(), { items: "choices", min: 2 }),
+    index: [role("override", union(boolean(), number())), "Which value passes, counted from 0 at the top."],
+    case: [variadic(any(), { items: "choices", min: 2 }), "A picture, number or anything else that the switch can let through."],
   },
   labels: { inputs: { case: i => String(i) } },
   outputs({ shapes, connected }) {
     const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
-    return { selected: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
+    return { selected: [cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen."] };
   },
   execute({ config, inputs, connected, forward }) {
     const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);

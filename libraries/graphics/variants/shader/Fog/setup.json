@@ -20,7 +20,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Fog;\ninput image: picture;\ninput depthMap: map = 0;\ninput start: f32 = 800, 0 to 5000 px;\ninput end: f32 = 2000, 0 to 10000 px;\ninput fog: color = #c3cfd9;\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
+            "source": "name Fog;\ninput image: picture, \"The picture to put fog in.\";\ninput depthMap: map = 0, \"The depth map from Render, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
           }
         },
         {

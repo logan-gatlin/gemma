@@ -1,8 +1,10 @@
+use super::palette::ORANGE;
 use super::writing::Writing;
 use super::*;
 use crate::editor::controls::{
     ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
 };
+use crate::editor::digits::Digits;
 use crate::editor::display::{Language, Page, Widget, legible};
 use crate::editor::layout::WidgetLayout;
 use gpui::ContentMask;
@@ -108,9 +110,13 @@ fn typed_line(
     let marked = entry.buffer.marked.clone();
     let caret = entry.caret.clone();
     let laid = entry.laid.clone();
-    let swept = entry.sweep.is_some().then(|| cx.weak_entity());
+    let editor = cx.weak_entity();
+    let sweeps = entry.sweep.is_some();
+    let dial = entry.dial().filter(|_| live && !sweeps);
+    let held = entry.laid.clone();
     canvas(
         move |bounds, window, _| {
+            let pointer = window.mouse_position();
             let style = window.text_style();
             let font = style.font_size.to_pixels(window.rem_size());
             let run = style.to_run(text.len());
@@ -135,17 +141,27 @@ fn typed_line(
             let ends = original.grapheme_indices(true).map(|(at, _)| at);
             let ends = ends.chain([original.len()]);
             let ends = ends.map(|at| (at, line.x_for_index(places[at]))).collect();
-            *laid = Some(Laid {
+            let laid = laid.insert(Laid {
                 field: bounds,
                 left,
                 shift,
                 ends,
             });
-            (line, left, font, cursor, places)
+            let points = move |laid: &Laid, at: Pos| {
+                let near = at.y > bounds.top() - font && at.y < bounds.bottom() + font;
+                let place = dial
+                    .as_ref()
+                    .filter(|_| near)?
+                    .place(laid, &original, at.x)?;
+                Some(laid.seat(&Digits::of(&original)?, place))
+            };
+            let seat = points(laid, pointer);
+            (line, left, font, cursor, places, seat, points)
         },
-        move |bounds, (line, left, font, cursor, places), window, cx| {
+        move |bounds, (line, left, font, cursor, places, seat, points), window, cx| {
             let mut mask = ContentMask { bounds };
-            mask.bounds.size.width += cursor;
+            let end = seat.map_or(px(0.), |(_, end)| end - bounds.right());
+            mask.bounds.size.width += cursor.max(end);
             let color = window.text_style().color;
             window.with_content_mask(Some(mask), |window| {
                 let height = (font * 1.3).min(bounds.size.height);
@@ -170,6 +186,11 @@ fn typed_line(
                         window.paint_quad(fill(line, color));
                     }
                 }
+                if let Some((from, to)) = seat {
+                    let origin = point(from, top + height - cursor * 1.5);
+                    let mark = Bounds::new(origin, size(to - from, cursor * 1.5));
+                    window.paint_quad(fill(mark, rgb(ORANGE)));
+                }
                 let _ = line.paint(
                     point(left, top),
                     height,
@@ -179,10 +200,19 @@ fn typed_line(
                     cx,
                 );
             });
-            if let Some(editor) = swept {
+            if live {
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                    if phase.capture() {
-                        let _ = editor.update(cx, |this, cx| this.sweep_entry(e, cx));
+                    let laid = held.borrow();
+                    let moved = |laid: &Laid| points(laid, e.position) != seat;
+                    let turns = laid.as_ref().is_some_and(moved);
+                    drop(laid);
+                    if phase.capture() && (sweeps || turns) {
+                        let _ = editor.update(cx, |this, cx| {
+                            this.sweep_entry(e, cx);
+                            if turns {
+                                cx.notify();
+                            }
+                        });
                     }
                 });
             }
@@ -321,6 +351,19 @@ impl Editor {
                     cx.stop_propagation();
                 }),
             )
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                if this
+                    .controls
+                    .entry
+                    .as_ref()
+                    .is_some_and(|entry| entry.target.numeric())
+                {
+                    let lines = e.delta.pixel_delta(px(28.)).y / px(84.);
+                    this.turn_digit(e.position.x, lines);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
                 let left = this.controls.entry.as_ref().is_some_and(&active);
                 if left && this.choices().is_none() {
@@ -337,6 +380,13 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Div {
         let whole = (field.clone(), text.clone());
+        let rect = Rc::new(Cell::new(Bounds::default()));
+        let layout = rect.clone();
+        let element = element.child(
+            canvas(move |bounds, _, _| layout.set(bounds), |_, _, _, _| {})
+                .absolute()
+                .inset_0(),
+        );
         let element = element.on_mouse_down(
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -361,14 +411,14 @@ impl Editor {
                     this.drag = Some(Drag::Control(Box::new(ControlDrag {
                         travel: this.cursor.begin(window, cx),
                         sent: None,
-                        gesture: Gesture::Scrub {
+                        gesture: Gesture::Draw {
                             field: field.clone(),
-                            turn: false,
-                            start: e.position,
-                            pull: Default::default(),
+                            press: e.position,
                             click: Some(text.clone()),
+                            from: 0.,
+                            fine: 1.,
                         },
-                        bounds: Bounds::new(e.position, size(px(1.), px(1.))),
+                        bounds: rect.get(),
                     })));
                 }
                 this.controls.entry = (!numeric).then(|| Entry {

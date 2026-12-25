@@ -90,8 +90,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
     <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>
   </svg>`,
-  inputs: { image: texture(), ...Object.fromEntries(keys.map(key => [key, input(array(vector(2)), straight)])) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to change."],
+    ...Object.fromEntries(keys.map(key =>
+      [key, input(array(vector(2)), straight, `The curve for ${key === "all" ? "all colors together" : key}, as points from 0 to 1.`)])),
+  },
+  outputs: { image: [texture(), "The changed picture."] },
   config: { channel: "All", selected: 1 },
   view: ["channel", "selected"],
   validate: { channel: union(...names.map(name => literal(name))), selected: integer({ min: 0 }) },

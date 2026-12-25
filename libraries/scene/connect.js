@@ -36,11 +36,15 @@ export default {
     <path d="M4 5 13.5 3.5 10.5 10 4.5 14.5 4 5 10.5 10 15 14.5" stroke-opacity=".6"/>
     <g fill="currentColor" stroke="none"><circle cx="4" cy="5" r="1.9"/><circle cx="13.5" cy="3.5" r="1.9"/><circle cx="10.5" cy="10" r="1.9"/><circle cx="4.5" cy="14.5" r="1.9"/><circle cx="15" cy="14.5" r="1.9"/></g>
   </svg>`,
-  inputs: { points: union(spots, array(spot)), distance: input(number(), 100), width: input(number(), 2) },
+  inputs: {
+    points: [union(spots, array(spot)), "The points to join."],
+    distance: input(number(), 100, "How far apart two points may be and still be joined."),
+    width: input(number(), 2, "How thick the lines are."),
+  },
   when: { distance: { mode: "Near" } },
   config: { mode: "Near", view: home },
   validate: { mode: choice(...modes), view: angles },
-  outputs: { lines: linesShape },
+  outputs: { lines: [linesShape, "The lines, for Render or Object."] },
   pixels: [],
   execute({ inputs: { points, distance, width }, config: { mode, view }, connected: wired, report }) {
     if (width === null || mode === "Near" && distance === null) return null;

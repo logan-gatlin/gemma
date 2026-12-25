@@ -32,7 +32,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
-    document::{Batch, Brought, Document, Loose, Refusal},
+    document::{Batch, Brought, Document, Loose, Misplaced, Refusal},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -61,6 +61,7 @@ pub struct Snapshot {
     pub brought: Vec<Batch>,
     pub interfaces: Interfaces,
     pub routes: Routes,
+    pub misfits: Misplaced,
     pub insides: HashMap<String, Inside>,
     pub lists: Lists,
     pub port_cap: Arc<Drawing>,
@@ -78,6 +79,7 @@ impl Snapshot {
             nodes: Self::places(&doc.graph),
             loose: doc.loose.clone(),
             brought: doc.batches(),
+            misfits: doc.misfits(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
             lists: Lists::new(&doc.graph, &interfaces, &routes),
             interfaces,
@@ -90,6 +92,10 @@ impl Snapshot {
         (graph.nodes.iter().enumerate())
             .map(|(i, node)| (node.id.clone(), i))
             .collect()
+    }
+
+    pub fn misfit(&self, end: &Endpoint) -> Option<&str> {
+        Some(self.misfits.get(&end.node)?.get(&end.port)?)
     }
 
     pub fn node(&self, id: &str) -> Option<&gemma::Node> {
@@ -143,7 +149,7 @@ pub enum Edit {
     Swap(String, String, Pos),
     Paste(Box<Paste>),
     Fit(Box<Fit>),
-    Plug(Box<Edit>, WireSource),
+    Plug(Box<Edit>, Vec<WireSource>),
     Reset(Vec<String>),
     Trash(String),
     Publish(Destination, String),
@@ -189,6 +195,13 @@ enum Trace {
 pub type Coming<'a> = (&'a str, Option<&'a Arc<Saved>>, Pos);
 
 impl Edit {
+    pub fn adding(canvas: Option<String>, kind: String, at: Pos) -> Self {
+        match canvas {
+            Some(group) => Self::AddTo(group, kind, at),
+            None => Self::Add(kind, at),
+        }
+    }
+
     fn lasts(&self) -> bool {
         match self {
             Self::Transport(_) | Self::Trash(_) => false,
@@ -201,7 +214,7 @@ impl Edit {
         match self {
             Self::Transport(Command::Play) => Some(true),
             Self::Transport(
-                Command::Pause | Command::Step | Command::Seek(_) | Command::Overflow,
+                Command::Pause | Command::Step | Command::Rehearse { .. } | Command::Overflow,
             ) => Some(false),
             _ => None,
         }
@@ -461,9 +474,9 @@ fn layouts(
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let _span = gemma::profiler::span("edit");
-    let (edit, wire) = match edit {
-        Edit::Plug(edit, wire) => (*edit, Some(wire)),
-        edit => (edit, None),
+    let (edit, wires) = match edit {
+        Edit::Plug(edit, wires) => (*edit, wires),
+        edit => (edit, vec![]),
     };
     let checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
@@ -500,7 +513,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::SimulationHz(hz) => {
             let mut graph = doc.graph.clone();
             graph.simulation_hz = hz;
-            doc.commit(graph, false)
+            doc.commit(graph)
         }
         Edit::Publish(dest, source) => {
             changed = !matches!(dest, Destination::Text(_));
@@ -586,7 +599,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .map(|settings| edited.checked = settings)
             .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
-    if let Some(wire) = wire {
+    for wire in wires {
         let added = edited.added.as_ref().map(|(id, _)| &**id);
         let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
         let card = added.or_else(fitted).filter(|_| result.is_ok());
@@ -597,7 +610,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 None
             }
         });
-        edited.seated = Some(Box::new((wire, seated)));
+        edited
+            .seated
+            .get_or_insert_with(|| Box::new((wire, seated)));
     }
     changed &= result.is_ok();
     if let Some(before) = before {
@@ -1160,7 +1175,7 @@ fn serve(
             | Job::Wake
             | Job::Edit(
                 _,
-                Edit::Transport(Command::Reset | Command::Seek(_) | Command::Overflow),
+                Edit::Transport(Command::Reset | Command::Rehearse { .. } | Command::Overflow),
             ) => None,
             Job::Edit(at, _) => Some(*at),
             _ => Some(Instant::now()),
@@ -2200,6 +2215,15 @@ impl Worker {
         reached
     }
 
+    pub fn look_at_feeders(&mut self, id: &str) {
+        let wires = self.snapshot.graph.connections.iter();
+        let wires = wires.filter(|wire| wire.to.node == id);
+        let sources = wires.filter_map(|wire| self.snapshot.routes.source(&wire.from));
+        let feeders = sources.map(|source| source.node.clone()).collect();
+        self.needs_layout = true;
+        self.owe_faces(Some(feeders));
+    }
+
     fn owe_faces(&mut self, nodes: Option<HashSet<String>>) {
         self.touched = self.touched.take().zip(nodes).map(|(mut all, more)| {
             all.extend(more);
@@ -2884,13 +2908,15 @@ mod tests {
         };
         assert_eq!(
             note.as_ref().map(|note| &*note.text),
-            Some("Left out 1 setting and 1 cable that no longer fit.")
+            Some("Left out 1 setting that no longer fits.")
         );
         worker.receive(reply).unwrap();
         assert!(worker.can_save());
         let graph = &worker.snapshot.graph;
         assert!(graph.nodes[0].config.keys().eq(["value"]));
-        assert!(graph.connections.is_empty());
+        assert_eq!(graph.connections.len(), 1);
+        let why = worker.snapshot.misfit(&graph.connections[0].to);
+        assert_eq!(why, Some("Number has lost this output."));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     }
 

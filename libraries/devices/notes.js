@@ -50,10 +50,14 @@ export default {
   tags: ["midi", "piano", "synth", "pitch", "velocity", "chord", "voice", "polyphony", "music", "drum", "pad", "learn", "input"],
   config: { keyboard: "" },
   validate: { keyboard: value => typeof value === "string" },
-  inputs: { voices: input(number(), 8) },
+  inputs: { voices: input(number(), 8, "How many notes can sound at the same time.") },
   outputs: ({ config, connected }) => {
     const count = connected.includes("voices") ? "*" : countOf(config.voices);
-    return { pitch: array(number(), count), velocity: array(number(), count), pressed: array(boolean(), count) };
+    return {
+      pitch: [array(number(), count), "The pitch of each note, where 60 is middle C."],
+      velocity: [array(number(), count), "How hard each note was struck, from 0 to 1."],
+      pressed: [array(boolean(), count), "Whether each note is still held."],
+    };
   },
   connect({ config, watch, emit }) {
     const { play, resize } = player(emit);

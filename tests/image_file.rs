@@ -1,6 +1,6 @@
 use crate::patience::LONG;
 use gemma::{Graph, LiveGraph, MediaBuffer, Project};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
 struct Photo {
@@ -70,14 +70,18 @@ impl Lab {
         fs::copy(sample(name), self.folder.path().join(to)).unwrap();
     }
 
-    fn show(&mut self, path: &str) -> Option<Photo> {
+    fn load(&mut self, path: &str) -> Value {
         self.live.update(&Self::graph(path)).unwrap();
         self.live.step().unwrap();
         assert!(self.live.settle(LONG).unwrap());
         let tick = self.live.step().unwrap().tick.unwrap();
         let time = Duration::from_millis(tick);
         self.live.refresh_at(&["source".into()], time).unwrap();
-        let image = self.live.results()["source"]["image"].clone();
+        self.live.results()["source"]["image"].clone()
+    }
+
+    fn show(&mut self, path: &str) -> Option<Photo> {
+        let image = self.load(path);
         if image.is_null() {
             return None;
         }
@@ -91,6 +95,22 @@ impl Lab {
             height: image["texture"]["height"].as_u64().unwrap(),
             pixels: bytes.as_chunks().0.to_vec(),
         })
+    }
+
+    fn light(&mut self, name: &str) -> (u64, Vec<[f32; 4]>) {
+        let image = self.load(sample(name).to_str().unwrap());
+        assert_eq!(self.error(), "", "{name}");
+        let shape = &image["texture"];
+        assert_eq!(shape["format"], "rgba16f", "{name}");
+        let MediaBuffer::F32(light) = self
+            .live
+            .read_buffer("source", "image", Some("rgba16f"))
+            .unwrap()
+        else {
+            panic!("expected numbers")
+        };
+        let pixels = light.as_chunks().0.to_vec();
+        (shape["width"].as_u64().unwrap(), pixels)
     }
 
     fn error(&self) -> &str {
@@ -228,4 +248,29 @@ fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
     assert_eq!(widths, [Some(48), None, None, Some(240)]);
     assert!(error.contains("assets/gone.png"), "{error}");
     assert_eq!(show(&[]), (vec![], String::new()));
+}
+
+#[test]
+fn light_above_white_and_fine_steps_come_out_of_the_file_unharmed() {
+    let mut lab = Lab::new();
+    for name in ["sun.hdr", "sun.exr"] {
+        let (width, pixels) = lab.light(name);
+        assert_eq!((width, pixels.len()), (240, 240 * 136), "{name}");
+        let sun = pixels[40 * 240 + 170];
+        let close = sun
+            .iter()
+            .zip([42.500, 34.188, 19.766, 1.000])
+            .all(|(n, wanted)| (n - wanted).abs() < 0.2);
+        assert!(close, "{name}: {sun:?}");
+    }
+    let (width, pixels) = lab.light("steps.exr");
+    assert_eq!(pixels[0], [0.; 4]);
+    for (x, y) in [(0, 0), (3, 9), (12, 15)] {
+        let pixel = pixels[(y + 2) * width as usize + x + 4];
+        let alpha = if x < 8 { 0.5 } else { 1. };
+        assert_eq!(pixel, [y as f32 / 2., x as f32 / 4., 3., alpha]);
+    }
+    let (_, pixels) = lab.light("deep.png");
+    assert_eq!((pixels[0], pixels[1][0]), ([0., 0., 0., 1.], 1.));
+    assert!((pixels[1][1] - 0.991_1).abs() < 5e-4, "{pixels:?}");
 }

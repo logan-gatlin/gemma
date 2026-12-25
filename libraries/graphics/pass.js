@@ -36,7 +36,7 @@ const full = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(p
   return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
 }`;
 
-const whole = value => `vec4f(${value}.rgb, saturate(${value}.a))`;
+export const whole = value => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
 
 function program(code, fields, count, initialize = "", more = {}, net = null) {
   const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];

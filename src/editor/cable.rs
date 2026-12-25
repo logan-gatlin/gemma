@@ -793,6 +793,43 @@ impl Editor {
         Some(Want::of(wire, spec))
     }
 
+    pub(super) fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
+        let back = wire.answer(end.clone());
+        let want = |wire: &WireSource| {
+            let spec = self.worker.snapshot.interfaces.get(&wire.anchor().node)?;
+            Some(Want::of(wire, spec))
+        };
+        let wants = want(wire).zip(want(&back));
+        let nodes = self.worker.library.iter().filter(|(_, node)| node.listed);
+        let nodes = nodes.map(|(kind, node)| (&**kind, &*node.metadata.name, &node.interface));
+        let steps = wants.map(|(from, to)| from.between(&to, nodes));
+        let steps = steps.unwrap_or_default().into_iter();
+        steps.map(str::to_owned).collect()
+    }
+
+    pub(super) fn put_between(
+        &mut self,
+        kind: String,
+        wire: WireSource,
+        end: Endpoint,
+        view: gpui::Size<Pixels>,
+    ) {
+        let input = wire.from_input();
+        let ends = self
+            .anchor_point(wire.anchor(), input)
+            .zip(self.try_socket_point(&end, !input));
+        let Some((from, to)) = ends else {
+            return;
+        };
+        let at = self.initial_position(&kind, (from + to) * 0.5, view);
+        self.reveal_new(&kind, None, at, view);
+        let canvas = self.open_group().map(str::to_owned);
+        let back = wire.answer(end);
+        let edit = Edit::adding(canvas, kind, at);
+        self.worker
+            .queue(Edit::Plug(Box::new(edit), vec![wire, back]));
+    }
+
     pub(super) fn swing_to(&mut self, to: Pos) {
         self.laid = Some(to);
         if let Some(guide) = &mut self.cables.guide {

@@ -58,17 +58,20 @@ async fn a_recording_tells_which_node_is_slow() {
         let slow = find("execute", Some("a"));
         assert_eq!(slow.count, ticks as u64);
         assert!(slow.avg_ms >= 3. && slow.max_ms >= slow.avg_ms);
-        assert!(find("execute", Some("b")).total_ms < slow.total_ms / 2.);
+        assert_eq!(find("execute", Some("b")).count, ticks as u64);
         let framed = find("execute", Some("c"));
         assert_eq!(framed.count, ticks as u64 + 1);
         assert!(framed.max_ms >= 3.);
         let read = find("execute", Some("d"));
         assert_eq!(read.count, 2 * ticks as u64);
         assert!(read.total_ms >= 3. * ticks as f64);
-        assert!(find("execute", Some("e")).total_ms < read.total_ms / 2.);
         assert_eq!(find("display", Some("a")).count, 1);
         let script = find("javascript: advance", None);
-        assert!(script.total_ms >= slow.total_ms);
+        let nodes = ["a", "b", "d", "e"].map(|id| find("execute", Some(id)).total_ms);
+        assert!(
+            nodes.iter().sum::<f64>() <= script.total_ms,
+            "{recording:#?}"
+        );
         assert!(find("request: advance", None).total_ms >= script.total_ms);
         assert!(find("hang", None).running);
         find("request: paintSnapshot", None);

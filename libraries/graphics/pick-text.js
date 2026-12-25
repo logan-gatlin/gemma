@@ -52,8 +52,16 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 12.4H11.6V3.4H2Z" fill="#ffd84a" stroke="none"/><path d="M4.2 10.4 6.8 5.2 9.4 10.4" stroke="#20282b"/><path d="M15 2V14M13 2H17M13 14H17" stroke="#ffd84a"/>
   </svg>`,
-  inputs: { textPieces: pieces(), first: input(number(), 0), count: input(number(), 1) },
-  outputs: { pickedPieces: pieces(), restPieces: pieces(), restDrawing: drawing() },
+  inputs: {
+    textPieces: [pieces(), "The letters, words or lines to pick from."],
+    first: input(number(), 0, "Which piece is the first to pick, counted from 0."),
+    count: input(number(), 1, "How many pieces to pick."),
+  },
+  outputs: {
+    pickedPieces: [pieces(), "The picked pieces, one by one."],
+    restPieces: [pieces(), "The other pieces, one by one."],
+    restDrawing: [drawing(), "The other pieces as one drawing."],
+  },
   config: { by: "Words" },
   validate: { by: choice(...Object.keys(kinds)) },
   pixels: false,

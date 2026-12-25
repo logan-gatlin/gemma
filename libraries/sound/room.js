@@ -63,8 +63,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2h14v14H2ZM5 12l5.5-10L16 9l-6 7L2 8"/>
   </svg>`,
-  inputs: { sound: sound(), size: input(number(), 12), decay: input(number(), 1.5) },
-  outputs: { sound: sound() },
+  inputs: {
+    sound: [sound(), "The sound to put in the room."],
+    size: input(number(), 12, "How large the room is, in meters."),
+    decay: input(number(), 1.5, "How long the sound lingers, in seconds."),
+  },
+  outputs: { sound: [sound(), "The sound as heard in the room."] },
   execute({ inputs: { sound, size, decay }, connected }) {
     if (!connected.includes("sound") || size === null || decay === null) return null;
     return { sound: createSound("room", {

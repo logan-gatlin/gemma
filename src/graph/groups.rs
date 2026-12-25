@@ -28,6 +28,13 @@ impl NodeGroup {
     pub fn outlet(&self) -> String {
         format!("{}/{OUTLET}", self.id)
     }
+
+    pub(super) fn sides(&self) -> [(&[String], String, String); 2] {
+        [
+            (&self.inputs, self.id.clone(), self.inlet()),
+            (&self.outputs, self.outlet(), self.id.clone()),
+        ]
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,7 +56,7 @@ impl Routes {
         Some(from)
     }
 
-    fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
+    pub(super) fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
         let port = |from| self.feeds.get_key_value(from);
         std::iter::successors(port(from), move |(_, feed)| port(feed.as_ref()?))
             .map(|(port, _)| port)
@@ -164,8 +171,9 @@ impl Graph {
         for group in &mut self.groups {
             group.members.retain(|id| kept.contains(id));
         }
-        self.connections
-            .retain(|Connection { from, to }| kept.contains(&from.node) && kept.contains(&to.node));
+        self.connections.retain(|Connection { from, to, .. }| {
+            kept.contains(&from.node) && kept.contains(&to.node)
+        });
         self
     }
 
@@ -174,7 +182,7 @@ impl Graph {
         let homes = self.homes(&places)?;
 
         let mut arriving = HashMap::new();
-        for Connection { from, to } in &self.connections {
+        for Connection { from, to, .. } in &self.connections {
             let find = |id: &String| {
                 let unknown = || GraphError::UnknownNode(id.clone());
                 places.get(id).ok_or_else(unknown)
@@ -210,11 +218,7 @@ impl Graph {
 
         let mut feeds = HashMap::new();
         for group in &self.groups {
-            let sides = [
-                (&group.inputs, group.id.clone(), group.inlet()),
-                (&group.outputs, group.outlet(), group.id.clone()),
-            ];
-            for (names, end, start) in sides {
+            for (names, end, start) in group.sides() {
                 for name in names {
                     let port = |node: &str| Endpoint {
                         node: node.into(),
@@ -318,7 +322,7 @@ impl Graph {
 
     pub fn group_interfaces(&self, routes: &Routes, nodes: &Interfaces) -> Interfaces {
         let mut wanted: HashMap<&Endpoint, (&Shape, Role)> = HashMap::new();
-        for Connection { from, to } in &self.connections {
+        for Connection { from, to, .. } in &self.connections {
             let Some(spec) = nodes.get(&to.node) else {
                 continue;
             };

@@ -78,10 +78,16 @@ function shapeAt(shape, path) {
   return step === true && inner ? array(inner) : inner;
 }
 
-export function tintAt(shape, path) {
+const isShade = value => isColor(value) && value.every(part => part >= 0 && part <= 1);
+
+export function tintAt(shape, path, data) {
   let lists = -path.filter(step => step === true).length, at = shapeAt(shape, path);
+  if (!at) {
+    const found = gather(data, path, 9).filter(known);
+    return found.length && found.every(isShade) ? { type: "color", lists: 0 } : undefined;
+  }
   while (at?.items && !at.vector) [at, lists] = [at.items, lists + 1];
-  return at && members(at).every(({ name }) => name === "color") ? { type: "color", lists } : undefined;
+  return members(at).every(({ name }) => name === "color") ? { type: "color", lists } : undefined;
 }
 
 export const given = (shape, pick) => shapeAt(shape, pick.path) ? { ...pick, type: "any", lists: 0 } : pick;
@@ -117,9 +123,9 @@ export function trouble(data, { path, type, lists }) {
   return null;
 }
 
-export function measure(value) {
+export function measure(value, names) {
   if (Array.isArray(value)) {
-    const first = value.find(known), count = isRecord(first) ? Object.keys(first).length : 0;
+    const first = value.find(known), count = isRecord(first) ? names ?? Object.keys(first).length : 0;
     return count ? `${value.length} × ${count}` : plural(value.length, "item");
   }
   return isRecord(value) ? plural(Object.keys(value).length, "name") : instruments.caption(value, { digits: 6, letters: 24 });

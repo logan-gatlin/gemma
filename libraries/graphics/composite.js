@@ -73,12 +73,13 @@ export default {
     <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>
   </svg>`,
   inputs: {
-    foreground: texture(), background: texture(),
-    opacity: input(number(), 1),
+    foreground: [texture(), "The picture on top."],
+    background: [texture(), "The picture below, which sets the size."],
+    opacity: input(number(), 1, "How strongly the top picture shows, from 0 to 1."),
   },
   config: { mode: "Over" },
   validate: { mode: choice(...modes) },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "Both pictures in one."] },
   execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
     if (opacity === null) return null;

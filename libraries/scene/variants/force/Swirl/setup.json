@@ -14,7 +14,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Swirl;\ninput center: vec3f;\ninput axis: vec3f = 0, 0, 1;\ninput strength: f32 = 400, -2000 to 2000;\ninput reach: f32 = 200, 0 to 1000;\n\nfn push(p: Particle) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let line = p.position - center;\n  let out = line - way * dot(line, way);\n  let far = max(length(out), 0.001);\n  let share = exp(-far * far / max(reach * reach, 0.0001));\n  return share * (strength * cross(way, out) - 0.5 * abs(strength) * out) / far;\n}"
+            "source": "name Swirl;\ninput center: vec3f, \"The point they circle around.\";\ninput axis: vec3f = 0, 0, 1, \"The direction they circle around.\";\ninput strength: f32 = 400, -2000 to 2000, \"How strongly they are swept around; below 0 the other way.\";\ninput reach: f32 = 200, 0 to 1000, \"How far from the center it works.\";\n\nfn push(p: Particle) -> vec3f {\n  let way = axis / max(length(axis), 0.0001);\n  let line = p.position - center;\n  let out = line - way * dot(line, way);\n  let far = max(length(out), 0.001);\n  let share = exp(-far * far / max(reach * reach, 0.0001));\n  return share * (strength * cross(way, out) - 0.5 * abs(strength) * out) / far;\n}"
           }
         }
       ],

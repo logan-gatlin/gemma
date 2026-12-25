@@ -363,7 +363,7 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
     for kind in ["attach-to-surface", "fixed"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
-    let place = json!({"face":0,"u":0.5,"v":0.5,"rotation":0,"view":[0,0]});
+    let place = json!({"face":0,"across":0.5,"up":0.5,"rotation":0,"view":[0,0]});
     let graph = json!({"nodes":[
         {"id":"a","kind":"attach-to-surface","config":place},
         {"id":"face","kind":"fixed","config":{"value":0}},
@@ -373,8 +373,8 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
     let across = 1.6 * 115. / 3_f64.sqrt();
     let aside = [0.25 * across, -0.3 * across];
     for (from, action, way, found) in [
-        (json!({}), "pin", aside, json!({"u":0.75,"v":0.8})),
-        (json!({}), "pin", [9. * across, 0.], json!({"u":1})),
+        (json!({}), "pin", aside, json!({"across":0.75,"up":0.8})),
+        (json!({}), "pin", [9. * across, 0.], json!({"across":1})),
         (
             json!({"view":[45,0]}),
             "pin",
@@ -394,6 +394,6 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
         hand.set(from);
         assert_eq!(hand.drag(action, [0., 0.], &[way]), found);
     }
-    hand.wire(&[["face", "value", "a", "face"], ["v", "value", "a", "v"]]);
-    assert_eq!(hand.drag("pin", [0., 0.], &[aside]), json!({"u":0.75}));
+    hand.wire(&[["face", "value", "a", "face"], ["v", "value", "a", "up"]]);
+    assert_eq!(hand.drag("pin", [0., 0.], &[aside]), json!({"across":0.75}));
 }

@@ -43,6 +43,7 @@ pub(super) enum Whose {
     Device(Target, Outlet, Vec<String>),
     Port(Socket),
     Cable(Connection),
+    Between(WireSource, Endpoint, Vec<String>),
     Text(Writing),
 }
 
@@ -148,6 +149,7 @@ pub(super) enum Item {
     Device(Target, String),
     Click(Socket),
     Unplug(Socket),
+    Between(String, WireSource, Endpoint),
     See(String),
     Strike(Writing, &'static str),
     Screen(Target),
@@ -257,6 +259,7 @@ pub(super) struct Choice {
     pub keys: &'static str,
     pub side: Option<String>,
     pub under: Option<String>,
+    pub icon: Option<Arc<gpui::RenderImage>>,
     pub able: bool,
     pub chosen: bool,
 }
@@ -273,6 +276,7 @@ impl Choice {
             keys: "",
             side: None,
             under: None,
+            icon: None,
             able: true,
             chosen: false,
         }
@@ -352,6 +356,15 @@ impl Choice {
             under: trouble,
             ..self
         }
+    }
+
+    pub fn icon(self, icon: Arc<gpui::RenderImage>) -> Self {
+        let icon = Some(icon);
+        Self { icon, ..self }
+    }
+
+    pub fn pictured(&self) -> bool {
+        self.icon.is_some() || self.photo().is_some()
     }
 
     pub fn art(self, art: Art) -> Self {
@@ -530,6 +543,38 @@ impl Editor {
         cx.notify();
     }
 
+    pub(in crate::editor) fn offer_steps(
+        &mut self,
+        wire: WireSource,
+        end: Endpoint,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let steps = self.steps_between(&wire, &end);
+        let busy = self.drag.is_some() || self.wire_source.is_some() || self.popup.is_some();
+        let Some(at) = self.try_socket_point(&end, !wire.from_input()) else {
+            return false;
+        };
+        if steps.is_empty() || busy || !self.canvas_focused(cx) {
+            return false;
+        }
+        self.drop_all();
+        let at = self.camera.project(at);
+        let choices = Choices::new(Whose::Between(wire, end, steps), at);
+        self.open_popup(at, Face::Choices(Box::new(choices)));
+        self.mark_first(cx);
+        true
+    }
+
+    fn step_choices(&self, wire: &WireSource, end: &Endpoint, steps: &[String]) -> Vec<Choice> {
+        let steps = steps.iter().filter_map(|kind| {
+            let node = self.worker.library.get(kind)?;
+            let item = Item::Between(kind.clone(), wire.clone(), end.clone());
+            let choice = Choice::new(item, node.metadata.name.clone());
+            Some(choice.icon(node.icon.clone()))
+        });
+        steps.collect()
+    }
+
     pub(super) fn mark_first(&mut self, cx: &gpui::App) {
         let mark = self.choices().and_then(|choices| {
             let nine = self.nine(choices, cx);
@@ -568,6 +613,7 @@ impl Editor {
             (Whose::Port(socket), _) => self.port_choices(socket, at),
             (Whose::Text(writing), _) => self.text_choices(writing, choices.travels, cx),
             (Whose::Cable(wire), _) => self.cable_choices(wire),
+            (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
         };
         nine::arrange(list, level.turn, level.heart)
@@ -801,6 +847,7 @@ impl Editor {
                 None => {}
             },
             Item::Unplug(socket) => self.worker.queue(Edit::Disconnect(socket)),
+            Item::Between(kind, wire, end) => self.put_between(kind, wire, end, view),
             Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),

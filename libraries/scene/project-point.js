@@ -133,19 +133,23 @@ export default {
     <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>
   </svg>`,
   inputs: {
-    camera: cameraShape,
-    place,
-    depthMap: role("optional", texture()),
-    tolerance: input(number(), 0),
+    camera: [cameraShape, "The camera to look through."],
+    place: [place, "The point in space to look for."],
+    depthMap: [role("optional", texture()), "The depth map from Render, to notice things standing in front."],
+    tolerance: input(number(), 0, "How far a point may lie behind a surface and still count as seen."),
   },
   when: { tolerance: { depthMap: true } },
-  outputs: { screen: vector(2), depth: number(), visible: boolean() },
+  outputs: {
+    position: [vector(2), "Where the point falls in the picture, in pixels right of and above the middle."],
+    depth: [number(), "How far it is from the camera."],
+    visible: [boolean(), "Whether the camera sees it."],
+  },
   all: ["place", "visible"],
   execute({ inputs, connected }) {
     const { camera } = inputs, point = positionOf(inputs.place), mapped = connected.includes("depthMap");
     if (camera === null || point === null) return null;
     const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
-    return { screen: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
+    return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
   display({ config, ports, output, item }) {
     const mapped = ports.depthMap.connected;
@@ -170,7 +174,7 @@ export default {
     const results = instruments.face(width, 3 * line, p => register(p, camera, seen, verdict));
     return [
       instruments.mount(view, { camera: (glass - line) / 2, place: (glass + line) / 2 }),
-      instruments.mount(ui.fixed(width, 3 * line, results), {}, { screen: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
+      instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.readout(instruments.extent(depthMap, true)), { input: "depthMap" }),
         ui.number("tolerance", { min: 0 }),

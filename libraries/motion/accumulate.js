@@ -16,8 +16,11 @@ export default {
     <path d="M2.4 11.6a6.8 6.8 0 1 1 13.2 0M9 9.6l3.2-3.4M4 15.5h10"/>
   </svg>`,
   stateful: true,
-  inputs: { rate: input(number(), 1), reset: role("optional", boolean()) },
-  outputs: { total: number() },
+  inputs: {
+    rate: input(number(), 1, "How much is added in a second."),
+    reset: [role("optional", boolean()), "Goes back to 0 and stays there while this is on."],
+  },
+  outputs: { total: [number(), "Everything added so far."] },
   execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
     if (reset || !rate) rest();
     let { rate: before = 0, ...state } = previous?.state ?? { sum: 0, rest: 0 };

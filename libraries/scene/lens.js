@@ -5,7 +5,7 @@ const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
 const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 
 function barrel(context, settings) {
-  const key = settings.projection === "Orthographic" ? "orthoHeight" : "viewAngle";
+  const key = settings.projection === "Orthographic" ? "viewHeight" : "viewAngle";
   const active = settings[key], locked = context.ports[key].connected, angle = key === "viewAngle";
   const step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5)), round = 75, turn = 0.55;
   const ring = instruments.face(ringWidth, 66, p => {
@@ -32,7 +32,7 @@ function barrel(context, settings) {
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key, unit: step / (round * turn) }));
   const window = { width: fields, height: 33 };
   return ui.row([ui.column([ui.number("viewAngle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
-    ui.number("orthoHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
+    ui.number("viewHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 export default {
@@ -44,22 +44,22 @@ export default {
     <circle cx="9" cy="9" r="7.5"/><circle cx="9" cy="9" r="4.5"/><path d="M6.5 9a2.5 2.5 0 0 1 2.5-2.5"/>
   </svg>`,
   inputs: {
-    viewAngle: input(number(), optics.angle),
-    orthoHeight: input(number(), optics.height),
-    frame: input(vector(2), optics.frame),
-    clipping: input(vector(2), optics.clip),
+    viewAngle: input(number(), optics.angle, "How wide the view is, in degrees; more shows more of the scene."),
+    viewHeight: input(number(), optics.height, "How much of the scene fits in the picture from bottom to top."),
+    size: input(vector(2), optics.frame, "The width and height of the picture, in pixels."),
+    clipping: input(vector(2), optics.clip, "The nearest and the farthest distance that is drawn."),
   },
   config: { projection: lenses[0] },
   validate: { projection: choice(...lenses) },
-  when: { viewAngle: { projection: "Perspective" }, orthoHeight: { projection: "Orthographic" } },
-  outputs: { lens: lensShape },
+  when: { viewAngle: { projection: "Perspective" }, viewHeight: { projection: "Orthographic" } },
+  outputs: { lens: [lensShape, "The lens, for Camera."] },
   execute({ inputs, config }) {
-    const { frame, clipping } = inputs, { projection } = config, flat = projection === "Orthographic";
-    const angle = flat ? config.viewAngle : inputs.viewAngle, height = flat ? inputs.orthoHeight : config.orthoHeight;
-    if ([angle, height, frame, clipping].includes(null)) return null;
+    const { size, clipping } = inputs, { projection } = config, flat = projection === "Orthographic";
+    const angle = flat ? config.viewAngle : inputs.viewAngle, height = flat ? inputs.viewHeight : config.viewHeight;
+    if ([angle, height, size, clipping].includes(null)) return null;
     return { lens: {
       projection, angle: clamp(angle, 1, 179), height: Math.max(0.1, height),
-      frame: frame.map(n => Math.max(0.001, n)), clip: ordered(clipping),
+      frame: size.map(n => Math.max(0.001, n)), clip: ordered(clipping),
     } };
   },
   actions: {
@@ -68,11 +68,11 @@ export default {
   display(context) {
     const [near, far] = ordered(instruments.sample(context, "clipping") ?? optics.clip);
     const read = key => instruments.sample(context, key);
-    const settings = { projection: context.config.projection, viewAngle: read("viewAngle"), orthoHeight: read("orthoHeight") };
+    const settings = { projection: context.config.projection, viewAngle: read("viewAngle"), viewHeight: read("viewHeight") };
     return [
       ui.select("projection", { options: lenses }),
       ui.ports(barrel(context, settings), { output: "lens" }),
-      ui.vector("frame", ["Width", "Height"], { min: 0.001, step: 1 }),
+      ui.vector("size", ["Width", "Height"], { min: 0.001, step: 1 }),
       ui.ports(ui.row([
         ui.number("clipping", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 1 }),
         ui.number("clipping", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 1 }),

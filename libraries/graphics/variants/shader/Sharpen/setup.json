@@ -9,7 +9,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Sharpen;\ninput image: picture;\ninput strength: f32 = 1, 0 to 4;\ninput radius: f32 = 2, 0.5 to 20 px;\n\nfn shown(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at));\n  return vec4f(c.rgb * c.a, c.a);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = shown(at);\n  var soft = vec3f(0);\n  var sum = 0.0;\n  for (var y = -2; y <= 2; y++) {\n    for (var x = -2; x <= 2; x++) {\n      let d = vec2f(f32(x), f32(y)) / 2;\n      let part = exp(-2 * dot(d, d));\n      soft += part * shown(at + d * radius).rgb;\n      sum += part;\n    }\n  }\n  let sharp = max(c.rgb + strength * (c.rgb - soft / sum), vec3f(0));\n  return toLight(vec4f(sharp / max(c.a, 1e-5), c.a));\n}"
+            "source": "name Sharpen;\ninput image: picture, \"The picture to sharpen.\";\ninput strength: f32 = 1, 0 to 4, \"How much sharper it gets.\";\ninput radius: f32 = 2, 0.5 to 20 px, \"How wide the details are that get sharper, in pixels.\";\n\nfn shown(at: vec2f) -> vec4f {\n  let c = toScreen(look(image, at));\n  return vec4f(c.rgb * c.a, c.a);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = shown(at);\n  var soft = vec3f(0);\n  var sum = 0.0;\n  for (var y = -2; y <= 2; y++) {\n    for (var x = -2; x <= 2; x++) {\n      let d = vec2f(f32(x), f32(y)) / 2;\n      let part = exp(-2 * dot(d, d));\n      soft += part * shown(at + d * radius).rgb;\n      sum += part;\n    }\n  }\n  let sharp = max(c.rgb + strength * (c.rgb - soft / sum), vec3f(0));\n  return toLight(vec4f(sharp / max(c.a, 1e-5), c.a));\n}"
           }
         }
       ],

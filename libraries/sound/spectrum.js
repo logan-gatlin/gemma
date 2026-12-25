@@ -18,8 +18,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 15V8M5.5 15V3M9 15V6.5M12.5 15v-4.5M16 15v-2"/>
   </svg>`,
-  inputs: { sound: sound(), bands: input(number(), 32) },
-  outputs: { levels: array(number()) },
+  inputs: {
+    sound: [sound(), "The sound to measure."],
+    bands: input(number(), 32, "How many parts to split the pitches into."),
+  },
+  outputs: { levels: [array(number()), "How loud each part is, from 0 to 1, low pitches first."] },
   execute({ inputs: { sound, bands }, listen }) {
     const heard = listen(sound);
     return heard && bands !== null ? { levels: levels(heard, edgesOf(countOf(bands))) } : null;

@@ -3,6 +3,7 @@ mod cable;
 mod catalog;
 mod clipboard;
 mod controls;
+mod digits;
 mod disk;
 mod display;
 mod document;
@@ -48,7 +49,7 @@ use plan::{Plan, Tracked};
 use view::Change;
 use wires::{Lane, PortLayout, WirePath};
 
-use crate::shot::Scene;
+use crate::shot::Scenes;
 use document::{NEW_PORT, TOO_FEW};
 use futures::{FutureExt as _, StreamExt, channel::mpsc::UnboundedReceiver};
 use gemma::{Connection, Endpoint, ui_metrics::PORT_RADIUS, words};
@@ -263,6 +264,14 @@ impl WireSource {
         }
     }
 
+    fn answer(&self, end: Endpoint) -> Self {
+        if self.from_input() {
+            Self::Output(end)
+        } else {
+            Self::EmptyInput(end)
+        }
+    }
+
     fn original(&self) -> Option<&Connection> {
         match self {
             Self::Output(_) | Self::EmptyInput(_) => None,
@@ -453,7 +462,7 @@ impl Editor {
         (path.unwrap_or_default(), done)
     }
 
-    pub fn filming(scenes: Vec<Scene>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn filming(scenes: Scenes, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let film = film::Film::new(scenes);
         let mut editor = Self::with_worker(Worker::start_scene(film.first()), window, cx);
         editor.film = Some(film);
@@ -969,6 +978,8 @@ impl Editor {
         }
         let edited = matches!(reply, Reply::Edited(_));
         let made = self.worker.step_made().filter(|_| edited);
+        let held = self.worker.connecting().filter(|_| edited);
+        let held = held.map(|(wire, end)| (wire.clone(), end.clone()));
         let result = self.worker.receive(reply);
         if let Some(landing) = &landing {
             self.place_trip(landing);
@@ -980,7 +991,9 @@ impl Editor {
         } else if submitted {
             self.finish_submission(result.map_err(String::from), published, cx);
         } else if let Err(refusal) = result {
-            self.refuse(refusal);
+            if !held.is_some_and(|(wire, end)| self.offer_steps(wire, end, cx)) {
+                self.refuse(refusal);
+            }
             cx.notify();
         } else if edited && self.turning() {
             self.dismiss_remark(cx);
@@ -1533,6 +1546,7 @@ impl Editor {
         if self.drag.is_none()
             && self.wire_source.is_none()
             && self.picker.is_none()
+            && !self.shows_choices()
             && !self.authoring.editing()
         {
             if let Some((_, socket)) = self.node_at(self.camera.unproject(self.pointer)) {
@@ -1590,7 +1604,7 @@ impl Editor {
                 let pointer = if e.dragging() && drag.relative() {
                     drag.travel.motion(
                         e.position,
-                        matches!(drag.gesture, controls::Gesture::Scrub { turn: true, .. }),
+                        matches!(drag.gesture, controls::Gesture::Scrub { .. }),
                         window,
                         cx,
                     )
@@ -1787,19 +1801,18 @@ impl Editor {
         let canvas = self.open_group().map(str::to_owned);
         let jack = self.jack_of(&kind, saved.as_deref());
         let wire = self.wire_source.clone().filter(|_| self.laid.is_some());
-        let edit = match (saved, canvas) {
-            (Some(saved), canvas) => {
+        let edit = match saved {
+            Some(saved) => {
                 let goal = Goal::Add { canvas, kind, at };
                 Edit::Fit(Box::new(Fit { saved, goal }))
             }
-            (None, Some(group)) => Edit::AddTo(group, kind, at),
-            (None, None) => Edit::Add(kind, at),
+            None => Edit::adding(canvas, kind, at),
         };
         let Some(wire) = wire else {
             return self.worker.queue(edit);
         };
         self.swing_to(at + jack.unwrap_or_default());
-        self.worker.queue(Edit::Plug(Box::new(edit), wire));
+        self.worker.queue(Edit::Plug(Box::new(edit), vec![wire]));
     }
 
     fn leave_picker(&mut self) {

@@ -1,4 +1,4 @@
-import { glance, gp, input, instruments, light, mediaError, number, texture, ui } from "@gemma/core";
+import { glance, gp, input, instruments, light, number, texture, ui } from "@gemma/core";
 import { grip, pin } from "./board.js";
 import { budget, pass } from "./pass.js";
 
@@ -93,8 +93,12 @@ export default {
     <path d="M7.5 5V2H16V10.5H13M4.7 8V5H13V13.3H10.5" stroke-opacity=".55"/><path d="M2 8H10.3V16H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14C6 14 7 9.5 10.3 9.5"/>
   </svg>`,
   stateful: true,
-  inputs: { image: texture(), map: texture(), duration: input(number(), 1) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The moving picture whose past is shown."],
+    map: [texture(), "How long ago each pixel is shown: black is now, white the longest ago."],
+    duration: input(number(), 1, "How long ago the white parts are shown, in seconds."),
+  },
+  outputs: { image: [texture(), "The picture put together from different moments."] },
   execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image) return null;
     const span = max(0, duration ?? 0) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
@@ -115,7 +119,7 @@ export default {
   },
   display(context) {
     const { ports, output, report } = context, image = ports.image.value, map = ports.map.value, result = output("image");
-    const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = result && mediaError(result);
+    const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = instruments.faultOf(result);
     const shown = image && map && duration !== null && report, part = shown && share(duration);
     const scale = shown && min(box.width / image.texture.width, box.height / image.texture.height);
     const [w, h] = shown ? [image.texture.width, image.texture.height].map(n => max(1, n * scale)) : [0, 0];

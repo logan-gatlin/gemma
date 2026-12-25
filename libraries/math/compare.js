@@ -56,11 +56,12 @@ export default {
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater"],
   inputs: {
-    a: number(), b: input(number(), 0),
+    a: [number(), "The number to test."],
+    b: input(number(), 0, "The number to compare it with."),
   },
   config: { op: ">" },
   validate: { op: choice(...tests) },
-  outputs: { result: boolean() },
+  outputs: { result: [boolean(), "Whether the comparison is true."] },
   execute({ inputs: { a, b }, config: { op } }) {
     if (a === null || b === null) return null;
     return { result: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };

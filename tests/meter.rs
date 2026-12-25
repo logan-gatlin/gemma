@@ -19,6 +19,7 @@ const MANY: u64 = 100;
 const PROGRAMS_EACH: u64 = 3;
 const INSTRUCTIONS_EACH: u64 = 1_000_000_000;
 const PROGRAM_SIZE: u64 = 300_000_000;
+const BLAME: &str = "---- ";
 
 #[derive(Default)]
 struct Test {
@@ -32,7 +33,7 @@ struct Ledger {
     programs: u64,
     instructions: u64,
     counted: bool,
-    over: Vec<String>,
+    over: String,
 }
 
 static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
@@ -40,7 +41,7 @@ static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
     programs: 0,
     instructions: 0,
     counted: true,
-    over: vec![],
+    over: String::new(),
 });
 
 thread_local! {
@@ -176,9 +177,9 @@ impl Counter {
     }
 }
 
-fn check(over: &mut Vec<String>, used: u64, limit: u64, tell: impl Fn(u64) -> String) {
+fn check(over: &mut String, name: &str, used: u64, limit: u64, tell: impl Fn() -> String) {
     if used > limit {
-        over.push(tell(used - limit));
+        *over += &format!("{BLAME}{name}: too much ----\n{}\n\n", tell());
     }
 }
 
@@ -192,19 +193,19 @@ fn judge(test: &Test, used: io::Result<u64>) {
     let [programs, pause] = [&test.programs, &test.pause].map(|count| count.load(Relaxed));
     let mut ledger = ledger();
     let Ledger { over, .. } = &mut *ledger;
-    check(over, programs, PROGRAMS, |more| {
-        format!("{name} starts {programs} programs, {more} more than the {PROGRAMS} of a test.")
+    check(over, name, programs, PROGRAMS, || {
+        format!("It starts {programs} programs. The limit for a test is {PROGRAMS}.")
     });
-    check(over, pause, PAUSE, |more| {
-        format!("{name} pauses for {pause} ms, {more} more than the {PAUSE} of a test.")
+    check(over, name, pause, PAUSE, || {
+        format!("It pauses for {pause} ms. The limit for a test is {PAUSE} ms.")
     });
     let nodes = test.nodes.lock().unwrap_or_else(PoisonError::into_inner);
-    if nodes.len() > 1 {
+    check(over, name, nodes.len() as u64, 1, || {
         let nodes = Vec::from_iter(nodes.iter().map(String::as_str)).join(", ");
-        over.push(format!(
-            "{name} loads the nodes {nodes}. A test loads one node of the libraries, and writes the others itself."
-        ));
-    }
+        format!(
+            "It loads the nodes {nodes}. The limit for a test is one node of the libraries. It writes the others itself."
+        )
+    });
     let instructions = match used {
         Ok(used) => used,
         Err(error) => {
@@ -214,9 +215,9 @@ fn judge(test: &Test, used: io::Result<u64>) {
             0
         }
     };
-    check(&mut ledger.over, instructions, INSTRUCTIONS, |more| {
-        let [used, more, limit] = [instructions, more, INSTRUCTIONS].map(millions);
-        format!("{name} runs {used} million instructions, {more} more than the {limit} of a test.")
+    check(&mut ledger.over, name, instructions, INSTRUCTIONS, || {
+        let [used, limit] = [instructions, INSTRUCTIONS].map(millions);
+        format!("It runs {used} million instructions. The limit for a test is {limit} million.")
     });
     ledger.tests += 1;
     ledger.programs += programs;
@@ -239,33 +240,49 @@ extern "C" fn end() {
         ..
     } = *ledger;
     let over = &mut ledger.over;
-    if tests >= MANY {
-        let limit = PROGRAMS_EACH * tests;
-        check(over, programs, limit, |more| {
+    let whole = std::env::args_os().len() == 1;
+    if whole && tests >= MANY {
+        let name = format!("all {tests} tests");
+        check(over, &name, programs, PROGRAMS_EACH * tests, || {
+            let limit = PROGRAMS_EACH * tests;
             format!(
-                "These {tests} tests start {programs} programs, {more} more than {PROGRAMS_EACH} for each."
+                "They start {programs} programs. The limit is {PROGRAMS_EACH} for each, {limit} together."
             )
         });
-        let limit = INSTRUCTIONS_EACH * tests;
-        check(over, instructions, limit, |more| {
-            let [used, more, each] = [instructions, more, INSTRUCTIONS_EACH].map(millions);
+        check(over, &name, instructions, INSTRUCTIONS_EACH * tests, || {
+            let [used, each, limit] =
+                [instructions, INSTRUCTIONS_EACH, INSTRUCTIONS_EACH * tests].map(millions);
             format!(
-                "These {tests} tests run {used} million instructions, {more} more than {each} for each."
+                "They run {used} million instructions. The limit is {each} million for each, {limit} million together."
             )
         });
     }
     let own = std::env::current_exe().and_then(|path| path.metadata());
     let size = own.map_or(0, |own| own.len());
-    check(over, size, PROGRAM_SIZE, |more| {
-        let [size, more, limit] = [size, more, PROGRAM_SIZE].map(millions);
-        format!(
-            "This test program takes {size} MB, {more} more than the {limit} of a test program."
-        )
+    check(over, "the test program", size, PROGRAM_SIZE, || {
+        let [size, limit] = [size, PROGRAM_SIZE].map(millions);
+        format!("It takes {size} MB. The limit is {limit} MB.")
     });
+    let all = in_this_run(over);
+    if !all.is_empty() {
+        let count = all.matches(BLAME).count();
+        eprintln!("\nfailures:\n\n{all}test result: FAILED. {count} too much\n");
+    }
     if !over.is_empty() {
-        eprintln!("\nTests that do too much:\n  {}\n", over.join("\n  "));
         unsafe { libc::_exit(101) };
     }
+}
+
+fn in_this_run(over: &str) -> String {
+    let parent = unsafe { libc::getppid() };
+    let about = std::fs::read_to_string(format!("/proc/{parent}/stat")).unwrap_or_default();
+    let born = about.split_whitespace().rev().nth(30).unwrap_or_default();
+    let file = std::env::temp_dir().join(format!("gemma-tests-{parent}-{born}"));
+    let all = std::fs::read_to_string(&file).unwrap_or_default() + over;
+    if !over.is_empty() {
+        let _ = std::fs::write(&file, &all);
+    }
+    all
 }
 
 #[allow(dead_code)]

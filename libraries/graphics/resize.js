@@ -1,4 +1,4 @@
-import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
+import { choice, gp, input, instruments, texture, ui, union, vector } from "@gemma/core";
 import { remoteOf } from "./pass.js";
 import { pixels, resample, widest } from "./resample.js";
 
@@ -38,14 +38,14 @@ export default {
     <path d="M2 9.5V16H8.5V9.5Z" fill="currentColor" fill-opacity=".35"/><path d="M2 6.5V2H16V16H11.5"/><path d="M9.5 8.5 13 5M10.2 5H13V7.8"/>
   </svg>`,
   inputs: {
-    image: texture(),
-    size: input(union(vector(2), texture()), [1920, 1080]),
-    align: input(vector(2), [0, 0]),
+    image: [texture(), "The picture to resize."],
+    size: input(union(vector(2), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from."),
+    align: input(vector(2), [0, 0], "Where the picture sits: 0 is the middle, 1 all the way to the right or the top."),
   },
   config: { fit: "Whole" },
   when: { align: { fit: ["Whole", "Fill", "Keep"] } },
   validate: { size: vector(2), fit: choice(...modes) },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The picture in its new size."] },
   execute({ inputs: { image, size, align }, config: { fit } }) {
     return [image, size, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
   },
@@ -64,7 +64,7 @@ export default {
     const free = whole && fit !== "Stretch" && whole.room.some(Boolean) && !ports.align.connected;
     const face = instruments.picturePanel(null, {
       note: whole ? "" : "—",
-      fault: result && mediaError(result),
+      of: result,
       paint({ draw }) {
         if (!whole) return;
         const { frame, picture } = whole;

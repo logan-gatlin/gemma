@@ -1,4 +1,4 @@
-import { createPoints, createTexture, input, instruments, light, mediaError, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
+import { createPoints, createTexture, input, instruments, light, number, points, readBuffer, texture, ui, vector } from "@gemma/core";
 import { compute, order } from "./pass.js";
 
 const brightness = {
@@ -119,8 +119,11 @@ export default {
     <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>
   </svg>`,
   stateful: true,
-  inputs: { image: texture(), smallest: input(number(), 20) },
-  outputs: { blobs: points(blob, "blob") },
+  inputs: {
+    image: [texture(), "The picture to search for bright areas."],
+    smallest: input(number(), 20, "How wide an area must be to count, in pixels."),
+  },
+  outputs: { blobs: [points(blob, "blob"), "The place, size and number of each area."] },
   execute({ inputs: { image, smallest }, changed, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image || smallest === null) return null;
     let { looks = [], known = [], size, seen = null } = previous?.state ?? {}, { blobs } = previous?.outputs ?? {};
@@ -147,7 +150,7 @@ export default {
       return { size: size[i], x: middle[0] + position[2 * i] * scale, y: middle[1] - position[2 * i + 1] * scale, r: max(3, size[i] * scale / 2), id: id[i] };
     }) : [];
     const named = [...rings].sort((a, b) => b.size - a.size).slice(0, 30);
-    const panel = instruments.picturePanel(image, { ...face, fault: image && mediaError(image), paint({ draw, text }) {
+    const panel = instruments.picturePanel(image, { ...face, paint({ draw, text }) {
       const { amber, ink } = instruments;
       for (const { x, y, r } of rings) {
         draw.circle(x, y, r + 2, { stroke: "#0b1013c0", strokeWidth: 3.6 });

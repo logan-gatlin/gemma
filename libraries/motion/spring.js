@@ -24,7 +24,11 @@ export default {
     <path d="M9 1.5V3l5 1.8-10 3 10 3-10 3L9 15v1.5"/>
   </svg>`,
   stateful: true,
-  inputs: { value: followed, duration: input(number(), 0.5), bounce: input(number(), 0.3) },
+  inputs: {
+    value: [followed, "The value to follow."],
+    duration: input(number(), 0.5, "How long it takes to get there, in seconds."),
+    bounce: input(number(), 0.3, "How far it swings past the value, from 0 to 1."),
+  },
   outputs: followedOf,
   execute: context => follow(context, (state, shift) => {
     const { inputs: { duration, bounce }, delta } = context, next = swing(state, bounce, delta / duration);

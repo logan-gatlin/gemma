@@ -46,7 +46,7 @@ export default {
   config: { monitor: "" },
   view: ["monitor"],
   window: { monitor: "monitor", fit: shownWhole },
-  inputs: { image: texture() },
+  inputs: { image: [texture(), "The picture to show."] },
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {
     const image = ports.image.value, fault = error ?? (open && image && mediaError(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];

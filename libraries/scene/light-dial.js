@@ -73,8 +73,11 @@ function dial({ rotation, tilt, color, intensity }, fixed) {
 }
 
 export const aimed = {
-  rotation: input(number(), -20), tilt: input(number(), 50), intensity: input(number(), 1),
-  color: input(color(), [1, 1, 1]), shadows: input(boolean(), false),
+  rotation: input(number(), -20, "The compass direction the light comes from, in degrees."),
+  tilt: input(number(), 50, "How high the light stands, in degrees; 90 is straight above."),
+  intensity: input(number(), 1, "How bright the light is, where 1 is normal."),
+  color: input(color(), [1, 1, 1], "The color of the light."),
+  shadows: input(boolean(), false, "Whether things cast shadows in this light."),
 };
 export const actions = { aim };
 export const beam = ({ rotation, tilt, intensity, color, shadows }) =>

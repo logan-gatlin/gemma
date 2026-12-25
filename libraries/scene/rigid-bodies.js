@@ -34,11 +34,19 @@ export default {
   config: { view: home },
   validate: { view: angles },
   inputs: {
-    objects: thingsShape, obstacles: role("optional", thingsShape), forces: role("optional", array(union(forceShape, literal(null)))),
-    gravity: input(vector(3), [0, -980, 0]), floor: input(number(), -200), bounce: input(number(), 0.3), friction: input(number(), 0.5),
-    reset: role("optional", boolean()),
+    objects: [thingsShape, "The objects that fall and bump."],
+    obstacles: [role("optional", thingsShape), "The objects they bump into, which don't move by themselves."],
+    forces: [role("optional", array(union(forceShape, literal(null)))), "What else pushes them, from Force."],
+    gravity: input(vector(3), [0, -980, 0], "How strongly and which way they are pulled."),
+    floor: input(number(), -200, "How high the floor lies."),
+    bounce: input(number(), 0.3, "How high they jump back after a hit, from 0 to 1."),
+    friction: input(number(), 0.5, "How much they grip when they slide, from 0 to 1."),
+    reset: [role("optional", boolean()), "Puts the objects back to where they started while this is on."],
   },
-  outputs: { objects: array(union(objectShape, literal(null))), places: points(places, "place") },
+  outputs: {
+    objects: [array(union(objectShape, literal(null))), "The objects where they are now."],
+    places: [points(places, "place"), "Where each object is now."],
+  },
   execute({ inputs, config: { view }, connected, previous, changed, saveState, simulationHz, report, rest }) {
     const { objects, obstacles = nothing, forces, gravity, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;
     if (!connected.includes("objects")) {

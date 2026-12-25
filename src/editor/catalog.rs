@@ -258,7 +258,7 @@ impl NodeKind {
     }
 }
 
-pub(super) type SearchRank = [bool; 9];
+pub(super) type SearchRank = [bool; 10];
 
 pub(super) struct Search {
     words: Vec<String>,
@@ -322,6 +322,7 @@ impl Search {
         let mut tags = saved.tags.iter().map(|tag| search_key(tag, true));
         inside.map(|(inside, _)| {
             [
+                false,
                 inside,
                 name != self.joined,
                 true,
@@ -351,21 +352,32 @@ impl Search {
 
     pub fn rank(&self, kind: &NodeKind, shelf: &str) -> Option<SearchRank> {
         if self.words.is_empty() {
-            return Some([false; 9]);
+            return Some([false; 10]);
         }
         let meta = &kind.metadata;
         let name = search_key(&meta.name, true);
         let origin = search_key(&kind.stem, true);
-        let (inside, _) = self.inside(|word, has| {
+        let found = |word: &str, has: fn(&str, &str) -> bool| {
             let fields = [&*meta.name, &kind.stem, shelf, &meta.description];
             let mut fields = fields.into_iter().chain(meta.tags.iter().map(|tag| &**tag));
-            fields.any(|field| has(field, word)).then_some(true)
-        })?;
+            fields.any(|field| has(field, word))
+        };
+        let inside = self.inside(|word, has| found(word, has).then_some(true));
+        let ports = || {
+            let mut words = self.words.iter();
+            words.all(|word| found(word, begins) || kind.interface.tells(|text| begins(text, word)))
+        };
+        let (far, inside) = match inside {
+            Some((inside, _)) => (false, inside),
+            None if ports() => (true, true),
+            None => return None,
+        };
         let shelf = search_key(shelf, true);
         let description = search_key(&meta.description, false);
         let mut tags = meta.tags.iter().map(|tag| search_key(tag, true));
         let (package, id) = split(&origin);
         Some([
+            far,
             inside,
             name != self.joined,
             shelf != self.joined && package != self.joined,
@@ -1120,7 +1132,7 @@ impl Catalog {
         let saved = self.sources.save(&definition.stem, expected, Some(&source));
         if let Err(error) = saved {
             if let Some((graph, loose)) = rollback {
-                doc.commit(graph, false)?;
+                doc.commit(graph)?;
                 doc.loose = loose;
             }
             return Err(could_not_save(error));
@@ -1597,7 +1609,10 @@ mod tests {
         catalog
             .apply(&mut doc, file(&catalog, &kind), "export default {}".into())
             .unwrap();
-        assert!(doc.graph.connections.is_empty());
+        for (wire, link) in doc.graph.connections.iter().zip(&links) {
+            assert_eq!((&wire.from, &wire.to), (&link.from, &link.to));
+        }
+        assert_eq!(doc.misfits(&doc.routes())["mix-3"].len(), links.len());
         let revised = node_kind(&doc, &third).to_string();
         assert_eq!(node_kind(&doc, "color-1"), revised);
         assert_eq!(node_kind(&doc, "color-2"), revised);

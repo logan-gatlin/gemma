@@ -43,8 +43,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6">
     <circle cx="9" cy="5.3" r="3.5" stroke="#ffd27a"/><circle cx="4.8" cy="12.5" r="3.5" stroke="#6fb4ff"/><circle cx="13.2" cy="12.5" r="3.5" stroke="#ff8f6b"/>
   </svg>`,
-  inputs: { image: texture(), ...Object.fromEntries(keys.flatMap(key => [[key, input(color(), neutral)], [levelOf(key), input(number(), 0)]])) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to change."],
+    ...Object.fromEntries(Object.entries({ shadows: "dark", middle: "middle", highlights: "bright" }).flatMap(([key, tone]) => [
+      [key, input(color(), neutral, `The color to tint the ${tone} parts with.`)],
+      [levelOf(key), input(number(), 0, `How much brighter the ${tone} parts get, from -1 to 1.`)],
+    ])),
+  },
+  outputs: { image: [texture(), "The changed picture."] },
   labels: { inputs: Object.fromEntries(levels.map(key => [key, "Brightness"])) },
   execute({ inputs: { image, ...given } }) {
     if (!image || Object.values(given).includes(null)) return null;

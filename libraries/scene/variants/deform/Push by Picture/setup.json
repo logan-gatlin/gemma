@@ -14,7 +14,7 @@
           "id": "deform",
           "kind": "@gemma/scene#deform",
           "config": {
-            "source": "name Push by Picture;\ninput image: map;\ninput height: f32 = 50, -500 to 500;\n\nfn place(v: Vertex) -> vec3f {\n  return v.position + v.out * height * look(image, v.uv).r;\n}"
+            "source": "name Push by Picture;\ninput image: map, \"How far each point is pushed: black not at all, white in full.\";\ninput height: f32 = 50, -500 to 500, \"How far white points are pushed outward.\";\n\nfn place(v: Vertex) -> vec3f {\n  return v.position + v.out * height * look(image, v.uv).r;\n}"
           }
         }
       ],

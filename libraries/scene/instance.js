@@ -27,12 +27,12 @@ export default {
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>
   </svg>`,
   inputs: {
-    original: union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))),
-    places: union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))),
+    original: [union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))), "The thing to copy."],
+    places: [union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))), "Where the copies go, one at each place."],
   },
   config: { held: "Origin", view: home },
   validate: { held: choice(...holds), view: angles },
-  outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
+  outputs: ({ shapes, connected }) => ({ copies: [connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together."] }),
   pixels: [],
   execute({ inputs: { original, places }, config: { held, view }, connected, report }) {
     if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;

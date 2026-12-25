@@ -198,14 +198,14 @@ export default {
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
   inputs: ({ config }) => ({
-    position: input(union(vector(3), transform(3)), config.position),
-    target: input(vector(3), config.target),
-    lens: role("override", lensShape),
+    position: input(union(vector(3), transform(3)), config.position, "Where the camera stands, or a transform for it to follow."),
+    target: input(vector(3), config.target, "The point it looks at."),
+    lens: [role("override", lensShape), "How the camera sees, from Lens, instead of a plain view."],
   }),
   config: { ...stand, reach: 1000 },
   view: ["reach"],
   validate: { position: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
-  outputs: { camera: cameraShape },
+  outputs: { camera: [cameraShape, "The camera, for Render."] },
   execute({ inputs, config, connected }) {
     const camera = createCamera(settingsOf(config, inputs, connected));
     return camera && { camera };

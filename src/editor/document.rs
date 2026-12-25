@@ -1,11 +1,12 @@
 #[cfg(test)]
 use gemma::words;
 use gemma::{
-    Connection, Endpoint, Error, Graph, GraphError, LiveGraph, Node, Ports, Shape, Values,
+    Connection, Endpoint, Error, Graph, GraphError, Interface, Interfaces, LiveGraph, Lost, Node,
+    Ports, Shape, Values,
 };
 #[cfg(test)]
 use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{stash::Note, windows::Windows};
 
@@ -18,7 +19,7 @@ mod variants;
 pub use clipboard::excerpt;
 pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
-pub use refusal::Refusal;
+pub use refusal::{Misplaced, Refusal};
 pub use variants::{Batch, Brought};
 
 pub const NODE_GONE: &str = "That node is gone.";
@@ -86,25 +87,32 @@ fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
     slots
 }
 
-fn cut(graph: &mut Graph, error: Error) -> Result<(), Error> {
-    let count = graph.connections.len();
-    let cut = match &error {
-        Error::Graph(GraphError::Mismatch { to, .. } | GraphError::UnknownInput(to)) => {
-            graph.connections.retain(|wire| wire.to != *to);
-            count > graph.connections.len()
-        }
-        Error::Graph(GraphError::UnknownOutput(from)) => {
-            graph.connections.retain(|wire| wire.from != *from);
-            count > graph.connections.len()
-        }
-        Error::Graph(GraphError::InvalidPin(pin)) => {
-            let mut nodes = graph.nodes.iter_mut();
-            let node = nodes.find(|node| node.id == pin.node);
-            node.is_some_and(|node| node.pinned_inputs.remove(&pin.port))
-        }
-        _ => false,
-    };
-    if cut { Ok(()) } else { Err(error) }
+fn heir<'a>(old: &'a Interface, new: &'a Interface, port: &str) -> Option<&'a String> {
+    let own = |spec: &'a Interface| spec.inputs.keys().filter(|port| !spec.lacks(port));
+    let (old, new): (Vec<_>, Vec<_>) = (own(old).collect(), own(new).collect());
+    let place = old.iter().position(|name| *name == port)?;
+    let stays = |name: &&String| new.contains(name);
+    let before = old[..place].iter().rposition(stays);
+    let start = before.map_or(0, |at| at + 1);
+    let gone = old[start..].iter().take_while(|name| !stays(name)).count();
+    let from = before.and_then(|at| new.iter().position(|name| *name == old[at]));
+    let come = new[from.map_or(0, |at| at + 1)..].iter();
+    let come: Vec<_> = come.take_while(|name| !old.contains(name)).collect();
+    (gone == come.len()).then(|| *come[place - start])
+}
+
+fn remember(graph: &mut Graph, specs: &Interfaces) {
+    for wire in &mut graph.connections {
+        let name = |input, end: &Endpoint| {
+            let spec = specs.get(&end.node);
+            let spec = spec.filter(|spec| spec.lost(input, &end.port))?;
+            spec.told(input, &end.port).map(str::to_owned)
+        };
+        wire.lost = Lost {
+            from: name(false, &wire.from),
+            to: name(true, &wire.to),
+        };
+    }
 }
 
 impl Document {
@@ -150,90 +158,97 @@ impl Document {
         Ok(doc)
     }
 
-    pub(super) fn commit(&mut self, candidate: Graph, removing: bool) -> Result<(), Refusal> {
-        self.commit_with(candidate, removing, &[])
+    pub(super) fn commit(&mut self, candidate: Graph) -> Result<(), Refusal> {
+        self.commit_with(candidate, &[], &[])
     }
 
-    fn commit_change(&mut self, candidate: Graph, changed: &[Endpoint]) -> Result<(), Refusal> {
-        let nodes = changed.iter().flat_map(|to| self.graph.reached(to));
-        let nodes: Vec<_> = nodes.map(str::to_owned).collect();
-        self.commit_with(candidate, false, &nodes)
+    fn commit_wires(&mut self, candidate: Graph, ends: &[Endpoint]) -> Result<(), Refusal> {
+        let reached = ends.iter().flat_map(|to| candidate.reached(to));
+        let reached: Vec<_> = reached.map(str::to_owned).collect();
+        self.commit_with(candidate, &reached, ends)
     }
 
     fn commit_with(
         &mut self,
         mut candidate: Graph,
-        removing: bool,
         changed: &[String],
+        ends: &[Endpoint],
     ) -> Result<(), Refusal> {
-        let result = self.apply_graph(&mut candidate, removing, changed);
+        let result = self.apply_graph(&mut candidate, changed, ends);
         result.map_err(|error| self.refuse(error, &candidate))
     }
 
     fn apply_graph(
         &mut self,
         candidate: &mut Graph,
-        removing: bool,
         changed: &[String],
+        ends: &[Endpoint],
     ) -> Result<(), Error> {
-        loop {
-            let Err(error) = self.live.update(candidate) else {
-                self.loose.keep(candidate);
-                self.graph = std::mem::take(candidate);
-                return Ok(());
-            };
-            match &error {
-                _ if removing => cut(candidate, error)?,
-                Error::Graph(GraphError::UnknownInput(to))
-                    if changed.contains(&to.node) && self.renamed(candidate, to) => {}
-                Error::Graph(GraphError::UnknownOutput(from))
-                    if self.graph.behind(changed).contains(from.node.as_str()) =>
-                {
-                    cut(candidate, error)?;
-                }
-                _ => return Err(error),
-            }
+        let mut next = self.live.prepare(candidate)?;
+        if self.follow_names(candidate, changed, next.interfaces()) {
+            next = self.live.prepare(candidate)?;
         }
+        if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
+            return Err(error.into());
+        }
+        remember(candidate, next.interfaces());
+        self.live.install(next)?;
+        self.loose.keep(candidate);
+        self.graph = std::mem::take(candidate);
+        Ok(())
     }
 
-    fn renamed(&mut self, candidate: &mut Graph, to: &Endpoint) -> bool {
-        let Some(node) = candidate.nodes.iter().find(|node| node.id == to.node) else {
-            return false;
-        };
-        let Some(old) = self.live.interfaces().get(&to.node) else {
-            return false;
-        };
-        let old = old.inputs.clone();
-        let Ok(new) = self.live.preview_node(node, Default::default()) else {
-            return false;
-        };
-        let new = new.inputs;
-        let Some(place) = old.get_index_of(&to.port) else {
-            return false;
-        };
-        let stays = |port: &String| new.contains_key(port);
-        let before = old.keys().take(place).rposition(stays);
-        let start = before.map_or(0, |at| at + 1);
-        let gone = old
-            .keys()
-            .skip(start)
-            .take_while(|port| !stays(port))
-            .count();
-        let from = before.map_or(0, |at| new.get_index_of(&old.keys()[at]).unwrap() + 1);
-        let come: Vec<_> = new
-            .keys()
-            .skip(from)
-            .take_while(|port| !old.contains_key(*port))
-            .collect();
-        if gone != come.len() {
-            return false;
-        }
-        for wire in &mut candidate.connections {
-            if wire.to == *to {
-                wire.to.port.clone_from(come[place - start]);
+    fn follow_names(&self, candidate: &mut Graph, changed: &[String], next: &Interfaces) -> bool {
+        let mut moves = HashMap::new();
+        for id in changed {
+            let old = self.live.interfaces().get(id);
+            let Some((old, new)) = old.zip(next.get(id)) else {
+                continue;
+            };
+            for port in new.lacking().filter(|port| !old.lacks(port)) {
+                if let Some(heir) = heir(old, new, port) {
+                    moves.insert((&**id, &**port), heir);
+                }
             }
         }
-        true
+        for wire in &mut candidate.connections {
+            if let Some(heir) = moves.get(&(&*wire.to.node, &*wire.to.port)) {
+                wire.to.port.clone_from(heir);
+            }
+        }
+        !moves.is_empty()
+    }
+
+    fn unfit(&self, candidate: &Graph, ends: &[Endpoint], next: &Interfaces) -> Option<GraphError> {
+        let wires = candidate.connections.iter();
+        let wires: Vec<_> = wires.filter(|wire| ends.contains(&wire.to)).collect();
+        let gone = wires.iter().find(|wire| {
+            let spec = next.get(&wire.from.node);
+            spec.is_some_and(|spec| spec.gone.contains(&wire.from.port))
+        });
+        if let Some(wire) = gone {
+            return Some(GraphError::UnknownOutput(wire.from.clone()));
+        }
+        let reached: HashSet<_> = wires
+            .iter()
+            .flat_map(|wire| candidate.reached(&wire.to))
+            .collect();
+        let mut found = None;
+        for (id, spec) in next.iter().filter(|_| !wires.is_empty()) {
+            let old = self.live.interfaces().get(id);
+            for (port, error) in &spec.misfits {
+                let own = ends.iter().any(|end| end.node == *id && end.port == *port);
+                let old = old.and_then(|old| old.misfits.get(port));
+                let fresh = old.is_none_or(|old| old.giver() != error.giver());
+                if own {
+                    return Some(error.clone());
+                }
+                if fresh && (error.is_loop() || reached.contains(&**id)) {
+                    found.get_or_insert(error);
+                }
+            }
+        }
+        found.cloned()
     }
 
     pub fn add(&mut self, kind: &str) -> Result<String, Refusal> {
@@ -254,7 +269,7 @@ impl Document {
             let home = graph.groups.iter_mut().find(|group| group.id == home);
             home.ok_or(GROUP_GONE)?.members.push(id.clone());
         }
-        self.commit(graph, false)?;
+        self.commit(graph)?;
         self.next_id += 1;
         Ok(id)
     }
@@ -405,7 +420,7 @@ impl Document {
             }
         }
         let cables = self.graph.connections.len();
-        self.commit(candidate, true)?;
+        self.commit(candidate)?;
         self.note = fit::left_out(0, cables - self.graph.connections.len()).map(Note::from);
         self.next_id += 1;
         Ok(new_id)
@@ -434,7 +449,7 @@ impl Document {
         graph
             .connections
             .retain(|c| !ends.contains(&c.from.node) && !ends.contains(&c.to.node));
-        self.commit(graph, true)
+        self.commit(graph)
     }
 
     fn resolve_input(&self, graph: &mut Graph, mut to: Endpoint) -> Result<Endpoint, String> {
@@ -480,7 +495,7 @@ impl Document {
             .items
             .is_some()
         {
-            return self.commit(graph, false);
+            return self.commit(graph);
         }
         let node = graph
             .nodes
@@ -488,7 +503,7 @@ impl Document {
             .find(|n| n.id == input.node)
             .ok_or(NODE_GONE)?;
         node.pinned_inputs.insert(input.port);
-        self.commit(graph, false)
+        self.commit(graph)
     }
 
     pub fn remove_input(&mut self, input: &Endpoint) -> Result<(), Refusal> {
@@ -514,7 +529,7 @@ impl Document {
             return Err("That pinned input is no longer available.".into());
         }
         graph.connections.retain(|c| &c.to != input);
-        self.commit(graph, true)
+        self.commit(graph)
     }
 
     pub fn connect(&mut self, mut from: Endpoint, mut to: Endpoint) -> Result<(), Refusal> {
@@ -522,9 +537,9 @@ impl Document {
         to = self.resolve_input(&mut graph, to)?;
         self.make_ports(&mut graph, &mut from, &mut to)?;
         graph.connections.retain(|c| c.to != to);
-        let changed = [to.clone()];
-        graph.connections.push(Connection { from, to });
-        self.commit_change(graph, &changed)
+        let ends = [to.clone()];
+        graph.connections.push(Connection::new(from, to));
+        self.commit_wires(graph, &ends)
     }
 
     pub fn rewire(&mut self, original: Connection, to: Endpoint) -> Result<(), Refusal> {
@@ -545,7 +560,7 @@ impl Document {
         } else {
             graph.connections[index].to = to.clone();
         }
-        self.commit_change(graph, &[original.to, to])
+        self.commit_wires(graph, &[original.to, to])
     }
 
     pub fn disconnect(&mut self, endpoint: &Endpoint, input: bool) -> Result<(), Refusal> {
@@ -557,7 +572,7 @@ impl Document {
                 &c.from != endpoint
             }
         });
-        self.commit(graph, true)
+        self.commit(graph)
     }
 
     pub fn set(&mut self, id: &str, values: Values) -> Result<(), Refusal> {
@@ -571,7 +586,7 @@ impl Document {
         }
         let mut graph = self.graph.clone();
         graph.nodes[at].config.extend(values);
-        self.commit_with(graph, false, &[id.to_owned()])
+        self.commit_with(graph, &[id.to_owned()], &[])
     }
 }
 
@@ -592,15 +607,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_output_that_goes_away_takes_its_cables_whatever_edit_does_it() {
+    async fn a_cable_that_no_longer_fits_stays_and_says_why() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
             .register(
                 "pair",
                 r#"export default {
-                    config: { extra: true },
-                    outputs: ({ config }) => ({ a: number(), ...(config.extra && { b: number() }) }),
-                    execute: () => ({ a: 1, b: 2 })
+                    config: { extra: true, words: false },
+                    outputs: ({ config: { extra, words } }) =>
+                        ({ a: words ? string() : number(), ...(extra && { b: number() }) }),
+                    execute: ({ config: { extra, words } }) =>
+                        ({ a: words ? "one" : 1, ...(extra && { b: 2 }) })
                 }"#,
             )
             .await
@@ -608,7 +625,8 @@ mod tests {
         for (kind, source) in [
             (
                 "sum",
-                "{ inputs: { a: number(), b: number() }, outputs: { sum: number() }, execute: () => ({ sum: 0 }) }",
+                "{ inputs: { a: input(number(), 5), b: input(number(), 7) }, outputs: { sum: number() },
+                execute: ({ inputs }) => ({ sum: inputs.a + inputs.b }) }",
             ),
             (
                 "either",
@@ -629,7 +647,8 @@ mod tests {
         }
         let graph: Graph = serde_json::from_value(json!({
             "nodes": [
-                {"id":"pair","kind":"pair"}, {"id":"sum","kind":"sum"},
+                {"id":"pair","kind":"pair","config":{"extra":true,"words":false}},
+                {"id":"sum","kind":"sum"},
                 {"id":"record","kind":"record"}, {"id":"either","kind":"either"},
             ],
             "connections": [
@@ -648,21 +667,71 @@ mod tests {
                 .map(|wire| format!("{}>{}", wire.from.port, wire.to.port))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(wired(&doc, "sum"), ["a>a", "b>b"]);
-        doc.set("pair", Values::from([("extra".into(), json!(false))]))
-            .unwrap();
-        assert_eq!(wired(&doc, "sum"), ["a>a"]);
+        let sum = |doc: &mut Document| {
+            doc.live.refresh(&["sum".into()]).unwrap();
+            doc.live.results()["sum"]["sum"].clone()
+        };
+        let whys = |doc: &Document| -> Vec<String> {
+            let all = doc.misfits(&doc.routes()).into_values();
+            all.flat_map(|ports| ports.into_values()).collect()
+        };
+        let set = |doc: &mut Document, key: &str, value: bool| {
+            doc.set("pair", Values::from([(key.into(), json!(value))]))
+                .unwrap();
+        };
+        let picture = |doc: &Document| (doc.graph.clone(), doc.live.interfaces().clone());
+        let before = picture(&doc);
+        assert_eq!(sum(&mut doc), 3);
+        for (key, value, left, why) in [
+            ("extra", false, 8, "pair has no output “B” any more."),
+            ("words", true, 7, "A takes a number, not text."),
+        ] {
+            set(&mut doc, key, value);
+            assert_eq!(wired(&doc, "sum"), ["a>a", "b>b"]);
+            assert_eq!(whys(&doc), [why]);
+            assert_eq!(sum(&mut doc), left);
+            set(&mut doc, key, !value);
+            assert_eq!(whys(&doc), [""; 0]);
+            assert_eq!(picture(&doc), before);
+            assert_eq!(sum(&mut doc), 3);
+        }
 
         doc.connect(port("either", "more"), port("sum", "b"))
             .unwrap();
-        assert_eq!(wired(&doc, "sum"), ["a>a", "more>b"]);
         doc.connect(port("pair", "a"), port("either", "in"))
             .unwrap();
-        assert_eq!(wired(&doc, "sum"), ["a>a"]);
-        let error = doc
-            .connect(port("either", "more"), port("sum", "b"))
-            .unwrap_err();
-        assert_eq!(error.text, "either has no output more.");
+        assert_eq!(wired(&doc, "sum"), ["a>a", "more>b"]);
+        assert_eq!(whys(&doc), ["either has no output “More” any more."]);
+        for (from, to, why) in [
+            (
+                ["either", "more"],
+                "a",
+                "either has no output “More” any more.",
+            ),
+            (["pair", "a"], "c", "sum has lost this input."),
+        ] {
+            let from = port(from[0], from[1]);
+            let known = picture(&doc);
+            let error = doc.connect(from, port("sum", to)).unwrap_err();
+            assert_eq!(error.text, why);
+            assert_eq!(picture(&doc), known);
+        }
+
+        let saved = serde_json::to_value(&doc.graph).unwrap().to_string();
+        let mut graph: Graph = serde_json::from_str(&saved).unwrap();
+        let mut reopen = |graph: &Graph| {
+            doc.live.update(&Graph::default()).unwrap();
+            doc.live.update(graph).unwrap();
+            let name = doc.live.interfaces()["either"].name(false, "more");
+            (name, whys(&doc))
+        };
+        let why = "either has no output “More” any more.";
+        assert_eq!(reopen(&graph), ("More".into(), vec![why.into()]));
+        for wire in &mut graph.connections {
+            wire.lost = Lost::default();
+        }
+        let why = "either has lost this output.";
+        assert_eq!(reopen(&graph), ("Lost output".into(), vec![why.into()]));
     }
 
     #[tokio::test]
@@ -687,16 +756,15 @@ mod tests {
         write(&mut doc, "{first name} or {last name}").unwrap();
         assert_eq!(wired(&doc), "last name");
         write(&mut doc, "{title} {first} {last name}").unwrap();
-        write(&mut doc, "{title} {name}").unwrap_err();
         write(&mut doc, "{title} {first} {name}").unwrap();
         assert_eq!(wired(&doc), "name");
-        write(&mut doc, "{title} {first} {last name}").unwrap();
-        let error = write(&mut doc, "{first name}").unwrap_err();
-        assert_eq!(
-            error.text,
-            "Text would lose last name, which has a cable. Unplug it first."
-        );
-        assert_eq!(wired(&doc), "last name");
+        let before = doc.live.interfaces().clone();
+        write(&mut doc, "{title} {given name}").unwrap();
+        assert_eq!(wired(&doc), "name");
+        let why = &doc.misfits(&doc.routes())[&text]["name"];
+        assert_eq!(why, "Text has no input “name” any more.");
+        write(&mut doc, "{title} {first} {name}").unwrap();
+        assert_eq!(*doc.live.interfaces(), before);
     }
 
     #[tokio::test]
@@ -823,7 +891,7 @@ mod tests {
         let saved = serde_json::to_string(&doc.graph).unwrap();
         let mut reopened = Document::demo().await.unwrap();
         reopened
-            .commit(serde_json::from_str(&saved).unwrap(), false)
+            .commit(serde_json::from_str(&saved).unwrap())
             .unwrap();
         reopened.open_input(add).unwrap();
         let spec = &reopened.live.interfaces()[&id];
@@ -1130,14 +1198,16 @@ mod tests {
         let b = doc.graph.connections[1].clone();
         doc.rewire(a.clone(), b.to.clone()).unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
-        assert!(doc.graph.connections.contains(&Connection {
-            from: b.from,
-            to: a.to
-        }));
-        assert!(doc.graph.connections.contains(&Connection {
-            from: a.from,
-            to: b.to
-        }));
+        assert!(
+            doc.graph
+                .connections
+                .contains(&Connection::new(b.from, a.to))
+        );
+        assert!(
+            doc.graph
+                .connections
+                .contains(&Connection::new(a.from, b.to))
+        );
         assert_eq!(
             doc.live.interfaces()["mix-3"].config["weights"],
             json!({"color0":3,"color1":1})
@@ -1200,10 +1270,7 @@ mod tests {
         let bad = doc
             .connect(port(&repeat, "repeated"), input.clone())
             .unwrap_err();
-        assert_eq!(
-            bad.text,
-            "Mix takes a color for Color 1, but Repeat gives a list of 2 numbers."
-        );
+        assert_eq!(bad.text, "Color 1 takes a color, not a list of 2 numbers.");
         assert_eq!(bad.cards, ["mix-3".to_owned(), repeat.clone()]);
         assert!(
             doc.connect(port("mix-3", "missing"), input.clone())
@@ -1258,8 +1325,10 @@ mod tests {
         doc.connect(port(&repeat, "repeated"), port("mix-3", "color0"))
             .unwrap();
         doc.delete(&HashSet::from(["color-1".into()])).unwrap();
-        assert_eq!(doc.graph.connections.len(), 1);
-        assert_eq!(doc.graph.connections[0].from, port("color-2", "color"));
+        assert_eq!(
+            doc.misfits(&doc.routes())["mix-3"]["color0"],
+            "Color 0 takes a color, not a list of numbers."
+        );
         let output = &doc.live.interfaces()[&repeat].outputs["repeated"];
         assert_eq!(json!(output), json!({"length":"*", "items":"number"}));
     }

@@ -2,7 +2,7 @@ use super::clip::{Recording, Survey};
 use gemma_shared::Watched;
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
@@ -79,8 +79,6 @@ impl Seen {
 pub struct Scout {
     wants: Sender<Vec<PathBuf>>,
     news: Receiver<Fact>,
-    unknown: BTreeSet<PathBuf>,
-    early: Vec<Fact>,
 }
 
 impl Default for Scout {
@@ -90,45 +88,19 @@ impl Default for Scout {
         let _ = thread::Builder::new()
             .name("gemma-scout".into())
             .spawn(move || watch(&wanted, &tell));
-        Self {
-            wants,
-            news,
-            unknown: BTreeSet::new(),
-            early: vec![],
-        }
+        Self { wants, news }
     }
 }
 
 impl Scout {
-    pub fn look(&mut self, files: Vec<PathBuf>) {
-        self.unknown.extend(files.iter().cloned());
+    pub fn look(&self, files: Vec<PathBuf>) {
         let _ = self.wants.send(files);
     }
 
-    pub fn news(&mut self) -> Vec<Fact> {
-        let mut news = BTreeMap::new();
-        for fact in self.early.drain(..).chain(self.news.try_iter()) {
-            self.unknown.remove(&fact.file);
-            news.insert(fact.file.clone(), fact);
-        }
+    pub fn news(&self) -> Vec<Fact> {
+        let news = self.news.try_iter();
+        let news: BTreeMap<_, _> = news.map(|fact| (fact.file.clone(), fact)).collect();
         news.into_values().collect()
-    }
-
-    pub fn wait(&mut self, timeout: Duration) -> bool {
-        let start = Instant::now();
-        let mut missing = self.unknown.clone();
-        if missing.is_empty() {
-            return false;
-        }
-        while !missing.is_empty() {
-            let left = timeout.saturating_sub(start.elapsed());
-            let Ok(fact) = self.news.recv_timeout(left) else {
-                return false;
-            };
-            missing.remove(&fact.file);
-            self.early.push(fact);
-        }
-        true
     }
 }
 

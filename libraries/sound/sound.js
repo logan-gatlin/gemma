@@ -46,8 +46,15 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
   </svg>`,
-  inputs: { file: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
-  outputs: { sound: sound(), duration: number() },
+  inputs: {
+    file: input(string(), "", "The path of the sound file."),
+    time: [role("optional", number()), "The moment to play, in seconds, instead of running by itself."],
+    loop: input(boolean(), true, "Whether it starts again after the end."),
+  },
+  outputs: {
+    sound: [sound(), "The sound of the file."],
+    duration: [number(), "How long it lasts, in seconds."],
+  },
   lasts: "duration",
   execute({ inputs: { file: path, time, loop }, connected, openSound, report }) {
     if (!path?.trim()) return null;

@@ -1,16 +1,14 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node, Rehearsal, words};
+use gemma::{Error, Graph, LiveGraph, Node, Rehearsal, words};
 use serde_json::Value;
 
-use super::{Document, Refusal, cut};
+use super::{Document, Refusal};
 use crate::editor::stash::Note;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loose {
     settings: Vec<Setting>,
-    pins: Vec<Endpoint>,
-    cables: Vec<Connection>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,20 +54,7 @@ impl Loose {
                     });
                 }
             }
-            let pins = node.pinned_inputs.difference(&left.pinned_inputs);
-            loose.pins.extend(pins.map(|port| Endpoint {
-                node: node.id.clone(),
-                port: port.clone(),
-            }));
         }
-        let feeds: HashMap<_, _> = fitted
-            .connections
-            .iter()
-            .map(|c| (&c.to, &c.from))
-            .collect();
-        let lost = whole.connections.iter();
-        let lost = lost.filter(|wire| feeds.get(&wire.to) != Some(&&wire.from));
-        loose.cables = lost.cloned().collect();
         loose
     }
 
@@ -81,15 +66,6 @@ impl Loose {
         self.settings.retain(|setting| {
             let node = nodes.get(&*setting.node);
             node.is_some_and(|node| node.config.get(&setting.key) == setting.left.as_ref())
-        });
-        self.pins.retain(|pin| nodes.contains_key(&*pin.node));
-        let routes = graph.routes().unwrap_or_default();
-        self.cables.retain(|wire| {
-            let [from, to] = [&wire.from, &wire.to].map(|end| &*end.node);
-            graph.place(from).is_some()
-                && graph.place(to).is_some()
-                && routes.home(from) == routes.home(to)
-                && !graph.connections.iter().any(|other| other.to == wire.to)
         });
     }
 
@@ -107,10 +83,7 @@ impl Loose {
                 node.config
                     .insert(setting.key.clone(), setting.value.clone());
             }
-            let pins = self.pins.iter().filter(|pin| pin.node == node.id);
-            node.pinned_inputs.extend(pins.map(|pin| pin.port.clone()));
         }
-        graph.connections.extend(self.cables.iter().cloned());
         Cow::Owned(graph)
     }
 }
@@ -127,12 +100,7 @@ impl Document {
         for node in &mut graph.nodes {
             trim(&mut self.live, node)?;
         }
-        loop {
-            match self.live.rehearse(graph) {
-                Err(error) => cut(graph, error)?,
-                found => return found,
-            }
-        }
+        self.live.rehearse(graph)
     }
 
     pub fn fit(&mut self, graph: &Graph) -> Result<Loose, Refusal> {
@@ -149,9 +117,7 @@ impl Document {
                 trim(&mut self.live, node)?;
             }
         }
-        if self.apply_graph(&mut fitted, false, &[]).is_err() {
-            self.apply_graph(&mut fitted, true, &[])?;
-        }
+        self.apply_graph(&mut fitted, &[], &[])?;
         Ok(Loose::between(graph, &self.graph))
     }
 
@@ -159,16 +125,13 @@ impl Document {
         let loose = self.fit(&graph)?;
         let settings = loose.settings.iter();
         let settings = settings.filter(|setting| setting.left.is_none());
-        self.note = left_out(settings.count(), loose.cables.len()).map(Note::from);
+        self.note = left_out(settings.count(), 0).map(Note::from);
         Ok(())
     }
 
     pub fn recode(&mut self, graph: &Graph) -> Result<(), Error> {
         let whole = self.loose.whole(graph).into_owned();
-        self.loose = match self.try_fit(&whole) {
-            Err(Error::Graph(_)) => self.try_fit(graph)?,
-            fitted => fitted?,
-        };
+        self.loose = self.try_fit(&whole)?;
         Ok(())
     }
 }
@@ -176,7 +139,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gemma::Values;
+    use gemma::{Endpoint, Values};
     use serde_json::json;
 
     const WHOLE: &str = r#"export default {
@@ -226,7 +189,16 @@ mod tests {
         let mut doc = wired().await;
         let before = doc.graph.clone();
         let half = write(&mut doc, "half", HALF);
-        assert!(half.connections.is_empty());
+        let ends = |graph: &Graph| {
+            let wires = graph.connections.iter();
+            wires
+                .map(|wire| [wire.from.clone(), wire.to.clone()])
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ends(&half), ends(&before));
+        let whys = doc.misfits(&doc.routes());
+        assert!(whys["sum"].keys().eq(["in0", "in1"]));
+        assert!(whys["end"].keys().eq(["a"]));
         assert_eq!(half.nodes[2].config.get("size"), None);
         doc.set("a", Values::from([("value".into(), json!(7))]))
             .unwrap();
@@ -235,13 +207,9 @@ mod tests {
         assert_eq!(after.nodes[0].config["value"], 7);
         after.nodes[0] = before.nodes[0].clone();
         after.nodes[2].kind = "whole".into();
-        let by_input = |graph: &mut Graph| {
-            let key = |wire: &Connection| (wire.to.node.clone(), wire.to.port.clone());
-            graph.connections.sort_by_key(key);
-            graph.clone()
-        };
-        assert_eq!(by_input(&mut after), by_input(&mut before.clone()));
+        assert_eq!(after, before);
         assert_eq!(doc.loose, Loose::default());
+        assert!(doc.misfits(&doc.routes()).is_empty());
     }
 
     #[tokio::test]

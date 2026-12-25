@@ -46,9 +46,11 @@ pub(super) struct Plate {
 pub(super) struct Thread {
     pub from: Pos,
     pub to: Pos,
-    pub lit: bool,
+    pub ink: u32,
     pub strands: bool,
 }
+
+pub(super) const DULL: u32 = 0x71828a;
 
 pub(in crate::editor) struct Glimpse {
     pub(super) plates: Vec<Plate>,
@@ -149,7 +151,7 @@ impl Glimpse {
             .map(|(from, to)| Thread {
                 from: socket(from, false),
                 to: socket(to, true),
-                lit: false,
+                ink: DULL,
                 strands: false,
             })
             .collect();
@@ -157,12 +159,12 @@ impl Glimpse {
     }
 
     pub(super) fn paint(&self, origin: Pos, scale: f32, pen: &mut Pen) {
-        for (lit, color) in [(false, 0x71828a), (true, MINT)] {
+        for ink in [DULL, MINT, RED] {
             for (strands, width, places) in [(false, 1.6, &[0.][..]), (true, 0.8, &[-1.4, 0., 1.4])]
             {
                 let mut outline = vec![];
                 let threads = self.threads.iter();
-                for thread in threads.filter(|t| (t.lit, t.strands) == (lit, strands)) {
+                for thread in threads.filter(|t| (t.ink, t.strands) == (ink, strands)) {
                     let bend = ((thread.to.x - thread.from.x) * 0.5).max(px(5.));
                     for &place in places {
                         let at = |p: Pos, x| (p + point(x, px(place))).map(f64::from);
@@ -189,7 +191,7 @@ impl Glimpse {
                     outline: Outline::Drawn(outline.into(), [scale, scale]),
                     stroke: Some(stroke(width * scale)),
                     nonzero: false,
-                    color: rgb(color).into(),
+                    color: rgb(ink).into(),
                 };
                 pen.shape(origin, shape);
             }

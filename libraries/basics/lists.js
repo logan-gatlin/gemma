@@ -1,4 +1,4 @@
-import { instruments, members } from "@gemma/core";
+import { any, instruments, literal, members, optional, struct, union } from "@gemma/core";
 
 export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
 
@@ -16,9 +16,28 @@ const isLength = x => x === "*" || typeof x === "number";
 
 const marks = ["vector", "name"];
 
+const kindsOf = shape => members(shape).map(kind => kind.literal === undefined ? kind : typeof kind.literal);
+const isEmpty = shape => shape.literal === null || !!shape.union?.some(isEmpty);
+
+function field(shapes, all) {
+  const bare = shapes.map(shape => shape.optional ?? shape), kinds = bare.flatMap(kindsOf);
+  const type = kinds.length && !kinds.includes("any") && kinds.reduce((a, b) => a && join(a, b)) || any();
+  const full = type !== "any" && bare.some(isEmpty) ? union(type, literal(null)) : type;
+  return all && !shapes.some(shape => shape.optional) ? full : optional(full);
+}
+
+function record(...records) {
+  const names = [...new Set(records.flatMap(Object.keys))];
+  return struct(Object.fromEntries(names.map(name => {
+    const shapes = records.filter(fields => Object.hasOwn(fields, name)).map(fields => fields[name]);
+    return [name, field(shapes, shapes.length === records.length)];
+  })));
+}
+
 function join(a, b, ports = false) {
   if (isLength(a) && isLength(b)) return a === b ? a : "*";
   if (!isObject(a) || !isObject(b)) return a === b ? a : undefined;
+  if (!ports && a.fields && b.fields && !a.name && !b.name) return record(a.fields, b.fields);
   if (typeof a.literal === "number") return a.literal === b.literal ? a : undefined;
   const isMark = key => !ports && marks.includes(key), keysOf = shape => Object.keys(shape).filter(key => !isMark(key));
   const keys = keysOf(a);
@@ -32,11 +51,10 @@ function join(a, b, ports = false) {
 export function common(shapes, complain) {
   let type, first;
   shapes.forEach((shape, i) => {
-    for (const member of shape === undefined ? [] : members(shape)) {
-      const kind = member.literal === undefined ? member : typeof member.literal;
+    for (const kind of shape === undefined ? [] : kindsOf(shape)) {
       if (kind === "any") continue;
       const both = type === undefined ? kind : join(type, kind);
-      if (both === undefined) throw complain({ type, first }, { type: kind, at: i }) + ". A list holds one type.";
+      if (both === undefined) throw complain({ type, first }, { type: kind, at: i }) + ".";
       first ??= i;
       type = both;
     }

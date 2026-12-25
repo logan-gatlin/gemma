@@ -1,4 +1,4 @@
-import { choice, gp, input, instruments, mediaError, texture, transform, transforms, ui } from "@gemma/core";
+import { choice, gp, input, instruments, texture, transform, transforms, ui } from "@gemma/core";
 import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { edgeKinds, resample, taps } from "./resample.js";
@@ -58,10 +58,13 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
   </svg>`,
-  inputs: { image: texture(), transform: input(transform(2), still) },
+  inputs: {
+    image: [texture(), "The picture to move."],
+    transform: input(transform(2), still, "How far to move, turn and scale it."),
+  },
   config: { edges: "Clear" },
   validate: { edges: choice(...edgeKinds) },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The moved picture, in the same frame."] },
   execute({ inputs: { image, transform: through }, config: { edges } }) {
     if ([image, through].includes(null)) return null;
     const same = ["x", "y", "origin"].every(key => `${through[key]}` === `${still[key]}`);
@@ -119,7 +122,7 @@ export default {
         grip(shown.knob, "turn", 13),
       ]));
     const panel = instruments.picturePanel(null, {
-      ...face, note: shown ? "" : "—", fault: result && mediaError(result),
+      ...face, note: shown ? "" : "—", of: result,
       paint(p) {
         if (!shown) return;
         const { width, height } = image.texture, w = max(1, width * shown.scale), h = max(1, height * shown.scale);

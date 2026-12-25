@@ -46,8 +46,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3" fill="currentColor" stroke="none"/><path d="M9 3.6V1.4M9 16.6V14.4M3.6 9H1.4M16.6 9H14.4M5.2 5.2 3.6 3.6M12.8 5.2l1.6-1.6M5.2 12.8l-1.6 1.6M12.8 12.8l1.6 1.6"/>
   </svg>`,
-  inputs: { image: texture(), amount: input(number(), 10) },
-  outputs: { image: texture() },
+  inputs: {
+    image: [texture(), "The picture to widen or thin."],
+    amount: input(number(), 10, "How far the edges move outward, in pixels; below 0 they move inward."),
+  },
+  outputs: { image: [texture(), "The changed picture."] },
   pixels: ["image"],
   execute({ inputs: { image, amount } }) {
     if (!image || amount === null) return null;

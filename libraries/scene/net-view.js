@@ -37,11 +37,11 @@ export const actions = {
         if (found.away < best.away) best = { ...found, ...cell };
       });
       const [u, v] = place(best.point, sheets[best.face]);
-      return { face: sheets[best.face].id, u, v };
+      return { face: sheets[best.face].id, across: u, up: v };
     }
     const home = sheets[index.get(face)], way = along(inverse(ways), by);
     const moved = place([u, v].map((n, i) => max(0, min(home.size[i], n * home.size[i] + way[i]))), home);
-    return Object.fromEntries(["u", "v"].flatMap((key, i) => free.includes(key) ? [[key, moved[i]]] : []));
+    return Object.fromEntries(["across", "up"].flatMap((key, i) => free.includes(key) ? [[key, moved[i]]] : []));
   },
   turn(drag) {
     const { mesh, spot, rotation } = start(drag);

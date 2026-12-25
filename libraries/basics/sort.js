@@ -97,8 +97,14 @@ export default {
   </svg>`,
   config: { way: "Rising" },
   validate: { way: choice(...ways) },
-  inputs: { list: array(any()), by: role("optional", array(union(number(), string(), boolean(), literal(null)))) },
-  outputs: ({ shapes }) => ({ sorted: mapLength(shapes.list, n => n), order: array(number(), lengthOf(shapes.list)) }),
+  inputs: {
+    list: [array(any()), "The list to put in order."],
+    by: [role("optional", array(union(number(), string(), boolean(), literal(null)))), "A number or text for each item to sort by, instead of the items themselves."],
+  },
+  outputs: ({ shapes }) => ({
+    sorted: [mapLength(shapes.list, n => n), "The list in its new order."],
+    order: [array(number(), lengthOf(shapes.list)), "The old index of each item, in the new order."],
+  }),
   execute({ inputs: { list, by }, config, connected }) {
     const keys = connected.includes("by") ? by : list;
     if (!list || !keys || !keys.every(key => key === null || sortable(key))) return null;

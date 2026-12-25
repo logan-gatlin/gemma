@@ -62,13 +62,19 @@ export default {
     <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>
   </svg>`,
   inputs: {
-    parent: union(transform(2), transform(3)), child: union(transform(2), transform(3)),
-    position: input(boolean(), true), rotation: input(boolean(), true), scale: input(boolean(), true),
+    parent: [union(transform(2), transform(3)), "The transform that leads."],
+    child: [union(transform(2), transform(3)), "The transform that is carried along."],
+    position: input(boolean(), true, "Whether the child moves along."),
+    rotation: input(boolean(), true, "Whether the child turns along."),
+    scale: input(boolean(), true, "Whether the child grows along."),
   },
   outputs({ shapes, connected }) {
     const [a, b] = ["parent", "child"].map(key => connected.includes(key) ? depths(shapes[key]) : [2]);
     const all = [...new Set(a.flatMap(m => b.map(n => Math.max(m, n))))];
-    return { transform: spread(all, transform), position: spread(all, vector) };
+    return {
+      transform: [spread(all, transform), "Where the child ends up, how it is turned and how large it is."],
+      position: [spread(all, vector), "Where the child ends up."],
+    };
   },
   execute({ inputs }) {
     const held = hold(inputs);

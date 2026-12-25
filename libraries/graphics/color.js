@@ -26,9 +26,14 @@ const settings = ({ hue, saturation, value }) => ({ hue: 360 * hue, saturation, 
 export default {
   name: "Color",
   config: { alpha: false },
-  inputs: { hue: input(number(), 30), saturation: input(number(), 1), brightness: input(number(), 1), opacity: input(number(), 1) },
+  inputs: {
+    hue: input(number(), 30, "Which color of the rainbow it is, in degrees around the wheel."),
+    saturation: input(number(), 1, "How strong the color is, from 0 for gray to 1."),
+    brightness: input(number(), 1, "How bright the color is, from 0 for black to 1."),
+    opacity: input(number(), 1, "How solid the color is, from 0 for clear to 1."),
+  },
   when: { opacity: { alpha: true } },
-  outputs: ({ config }) => ({ color: color(config.alpha ? 4 : 3) }),
+  outputs: ({ config }) => ({ color: [color(config.alpha ? 4 : 3), "The color."] }),
   execute({ config: { alpha }, inputs: { hue, saturation, brightness, opacity } }) {
     if ([hue, saturation, brightness, alpha ? opacity : 1].includes(null)) return null;
     const color = instruments.joinColor(mixed(hue, saturation, brightness));

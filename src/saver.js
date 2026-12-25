@@ -54,9 +54,9 @@ export default (api) => {
       take.flights.push({ time });
       return true;
     }
-    const { width, height } = handle.texture, slot = room(take, 4 * width * height);
+    const { width, height } = handle.texture, slot = room(take, (take.format === "rgba8" ? 4 : 8) * width * height);
     if (!slot) return false;
-    const ticket = copy(handle, { file: take.ring, at: slot.at, size: slot.size });
+    const ticket = copy(handle, take.format, { file: take.ring, at: slot.at, size: slot.size });
     if (!ticket) return false;
     slot.busy = true;
     take.flights.push({ handle, slot, ticket, time });
@@ -98,7 +98,7 @@ export default (api) => {
 
   function make(path, setting) {
     const take = {
-      path, setting, last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
+      path, setting, format: /\.exr$/i.test(path) ? "rgba16f" : "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
     };
     Object.assign(take, channel.open(program, ["save"], { detached: true }));
     tell(take, { open: path });

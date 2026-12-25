@@ -65,7 +65,7 @@ export default {
   accent: "#82bfff",
   name: "Toggle",
   config: { on: false },
-  outputs: { on: boolean() },
+  outputs: { on: [boolean(), "Whether the switch is on."] },
   execute: ({ config }) => ({ on: config.on }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, lever(config.on).cursor("grab").onDrag(ui.flick("on"))), { output: "on" })];

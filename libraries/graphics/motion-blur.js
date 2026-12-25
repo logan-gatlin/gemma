@@ -20,9 +20,13 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="12.4" cy="9" r="3.6" fill="currentColor" stroke="none"/><path d="M1.6 9H6.6" stroke-opacity=".7"/><path d="M4 5.6H8.6M4 12.4H8.6" stroke-opacity=".45"/>
   </svg>`,
-  inputs: { image: texture(), motion: input(union(vector(2), texture()), [120, 0]), amount: input(number(), 1) },
+  inputs: {
+    image: [texture(), "The picture to smear."],
+    motion: input(union(vector(2), texture()), [120, 0], "How far and which way it smears, in pixels, or a motion map for every pixel."),
+    amount: input(number(), 1, "How much of the motion counts, where 1 is all of it."),
+  },
   validate: { motion: vector(2) },
-  outputs: { image: texture() },
+  outputs: { image: [texture(), "The smeared picture."] },
   pixels: ["image"],
   execute({ inputs: { image, motion, amount } }) {
     if ([image, motion, amount].includes(null)) return null;

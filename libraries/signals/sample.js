@@ -33,8 +33,11 @@ export default {
   description: "Take over a value whenever Trigger turns on, and keep it",
   tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
   stateful: true,
-  inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
-  outputs: ({ shapes }) => ({ stored: shapes.value }),
+  inputs: {
+    value: [any(), "The value to take over."],
+    trigger: role("required", input(boolean(), false, "Takes over the value each time this turns on.")),
+  },
+  outputs: ({ shapes }) => ({ stored: [shapes.value, "The value taken over last."] }),
   execute({ inputs, previous, rises, rest }) {
     rest();
     return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };

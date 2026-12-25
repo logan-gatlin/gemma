@@ -53,14 +53,18 @@ export default {
     <rect x="1.6" y="2.8" width="14.8" height="12.4" rx="1"/><circle cx="9" cy="9" r="3.5"/><path d="M9 5.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    camera: role("override", cameraShape),
-    objects: thingsShape,
-    lights: role("override", array(union(lightShape, literal(null)))),
-    surfaceShader: role("override", shaderShape),
+    camera: [role("override", cameraShape), "The camera to look through."],
+    objects: [thingsShape, "The objects, meshes, dots and lines to draw."],
+    lights: [role("override", array(union(lightShape, literal(null)))), "The lights that shine on them."],
+    surfaceShader: [role("override", shaderShape), "Your own code for how every surface looks."],
   },
   config: { resolution: "Full" },
   validate: { resolution: choice(...Object.keys(resolutions)) },
-  outputs: { image: texture(), depthMap: texture(), objectMap: texture() },
+  outputs: {
+    image: [texture(), "The finished picture."],
+    depthMap: [texture(), "How far each pixel is from the camera."],
+    objectMap: [texture(), "Which object each pixel shows."],
+  },
   pixels: ["image", "depthMap"],
   execute({ inputs, config, connected }) {
     const { objects } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;

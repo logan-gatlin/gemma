@@ -5,7 +5,7 @@ import { feed, row } from "@gemma/graphics/program.js";
 import { judge, page, program, pushed, pushing, reachOf } from "./pushes.js";
 import { forceShape } from "./shapes.js";
 
-const initial = `input amount: vec3f = 0, -980, 0;
+const initial = `input amount: vec3f = 0, -980, 0, "How strongly and which way they are pulled.";
 
 fn push(p: Particle) -> vec3f {
   return amount;
@@ -48,7 +48,7 @@ export default {
   config: { source: initial, square: 100 },
   validate: { square: squareRule },
   inputs: ({ config }) => program(config.source).ports,
-  outputs: { force: forceShape },
+  outputs: { force: [forceShape, "The push, for Particles or Rigid Bodies."] },
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
   check: { source: text => judge(text, pushing) },

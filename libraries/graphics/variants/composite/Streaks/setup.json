@@ -42,7 +42,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Bright Parts;\ninput image: picture;\ninput threshold: f32 = 0.85, 0 to 1 %;\ninput strength: f32 = 8, 0 to 20;\ninput tint: color = #8fb8ff;\noutput original: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  original = c;\n  let bright = toScreen(vec4f(vec3f(brightnessOf(c)), c.a)).r;\n  return c * tint * strength * smoothstep(threshold - 0.1, threshold + 0.1, bright);\n}"
+            "source": "name Bright Parts;\ninput image: picture, \"The picture to take the bright parts from.\";\ninput threshold: f32 = 0.85, 0 to 1 %, \"How bright a part must be to stay, from 0 to 1.\";\ninput strength: f32 = 8, 0 to 20, \"How much brighter those parts get.\";\ninput tint: color = #8fb8ff, \"The color of the glow.\";\noutput original: picture, \"The picture as it came in.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  original = c;\n  let bright = toScreen(vec4f(vec3f(brightnessOf(c)), c.a)).r;\n  return c * tint * strength * smoothstep(threshold - 0.1, threshold + 0.1, bright);\n}"
           }
         }
       ],

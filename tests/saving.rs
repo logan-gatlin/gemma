@@ -11,9 +11,9 @@ use std::{
 
 const PAINT: &str =
     "export default { stateful: true, outputs: { image: texture(18, 16) }, execute({ tick }) {
-    const data = new Uint8Array(18 * 16 * 4).fill(255);
-    for (let i = 0; i < 288; i++) data[4 * i] = tick % 256;
-    return { image: createTexture({ width: 18, height: 16 }, data) };
+    const data = new Float16Array(18 * 16 * 4).fill(1);
+    for (let i = 0; i < 288; i++) data[4 * i] = tick % 256 / 255, data[4 * i + 1] = 4.5;
+    return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
 } }";
 const HUM: &str = "export default { outputs: { sound: sound() }, execute: () => ({
     sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }";
@@ -68,7 +68,8 @@ impl Desk {
 
     fn go(&mut self) {
         self.time = self.start.elapsed();
-        self.live.rehearse_to(self.time, Duration::ZERO).unwrap();
+        let began = Duration::ZERO;
+        self.live.rehearse_to(self.time, began, false).unwrap();
         again();
     }
 
@@ -191,6 +192,14 @@ fn a_picture_and_a_table_need_no_playing_project() {
         image::image_dimensions(folder.join("still.png")).unwrap(),
         (18, 16)
     );
+    desk.name("still.exr");
+    desk.press();
+    desk.arrives("still.exr");
+    let still = image::open(folder.join("still.exr"))
+        .unwrap()
+        .into_rgba32f();
+    assert_eq!(still.dimensions(), (18, 16));
+    assert_eq!(still.get_pixel(17, 15).0[1..], [4.5, 1., 1.]);
     desk.name("rows.csv");
     desk.press();
     desk.arrives("rows.csv");
@@ -209,5 +218,8 @@ fn a_picture_and_a_table_need_no_playing_project() {
     assert!(desk.trouble().starts_with("Press play first."));
     desk.name("gone/still.png");
     assert!(desk.trouble().ends_with("gone does not exist."));
-    assert_eq!(files(&folder), ["rows.csv", "rows.json", "still.png"]);
+    assert_eq!(
+        files(&folder),
+        ["rows.csv", "rows.json", "still.exr", "still.png"]
+    );
 }

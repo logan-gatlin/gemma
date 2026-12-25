@@ -15,7 +15,7 @@ pub(super) enum Command {
     Rate(f64),
     Step,
     Reset,
-    Seek(Duration),
+    Rehearse { until: Duration, busy: bool },
     Overflow,
 }
 
@@ -111,8 +111,6 @@ const PROVEN: Duration = Duration::from_secs(2);
 const UNSEEN: Duration = Duration::from_millis(100);
 const PATIENCE: Duration = Duration::from_millis(250);
 const SHORT: Duration = Duration::from_millis(60);
-const SETTLE: Duration = Duration::from_secs(10);
-const OPENING: Duration = Duration::from_secs(1);
 const SUSTAINED: Duration = Duration::from_secs(3);
 const RESULTS: Duration = Duration::from_millis(16);
 const AGAIN: Duration = Duration::from_secs(1);
@@ -437,7 +435,7 @@ impl Playback {
         if self.status.fault.is_some() && !matches!(command, Command::Reset) {
             return Ok(());
         }
-        let scene = std::mem::take(&mut self.held);
+        self.held = false;
         if self.asleep() {
             self.advance(live, self.target(now))?;
         }
@@ -449,31 +447,14 @@ impl Playback {
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
             }
-            Command::Seek(time) => {
+            Command::Rehearse { until, busy } => {
                 self.status.running = false;
                 live.perform(false).map_err(|e| e.to_string())?;
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
-                let mut patience = SETTLE;
-                loop {
-                    let progress = if scene {
-                        live.rehearse_to(time, crate::shot::NOW)
-                    } else {
-                        live.advance_to(time, 250)
-                    };
-                    let progress = progress.map_err(|e| e.to_string())?;
-                    self.observe(now, progress);
-                    if progress.reached {
-                        if live.open_files(OPENING) {
-                            continue;
-                        }
-                        break;
-                    }
-                    if progress.running > 0 && !patience.is_zero() {
-                        let start = Instant::now();
-                        live.settle(patience).map_err(|e| e.to_string())?;
-                        patience = patience.saturating_sub(start.elapsed());
-                    }
+                while !self.progress.reached {
+                    let progress = live.rehearse_to(until, crate::shot::NOW, busy);
+                    self.observe(now, progress.map_err(|e| e.to_string())?);
                 }
             }
             Command::Rate(rate) => self.status.rate = rate,
@@ -919,35 +900,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_seek_shows_the_results_of_async_nodes_from_the_second_tick_on() {
+    async fn a_rehearsal_waits_for_work_in_the_background_or_for_its_first_report() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
             .register(
                 "slow",
                 "export default { inputs:{n:input(number(), 1)}, outputs:{n:number()},
-                    async execute({inputs}) {
+                    async execute({inputs, report}) {
                         await Bun.sleep(30);
+                        report(inputs.n);
+                        if (inputs.n === 0) await Promise.withResolvers().promise;
                         return {n:inputs.n === null ? null : inputs.n + 1};
                     } }",
             )
             .await
             .unwrap();
-        let graph = r#"{"simulation_hz":1000,"nodes":[{"id":"a","kind":"slow"},{"id":"b","kind":"slow"}],
+        let graph = r#"{"simulation_hz":1000,"nodes":[
+            {"id":"a","kind":"slow"},{"id":"b","kind":"slow"},{"id":"c","kind":"slow","config":{"n":0}}],
             "connections":[{"from":{"node":"a","port":"n"},"to":{"node":"b","port":"n"}}]}"#;
         let mut live = engine.live(&serde_json::from_str(graph).unwrap()).unwrap();
         let mut clock = Playback::held(Instant::now());
         assert!(!clock.advance(&mut live, Duration::ZERO).unwrap());
         assert!(live.settle(Duration::ZERO).unwrap());
-        let ids = ["a", "b"].map(String::from);
-        for (ms, busy, value) in [(0, true, None), (2, false, Some(3)), (90, false, Some(3))] {
-            let time = Duration::from_millis(ms);
-            let now = Instant::now();
-            clock.command(&mut live, Command::Seek(time), now).unwrap();
+        let ids = ["b", "c"].map(String::from);
+        for ms in [0, 2, 90] {
+            let until = Duration::from_millis(ms);
+            let rehearse = Command::Rehearse { until, busy: true };
+            clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
-            live.refresh_at(&ids, time).unwrap();
-            assert_eq!(live.results()["b"]["n"], serde_json::json!(value));
+            live.refresh_at(&ids, until).unwrap();
+            assert_eq!(live.results()["b"]["n"], serde_json::json!(3));
             let frame = look(&mut live, &ids, None);
-            assert_eq!(frame.displays["b"].get("busy").is_some(), busy);
+            assert_eq!(frame.displays["c"]["busy"], true);
         }
     }
 

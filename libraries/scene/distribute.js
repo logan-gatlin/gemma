@@ -178,15 +178,15 @@ export default {
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
   inputs: {
-    guide: union(path(), drawing(), geometry, objectShape, array(objectShape)),
-    items: role("override", array(any())),
-    count: input(number(), 5),
-    rows: input(number(), 5),
-    radius: input(number(), 200),
-    rotation: input(number(), 0),
-    spacing: input(union(number(), vector(2)), [120, 120]),
-    position: input(union(vector(2), vector(3)), [0, 0, 0]),
-    seed: input(number(), 0),
+    guide: [union(path(), drawing(), geometry, objectShape, array(objectShape)), "The path to follow, or the shape to fill."],
+    items: [role("override", array(any())), "Makes one place for each item of this list, instead of a set number."],
+    count: input(number(), 5, "How many places there are, or how many in each row of a grid."),
+    rows: input(number(), 5, "How many rows the grid has."),
+    radius: input(number(), 200, "How large the ring is."),
+    rotation: input(number(), 0, "How far the whole pattern is turned, in degrees."),
+    spacing: input(union(number(), vector(2)), [120, 120], "How far apart the places are."),
+    position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies."),
+    seed: input(number(), 0, "Each number gives a different random pattern."),
   },
   when: {
     guide: { layout: guidedBy }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
@@ -201,7 +201,7 @@ export default {
   labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" } }),
   outputs({ config, connected }) {
     const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
-    return { places: array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*") };
+    return { places: [array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*"), "The places in order."] };
   },
   pixels: [],
   execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {

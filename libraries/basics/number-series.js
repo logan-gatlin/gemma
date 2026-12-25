@@ -69,8 +69,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2.5 13.5h13M2.5 13.5v-3M6.8 13.5v-5M11.2 13.5v-7M15.5 13.5v-9"/>
   </svg>`,
-  inputs: { from: input(number(), 0), to: input(number(), 10), count: input(number(), 5) },
-  outputs: ({ config, connected }) => ({ numbers: array(number(), connected.includes("count") ? "*" : whole(config.count)) }),
+  inputs: {
+    from: input(number(), 0, "The first number."),
+    to: input(number(), 10, "The last number."),
+    count: input(number(), 5, "How many numbers there are, with both ends."),
+  },
+  outputs: ({ config, connected }) => ({
+    numbers: [array(number(), connected.includes("count") ? "*" : whole(config.count)), "The numbers in order, evenly spaced."],
+  }),
   execute({ inputs: { from, to, count } }) {
     if ([from, to, count].includes(null)) return null;
     if (count > limit) throw `This makes at most ${limit.toLocaleString("en")} numbers`;

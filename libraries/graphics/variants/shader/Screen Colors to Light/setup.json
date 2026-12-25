@@ -14,7 +14,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Screen Colors to Light;\ninput image: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return toLight(vec4f(c.rgb / max(c.a, 1e-5), c.a));\n}"
+            "source": "name Screen Colors to Light;\ninput image: picture, \"The picture to convert.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return toLight(vec4f(c.rgb / max(c.a, 1e-5), c.a));\n}"
           }
         }
       ],

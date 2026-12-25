@@ -311,7 +311,7 @@ impl Export {
         stage: Option<&TempDir>,
         tell: &mut impl FnMut(f32),
     ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
-        let mut plan = engine.compile(&self.graph)?;
+        let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, stage.is_some(), &self.shown)?;
         let time = |frame: u32| {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)

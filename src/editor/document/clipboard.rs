@@ -231,10 +231,7 @@ mod tests {
         let into = format!("> {}.", apart[&inner]);
         assert!(!wires(&doc.graph).iter().any(|wire| wire.contains(&into)));
         let beside = doc.paste(clip.clone(), Some(&outer), feeds).unwrap();
-        let fed = Connection {
-            from: port("color-1", "color"),
-            to: port(&beside[&inner], "Color"),
-        };
+        let fed = Connection::new(port("color-1", "color"), port(&beside[&inner], "Color"));
         assert!(
             doc.graph.connections.contains(&fed),
             "{:?}",
@@ -244,10 +241,10 @@ mod tests {
         let known = doc.graph.clone();
         assert!(doc.paste(clip.clone(), Some("group-99"), vec![]).is_err());
         let mut broken = clip;
-        broken.connections.push(Connection {
-            from: port("color-1", "color"),
-            to: port("mix-3", "color5"),
-        });
+        broken.connections.push(Connection::new(
+            port("color-1", "color"),
+            port("mix-3", "color5"),
+        ));
         assert!(doc.paste(broken, None, vec![]).is_err());
         assert_eq!(doc.graph, known);
         assert_eq!(

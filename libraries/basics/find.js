@@ -43,8 +43,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="7.6" cy="7.6" r="5.2"/><path d="M11.6 11.6l4.4 4.4M7.6 5.4v4.4M6.4 6.2l1.2-.8"/>
   </svg>`,
-  inputs: { list: array(any()), value: one() },
-  outputs: { index: number() },
+  inputs: {
+    list: [array(any()), "The list to search."],
+    value: [one(), "The value to look for."],
+  },
+  outputs: { index: [number(), "Where the value first appears, counted from 0."] },
   execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),
   display({ ports, output }) {
     const { list, value } = ports, preview = !list.connected && !value.connected;

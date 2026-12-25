@@ -5,7 +5,7 @@ const seconds = () => performance.now() / 1000;
 
 export default {
   name: "Clock",
-  outputs: { elapsed: number() },
+  outputs: { elapsed: [number(), "The seconds since the project started."] },
   execute: () => ({ elapsed: seconds() }),
   display: () => [clockFace(seconds())],
 

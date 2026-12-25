@@ -453,3 +453,72 @@ fn packages_are_restored_only_when_they_changed() {
         }
     }
 }
+
+#[test]
+fn every_port_says_in_one_sentence_what_it_does() {
+    let project = shipped();
+    let mut engine = open(&project.root);
+    let mut wrong = std::collections::BTreeSet::new();
+    let mut read = |kind: &str, interface: &gemma::Interface| {
+        let inputs = interface.inputs.keys().chain(interface.variadic.keys());
+        let inputs = inputs.map(|port| (true, port));
+        let outputs = interface.outputs.keys().map(|port| (false, port));
+        for (input, port) in inputs.chain(outputs) {
+            let words = interface.words(input, port).unwrap_or_default();
+            let sentence = words.strip_suffix('.');
+            if sentence.is_none_or(|words| words.contains(". ") || words.len() > 100) {
+                let port = interface.owner(input, port).unwrap_or(port);
+                let side = if input { "input" } else { "output" };
+                wrong.insert(format!("{kind} {side} {port}: {words:?}"));
+            }
+        }
+    };
+    let json = |path: &Path| -> Value {
+        fs::read_to_string(path).map_or(Value::Null, |text| serde_json::from_str(&text).unwrap())
+    };
+    for key in project.nodes.keys() {
+        project.register(&mut engine, key).unwrap();
+    }
+    for (name, package) in &project.packages {
+        let shots = json(&package.dir.join("shots.json"));
+        for id in package.nodes.keys() {
+            let kind = format!("{name}#{id}");
+            read(
+                &kind,
+                &engine.resolve(&kind, &gemma::Values::new()).unwrap(),
+            );
+            let states = shots[id]
+                .as_object()
+                .into_iter()
+                .flat_map(|states| states.values());
+            for state in states.filter(|state| state["error"].is_null()) {
+                let config = state["config"].as_object().cloned().unwrap_or_default();
+                if let Ok(interface) = engine.resolve(&kind, &config.into_iter().collect()) {
+                    read(&kind, &interface);
+                }
+            }
+        }
+        let folders = |path: &Path| {
+            fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.unwrap().path())
+        };
+        for node in folders(&package.dir.join("variants")) {
+            for variant in folders(&node) {
+                let graph = graph(json(&variant.join("setup.json"))["workspace"]["graph"].clone());
+                let interfaces = engine.check(&graph).unwrap();
+                for node in &graph.nodes {
+                    read(&node.kind, &interfaces[&node.id]);
+                }
+            }
+        }
+    }
+    let wrong: Vec<_> = wrong.into_iter().collect();
+    assert!(
+        wrong.is_empty(),
+        "{}\n{} ports",
+        wrong.join("\n"),
+        wrong.len()
+    );
+}

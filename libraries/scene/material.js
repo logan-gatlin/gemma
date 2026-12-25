@@ -28,11 +28,14 @@ export default {
   config: { alpha: "Cutout" },
   validate: { alpha: choice("Cutout", "Blend") },
   inputs: {
-    roughness: input(number(), 1), metalness: input(number(), 0), environment: role("optional", texture()),
-    tint: input(color(), [1, 1, 1]),
-    image: role("optional", texture()), surfaceShader: role("optional", shaderShape),
+    roughness: input(number(), 1, "How dull the surface is, from 0 for a mirror to 1."),
+    metalness: input(number(), 0, "How much it shines like metal, from 0 to 1."),
+    environment: [role("optional", texture()), "The surroundings that the surface mirrors, as a picture all around."],
+    tint: input(color(), [1, 1, 1], "The color of the surface."),
+    image: [role("optional", texture()), "The picture to wrap around the object."],
+    surfaceShader: [role("optional", shaderShape), "Your own code for how the surface looks."],
   },
-  outputs: { material: materialShape },
+  outputs: { material: [materialShape, "The look, for Object."] },
   pixels: ["environment"],
   execute({ config, inputs, connected }) {
     const { tint, image, surfaceShader: shader, roughness, metalness: metal, environment } = inputs;

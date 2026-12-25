@@ -53,8 +53,7 @@ function share(name, words, room) {
   return wide + rest <= room ? wide : Math.max(Math.min(wide, 0.45 * room), room - rest);
 }
 
-function drop({ config: { picks }, used }, port) {
-  if (used.includes(port)) throw `Unplug ${port} first.`;
+function drop({ config: { picks } }, port) {
   return { picks: picks.filter(pick => pick.port !== port) };
 }
 
@@ -67,8 +66,8 @@ export default {
       isPath(path) && typeNames.includes(type) && Number.isInteger(lists) && lists >= 0 && lists < 16) && new Set(picks.map(({ port }) => port)).size === picks.length,
     place: isPath, top: top => Number.isInteger(top) && top >= 0,
   },
-  inputs: { data: any() },
-  outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, shapeOf(shapes.data, pick)])),
+  inputs: { data: [any(), "The record, or list of records, to take values from."] },
+  outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, [shapeOf(shapes.data, pick), "The value under this name."]])),
   labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
   execute: ({ config, inputs, shapes, forward }) => Object.assign({}, ...config.picks.map(pick => {
     const { port, path: [every, name, ...rest], type, lists } = pick = given(shapes.data, pick);
@@ -94,7 +93,7 @@ export default {
     const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(wanted, most);
     const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
       const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
-      const tint = tintAt(shape, path);
+      const tint = tintAt(shape, path, data);
       return { step, path, tint, y: bar + 7 + i * pitch, picked: picks.some(pick => same(pick.path, path)), ...preview(data, path, tint) };
     });
     const right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
@@ -102,7 +101,7 @@ export default {
       p.well(0, 0, width, bar);
       p.well(0, bar + 3, width, glass);
       if (deep) p.path("M17 9l-5 5 5 5", amber, 2.2);
-      const size = data === null ? "" : measure(whole), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - (deep ? 48 : 32);
+      const size = data === null ? "" : measure(whole, seen.steps?.length), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - (deep ? 48 : 32);
       if (data !== null) p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : "Everything", low, 13, "start", room);
       p.text(width - 12, 18.5, size, mint, 13, "end", taken);
       p.note(!count && "—", { y: bar + 3 + glass / 2 });
@@ -128,7 +127,7 @@ export default {
     }
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most)));
     const rack = picks.map(pick => {
-      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = output(pick.port), tint = tintAt(shape, pick.path);
+      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = output(pick.port), tint = tintAt(shape, pick.path, data);
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
         p.cross(16, strip / 2 - 1.5, low, 4);
