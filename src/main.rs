@@ -25,6 +25,7 @@ use gpui_component::{
     Root,
     highlighter::{LanguageConfig, LanguageRegistry},
 };
+use release::Crash;
 use std::process::exit;
 
 enum Shown {
@@ -32,6 +33,7 @@ enum Shown {
     Scenes(shot::Scenes),
     Act(Act),
     Told([String; 2]),
+    Crash(Crash),
     Farewell,
 }
 
@@ -49,7 +51,7 @@ impl Shown {
                 let rooms = displays.map(|display| display.bounds().size.map(|side| side * 0.9));
                 rooms.fold(act.window(), |extent, room| extent.min(&room))
             }
-            Self::Told(_) | Self::Farewell => Told::SIZE,
+            Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
         };
         Bounds::centered(None, extent, cx)
     }
@@ -57,7 +59,7 @@ impl Shown {
     fn least(&self) -> gpui::Size<gpui::Pixels> {
         match self {
             Self::Act(_) => size(px(280.), px(200.)),
-            Self::Told(_) | Self::Farewell => Told::SIZE,
+            Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
             _ => size(px(820.), px(570.)),
         }
     }
@@ -73,6 +75,7 @@ impl Shown {
             Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
             Self::Act(act) => cx.new(|cx| Front::new(act, window, cx)).into(),
             Self::Told(said) => cx.new(|cx| Told::new(said, window, cx)).into(),
+            Self::Crash(crash) => cx.new(|cx| Told::crash(crash, window, cx)).into(),
             Self::Farewell => cx.new(|cx| Told::farewell(window, cx)).into(),
         }
     }
@@ -89,7 +92,7 @@ fn main() {
     let shown = match first.as_deref() {
         None => {
             release::settle_in();
-            Shown::Tabs
+            Crash::last().map_or(Shown::Tabs, Shown::Crash)
         }
         Some("remove") if gemma_start::shows() => Shown::Farewell,
         Some("remove") => exit(release::part()),
@@ -129,6 +132,9 @@ fn main() {
     if !matches!(shown, Shown::Scenes(_)) && gpui::guess_compositor() == "headless" {
         release::explain(&"There is no desktop here.");
         exit(1);
+    }
+    if matches!(shown, Shown::Tabs) {
+        release::begin();
     }
     editor::remember();
     let app = gpui_platform::application().with_assets(icons::Icons);
@@ -205,6 +211,7 @@ fn main() {
         cx.activate(true);
     });
     editor::release();
+    release::end();
     release::restart();
     exit(code)
 }

@@ -25,23 +25,23 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const SURE: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(100);
 
-static NEXT: Mutex<Option<Next>> = Mutex::new(None);
+static THEN: Mutex<Option<Command>> = Mutex::new(None);
 
 pub fn follow(next: Next) {
-    *NEXT.lock().unwrap() = Some(next);
+    let mut own = Command::new("/proc/self/exe");
+    let version = next.version.to_string();
+    own.args(["follow", &version, &next.name]).env_remove(FRESH);
+    then(own);
+}
+
+pub(super) fn then(program: Command) {
+    *THEN.lock().unwrap() = Some(program);
 }
 
 pub fn restart() {
-    let Some(next) = NEXT.lock().unwrap().take() else {
-        return;
-    };
-    let version = next.version.to_string();
-    let words = ["follow", &version, &next.name];
-    let error = Command::new("/proc/self/exe")
-        .args(words)
-        .env_remove(FRESH)
-        .exec();
-    eprintln!("Gemma could not restart: {error}");
+    if let Some(mut then) = THEN.lock().unwrap().take() {
+        eprintln!("Gemma could not restart: {}", then.exec());
+    }
 }
 
 pub fn followed(mut words: impl Iterator<Item = String>) -> i32 {
@@ -53,10 +53,15 @@ pub fn followed(mut words: impl Iterator<Item = String>) -> i32 {
         return 0;
     }
     let _ = home.refuse(&version);
-    let own = home.program(&own());
-    let error = Command::new(own).env(BACK, name).exec();
+    let error = back(&home, &own(), format!("{name} did not start")).exec();
     eprintln!("Gemma could not restart: {error}");
     1
+}
+
+pub(super) fn back(home: &Home, version: &Version, why: String) -> Command {
+    let mut program = Command::new(home.program(version));
+    program.env(BACK, why).env_remove(FRESH);
+    program
 }
 
 fn starts(home: &Home, version: &Version) -> io::Result<bool> {
@@ -86,7 +91,7 @@ fn starts(home: &Home, version: &Version) -> io::Result<bool> {
     Ok(false)
 }
 
-fn turn(home: &Home, version: &Version) -> io::Result<()> {
+pub(super) fn turn(home: &Home, version: &Version) -> io::Result<()> {
     let _lock = home.lock()?;
     home.turn_to(version)
 }
@@ -129,7 +134,6 @@ pub fn arrived() -> Option<oneshot::Receiver<Note>> {
 }
 
 pub fn brought_back() -> Option<Note> {
-    let name = env::var(BACK).ok()?;
-    let said = format!("{} is back.", super::name());
-    Some(Note::new(format!("{name} did not start"), said))
+    let why = env::var(BACK).ok()?;
+    Some(Note::new(why, format!("{} is back.", name())))
 }

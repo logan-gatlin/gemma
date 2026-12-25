@@ -1,15 +1,17 @@
 use super::{
     VERSION,
+    crash::crashed,
     follow::brought_back,
     full,
     needs::{Note, because, missing},
 };
 use crate::editor::{plain, stage};
 use gemma::SHIPPED;
+use gemma_start::{SHOWS, running, runs};
 use semver::Version;
 use std::{
     env,
-    fs::{self, File, TryLockError},
+    fs::{self, File},
     io,
     os::unix::{fs::symlink, process::CommandExt as _},
     path::{Path, PathBuf},
@@ -38,10 +40,6 @@ pub fn own() -> Version {
 fn beside() -> io::Result<PathBuf> {
     let program = env::current_exe()?;
     Ok(program.parent().unwrap_or(&program).to_owned())
-}
-
-fn unlocked(program: &Path) -> bool {
-    File::open(program).is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 impl Home {
@@ -74,7 +72,14 @@ impl Home {
 
     pub fn current(&self) -> Option<Version> {
         let version = fs::read_link(self.0.join(CURRENT)).ok()?;
-        version.to_str()?.parse().ok()
+        let version = version.to_str()?.parse().ok()?;
+        self.program(&version).exists().then_some(version)
+    }
+
+    pub fn before(&self) -> Option<Version> {
+        let mut older = self.versions();
+        older.retain(|version| *version < own() && self.program(version).exists());
+        older.into_iter().max()
     }
 
     pub fn tried(&self, version: &Version) -> PathBuf {
@@ -117,7 +122,7 @@ impl Home {
     pub fn tidy(&self, next: Option<&Version>) {
         let keep = [Some(own()), self.current(), next.cloned()];
         for version in self.versions() {
-            if !keep.contains(&Some(version.clone())) && unlocked(&self.program(&version)) {
+            if !keep.contains(&Some(version.clone())) && !runs(&self.program(&version)) {
                 let _ = self.aside(&self.place(&version));
             }
         }
@@ -164,12 +169,16 @@ impl Home {
         }
     }
 
-    fn leave(&self) -> io::Result<bool> {
+    fn leave(&self) -> io::Result<Removal> {
         let lock = self.lock()?;
         let versions = self.versions();
         let mut programs = versions.iter().map(|version| self.program(version));
-        if programs.any(|program| program.exists() && !unlocked(&program)) {
-            return Ok(false);
+        if programs.any(|program| runs(&program)) {
+            return Ok(Removal::Open);
+        }
+        let shows = dirs::cache_dir().map(|cache| cache.join("gemma").join(SHOWS));
+        if let Some(name) = shows.and_then(|shows| running(&shows)) {
+            return Ok(Removal::Shows(name));
         }
         for path in signs().into_iter().flatten() {
             if self.is_ours(&path) || path.extension().is_some_and(|kind| kind == "svg") {
@@ -190,7 +199,7 @@ impl Home {
         fs::remove_file(self.0.join(LOCK))?;
         drop(lock);
         let _ = fs::remove_dir(&self.0);
-        Ok(true)
+        Ok(Removal::Done)
     }
 
     pub fn greet(&self) -> io::Result<()> {
@@ -272,9 +281,10 @@ fn bring(again: bool) -> io::Result<Home> {
     let (home, own) = (Home::usual()?, own());
     let _lock = home.lock()?;
     let known = home.current();
-    if known.as_ref().is_none_or(|known| *known <= own) {
+    let newer = known.as_ref().filter(|known| **known > own && !again);
+    if newer.is_none_or(crashed) {
         let program = home.program(&own);
-        let wanted = !program.exists() || again && unlocked(&program);
+        let wanted = !program.exists() || again && !runs(&program);
         if Home::here().is_none() && wanted {
             let fresh = stage(home.folder())?;
             let fresh = fresh.path().join(PROGRAM);
@@ -282,8 +292,10 @@ fn bring(again: bool) -> io::Result<Home> {
             home.write_down(&fresh);
             home.take(&fresh, &own)?;
         }
+    }
+    if newer.is_none() {
         home.turn_to(&own)?;
-        home.tidy(None);
+        home.tidy(known.filter(|known| *known < own).as_ref());
     }
     home.greet()?;
     Ok(home)
@@ -317,19 +329,11 @@ pub fn install() -> i32 {
         eprintln!("Only a finished Gemma can be installed.");
         return 1;
     }
-    let home = match bring(true) {
-        Ok(home) => home,
-        Err(error) => {
-            eprintln!("{}", uninstalled(error));
-            return 1;
-        }
-    };
-    let version = home.current().unwrap_or_else(own);
-    let mut told = vec![if version == own() {
-        format!("{} is installed. It is in the menu.", full())
-    } else {
-        format!("Gemma {version} is installed already. It is newer than {VERSION}.")
-    }];
+    if let Err(error) = bring(true) {
+        eprintln!("{}", uninstalled(error));
+        return 1;
+    }
+    let mut told = vec![format!("{} is installed. It is in the menu.", full())];
     told.extend(missing().iter().map(Note::to_string));
     let [_, _, link] = signs().unwrap();
     let link = link.display().to_string();
@@ -353,23 +357,27 @@ pub fn licenses() -> Option<PathBuf> {
 pub enum Removal {
     Done,
     Open,
+    Shows(String),
     Failed(String),
 }
 
 impl Removal {
-    pub fn said(&self) -> [&str; 2] {
+    pub fn said(self) -> [String; 2] {
         match self {
-            Self::Done => ["Gemma is removed", "Your projects are still there."],
-            Self::Open => ["Gemma is open", "Close it first."],
-            Self::Failed(why) => ["Gemma could not be removed", why],
+            Self::Done => ["Gemma is removed", "Your projects are still there."].map(Into::into),
+            Self::Open => ["Gemma is open", "Close it first."].map(Into::into),
+            Self::Shows(name) => [
+                format!("{name} is open"),
+                "It was exported from Gemma and uses its files. Close it first.".into(),
+            ],
+            Self::Failed(why) => ["Gemma could not be removed".into(), why],
         }
     }
 }
 
 pub fn remove() -> Removal {
     match Home::usual().and_then(|home| home.leave()) {
-        Ok(true) => Removal::Done,
-        Ok(false) => Removal::Open,
+        Ok(removal) => removal,
         Err(error) => {
             let error = plain(error).to_string();
             Removal::Failed(format!("{}.", error.trim_end_matches('.')))
@@ -379,9 +387,10 @@ pub fn remove() -> Removal {
 
 pub fn part() -> i32 {
     let removal = remove();
+    let done = matches!(removal, Removal::Done);
     let [head, note] = removal.said();
     gemma_start::say("Gemma", &format!("{head}. {note}"));
-    i32::from(!matches!(removal, Removal::Done))
+    i32::from(!done)
 }
 
 fn gone(done: io::Result<()>) -> io::Result<()> {

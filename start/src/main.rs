@@ -1,4 +1,4 @@
-use gemma_start::{LIBRARY, PROGRAM, PROJECT, Show, say};
+use gemma_start::{LIBRARY, PROGRAM, PROJECT, SHOWS, Show, say};
 use std::{
     env,
     fs::File,
@@ -19,7 +19,7 @@ fn cache() -> Option<PathBuf> {
 
 fn start(show: &Show, file: &File) -> io::Result<io::Error> {
     let cache = cache().ok_or_else(|| io::Error::other("There is no home folder."))?;
-    let place = show.settle(file, &cache.join("shows"))?;
+    let place = show.settle(file, &cache.join(SHOWS))?;
     show.lend(&place, &cache)?;
     let own = env::current_exe()?;
     let mut gemma = Command::new(place.join(PROGRAM));

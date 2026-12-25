@@ -42,8 +42,23 @@ fn broken() -> Error {
     Error::new(ErrorKind::InvalidData, "This file is not complete.")
 }
 
-fn unlocked(program: &Path) -> bool {
-    File::open(program).is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+pub fn runs(program: &Path) -> bool {
+    File::open(program).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+fn inside(folder: &Path) -> impl Iterator<Item = PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
+}
+
+pub fn running(shows: &Path) -> Option<String> {
+    let shelf = inside(shows).find(|shelf| {
+        let mut programs = inside(shelf).map(|place| place.join(PROGRAM));
+        runs(&shelf.join(LOCK)) || programs.any(|program| runs(&program))
+    })?;
+    let place = shelf.file_name()?.to_string_lossy();
+    let name = place.rsplit_once('-').map_or(&*place, |(name, _)| name);
+    Some(name.to_owned())
 }
 
 fn forgotten(lock: &File) -> bool {
@@ -55,13 +70,22 @@ fn tidy(shelf: &Path, goes: impl Fn(u64) -> bool) {
     for entry in fs::read_dir(shelf).into_iter().flatten().flatten() {
         let (path, name) = (entry.path(), entry.file_name());
         let name = name.to_string_lossy();
-        if name.parse().is_ok_and(&goes) && unlocked(&path.join(PROGRAM)) {
+        if name.parse().is_ok_and(&goes) && !runs(&path.join(PROGRAM)) {
             let gone = shelf.join(format!("{STAGE}{name}"));
             let _ = fs::rename(&path, &gone).and_then(|()| fs::remove_dir_all(gone));
         } else if name.starts_with(STAGE) {
             let _ = fs::remove_dir_all(path);
         }
     }
+}
+
+fn bring(to: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+    let fresh = to.with_file_name(format!("{STAGE}{}", process::id()));
+    let clear = || fs::remove_dir_all(&fresh).or_else(|_| fs::remove_file(&fresh));
+    let _ = clear();
+    fill(&fresh)
+        .and_then(|()| fs::rename(&fresh, to))
+        .inspect_err(|_| drop(clear()))
 }
 
 fn share(from: &Path, to: &Path) -> io::Result<()> {
@@ -168,12 +192,7 @@ impl Show {
         lock.set_modified(SystemTime::now())?;
         let place = shelf.join(self.made.to_string());
         if !place.exists() {
-            let fresh = shelf.join(format!("{STAGE}{}", process::id()));
-            let _ = fs::remove_dir_all(&fresh);
-            let written = self.write(file, &fresh);
-            written
-                .and_then(|()| fs::rename(&fresh, &place))
-                .inspect_err(|_| drop(fs::remove_dir_all(&fresh)))?;
+            bring(&place, |fresh| self.write(file, fresh))?;
         }
         let program = File::open(place.join(PROGRAM))?;
         program.lock_shared()?;
@@ -186,19 +205,15 @@ impl Show {
 
     pub fn lend(&self, place: &Path, cache: &Path) -> io::Result<()> {
         for inner in &self.cached {
-            let to = cache.join(inner);
-            let folder = to.parent().unwrap_or(cache);
+            let (from, to) = (place.join(CACHE).join(inner), cache.join(inner));
             if to.exists() {
                 continue;
             }
-            fs::create_dir_all(folder)?;
-            let fresh = folder.join(format!("{STAGE}{}", process::id()));
-            share(&place.join(CACHE).join(inner), &fresh)?;
-            if let Err(error) = fs::rename(&fresh, &to) {
-                let _ = fs::remove_dir_all(&fresh);
-                if !to.exists() {
-                    return Err(error);
-                }
+            fs::create_dir_all(to.parent().unwrap_or(cache))?;
+            if let Err(error) = bring(&to, |fresh| share(&from, fresh))
+                && !to.exists()
+            {
+                return Err(error);
             }
         }
         Ok(())
@@ -293,6 +308,8 @@ mod tests {
         show.lend(&second, &cache).unwrap();
         assert_eq!(fs::read(cache.join("m/one/a")).unwrap(), b"one");
         assert_eq!(fs::read(cache.join("m/two")).unwrap(), b"own");
+        let half = |fresh: &Path| fs::write(fresh, "half").and(Err(broken()));
+        assert!(bring(&cache.join("m/three"), half).is_err());
         assert_eq!(fs::read_dir(cache.join("m")).unwrap().count(), 2);
 
         let whole = fs::read(&new).unwrap();
@@ -315,14 +332,15 @@ mod tests {
             let file = File::open(path).unwrap();
             Show::read(&file).unwrap().settle(&file, top).unwrap()
         };
-        let runs = start("runs");
+        let first = start("runs");
         let [rests, fresh] = ["rests", "fresh"].map(|place| top.join(place).join("1"));
         for place in [&rests, &fresh] {
             fs::create_dir_all(place).unwrap();
             fs::write(place.join(PROGRAM), "run").unwrap();
             File::create(place.with_file_name(LOCK)).unwrap();
         }
-        for place in [&runs, &rests] {
+        assert_eq!(running(top).as_deref(), Some("runs"));
+        for place in [&first, &rests] {
             let lock = OpenOptions::new()
                 .write(true)
                 .open(place.with_file_name(LOCK));
@@ -331,7 +349,7 @@ mod tests {
         }
         let night = start("night");
         assert_eq!(
-            [night, runs, fresh, rests].map(|place| place.exists()),
+            [night, first, fresh, rests].map(|place| place.exists()),
             [true, true, true, false]
         );
     }

@@ -10,7 +10,7 @@ use image::{
 use serde::{Deserialize, Serialize};
 use std::{
     env,
-    fs::File,
+    fs::{self, File},
     io::{self, BufRead as _, BufReader, BufWriter, IntoInnerError, Read as _, Write as _},
     os::fd::FromRawFd as _,
     path::{Path, PathBuf},
@@ -88,8 +88,8 @@ pub fn command() -> i32 {
     let Ok(Piece::Order(Order::Open(file))) = pieces.recv() else {
         return 1;
     };
-    let file = placed(file);
-    let made = save(&file, &pieces, &ring, |news| tell(&pipe, &news));
+    let (file, ready) = placed(file);
+    let made = ready.and_then(|()| save(&file, &pieces, &ring, |news| tell(&pipe, &news)));
     match made {
         Ok(Some(path)) => tell(&pipe, &News::Saved(path)),
         Ok(None) => tell(&pipe, &News::Error("There was nothing to save.".into())),
@@ -98,11 +98,15 @@ pub fn command() -> i32 {
     0
 }
 
-fn placed(file: PathBuf) -> PathBuf {
+fn placed(file: PathBuf) -> (PathBuf, Result<(), Failure>) {
     let own = env::current_dir().unwrap_or_default();
     match (env::var_os("GEMMA_SAVES"), file.strip_prefix(own)) {
-        (Some(folder), Ok(inner)) => Path::new(&folder).join(inner),
-        _ => file,
+        (Some(folder), Ok(inner)) => {
+            let file = Path::new(&folder).join(inner);
+            let ready = fs::create_dir_all(file.parent().unwrap_or(&file));
+            (file, ready.map_err(Failure::from))
+        }
+        _ => (file, Ok(())),
     }
 }
 

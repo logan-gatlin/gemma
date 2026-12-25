@@ -3,15 +3,33 @@ use super::{
     palette::{CREASE, RED, YELLOW},
     *,
 };
-use crate::release::{self, Removal};
+use crate::release::{self, Crash, Removal};
 use gpui::{FocusHandle, Render};
 
-const CLOSE: &[(&str, u32)] = &[("Close", YELLOW)];
-const REMOVE: &[(&str, u32)] = &[("Cancel", CREASE), ("Remove", RED)];
+type Answers = &'static [(&'static str, u32, Step)];
+
+const CLOSE: Answers = &[("Close", YELLOW, Step::Close)];
+const REMOVE: Answers = &[
+    ("Cancel", CREASE, Step::Close),
+    ("Remove", RED, Step::Remove),
+];
+const CRASH: Answers = &[
+    ("Open again", YELLOW, Step::Again),
+    ("Go back", CREASE, Step::Back),
+];
+
+#[derive(Clone, Copy)]
+enum Step {
+    Close,
+    Remove,
+    Again,
+    Back,
+}
 
 pub struct Told {
     said: [String; 2],
-    answers: &'static [(&'static str, u32)],
+    answers: Answers,
+    crash: Option<Crash>,
     marked: usize,
     focus: FocusHandle,
 }
@@ -28,6 +46,7 @@ impl Told {
         Self {
             said,
             answers: CLOSE,
+            crash: None,
             marked: 0,
             focus,
         }
@@ -44,8 +63,22 @@ impl Told {
         }
     }
 
-    fn answer(&mut self, at: usize, cx: &mut Context<Self>) {
-        if at == 0 {
+    pub fn crash(crash: Crash, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let said = crash.said();
+        Self {
+            answers: CRASH,
+            crash: Some(crash),
+            ..Self::new(said, window, cx)
+        }
+    }
+
+    fn answer(&mut self, step: Step, cx: &mut Context<Self>) {
+        match (step, self.crash.take()) {
+            (Step::Again, Some(crash)) => crash.open_again(),
+            (Step::Back, Some(crash)) => crash.go_back(),
+            _ => {}
+        }
+        if !matches!(step, Step::Remove) {
             return cx.quit();
         }
         self.said[0] = "Removing Gemma".into();
@@ -55,11 +88,11 @@ impl Told {
         cx.spawn(async move |this, cx| {
             let removal = removal.await;
             this.update(cx, |this, cx| {
-                this.said = removal.said().map(str::to_owned);
                 this.answers = match removal {
                     Removal::Done => CLOSE,
                     _ => REMOVE,
                 };
+                this.said = removal.said();
                 cx.notify();
             })
         })
@@ -71,7 +104,7 @@ impl Told {
             return;
         }
         if let Some(at) = answered(&e.keystroke.key, &mut self.marked, self.answers.len()) {
-            self.answer(at, cx);
+            self.answer(self.answers[at].2, cx);
         }
         cx.notify();
     }
@@ -83,13 +116,17 @@ impl Render for Told {
             let close = |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| cx.quit();
             window_bar(None, [vec![], vec![]], close, window, cx)
         });
-        let answers = self.answers.iter().enumerate().map(|(at, &(text, face))| {
-            let press = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                this.answer(at, cx);
-            };
-            let button = answer(button(text, face, cx, press), at == self.marked);
-            button.when(at > 0, |s| s.ml_auto())
-        });
+        let answers = self
+            .answers
+            .iter()
+            .enumerate()
+            .map(|(at, &(text, face, step))| {
+                let press = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                    this.answer(step, cx);
+                };
+                let button = answer(button(text, face, cx, press), at == self.marked);
+                button.when(at > 0, |s| s.ml_auto())
+            });
         let [head, note] = self.said.clone();
         row()
             .size_full()
