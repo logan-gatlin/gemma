@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const {
-    core: { mustMatch }, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions,
+    core: { mustMatch }, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue,
   } = api;
@@ -255,6 +255,22 @@ export default (api) => {
     get state() { return this.#raw.state; }
   }
 
+  const wanting = {
+    ...Object.fromEntries(["remembers", "everyTick", "speaker", "drives", "saves"].map(flag => [flag, `write ${flag}: true into the node to get it`])),
+    answers: "only a node with connect gets it", background: "only an async execute gets it",
+  };
+  const lacks = new Map();
+  function lacking(def) {
+    const flags = Object.keys(wanting).filter(flag => !def[flag]), key = flags.join();
+    if (!lacks.has(key)) {
+      const all = Object.create(null);
+      for (const flag of flags) for (const name of [...Object.keys(abilities[flag]), ...flag === "remembers" ? ["previous"] : []])
+        Object.defineProperty(all, name, { get() { fail(name, def.background && barred[flag] || wanting[flag]); } });
+      lacks.set(key, all);
+    }
+    return lacks.get(key);
+  }
+
   function able(base, { remembers, background, speaker, drives, saves, everyTick, answers }, long) {
     const able = { every: true, background, speaker, drives, saves, everyTick, answers, remembers, short: !long };
     for (const [name, members] of Object.entries(abilities))
@@ -277,17 +293,19 @@ export default (api) => {
       this[DRAFT] = draft;
       draft.clock = clock;
     }
-    Context.prototype = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected })), def, long);
+    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected })), def, long);
     return Context;
   }
 
   function swiftOf(def, config, shapes) {
-    const base = able(Object.create(null, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected,
+    const less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, shapes, connected: def.connected,
       get [RAW]() { return this[DRAFT].inputs; },
       get [PAST]() { return this[DRAFT].last; },
     })), def, true);
     return (clock, draft) => {
-      const context = Object.create(base, { [DRAFT]: { value: draft } }), given = { inputs: null, previous: null };
+      const context = Object.create(base, { [DRAFT]: { value: draft } }), given = Object.create(less);
+      given.inputs = null;
+      if (def.remembers) given.previous = null;
       draft.clock = clock;
       for (const name in base) given[name] = context[name];
       return given;
@@ -384,7 +402,7 @@ export default (api) => {
         return result;
       }
 
-      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds && !def.everyTick;
+      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds && !def.everyTick && !def.remembers;
       const signature = JSON.stringify([kind, sources, spec, shapes, spread, single, flat]);
       const reusable = old?.signature === signature ? old : undefined;
       const settings = settingsOf(def, config, entry.look);

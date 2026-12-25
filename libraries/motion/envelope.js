@@ -72,7 +72,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 15 5.4 3l3 5.4h4L16.2 15"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   config: { startPressed: false },
   inputs: {
     start: input(boolean(), null, "Rises when this turns on, and falls when it turns off.", { role: "optional" }),

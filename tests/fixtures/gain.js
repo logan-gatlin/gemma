@@ -15,7 +15,7 @@ const strip = ({ ports, config, accent }) => {
 
   return ui.column([
     ui.ports(ui.field(meter), { input: "gain" }),
-    ui.readout(ui.output("result"), { label: "Result" }),
+    ui.readout({ output: "result" }, { label: "Result" }),
   ]);
 };
 

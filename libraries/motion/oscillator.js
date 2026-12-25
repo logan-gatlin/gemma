@@ -5,7 +5,8 @@ export default {
   name: "Oscillator",
   inputs: { rate: input(number(), 0.5, "How many swings there are in a second.") },
   outputs: { value: output(number(), "The swinging number, from 0 to 1.") },
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   execute({ inputs: { rate }, previous, saveState, recordTrace }) {
     const at = now(), prior = previous?.state ?? { start: 0, since: 0, rate };
     const phase = (prior.start + prior.rate * (at - prior.since)) % 1;
@@ -15,7 +16,7 @@ export default {
     return { value };
   },
   display(context) {
-    const swing = pendulum(context.output("value"), instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
+    const swing = pendulum(context.outputs.value, instruments.sample(context, "rate"), context.trace?.points.at(-1)[1] ?? 0);
     return [
       ui.ports(swing, { output: "value" }),
       ui.ports(instruments.encoder(context, "rate", { min: 0, max: 2, step: 0.01, unit: "Hz" }), { input: "rate" }),

@@ -77,15 +77,15 @@ export default {
   },
   display(context) {
     const { ports } = context, camera = ports.camera.connected ? ports.camera.value : plain;
-    const depth = context.output("depthMap"), measured = depth && !mediaError(depth) ? depth : null;
-    const screen = instruments.picturePanel(context.output("image"), { width: pane, height: glass, sized: true });
+    const depth = context.outputs.depthMap, measured = depth && !mediaError(depth) ? depth : null;
+    const screen = instruments.picturePanel(context.outputs.image, { width: pane, height: glass, sized: true });
     const level = i => glass / 2 + (i - (jacks.length - 1) / 2) * instruments.jack;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depthMap" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
-        const things = context.output("objectMap") && ports.objects.value, count = things?.points ? things.length : things?.filter(Boolean).length;
+        const things = context.outputs.objectMap && ports.objects.value, count = things?.points ? things.length : things?.filter(Boolean).length;
         p.text(count ? plural(count, things.points ? "dot" : "object") : "—", pane - 12, line / 2 + 5, count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "objectMap" }),
       ui.select("resolution", { options: Object.keys(resolutions), label: "Resolution" }),

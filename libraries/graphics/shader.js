@@ -52,14 +52,14 @@ export default {
     return given && passes({ width: size[0], height: size[1], ...recipe(made, given, size) });
   },
   display(context) {
-    const { config, ports, output } = context, { inputs, outputs, pictures, fault } = program(config.source), [lead, ...rest] = inputs;
-    const main = lead?.type === "picture" ? lead.name : null, image = output("image");
+    const { config, ports, outputs } = context, { inputs, outputs: added, pictures, fault } = program(config.source), [lead, ...rest] = inputs;
+    const main = lead?.type === "picture" ? lead.name : null, image = outputs.image;
     const wired = ports.size.connected, first = pictures.map(({ name }) => ports[name].value).find(Boolean);
     const strip = ui.select("resize", { labels: [instruments.extent(first), "Own size"] });
     return [
       ui.ports(instruments.picturePanel(image, { fault: fault ?? undefined }), { ...main && { input: main }, output: "image" }),
       ...(main ? rest : inputs).map(field => ui.ports(row(context, field), { input: field.name })),
-      ...outputs.map(({ name }) => ui.ports(ui.readout(instruments.extent(output(name))), { output: name })),
+      ...added.map(({ name }) => ui.ports(ui.readout(instruments.extent(outputs[name])), { output: name })),
       ui.ports(wired || !first ? sizeField(context) : config.resize ? ui.column([strip, sizeField(context)], { gap: "tight" }) : strip, { input: "size" }),
       page(),
     ];

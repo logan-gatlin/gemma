@@ -48,7 +48,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6.4 2h5.2l3 14H3.4zM4.4 11.6h9.2M9 11.4L14.6 4"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
   config: { first: 0, taps: { count: 0, last: 0, sum: 0, lean: 0, tempo: 0 } },
   inputs: {
     tempo: input(number(), 120, "How many beats there are in a minute."),
@@ -81,7 +81,7 @@ export default {
     },
   },
   display(context) {
-    const beats = instruments.sample(context, "beatsPerBar"), [beat, bar, length] = ["beatPhase", "barPosition", "beatDuration"].map(key => context.output(key));
+    const beats = instruments.sample(context, "beatsPerBar"), [beat, bar, length] = ["beatPhase", "barPosition", "beatDuration"].map(key => context.outputs[key]);
     return [
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
         { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),

@@ -91,7 +91,7 @@ export default {
     },
     scroll: ({ start, dy, data: most }) => ({ top: Math.max(0, Math.min(most, Math.round(start.top + dy * (most + rows) / glass))) }),
   },
-  display({ config: { picks, place, top: wanted }, ports, output }) {
+  display({ config: { picks, place, top: wanted }, ports, outputs }) {
     const { mint, amber, low, dim, red, ink } = instruments, { value: data, shape } = ports.data;
     const isPicked = path => picks.some(pick => equalValues(pick.path, path)), toggled = (path, tint) => ui.action("toggle", { path, ...tint && { tint } });
     const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(wanted, most);
@@ -133,7 +133,7 @@ export default {
     }
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
     const rack = picks.map(pick => {
-      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = output(pick.port), tint = tintAt(shape, pick.path, data);
+      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = outputs[pick.port], tint = tintAt(shape, pick.path, data);
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
         p.cross(16, strip / 2 - 1.5, low, 4);

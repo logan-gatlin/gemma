@@ -49,7 +49,7 @@ export default {
       const spot = held.every(Number.isFinite) && instruments.moveColor(mixed(...held), event, part, connected.includes("hue") ? held[0] / 360 : undefined);
       return spot ? settings(spot) : {};
     },
-    slideOpacity: event => ({ opacity: instruments.slide(event, event.start.opacity, { width: sliderWidth }) ?? event.start.opacity }),
+    slideOpacity: event => ({ opacity: instruments.slid(event, event.start.opacity, { width: sliderWidth }) ?? event.start.opacity }),
   },
   display(context) {
     const { config: { alpha }, ports } = context, values = parts.map(key => instruments.sample(context, key));

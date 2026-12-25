@@ -7,6 +7,6 @@ export default {
     return { level: 0.5 };
   },
   display() {
-    return [ui.readout(ui.output("level"))];
+    return [ui.readout({ output: "level" })];
   },
 };

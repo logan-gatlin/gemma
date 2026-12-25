@@ -11,10 +11,10 @@ export default {
     if (!words.length) return null;
     return { word: words.reduce((best, word) => (word.length > best.length ? word : best)) };
   },
-  display({ output, report }) {
+  display({ outputs, report }) {
     return [
       ui.ports(ui.textLine("text"), { input: "text" }),
-      ui.ports(ui.readout(output("word")), { output: "word" }),
+      ui.ports(ui.readout(outputs.word), { output: "word" }),
       ui.readout(report && `${report.count} words`),
     ];
   },

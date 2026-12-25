@@ -129,7 +129,8 @@ export default {
     <circle cx="9" cy="14.5" r="2"/><circle cx="5.5" cy="9.5" r="1.5"/><circle cx="11.8" cy="8.8" r="1.5"/><circle cx="3.2" cy="5" r="1.1"/>
     <circle cx="8.3" cy="4.6" r="1.1"/><circle cx="14.6" cy="4.2" r="1.1"/><circle cx="6" cy="1.8" r=".7"/><circle cx="12" cy="1.6" r=".7"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   shows: [],
   config: { view: home },
   view: ["view"],
@@ -159,7 +160,7 @@ export default {
   actions: { look: lookAround },
   display(context) {
     const { config: { view }, ports: { places, forces }, preview, report, error } = context, list = forces.value?.filter(Boolean) ?? [];
-    const veiled = !places.connected && !report?.begun, made = context.output("places");
+    const veiled = !places.connected && !report?.begun, made = context.outputs.places;
     return [ui.row([
       ui.column([
         ui.ports(ui.readout(places.value && plural(withoutGaps(places.value).length, "place"), { width: wide }), { input: "places" }),

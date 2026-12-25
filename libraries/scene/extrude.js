@@ -82,9 +82,9 @@ export default {
     const drawn = path && sections(path, shown(instruments.sample(context, "curveSteps")));
     const note = !path || depth === null ? "—" : drawn.box ? null : "The area is 0";
     const need = !note && reachOf(drawn.box, max(depth, config.depth)), deep = max(0, depth);
-    const look = need && lookAt(config.view, drawn.box, instruments.travel("reach", context.hold(need, reach => reach >= need)));
+    const look = need && lookAt(config.view, drawn.box, instruments.travel("reach", context.keep(need, reach => reach >= need)));
     const ruler = look && caliper(look, drawn.box, deep);
-    const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note }, p => {
+    const glass = solidGlass({ preview, mesh: context.outputs.mesh, scale: look?.scale, note }, p => {
       if (!look) return;
       const { x, y } = drawn;
       paintSolid(p, look, [{

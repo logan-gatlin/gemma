@@ -131,7 +131,7 @@ export default (api) => {
 
   const readerOf = list => isPacked(list) ? { columns: list.columns, read: list.layout.read } : { columns: list, read: at };
 
-  function sweeperOf(ports, shared, names, keeps) {
+  function sweeperOf(ports, shared, names, keeps, turns) {
     return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "trail", "depth", "ids", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
@@ -142,9 +142,9 @@ export default (api) => {
         let value;
         if (${keeps ? "before !== null && " : ""}place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")}) {
           if (past === null) value = again(i, place);
-          else ${keeps ? "if (rested[place]) " : ""}{
+          else ${turns ? "if (rested[place]) " : ""}{
             ${all(names, k => `if (!move${k}(o${k}, i, q${k}, place)) outs[${k}].skip(i);`)}
-            ${keeps ? "carry(i, place);" : ""}
+            ${keeps || turns ? "carry(i, place);" : ""}
             continue;
           }
         }
@@ -152,10 +152,11 @@ export default (api) => {
           trail[depth] = ids === null ? i : ids[i];
           const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
           context.inputs = draft.inputs = inputs;
-          ${keeps ? "const last = context.previous = draft.last = recall(place); draft.state = last === null ? null : last.state; draft.rest = false; draft.quiet = i !== chosen;" : ""}
+          ${keeps ? "const last = context.previous = draft.last = recall(place); draft.state = last === null ? null : last.state;" : ""}
+          ${turns ? "draft.rest = false; draft.quiet = i !== chosen;" : ""}
           try {
             value = execute(context);
-            ${keeps ? "keep(i);" : ""}
+            ${keeps || turns ? "keep(i);" : ""}
           } catch (error) { fault(i, error); value = null; }
           if (draft.told !== undefined) told(i);
         }
@@ -302,14 +303,15 @@ export default (api) => {
         const own = keeps ? new Array(count) : [], were = old?.items ? place => old.items[place].state : place => at(old.states, place);
         for (let i = 0; keeps && i < from; i++) own[i] = kept[i]?.state ?? null;
         function keep(i) {
+          if (rests) rests[i] = only.rest;
+          if (!keeps) return;
           const { state } = only;
           own[i] = state;
-          rests[i] = only.rest;
           if (state !== null && only.mould === undefined) only.mould = layoutFor(state) ?? null;
         }
         function carry(i, place) {
-          own[i] = were(place);
-          rests[i] = true;
+          if (keeps) own[i] = were(place);
+          if (rests) rests[i] = true;
         }
         function again(i, place) {
           if (!reuse(i, place)) return;
@@ -326,7 +328,7 @@ export default (api) => {
           only.told = undefined;
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
-        sweeper ??= sweeperOf(ports, shared, names, keeps);
+        sweeper ??= sweeperOf(ports, shared, names, keeps, def.everyTick);
         const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, spot(depth, null), depth, ids, fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
         if (!settle(def)) spoiled();
         if (only.point) draft.point = only.point;

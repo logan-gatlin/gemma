@@ -23,7 +23,7 @@ export default {
     return { image: pass({ size: [640, 400], inputs: { time, ink: rgba(ink) }, code }) };
   },
   display(context) {
-    const panel = instruments.picturePanel(context.output("image"));
+    const panel = instruments.picturePanel(context.outputs.image);
     return [
       ui.ports(panel, { output: "image" }),
       ui.number("speed", { min: 0, max: 5 }),

@@ -29,7 +29,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
     <path d="M1.5 16.2h15"/><path d="M2.6 10.4h5.8v5.8H2.6Z" fill="currentColor"/><path d="m9.5 5.6 4.9-2.5 2.5 4.9-4.9 2.5Z"/><path d="M4.2 2.4v3.4M7 1.6v2.6"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   shows: [],
   config: { view: home },
   view: ["view"],
@@ -81,10 +82,10 @@ export default {
   },
   actions: { look: lookAround, lift: lifted },
   display(context) {
-    const { ports: { objects, obstacles, forces, floor }, preview, report, error, hold } = context;
+    const { ports: { objects, obstacles, forces, floor }, preview, report, error, keep } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const list = forces.connected ? forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [] : ["Gravity"];
-    const screen = solidScreen(preview, { veiled: !objects.connected, error, hold, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
+    const screen = solidScreen(preview, { veiled: !objects.connected, error, keep, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([
         told("objects", report?.count >= 0 && plural(report.count, "object")),
@@ -93,7 +94,7 @@ export default {
         ui.number("floor", { step: 1 }),
         ui.number("bounce", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
         ui.number("friction", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
-        ui.readout(ui.input("reset")),
+        ui.readout({ input: "reset" }),
       ]),
       ui.column([
         instruments.mount(screen, {}, { objects: height / 2 - 40, places: height / 2 + 40 }),

@@ -37,7 +37,7 @@ export default {
   display(context) {
     const { shape } = context.config, flat = shape === "Plane";
     const wired = Object.values(context.ports).some(port => port.connected);
-    const mesh = context.output("mesh") || wired ? context.output("mesh")
+    const mesh = context.outputs.mesh || wired ? context.outputs.mesh
       : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions, finest));
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),

@@ -369,6 +369,6 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
   return { pane, inkOf, portCap, instruments: Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, colorHex: hexColor,
-    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
+    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
   }) };
 })();

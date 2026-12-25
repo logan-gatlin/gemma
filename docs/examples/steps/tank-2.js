@@ -12,6 +12,6 @@ export default {
   display: [
     ui.number("water", { min: 0, unit: "l" }),
     ui.number("size", { min: 1, unit: "l" }),
-    ui.readout(ui.output("full"), { format: "percentage" }),
+    ui.readout({ output: "full" }, { format: "percentage" }),
   ],
 };

@@ -24,6 +24,6 @@ export default {
   },
   display: [
     ui.number("port", { format: "integer", min: 1024, max: 65535 }),
-    ui.ports(ui.readout(ui.output("rings")), { output: "rings" }),
+    ui.ports(ui.readout({ output: "rings" }), { output: "rings" }),
   ],
 };

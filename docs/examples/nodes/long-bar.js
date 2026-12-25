@@ -28,8 +28,8 @@ export default {
       return { value: moved(start.value, dx, scale / long, { min: 0 }) };
     },
   },
-  display({ config: { value }, hold }) {
-    const scale = hold(gp.roundUp(Math.max(1, value)), old => value <= old);
+  display({ config: { value }, keep }) {
+    const scale = keep(gp.roundUp(Math.max(1, value)), old => value <= old);
     const drawing = bar(value, scale).cursor("ew-resize").onDrag(ui.action("pull", scale));
     return [
       ui.ports(ui.fixed(width, height, drawing), { output: "value" }),

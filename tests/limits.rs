@@ -143,14 +143,14 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         {"id": "eight", "kind": "long", "config": {"n": 8}},
     ]);
     let mut graph = graph(nodes, &[("n.n", "end.n")]);
-    let count = "export default { stateful: true, outputs: { n: number() },
+    let count = "export default { remembers: true, everyTick: true, outputs: { n: number() },
         execute: ({ previous }) => ({ n: (previous?.outputs.n ?? 0) + 1 }) };";
     let block = "export default { config: { on: true }, outputs: { n: number() },
         execute({ config }) { if (config.on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
         display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
     let long = "export default { config: { n: 0 }, outputs: { list: array(array(number())) },
         execute: ({ config: { n } }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
-        display: ({ output }) => [ui.field(gp.text(String(output('list')[199][0])))] };";
+        display: ({ outputs }) => [ui.field(gp.text(String(outputs.list[199][0])))] };";
     let nodes = [
         ("count", count),
         ("block", block),
@@ -278,7 +278,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
             ("early-late.n", "late.n"),
             ("late.n", "late-late.n"),
         ];
-        let tally = "export default { stateful: true,
+        let tally = "export default { remembers: true, everyTick: true,
             inputs: { n: number(), image: texture() }, outputs: { n: number() },
             execute({ inputs, previous, saveState }) {
                 const n = (previous?.state ?? 0) + (inputs.n ?? 0) + 1;

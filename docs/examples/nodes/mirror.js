@@ -23,8 +23,8 @@ export default {
     const draw = () => flip({ width, height }, readBuffer(image));
     return { image: createTexture({ width, height }, draw) };
   },
-  display({ output }) {
-    const panel = instruments.picturePanel(output("image"));
+  display({ outputs }) {
+    const panel = instruments.picturePanel(outputs.image);
     return [ui.ports(panel, { input: "image", output: "image" })];
   },
 };

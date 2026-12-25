@@ -153,11 +153,11 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     const reads = {}, note = { reads };
     notes.set(kind, note);
     const slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", runs = typeof execute === "function" && function (context) {
-      const { inputs, saveState, config } = context;
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...inputs }, had: context.previous?.state, kept: context.previous?.state });
+      const { inputs, config } = context, { saveState, previous } = rest.remembers ? context : {}, drive = rest.drives && context.drive;
+      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...inputs }, had: previous?.state, kept: previous?.state });
       const watched = Object.create(context, {
         inputs: { value: traces.read(inputs, file, reads), enumerable: true }, config: { value: traces.read(config, file, reads), enumerable: true },
-        ...context.drive && { drive: { value: (control, value) => { context.drive(control, value); around.driven.set(control, brief(value)); }, enumerable: true } },
+        ...drive && { drive: { value: (control, value) => { drive(control, value); around.driven.set(control, brief(value)); }, enumerable: true } },
         ...saveState && { saveState: { value: state => { saveState(state); note.kept = state; }, enumerable: true } },
       });
       const keep = value => { note.gave = value; return value; };

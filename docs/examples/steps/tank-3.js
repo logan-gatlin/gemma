@@ -17,9 +17,9 @@ export default {
     if (size <= 0) throw "A tank needs a size above 0";
     return { full: water / size };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      tank(output("full")),
+      tank(outputs.full),
       ui.number("water", { min: 0, unit: "l" }),
       ui.number("size", { min: 1, unit: "l" }),
     ];

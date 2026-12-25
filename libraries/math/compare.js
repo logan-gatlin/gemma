@@ -69,7 +69,7 @@ export default {
   display(context) {
     const { op } = context.config, [a, b] = ["a", "b"].map(key => instruments.sample(context, key));
     return [
-      instruments.mount(ui.fixed(width, height, meter(a, b, context.output("result"), op)), { a: 49 }, { result: 49 }),
+      instruments.mount(ui.fixed(width, height, meter(a, b, context.outputs.result, op)), { a: 49 }, { result: 49 }),
       ui.select("op", { options: tests }),
       ui.number("b"),
     ];

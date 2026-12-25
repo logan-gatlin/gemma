@@ -172,8 +172,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config: { grid, selected } } = context, [columns, rows] = grid, count = columns * rows;
-    const image = ports.image.value, result = output("image"), locked = ports.points.connected, given = instruments.sample(context, "points");
+    const { ports, outputs, config: { grid, selected } } = context, [columns, rows] = grid, count = columns * rows;
+    const image = ports.image.value, result = outputs.image, locked = ports.points.connected, given = instruments.sample(context, "points");
     const frame = image && given && (!given.length || given.length === count) && frameOf(image), spot = frame?.at;
     const points = frame && pointsOf(given, image.texture, grid), pins = points && pinsOf(points, image);
     const gaps = frame && [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)], gap = frame && max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(selected, count - 1);

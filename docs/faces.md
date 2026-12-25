@@ -61,7 +61,7 @@ The port `full` was in the middle of the right edge. Now it is beside the screen
 
 Puts an input, an output or both beside a part.
 
-`ui.number("water")` belongs to an input, and `ui.readout(ui.output("full"))` to an output. Such parts bring their port along. A drawing doesn't know what it shows, so it needs `ui.ports`.
+`ui.number("water")` belongs to an input, and `ui.readout({ output: "full" })` to an output. Such parts bring their port along. A drawing doesn't know what it shows, so it needs `ui.ports`.
 
 `at` says how high the port is on the part: 0 is the top, 1 the bottom, and without it the port is in the middle.
 
@@ -82,14 +82,15 @@ There is one more change. When there is more water than the tank holds, the wate
 ## What it gets
 
 ```js
-display({ config, ports, output, error }) {
+display({ config, ports, outputs, error }) {
 ```
 
 | Name | What it is |
 | --- | --- |
 | `config` | the settings, and the values that are typed at the inputs |
 | `ports` | the inputs, see below |
-| `output` | a function for the values of the outputs, see below |
+| `outputs` | the values of the outputs, see below |
+| `allOutputs` | the same for [a whole list](#the-face-of-a-node-that-goes-through-a-list) |
 | `error` | the sentence of the fault, or `null` |
 | `accent` | the [accent](definition.md#accent) of the node |
 | `busy` | `true` while the node still works on something, as an [`async`](background.md) node does |
@@ -99,7 +100,7 @@ display({ config, ports, output, error }) {
 | `trace` | the curve that [`recordTrace`](memory.md#recordtrace-input-output) keeps |
 | `delayCycle` | a clock for things that are on their way, see below |
 | `windows` | the monitors of the computer as the list `monitors`, and in `open` the `id` of the one on which the node shows its window, or `null` |
-| `hold`, `open` | for pulling and for things that open, see [Hands](hands.md) |
+| `keep`, `open` | for pulling and for things that open, see [Hands](hands.md) |
 
 ### ports
 
@@ -113,9 +114,9 @@ What is at every input: `ports.water.value`, and more about it.
 
 ### The values of the outputs
 
-`output("full")` gives the value that the output `full` has now, or `null`.
+`outputs.full` is the value that the output `full` has now, or `null`.
 
-It is not the same as `ui.output(name)`. That one is a sign for "this output", and only a readout understands it. `output("full")` gives the value itself, for a calculation or a drawing. It also has nothing to do with the `output` that a node imports to describe its ports. `display` gets a function of the same name.
+It is not the same as `{ output: "full" }` in a readout. That one only names the output. `outputs.full` is the value itself, for a calculation or a drawing.
 
 ## When it runs
 
@@ -133,7 +134,7 @@ strip: nodes/heat-strip
 steps.numbers -> strip.warmth
 ```
 
-[A node for one value](lists.md) runs once for every item of a list. Its face shows one item, and one can page through them. `ports`, `output` and `error` belong to the item that is shown.
+[A node for one value](lists.md) runs once for every item of a list. Its face shows one item, and one can page through them. `ports`, `outputs` and `error` belong to the item that is shown.
 
 This face shows all colors at once and lifts the chosen one.
 
@@ -155,7 +156,7 @@ The ports of which the face wants every item.
 all: ["color"],
 ```
 
-Gemma keeps the whole list for the face only when the node names the port here. Then `output.all("color")` gives the list for an output, and `ports.warmth.all` the one for an input. When no list goes through the node, they are lists with one value.
+Gemma keeps the whole list for the face only when the node names the port here. Then `allOutputs.color` is the list for an output, and `ports.warmth.all` the one for an input. When no list goes through the node, they are lists with one value.
 
 ## Pictures on the face
 

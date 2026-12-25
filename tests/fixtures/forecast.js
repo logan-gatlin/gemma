@@ -5,7 +5,7 @@ export default {
   config: { address: "http://localhost:8000/forecast" },
   display: [
     instruments.springKeys([[ui.again(), "Refresh"]]),
-    ui.readout(ui.output("text"), { label: "Forecast" }),
+    ui.readout({ output: "text" }, { label: "Forecast" }),
   ],
   inputs: { day: input(number(), 0) },
   outputs: { text: string() },

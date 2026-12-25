@@ -11,9 +11,9 @@ export default {
   execute({ inputs }) {
     return { result: inputs.value ?? inputs.standby };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(ui.readout(output("result")), { input: "value", output: "result" }),
+      ui.ports(ui.readout(outputs.result), { input: "value", output: "result" }),
       ui.number("standby"),
     ];
   },

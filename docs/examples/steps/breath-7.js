@@ -24,9 +24,9 @@ export default {
     const minutes = now() / 60;
     return { level: ways[config.way](inputs.pace * minutes) };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(lamp(output("level")), { output: "level" }),
+      ui.ports(lamp(outputs.level), { output: "level" }),
       ui.number("pace"),
       ui.select("way", { options: Object.keys(ways) }),
     ];

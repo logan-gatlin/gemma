@@ -20,8 +20,8 @@ export default {
     if (!image || light === null) return null;
     return { image: pass({ size: image, inputs: { image, light }, code }) };
   },
-  display({ output }) {
-    const panel = instruments.picturePanel(output("image"));
+  display({ outputs }) {
+    const panel = instruments.picturePanel(outputs.image);
     return [
       ui.ports(panel, { input: "image", output: "image" }),
       ui.number("light", { min: 0, max: 1, step: 0.01 }),

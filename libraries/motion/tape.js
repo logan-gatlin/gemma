@@ -49,7 +49,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="5" cy="8" r="3.2"/><circle cx="13" cy="8" r="3.2"/><path d="M5 11.2h8"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   saves: true,
   config: { recordPressed: false, trim: { start: 0, end: 0, of: 0 } },
   inputs: {

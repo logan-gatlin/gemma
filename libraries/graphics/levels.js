@@ -54,7 +54,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value;
+    const { ports, outputs } = context, image = ports.image.value;
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), known = !Object.values(values).includes(null);
     const counts = image && mediaError(image) === null ? histogram(image) : null, places = known ? placesOf(values) : [];
     const x = part => room.x + room.w * max(0, min(1, part)), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
@@ -85,7 +85,7 @@ export default {
       sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
     });
     return [
-      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, scope)], { gap: "joined" }),
     ];
   },

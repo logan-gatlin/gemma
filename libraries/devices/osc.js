@@ -27,8 +27,8 @@ export default {
       stop = next ? watch(next, value => emit({ value })) : undefined;
     };
   },
-  display({ ports, output }) {
-    const { address, port } = ports, value = output("value") ?? null;
+  display({ ports, outputs }) {
+    const { address, port } = ports, value = outputs.value ?? null;
     const wish = { device: `port ${port.value}` };
     return [
       ui.ports(plate(value === null ? [] : [words(value)], { asked: ["Send or move", "the control to follow"] }), { output: "value" }),

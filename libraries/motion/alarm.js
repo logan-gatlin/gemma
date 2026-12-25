@@ -8,7 +8,8 @@ export default {
   accent: "#ffbc73",
   name: "Alarm", description: "Ring after a time. Hold Start to repeat",
   tags: ["boolean", "clock", "alarm", "countdown", "timer", "pulse", "window", "loop"],
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   config: keys.config,
   inputs: {
     duration: input(number(), 1, "How long it counts down, in seconds."),

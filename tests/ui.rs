@@ -40,7 +40,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 6: field.onPress(ui.flip("bad")); break;
               case 7: field.onDrag(ui.slide("bad",{min:3,max:2})); break;
               case 8: return [ui.fixed(0,12,field)];
-              case 9: return [ui.readout(ui.input("missing"))];
+              case 9: return [ui.readout({ input: "missing" })];
               case 10: field.onPress(ui.hold("flag")).onDrag(ui.slide("bad")); break;
               case 11: return [ui.field(gp.canvas(async () => {}))];
               case 12: return [ui.row([], {gap:-2})];
@@ -48,7 +48,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 14: return [ui.row([], {gpa:7})];
               case 15: return [ui.column([], {justify:"end"})];
               case 16: return [ui.number("bad", {min:3,max:2})];
-              case 17: return [ui.readout(ui.output("missing"))];
+              case 17: return [ui.readout({ output: "missing" })];
               case 18: field.onDrag(ui.flick("bad")); break;
               case 19: field.onPress(ui.flick("flag")); break;
               case 20: field.onDrag(ui.scrub("flag")); break;
@@ -268,7 +268,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         export default {
           outputs:{n:number(),seconds:number()},
           execute:()=>({n:++executions,seconds:performance.now() / 1000}),
-          display:[ui.readout(5,{format:"heading"}),ui.readout(ui.output("n")),ui.readout(ui.output("seconds"), {label:"Time"})]
+          display:[ui.readout(5,{format:"heading"}),ui.readout({ output: "n" }),ui.readout({ output: "seconds" }, {label:"Time"})]
         }"#,
         )
         .await
@@ -304,9 +304,9 @@ async fn a_row_of_keys_is_built_once_while_the_rest_of_its_face_changes() {
     let source = r#"export default {
         config: {shape: "Sine"}, outputs: {now: number()},
         execute: () => ({now: performance.now()}),
-        display: ({output}) => [
+        display: ({outputs}) => [
             ui.select("shape", {options: ["Sine", "Square"]}),
-            ui.readout(output("now")), ui.readout(output("now"), {format: "built"}),
+            ui.readout(outputs.now), ui.readout(outputs.now, {format: "built"}),
         ],
     }"#;
     engine.register("wave", source).await.unwrap();
@@ -365,10 +365,10 @@ async fn automatic_anchors_respect_explicit_placement() {
               gp.text("Level").onDrag(ui.slide("level")),
               gp.text("Tint").ports({input:"tint"}),
             ])),
-            ui.readout(ui.output("signal")),
-            ui.readout(ui.output("level")),
+            ui.readout({ output: "signal" }),
+            ui.readout({ output: "level" }),
             ui.ports(ui.field(gp.text("Out")),{output:"level"}),
-            ui.readout(ui.input("term1")),
+            ui.readout({ input: "term1" }),
           ],
         }
     "#,
@@ -454,9 +454,9 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
         export default {
             outputs:{now:number(),label:string()},
             execute() { calls++; return {now:performance.now(), label:"\0hello"}; },
-            display({output}) {
-                if (calls || output("label") !== "\0hello") throw Error("shared runtime or corrupt string");
-                return [ui.readout(ui.output("now"), {label:"Time"})];
+            display({outputs}) {
+                if (calls || outputs.label !== "\0hello") throw Error("shared runtime or corrupt string");
+                return [ui.readout({ output: "now" }, {label:"Time"})];
             }
         }
     "#).await.unwrap();
@@ -498,11 +498,11 @@ async fn isolated_previews_preserve_media() {
                 const image = createTexture({width:1,height:1}, [255,0,0,255]);
                 return {image, points:createMesh({position:vector(3)},{position:[1,2,3]})};
             },
-            display({output}) {
-                if (glance(output("image")).data[3] !== 255 ||
-                    readBuffer(output("points"),"position")[2] !== 3)
+            display({outputs}) {
+                if (glance(outputs.image).data[3] !== 255 ||
+                    readBuffer(outputs.points,"position")[2] !== 3)
                     throw Error("invalid data");
-                return [ui.readout(ui.output("image"),{label:"Image"})];
+                return [ui.readout({ output: "image" },{label:"Image"})];
             }
         }
     "#,
@@ -512,7 +512,7 @@ async fn isolated_previews_preserve_media() {
     let listed = "export default {
         outputs: { image: texture() },
         execute: () => ({ image: createTexture({ width: 1, height: 1 }, [255, 0, 0, 255]) }),
-        display: [ui.readout(ui.output('image'))],
+        display: [ui.readout({ output: 'image' })],
     }";
     engine.register("listed", listed).await.unwrap();
     let graph =
@@ -540,9 +540,9 @@ async fn a_face_that_read_the_last_picture_gets_the_next_one_at_once() {
         export default {
             config: { red: 0 }, outputs: { image: texture() },
             execute: ({ config: { red } }) => ({ image: createTexture({ width: 1, height: 1 }, [red, 0, 0, 255]) }),
-            display({ output }) {
+            display({ outputs }) {
                 runs++;
-                return [ui.field(gp.text(glance(output("image"))?.data[0] + " in run " + runs))];
+                return [ui.field(gp.text(glance(outputs.image)?.data[0] + " in run " + runs))];
             },
         }"#;
     engine.register("n", source).await.unwrap();
@@ -593,9 +593,9 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
                 const media = make(config.seed);
                 return { ...media, digest: digest(port => media[port]) };
             },
-            display({ config, output }) {
+            display({ config, outputs }) {
                 if (config.stop === "display") process.exit(1);
-                return [ui.field(gp.text(output("digest") === digest(output, (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different"))];
+                return [ui.field(gp.text(outputs.digest === digest(port => outputs[port], (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different"))];
             },
         }"#;
     for (kind, execute) in [("direct", "execute"), ("threaded", "async execute")] {
@@ -709,10 +709,10 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
             number: createTexture({ width: 2, height: 1, format: "r32f" }, [-1, 0.5]),
             vector: createTexture({ width: 2, height: 1, format: "rg32f" }, [0, 0, -3, 0]),
         }),
-        display({ config, output }) {
+        display({ config, outputs }) {
             const looks = [["color", 2], ["color", 1], ["gray", 2], ["gray", 1], ["number", 2], ["vector", 2]];
-            const images = looks.map(([port, density]) => gp.image(output(port), { width: 1, height: 1, density }));
-            const literal = config.read && glance(output("color")).data.join() + " " + glance(output("gray"), "r8").data.join();
+            const images = looks.map(([port, density]) => gp.image(outputs[port], { width: 1, height: 1, density }));
+            const literal = config.read && glance(outputs.color).data.join() + " " + glance(outputs.gray, "r8").data.join();
             return [ui.field(gp.div().children([...images, gp.text(literal)]))];
         },
     }"#;
@@ -773,7 +773,7 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
                 if (!tries++) throw Error("out of ink");
                 return new Uint8Array([1, 2, 3, 255]);
             }) }),
-            display: ({ output }) => [ui.field(gp.text(mediaError(output("image")) ?? glance(output("image")).data.join()))],
+            display: ({ outputs }) => [ui.field(gp.text(mediaError(outputs.image) ?? glance(outputs.image).data.join()))],
         }"#;
     engine.register("ink", source).await.unwrap();
     let mut live = engine.live(&single("ink")).unwrap();
@@ -792,8 +792,8 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
 #[tokio::test]
 async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
     let mut engine = editor();
-    let display = r#"display({ config, output }) {
-        const image = output("image");
+    let display = r#"display({ config, outputs }) {
+        const image = outputs.image;
         return [ui.field(gp.text(image.texture.width + " × " + image.texture.height)),
             ui.field(gp.text(config.read ? glance(image).data.join() : "unread"))];
     },"#;
@@ -877,9 +877,9 @@ async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
                 inputs: {{ mesh: mesh({{ x: number() }}), pair: array(mesh({{ x: number() }}), 2) }},
                 outputs: {{ mesh: mesh({{ x: number() }}), built: number() }},
                 execute: () => ({{ mesh: late(4), built }}),
-                display({{ ports, output }}) {{
+                display({{ ports, outputs }}) {{
                     const x = mesh => readBuffer(mesh, "x")[0];
-                    return [ui.field(gp.text("X:" + [{reads}].join())), ui.field(gp.text(String(output("mesh").vertices)))];
+                    return [ui.field(gp.text("X:" + [{reads}].join())), ui.field(gp.text(String(outputs.mesh.vertices)))];
                 }},
             }}"#
         );
@@ -914,7 +914,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         (
             "card",
             r#"export default {
-                stateful: true, config: { at: 0 },
+                everyTick: true, config: { at: 0 },
                 inputs: { list: array(texture()), n: input(number(), 0) }, outputs: { tries: number() },
                 execute: () => ({ tries }),
                 display: ({ config, ports }) => [ui.field(gp.text(glance(ports.list.value[config.at]).data.join()))],
@@ -1092,7 +1092,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         .register(
             "gauge",
             r##"export default {
-                stateful:true, config:{rate:1, die:false, quit:false},
+                remembers:true, everyTick:true, config:{rate:1, die:false, quit:false},
                 outputs:{level:number(), picture:texture(), note:string(), rows:any(), page:string()},
                 execute({config, previous}) {
                     if (config.die) process.exit(1);
@@ -1102,9 +1102,9 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     return {level, note:"\0" + shade, rows, page:"\0".repeat(5000) + Math.floor(level / 5),
                         picture:createTexture({width:1,height:1}, [shade,0,0,255])};
                 },
-                display({config, output}) {
+                display({config, outputs}) {
                     if (config.quit) process.exit(1);
-                    const level = output("level") ?? 0, picture = output("picture");
+                    const level = outputs.level ?? 0, picture = outputs.picture;
                     const canvas = gp.canvas(({draw}) => {
                         for (let x = 0; x < 40; x += 5) draw.rect(x, 0, 1, 20, {fill:"#101010"});
                         draw.path(`M20 20L${level} 0`, {stroke:"#ffffff"});
@@ -1112,9 +1112,9 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     return [
                         ui.fill({width:40, height:20}, gp.div().bg("#202020").child(canvas)),
                         ui.fill({width:4, height:4}, picture ? gp.image(picture, {width:4, height:4}) : gp.div()),
-                        ui.field(gp.text((picture && glance(picture).data[0]) + output("note"))),
-                        ui.field(gp.text(output("rows")?.[89].turn + "/" + output("page")?.slice(5000))),
-                        ui.readout(ui.output("level")),
+                        ui.field(gp.text((picture && glance(picture).data[0]) + outputs.note)),
+                        ui.field(gp.text(outputs.rows?.[89].turn + "/" + outputs.page?.slice(5000))),
+                        ui.readout({ output: "level" }),
                     ];
                 },
             }"##,
@@ -1561,7 +1561,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
     let given = gemma::Values::new;
     for (i, reads) in [
         "execute: ({ config }) => ({ a: config.angle })",
-        "stateful: true, execute: ({ config: { angle } }) => ({ a: angle })",
+        "everyTick: true, execute: ({ config: { angle } }) => ({ a: angle })",
         "inputs: ({ config }) => ({ b: input(number(), config.angle) })",
         "outputs: ({ config }) => ({ a: config.angle ? number() : string() })",
         "labels: ({ config }) => ({ title: String(config.angle) })",
@@ -1591,7 +1591,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
             labels: context => ({ title: sees(context) }),
             execute: context => ({ runs: ++runs, false: sees(context) }),
             actions: { turn: ({ start, config, dx }) => ({ angle: start.angle + dx, size: config.angle }) },
-            display: ({ config, output }) => [ui.field(gp.text(`${config.size} at ${config.angle}, run ${output("runs")}`))],
+            display: ({ config, outputs }) => [ui.field(gp.text(`${config.size} at ${config.angle}, run ${outputs.runs}`))],
         }"#;
     engine.register("solid", source).await.unwrap();
     let mut graph = single("solid");

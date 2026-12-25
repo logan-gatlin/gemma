@@ -31,7 +31,7 @@ export default {
     return { image: picture(drawings, { width, height }) };
   },
   display(context) {
-    const { ports } = context, names = numbered(ports, "drawing"), image = context.output("image");
+    const { ports } = context, names = numbered(ports, "drawing"), image = context.outputs.image;
     const sheet = pixels(instruments.sample(context, "size")), { scale, box: [x, y, w, h] } = gp.fit(sheet ?? [1, 1], field);
     const layer = paint => instruments.face(table.width, table.height, paint).absolute().inset(0);
     const parts = [layer(p => {

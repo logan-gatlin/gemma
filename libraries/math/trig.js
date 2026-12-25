@@ -37,7 +37,7 @@ export default {
   display(context) {
     const { op } = context.config, { value: angle } = context.ports.angle, { color, ...linkage } = functions[op];
     const strip = recorder(t => sample(op, t * 360), {
-      color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.output("result"), fault: context.error,
+      color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.outputs.result, fault: context.error,
     });
     return [strip, ui.select("op", { options: names })];
   },

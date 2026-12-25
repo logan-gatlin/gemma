@@ -21,7 +21,7 @@ export default {
     return { progress };
   },
   display(context) {
-    const result = context.output("progress");
+    const result = context.outputs.progress;
     return [rangePanel(context, { first: "low", last: "high", found: "progress" }, { value: context.ports.value.value, result, part: result })];
   },
 };

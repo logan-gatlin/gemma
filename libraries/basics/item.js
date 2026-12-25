@@ -44,7 +44,7 @@ export default {
   display(context) {
     const { list, index } = context.ports, value = instruments.sample(context, "index"), free = !index.connected;
     const taken = new Set((free ? [value] : index.all).filter(n => n !== null).map(Math.floor));
-    const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.output("item")] : [example, number(), at(example, value)];
+    const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.outputs.item] : [example, number(), at(example, value)];
     const belt = face(values, kind, value, taken, item, !free, !list.connected);
     if (values?.length > 1) belt.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }), { follows: true });
     return [

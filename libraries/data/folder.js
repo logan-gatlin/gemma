@@ -31,7 +31,7 @@ export default {
     return { files, folders };
   },
   display(context) {
-    const { output, busy, error } = context, path = (instruments.sample(context, "folder") ?? "").trim(), files = output("files"), folders = output("folders");
+    const { outputs, busy, error } = context, path = (instruments.sample(context, "folder") ?? "").trim(), files = outputs.files, folders = outputs.folders;
     const face = instruments.face(width, height, p => {
       const { mint, amber, red, low, dim } = instruments, middle = (glass + 3 + height) / 2, known = files !== null;
       const names = known ? [...files.slice(0, rows).map(path => [nameOf(path), mint]), ...folders.slice(0, rows).map(path => [nameOf(path) + "/", low])].slice(0, rows) : [];

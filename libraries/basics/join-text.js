@@ -24,8 +24,8 @@ export default {
     const between = marks[config.with] ?? mark;
     return parts === null || between === null ? null : { text: joined(parts, between) };
   },
-  display({ ports: { parts, mark }, config, output }) {
-    const { mint, dim } = instruments, preview = !parts.connected, list = preview ? example : parts.value ?? [], between = marks[config.with] ?? mark.value ?? "", text = preview ? joined(example, between) : output("text") ?? null;
+  display({ ports: { parts, mark }, config, outputs }) {
+    const { mint, dim } = instruments, preview = !parts.connected, list = preview ? example : parts.value ?? [], between = marks[config.with] ?? mark.value ?? "", text = preview ? joined(example, between) : outputs.text ?? null;
     const face = instruments.face(width, bar + 4 + tray, p => {
       slips(p, partsOf(list.slice(0, 200)), { mark: between, preview, count: list.length });
       p.well(0, tray + 4, width, bar);

@@ -8,5 +8,5 @@ export default {
     if (value === null) return null;
     return { result: value / 2 };
   },
-  display: ({ output }) => [ui.readout(output("half")), ui.number("value")],
+  display: ({ outputs }) => [ui.readout(outputs.half), ui.number("value")],
 };

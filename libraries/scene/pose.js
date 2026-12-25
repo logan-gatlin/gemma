@@ -77,8 +77,8 @@ const bars = (amounts, wide, tall) => glass(draw => {
   if (d) draw.path(d, { fill: instruments.mint });
 });
 
-function flat({ from, by, drawing, fault }, strength, { veiled, locked, hold }) {
-  const still = back => instruments.travel("back", hold(back, old => old >= back));
+function flat({ from, by, drawing, fault }, strength, { veiled, locked, keep }) {
+  const still = back => instruments.travel("back", keep(back, old => old >= back));
   const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.at(-1), note = !last && "—";
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
@@ -198,7 +198,7 @@ export default {
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
-      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, hold: context.hold }) : solidScreen(preview, { error }),
+      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(preview, { error }),
         {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
     ], { gap: "section", align: "start" })];
   },

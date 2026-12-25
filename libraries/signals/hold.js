@@ -21,7 +21,7 @@ function pipe(context, open, driven) {
     p.well(0, 0, width, 2 * feed);
     p.value(value.value, { x: 12, y: feed, width: width - 24, size: 18, shape: value.shape });
     p.well(0, height - 40, width, 40);
-    p.value(context.output("value"), { x: 12, y: kept, width: width - 24, size: 26, height: 28, color: live ? mint : amber, shape: value.shape });
+    p.value(context.outputs.value, { x: 12, y: kept, width: width - 24, size: 26, height: 28, color: live ? mint : amber, shape: value.shape });
   });
 }
 
@@ -32,16 +32,13 @@ export default {
   accent: "#61e3c2",
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
   tags: ["capture", "latch", "sample"],
-  stateful: true,
+  remembers: true,
   inputs: {
     value: input(any(), null, "The value to follow and keep."),
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
   outputs: ({ shapes }) => ({ value: output(shapes.value, "The live value while open, else the last one.") }),
-  execute({ inputs: { value, open }, previous, rest }) {
-    rest();
-    return { value: open ? value : previous?.outputs.value ?? null };
-  },
+  execute: ({ inputs: { value, open }, previous }) => ({ value: open ? value : previous?.outputs.value ?? null }),
   display(context) {
     const driven = context.ports.open.connected, face = pipe(context, instruments.sample(context, "open") === true, driven);
     face.onPress(!driven && ui.flip("open"));

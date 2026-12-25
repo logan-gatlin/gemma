@@ -11,7 +11,7 @@ export const level = (place, { size, detail, seed }) =>
   perlin(place.map(n => n / Math.max(smallest, size)), Math.max(0, Math.min(1, detail)), Math.floor(seed));
 
 export function terrain(context, { place, start, ...look }) {
-  const { face, mint } = instruments, locked = context.ports.place.connected, value = context.output("value");
+  const { face, mint } = instruments, locked = context.ports.place.connected, value = context.outputs.value;
   const [at, ...rest] = place ?? [], [ink, needle, ball] = locked ? [mint, mint, mint] : ["#167863", "#c9371c", "#ed432c"];
   const frame = face(width, height, p => p.opening(0, 0, width, height));
   const paper = face(width, height, p => {

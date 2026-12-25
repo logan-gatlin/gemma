@@ -29,8 +29,8 @@ export default {
   when: { mark: ({ config }) => config.at === "Mark" },
   outputs: { parts: output(array(string()), "The pieces in order.") },
   execute: ({ inputs: { text, mark }, config: { at } }) => text === null || at === "Mark" && mark === null ? null : { parts: ways[at](text, mark) },
-  display({ ports: { text }, output }) {
-    const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : output("parts") ?? [];
+  display({ ports: { text }, outputs }) {
+    const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : outputs.parts ?? [];
     const face = instruments.face(width, bar + 4 + tray, p => {
       p.well(0, 0, width, bar);
       p.text(words === null ? "—" : line(words.slice(0, 80)), 10, 19.5, preview || words === null ? dim : mint, 13, "start", width - 20);

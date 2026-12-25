@@ -64,7 +64,7 @@ export default {
   display(context) {
     const { config, ports } = context, { shape } = config, locked = key => ports[key].connected;
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const path = context.output("path") ?? draw(shape, values), at = view({ ...size, square: config.square });
+    const path = context.outputs.path ?? draw(shape, values), at = view({ ...size, square: config.square });
     const pins = [];
     if (path) {
       const [x, y] = values.position, w = values.width / 2, h = values.height / 2;

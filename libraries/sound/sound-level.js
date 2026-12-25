@@ -73,7 +73,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, report } = context, [low, high] = keys.map(key => instruments.sample(context, key));
+    const { ports, outputs, report } = context, [low, high] = keys.map(key => instruments.sample(context, key));
     const face = scope([low, high], keys.map(key => !ports[key].connected), report ?? []);
     if (low !== null && high !== null) face.cursor("ew-resize").onDrag(!keys.every(key => ports[key].connected) && ui.action("slide"));
     const field = (key, i) => ui.number(key, {
@@ -81,7 +81,7 @@ export default {
       sign: ({ draw, height }, { color }) => draw.path(i ? `M19 ${height / 2 - 6}h-7l7 8ZM19 ${height / 2 - 6}v14` : `M11 ${height / 2 - 6}h7l-7 8ZM11 ${height / 2 - 6}v14`, { fill: color, stroke: color, strokeWidth: 1.4 }),
     });
     return [
-      ui.ports(ui.fixed(meter.width, meter.height, gauge(output("level"))), { input: "sound", output: "level" }),
+      ui.ports(ui.fixed(meter.width, meter.height, gauge(outputs.level)), { input: "sound", output: "level" }),
       ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, face)], { gap: "joined" }),
     ];
   },

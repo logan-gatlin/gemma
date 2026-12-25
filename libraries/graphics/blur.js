@@ -91,9 +91,9 @@ export default {
   },
   actions: { pull },
   display(context) {
-    const { ports, output } = context, radius = instruments.sample(context, "radius");
+    const { ports, outputs } = context, radius = instruments.sample(context, "radius");
     return [
-      ui.ports(instruments.picturePanel(output("image"), ring(ports, radius === null ? null : sides(radius))), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image, ring(ports, radius === null ? null : sides(radius))), { input: "image", output: "image" }),
       radius?.length ? ui.vector("radius", ["Across", "Up"], { unit: "px" })
         : ui.number("radius", { unit: "px", min: 0, step: 1 }),
     ];

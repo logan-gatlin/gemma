@@ -45,7 +45,7 @@ const colors = (() => {
   function turned(begun, event, part) {
     const color = begun ?? [1, 1, 1];
     if (part === "opacity") {
-      const share = slide(event, color[3] ?? 1);
+      const share = slid(event, color[3] ?? 1);
       return share === null ? null : [...color.slice(0, 3), share];
     }
     const next = moved(begun && split(begun), event, part);
@@ -141,7 +141,7 @@ const colors = (() => {
   }
 
   const end = 14, thumb = 20;
-  function slide({ from, taken, settled }, held, { width: span = width, min: low = 0, max: high = 1, stops } = {}) {
+  function slid({ from, taken, settled }, held, { width: span = width, min: low = 0, max: high = 1, stops } = {}) {
     const travel = span - 2 * end, long = high - low, at = taken([end + travel * unit((held - low) / long), from.y], thumb / 2);
     return at && max(low, min(high, settled(low + long * (at[0] - end) / travel, long / travel, stops)));
   }
@@ -251,5 +251,5 @@ const colors = (() => {
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }
 
-  return { seeThrough, read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slider, slide };
+  return { seeThrough, read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slider, slid };
 })();

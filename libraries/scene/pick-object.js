@@ -29,7 +29,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9.5 14.6 7.2 15.9 1.8 12.8V6.6l5.4-3.1 5.4 3.1M1.8 6.6l5.4 3.1M7.2 9.7v6.2"/><path d="M9.6 7.4 16.4 10.8 13.3 11.8 12.2 14.9Z" fill="currentColor"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
     objects: input(thingsShape, null, "The objects to choose among."),
@@ -64,8 +65,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.windowSize.value;
-    const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = output("over");
+    const { ports, outputs, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.windowSize.value;
+    const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = outputs.over;
     const picture = camera && preview, fault = error ?? (picture && mediaError(picture));
     const face = instruments.face(pane, glass, p => {
       p.well(0, 0, pane, glass);
@@ -84,7 +85,7 @@ export default {
     if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "objects", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1.5) * line])), { position: glass / 2 }),
-      ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(output(name), { format: "integer" }), { output: name })), { gap: "joined" }),
+      ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },
 };

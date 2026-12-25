@@ -25,8 +25,8 @@ export default {
     const format = "rgba16f", draw = () => paint(strength);
     return { image: createTexture({ width: size, height: size, format }, draw) };
   },
-  display({ output }) {
-    const panel = instruments.picturePanel(output("image"));
+  display({ outputs }) {
+    const panel = instruments.picturePanel(outputs.image);
     return [ui.ports(panel, { output: "image" }), ui.number("strength", { min: 0, max: 20 })];
   },
 };

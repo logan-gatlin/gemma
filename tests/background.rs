@@ -15,7 +15,7 @@ use std::{
 
 const TICK: (&str, &str) = (
     "tick",
-    "export default { stateful: true, outputs: { n: number() }, execute: ({ tick }) => ({ n: tick }) }",
+    "export default { everyTick: true, outputs: { n: number() }, execute: ({ tick }) => ({ n: tick }) }",
 );
 
 struct Lab(tempfile::TempDir, Duration);
@@ -267,7 +267,7 @@ fn a_pause_stops_the_time_but_no_run() {
     let next = "export default { inputs: { n: number() }, outputs: { n: number() },
         execute: ({ inputs }) => ({ n: inputs.n && inputs.n + 1 }) }";
     let count =
-        "export default { stateful: true, inputs: { n: number() }, outputs: { n: number() },
+        "export default { remembers: true, everyTick: true, inputs: { n: number() }, outputs: { n: number() },
         execute: ({ changed, previous }) => ({ n: (previous?.outputs.n ?? 0) + changed('n') }) }";
     let graph = |n: u32| {
         json!({
@@ -350,7 +350,7 @@ fn values_that_arrive_during_a_run_wait_for_its_end_and_only_the_newest_counts()
             log(inputs.n + '>');
             return { n: inputs.n };
         } }";
-    let gate = "export default { stateful: true, outputs: { n: number() },
+    let gate = "export default { everyTick: true, outputs: { n: number() },
         execute: ({ tick }) => ({ n: Math.min(tick, 20) }) }";
     let long = "export default { inputs: { n: number() }, outputs: { text: string() },
         execute: ({ inputs: { n } }) => ({ text: 'x'.repeat(n < 20 ? 3 : 5000) }) }";
@@ -407,8 +407,8 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
             }
             return { n: config.n };
         } }";
-    let keep = format!("{} ", wait.replacen("config", "stateful: true, config", 1));
-    let swap = keep.replacen("stateful", "restart: ['t'], stateful", 1);
+    let keep = format!("{} ", wait.replacen("config", "remembers: true, config", 1));
+    let swap = keep.replacen("remembers", "restart: ['t'], remembers", 1);
     let graph = |n: u32| {
         json!({
             "nodes":[
@@ -458,7 +458,7 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
 #[test]
 fn a_node_goes_on_when_it_gets_a_port_or_loses_one() {
     let lab = Lab::new();
-    let count = "export default { stateful: true, config: { ports: [] },
+    let count = "export default { remembers: true, config: { ports: [] },
         outputs: ({ config }) => ({ n: number(), ...Object.fromEntries(config.ports.map(name => [name, number()])) }),
         EXECUTE({ config, previous, saveState }) {
             const n = (previous?.state ?? 0) + 1;
@@ -466,7 +466,14 @@ fn a_node_goes_on_when_it_gets_a_port_or_loses_one() {
             return { n, ...Object.fromEntries(config.ports.map(name => [name, -n])) };
         } }";
     let nodes = [
-        ("now", &*count.replace("EXECUTE", "execute")),
+        (
+            "now",
+            &*count.replace("EXECUTE", "execute").replacen(
+                "remembers",
+                "everyTick: true, remembers",
+                1,
+            ),
+        ),
         ("later", &*count.replace("EXECUTE", "async execute")),
     ];
     let graph = |ports: Value| {
@@ -639,10 +646,10 @@ fn a_run_reads_the_time_of_the_tick_that_started_it() {
 }
 
 #[test]
-fn a_stateful_node_repeats_nothing_until_its_trigger_changes() {
+fn a_node_with_memory_repeats_nothing_until_its_trigger_changes() {
     let lab = Lab::new();
     let send = "export default {
-        stateful: true, config: { text: '' }, inputs: { send: input(number(), 0) },
+        remembers: true, config: { text: '' }, inputs: { send: input(number(), 0) },
         outputs: { sent: string() },
         async execute({ config, previous, changed, saveState }) {
             if (!changed('send')) return previous?.outputs ?? null;
@@ -858,7 +865,7 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
     let nodes = [
         ("source", "{ outputs: port, execute: big }"),
         ("job", "{ inputs: port, outputs: port, execute: async () => big() }"),
-        ("blink", "{ stateful: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
+        ("blink", "{ everyTick: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
         ("wait", "{ delay: 'wait', inputs: { ...port, wait: input(number(), 0.9) }, outputs: port, execute: ({ forward }) => ({ mesh: forward('mesh') }) }"),
     ]
     .map(|(kind, node)| (kind, format!("{big} {node}")));
@@ -892,11 +899,11 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
     let unlisted = "shows of this node leaves out this port, so its display gets the size only";
     for (shows, reads, shown) in [
         ("['given']", "x(ports.given.value)", ["true:5", "false:5"]),
-        ("['mesh']", "x(output('mesh'))", ["true:none", "false:6"]),
-        ("['given']", "x(output('mesh'))", ["true:none", unlisted]),
+        ("['mesh']", "x(outputs.mesh)", ["true:none", "false:6"]),
+        ("['given']", "x(outputs.mesh)", ["true:none", unlisted]),
         (
             "[]",
-            "output('mesh')?.vertices",
+            "outputs.mesh?.vertices",
             ["true:undefined", "false:1"],
         ),
     ] {
@@ -904,7 +911,7 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
         let job = format!(
             "{port} export default {{ shows: {shows}, inputs: {{ given: port.mesh }}, outputs: port,
                 async execute() {{ await file('go'); return late(6); }},
-                display({{ ports, output, busy }}) {{
+                display({{ ports, outputs, busy }}) {{
                     const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
                     return [ui.field(gp.text(busy + ':' + {reads}))];
                 }} }}"
@@ -985,7 +992,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
 fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
     let lab = Lab::new();
     let node = "let made = 0;
-        export default { stateful: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, shows: [],
+        export default { everyTick: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, shows: [],
             execute({ tick, report }) { report(tick % 2 ? 'odd' : 'even'); return { n: tick }; },
             preview({ outputs: { n }, config: { side }, report }) {
                 if (n === 3) throw 'no luck';
@@ -1054,7 +1061,7 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
             const columns = () => { if (config.fail) throw Error('no mesh'); return { x: [1] }; };
             return { mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, 1) };
         } }";
-    let job = "export default { stateful: true, inputs: { mesh: mesh({ x: number() }) }, outputs: { runs: number() },
+    let job = "export default { remembers: true, inputs: { mesh: mesh({ x: number() }) }, outputs: { runs: number() },
         async execute({ previous, saveState }) {
             const runs = (previous?.state ?? 0) + 1;
             saveState(runs);
@@ -1354,7 +1361,7 @@ fn native_output_never_reaches_the_responses() {
             worker.onerror = reject;
         }});
         worker.terminate();
-        export default {{ stateful: true, outputs: {{ n: number(), calm: "any", big: "any" }}, execute({{ tick }}) {{
+        export default {{ everyTick: true, outputs: {{ n: number(), calm: "any", big: "any" }}, execute({{ tick }}) {{
             const calm = [answer, shout("line\n"), shout("m12\n"), shout("j part ")];
             const child = Bun.spawnSync(["sh", "-c", "printf 'e part of a child '"], {{ stdio: ["ignore", "inherit", "inherit"] }});
             console.log("console");
@@ -1398,7 +1405,7 @@ fn native_output_never_reaches_the_responses() {
 fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
     let lab = Lab::new();
     let source =
-        "export default { stateful: true, config: { die: false }, outputs: { n: number() },
+        "export default { everyTick: true, config: { die: false }, outputs: { n: number() },
         execute({ config, tick }) {
             if (config.die) {
                 Bun.spawn(['sleep', '90'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();
@@ -1620,12 +1627,13 @@ fn threads_share_a_worker_that_outlives_them() {
 }
 
 #[test]
-fn a_node_in_the_background_neither_makes_nor_takes_a_sound() {
+fn a_node_in_the_background_goes_without_ticks_and_sounds() {
     let lab = Lab::new();
     for (flag, words) in [
         ("speaker", "can't play a sound"),
         ("drives", "can't move a control"),
         ("saves", "has no saver"),
+        ("everyTick", "not in every tick"),
     ] {
         let source = format!("export default {{ {flag}: true, async execute() {{}} }}");
         let error = lab

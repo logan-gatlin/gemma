@@ -62,7 +62,7 @@ export default {
   display(context) {
     const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, square: config.square }, at = view(size);
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
-    const { start, end } = values, kept = path === practice && !Object.values(values).includes(null) ? cut(path, values, config.contours) : context.output("path"), locked = key => ports[key].connected;
+    const { start, end } = values, kept = path === practice && !Object.values(values).includes(null) ? cut(path, values, config.contours) : context.outputs.path, locked = key => ports[key].connected;
     const line = path && !Object.values(values).includes(null) ? railOf(path, config.contours) : null;
     const parts = [], roomy = line && abs(end - start) * line.length * at.scale > 44;
     if (line) {

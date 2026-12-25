@@ -17,11 +17,11 @@ export default {
       throw fileFault(error, file);
     }
   },
-  display({ output }) {
+  display({ outputs }) {
     const texts = { filters: [["Texts", endings.Texts]] };
     return [
       ui.textLine("file", { press: ui.file("file", texts) }),
-      ui.ports(ui.readout(output("lines") ?? "—"), { output: "lines" }),
+      ui.ports(ui.readout(outputs.lines ?? "—"), { output: "lines" }),
     ];
   },
 };

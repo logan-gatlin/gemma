@@ -44,7 +44,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
+    const { ports, outputs, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
     const shade = shaded(values, config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
@@ -72,7 +72,7 @@ export default {
       for (const { at, color } of beads) drop(p, at, color, 8.5);
     }).children(beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")));
     return [
-      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ui.fixed(strip.width, strip.height, face),
       instruments.colorList(context, "color", { width: strip.width }),
     ];

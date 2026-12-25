@@ -24,9 +24,9 @@ export default {
     if (warmth === null) return null;
     return { color: cold.map((from, i) => from + (warm[i] - from) * warmth) };
   },
-  display({ output, item }) {
+  display({ allOutputs, item }) {
     return [
-      ui.ports(strip(output.all("color"), item), { output: "color" }),
+      ui.ports(strip(allOutputs.color, item), { output: "color" }),
       ui.number("warmth", { min: 0, max: 1, step: 0.01 }),
     ];
   },

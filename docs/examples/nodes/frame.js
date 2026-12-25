@@ -18,12 +18,12 @@ export default {
     if (ratio === 0) throw "The ratio must not be 0";
     return { height: width / ratio };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
       ui.select("sides", { options: ["Square", "Free"] }),
       ui.number("width", { min: 0 }),
       ui.number("ratio", { min: 0.1 }),
-      ui.ports(ui.readout(output("height")), { output: "height" }),
+      ui.ports(ui.readout(outputs.height), { output: "height" }),
     ];
   },
 };

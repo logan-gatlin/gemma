@@ -11,11 +11,11 @@ export default {
     const now = new Date(realTime());
     return { hour: now.getHours(), minute: now.getMinutes() };
   },
-  display({ output }) {
+  display({ outputs }) {
     const two = number => String(number ?? "--").padStart(2, "0");
     return [
-      ui.ports(ui.readout(two(output("hour"))), { output: "hour" }),
-      ui.ports(ui.readout(two(output("minute"))), { output: "minute" }),
+      ui.ports(ui.readout(two(outputs.hour)), { output: "hour" }),
+      ui.ports(ui.readout(two(outputs.minute)), { output: "minute" }),
     ];
   },
 };

@@ -10,6 +10,6 @@ export default {
     return { level: 0.5 - 0.5 * Math.cos(2 * Math.PI * inputs.pace * minutes) };
   },
   display() {
-    return [ui.readout(ui.output("level")), ui.number("pace")];
+    return [ui.readout({ output: "level" }), ui.number("pace")];
   },
 };

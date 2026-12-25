@@ -30,7 +30,8 @@ export default {
     <path d="M2 15.5c1.4-.4 2.6-1 3.7-1.8" stroke-width=".9" stroke-opacity=".5"/><path d="M5.7 13.7c2-1.4 3-3.3 4.2-5.2" stroke-width="1.7" stroke-opacity=".75"/>
     <path d="M9.9 8.5c.8-1.3 1.7-2.4 3-3.2" stroke-width="2.6"/><circle cx="13.6" cy="4.8" r="2.4" fill="currentColor" stroke="none"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   shows: [],
   inputs: {
     points: input(spotsShape, null, "The moving points to follow."),

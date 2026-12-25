@@ -71,8 +71,8 @@ export default {
     const { config, ports, error } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
     const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
-    const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("drawingPieces");
-    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.output("flatNet") }
+    const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.outputs.drawingPieces;
+    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
       : ![face, u, v, rotation, scale].includes(null) && instruments.attempt(() => wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]));
     const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
     const fault = error ?? shown?.fault;
@@ -95,7 +95,7 @@ export default {
         }),
         ui.column([
           ui.ports(fault ? words(fault, instruments.red) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
-          ui.ports(sized(context.output("flatNet") && mesh.faces, unit), { output: "flatNet" }),
+          ui.ports(sized(context.outputs.flatNet && mesh.faces, unit), { output: "flatNet" }),
           ui.select("sheet", { options: ["Paper", "Clear"], label: "Backing" }),
         ]),
       ], { gap: "section" }),

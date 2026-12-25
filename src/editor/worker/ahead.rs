@@ -258,8 +258,8 @@ mod tests {
                 turn: ({ start, dx }) => ({ at: start.at + dx }),
                 open: () => ({ more: true }),
               },
-              display: ({ ports, output }) => [ui.field(
-                gp.text(ports.at.value + " " + output("twice")).onDrag(ui.action("turn")))],
+              display: ({ ports, outputs }) => [ui.field(
+                gp.text(ports.at.value + " " + outputs.twice).onDrag(ui.action("turn")))],
             }"#,
         )
         .unwrap();

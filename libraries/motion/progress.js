@@ -27,7 +27,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 14.5h3L13 5.5h3.5M9 1.5v15"/><circle cx="9" cy="9.8" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   config: keys.config,
   inputs: {
     duration: input(number(), 1, "How long a run takes, in seconds."),
@@ -53,7 +54,7 @@ export default {
     return duration === null ? null : { progress: ran / length };
   },
   display: context => [
-    bar(context.output("progress")),
+    bar(context.outputs.progress),
     ui.number("duration", { format: "duration", min: 0.001 }),
     keys.display(context, panelWidth),
   ],

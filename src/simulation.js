@@ -169,8 +169,8 @@ export default (api) => {
         if (step.feedback != null && group?.[0].feedback === step.feedback) group.push(step);
         else this.groups.push([step]);
         const delay = step.def.delay;
-        step.storage = step.def.everyTick || !!step.def.connect && !step.def.answers ||
-          (step.def.background && (!compiled || step.def.remembers)) ||
+        step.storage = step.def.everyTick || step.def.remembers || !!step.def.connect && !step.def.answers ||
+          (step.def.background && !compiled) ||
           (delay !== undefined && (step.wired.has(delay) || step.locals[delay] !== 0));
       }
       this.speakers = plan.values().filter(step => step.def.speaker).toArray();
@@ -254,7 +254,7 @@ export default (api) => {
       const { edited } = state;
       run(groups.flat(), samples, step => {
         const committed = samples.get(step.id);
-        const bypass = step.delaySource && committed?.previous?.state?.ticks === 0 && !step.def.everyTick
+        const bypass = step.delaySource && committed?.previous?.state?.ticks === 0 && !step.def.everyTick && !step.def.remembers
           && valueOf(step.delaySource, samples) === 0;
         if (step.storage && !bypass) {
           if (!strict && (!step.sink || step.def.background)) {

@@ -67,7 +67,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   shows: ["motionMap"],
   inputs: {
     camera: input(cameraShape, null, "The camera to look through."),
@@ -95,9 +96,9 @@ export default {
     return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
       images: [depth, ids, last.depthMap, last.objectMap].map(levelsOf) });
   },
-  display({ ports, output, error }) {
+  display({ ports, outputs, error }) {
     const map = key => ui.ports(ui.readout(instruments.extent(ports[key].value, true)), { input: key });
-    const motion = output("motionMap"), fault = motion ? mediaError(motion) : error;
+    const motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
         finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
@@ -106,8 +107,8 @@ export default {
       }));
     return [
       instruments.mount(screen, { camera: 77 - instruments.jack / 2, objects: 77 + instruments.jack / 2 }, { motionMap: 77 }),
-      ui.column([map("depthMap"), map("objectMap"), ui.readout(ui.input("reset")),
-        ui.ports(ui.readout(instruments.extent(output("seenBefore"))), { output: "seenBefore" })]),
+      ui.column([map("depthMap"), map("objectMap"), ui.readout({ input: "reset" }),
+        ui.ports(ui.readout(instruments.extent(outputs.seenBefore)), { output: "seenBefore" })]),
     ];
   },
 };

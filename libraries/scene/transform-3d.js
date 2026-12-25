@@ -36,7 +36,7 @@ export default {
     const read = key => instruments.sample(context, key);
     const board = stage({
       position: read("position"), rotation: read("rotation"), scale: read("scale"), pivot: read("pivot"),
-      square: config.square, connected, whole: context.output("transform"), result: context.output("position"),
+      square: config.square, connected, whole: context.outputs.transform, result: context.outputs.position,
     });
     const strip = key => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => setting(key, i, 90, instruments.jack))],
       { gap: "joined" }), { input: key });

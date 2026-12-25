@@ -29,8 +29,8 @@ export default {
     }
     return { prime: n };
   },
-  display({ busy, report, output }) {
-    const face = busy ? bar(report?.part ?? 0) : ui.readout(output("prime") ?? "—");
+  display({ busy, report, outputs }) {
+    const face = busy ? bar(report?.part ?? 0) : ui.readout(outputs.prime ?? "—");
     return [
       ui.ports(face, { output: "prime" }),
       ui.number("place", { format: "integer", min: 1, max: 5000000, step: 1000 }),

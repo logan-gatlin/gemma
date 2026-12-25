@@ -17,8 +17,8 @@ export default {
     const color = [1, 0.6, 0.25], toward = [0, 1, 0];
     return { light: { color, intensity, toward, position, cone: 360 } };
   },
-  display({ output }) {
-    const level = output("light")?.intensity ?? null;
+  display({ outputs }) {
+    const level = outputs.light?.intensity ?? null;
     return [
       ui.ports(ui.readout(level, { format: "percentage" }), { output: "light" }),
       ui.vector("position", ["X", "Y", "Z"], { step: 1 }),

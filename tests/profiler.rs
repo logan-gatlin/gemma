@@ -10,14 +10,14 @@ async fn a_recording_tells_which_node_is_slow() {
     let mut engine = Engine::new().unwrap();
     let source = |ms: u32| {
         format!(
-            "export default {{ stateful:true, outputs:{{n:number()}},
+            "export default {{ everyTick:true, outputs:{{n:number()}},
               execute({{tick}}) {{ Bun.sleepSync({ms}); return {{n:tick}}; }},
-              display: ({{output}}) => [ui.field(gp.text(String(output('n'))))] }}"
+              display: ({{outputs}}) => [ui.field(gp.text(String(outputs.n)))] }}"
         )
     };
     engine.register("slow", source(3)).await.unwrap();
     engine.register("quick", source(0)).await.unwrap();
-    let picture = "export default { stateful:true, outputs:{image:texture()}, display: () => [],
+    let picture = "export default { everyTick:true, outputs:{image:texture()}, display: () => [],
         execute: () => ({ image: createTexture({width:1,height:1}, () => { Bun.sleepSync(3); return new Uint8Array(4); }) }) }";
     let reader = "export default { inputs:{image:texture()}, outputs:{n:number()},
         execute: ({inputs:{image}}) => ({n:readBuffer(image)[0]}) }";

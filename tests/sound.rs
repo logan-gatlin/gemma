@@ -41,7 +41,7 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "ramp",
-        "stateful: true, outputs: { y: number() }, execute: ({ tick }) => ({ y: 500 + tick })",
+        "everyTick: true, outputs: { y: number() }, execute: ({ tick }) => ({ y: 500 + tick })",
     ),
     (
         "notes",

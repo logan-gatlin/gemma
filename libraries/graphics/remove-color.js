@@ -143,7 +143,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, result = output("image");
+    const { ports, outputs } = context, image = ports.image.value, result = outputs.image;
     const [value, tolerance, softness] = ["color", "tolerance", "softness"].map(key => instruments.sample(context, key));
     const known = tolerance !== null && softness !== null, heaps = image && value && mediaError(image) === null ? sorted(image, value) : null;
     const { amber, mint } = instruments, driven = key => ports[key].connected, fixed = driven("tolerance") && driven("softness");

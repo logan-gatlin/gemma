@@ -91,7 +91,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, result = output("image"), locked = ports.transform.connected;
+    const { ports, outputs } = context, image = ports.image.value, result = outputs.image, locked = ports.transform.connected;
     const through = instruments.sample(context, "transform"), shown = image && through && stage(image, through);
     const over = shown && gp.div().absolute().inset(4).overflowHidden().child(gp.div().absolute().left(-4).top(-4).size(face.width, face.height)
       .child(instruments.face(face.width, face.height, p => {

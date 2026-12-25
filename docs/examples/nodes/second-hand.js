@@ -18,7 +18,7 @@ export default {
   execute() {
     return { seconds: now() };
   },
-  display({ output }) {
-    return [ui.ports(dial(output("seconds")), { output: "seconds" })];
+  display({ outputs }) {
+    return [ui.ports(dial(outputs.seconds), { output: "seconds" })];
   },
 };

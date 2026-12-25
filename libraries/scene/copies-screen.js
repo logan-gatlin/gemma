@@ -45,17 +45,17 @@ const gripsAt = ([x, y], unit, locked) => [[[x, y]], [[beside(x), y + 5], plate]
   .map(([at, size]) => instruments.grip(at, !locked && "lift", { unit }, size).cursor("ns-resize"));
 export const lifted = ({ start, dy, data: { unit }, moved }) => ({ floor: moved(start.floor, -dy, unit, { stops: [0] }) });
 
-function calm({ center, scale, view }, hold) {
-  const fresh = { center, scale, view }, kept = hold(fresh, old => old.view.every((n, i) => n === view[i])), ms = kept === fresh ? 300 : 0;
+function calm({ center, scale, view }, keep) {
+  const fresh = { center, scale, view }, kept = keep(fresh, old => old.view.every((n, i) => n === view[i])), ms = kept === fresh ? 300 : 0;
   return {
     scale: scale * instruments.travel("zoom", kept.scale / scale, ms),
     center: center.map((n, i) => n + instruments.travel("shift" + i, kept.center[i] - n, ms)),
   };
 }
 
-export function solidScreen(told, { veiled, error, floor, hold } = {}) {
+export function solidScreen(told, { veiled, error, floor, keep } = {}) {
   const eye = told?.view && orbit(told.view), fault = error ?? (told?.picture && mediaError(told.picture));
-  const frame = eye && hold ? calm(told, hold) : told, at = eye && placing(frame, eye);
+  const frame = eye && keep ? calm(told, keep) : told, at = eye && placing(frame, eye);
   const near = !floor || eye && abs(floor.level - told.center[1]) <= told.half[1] * (1 + 1e-9), corner = floor && near && !fault && eye ? cornerOf(told, eye, at, floor.level) : null;
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);

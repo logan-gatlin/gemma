@@ -105,7 +105,7 @@ export default {
           ...names.map(name => ui.ports(pane(pitch, pitch / 2, ports[name].value, ports[name].shape, name === active), { input: name })),
         ], { gap: "joined" }),
         ui.fixed(track, (names.length + 1) * pitch, slider.cursor("ns-resize").onDrag(!locked && ui.action("slide"))),
-        ui.ports(pane(2 * pitch, 1.5 * pitch, context.output("selected"), ports[active]?.shape), { output: "selected", at: 0.75 }),
+        ui.ports(pane(2 * pitch, 1.5 * pitch, context.outputs.selected, ports[active]?.shape), { output: "selected", at: 0.75 }),
       ], { gap: "joined", align: "center" }),
       instruments.addInput("case"),
     ];

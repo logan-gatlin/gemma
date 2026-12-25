@@ -16,7 +16,7 @@ export default {
       [ui.flip("on"), "Flip"],
       [ui.set("on", false), "Off"],
     ]),
-    ui.readout(ui.output("down")),
-    ui.readout(ui.output("on")),
+    ui.readout({ output: "down" }),
+    ui.readout({ output: "on" }),
   ],
 };

@@ -54,7 +54,7 @@ export default {
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
     const [face, u, v, rotation] = ["face", "across", "up", "rotation"].map(read), known = mesh && ![face, u, v].includes(null);
     const spot = known ? locate(mesh.faces, { face, u, v }) : null;
-    const { transform: placed, fault } = !preview ? { transform: context.output("transform"), fault: error }
+    const { transform: placed, fault } = !preview ? { transform: context.outputs.transform, fault: error }
       : known && rotation !== null ? instruments.attempt(() => standing(mesh, spot, face, rotation)) : {};
     return [
       ui.ports(solid({

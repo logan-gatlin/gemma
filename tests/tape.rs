@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
 const HZ: u32 = 20;
-const HAND: &str = "export default { stateful: true, outputs: { value: any() },
+const HAND: &str = "export default { everyTick: true, outputs: { value: any() },
     execute: ({ tick }) => ({ value: { place: [tick, tick * tick], down: tick % 8 === 5 } }) }";
 
 fn hand(tick: u64) -> Value {

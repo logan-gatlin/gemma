@@ -12,13 +12,13 @@ function scaleOf(total) {
 export const adjust = ({ start, dx, moved, data: { key, unit } }) =>
   ({ [key]: moved(start[key], dx, unit, { min: key === "duration" ? 0 : undefined }) });
 
-export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview, hold }) {
+export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview, keep }) {
   const { face, ink, legend, numberText, travel } = instruments, { linear } = gp;
   const count = delays?.length ?? 0, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
   const bar = pitch * 0.72;
-  const { step, span } = hold(scaleOf(total ?? 0), old => old.span >= (total ?? 0)), unit = travel("span", span) / (right - left);
+  const { step, span } = keep(scaleOf(total ?? 0), old => old.span >= (total ?? 0)), unit = travel("span", span) / (right - left);
   const x = time => left + time / unit;
   const bars = at.map((index, i) => ({
     start: x(delays[index]), end: x(delays[index] + length),

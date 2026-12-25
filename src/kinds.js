@@ -67,7 +67,7 @@ export default (api) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "shows", "all", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -163,6 +163,13 @@ export default (api) => {
 
   const portsTold = widget => widget?.source ? [widget.source.key] : [widget?.widget, ...(widget?.children ?? [])].filter(Boolean).flatMap(portsTold);
 
+  const barred = {
+    everyTick: "an async execute runs when something changes and not in every tick",
+    speaker: "an async execute can't play a sound. Connect a Speaker node to an output instead",
+    drives: "an async execute can't move a control. Connect a node without async to an output, and let that one do it",
+    saves: "an async execute has no saver. Connect a Save node to an output instead",
+  };
+
   function register(kind, definition, request) {
     lastDefinition = definition;
     record(definition, "default export");
@@ -180,7 +187,8 @@ export default (api) => {
       connect,
       inFilm,
       display: layout,
-      stateful = false,
+      remembers = false,
+      everyTick = false,
       delay,
       labels = {},
       shows,
@@ -212,9 +220,7 @@ export default (api) => {
       fail("tags", "expected a list of non-empty strings");
     if (shows !== undefined && !(Array.isArray(shows) && shows.every(port => typeof port === "string"))) fail("shows", "expected a list of ports");
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
-    if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
-    if (typeof drives !== "boolean") fail("drives", "expected a boolean");
-    if (typeof saves !== "boolean") fail("saves", "expected a boolean");
+    for (const [flag, value] of Object.entries({ remembers, everyTick, speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(path => typeof path === "string")) fail("downloads", "expected a function that gives the paths of what the node downloads");
     if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
@@ -225,16 +231,12 @@ export default (api) => {
     if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
     if (connect !== undefined) {
       if (typeof connect !== "function") fail("connect", "expected a function");
-      if (stateful || delay !== undefined) fail("connect", "a node with a live connection can't be stateful or have a delay");
+      if (remembers || everyTick || delay !== undefined) fail("connect", "a live connection goes without remembers, everyTick and delay. Keep what you need in a variable inside connect");
     }
     if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
       fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
-    if (background) {
-      if (speaker) fail("speaker", "an async execute can't play a sound. Connect a Speaker node to an output instead");
-      if (drives) fail("drives", "an async execute can't move a control. Connect a node without async to an output, and let that one do it");
-      if (saves) fail("saves", "an async execute has no saver. Connect a Save node to an output instead");
-    }
+    if (background) for (const flag in barred) if (definition[flag]) fail(flag, barred[flag]);
     if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
     if (delay !== undefined && (typeof delay !== "string" || !delay))
       fail("delay", "expected the name of an input with seconds");
@@ -242,10 +244,9 @@ export default (api) => {
       fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
     if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
     if (restart.length && !background) fail("restart", "only an async execute can be stopped");
-    if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
     if (heavy !== undefined) {
       if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || stateful || connect !== undefined || delay !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+      if (background || remembers || everyTick || connect !== undefined || delay !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
     }
     const uses = mapRecord(when, "when", (rule, path) => {
       if (typeof rule !== "function") fail(path, "expected a function that says whether it is in use, such as ({ config }) => config.shape === \"Line\"");
@@ -288,12 +289,12 @@ export default (api) => {
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
       config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
-      background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
+      background, heavy, restart, request, everyTick, remembers,
     });
     return JSON.stringify({
       name: name.trim(),
       name_is_default: definition.name === undefined,
-      remembers: stateful,
+      remembers,
       connected: connect !== undefined,
       speaker,
       downloads: downloaded,
@@ -538,6 +539,6 @@ export default (api) => {
   }
 
   return {
-    definitions, clearDefinition, mediaShape, parted, shut, printLabels, register, recoverPorts, wanted, ruleFor, resolveInputs, misfits, resolveOutputs,
+    definitions, barred, clearDefinition, mediaShape, parted, shut, printLabels, register, recoverPorts, wanted, ruleFor, resolveInputs, misfits, resolveOutputs,
   };
 };

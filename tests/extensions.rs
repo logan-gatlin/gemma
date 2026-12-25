@@ -260,7 +260,7 @@ async fn a_remembered_mesh_that_can_be_built_later_holds_only_what_it_needs() {
     let base =
         "export default { outputs: { mesh: shape }, execute: () => ({ mesh: late('base') }) }";
     let keeper = "export default {
-        inputs: { base: shape }, outputs: { mesh: shape, built: string() }, stateful: true,
+        inputs: { base: shape }, outputs: { mesh: shape, built: string() }, remembers: true, everyTick: true,
         execute({ inputs: { base } }) {
             const own = late('own');
             return { mesh: late('copies', { outlives: () => [own, base] }), built: (globalThis.built ?? []).join() };

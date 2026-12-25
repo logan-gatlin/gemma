@@ -34,14 +34,14 @@ export default {
     return { distance: (speed ** 2 * Math.sin(2 * turn)) / gravity };
   },
   display(context) {
-    const { ports, output } = context;
+    const { ports, outputs } = context;
     return [
       ui.ports(plot(ports.angle.value, ports.speed.value), { output: "distance" }),
       ui.ports(instruments.encoder(context, "angle", { unit: "°", min: 0, max: 90, step: 1 }), {
         input: "angle",
       }),
       ui.number("speed", { unit: "m/s", min: 0, max: 22, step: 0.5, span: [0, 22] }),
-      ui.readout(output("distance"), { unit: "m" }),
+      ui.readout(outputs.distance, { unit: "m" }),
     ];
   },
 };

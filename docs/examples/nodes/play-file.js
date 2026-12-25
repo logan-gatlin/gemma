@@ -17,11 +17,11 @@ export default {
     const clip = createSound("clip", { file: inputs.file, position, loop: true });
     return { sound: clip, length: file.seconds };
   },
-  display({ output }) {
+  display({ outputs }) {
     const pick = ui.file("file", { filters: [["Sounds", ["wav", "mp3", "ogg", "flac"]]] });
     return [
       ui.ports(ui.textLine("file", { press: pick }), { input: "file", output: "sound" }),
-      ui.ports(ui.readout(output("length")), { output: "length" }),
+      ui.ports(ui.readout(outputs.length), { output: "length" }),
     ];
   },
 };

@@ -16,9 +16,9 @@ export default {
     return { image: createTexture(size, data) };
   },
   display(context) {
-    const { brightest } = context.report ?? {}, above = !context.busy && brightest > 1 && context.output("image");
+    const { brightest } = context.report ?? {}, above = !context.busy && brightest > 1 && context.outputs.image;
     return [
-      instruments.mount(instruments.picturePanel(context.output("image"), {
+      instruments.mount(instruments.picturePanel(context.outputs.image, {
         width: 212, height, sized: true,
         paint: p => above && p.text(`Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, 10, height - 7.5, instruments.amber, 11, "start"),
       }), {}, { image: height / 2 }),

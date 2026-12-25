@@ -106,7 +106,7 @@ async fn feedback_reads_the_previous_tick_and_executes_once_in_either_node_order
         .register(
             "increment",
             r#"export default {
-        stateful:true, inputs:{x:input(number(),42)}, outputs:{y:number(),calls:number()},
+        remembers:true, everyTick:true, inputs:{x:input(number(),42)}, outputs:{y:number(),calls:number()},
         execute({inputs,previous}) {
             return {y:(inputs.x ?? 0) + 1, calls:(previous?.outputs.calls ?? 0) + 1};
         }
@@ -137,9 +137,9 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
     for (kind, source) in [
         ("limit", "export default { config: { top: 5 }, inputs: { x: number() }, outputs: { y: number() },
             execute: ({ config: { top }, inputs: { x } }) => ({ y: Math.min((x ?? 0) + 1, top) }) }"),
-        ("ticks", "export default { stateful: true, inputs: { x: number() }, outputs: { at: number() },
+        ("ticks", "export default { everyTick: true, inputs: { x: number() }, outputs: { at: number() },
             execute({ tick, rest }) { rest(); return { at: tick }; } }"),
-        ("last", "export default { stateful: true, inputs: { x: number() }, outputs: { y: number() },
+        ("last", "export default { remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
             execute({ previous, changed, rest }) { rest(); return { y: changed('x') ? previous.inputs.x : previous?.outputs.y ?? null }; } }"),
     ] {
         engine.register(kind, source).await.unwrap();
@@ -224,7 +224,7 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
         .register(
             "edge",
             r#"export default {
-        config:{high:true}, stateful:true, outputs:{v:boolean()},
+        config:{high:true}, everyTick:true, outputs:{v:boolean()},
         execute({tick,config}) {
             return {v:tick===0 ? config.high : !config.high}
         }
@@ -367,7 +367,7 @@ async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
         }
     }";
     let memory = "export default {
-        stateful: true, outputs: { delta: number(), runs: number() },
+        remembers: true, everyTick: true, outputs: { delta: number(), runs: number() },
         execute: ({ delta, previous }) => ({ delta, runs: (previous?.outputs.runs ?? 0) + 1 })
     }";
     engine.register("source", source).await.unwrap();
@@ -535,7 +535,7 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
         .register(
             "count",
             r#"export default {
-        stateful:true, outputs:{sample:number(),t:number()},
+        remembers:true, everyTick:true, outputs:{sample:number(),t:number()},
         execute({previous}){return {sample:(previous?.outputs.sample ?? 0)+1,t:performance.now()}}
     }"#,
         )
@@ -569,7 +569,7 @@ async fn a_delay_without_room_says_so_and_time_goes_on() {
         .register(
             "fast",
             r#"export default {
-        stateful:true,outputs:{n:number()},
+        everyTick:true,outputs:{n:number()},
         execute({tick}){return {n:tick}}
     }"#,
         )
@@ -602,7 +602,7 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
         .register(
             "sequence",
             r#"export default {
-        stateful:true, outputs:{value:number(),wait:number()},
+        everyTick:true, outputs:{value:number(),wait:number()},
         execute({tick}) {
             const n = Math.min(tick, 1023);
             return {value:n,wait:0.005};
@@ -616,7 +616,7 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
             "observe",
             r#"let failOnce = true;
     export default {
-        stateful:true, inputs:{v:number()}, outputs:{count:number()},
+        remembers:true, everyTick:true, inputs:{v:number()}, outputs:{count:number()},
         execute({inputs,tick,previous,changed}) {
             if (!changed("v")) return {count:previous?.outputs.count ?? 0};
             const n = previous.outputs.count;
@@ -1172,13 +1172,14 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         .register(
             "probe",
             r#"export default {
-        stateful:true,
+        remembers:true,
+        everyTick:true,
         outputs:{time:number(), tick:number(), delta:number(), samples:number()},
         execute({previous,tick,delta}) {
             const time = performance.now() / 1000;
             return {time,tick,delta,samples:(previous?.outputs.samples ?? 0)+1};
         },
-        display:({output}) => [ui.field(gp.text(output("time")))]
+        display:({outputs}) => [ui.field(gp.text(outputs.time))]
     }"#,
         )
         .await
@@ -1221,13 +1222,14 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
 }
 
 #[tokio::test]
-async fn a_stateful_integrator_accounts_for_each_microsecond_once() {
+async fn an_integrator_accounts_for_each_microsecond_once() {
     let mut engine = library(&["window", "fixed"]).await;
     engine
         .register(
             "integrator",
             r#"export default {
-        stateful:true,
+        remembers:true,
+        everyTick:true,
         inputs:{gate:boolean(), pressed:boolean()},
         outputs:{total:number(), dt:number()},
         execute({previous,delta}) {
@@ -1271,15 +1273,15 @@ async fn a_stateful_integrator_accounts_for_each_microsecond_once() {
 }
 
 #[tokio::test]
-async fn off_grid_reads_show_the_last_tick_of_pure_and_stateful_clocks() {
+async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
     let mut engine = library(&["window"]).await;
-    for (kind, stateful) in [("pure", false), ("stored", true)] {
+    for (kind, ticking) in [("pure", false), ("stored", true)] {
         engine
             .register(
                 kind,
                 &format!(
                     r#"export default {{
-            stateful:{stateful},
+            everyTick:{ticking},
             outputs:{{v:number()}}, execute:()=>({{v:performance.now()*2}})
         }}"#
                 ),
@@ -1291,7 +1293,7 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_stateful_clocks() {
         .register(
             "probe",
             r#"export default {
-        stateful:true, inputs:{gate:boolean(), x:input(number(),0), y:number()},
+        remembers:true, everyTick:true, inputs:{gate:boolean(), x:input(number(),0), y:number()},
         outputs:{x:number(),y:number()},
         execute:({inputs:{gate,x,y},previous})=>gate ? {x,y} : previous?.outputs ?? null
     }"#,
@@ -1387,7 +1389,7 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
         .register(
             "memory",
             r#"export default {
-        stateful:true, config:{amount:1}, outputs:{sum:number(), n:number(), at:number()},
+        remembers:true, everyTick:true, config:{amount:1}, outputs:{sum:number(), n:number(), at:number()},
         execute({config, tick, delta, simulationHz, previous, saveState, changed}) {
             const time = performance.now();
             if (time !== tick * 1000 / simulationHz || delta !== (tick ? 1 / simulationHz : 0))
@@ -1492,7 +1494,7 @@ async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
         .register(
             "source",
             r#"export default {
-        stateful:true, outputs:{v:boolean(), width:number()},
+        everyTick:true, outputs:{v:boolean(), width:number()},
         execute({tick}) { return {v:tick===1, width: Math.max(1, 3-tick) / 1000}; }
     }"#,
         )
@@ -1548,16 +1550,22 @@ async fn a_wired_zero_delay_passes_through_even_during_off_grid_reads() {
 async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
     let mut engine = library(&["fixed", "relay", "delay"]).await;
     for (kind, execute) in [
-        ("late", "({value: performance.now() + 1000 * inputs.x})"),
+        (
+            "late",
+            "({inputs}) => ({value: performance.now() + 1000 * inputs.x})",
+        ),
         (
             "check",
-            "{if (inputs.x > 50) throw Error('too much'); return {value:inputs.x};}",
+            "({inputs}) => {if (inputs.x > 50) throw Error('too much'); return {value:inputs.x};}",
         ),
-        ("sum", "({value:(previous?.outputs.value ?? 0) + inputs.x})"),
+        (
+            "sum",
+            "({inputs, previous}) => ({value:(previous?.outputs.value ?? 0) + inputs.x})",
+        ),
     ] {
         let source = format!(
-            "export default {{ stateful: {}, inputs: {{x:number()}}, outputs: {{value:number()}},
-                execute: ({{inputs, previous}}) => {execute} }}",
+            "export default {{ remembers: {0}, everyTick: {0}, inputs: {{x:number()}}, outputs: {{value:number()}},
+                execute: {execute} }}",
             kind == "sum"
         );
         engine.register(kind, source).await.unwrap();

@@ -23,7 +23,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 1.5V3l5 1.8-10 3 10 3-10 3L9 15v1.5"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     value: input(followed, null, "The value to follow."),
     duration: input(number(), 0.5, "How long it takes to get there, in seconds."),

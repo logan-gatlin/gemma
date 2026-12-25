@@ -10,8 +10,8 @@ export default {
     againIn(5);
     return { share: freemem() / totalmem() };
   },
-  display({ output }) {
-    const face = ui.readout(output("share") ?? "—", { format: "percentage" });
+  display({ outputs }) {
+    const face = ui.readout(outputs.share ?? "—", { format: "percentage" });
     return [ui.ports(face, { output: "share" })];
   },
 };

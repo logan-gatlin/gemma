@@ -68,8 +68,8 @@ export default {
     if (count === null) return null;
     return arrived ?? lists(Array.from({ length: countOf(count) }, still));
   },
-  display({ config, output }) {
-    const pitch = output("pitch") ?? [], velocity = output("velocity") ?? [], pressed = output("pressed") ?? [];
+  display({ config, outputs }) {
+    const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];
     const tone = i => pressed[i] ? amber : dim;
     return [
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),

@@ -13,9 +13,9 @@ export default {
     if (inputs.value === null) return null;
     return { value: 2 * inputs.value };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(ui.readout(output("value")), { input: "value", output: "value" }),
+      ui.ports(ui.readout(outputs.value), { input: "value", output: "value" }),
       ui.number("wait", { min: 0, format: "duration" }),
     ];
   },

@@ -114,7 +114,7 @@ export default {
   },
   display(context) {
     const { ports: { list, by }, config: { way } } = context, preview = !list.connected && !by.connected;
-    const shown = preview ? { list: example, kind: number(), order: orderOf(example, way) } : { list: list.value, kind: itemOf(list.shape), order: context.output("order") };
+    const shown = preview ? { list: example, kind: number(), order: orderOf(example, way) } : { list: list.value, kind: itemOf(list.shape), order: context.outputs.order };
     const panel = face({ ...shown, by: by.connected ? by.value : null, wired: by.connected, way, preview });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { sorted: rows.sorted, order: rows.order }),

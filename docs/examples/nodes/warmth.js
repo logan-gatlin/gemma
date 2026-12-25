@@ -11,8 +11,8 @@ export default {
     if (warmth === null) return null;
     return { color: cold.map((from, i) => from + (warm[i] - from) * warmth) };
   },
-  display({ output }) {
-    const made = output("color");
+  display({ outputs }) {
+    const made = outputs.color;
     const fill = made ? instruments.colorHex(made) : "#00000000";
     return [
       ui.ports(ui.fill({ height: 48 }, gp.div().sizeFull().rounded(4).bg(fill)), {

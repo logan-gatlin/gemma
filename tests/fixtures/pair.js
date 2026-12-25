@@ -16,7 +16,7 @@ export default {
       ui.number("a"),
       ui.number("b"),
       ui.select("mode", { options: ["Add", "Subtract"] }),
-      ui.readout(ui.output("result"), { label: "Result" }),
+      ui.readout({ output: "result" }, { label: "Result" }),
     ];
   },
 };

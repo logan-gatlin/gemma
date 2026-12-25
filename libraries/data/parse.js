@@ -43,9 +43,9 @@ export default {
   actions: {
     title: ({ data }) => ({ names: data ? "First row" : "None" }),
   },
-  display({ config, ports, output, error }) {
+  display({ config, ports, outputs, error }) {
     const preview = !ports.text.connected, text = preview ? examples[config.form] ?? examples.JSON : (ports.text.value ?? "").replace(/^\ufeff/, "");
-    const data = preview ? read(text, config.form, config.names) : output("data"), filled = !!text.trim();
+    const data = preview ? read(text, config.form, config.names) : outputs.data, filled = !!text.trim();
     const wrong = filled && !!error, place = wrong && placeOf(error), form = config.form === "Auto" ? formOf(text) : config.form;
     const csv = form === "CSV" ? firstRow(text) : null;
     const titled = csv && (config.names === "Auto" ? csv.names : config.names === "First row");

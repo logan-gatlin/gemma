@@ -26,7 +26,7 @@ export default {
   },
   display(context) {
     return [
-      ui.ports(lamp(context.output("level")), { output: "level" }),
+      ui.ports(lamp(context.outputs.level), { output: "level" }),
       ui.ports(instruments.encoder(context, "pace", { min: 0, max: 60 }), {
         input: "pace",
       }),

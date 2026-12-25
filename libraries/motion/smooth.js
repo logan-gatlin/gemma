@@ -11,7 +11,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 14.5h3C6 6.5 9 4 16.5 3.5"/><path d="M4.5 10V3.5H8" stroke-width="1.2" opacity=".6"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     value: input(followed, null, "The value to follow."),
     rise: input(number(), 0.3, "How long it takes to climb to a higher value, in seconds."),

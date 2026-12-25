@@ -38,5 +38,5 @@ export default {
   },
   outputs: { result: output(boolean(), "Whether both are the same.") },
   execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),
-  display: context => [instruments.mount(ui.fixed(width, height, lamps(context.output("result"))), { a, b }, { result: y })],
+  display: context => [instruments.mount(ui.fixed(width, height, lamps(context.outputs.result)), { a, b }, { result: y })],
 };

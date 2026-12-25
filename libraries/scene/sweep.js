@@ -93,7 +93,7 @@ export default {
       handles.push({ at, action: !ports[key].connected && action, way: key === "end" && hypot(...way) > 0.15 * look.scale ? vectors.unit(way) : null });
     }
     return [
-      solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note },
+      solidGlass({ preview, mesh: context.outputs.mesh, scale: look?.scale, note },
         p => look && paintSweep(p, look, config, values), handles),
       ui.row([
         ui.column([

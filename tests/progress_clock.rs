@@ -9,7 +9,7 @@ async fn engine() -> Engine {
         .register(
             "trigger",
             r#"export default {
-                stateful: true, config: {at:3, hold:false}, outputs: {value:boolean()},
+                everyTick: true, config: {at:3, hold:false}, outputs: {value:boolean()},
                 execute: ({tick,config}) => ({value:config.hold ? tick>=config.at : tick===config.at})
             }"#,
         )

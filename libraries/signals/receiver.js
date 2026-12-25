@@ -2,9 +2,9 @@ import { any, input, instruments, output, ui } from "@gemma/core";
 
 const width = 168, height = 76, display = 34, y = display / 2;
 
-const face = ({ ports: { value }, output }) => instruments.face(width, height, p => {
+const face = ({ ports: { value }, outputs }) => instruments.face(width, height, p => {
   p.well(0, 0, width, display);
-  p.value(output("value"), { x: 10, y, width: width - 20, size: 18, shape: value?.shape });
+  p.value(outputs.value, { x: 10, y, width: width - 20, size: 18, shape: value?.shape });
 }).child(ui.sign("receives", { top: display + 8 }));
 
 export default {

@@ -27,9 +27,9 @@ export default {
       position: [x - width / 2, height / 2 - y].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
     }),
   },
-  display({ config, output }) {
-    const [x, y] = output("position") ?? config.position, pressed = output("pressed");
-    const size = output("windowSize") ?? screen;
+  display({ config, outputs }) {
+    const [x, y] = outputs.position ?? config.position, pressed = outputs.pressed;
+    const size = outputs.windowSize ?? screen;
     const at = [width / 2 + clamp(x / size[0], -0.5, 0.5) * field[0], height / 2 - clamp(y / size[1], -0.5, 0.5) * field[1]];
     const pad = instruments.face(width, height + foot, p => {
       p.well(0, 0, width, height + foot);

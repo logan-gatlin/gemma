@@ -113,7 +113,7 @@ export default {
   execute: ({ inputs: { a, b }, config: { op } }) => ({ result: calculate(op, a, b) }),
   display(context) {
     const { ports, config: { op } } = context, { print, sign = print } = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
-    const result = context.output("result"), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
+    const result = context.outputs.result, wave = value => isSound(value) ? instruments.ripple(value) : () => value;
     const mixed = isSound(result) && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
     const keys = (label, group) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
     return [

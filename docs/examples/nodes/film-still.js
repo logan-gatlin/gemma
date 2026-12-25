@@ -14,10 +14,10 @@ export default {
     const film = openFilm(file);
     return { image: film && film.show(moment) };
   },
-  display({ output }) {
+  display({ outputs }) {
     const film = { filters: [["Films", endings.Films]] };
     return [
-      ui.ports(instruments.picturePanel(output("image")), { output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image), { output: "image" }),
       ui.textLine("file", { press: ui.file("file", film) }),
       ui.number("moment", { min: 0, unit: "s" }),
     ];

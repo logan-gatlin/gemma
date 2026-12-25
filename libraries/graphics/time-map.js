@@ -79,7 +79,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M7.5 5V2H16V10.5H13M4.7 8V5H13V13.3H10.5" stroke-opacity=".55"/><path d="M2 8H10.3V16H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14C6 14 7 9.5 10.3 9.5"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     image: input(texture(), null, "The moving picture whose past is shown."),
     map: input(texture(), null, "How long ago each pixel is shown: black is now, white the longest ago."),
@@ -105,7 +106,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, report } = context, image = ports.image.value, map = ports.map.value, result = output("image");
+    const { ports, outputs, report } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
     const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = instruments.faultOf(result);
     const shown = image && map && duration !== null && report, part = shown && share(duration);
     const [w, h] = shown ? gp.fit(image.texture, box).box.slice(2) : [0, 0];

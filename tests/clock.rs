@@ -25,14 +25,14 @@ fn milliseconds(tick: u64, hz: u64) -> f64 {
     (tick * 1000) as f64 / hz as f64
 }
 
-fn reader(stateful: bool) -> String {
+fn reader(ticking: bool) -> String {
     format!(
         "export default {{
-            stateful: {stateful},
+            everyTick: {ticking},
             outputs: {{now: number(), again: number(), date: number()}},
             execute() {{
                 const now = performance.now();
-                if (!{stateful}) Bun.sleepSync(1);
+                if (!{ticking}) Bun.sleepSync(1);
                 return {{now, again: performance.now(), date: Date.now()}};
             }},
         }}"
@@ -43,9 +43,9 @@ fn reader(stateful: bool) -> String {
 async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     engine.register("pure", reader(false)).await.unwrap();
-    engine.register("stateful", reader(true)).await.unwrap();
+    engine.register("ticking", reader(true)).await.unwrap();
     let nodes = json!([
-        {"id":"a","kind":"pure"},{"id":"b","kind":"pure"},{"id":"c","kind":"stateful"}
+        {"id":"a","kind":"pure"},{"id":"b","kind":"pure"},{"id":"c","kind":"ticking"}
     ]);
     for hz in [1, 3, 24, 60, 144, 1000, 1024, 44_100, 1_000_000] {
         let g = graph(hz, nodes.clone(), &[]);
@@ -91,7 +91,7 @@ async fn one_millisecond_steps_never_show_a_fraction() {
         .register(
             "watch",
             r#"export default {
-        stateful:true, outputs:{ticks:number()},
+        everyTick:true, outputs:{ticks:number()},
         execute({tick}) {
             const now = performance.now();
             if (now !== tick || !Number.isInteger(now) || Date.now() !== tick) throw Error(tick + " reads " + now);
@@ -458,7 +458,7 @@ async fn oscillators(engine: &mut Engine) {
         .register(
             "phase",
             r#"export default {
-        stateful: true, config: {rate: 1}, outputs: {phase: number(), last: number()},
+        remembers: true, everyTick: true, config: {rate: 1}, outputs: {phase: number(), last: number()},
         execute({config, previous}) {
             const now = performance.now(), {phase = 0, last = 0} = previous?.outputs ?? {};
             return {phase: phase + (now - last) * config.rate, last: now};

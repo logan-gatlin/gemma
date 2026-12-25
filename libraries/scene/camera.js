@@ -186,7 +186,7 @@ export default {
   display(context) {
     const { config, ports, error } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
     const inputs = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)])), settings = settingsOf(inputs, connected);
-    const camera = context.output("camera"), driven = connected.includes("position");
+    const camera = context.outputs.camera, driven = connected.includes("position");
 
     const view = instruments.face(width, glass, p => {
       const tools = finder(p, camera, { width, height: glass });

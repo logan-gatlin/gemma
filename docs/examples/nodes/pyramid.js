@@ -30,8 +30,8 @@ export default {
     }
     return { mesh: createMesh(attributes, { position, normal }) };
   },
-  display({ output }) {
-    const made = output("mesh");
+  display({ outputs }) {
+    const made = outputs.mesh;
     return [
       ui.ports(ui.readout(made ? `${made.vertices / 3} triangles` : "—"), { output: "mesh" }),
       ui.number("width", { min: 0, step: 1 }),

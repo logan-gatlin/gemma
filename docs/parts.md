@@ -66,20 +66,12 @@ There are as many fields as labels. The options are the ones of `ui.number`, and
 A line of dark glass with a value on it.
 
 ```js
-ui.readout(ui.output("time"), { format: "duration", size: 24, height: 40 })
+ui.readout({ output: "time" }, { format: "duration", size: 24, height: 40 })
 ```
 
-It takes a port or a value. `ui.output("time")` and `ui.input("way")` stand for a port, and then the port is put beside the line. Such a line can also show the color, the picture or the sound that is at the port. Any other value is only shown: a number, a text, a list or an object.
+It takes a port or a value. `{ output: "time" }` and `{ input: "way" }` stand for a port, and then the port is put beside the line. Such a line can also show the color, the picture or the sound that is at the port. Any other value is only shown: a number, a text, a list or an object.
 
 Its options are `format`, `unit`, `label`, `size`, `width` and `height`, as for a number. There are two more for the time when the value is `null`. `note` is a word that is shown then, and `fault` is a sentence in red. Without them the line has a dash.
-
-### ui.output(name)
-
-Stands for an output in a readout.
-
-### ui.input(name)
-
-Stands for an input in a readout.
 
 ## A line of text
 

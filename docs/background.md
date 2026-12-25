@@ -35,7 +35,7 @@ Gemma lets it finish, because a late result is better than none, and then starts
 - When it had to stop a run because of this limit, it waits twice as long the next time.
 - When somebody changed a setting, it waits only 1 second.
 
-A node with `stateful: true` is not stopped in this way. Only an input of [`restart`](#restart) ends its run early.
+A node with `remembers: true` is not stopped in this way. Only an input of [`restart`](#restart) ends its run early.
 
 A run that only takes long is not stopped, as long as its inputs stay the same.
 
@@ -106,7 +106,7 @@ The film is saved nevertheless, and the sentence stands under the result. On the
 - There are no sounds. `createSound`, `openSound` and `listen` stop the node, and so does a sound that comes in on a cable. A sound is [a plan](sound.md#a-sound-is-a-plan) and doesn't need the background.
 - `openFilm` and `openLive` stop the node too.
 - `play`, `drive` and `saver` are not there, because `speaker`, `drives` and `saves` [don't go with](definition.md#which-fields-don-t-go-together) an `async execute`.
-- With `stateful: true` the node gets `previous`, `saveState`, `changed` and `rises`. It does not run in every tick, and `tick`, `delta` and their neighbors are missing.
+- `remembers: true` gives the node `previous`, `saveState`, `changed` and `rises`, as everywhere. `everyTick: true` is refused, so `tick`, `delta` and their neighbors are missing.
 - Up to eight nodes work at the same time. The others wait for their turn.
 - Each node has its own thread. When it has had nothing to do for half a minute, the thread ends. Variables at the top of the file are lost with it.
 

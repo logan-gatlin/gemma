@@ -63,8 +63,8 @@ export default {
     if (!connected.includes("date")) return partsOf(new Date(realTime()));
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
-  display({ output }) {
-    const known = (output("day") ?? null) === null ? null : Object.fromEntries(keys.map(key => [key, output(key)]));
+  display({ outputs }) {
+    const known = (outputs.day ?? null) === null ? null : Object.fromEntries(keys.map(key => [key, outputs[key]]));
     return [instruments.mount(ui.fixed(width, height, calendar(known)), { date: leaf / 2 }, Object.fromEntries(keys.map((key, i) => [key, (i + 0.5) * row])))];
   },
 

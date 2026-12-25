@@ -224,7 +224,7 @@ The field is enough for most nodes. These are the pieces that it is made of.
 | `instruments.smallDial` | the size for a small round part |
 | `instruments.opacityFace(color, options)` | the slider for the opacity |
 | `instruments.slider(share, ground, options)` | the same slider with any ground. `ground` is a function that draws it |
-| `instruments.slide(event, value, { min, max, stops })` | the new value after a pull on such a slider |
+| `instruments.slid(event, value, { min, max, stops })` | the new value after a pull on such a slider |
 | `instruments.moveColor(color, event, part, way, size)` | the new `hue`, `saturation` and `value` after a pull on the wheel |
 | `instruments.turnedColor(color, event, part)` | the same for a color of numbers, with the opacity |
 

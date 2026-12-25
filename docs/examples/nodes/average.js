@@ -11,9 +11,9 @@ export default {
     for (const number of numbers) sum += number;
     return { average: sum / numbers.length };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(ui.readout(output("average")), { input: "numbers", output: "average" }),
+      ui.ports(ui.readout(outputs.average), { input: "numbers", output: "average" }),
     ];
   },
 };

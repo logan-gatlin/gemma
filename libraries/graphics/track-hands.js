@@ -49,14 +49,14 @@ export async function find(context, from = model) {
 }
 
 export function card(context, from = model) {
-  const { ports, output, report, config: { picks } } = context, image = ports.image.value, files = from.missing();
+  const { ports, outputs, report, config: { picks } } = context, image = ports.image.value, files = from.missing();
   const mounted = panel => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
   const count = ui.number("count", { format: "integer", min: 1, max: 20, step: 1 });
   if (files.length) {
     const [panel, key] = page(tall, context, from, files);
     return [ui.column([mounted(panel), key], { gap }), count];
   }
-  const seen = report?.sides ?? [], hands = output("hands") ?? [];
+  const seen = report?.sides ?? [], hands = outputs.hands ?? [];
   const figures = hands.flatMap((list, i) => list && seen[i] ? {
     list, tag: seen[i][0], lit: joints.flatMap((name, k) => picks.includes(`${seen[i]} ${name}`) && seen.indexOf(seen[i]) === i ? k : []),
   } : []);
@@ -69,7 +69,7 @@ export function card(context, from = model) {
       })), bones),
       hint("Click a joint to give it a port"),
     ], { gap }),
-    ...picks.length ? [ui.column(rack(picks, output), { gap: "tight" })] : [],
+    ...picks.length ? [ui.column(rack(picks, outputs), { gap: "tight" })] : [],
     count,
   ];
 }
@@ -81,7 +81,7 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 9.4V3.6a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.8a1.2 1.2 0 0 1 2.4 0V8M10.8 8.2V4a1.2 1.2 0 0 1 2.4 0v6.4c0 3.4-1.8 5.6-4.6 5.6-2.3 0-3.3-1-4.4-2.9L2.6 10.4c-.8-1.5 1-2.6 2-1.3L6 11"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
   downloads: model.paths,
   config: { picks: [] },
   validate: { picks(list) { if (!Array.isArray(list) || !list.every(name => picks.includes(name)) || new Set(list).size < list.length) throw "Every joint is picked once"; } },

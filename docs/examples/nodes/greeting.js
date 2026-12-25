@@ -21,7 +21,7 @@ export default {
     return { text: loud ? text.toUpperCase() : text };
   },
   display: [
-    ui.readout(ui.output("text")),
+    ui.readout({ output: "text" }),
     ui.textLine("name", { hint: "Whose name?" }),
     ui.select("language", { options: Object.keys(words) }),
     ui.select("loud", { labels: ["Quiet", "Loud"] }),

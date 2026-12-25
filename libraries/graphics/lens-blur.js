@@ -43,7 +43,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, image = ports.image.value, corners = cornersOf(config.blades);
+    const { ports, outputs, config } = context, image = ports.image.value, corners = cornersOf(config.blades);
     const [radius, rotation] = ["radius", "rotation"].map(key => instruments.sample(context, key));
     const shown = image && radius !== null && rotation !== null, locked = ports.radius.connected && ports.rotation.connected;
     const color = locked ? instruments.mint : instruments.amber, long = shown && lever.armOf(radius, image), tip = shown && at(long, rotation);
@@ -58,7 +58,7 @@ export default {
       grips: [instruments.grip(tip, !locked && "pull")],
     };
     return [
-      instruments.mount(instruments.picturePanel(output("image"), iris || {}), { image: middle[1] - 30, radiusMap: middle[1] + 30 }, { image: middle[1] }),
+      instruments.mount(instruments.picturePanel(outputs.image, iris || {}), { image: middle[1] - 30, radiusMap: middle[1] + 30 }, { image: middle[1] }),
       ui.number("radius", { unit: "px", min: 0, step: 1 }),
       ui.row([
         ui.number("blades", { format: "integer", min: 0, max: 12, step: 1 }),

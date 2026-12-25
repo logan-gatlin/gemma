@@ -31,7 +31,7 @@ export default {
   },
   display(context) {
     const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const image = context.output("image"), seconds = path && !error ? report?.seconds : undefined;
+    const image = context.outputs.image, seconds = path && !error ? report?.seconds : undefined;
     const at = seconds === undefined ? null : wrapped(momentOf(context), seconds, loop);
     const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
       instruments.reelFoot(p, { width, base: height - 8, seconds, at });

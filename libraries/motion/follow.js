@@ -70,8 +70,8 @@ export function scaleOf(low, high) {
 
 const parts = value => Array.isArray(value) ? value : [Number(value)];
 
-export function chase({ trace, ports, output }) {
-  const target = ports.value.value, value = output("result");
+export function chase({ trace, ports, outputs }) {
+  const target = ports.value.value, value = outputs.result;
   const live = target !== null && value !== null, end = live ? [target, value] : null, count = live ? parts(value).length : 1;
   const { mint, amber, travel, screen, dim, axisGlow } = instruments;
   const { now: time, span, points } = trace ?? { now: 0, span: 4, points: [] };

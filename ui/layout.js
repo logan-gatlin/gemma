@@ -52,7 +52,10 @@ function writePath(path) {
   return path.map(step => "/" + String(step).replaceAll("~", "~0").replaceAll("/", "~1")).join("");
 }
 const rowsOf = (ports, group) => Object.keys(ports).filter(name => name.startsWith(group) && /^\d+$/.test(name.slice(group.length)));
-const isPort = of => ["input", "output"].includes(of?.kind) && typeof of.key === "string";
+const portOf = of => {
+  const kind = ["input", "output"].find(kind => typeof Object(of)[kind] === "string");
+  return kind && Object.keys(of).length === 1 ? { kind, key: of[kind] } : null;
+};
 const readPath = path => (path || "").split("/").slice(1).map(step => step.replaceAll("~1", "/").replaceAll("~0", "~"));
 const valueAt = (value, path) => readPath(path).reduce((part, step) =>
   part !== null && typeof part === "object" && Object.hasOwn(part, step) ? part[step] : undefined, value);
@@ -78,7 +81,6 @@ function numberRules({ format = "default", unit, from, min, max, step, words }) 
 }
 
 const ui = (() => {
-  const ref = kind => key => ({ kind, key: named(key) });
   const bind = type => (key, options = {}) => ({ ...options, type, binding: named(key) });
   return Object.freeze({
     fixed: (width, height, root) => slot({ width, height }, root),
@@ -111,14 +113,12 @@ const ui = (() => {
     action: (name, data) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
     again: () => ({ type: "action", name: "$gemma.again" }),
     step: (binding, values, by, from) => ({ type: "action", name: "$gemma.step", data: { binding, values, by, from } }),
-    input: ref("input"),
-    output: ref("output"),
     number: (key, { path, format, unit, from, min, max, step, ...look } = {}) =>
       ({ ...look, type: "number", binding: named(key), path: path ? writePath(path) : "", rules: numberRules({ format, unit, from, min, max, step }) }),
-    readout: (of, look = {}) => ({
-      ...look, type: "readout",
-      ...(isPort(of) ? { source: of } : { value: of && typeof of === "object" && !Array.isArray(of) ? instruments.caption(of) : of ?? null }),
-    }),
+    readout(of, look = {}) {
+      const source = portOf(of);
+      return { ...look, type: "readout", ...(source ? { source } : { value: of && typeof of === "object" && !Array.isArray(of) ? instruments.caption(of) : of ?? null }) };
+    },
     select(key, { options = [false, true], labels, groups = [{ options, labels }], ...look } = {}) {
       const choices = ({ label, options, labels = [] }) => {
         const keys = Array.from(options ?? [], (option, i) => ({ option, print: labels[i] ?? (option === true ? "On" : option === false ? "Off" : option) }));

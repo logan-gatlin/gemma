@@ -1263,9 +1263,9 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
             config: { square: 50 },
             outputs: { path: path() },
             execute: () => ({ path: { contours: [ellipse({ width: 100, height: 100 })] } }),
-            display({ config, output }) {
+            display({ config, outputs }) {
                 const size = { width: 212, height: 110, square: config.square };
-                const face = board(size, p => outline(p, output("path"), view(size), size, "#6db8ff"));
+                const face = board(size, p => outline(p, outputs.path, view(size), size, "#6db8ff"));
                 return [ui.ports(face, { output: "path" })];
             },
         };"##;

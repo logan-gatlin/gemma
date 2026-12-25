@@ -7,5 +7,5 @@ export default {
   execute({ inputs }) {
     return { loud: inputs.text.toUpperCase() };
   },
-  display: ({ output }) => [ui.readout(output("loud"))],
+  display: ({ outputs }) => [ui.readout(outputs.loud)],
 };

@@ -78,8 +78,8 @@ export default {
     const plan = instruments.attempt(() => schedule({ elements, delay, duration, by, from }, true)), { delays, length, total } = plan;
     const { connected } = ports.time, elapsed = connected || delays ? wrapped(momentOf(context), total + 1, !connected) : null;
     const progress = preview && delays && elapsed !== null
-      ? delays.map(start => progressAt(elapsed, start, length)) : context.output("progress");
-    const sheet = runSheet({ ...plan, elapsed, progress, ports, preview, hold: context.hold });
+      ? delays.map(start => progressAt(elapsed, start, length)) : context.outputs.progress;
+    const sheet = runSheet({ ...plan, elapsed, progress, ports, preview, keep: context.keep });
     const window = { width: 92, height: 48 }, seconds = { ...window, format: "duration" };
     return [
       ui.row([

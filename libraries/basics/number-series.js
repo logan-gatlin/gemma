@@ -15,10 +15,10 @@ function scaleOf(from, to) {
   return { step, least, most, ends: [least * step, most * step] };
 }
 
-function ruler(from, to, count, { locked, hold, fault }) {
+function ruler(from, to, count, { locked, keep, fault }) {
   const { mint, amber, dim, paper, measure, numberText, travel } = instruments;
   const ready = !fault && [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
-  const scale = ready && hold(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
+  const scale = ready && keep(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
   const [low, high] = ready ? scale.ends.map((n, i) => travel("end" + i, n)) : [], at = n => edge + room * (n - low) / (high - low);
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
@@ -89,7 +89,7 @@ export default {
   display(context) {
     const [from, to, count] = [...ends, "count"].map(key => instruments.sample(context, key));
     return [
-      ui.ports(ruler(from, to, count, { locked: ends.map(key => context.ports[key].connected), hold: context.hold, fault: context.error }), { output: "numbers" }),
+      ui.ports(ruler(from, to, count, { locked: ends.map(key => context.ports[key].connected), keep: context.keep, fault: context.error }), { output: "numbers" }),
       ui.number("from"), ui.number("to"),
       ui.number("count", { format: "integer", min: 0, max: limit, step: 1 }),
     ];

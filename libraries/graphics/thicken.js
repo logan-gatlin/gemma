@@ -58,9 +58,9 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context;
+    const { ports, outputs } = context;
     return [
-      ui.ports(instruments.picturePanel(output("image"), edges(ports, instruments.sample(context, "amount"))), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image, edges(ports, instruments.sample(context, "amount"))), { input: "image", output: "image" }),
       ui.number("amount", { unit: "px", step: 1 }),
     ];
   },

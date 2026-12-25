@@ -41,8 +41,8 @@ pub const NODES: &[(&str, &str)] = &[
         });
         return { color: alpha ? [...color, 1] : color };
     },
-    display({ output }) {
-        const code = instruments.colorHex(output("color"))?.toUpperCase() ?? "";
+    display({ outputs }) {
+        const code = instruments.colorHex(outputs.color)?.toUpperCase() ?? "";
         return [ui.field(gp.text(code).edit("hue", { text: code })), ui.number("hue"), ui.number("saturation"), ui.number("brightness")];
     },
     description: "A color that you pick",
@@ -60,10 +60,10 @@ pub const NODES: &[(&str, &str)] = &[
     (
         "counter",
         r#"export default {
-    name: "Counter", stateful: true,
+    name: "Counter", remembers: true,
     inputs: { trigger: boolean(), reset: input(boolean(), false, "", { role: "optional" }) }, outputs: { total: number() },
     execute: ({ inputs: { reset }, previous, rises }) => ({ total: reset ? 0 : (previous?.outputs.total ?? 0) + (rises("trigger") ? 1 : 0) }),
-    display: ({ output }) => [ui.readout(output("total"))],
+    display: ({ outputs }) => [ui.readout(outputs.total)],
 };"#,
     ),
     (
@@ -86,7 +86,7 @@ pub const NODES: &[(&str, &str)] = &[
     (
         "hold",
         r#"export default {
-    name: "Hold", stateful: true,
+    name: "Hold", remembers: true,
     inputs: { value: any(), open: input(boolean(), false) }, outputs: ({ shapes }) => ({ value: shapes.value }),
     execute: ({ inputs, previous }) => ({ value: inputs.open ? inputs.value : previous?.outputs.value ?? null }),
     display: () => [ui.fixed(20, 20, gp.div().sizeFull().onPress(ui.flip("open")))],
@@ -141,8 +141,8 @@ pub const NODES: &[(&str, &str)] = &[
         const weights = colors.map(([name]) => config.weights[name] ?? 1), total = weights.reduce((sum, n) => sum + n, 0);
         return colors.length ? { mixed: [0, 1, 2].map(i => colors.reduce((sum, [, color], k) => sum + color[i] * (weights[k] / total), 0)) } : null;
     },
-    display({ ports, output }) {
-        const color = instruments.colorHex("color0" in ports ? output("mixed") : null);
+    display({ ports, outputs }) {
+        const color = instruments.colorHex("color0" in ports ? outputs.mixed : null);
         return [ui.fixed(20, 20, instruments.face(20, 20, ({ draw }) => color && draw.rect(0, 0, 20, 20, { fill: color })))];
     },
 };"#,

@@ -9,7 +9,7 @@ export default {
     if (inputs.value === null) return null;
     return { result: 2 * inputs.value };
   },
-  display({ output }) {
-    return [ui.ports(ui.readout(output("result")), { input: "value", output: "result" })];
+  display({ outputs }) {
+    return [ui.ports(ui.readout(outputs.result), { input: "value", output: "result" })];
   },
 };

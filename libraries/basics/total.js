@@ -108,7 +108,7 @@ export default {
   },
   display(context) {
     const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;
-    const { value, soFar } = preview ? add(example, way) : { value: context.output("value"), soFar: context.output("soFar") };
+    const { value, soFar } = preview ? add(example, way) : { value: context.outputs.value, soFar: context.outputs.soFar };
     const result = instruments.screen(44, p => {
       if (Array.isArray(value)) value.forEach((n, i, peers) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, peers, color: tones[i] }));
       else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, color: preview ? instruments.dim : undefined });

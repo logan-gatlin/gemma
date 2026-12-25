@@ -11,7 +11,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     value: input(any(), null, "The value to remember."),
     duration: input(number(), 1, "How far back the list goes, in seconds."),
@@ -44,7 +45,7 @@ export default {
     }) };
   },
   display: context => [
-    ui.ports(track(context.output("history"), isList(context.ports.value.shape ?? any())), { input: "value", output: "history" }),
+    ui.ports(track(context.outputs.history, isList(context.ports.value.shape ?? any())), { input: "value", output: "history" }),
     ui.number("duration", { format: "duration", min: 0, max: longest }),
     ui.number("count", { format: "integer", min: 1, max: most }),
   ],

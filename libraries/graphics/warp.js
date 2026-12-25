@@ -142,7 +142,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, map = ports.map.value, result = output("image");
+    const { ports, outputs } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
     const amount = instruments.sample(context, "amount"), shown = image && map && amount && both(amount), locked = ports.amount.connected, ink = locked ? instruments.mint : instruments.amber;
     const pulled = shown && !measured(map), frame = shown && frameOf(image), tip = shown && gp.within(frame.at(shown), face, 10);
     const panel = instruments.picturePanel(result, {

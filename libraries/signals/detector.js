@@ -50,7 +50,8 @@ export function detector(name, shape, fires, description, icon, mode = "change")
   const rise = mode === "rise", port = rise ? "trigger" : "value";
   return {
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
-    stateful: true,
+    remembers: true,
+    everyTick: true,
     inputs: {
       [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
       duration: input(number(), 0.1, "How long the pulse stays on, in seconds."),
@@ -69,7 +70,7 @@ export function detector(name, shape, fires, description, icon, mode = "change")
       return { pulse: high };
     },
     display: context => [
-      instruments.mount(scope(context.trace, context.ports[port].value, context.output("pulse"), mode), { [port]: came }, { pulse: went }),
+      instruments.mount(scope(context.trace, context.ports[port].value, context.outputs.pulse, mode), { [port]: came }, { pulse: went }),
       ui.number("duration", { format: "duration", min: 0.001 }),
     ],
   };

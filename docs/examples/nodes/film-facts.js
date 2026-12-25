@@ -15,11 +15,11 @@ export default {
     if (!film) return null;
     return { seconds: film.seconds, size: [film.width, film.height] };
   },
-  display({ output }) {
-    const film = { filters: [["Films", endings.Films]] }, size = output("size");
+  display({ outputs }) {
+    const film = { filters: [["Films", endings.Films]] }, size = outputs.size;
     return [
       ui.textLine("file", { press: ui.file("file", film) }),
-      ui.ports(ui.readout(output("seconds") ?? "—", { unit: "s" }), { output: "seconds" }),
+      ui.ports(ui.readout(outputs.seconds ?? "—", { unit: "s" }), { output: "seconds" }),
       ui.ports(ui.readout(size ? size.join(" × ") : "—"), { output: "size" }),
     ];
   },

@@ -643,6 +643,13 @@ export default (api) => {
     }
   }
 
+  const unknown = new Proxy({}, { get(_, key) { if (typeof key === "string") fail("display", "unknown output " + key); } });
+  function given(outputs, read) {
+    const all = Object.create(unknown);
+    for (const key of Object.keys(outputs)) Object.defineProperty(all, key, { enumerable: true, get: () => read(key) });
+    return Object.freeze(all);
+  }
+
   function describe(step, cache, tick = Math.max(0, graph.live.state.tick), cursor = tick / graph.live.hz, frame, windows, pulled = false, opened = null, asked) {
     if (!step) fail("display", "unknown node");
     const { settings: config, shapes, outputs, bindings } = step;
@@ -681,11 +688,7 @@ export default (api) => {
           step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
           step.layout.wholes.some(([side, key, value]) => !sameValue(whole(side, key), value))) {
         const reads = new Map(), results = new Map(), wholes = [];
-        const known = key => {
-          if (typeof key !== "string" || !Object.hasOwn(outputs, key)) fail("display", "unknown output " + key);
-        };
-        const output = key => {
-          known(key);
+        const one = key => {
           const value = result(key);
           results.set(key, value);
           return value?.texture ? cardTexture(step.id, value) : hand(step.outputs[key], value);
@@ -695,10 +698,6 @@ export default (api) => {
           const value = whole(side, key);
           wholes.push([side, key, value]);
           return lists.lend(value);
-        };
-        output.all = key => {
-          known(key);
-          return everyItem("outputs", key);
         };
         const ports = Object.fromEntries(
           bindings.map(([key, source]) => [
@@ -722,14 +721,14 @@ export default (api) => {
         let tracksDelay = false, animation, surface;
         const told = {};
         const context = Object.freeze({
-          config, ports: Object.freeze(ports), output, accent:step.def.accent,
+          config, ports: Object.freeze(ports), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)), accent: step.def.accent,
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
           get preview() { return told.preview = facts.preview; },
           get error() { return told.error = facts.error; },
           get windows() { return told.windows = facts.windows; },
-          hold(view, fits) {
+          keep(view, fits) {
             told.pulled = pulled;
             const old = frame?.view, kept = pulled && old !== undefined && fits(old) ? old : view;
             if (frame) frame.view = kept;
@@ -905,7 +904,7 @@ export default (api) => {
             anchors[side].add(key);
           }
         }
-        const free = port => !anchors.input.has(port), row = port => ui.ports(ui.readout(ui.input(port)), { input: port });
+        const free = port => !anchors.input.has(port), row = port => ui.ports(ui.readout({ input: port }), { input: port });
         const groups = Object.entries(step.variadic).map(([prefix, { members }]) => [
           ...members.filter(free).map(name => row(name)), ...(free(prefix) ? [toolkit.instruments.addInput(prefix)] : [])]);
         const rest = expanded(groups.filter(lines => lines.length).map(lines => ui.column(lines)));

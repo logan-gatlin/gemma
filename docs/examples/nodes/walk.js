@@ -19,6 +19,6 @@ export default {
     ui.number("way", { unit: "km", min: 0, step: 0.5 }),
     ui.number("speed", { unit: "km/h", min: 1, max: 8, step: 0.1 }),
     ui.number("breaks", { format: "percentage", min: 0, max: 0.9, span: [0, 0.9] }),
-    ui.readout(ui.output("time"), { format: "duration", size: 24, height: 40 }),
+    ui.readout({ output: "time" }, { format: "duration", size: 24, height: 40 }),
   ],
 };

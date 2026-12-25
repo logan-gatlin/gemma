@@ -140,10 +140,10 @@ function paintWeights({ text }, view, places, weights) {
   });
 }
 
-export function radar({ field, places, weights, chosen, weightAt, free, hold }) {
+export function radar({ field, places, weights, chosen, weightAt, free, keep }) {
   const { face, low, grid, numberText } = instruments, found = places.filter(Boolean);
   const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field, free.reach && free.soft);
-  const view = viewOf(hold(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
+  const view = viewOf(keep(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
 
   const glass = face(width, height, p => {
     p.well(0, 0, width, height);

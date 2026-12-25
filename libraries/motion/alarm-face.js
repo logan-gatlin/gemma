@@ -37,8 +37,8 @@ function bell(p, active) {
   if (active) p.path("M213 25Q208 29 212 34M209 22Q201 29 207 37M233 25Q238 29 234 34M237 22Q245 29 239 37", mint, 2);
 }
 
-export function countdown({ output, report }) {
-  const left = output("remaining");
+export function countdown({ outputs, report }) {
+  const left = outputs.remaining;
   return instruments.screen(height, p => {
     if (left === null) digits(p, "  :  :  .   ", off);
     else digits(p, instruments.clockText(left, 3, true), instruments.mint);

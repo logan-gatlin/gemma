@@ -8,8 +8,8 @@ function sheet(end, dx, dy) {
   return gp.trail([[from + dx, top + dy], [to + dx, top + dy], ...teeth], true);
 }
 
-const printer = ({ ports: { value, trigger }, output }) => instruments.face(width, height, p => {
-  const { draw, line } = p, { linear } = gp, stored = output("stored");
+const printer = ({ ports: { value, trigger }, outputs }) => instruments.face(width, height, p => {
+  const { draw, line } = p, { linear } = gp, stored = outputs.stored;
   p.well(0, 0, width, 2 * live);
   const figure = { x: from + 8, width: column - from - 8, size: 22, digits: 10, shape: value.shape };
   p.value(value.value, { ...figure, y: live });
@@ -32,14 +32,13 @@ export default {
   name: "Sample", accent: "#61e3c2",
   description: "Take over a value whenever Trigger turns on, and keep it",
   tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
-  stateful: true,
+  remembers: true,
   inputs: {
     value: input(any(), null, "The value to take over."),
     trigger: input(boolean(), false, "Takes over the value each time this turns on.", { role: "required" }),
   },
   outputs: ({ shapes }) => ({ stored: output(shapes.value, "The value taken over last.") }),
-  execute({ inputs, previous, rises, rest }) {
-    rest();
+  execute({ inputs, previous, rises }) {
     return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };
   },
   display: context => [instruments.mount(ui.fixed(width, height, printer(context)), { value: live, trigger: slip }, { stored: slip })],

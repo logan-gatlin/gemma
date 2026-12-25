@@ -94,7 +94,7 @@ export default {
     const free = key => !context.ports[key].connected, line = shape === "Line";
     const field = fieldOf(values, context.config);
     const scope = radar({
-      field, places, weights: context.output.all("weight"), chosen: context.item, hold: context.hold,
+      field, places, weights: context.allOutputs.weight, chosen: context.item, keep: context.keep,
       weightAt: at => weightAt(field, at),
       free: { soft: free("fadeWidth"), center: free("position"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
     });

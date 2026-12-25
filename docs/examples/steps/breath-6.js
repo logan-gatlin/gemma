@@ -18,7 +18,7 @@ export default {
   },
   display() {
     return [
-      ui.readout(ui.output("level")),
+      ui.readout({ output: "level" }),
       ui.number("pace"),
       ui.select("way", { options: Object.keys(ways) }),
     ];

@@ -92,7 +92,7 @@ export default {
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
     const values = Object.fromEntries([...names, "stroke", "thickness", "dash", "dashOffset"].map(key => [key, ports[key].value]));
-    const result = preview ? painted(path, config, values) : context.output("drawing");
+    const result = preview ? painted(path, config, values) : context.outputs.drawing;
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
     let ends;

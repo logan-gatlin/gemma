@@ -51,9 +51,9 @@ export default {
   display(context) {
     const { config, ports, error } = context;
     const { kind, to } = config, through = ports.transform.value, wired = ports.point.connected;
-    const point = operand({ point: ports.point.value, through, wired }), value = context.output("result");
+    const point = operand({ point: ports.point.value, through, wired }), value = context.outputs.result;
     const solid = ports.transform.connected && depths(ports.transform.shape).includes(3) || wired && point?.length === 3;
-    const results = context.output.all("result"), flat = to === ways[1] && through && !transforms.inverse(through);
+    const results = context.allOutputs.result, flat = to === ways[1] && through && !transforms.inverse(through);
     const others = ports.point.all.map((point, i) => i !== context.item && point && results[i] ? [operand({ point, through, wired }), results[i]] : null)
       .filter(Boolean).slice(0, 128);
     const screen = scope({

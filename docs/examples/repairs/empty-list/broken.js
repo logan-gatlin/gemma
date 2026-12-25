@@ -8,5 +8,5 @@ export default {
     if (numbers === null) return null;
     return { average: numbers.reduce((sum, n) => sum + n, 0) / numbers.length };
   },
-  display: ({ output }) => [ui.readout(output("average"))],
+  display: ({ outputs }) => [ui.readout(outputs.average)],
 };

@@ -16,11 +16,11 @@ export default {
     if (parts.some(([, value]) => value === null)) return null;
     return { seconds: parts.reduce((sum, [name, n]) => sum + n * worth[name], 0) };
   },
-  display({ config, output }) {
+  display({ config, outputs }) {
     return [
       ui.select("way", { options: Object.keys(ways) }),
       ...ways[config.way].map(name => ui.number(name, { min: 0 })),
-      ui.ports(ui.readout(output("seconds")), { output: "seconds" }),
+      ui.ports(ui.readout(outputs.seconds), { output: "seconds" }),
     ];
   },
 };

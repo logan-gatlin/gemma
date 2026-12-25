@@ -38,8 +38,8 @@ export default {
     if (device && to && value !== null) drive(towards(to, device), spelled(value).replace(/[\r\n]+/g, " "));
     return arrived ?? { value: null };
   },
-  display({ config, output, ports }) {
-    const value = output("value") ?? null, sent = ports.value.value ?? null;
+  display({ config, outputs, ports }) {
+    const value = outputs.value ?? null, sent = ports.value.value ?? null;
     const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
     return [
       ui.ports(plate(said), { input: "value", output: "value" }),

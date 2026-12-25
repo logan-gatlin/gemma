@@ -15,6 +15,6 @@ export default {
   display: [
     ui.vector("from", ["X", "Y"], { step: 1 }),
     ui.vector("to", ["X", "Y"], { step: 1 }),
-    ui.readout(ui.output("distance")),
+    ui.readout({ output: "distance" }),
   ],
 };

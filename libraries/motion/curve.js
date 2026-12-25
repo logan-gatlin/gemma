@@ -93,7 +93,7 @@ export default {
   display(context) {
     const { config, ports } = context, { keys } = config, selected = chosen(config), stretch = stretchOf(config);
     const [from, to] = curve.span(keys, selected);
-    const progress = ports.progress.value, value = context.output("value");
+    const progress = ports.progress.value, value = context.outputs.value;
     return [
       ui.column([
         board.passage(progress, value),

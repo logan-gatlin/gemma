@@ -217,7 +217,7 @@ export default {
     const { items } = ports;
     if (items.connected) values.items = items.value;
     const guide = guided ? ports.guide.value : null, solid = scattered && !!guide && !!solidsOf(guide);
-    const made = context.output("places");
+    const made = context.outputs.places;
     Object.assign(values, sized(layout, values));
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = count > 0 && extentOf(places);
     const box = guide && !solidsOf(guide) && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];

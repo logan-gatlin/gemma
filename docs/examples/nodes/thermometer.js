@@ -29,12 +29,12 @@ export default {
     if (heat === null) return null;
     return { fahrenheit: heat * 1.8 + 32 };
   },
-  display({ ports, output }) {
+  display({ ports, outputs }) {
     const face = ui.fixed(width, height, glass(ports.heat.value));
     return [
       face,
       ui.number("heat", { unit: "°C", min: low, max: high, step: 0.5 }),
-      ui.ports(ui.readout(output("fahrenheit"), { unit: "°F" }), { output: "fahrenheit" }),
+      ui.ports(ui.readout(outputs.fahrenheit, { unit: "°F" }), { output: "fahrenheit" }),
     ];
   },
 };

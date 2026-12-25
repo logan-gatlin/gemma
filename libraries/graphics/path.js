@@ -151,7 +151,7 @@ export default {
   display(context) {
     const { config, ports } = context, wired = ports.points.connected;
     const { order, points, own } = present(instruments.sample(context, "points") ?? [], config), selected = order.indexOf(config.selected);
-    const path = context.output("path") ?? draw(own, points), contour = path.contours[0];
+    const path = context.outputs.path ?? draw(own, points), contour = path.contours[0];
     const at = view({ ...paper, square: config.square }), chosen = points[selected] !== undefined;
     const inside = ([x, y]) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"

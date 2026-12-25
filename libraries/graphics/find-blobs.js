@@ -114,7 +114,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: {
     image: input(texture(), null, "The picture to search for bright areas."),
     smallest: input(number(), 20, "How wide an area must be to count, in pixels."),
@@ -138,7 +139,7 @@ export default {
     return { blobs: blobs ?? listed([]) };
   },
   display(context) {
-    const { ports, output, report } = context, image = ports.image.value && report?.picture, blobs = output("blobs");
+    const { ports, outputs, report } = context, image = ports.image.value && report?.picture, blobs = outputs.blobs;
     const { at, scale } = gp.fit(image ? report.size : face, face, rim);
     const rings = image && blobs ? Array.from({ length: blobs.length }, (_, i) => {
       const [position, size, id] = ["position", "size", "id"].map(name => readBuffer(blobs, name));

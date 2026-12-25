@@ -19,12 +19,12 @@ export default {
     }
     return { saved: saver.saved };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
       ui.textLine("text"),
       ui.textLine("file"),
       instruments.springKeys([[ui.hold("pressed"), "Write"]]),
-      ui.ports(ui.readout(output("saved")?.split("/").at(-1) ?? "—"), { output: "saved" }),
+      ui.ports(ui.readout(outputs.saved?.split("/").at(-1) ?? "—"), { output: "saved" }),
     ];
   },
 };

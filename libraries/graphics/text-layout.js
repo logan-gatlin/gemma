@@ -83,7 +83,7 @@ export default {
     const tone = instruments.sample(context, "color"), ink = tone && rgba(tone);
     const layout = !measures.some(key => values[key] === null) && typeset({ ...values, text, align, weight });
     const sample = preview && layout && ink ? cut(layout, unit, ink) : null;
-    const result = sample ? assemble(sample) : context.output("drawing");
+    const result = sample ? assemble(sample) : context.outputs.drawing;
     if (layout) {
       const [x, y] = corner(layout, align, position);
       pins.push({ place: [position[0] + x, position[1] + y], action: "resize", locked: !free("size") },
@@ -92,7 +92,7 @@ export default {
     const shown = pins.map(({ place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < sheet.width + 6 && y > -6 && y < sheet.height + 6);
     const face = board({ ...sheet, square, note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
-      if (result) hairline(p, sample ? silhouette(sample) : context.output("path"), at, sheet);
+      if (result) hairline(p, sample ? silhouette(sample) : context.outputs.path, at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);

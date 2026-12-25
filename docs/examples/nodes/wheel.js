@@ -16,7 +16,7 @@ export default {
     return [
       ui.number("radius", rules),
       ui.number("radius", { ...rules, label: "Diameter", from: 2 * radius, action: "across" }),
-      ui.readout(ui.output("way"), { unit: "cm" }),
+      ui.readout({ output: "way" }, { unit: "cm" }),
     ];
   },
 };

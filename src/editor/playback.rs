@@ -911,7 +911,7 @@ mod tests {
             .register(
                 "tick",
                 r#"export default {
-            stateful:true, outputs:{n:number()},
+            remembers:true, everyTick:true, outputs:{n:number()},
             execute({previous}) {
               return {n:(previous?.outputs.n ?? 0)+1};
             }
@@ -1044,7 +1044,7 @@ mod tests {
             .register(
                 "log",
                 r#"export default {
-            stateful:true, config:{level:0}, outputs:{log:"any"},
+            remembers:true, everyTick:true, config:{level:0}, outputs:{log:"any"},
             execute({previous, config, tick}) {
               return {log:[...(previous?.outputs.log ?? []), [tick, config.level]]};
             }

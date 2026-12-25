@@ -36,7 +36,7 @@ export default {
     const read = key => instruments.sample(context, key);
     const table = sheet({
       position: read("position"), rotation: read("rotation"), scale: read("scale"), pivot: read("pivot"),
-      square: config.square, connected, result: context.output("position"),
+      square: config.square, connected, result: context.outputs.position,
     });
     return [
       ui.row([rail(context, ["position", "rotation", "scale", "pivot"], 100, 32), table], { gap: "joined" }),

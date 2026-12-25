@@ -8,6 +8,6 @@ export default {
     return { level: 0.5 - 0.5 * Math.cos(2 * Math.PI * 12 * minutes) };
   },
   display() {
-    return [ui.readout(ui.output("level"))];
+    return [ui.readout({ output: "level" })];
   },
 };

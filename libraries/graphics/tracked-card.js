@@ -54,8 +54,8 @@ export function board(height, figures, chains) {
 const signed = n => `${round(n)}`.replace("-", "−");
 const words = value => value === null ? "—" : Array.isArray(value) ? value.map(signed).join(", ") : `${value.length} points`;
 
-export const rack = (names, output) => names.map(name => {
-  const value = output(name), plate = instruments.face(wide, strip - 3, p => {
+export const rack = (names, outputs) => names.map(name => {
+  const value = outputs[name], plate = instruments.face(wide, strip - 3, p => {
     p.well(0, 0, wide, strip - 3);
     p.cross(16, strip / 2 - 1.5, low, 4);
     p.text(name, 32, 17, low, 12, "start", wide - 42);

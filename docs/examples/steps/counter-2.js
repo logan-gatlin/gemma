@@ -2,7 +2,8 @@ import { boolean, input, number, ui } from "@gemma/core";
 
 export default {
   name: "Counter",
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: { add: input(boolean(), null, "Counts one more when this turns on.") },
   outputs: { count: number() },
   execute({ inputs, previous, saveState }) {
@@ -10,5 +11,5 @@ export default {
     saveState(count);
     return { count };
   },
-  display: [ui.readout(ui.output("count"))],
+  display: [ui.readout({ output: "count" })],
 };

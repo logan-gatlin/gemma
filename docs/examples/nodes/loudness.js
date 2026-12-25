@@ -19,7 +19,7 @@ export default {
     const last = heard.samples.slice(-2 * Math.round(heard.rate / 20));
     return { level: Math.max(...last.map(Math.abs)) };
   },
-  display({ output }) {
-    return [ui.ports(meter(output("level") ?? 0), { input: "sound", output: "level" })];
+  display({ outputs }) {
+    return [ui.ports(meter(outputs.level ?? 0), { input: "sound", output: "level" })];
   },
 };

@@ -19,8 +19,8 @@ export default {
     const moon = join(join(planet, month), from({ position: [200, 0, 0], scale: 0.3 }));
     return { planet, moon };
   },
-  display({ output }) {
-    const places = [["#6db8ff", output("planet")], ["#d8dde0", output("moon")]];
+  display({ outputs }) {
+    const places = [["#6db8ff", outputs.planet], ["#d8dde0", outputs.moon]];
     const sky = instruments.screen(140, ({ draw, width, height }) => {
       const center = [width / 2, height / 2], small = 0.17;
       draw.circle(...center, 9, { fill: "#ffd76a" });

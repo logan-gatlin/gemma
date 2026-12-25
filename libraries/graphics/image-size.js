@@ -13,8 +13,8 @@ export default {
   inputs: { image: input(texture(), null, "The picture to measure.") },
   outputs: { size: output(vector(2), "The width and height of the picture, in pixels.") },
   execute: ({ inputs: { image } }) => image && { size: [image.texture.width, image.texture.height] },
-  display({ ports, output }) {
-    const size = output("size"), frame = size && gp.fit(size, room);
+  display({ ports, outputs }) {
+    const size = outputs.size, frame = size && gp.fit(size, room);
     return [ui.ports(instruments.picturePanel(ports.image.value, {
       ...face, frame,
       paint(p) {

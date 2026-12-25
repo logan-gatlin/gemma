@@ -15,11 +15,11 @@ export default {
   execute({ arrived }) {
     return arrived ?? { value: 0 };
   },
-  display({ config, output }) {
+  display({ config, outputs }) {
     return [
       ui.readout(config.control || null),
       instruments.springKeys([[ui.learn("control"), "Learn"]]),
-      ui.ports(ui.readout(output("value")), { output: "value" }),
+      ui.ports(ui.readout(outputs.value), { output: "value" }),
     ];
   },
 };

@@ -10,7 +10,7 @@ export default {
     if (value < 0) throw "A number below 0 has no root";
     return { root: Math.sqrt(value) };
   },
-  display({ error, output }) {
-    return [ui.readout(error ?? output("root")), ui.number("value")];
+  display({ error, outputs }) {
+    return [ui.readout(error ?? outputs.root), ui.number("value")];
   },
 };

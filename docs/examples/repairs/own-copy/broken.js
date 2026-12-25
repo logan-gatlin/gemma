@@ -8,5 +8,5 @@ export default {
     if (inputs.numbers === null) return null;
     return { sorted: inputs.numbers.sort((a, b) => a - b) };
   },
-  display: ({ output }) => [ui.readout(output("sorted")?.join("  "))],
+  display: ({ outputs }) => [ui.readout(outputs.sorted?.join("  "))],
 };

@@ -270,11 +270,11 @@ This scale is as long as the number needs. Pull the ball beyond 10, and the scal
 ```js nodes/long-bar#display
 ```
 
-### hold(view, fits)
+### keep(view, fits)
 
 Keeps a scale as it was while somebody pulls on the node.
 
-`hold` is one of the things that `display` gets. Give it the scale that would be right now. As long as nobody pulls, you get just this back. During a pull you get the former one, unless `fits` says `false` about it. The scale can be a number, a list or an object. A node can hold one of them.
+`keep` is one of the things that `display` gets. Give it the scale that would be right now. As long as nobody pulls, you get just this back. During a pull you get the former one, unless `fits` says `false` about it. The scale can be a number, a list or an object. A node can hold one of them.
 
 ## Show that something can be touched
 

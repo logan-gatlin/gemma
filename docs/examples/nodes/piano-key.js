@@ -15,13 +15,13 @@ export default {
   actions: {
     press: ({ x, y }) => ({ key: instruments.keyAt(x, y, width) }),
   },
-  display({ config, output }) {
+  display({ config, outputs }) {
     const keys = instruments.piano(width, new Set([config.key]), { play: ui.action("press") });
     return [
       ui.ports(keys, { output: "pitch" }),
       ui.row([
         ui.readout(instruments.noteName(config.key)),
-        ui.readout(output("pitch"), { unit: "Hz" }),
+        ui.readout(outputs.pitch, { unit: "Hz" }),
       ]),
     ];
   },

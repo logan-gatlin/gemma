@@ -11,7 +11,7 @@ export default {
     if (seconds === null) return null;
     return { swing: Math.sin(2 * Math.PI * seconds) };
   },
-  display({ output }) {
-    return [ui.ports(ui.readout(output("swing")), { input: "time", output: "swing" })];
+  display({ outputs }) {
+    return [ui.ports(ui.readout(outputs.swing), { input: "time", output: "swing" })];
   },
 };

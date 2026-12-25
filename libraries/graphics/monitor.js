@@ -23,8 +23,8 @@ export function levels(mask, frame, settings) {
   return createTexture(size, coverage(small, size, settings));
 }
 
-export function monitors({ output }, feeds, width = 211) {
+export function monitors({ outputs }, feeds, width = 211) {
   const screens = Object.entries(feeds).map(([input, picture]) => ui.ports(instruments.picturePanel(picture, { ...feed, fault: picture && instruments.faultOf(picture) }), { input }));
-  const result = instruments.picturePanel(output("image"), { width, height: 2 * feed.height + gap, sized: true });
+  const result = instruments.picturePanel(outputs.image, { width, height: 2 * feed.height + gap, sized: true });
   return ui.row([ui.column(screens, { gap }), ui.ports(result, { output: "image" })]);
 }

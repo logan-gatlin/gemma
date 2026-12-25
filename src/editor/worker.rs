@@ -3071,7 +3071,7 @@ mod tests {
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
               display: ({config}) => [ui.field(gp.text(String(config.value))),
-                ui.readout(ui.output("value"))]
+                ui.readout({ output: "value" })]
             }"#,
         )
         .unwrap();
@@ -3605,18 +3605,18 @@ mod tests {
                 r#"export default {
                     config: { pressed: false }, outputs: { on: boolean() },
                     execute: ({ config }) => ({ on: config.pressed }),
-                    display: ({ output }) => [ui.field(gp.text(Number(output("on"))))],
+                    display: ({ outputs }) => [ui.field(gp.text(Number(outputs.on)))],
                 }"#,
             ),
             (
                 "count",
                 r#"export default {
-                    stateful: true, inputs: { on: boolean() }, outputs: { n: number() },
+                    remembers: true, everyTick: true, inputs: { on: boolean() }, outputs: { n: number() },
                     execute({ inputs, previous, rest }) {
                         rest();
                         return { n: (previous?.outputs.n ?? 0) + (inputs.on && !previous?.inputs.on ? 1 : 0) };
                     },
-                    display: [ui.readout(ui.output("n"))],
+                    display: [ui.readout({ output: "n" })],
                 }"#,
             ),
         ] {
@@ -3758,13 +3758,13 @@ mod tests {
             r#"
           import {writeFileSync} from "node:fs";
           export default {
-            name:"Timers", stateful:true, outputs:{ticks:number()},
+            name:"Timers", remembers:true, everyTick:true, outputs:{ticks:number()},
             execute({previous}) {
               const ticks = (previous?.outputs.ticks ?? 0) + 1;
               if (ticks === 5) writeFileSync("fifth", "");
               return {ticks};
             },
-            display:[ui.readout(ui.output("ticks"))]
+            display:[ui.readout({ output: "ticks" })]
           }
         "#,
         )
@@ -3790,9 +3790,9 @@ mod tests {
     async fn a_project_out_of_sight_stands_still_and_goes_on_from_there() {
         let (folder, paths) = Paths::fixture();
         let source = r#"export default {
-            stateful:true, outputs:{ticks:number()},
+            remembers:true, everyTick:true, outputs:{ticks:number()},
             execute:({previous}) => ({ticks:(previous?.outputs.ticks ?? 0) + 1}),
-            display:[ui.readout(ui.output("ticks"))],
+            display:[ui.readout({ output: "ticks" })],
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -3929,7 +3929,7 @@ mod tests {
             r#"export default {
               config: { control: "Key A" }, outputs: { value: number() },
               connect({ config, watch, emit }) { watch(config.control, value => emit({ value })); },
-              display: ({ output }) => [ui.field(gp.text(String(output("value"))))],
+              display: ({ outputs }) => [ui.field(gp.text(String(outputs.value)))],
             }"#,
         )
         .unwrap();
@@ -3993,7 +3993,7 @@ mod tests {
                 while (!existsSync("done" + config.depth));
                 return { depth: config.depth };
               },
-              display: ({ busy, output }) => [ui.field(gp.text(busy + " " + output("depth")))],
+              display: ({ busy, outputs }) => [ui.field(gp.text(busy + " " + outputs.depth))],
             }"#,
         )
         .unwrap();
@@ -4002,7 +4002,7 @@ mod tests {
             r#"export default {
               config: { value: 0 }, outputs: { value: number() },
               execute: ({ config }) => ({ value: config.value }),
-              display: [ui.readout(ui.output("value"))],
+              display: [ui.readout({ output: "value" })],
             }"#,
         )
         .unwrap();
@@ -4055,8 +4055,8 @@ mod tests {
                     if (existsSync("drawing") && ++ticks === 5) writeFileSync("moving", "");
                     return {seconds:process.uptime()};
                 },
-                display({output}) {
-                    const seconds = output("seconds");
+                display({outputs}) {
+                    const seconds = outputs.seconds;
                     if (seconds !== null && !existsSync("release")) {
                         writeFileSync("drawing", "started");
                         while (!existsSync("release")) Bun.sleepSync(2);
@@ -4209,7 +4209,7 @@ mod tests {
                     bump:({config})=>({count:config.count+1}),
                     invalid:()=>({count:-1}),
                 },
-                display:({config})=>[ui.readout(config.count,{format:"badge"}),ui.readout(ui.output("value"),{label:"Calls"})],
+                display:({config})=>[ui.readout(config.count,{format:"badge"}),ui.readout({ output: "value" },{label:"Calls"})],
             }
         "#,
         )
@@ -4783,7 +4783,7 @@ mod tests {
                 config: { x: 0, at: [0, 0, 0] }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.x }),
                 actions: { move: ({ start, dx }) => ({ x: start.x + dx }), jump: ({ x }) => ({ x }) },
-                display: [ui.number("x"), ui.readout(ui.output("x"))],
+                display: [ui.number("x"), ui.readout({ output: "x" })],
             }"#,
         )
         .unwrap();
@@ -4930,7 +4930,7 @@ mod tests {
             r#"export default {
                 config: { k: 2 }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
                 execute: ({ inputs, config }) => ({ x: inputs.x * config.k }),
-                display: [ui.number("k"), ui.readout(ui.output("x"))],
+                display: [ui.number("k"), ui.readout({ output: "x" })],
             }"#,
         )
         .unwrap();
@@ -5251,7 +5251,7 @@ mod tests {
             r#"let runs = 0;
             export default {
                 outputs:{value:number()}, execute:()=>({value:++runs}),
-                display:[ui.readout(ui.output("value"),{label:"Runs"})],
+                display:[ui.readout({ output: "value" },{label:"Runs"})],
             }"#,
         )
         .unwrap();
@@ -5328,7 +5328,7 @@ mod tests {
         for name in ["a", "b"] {
             fs::write(library.join(format!("{name}.ts")),r#"
                import {n} from "./helper.ts";
-               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display:[ui.readout(ui.output("value"),{label:"Result"})]};
+               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display:[ui.readout({ output: "value" },{label:"Result"})]};
             "#).unwrap();
         }
         fs::write(

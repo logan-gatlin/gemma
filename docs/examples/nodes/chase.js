@@ -17,7 +17,8 @@ export default {
   name: "Chase",
   description: "Follow a number, half of the way in every tenth of a second",
   accent: "#7bbcff",
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: { target: input(number(), 0, "The number to follow.") },
   outputs: { value: output(number(), "The number that comes after it.") },
   execute({ inputs: { target }, previous, delta, rest, recordTrace }) {
@@ -31,11 +32,11 @@ export default {
     recordTrace(target, value);
     return { value };
   },
-  display({ output, trace }) {
+  display({ outputs, trace }) {
     return [
       plot(trace),
       ui.number("target", { min: 0, max: 100 }),
-      ui.ports(ui.readout(output("value")), { output: "value" }),
+      ui.ports(ui.readout(outputs.value), { output: "value" }),
     ];
   },
 };

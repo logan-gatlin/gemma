@@ -2,7 +2,7 @@ import { number, string } from "@gemma/core";
 
 export default {
   name: "Save text",
-  stateful: true,
+  remembers: true,
   config: { file: "notes.txt" },
   inputs: { text: string(), save: number() },
   outputs: { saved: number() },

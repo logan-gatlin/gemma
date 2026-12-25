@@ -6,7 +6,7 @@ after: execute, time
 
 After this page you can write a node that counts, follows or waits, because it remembers what was before.
 
-Between two runs of `execute`, everything is forgotten that was not given back. A node that has to remember says so with `stateful: true`.
+Between two runs of `execute`, everything is forgotten that was not given back. A node that has to remember says so with `remembers: true`.
 
 You build a counter in four steps.
 
@@ -15,7 +15,7 @@ You build a counter in four steps.
 ```step steps/counter-1 at=1
 ```
 
-With `stateful: true` the node runs on every [tick](time.md#ticks), and it gets two more things.
+With `everyTick: true` the node runs on every [tick](time.md#ticks). `remembers: true` gives it two more things.
 
 `saveState` keeps a value. `previous` holds the last run, and `previous.state` is the value that was kept. In the first run there is no last one. Then `previous` is `null`, and `?? 0` makes a 0 out of it.
 
@@ -29,7 +29,7 @@ Now the node only counts while something true comes in. But it still counts ever
 ```step steps/counter-3 at=1 add=true
 ```
 
-`rises("add")` is true for only one tick: when `add` was `false` in the last run and is `true` in this one. So a long press counts once.
+`rises("add")` is true for only one tick: when `add` was `false` in the last run and is `true` in this one. So a long press counts once. The node has nothing to do on the other ticks, so `everyTick` is gone.
 
 ```step steps/counter-4 at=1 add=true
 ```
@@ -44,9 +44,13 @@ add = false, true, true, false, true, false
 
 ## What was before
 
-### stateful
+### remembers
 
-`stateful: true` gives a node a memory and runs it on every tick.
+`remembers: true` gives a node a memory: `previous`, `saveState`, `changed` and `rises`. The node still runs only when an input or a setting changes.
+
+### everyTick
+
+`everyTick: true` runs a node on every tick. It gets `tick`, `delta`, `simulationHz`, `ticksFor`, `rest` and `recordTrace`.
 
 ### previous
 
@@ -74,10 +78,7 @@ An input that brought [nothing](nothing.md) before does not count as `false`.
 
 ## Rest
 
-```js nodes/counter#execute
-```
-
-A counter has nothing to do while nobody presses. This finished version says so.
+A node with `everyTick` that has arrived has nothing more to do. It can say so.
 
 ### rest()
 
@@ -97,7 +98,7 @@ A project in which everything rests needs no computing time.
 ```js nodes/dice#execute
 ```
 
-A node without `stateful` runs only when an input or a setting changes. If it calls `Math.random()`, it keeps its number until then.
+A node without `everyTick` runs only when an input or a setting changes. If it calls `Math.random()`, it keeps its number until then.
 
 ## Follow something
 
@@ -165,7 +166,7 @@ When a node works through a [list](lists.md#items-that-remember), every item has
 
 ## Wait
 
-A node can also give its result later. For this it needs no `stateful`.
+A node can also give its result later. For this it needs neither `remembers` nor `everyTick`.
 
 ### delay
 

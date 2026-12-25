@@ -19,17 +19,21 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { v } }) => ({ y: v === null ? 'none' : typeof v === 'number' ? 'number' : 'vector' })"),
     ("place", "inputs: { at: input(vector(2), [1, 2]) }, outputs: { at: vector(2) },
         execute: ({ inputs: { at } }) => ({ at })"),
-    ("total", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
+    ("total", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ inputs: { x }, previous }) => ({ y: (previous?.outputs.y ?? 0) + (x ?? 0) })"),
-    ("tally", "stateful: true, inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
+    ("tally", "remembers: true, everyTick: true, inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
         execute({ inputs: { item }, previous, saveState, rest }) {
             const seen = (previous?.state ?? 0) + (item?.x ?? 0);
             saveState(seen);
             if (item?.x < 1) rest();
             return { y: seen };
         }"),
-    ("idle", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
+    ("idle", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
         execute({ inputs: { x }, rest }) { appendFileSync('log', x + ' '); if (x !== 5) rest(); return { y: x }; }"),
+    ("runs", "remembers: true, inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ previous }) => ({ y: (previous?.outputs.y ?? 0) + 1 })"),
+    ("age", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ inputs: { x }, tick }) => ({ y: x + 100 * tick })"),
     ("strict", "inputs: { x: number() }, outputs: { y: number() },
         execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
     ("log", "inputs: { x: number(), by: input(number(), 1) }, outputs: { y: number() },
@@ -43,7 +47,7 @@ const NODES: &[(&str, &str)] = &[
     ("bulky", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.01) }, outputs: { y: string() },
         execute: ({ inputs: { x } }) => ({ y: String(x).repeat(3e7) })"),
     ("first", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x?.[0] ?? null })"),
-    ("keep", "stateful: true, inputs: { x: any() }, outputs: { y: string() },
+    ("keep", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: { y: string() },
         execute({ inputs: { x }, previous, saveState }) {
             const past = [...(previous?.state ?? []), x], seen = globalThis.seen ??= [];
             past.slice(0, -1).forEach((item, i) => { if (seen[i] !== undefined && item !== seen[i]) throw Error('copied ' + i); seen[i] = item; });
@@ -66,14 +70,14 @@ const NODES: &[(&str, &str)] = &[
     ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
         execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
-        all: ['x', 'y'], display: ({ ports, output, item }) => [ui.field(gp.text(ports.x.value + ' to ' + output('y') +
-            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + output.all('y')[i]).join(' ')))]"),
+        all: ['x', 'y'], display: ({ ports, outputs, allOutputs, item }) => [ui.field(gp.text(ports.x.value + ' to ' + outputs.y +
+            ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + allOutputs.y[i]).join(' ')))]"),
     ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.field(gp.text(ports.x.all.join()))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
-    ("before", "stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
+    ("before", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
         execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"),
-    ("recall", "stateful: true, inputs: { x: number() }, outputs: { y: string() },
+    ("recall", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: string() },
         execute({ inputs: { x }, previous, changed, tick, saveState, rest }) {
             if (tick === 2 && x < 0) throw Error('below zero');
             const { state, inputs, outputs } = previous ?? {}, runs = (state?.runs ?? 0) + 1;
@@ -97,9 +101,9 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { x } }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
     ("peek", "inputs: { x: struct({ id: number(), at: union(vector(2), literal(null)) }) }, outputs: { y: string() },
         execute: ({ inputs: { x } }) => ({ y: JSON.stringify(x) })"),
-    ("fussy", "stateful: true, inputs: { x: struct({ at: vector(2), id: number() }) }, outputs: { y: any() },
+    ("fussy", "remembers: true, everyTick: true, inputs: { x: struct({ at: vector(2), id: number() }) }, outputs: { y: any() },
         execute: ({ inputs: { x }, previous }) => ({ y: [x, previous?.inputs.x ?? null] })"),
-    ("wrap", "stateful: true, inputs: { x: number() },
+    ("wrap", "remembers: true, everyTick: true, inputs: { x: number() },
         outputs: { y: struct({ at: union(vector(2), literal(null)), more: optional(struct({ tags: array(string()) })) }), any: any() },
         execute({ inputs: { x }, previous }) {
             const tags = [...previous?.outputs.y?.more?.tags ?? [], 't' + x];
@@ -149,7 +153,7 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
         add(
             kind,
             &format!(
-                "stateful: true, config: {{ ticks: [] }}, outputs: {{ out: {shape} }},
+                "everyTick: true, config: {{ ticks: [] }}, outputs: {{ out: {shape} }},
                 execute: ({{ config: {{ ticks }}, tick }}) => ({{ out: ticks[Math.min(tick, ticks.length - 1)] }})"
             ),
         );
@@ -566,8 +570,17 @@ fn a_node_at_rest_runs_again_only_for_what_changed() {
     );
     let seen = lab.ticks(7, "idle", "y");
     assert_eq!(seen[3..5], [json!([1, 5]), json!([3, 1])]);
-    assert_eq!(seen[6], json!([null, null]));
-    assert_eq!(lab.log(), "1 2 5 5 3 1 null null ");
+    assert_eq!(seen[6], json!(null));
+    assert_eq!(lab.log(), "1 2 5 5 3 1 ");
+}
+
+#[test]
+fn a_node_that_only_remembers_runs_when_its_input_changes() {
+    let mut lab = Lab::new(
+        json!({"in": ["number", 1, 1, 5, 5], "runs": "runs"}),
+        &["in.out > runs.x"],
+    );
+    assert_eq!(lab.ticks(4, "runs", "y"), [1, 1, 2, 2]);
 }
 
 #[test]
@@ -970,11 +983,13 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "deep": ["deep", deep(0), deep(1), deep(1)], "loose": "loose", "trim": "trim", "away": "away", "break": "break",
                 "in": ["numbers", numbers(0), numbers(1), numbers(1)],
                 "at": ["points", points(0), points(1), points(1)],
-                "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
+                "runs": "runs", "age": "age", "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
                 "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
                 "tag": "tag", "recall": "recall", "kind": "kind", "wrap": "wrap", "peek": "peek", "fussy": "fussy", "late": ["numbers", late(0), late(1), late(2)],
             }),
             &[
+                "in.out > runs.x",
+                "in.out > age.x",
                 "in.out > strict.x",
                 "strict.y > double.x",
                 "at.out > flip.v",
@@ -1033,6 +1048,8 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("wrap", "any"),
                 ("peek", "y"),
                 ("fussy", "y"),
+                ("runs", "y"),
+                ("age", "y"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {

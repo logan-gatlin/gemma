@@ -27,7 +27,7 @@ export default {
     return heard && count !== null ? { levels: levels(heard, edgesOf(clamp(floor(count), 1, most))) } : null;
   },
   display(context) {
-    const { output } = context, list = output("levels");
+    const { outputs } = context, list = outputs.levels;
     const panel = instruments.face(width, height, p => {
       const { mint, grid } = instruments, foot = rim + room.h;
       p.well(0, 0, width, height);

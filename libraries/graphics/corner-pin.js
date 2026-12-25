@@ -97,7 +97,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config: { selected } } = context, image = ports.image.value, result = output("image"), locked = ports.corners.connected;
+    const { ports, outputs, config: { selected } } = context, image = ports.image.value, result = outputs.image, locked = ports.corners.connected;
     const given = instruments.sample(context, "corners"), frame = image && given && (!given.length || given.length > 3) && frameOf(image);
     const points = frame && cornersOf(given, image.texture), spots = frame && points.map(frame.at), fault = frame && !result && context.error;
     const pins = spots && spots.map(spot => {

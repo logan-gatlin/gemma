@@ -151,21 +151,21 @@ export default {
     const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
     return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
-  display({ config, ports, output, item }) {
+  display({ config, ports, outputs, allOutputs, item }) {
     const mapped = ports.depthMap.connected;
     const inputs = {
       camera: ports.camera.value, point: positionOf(ports.place.value), depthMap: ports.depthMap.value,
       depthMargin: ports.depthMargin.connected ? ports.depthMargin.value : config.depthMargin,
     };
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
-    const clear = camera !== null && isClear(inputs, mapped), seen = ready ? judged(camera, point, output("visible")) : null;
+    const clear = camera !== null && isClear(inputs, mapped), seen = ready ? judged(camera, point, outputs.visible) : null;
     const verdict = !mapped || !camera || clear ? undefined : [depthMap, inputs.depthMargin].includes(null) ? "—" : "Wrong map shape";
 
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
       finder(p, camera, { width, height: glass },
         view => mapped && clear && relief(p, inputs, view));
       if (!camera) return;
-      const visible = output.all("visible");
+      const visible = allOutputs.visible;
       const others = ports.place.all.map((place, i) => [positionOf(place), visible[i]]).filter(([point], i) => point && i !== item);
       mark(p, camera, others.map(([point, visible]) => judged(camera, point, visible)), 1);
       if (seen) mark(p, camera, [seen], 1.35);

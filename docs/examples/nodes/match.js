@@ -19,10 +19,10 @@ export default {
     if (inputs.text === null) return null;
     return { fits: new RegExp(config.pattern).test(inputs.text) };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
       ui.textLine("pattern"),
-      ui.ports(ui.readout(output("fits")), { input: "text", output: "fits" }),
+      ui.ports(ui.readout(outputs.fits), { input: "text", output: "fits" }),
     ];
   },
 };

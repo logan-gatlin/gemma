@@ -7,19 +7,18 @@ export default {
   accent: "#61e3c2",
   name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
-  stateful: true,
+  remembers: true,
   inputs: {
     trigger: input(boolean(), null, "Adds one each time this turns on."),
     reset: input(boolean(), false, "Goes back to 0 and stays there while this is on.", { role: "optional" }),
   },
   outputs: { total: output(number(), "The count so far.") },
-  execute({ inputs, previous, rises, rest }) {
-    rest();
+  execute({ inputs, previous, rises }) {
     const count = previous?.outputs.total ?? 0;
     return { total: inputs.reset ? 0 : count + (rises("trigger") ? 1 : 0) };
   },
-  display({ output }) {
-    const total = ui.readout(output("total"), { width: 166, height: 72, size: 38, format: "integer" });
+  display({ outputs }) {
+    const total = ui.readout(outputs.total, { width: 166, height: 72, size: 38, format: "integer" });
     return [instruments.mount(total, { trigger: 14, reset: 14 + instruments.jack }, { total: 36 })];
   },
 };

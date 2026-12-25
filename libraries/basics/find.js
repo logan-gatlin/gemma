@@ -38,9 +38,9 @@ export default {
   },
   outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),
-  display({ ports, output }) {
+  display({ ports, outputs }) {
     const { list, value } = ports, preview = !list.connected && !value.connected;
-    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value, itemOf(list.shape), value.value, output("index"));
+    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value, itemOf(list.shape), value.value, outputs.index);
     return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { index: slot })];
   },
 };

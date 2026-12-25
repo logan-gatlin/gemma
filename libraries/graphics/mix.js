@@ -68,7 +68,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, names = numbered(ports, "color"), { connected: wired, value: weights } = ports.weights;
+    const { ports, outputs, config } = context, names = numbered(ports, "color"), { connected: wired, value: weights } = ports.weights;
     const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
     const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
     const { numberText, colorHex } = instruments, known = shares.filter(share => share != null).length;
@@ -84,7 +84,7 @@ export default {
     });
     return [
       ui.column([...rows, ui.ports(instruments.fader({}), { input: "color" })], { gap: "joined" }),
-      ui.ports(lamp(names.length ? output("mixed") : null), { input: "weights", ...(names.length && { output: "mixed" }) }),
+      ui.ports(lamp(names.length ? outputs.mixed : null), { input: "weights", ...(names.length && { output: "mixed" }) }),
     ];
   },
   description: "Mix colors by their weights",

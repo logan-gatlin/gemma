@@ -58,7 +58,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, [position, spin, zoom] = ["position", "spin", "zoom"].map(key => instruments.sample(context, key));
+    const { ports, outputs } = context, image = ports.image.value, [position, spin, zoom] = ["position", "spin", "zoom"].map(key => instruments.sample(context, key));
     const shown = image && ![position, spin, zoom].includes(null) && stage(image, position, spin, zoom), { amber, ivory, mint } = instruments;
     const still = ports.position.connected, locked = ports.spin.connected && ports.zoom.connected;
     const handle = shown ? {
@@ -74,7 +74,7 @@ export default {
       grips: [instruments.grip(shown.middle, !still && "move"), instruments.grip(shown.knob, !locked && "pull")],
     } : {};
     return [
-      ui.ports(instruments.picturePanel(output("image"), { ...face, ...handle }), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image, { ...face, ...handle }), { input: "image", output: "image" }),
       ui.vector("position", ["X", "Y"], { unit: "px", step: 1 }),
       ui.number("spin", { unit: "°", step: 1 }),
       ui.number("zoom", { format: "percentage", min: 0 }),

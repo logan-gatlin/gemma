@@ -96,7 +96,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports, output } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
+    const { config, ports, outputs, allOutputs } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
     const size = { ...sheet, square: config.square }, to = view(size), wired = ports.progress.connected;
     const { line, place, length, fault } = path ? instruments.attempt(() => survey(path, at)) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
@@ -104,7 +104,7 @@ export default {
     const face = board({ ...size, note: !path && "—", fault }, p => {
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
-      const others = output.all("transform").filter((transform, i) => transform && i !== context.item);
+      const others = allOutputs.transform.filter((transform, i) => transform && i !== context.item);
       if (others.length) crowd(p, others, to);
       if (path === practice) p.veil({ ground: instruments.paper });
       if (!shown) return;
@@ -116,7 +116,7 @@ export default {
     }, shown ? [gp.div().id("carriage").absolute().left(spot.place[0] - 13).top(spot.place[1] - 13).size(26)
       .onDrag(!wired && ui.action("ride"))] : []);
 
-    const results = Object.fromEntries(lines.map(name => [name, output(name)]));
+    const results = Object.fromEntries(lines.map(name => [name, outputs[name]]));
     return [
       ui.ports(face, { input: "path" }),
       ui.number("progress", { format: "percentage", min: 0, max: 1, span: [0, 1] }),

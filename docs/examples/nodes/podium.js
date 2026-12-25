@@ -11,10 +11,10 @@ export default {
   execute({ inputs }) {
     return { names: Object.values(inputs).filter(name => name !== null) };
   },
-  display({ ports, output }) {
+  display({ ports, outputs }) {
     const rows = Object.entries(ports).map(([input, { value }]) =>
       ui.ports(ui.readout(value), { input }));
-    const all = ui.readout(output("names")?.join(", ") || null);
+    const all = ui.readout(outputs.names?.join(", ") || null);
     return [...rows, instruments.addInput("place"), ui.ports(all, { output: "names" })];
   },
 };

@@ -189,7 +189,8 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
   </svg>`,
-  stateful: true,
+  remembers: true,
+  everyTick: true,
   inputs: { image: input(texture(), null, "The moving picture to watch.") },
   outputs: { motionMap: output(texture(), "How far and which way each pixel moved.") },
   execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
@@ -206,8 +207,8 @@ export default {
     saveState({ levels, tick, moving: !!old });
     return motionOf(levels, old?.levels, image.texture);
   },
-  display({ ports, output, error }) {
-    const image = ports.image.value, motion = output("motionMap"), fault = motion ? mediaError(motion) : error;
+  display({ ports, outputs, error }) {
+    const image = ports.image.value, motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;
     const marks = motion && !fault ? arrows(motion) : [];
     return [
       ui.ports(instruments.picturePanel(image, {

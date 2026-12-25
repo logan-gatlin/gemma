@@ -66,7 +66,7 @@ export default {
   },
   display(context) {
     const { ports: { a, b }, config: { op } } = context;
-    const lamp = gate({ a: a.value, b: b.value, result: context.output("result"), op });
+    const lamp = gate({ a: a.value, b: b.value, result: context.outputs.result, op });
     return [
       instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { result: y }),
       ui.select("op", { options: ops }),

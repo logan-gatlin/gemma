@@ -22,9 +22,9 @@ export default {
     }
     return { places: createPoints(columns, { position, color, scale }) };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(ui.readout(output("places")?.length ?? "—"), { output: "places" }),
+      ui.ports(ui.readout(outputs.places?.length ?? "—"), { output: "places" }),
       ui.number("count", { min: 0, max: 10000, step: 1, format: "integer" }),
       ui.number("turns", { min: 0, step: 0.1 }),
     ];

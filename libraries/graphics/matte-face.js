@@ -27,8 +27,8 @@ const band = ui.number("edgeWidth", { format: "percentage", min: 0, max: widest,
 } });
 
 export function face(context, models) {
-  const { ports, busy, error, output } = context, { image, mask: rough } = ports;
-  const picture = output("image"), missing = ["image", ...rough.connected ? ["mask"] : [], "edgeWidth"].some(key => instruments.sample(context, key) == null);
+  const { ports, busy, error, outputs } = context, { image, mask: rough } = ports;
+  const picture = outputs.image, missing = ["image", ...rough.connected ? ["mask"] : [], "edgeWidth"].some(key => instruments.sample(context, key) == null);
   const damaged = [image, rough].map(({ value }) => value && mediaError(value)).find(Boolean);
   const ready = !missing && !damaged, running = ready && busy, idle = ready && !running && !picture;
   const files = ready && !picture ? absent(models, rough.connected, instruments.sample(context, "edgeWidth")) : [], fault = damaged ?? (idle && error || undefined);
@@ -39,7 +39,7 @@ export function face(context, models) {
       ui.ports(ui.row([
         ...rough.connected ? [picturePanel(rough.value, { ...small, fault: null })] : [],
         work(context, { files, idle, running, done: !!picture, width: narrow }),
-        picturePanel(output("mask"), { ...small, fault: null }),
+        picturePanel(outputs.mask, { ...small, fault: null }),
       ], { gap }), { input: "mask", output: "mask" }),
     ], { gap }),
     band,

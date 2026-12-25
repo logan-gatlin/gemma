@@ -79,7 +79,7 @@ const TRAIL: &str = "
     import { budget } from 'ROOT/libraries/graphics/pass.js';
     budget.card = 16 * 1024 * 1024;
     export default {
-        stateful: true, outputs: { image: texture(), taken: number() },
+        remembers: true, everyTick: true, outputs: { image: texture(), taken: number() },
         execute({ previous }) {
             const image = pass({ size: [256, 256], inputs: { image: previous?.outputs.image ?? null },
                 code: `fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }` });
@@ -94,7 +94,7 @@ const STAGE: &str = "
     let geometry;
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     export default {
-        stateful: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
+        everyTick: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
         execute({ tick }) {
             geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
@@ -116,7 +116,7 @@ const SWELL: &str = "
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
     export default {
-        stateful: true, outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
+        remembers: true, everyTick: true, outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
         execute({ previous }) {
             const swollen = last => computeColumns({
                 code, groups: 1, tables: [last ? columnOf(last, 'position') : new Float32Array(9)], columns: { position: 9 },

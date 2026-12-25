@@ -10,7 +10,7 @@ use std::{
 };
 
 const PAINT: &str =
-    "export default { stateful: true, outputs: { image: texture(18, 16) }, execute({ tick }) {
+    "export default { everyTick: true, outputs: { image: texture(18, 16) }, execute({ tick }) {
     const data = new Float16Array(18 * 16 * 4).fill(1);
     for (let i = 0; i < 288; i++) data[4 * i] = tick % 256 / 255, data[4 * i + 1] = 4.5;
     return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };

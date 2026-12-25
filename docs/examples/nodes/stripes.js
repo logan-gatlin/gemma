@@ -27,7 +27,7 @@ export default {
     return { image: createTexture({ width, height }, () => paint(count, color)) };
   },
   display(context) {
-    const panel = instruments.picturePanel(context.output("image"));
+    const panel = instruments.picturePanel(context.outputs.image);
     return [
       ui.ports(panel, { output: "image" }),
       ui.number("count", { min: 1, max: 40, step: 1 }),

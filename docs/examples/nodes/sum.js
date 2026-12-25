@@ -10,10 +10,10 @@ export default {
     if (!terms.length || terms.includes(null)) return null;
     return { sum: terms.reduce((sum, term) => sum + term) };
   },
-  display({ ports, output }) {
+  display({ ports, outputs }) {
     const rows = Object.entries(ports).map(([name, { value }]) =>
       ui.ports(ui.readout(value), { input: name }));
-    const sum = ui.readout(output("sum"), { size: 26 });
+    const sum = ui.readout(outputs.sum, { size: 26 });
     return [...rows, instruments.addInput("term"), ui.ports(sum, { output: "sum" })];
   },
 };

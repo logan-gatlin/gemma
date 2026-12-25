@@ -68,7 +68,7 @@ export default {
     return { left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };
   },
   display(context) {
-    const { output } = context, lanes = ["left", "right"].map(name => output(name));
+    const { outputs } = context, lanes = ["left", "right"].map(name => outputs[name]);
     const panel = instruments.face(width, 2 * lane, p => {
       const { mint, grid } = instruments;
       p.well(0, 0, width, 2 * lane);

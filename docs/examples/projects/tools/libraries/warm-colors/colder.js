@@ -13,5 +13,5 @@ export default {
     if (!inputs.color) return null;
     return { color: toward(inputs.color, [0.02, 0.2, 0.6], inputs.share) };
   },
-  display: [ui.readout(ui.output("color")), ui.number("share", { step: 0.01, min: 0, max: 1 })],
+  display: [ui.readout({ output: "color" }), ui.number("share", { step: 0.01, min: 0, max: 1 })],
 };

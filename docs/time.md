@@ -19,7 +19,7 @@ A node that has nothing new to do does not run. Its last values stay on its outp
 - when a value at one of its inputs changed,
 - when one of its settings changed,
 - on every tick, when it asked for the time during its last run,
-- on every tick, when it has a [memory](memory.md) and says so with `stateful: true`.
+- on every tick, when it says so with [`everyTick: true`](memory.md#everytick).
 
 ```node nodes/double value=21
 ```

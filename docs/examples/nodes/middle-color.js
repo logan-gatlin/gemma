@@ -17,9 +17,9 @@ export default {
     const parts = [red, green, blue].map(n => Math.min(1, display(n / opacity)));
     return { color: [...parts, opacity] };
   },
-  display({ output }) {
+  display({ outputs }) {
     const swatch = instruments.screen(60, p => {
-      const shade = output("color");
+      const shade = outputs.color;
       if (shade) p.swatch(shade, 6, 6, p.width - 12, p.height - 12);
       else p.note("—");
     });

@@ -50,12 +50,12 @@ export default {
       const { start, data: { key } } = event, spot = instruments.moveColor({ ...instruments.splitColor(start[key]), value: 1 }, event, "wheel", undefined, dial);
       return spot ? { [key]: instruments.joinColor(spot) } : {};
     },
-    slide: ({ data: { key }, ...event }) => ({ [key]: instruments.slide(event, event.start[key], { width: rail, min: -1, stops: [0] }) ?? event.start[key] }),
+    slide: ({ data: { key }, ...event }) => ({ [key]: instruments.slid(event, event.start[key], { width: rail, min: -1, stops: [0] }) ?? event.start[key] }),
   },
   display(context) {
-    const { ports, output } = context;
+    const { ports, outputs } = context;
     return [
-      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ...keys.map(key => {
         const level = levelOf(key), locked = ports[key].connected, driven = ports[level].connected, held = instruments.sample(context, key);
         const shown = held && { ...instruments.splitColor(held.slice(0, 3)), value: 1 };

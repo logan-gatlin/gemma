@@ -128,7 +128,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, image = ports.image.value, key = shown(config), locked = ports[key].connected;
+    const { ports, outputs, config } = context, image = ports.image.value, key = shown(config), locked = ports[key].connected;
     const curves = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]).filter(([, points]) => points).map(([key, points]) => [key, pointsOf(points)]));
     const points = curves[key], chosen = points && min(config.selected, points.length - 1), pins = points?.map(held) ?? [];
     const counts = image && mediaError(image) === null ? histogram(image, config.channel) : null;
@@ -151,7 +151,7 @@ export default {
     };
     const choice = ui.select("channel", { options: names, width: rail, pitch: seat });
     return [
-      ui.ports(instruments.picturePanel(output("image")), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ui.row([
         keys.reduce((part, input, i) => ui.ports(part, { input, at: (2 + (i + 0.5) * seat) / graph.height }), choice),
         ui.fixed(graph.width, graph.height, scope),

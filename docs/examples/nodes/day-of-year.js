@@ -16,7 +16,7 @@ export default {
     const past = (Date.UTC(config.year, config.month - 1, config.day) - begin) / day + 1;
     return { past, left: (end - begin) / day - past };
   },
-  display({ output }) {
+  display({ outputs }) {
     const whole = { format: "integer", label: "" };
     return [
       ui.row([
@@ -25,8 +25,8 @@ export default {
         ui.number("year", { ...whole, min: 1900, max: 2100, width: 84 }),
       ], { gap: "tight" }),
       ui.column([
-        ui.ports(ui.readout(output("past"), { height: 40 }), { output: "past" }),
-        ui.ports(ui.readout(output("left"), { height: 40 }), { output: "left" }),
+        ui.ports(ui.readout(outputs.past, { height: 40 }), { output: "past" }),
+        ui.ports(ui.readout(outputs.left, { height: 40 }), { output: "left" }),
       ], { gap: "joined" }),
     ];
   },

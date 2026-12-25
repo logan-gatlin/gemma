@@ -55,7 +55,7 @@ The node got a port on its right side. Pull a cable out of it to use the number 
 
 `display` makes the face of the node: what one sees and touches. It gives back a list, and the parts of the list stand below each other.
 
-`ui.readout` shows a text or a number that nobody can change. `ui.output("level")` is the newest value of the port `level`.
+`ui.readout` shows a text or a number that nobody can change. `{ output: "level" }` names the port, and the line shows its newest value.
 
 ## Let it move
 

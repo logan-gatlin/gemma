@@ -56,7 +56,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config: { fit } } = context, image = ports.image.value, result = output("image");
+    const { ports, outputs, config: { fit } } = context, image = ports.image.value, result = outputs.image;
     const [size, align] = ["size", "align"].map(key => instruments.sample(context, key));
     const whole = image && size && align && stage(pixels(image), pixels(size), fit, align);
     const loose = whole && fit !== "Stretch" && whole.room.some(Boolean), driven = ports.align.connected, { amber, ivory, mint } = instruments;

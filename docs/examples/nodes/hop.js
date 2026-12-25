@@ -7,7 +7,7 @@ export default {
   execute() {
     return { value: Math.floor(now()) % 2 ? 20 : 80 };
   },
-  display({ output }) {
-    return [ui.ports(ui.readout(output("value")), { output: "value" })];
+  display({ outputs }) {
+    return [ui.ports(ui.readout(outputs.value), { output: "value" })];
   },
 };

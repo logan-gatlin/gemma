@@ -102,7 +102,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config: { shape, stops } } = context, image = output("image"), extent = pixels(instruments.sample(context, "size"));
+    const { ports, outputs, config: { shape, stops } } = context, image = outputs.image, extent = pixels(instruments.sample(context, "size"));
     const values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
     const now = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), shade = ramp(values, stops);
     const shown = extent && shade && (shape === "Corners" || !keys.some(key => now[key] === null));

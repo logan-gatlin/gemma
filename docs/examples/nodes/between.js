@@ -20,7 +20,7 @@ export default {
       field("from"),
       field("to"),
       ui.number("share", { min: 0, max: 1, step: 0.01, span: [0, 1] }),
-      ui.readout(ui.output("color"), { height: 40 }),
+      ui.readout({ output: "color" }, { height: 40 }),
     ];
   },
 };

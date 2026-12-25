@@ -45,7 +45,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, motion = instruments.sample(context, "motion"), locked = ports.motion.connected;
+    const { ports, outputs } = context, image = ports.image.value, motion = instruments.sample(context, "motion"), locked = ports.motion.connected;
     const shown = image && motion && !motion.texture, [x, y] = middle, away = shown && tipOf(motion, image), color = locked ? instruments.mint : instruments.amber;
     const tip = shown && [x + away[0], y + away[1]], angle = shown && atan2(away[1], away[0]);
     const arrow = shown ? {
@@ -58,7 +58,7 @@ export default {
       grips: [instruments.grip(tip, !locked && "aim")],
     } : {};
     return [
-      ui.ports(instruments.picturePanel(output("image"), arrow), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(outputs.image, arrow), { input: "image", output: "image" }),
       motion?.texture ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { unit: "px", step: 1 }),
       ui.number("amount", { format: "percentage", min: 0 }),
     ];

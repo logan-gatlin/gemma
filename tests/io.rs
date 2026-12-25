@@ -99,7 +99,7 @@ fn async_writes_stay_in_order() {
         .register_at(
             "reader",
             r#"
-        export default {stateful:true,outputs:{n:number()},
+        export default {everyTick:true,outputs:{n:number()},
             execute:({tick})=>({n:tick ? Math.min(3,tick) : null})};
     "#,
             None,

@@ -68,7 +68,8 @@ The color of the sign, written as `"#ffb45f"`.
 | `validate` | what a setting may be | [Settings](settings.md#validate) |
 | `view` | the settings that change only the look of the face | [Settings](settings.md#view) |
 | `execute` | the work | [Execute](execute.md) |
-| `stateful` | whether it runs in every tick and remembers | [Memory](memory.md) |
+| `remembers` | whether it knows its last run | [Memory](memory.md) |
+| `everyTick` | whether it runs on every tick | [Memory](memory.md#everytick) |
 | `delay` | the input that says how long each result waits | [Memory](memory.md#delay) |
 | `connect` | a connection to something outside | [Live connections](live.md) |
 | `inFilm` | whether a node with `connect` works in a film | [Live connections](live.md#infilm) |
@@ -92,17 +93,17 @@ The color of the sign, written as `"#ffb45f"`.
 
 Some fields want opposite things. Gemma refuses the file and says which.
 
-- A node with `connect` can't be `stateful`, can't have a `delay`, and its `execute` can't be `async`.
+- A node with `connect` goes without `remembers`, `everyTick` and `delay`, and its `execute` can't be `async`.
 - `inFilm` is only for a node with `connect` and `execute`.
 - `delay`, `speaker`, `drives` and `saves` don't go with an `async execute`. Another node can do this part. Connect a Delay, a Speaker or a Save to an output, or a node of your own without `async`.
 - `restart` is only for an `async execute`.
-- `heavy` is only for a plain node. It doesn't go with `stateful`, `connect`, `delay`, `speaker`, `drives` and `saves`, and not with an `async execute`.
+- `heavy` is only for a plain node. It doesn't go with `remembers`, `everyTick`, `connect`, `delay`, `speaker`, `drives` and `saves`, and not with an `async execute`.
 
 ## A field that doesn't exist
 
 A field with a wrong name is a fault, not a field that nobody reads. When the name is close to a real one, Gemma asks.
 
 ```repair repairs/no-such-field
-Gemma refuses this file and says `statful: unknown property. Did you mean stateful?`.
+Gemma refuses this file and says `evryTick: unknown property. Did you mean everyTick?`.
 One letter is missing in the name of a field.
 ```

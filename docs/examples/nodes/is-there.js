@@ -8,9 +8,9 @@ export default {
   execute({ inputs }) {
     return { there: inputs.value !== null };
   },
-  display({ output }) {
+  display({ outputs }) {
     return [
-      ui.ports(ui.readout(output("there") ? "Yes" : "No"), {
+      ui.ports(ui.readout(outputs.there ? "Yes" : "No"), {
         input: "value",
         output: "there",
       }),

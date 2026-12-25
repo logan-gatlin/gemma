@@ -40,10 +40,10 @@ export default {
     }
     return counts;
   },
-  display({ output, preview }) {
+  display({ outputs, preview }) {
     return [
       ui.ports(chart(preview), { input: "numbers" }),
-      ui.ports(ui.readout(output("average")), { output: "average" }),
+      ui.ports(ui.readout(outputs.average), { output: "average" }),
     ];
   },
 };

@@ -2,8 +2,8 @@ import { number, ui } from "@gemma/core";
 
 export default {
   name: "Ticks",
-  stateful: true,
+  everyTick: true,
   outputs: { count: number() },
   execute: ({ tick }) => ({ count: tick }),
-  display: ({ output }) => [ui.readout(output("count"))],
+  display: ({ outputs }) => [ui.readout(outputs.count)],
 };

@@ -16,8 +16,8 @@ export default {
     const live = device && openLive(device);
     return live ? { image: live.picture } : null;
   },
-  display({ error, output, config: { device } }) {
-    const image = output("image");
+  display({ error, outputs, config: { device } }) {
+    const image = outputs.image;
     const panel = instruments.picturePanel(image, { width, height, foot, fault: device ? error : null, paint(p) {
       if (device) p.lamp(true, 16, base, 5, image ? mint : amber);
       if (image) p.text(instruments.extent(image), width - 10, base + 4, low, 11, "end");

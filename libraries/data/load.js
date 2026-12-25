@@ -56,8 +56,8 @@ export default {
     return { text };
   },
   display(context) {
-    const { ports, busy, report, output, error } = context, { mint, amber, red, low } = instruments;
-    const from = (instruments.sample(context, "from") ?? "").trim(), text = output("text"), web = isAddress(from), typed = !ports.from.connected;
+    const { ports, busy, report, outputs, error } = context, { mint, amber, red, low } = instruments;
+    const from = (instruments.sample(context, "from") ?? "").trim(), text = outputs.text, web = isAddress(from), typed = !ports.from.connected;
     const { at = null, since = null, now = at, trouble = error } = report ?? {}, failed = !!from && !busy && !!trouble;
     const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array(line.length).fill(mint) });
     const paper = instruments.face(width, height, p => {

@@ -841,7 +841,7 @@ async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
                 if (tries++ < 2) throw card.trouble('late', () => ++looks > 9);
                 return { tries };
             },
-            display: ({ output }) => [instruments.screen(100, p => p.note(output('tries') === null ? '—' : 'here'), 480)],
+            display: ({ outputs }) => [instruments.screen(100, p => p.note(outputs.tries === null ? '—' : 'here'), 480)],
         };";
     engine.register("shy", source).await.unwrap();
     let mut live = engine.live(&single("shy")).unwrap();
@@ -1052,7 +1052,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         assert!(error.contains(message), "{error}");
     }
     let late = "export default {
-        stateful: true, inputs: { list: vector() }, outputs: { last: number() },
+        everyTick: true, inputs: { list: vector() }, outputs: { last: number() },
         execute({ inputs: { list }, tick }) {
             if (tick === 5) list[900] = -1;
             return { last: list[900] };
@@ -1998,7 +1998,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
             if (!Object.isFrozen(config) || !Object.isFrozen(pos.shape)) throw Error("mutable");
             return [
               ui.field(gp.text([pos.connected, pos.shape.length, pos.value?.[0] ?? "empty"].join("/"))),
-              ui.row([ui.readout(ui.input("pos")),ui.readout(ui.output("scaled"))]),
+              ui.row([ui.readout({ input: "pos" }),ui.readout({ output: "scaled" })]),
               ui.number("gain",{min:0,max:1})
             ];
           },
@@ -2046,8 +2046,8 @@ async fn displays_follow_deliveries_without_advancing_the_graph() {
               delay: "wait", inputs: { wait: input(number(), 0.05), value: input(number(), 7) },
               outputs: { value: number() },
               execute: ({inputs}) => ({ value: inputs.value }),
-              display: ({ports, output}) => [
-                ui.field(gp.text([++draws, ports.value.value, output("value") ?? "empty"].join("/")))
+              display: ({ports, outputs}) => [
+                ui.field(gp.text([++draws, ports.value.value, outputs.value ?? "empty"].join("/")))
               ]
             }"#,
         )
@@ -2087,7 +2087,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         export default {
           inputs: () => ({ value: number() }),
           outputs: () => ({ echo: number() }),
-          display: ({ output }) => [ui.field(gp.text(output("echo")))],
+          display: ({ outputs }) => [ui.field(gp.text(outputs.echo))],
           execute: ({ inputs: { value } }) => ({ echo: value })
         }"#,
         )
@@ -2196,7 +2196,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
         let calls = 0;
         export default {
           config:{}, inputs:()=>({}), outputs:()=>({unused:"number",level:"number"}),
-          display() { return [ui.field(gp.text(++calls)), ui.readout(ui.output("level"))]; },
+          display() { return [ui.field(gp.text(++calls)), ui.readout({ output: "level" })]; },
           execute() { return {unused:42, level:performance.now()}; }
         }"#,
         )
@@ -2278,7 +2278,7 @@ async fn a_widget_can_align_both_ports() {
             r#"
         export default {
           config: {}, inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
-          display: () => [ui.ports(ui.readout(ui.output("x")), { input: "x", output: "x" })],
+          display: () => [ui.ports(ui.readout({ output: "x" }), { input: "x", output: "x" })],
           execute: () => ({ x: [1, 2] })
         }"#,
         )
@@ -2700,6 +2700,11 @@ async fn authoring_errors_suggest_a_fix_at_the_offending_field() {
             "outputs: { x: number() }, execute: () => ({ x: 'oops' })",
             "outputs.x",
         ),
+        (
+            "flag",
+            "everyTick: true, execute({ tick, saveState }) {}",
+            "saveState: write remembers: true into the node to get it",
+        ),
     ] {
         engine
             .register(kind, format!("export default {{ {body} }}"))
@@ -2788,9 +2793,9 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
             r#"export default {
         outputs: { a: number(), b: number(), c: number() },
         display: [
-            ui.readout(ui.output("a")), ui.readout(ui.output("a")),
-            ui.readout(ui.output("b")), ui.ports(ui.field(gp.text("label")), { output: "b" }),
-            ui.row([ui.readout(ui.output("c"))]),
+            ui.readout({ output: "a" }), ui.readout({ output: "a" }),
+            ui.readout({ output: "b" }), ui.ports(ui.field(gp.text("label")), { output: "b" }),
+            ui.row([ui.readout({ output: "c" })]),
         ]
     }"#,
         )
@@ -2816,19 +2821,19 @@ async fn counted() -> (Engine, Graph) {
         (
             "source",
             r#"let asked = 0; export default {
-                config:{n:2, die:false}, stateful:true,
+                config:{n:2, die:false}, remembers:true, everyTick:true,
                 outputs({config}) { asked++; return {v:vector(config.n), asked:number(), runs:number()} },
                 execute({config, previous}) {
                     if (config.die) process.exit(3);
                     return {v:Array(config.n).fill(config.n), asked, runs:(previous?.outputs.runs ?? 0) + 1};
                 },
-                display: () => [ui.output("runs")],
+                display: () => [ui.readout({ output: "runs" })],
             }"#,
         ),
         (
             "pass",
             r#"let asked = 0; export default {
-                stateful:true, inputs:{v:vector()},
+                everyTick:true, inputs:{v:vector()},
                 outputs({shapes}) { asked++; return {v:shapes.v, asked:number()} },
                 execute: ({inputs}) => ({v:inputs.v, asked}),
                 display: ({ports}) => [ui.field(gp.text(JSON.stringify([ports.v.shape, ports.v.value])))],
@@ -3000,7 +3005,7 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
         (
             "keep",
             "export default {
-                stateful: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ x: shapes.x }),
+                remembers: true, everyTick: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ x: shapes.x }),
                 execute: ({ inputs, previous }) => ({ x: inputs.x ?? previous?.outputs.x ?? null }),
             }",
         ),

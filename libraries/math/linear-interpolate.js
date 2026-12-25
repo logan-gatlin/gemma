@@ -31,7 +31,7 @@ export default {
   labels: { inputs: ends },
   execute: ({ inputs }) => ({ result: remap(inputs) }),
   display(context) {
-    const progress = context.ports.progress.value, result = context.output("result");
+    const progress = context.ports.progress.value, result = context.outputs.result;
     return [rangePanel(context, { given: "progress", first: "toLow", last: "toHigh" }, { value: progress, result, part: result === null ? null : progress })];
   },
 };
