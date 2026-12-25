@@ -1,5 +1,5 @@
 use super::{
-    instruments::{DETAIL_RADIUS, IVORY, MINT, ramp},
+    instruments::{DETAIL_RADIUS, IVORY, MINT, RED, ramp},
     marks::{Outline, Pen, Shape, stroke},
     *,
 };

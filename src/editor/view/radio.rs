@@ -7,7 +7,10 @@ use super::{
     flower::HUB,
     instruments::{CONTROL_RADIUS, shadow},
     menu::{Choice, Whose},
-    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink},
+    palette::{
+        ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, GREEN, INK, LOW, MIST, ORANGE, PINK, PRESS,
+        RED, ROYAL, SKY, SMALL_WORD, VIOLET, WORD, YELLOW, blend, ink,
+    },
     *,
 };
 use crate::editor::{
@@ -83,6 +86,10 @@ fn tone(shape: &Shape) -> u32 {
         },
         Shape::Any | Shape::One | Shape::Record { .. } | Shape::Tuple { .. } => ORANGE,
     }
+}
+
+fn on_cream(tone: u32) -> u32 {
+    if tone == CREAM { CARDBOARD } else { tone }
 }
 
 fn disc(icon: Option<&str>, color: u32, size: f32) -> Div {

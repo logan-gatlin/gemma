@@ -1,12 +1,11 @@
 use super::{
-    palette::{CHALK, GLOW, PATCH},
+    palette::{CHALK, GLOW},
     *,
 };
 use gpui::RenderImage;
 use std::sync::{Arc, LazyLock};
 
-const DUSK: u32 = 0x05101f66;
-const SHADE: u32 = 0x05101f;
+const SHADOW: u32 = 0x05101f66;
 const DEEP: [f32; 3] = [11., 40., 77.];
 const PALE: [f32; 3] = [26., 74., 124.];
 const WASH: gpui::Size<u32> = gpui::Size {
@@ -29,14 +28,6 @@ pub(super) fn chosen(scale: f32) -> gpui::Hsla {
 
 pub(super) fn lit() -> gpui::Hsla {
     gpui::Hsla::from(rgb(CHALK)).opacity(0.14)
-}
-
-pub(super) fn line() -> gpui::Hsla {
-    gpui::Hsla::from(rgb(CHALK)).opacity(0.3)
-}
-
-pub(super) fn patch(on: Div) -> Div {
-    on.bg(rgb(PATCH)).border_color(line())
 }
 
 fn hash(x: u32, y: u32) -> f32 {
@@ -221,7 +212,7 @@ fn ruled(pan: Pos, scale: f32) -> Div {
 pub(super) fn sheet(pan: Pos, scale: f32, inside: bool) -> Div {
     blank(pan, scale)
         .when(inside, |s| {
-            s.child(div().absolute().size_full().bg(rgba(DUSK)))
+            s.child(div().absolute().size_full().bg(rgba(SHADOW)))
         })
         .child(ruled(pan, scale))
 }
@@ -234,17 +225,6 @@ pub(super) fn scrap() -> Div {
     div().absolute().size_full().overflow_hidden().child(sheet(
         pos(GRID * 0.5, GRID * 0.5),
         0.75,
-        false,
+        true,
     ))
-}
-
-pub(super) fn lip(offset: f32) -> Div {
-    let shade = ((offset / 24.).clamp(0., 1.) * 0x99 as f32) as u32;
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .h(px(18.))
-        .bg(palette::fade(180., SHADE << 8 | shade, SHADE << 8))
 }

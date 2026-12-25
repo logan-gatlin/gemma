@@ -6729,6 +6729,10 @@ impl Window {
             }
             PlatformInput::MouseExited(mouse_exited) => {
                 self.modifiers = mouse_exited.modifiers;
+                if mouse_exited.pressed_button.is_none() {
+                    self.mouse_position = point(px(-1.), px(-1.));
+                    self.refresh();
+                }
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {

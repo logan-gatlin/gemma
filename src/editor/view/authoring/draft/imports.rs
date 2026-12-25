@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    super::super::palette::{CREASE, ORANGE, PRESS, WORD, YELLOW},
+    *,
+};
 use crate::editor::{
     packages::{Import, imports},
     stash::nodes::SHELF,
@@ -68,92 +71,74 @@ impl Draft {
         &self,
         result: &Result<Vec<Import>, String>,
         cx: &Context<Self>,
-    ) -> impl IntoElement {
-        let mut list = column()
-            .gap(px(5.))
-            .py(px(8.))
-            .px(px(14.))
-            .border_t_1()
-            .border_color(rgb(EDGE))
-            .text_size(px(13.))
-            .flex_none();
-        list = list.child(
-            row()
-                .child(
-                    label(if self.installing {
-                        "Installing…"
-                    } else {
-                        "Imports"
-                    })
-                    .flex_1(),
-                )
-                .child(cross(TEXT, cx, |this: &mut Self, _, _| this.imports = None)),
-        );
-        match result {
-            Err(e) => list = list.child(muted(e)),
-            Ok(entries) if entries.is_empty() => {
-                list = list.child(muted("No static imports found"))
-            }
+    ) -> impl IntoElement + use<> {
+        let head = if self.installing {
+            "Installing…"
+        } else {
+            "Imports"
+        };
+        let lines = match result {
+            Err(error) => vec![said(error)],
+            Ok(entries) if entries.is_empty() => vec![said("Nothing is imported here.")],
             Ok(entries) => {
-                for import in entries {
-                    let mut line = row()
-                        .gap(px(10.))
-                        .flex_none()
-                        .child(label(&import.specifier).min_w_0().truncate());
-                    if import.builtin {
-                        line = line.child(muted("Runtime"));
-                    } else if let Some(file) = &import.path {
-                        let path = file.clone();
-                        let root = &self.origin.as_ref().unwrap().root;
-                        line = line
-                            .child(
-                                muted(
-                                    file.strip_prefix(root)
-                                        .unwrap_or(file)
-                                        .display()
-                                        .to_string(),
-                                )
-                                .flex_1()
-                                .truncate(),
-                            )
-                            .child(button(
-                                "Open",
-                                palette::CREASE,
-                                cx,
-                                move |_: &mut Self, _, cx| {
-                                    cx.emit(DraftEvent::Open(path.clone()));
-                                },
-                            ));
-                    } else {
-                        line = line.child(muted("Unresolved").text_color(rgb(AMBER)).flex_1());
-                        if let Some(spec) = import
-                            .name
-                            .clone()
-                            .filter(|s| gemma::project::package_name(s))
-                            && self.writable()
-                            && !self.installing
-                            && self.origin.as_ref().is_some_and(|o| o.owner != SHELF)
-                        {
-                            let owner = self.origin.as_ref().unwrap().owner.clone();
-                            let target = if owner.is_empty() { "project" } else { &owner };
-                            let text = format!("Install {spec} into {target}");
-                            line = line.child(button(
-                                text,
-                                palette::CREASE,
-                                cx,
-                                move |_: &mut Self, _, cx| {
-                                    cx.emit(DraftEvent::Install {
-                                        owner: owner.clone(),
-                                        spec: spec.clone(),
-                                    });
-                                },
-                            ));
-                        }
-                    }
-                    list = list.child(line);
-                }
+                let entries = entries.iter();
+                entries.map(|import| self.import(import, cx)).collect()
             }
+        };
+        slip()
+            .w(px(440.))
+            .max_h(px(360.))
+            .p(px(16.))
+            .gap(px(8.))
+            .child(headline(head))
+            .children(lines)
+            .id("draft-imports")
+            .overflow_y_scroll()
+    }
+
+    fn import(&self, import: &Import, cx: &Context<Self>) -> Div {
+        let name = bold(import.specifier.clone(), WORD)
+            .flex_none()
+            .max_w(px(180.));
+        let line = row()
+            .flex_none()
+            .h(px(PRESS))
+            .gap(px(10.))
+            .child(one_line(name));
+        if import.builtin {
+            return line.child(said("Built in"));
         }
-        list.id("draft-imports").max_h(px(175.)).overflow_y_scroll()
+        if let Some(file) = &import.path {
+            let path = file.clone();
+            let name = file.file_name().unwrap_or_default();
+            let folder = file.parent().and_then(Path::file_name);
+            let place = Path::new(folder.unwrap_or_default()).join(name);
+            let open = button("Open", CREASE, cx, move |_: &mut Self, _, cx| {
+                cx.emit(DraftEvent::Open(path.clone()));
+            });
+            let place = one_line(said(place.display().to_string()));
+            return line.child(place.flex_1()).child(open);
+        }
+        let owner = self.origin.as_ref().map_or(SHELF, |origin| &origin.owner);
+        let installs = self.writable() && !self.installing && owner != SHELF;
+        let spec = import.name.clone().filter(|name| {
+            let valid = gemma::project::package_name(name);
+            valid && installs
+        });
+        let owner = owner.to_owned();
+        let install = spec.map(|spec| {
+            button("Install", YELLOW, cx, move |_: &mut Self, _, cx| {
+                cx.emit(DraftEvent::Install {
+                    owner: owner.clone(),
+                    spec: spec.clone(),
+                });
+            })
+        });
+        let missing = row()
+            .flex_1()
+            .gap(px(8.))
+            .child(dot(ORANGE))
+            .child("Not found");
+        line.child(missing).children(install)
     }
 }

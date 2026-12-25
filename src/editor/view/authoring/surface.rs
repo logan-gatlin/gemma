@@ -1,4 +1,8 @@
-use super::{buffer::Buffer, *};
+use super::{
+    super::palette::{CHALK, CREAM, RED, SKY},
+    buffer::Buffer,
+    *,
+};
 use gpui::{
     App, ContentMask, Font, IndentAdjustment, LineFragment, ShapedLine, TextAlign, TextRun,
 };
@@ -9,6 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 const INSET_Y: Pixels = px(8.);
 const RIGHT: Pixels = px(22.);
 const ACTIVE: u32 = 0x1b2532;
+const NUMBER: u32 = 0x5d6675;
 
 static SYNTAX: LazyLock<HighlightTheme> = LazyLock::new(|| {
     let mut theme = HighlightTheme::default_dark().as_ref().clone();
@@ -286,14 +291,14 @@ impl Surface {
                 for (part, style) in syntax.styles(&(start..end), &*SYNTAX) {
                     let len = part.len() + tabs.partition_point(|&i| i < part.end)
                         - tabs.partition_point(|&i| i < part.start);
-                    let mut run = self.run(len, TEXT);
+                    let mut run = self.run(len, CHALK);
                     if let Some(color) = style.color {
                         run.color = color;
                     }
                     runs.push(run);
                 }
             } else {
-                runs.push(self.run(value.len(), TEXT));
+                runs.push(self.run(value.len(), CHALK));
             }
             let old = self.visible.get(&row).and_then(|l| l.spans.get(index));
             let shaped = match old {
@@ -598,9 +603,9 @@ impl Surface {
                     let color = if error {
                         RED
                     } else if active {
-                        BLUE
+                        SKY
                     } else {
-                        DIM
+                        NUMBER
                     };
                     let run = self.run(number.len(), color);
                     let label = window.text_system().shape_line(
@@ -660,7 +665,7 @@ impl Surface {
                 }
                 mark(&range, 0x284f79, false, window);
                 if let Some(marked) = &buffer.marked {
-                    mark(marked, BLUE, true, window);
+                    mark(marked, SKY, true, window);
                 }
                 line.paint(origin, self.height, window, cx);
                 if error && let Some(offset) = diagnostic {
@@ -674,7 +679,7 @@ impl Surface {
                     let pos = origin + point(line.x(selection.head).round(), px(2.));
                     window.paint_quad(fill(
                         Bounds::new(pos, size(px(2.), self.height - px(4.))),
-                        rgb(TEXT),
+                        rgb(CREAM),
                     ));
                 }
             });

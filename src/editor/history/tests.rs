@@ -317,6 +317,21 @@ async fn closed_ports_come_back_with_their_card_and_closing_one_is_a_step() {
 }
 
 #[tokio::test]
+async fn cards_carried_through_a_project_leave_its_redo() {
+    let mut desk = Desk::new().await;
+    desk.add("number").await;
+    let two = desk.add("math").await;
+    desk.go(Way::Undo).await;
+    desk.history.lay_aside();
+    desk.add("number").await;
+    desk.go(Way::Undo).await;
+    desk.history.forget_undone();
+    desk.go(Way::Redo).await;
+    assert!(desk.worker.snapshot.node(&two).is_some());
+    assert_eq!(desk.steps(), [2, 0]);
+}
+
+#[tokio::test]
 async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     let mut desk = Desk::new().await;
     let mut pictures = vec![desk.picture()];

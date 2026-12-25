@@ -382,6 +382,7 @@ pub struct Editor {
     selected_wire: Option<Connection>,
     hovered_wire: Option<Connection>,
     hovered_port: Option<Socket>,
+    away: bool,
     hovered_since: std::time::Instant,
     controls: controls::Controls,
     hands: view::Hands,
@@ -525,8 +526,9 @@ impl Editor {
                         if editor.files.running.is_none() {
                             editor.worker.sleep();
                         }
-                        editor
-                            .advance_files(cx)
+                        let arrival = editor.advance_files(cx);
+                        editor.answer_rename(cx);
+                        arrival
                             .map(|arrival| (editor.turn_to(arrival, window, cx), editor.worker.forward()))
                     }) {
                     Ok(None) => (),
@@ -560,6 +562,7 @@ impl Editor {
             selected_wire: None,
             hovered_wire: None,
             hovered_port: None,
+            away: false,
             hovered_since: std::time::Instant::now(),
             controls: Default::default(),
             hands: Default::default(),
@@ -1575,7 +1578,8 @@ impl Editor {
     fn update_hover(&mut self) -> bool {
         let mut port = None;
         let mut wire = None;
-        if self.drag.is_none()
+        if !self.away
+            && self.drag.is_none()
             && self.wire_source.is_none()
             && self.picker.is_none()
             && !self.shows_choices()
@@ -1603,7 +1607,15 @@ impl Editor {
         repaint
     }
 
+    fn pointer_left(&mut self, cx: &mut Context<Self>) {
+        self.away = true;
+        if self.update_hover() {
+            self.redraw(cx);
+        }
+    }
+
     fn hover(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.away = false;
         if self.shows_choices() {
             return self.point_at_tile(e.position, e.pressed_button, cx);
         }

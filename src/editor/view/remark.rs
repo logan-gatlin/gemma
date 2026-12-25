@@ -21,6 +21,10 @@ pub(in crate::editor) struct Remark {
 }
 
 impl Remark {
+    pub fn stays(&self) -> bool {
+        self.end.is_none()
+    }
+
     pub fn refusal(&self) -> Option<&str> {
         self.refused.then_some(&self.note.text)
     }
@@ -72,21 +76,32 @@ impl Editor {
         note: impl Into<Note>,
         cx: &mut Context<Self>,
     ) {
-        let note = note.into();
-        let shown = SHOWN * if note.trashed.is_some() { 2 } else { 1 };
-        let end = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(shown).await;
-            let _ = this.update(cx, Self::close_remark);
-        });
         self.remark = Some(Remark {
             at: at.into(),
-            note,
+            note: note.into(),
             cards: vec![],
             ways: vec![],
-            end: Some(end),
+            end: Some(Task::ready(())),
             refused: false,
             step: self.history.last(),
         });
+        self.time_remark(cx);
+    }
+
+    pub(super) fn time_remark(&mut self, cx: &mut Context<Self>) {
+        let Some(remark) = self.remark.as_mut().filter(|remark| !remark.stays()) else {
+            return;
+        };
+        let lasts = remark.note.trashed.is_some();
+        remark.end = Some(cx.spawn(async move |this, cx| {
+            let shown = SHOWN * if lasts { 2 } else { 1 };
+            cx.background_executor().timer(shown).await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.hidden {
+                    this.close_remark(cx);
+                }
+            });
+        }));
     }
 
     fn close_remark(&mut self, cx: &mut Context<Self>) {
@@ -152,8 +167,10 @@ impl Editor {
                 cx.notify();
             }
         };
-        let look =
-            (!remark.note.cards.is_empty()).then(|| button("Show it", CREASE, cx, look).occlude());
+        let look = (!remark.note.cards.is_empty()).then(|| {
+            let face = if lasts { CREASE } else { YELLOW };
+            button("Show it", face, cx, look).occlude()
+        });
         let ways = remark.ways.iter().enumerate().map(|(at, &way)| {
             let face = if at == 0 { YELLOW } else { CREASE };
             button(way.name(), face, cx, move |this: &mut Self, window, cx| {

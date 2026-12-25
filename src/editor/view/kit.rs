@@ -1,26 +1,15 @@
 use super::{
     palette::{
         ASH, CORNER, CREAM, CREASE, DROP_DARK, FADED, FIELD, HEADING, INK, LOW, ORANGE, PRESS,
-        ROYAL, SAYING, SLIP, TOP, WORD, blend,
+        ROYAL, SAYING, SHADE, SLIP, TOP, WORD, blend,
     },
     *,
 };
-pub(super) use gemma::ui_metrics::{AMBER, MINT, RED};
 use gpui::{App, BoxShadow, Entity, SharedString};
 use gpui_component::{
     Theme, ThemeMode,
     input::{Input, InputState},
 };
-
-pub(super) const BG: u32 = 0x101216;
-pub(super) const PANEL: u32 = 0x191c22;
-pub(super) const LIT: u32 = 0x2d333e;
-pub(super) const EDGE: u32 = 0x38404d;
-pub(super) const DIM: u32 = 0x5d6675;
-pub(super) const MUTED: u32 = 0xa1a9b9;
-pub(super) const TEXT: u32 = 0xf1f4fa;
-pub(super) const BLUE: u32 = 0x75baff;
-pub(super) const VEIL: u32 = 0x06090ebd;
 
 impl Editor {
     pub(super) fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
@@ -46,28 +35,6 @@ pub(super) fn row() -> Div {
 
 pub(super) fn column() -> Div {
     div().flex().flex_col()
-}
-
-pub(super) fn label(text: impl Into<String>) -> Div {
-    div().font_weight(FontWeight::SEMIBOLD).child(text.into())
-}
-
-pub(super) fn muted(text: impl Into<String>) -> Div {
-    div()
-        .text_size(px(12.))
-        .text_color(rgb(MUTED))
-        .child(text.into())
-}
-
-pub(super) fn sheet() -> Div {
-    column()
-        .rounded(px(10.))
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(EDGE))
-        .shadow_lg()
-        .text_size(px(13.))
-        .occlude()
 }
 
 pub(super) fn one_line(text: Div) -> Div {
@@ -142,6 +109,20 @@ pub(super) fn quiet_button<T: 'static>(
         .on_mouse_down(MouseButton::Left, pressed(cx, press))
 }
 
+pub(super) fn switch<T: 'static>(
+    text: impl Into<String>,
+    on: bool,
+    cx: &Context<T>,
+    press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Div {
+    let switch = quiet_button(text, cx, press);
+    switch.when(on, |s| {
+        s.bg(rgb(INK))
+            .text_color(rgb(CREAM))
+            .hover(|s| s.bg(rgb(SHADE)))
+    })
+}
+
 pub(super) fn dead_button(text: impl Into<String>) -> Div {
     pill(text).cursor_default().text_color(rgb(FADED))
 }
@@ -155,6 +136,25 @@ pub(super) fn cross<T: 'static>(
     cx: &Context<T>,
     press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Div {
+    round("close.svg", 9., ink, cx, press)
+}
+
+pub(super) fn icon_button<T: 'static>(
+    name: &'static str,
+    size: f32,
+    cx: &Context<T>,
+    press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Div {
+    round(name, size, INK, cx, press).size(px(PRESS))
+}
+
+fn round<T: 'static>(
+    name: &'static str,
+    size: f32,
+    ink: u32,
+    cx: &Context<T>,
+    press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
+) -> Div {
     row()
         .flex_none()
         .justify_center()
@@ -162,7 +162,7 @@ pub(super) fn cross<T: 'static>(
         .rounded_full()
         .hover(move |s| s.bg(gpui::Hsla::from(rgb(ink)).opacity(0.18)))
         .cursor_pointer()
-        .child(symbol("close.svg", px(9.), ink))
+        .child(symbol(name, px(size), ink))
         .on_mouse_down(MouseButton::Left, pressed(cx, press))
 }
 
@@ -220,8 +220,13 @@ fn line(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) ->
             .child(one_line(div()).child(hint))
     });
     let line = if live {
-        let look = |line: Input| line.pl_0().pr_0().text_size(px(SAYING));
-        written_line(input, |line| look(line).text_color(rgb(INK)))
+        let look = |line: Input| {
+            line.pl_0()
+                .pr_0()
+                .text_size(px(SAYING))
+                .text_color(rgb(INK))
+        };
+        written_line(input, look)
     } else {
         one_line(div()).child(text)
     };
@@ -246,13 +251,15 @@ pub(super) fn search<T: 'static>(
         .children(clears.then(|| cross(INK, cx, clear).mr(px(-6.))))
 }
 
-pub(super) fn top_row() -> Div {
+pub(super) fn top_row(cx: &App) -> Div {
+    let bar = if tabs::opened(cx).is_empty() { 0. } else { BAR };
     row()
         .absolute()
-        .top(px(BAR))
+        .top_0()
         .left_0()
         .right_0()
-        .h(px(TOP))
+        .h(px(BAR + TOP))
+        .pt(px(bar))
         .gap(px(8.))
         .bg(rgb(CREAM))
         .text_color(rgb(INK))
@@ -261,10 +268,11 @@ pub(super) fn top_row() -> Div {
 }
 
 pub(super) fn slip() -> Div {
+    let rim = BoxShadow::new(px(0.), px(1.5), dark()).spread_radius(px(LOW - 1.5));
     column()
         .rounded(px(SLIP))
         .bg(rgb(CREAM))
-        .shadow(cast(LOW))
+        .shadow(vec![rim])
         .text_color(rgb(INK))
         .text_size(px(SAYING))
         .occlude()
@@ -333,7 +341,9 @@ pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + us
 }
 
 pub(super) fn complaint(why: &str) -> Div {
-    label(why.to_owned()).text_color(rgb(RED))
+    let sign = dot(palette::RED).size(px(7.)).mt(px(5.));
+    let why = div().min_w_0().child(why.to_owned());
+    row().items_start().gap(px(7.)).child(sign).child(why)
 }
 
 pub(super) fn tip() -> Div {

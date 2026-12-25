@@ -160,7 +160,10 @@ impl Editor {
     pub(super) fn take_in_hand(&mut self, hand: Handful, pointer: Pos) {
         self.pointer = pointer;
         match Workspace::parse(hand.clip.as_bytes()) {
-            Ok(clip) => self.bring("paste", clip, vec![], Aim::Hand(hand.grip)),
+            Ok(clip) => {
+                self.history.lay_aside();
+                self.bring("paste", clip, vec![], Aim::Hand(hand.grip));
+            }
             Err(error) => return self.refuse(error),
         }
         self.hand = Some(hand);

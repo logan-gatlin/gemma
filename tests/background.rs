@@ -1438,6 +1438,29 @@ fn idle_threads_stay_open_however_many_nodes_take_turns() {
 }
 
 #[test]
+fn an_ended_thread_leaves_no_file_open() {
+    let lab = Lab::new();
+    let job = |name: &str| {
+        format!(
+            "import {{ readdirSync, readlinkSync }} from 'node:fs';
+            const link = id => {{ try {{ return readlinkSync('/proc/self/fd/' + id); }} catch {{ return ''; }} }};
+            export default {{ outputs: {{ {name}: number() }}, async execute() {{
+                return {{ {name}: readdirSync('/proc/self/fd').map(link).filter(file => file.includes('/task/')).length }};
+            }} }}"
+        )
+    };
+    let graph = |kind: &str| json!({"nodes":[{"id":"job","kind":kind}]});
+    let mut live = lab.live(&[("a", &job("a")), ("b", &job("b"))], graph("a"));
+    for kind in ["a", "b", "a", "b", "a", "b"] {
+        live.update(graph(kind));
+        live.step();
+        live.settle();
+        let open = live.read("job")[kind].as_u64();
+        assert!(open.is_some_and(|open| open <= 1), "{open:?} files");
+    }
+}
+
+#[test]
 fn native_work_ends_before_its_thread_and_holds_up_no_other() {
     let lab = Lab::new();
     let job = format!(

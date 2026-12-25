@@ -178,12 +178,13 @@ Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => cal
 const LATE = "ERR_SCRIPT_EXECUTION_TIMEOUT";
 function starvation() {
   if (process.platform !== "linux") return () => 0;
+  const path = "/proc/thread-self/schedstat", text = Buffer.alloc(64);
   let file;
-  const text = Buffer.alloc(64);
+  const kept = () => text.latin1Slice(0, readSync(file ??= openSync(path, "r"), text, 0, 64, 0));
+  const read = Bun.isMainThread ? kept : () => readFileSync(path, "latin1");
   return () => {
     try {
-      file ??= openSync("/proc/thread-self/schedstat", "r");
-      return Number(text.latin1Slice(0, readSync(file, text, 0, 64, 0)).split(" ")[1]) / 1e6;
+      return Number(read().split(" ")[1]) / 1e6;
     } catch {
       return 0;
     }

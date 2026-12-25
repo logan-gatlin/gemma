@@ -156,7 +156,7 @@ impl Editor {
         let channel = self.tuned_to(card)?;
         let sender = &graph.sender(&channel.id)?.id;
         let color = match self.tone_of(&channel.id) {
-            DEAD => MUTED,
+            DEAD => MIST,
             color => color,
         };
         let all = graph.receivers(&channel.id).map(|node| node.id.as_str());
@@ -286,17 +286,24 @@ impl Editor {
                 (_, _, Side::Down) => "Further down".into(),
             };
             let color = tag.color;
-            let sign = paper::patch(column())
+            let place = one_line(div()).text_size(px(SMALL_WORD)).child(place);
+            let words = column()
+                .min_w_0()
+                .child(one_line(bold(name, WORD)))
+                .child(place.text_color(rgb(FADED)));
+            let sign = row()
                 .id(("beam", at))
                 .occlude()
-                .justify_center()
-                .px(px(10.))
-                .rounded(px(8.))
-                .border_1()
-                .border_color(rgb(color))
+                .px(px(12.))
+                .gap(px(10.))
+                .rounded(px(CORNER))
+                .bg(rgb(CREAM))
+                .shadow(cast(LOW))
+                .text_color(rgb(INK))
                 .cursor_pointer()
-                .child(one_line(label(name)).text_size(px(13.)))
-                .child(one_line(muted(place)).text_size(px(11.)))
+                .hover(|s| s.bg(rgb(CREASE)))
+                .child(dot(on_cream(color)))
+                .child(words)
                 .on_hover(cx.listener(|this, over: &bool, _, cx| {
                     this.canvas.beams.held = *over;
                     this.redraw(cx);

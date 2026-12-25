@@ -391,12 +391,13 @@ impl Worker {
                 let renamed = std::mem::take(&mut file.away);
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
-                    if renamed && made.path.ends_with("workspace.json") {
-                        let folder = |path: &Path| path.parent().map(Path::to_owned);
-                        self.moved = folder(&file.path).zip(folder(&made.path));
-                    }
-                    if let Some((from, to)) = &self.moved {
-                        file.root = moved(&file.root, from, to);
+                    let folder = |path: &Path| path.parent().map(Path::to_owned);
+                    let step = folder(&file.path).zip(folder(&made.path));
+                    let step = step.filter(|_| renamed && made.path.ends_with("workspace.json"));
+                    if let Some((from, to)) = step {
+                        file.root = moved(&file.root, &from, &to);
+                        let from = self.moved.take().map_or(from, |(first, _)| first);
+                        self.moved = Some((from, to));
                     }
                     file.path = made.path;
                     self.project_warning = None;

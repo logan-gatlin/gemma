@@ -15,12 +15,12 @@ pub(super) struct Checker {
 }
 
 impl Checker {
-    pub fn says(&self) -> Option<(&'static str, u32)> {
+    pub fn says(&self) -> Option<bool> {
         match self {
             Self {
                 waiting: Some(_), ..
-            } => Some(("Checking…", MUTED)),
-            Self { sound: true, .. } => Some(("Valid", MINT)),
+            } => Some(false),
+            Self { sound: true, .. } => Some(true),
             _ => None,
         }
     }

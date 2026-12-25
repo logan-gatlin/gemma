@@ -1,5 +1,5 @@
 use super::{
-    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, SMALL_WORD, WORD, YELLOW},
+    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, LOW, SMALL_WORD, WORD, YELLOW},
     *,
 };
 use crate::editor::stash::{
@@ -7,6 +7,7 @@ use crate::editor::stash::{
     nodes::{self, Own, Twins},
     rename, save, title,
 };
+use crate::editor::tabs::{self, TabEvent};
 use crate::editor::view::{popup::Face, radio::Ask};
 use gpui::Entity;
 use gpui_component::input::{InputEvent, InputState};
@@ -43,6 +44,7 @@ pub(in crate::editor::view) struct Naming {
     work: Option<Task<()>>,
     scroll: ScrollHandle,
     hint: &'static str,
+    over: Option<Bounds<Pixels>>,
 }
 
 impl Editor {
@@ -106,8 +108,19 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((name, _)) = self.named_thing(&thing) {
-            self.open_naming(Goal::Rename(thing), name, at, window, cx);
+        let Some((name, _)) = self.named_thing(&thing) else {
+            return;
+        };
+        let over = match &thing {
+            Thing::Project(path) if self.file_bar.read(cx).browsing() => {
+                self.gallery.read(cx).name_place(path)
+            }
+            _ => None,
+        };
+        let at = over.map_or(at, |over| over.origin);
+        self.open_naming(Goal::Rename(thing), name, at, window, cx);
+        if let Some(naming) = self.naming() {
+            naming.over = over;
         }
     }
 
@@ -219,6 +232,7 @@ impl Editor {
             work: None,
             scroll: ScrollHandle::new(),
             hint,
+            over: None,
         };
         self.open_popup(at, Face::Naming(naming));
         self.foresee(true, cx);
@@ -253,6 +267,11 @@ impl Editor {
         if let Some(naming) = self.naming() {
             naming.work = None;
         }
+    }
+
+    pub(in crate::editor::view) fn renames_in_place(&self) -> bool {
+        let face = self.popup.as_ref().map(|popup| &popup.face);
+        matches!(face, Some(Face::Naming(naming)) if naming.over.is_some())
     }
 
     pub(in crate::editor::view) fn popup_busy(&self) -> bool {
@@ -395,6 +414,15 @@ impl Editor {
             naming.work = Some(Task::ready(()));
             return self.retitle(name, window, cx);
         }
+        if let Goal::Rename(Thing::Project(project)) = &naming.goal
+            && name != projects::title(project)
+            && tabs::is_open(project, cx)
+        {
+            let project = project.clone();
+            naming.work = Some(Task::ready(()));
+            cx.emit(TabEvent::Renames(project, name));
+            return cx.notify();
+        }
         let work: gpui::Task<Result<Made, Refusal>> = match &naming.goal {
             Goal::Package(..) | Goal::Channel(..) => return,
             Goal::Rename(thing) => {
@@ -463,6 +491,15 @@ impl Editor {
         cx.notify();
     }
 
+    pub(in crate::editor) fn project_named(
+        &mut self,
+        result: Result<PathBuf, Refusal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.named(result.map(Made::Place), String::new(), window, cx);
+    }
+
     fn named(
         &mut self,
         done: Result<Made, Refusal>,
@@ -480,8 +517,12 @@ impl Editor {
                 .update(cx, |browser, cx| browser.made(folder, window, cx));
         }
         if let Ok(Made::Place(project)) = &done {
-            self.gallery
-                .update(cx, |gallery, _| gallery.keep_mark(project.clone()));
+            let goal = self.naming().map(|naming| &naming.goal);
+            if let Some(Goal::Rename(Thing::Project(former))) = goal {
+                let former = former.clone();
+                self.gallery
+                    .update(cx, |gallery, _| gallery.renamed(&former, project));
+            }
         }
         self.look_again(cx);
         let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
@@ -514,8 +555,8 @@ impl Editor {
             card = routes.home(card)?;
         }
         self.layouts.get(card)?;
-        let bounds = self.card_bounds(card).dilate(px(6.));
-        let ring = div().rounded(px(9.)).border_3().border_color(rgb(AMBER));
+        let bounds = self.card_bounds(card).dilate(px(9.));
+        let ring = div().rounded(px(12.)).border_3().border_color(rgb(CREAM));
         Some(cards::place(ring, bounds))
     }
 
@@ -567,6 +608,17 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let busy = naming.work.is_some();
+        if let Some(over) = naming.over {
+            return field(&naming.field, naming.hint, true, cx)
+                .flex_none()
+                .w(over.size.width)
+                .h(over.size.height)
+                .px(px(8.))
+                .bg(rgb(CREAM))
+                .shadow(cast(LOW))
+                .id("naming")
+                .into_any_element();
+        }
         let name = |id: &str| {
             let kind = self.definition(id);
             kind.map_or(String::new(), |kind| kind.metadata.name.clone())
@@ -659,11 +711,11 @@ impl Editor {
                 .id(at)
                 .flex_none()
                 .h(px(ROW))
-                .px(px(9.))
-                .rounded(px(6.))
+                .px(px(12.))
+                .rounded_full()
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(LIT)))
-                .child(one_line(div().child(name)))
+                .hover(|s| s.bg(rgb(CREASE)))
+                .child(one_line(bold(name, WORD)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {

@@ -2,8 +2,9 @@ use super::{
     Editor,
     disk::same_file,
     motion::{self, Slide, TRAVEL},
-    projects,
+    projects::{self, home},
     sources::Paths,
+    stash::Refusal,
     view::{Command, Exit},
 };
 use gpui::{
@@ -21,6 +22,8 @@ use std::{
 pub(super) enum TabEvent {
     Asks(Command),
     Goes(PathBuf),
+    Renames(PathBuf, String),
+    Renamed(Result<PathBuf, Refusal>),
     Calls,
     Back,
     Gone,
@@ -46,6 +49,7 @@ pub(super) struct Tab {
     pub path: PathBuf,
     pub width: Slide,
     pub shift: Slide,
+    pub calls: bool,
     editor: Option<Entity<Editor>>,
 }
 
@@ -166,6 +170,7 @@ impl Tabs {
             path,
             width,
             shift: Slide::rest(0.),
+            calls: false,
             editor,
         });
     }
@@ -194,6 +199,8 @@ impl Tabs {
                         this.show_at(at, window, cx);
                     }
                 }
+                TabEvent::Renames(path, name) => this.rename(path, name.clone(), window, cx),
+                TabEvent::Renamed(result) => this.renamed(result.clone(), window, cx),
                 TabEvent::Calls => this.show(editor, window, cx),
                 TabEvent::Back => this.go_back(window, cx),
                 TabEvent::Gone => {
@@ -235,6 +242,10 @@ impl Tabs {
                 && tab.path != path
             {
                 tab.path = path.to_owned();
+            }
+            let calls = editor.is_some_and(Editor::calls);
+            if std::mem::replace(&mut tab.calls, calls) != calls {
+                cx.notify();
             }
         }
         let files: Vec<_> = self.open.iter().map(|tab| tab.path.clone()).collect();
@@ -579,21 +590,69 @@ impl Tabs {
         cx.notify();
     }
 
+    fn renamed(
+        &mut self,
+        result: Result<PathBuf, Refusal>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(home) = &self.home {
+            home.update(cx, |home, cx| home.project_named(result, window, cx));
+        }
+    }
+
+    fn rename(&mut self, path: &Path, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let mut tabs = self.open.iter();
+        let Some(tab) = tabs.find(|tab| same_file(&tab.path, path)) else {
+            return;
+        };
+        let editor = tab.editor.as_ref();
+        let sound = editor.filter(|editor| {
+            let editor = editor.read(cx);
+            !editor.stopped() || editor.unsaved()
+        });
+        if let Some(editor) = sound.cloned() {
+            return editor.update(cx, |editor, cx| {
+                editor.rename_file(name, true, cx);
+                editor.answer_rename(cx);
+            });
+        }
+        let (id, path) = (tab.id, path.to_owned());
+        let named = cx.background_spawn(async move { home::rename(&path, &name) });
+        cx.spawn_in(window, async move |this, cx| {
+            let named = named.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let at = this.open.iter().position(|tab| tab.id == id);
+                if let (Ok(path), Some(at)) = (&named, at) {
+                    this.replace(at, path.clone(), window, cx);
+                }
+                this.renamed(named, window, cx);
+            });
+        })
+        .detach();
+    }
+
     fn open_again(&mut self, editor: &Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.place(editor) else { return };
         let Some(path) = editor.read(cx).file().map(Path::to_owned) else {
             return;
         };
-        let (_, done) = editor.update(cx, |editor, cx| editor.part(false, cx));
-        done.detach();
+        self.replace(at, path, window, cx);
+    }
+
+    fn replace(&mut self, at: usize, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.open[at].path = path;
-        self.open[at].editor = None;
-        let fresh = self.editor(at, window, cx);
-        if self.front == *editor {
-            fresh.update(cx, |fresh, cx| fresh.come_back(cx));
-            self.front = fresh;
-            window.refresh();
+        if let Some(old) = self.open[at].editor.take() {
+            let (_, done) = old.update(cx, |old, cx| old.part(false, cx));
+            done.detach();
+            self.last.take_if(|last| *last == old);
+            if self.front == old {
+                self.front = self.editor(at, window, cx);
+                self.front.update(cx, |front, cx| front.come_back(cx));
+                window.refresh();
+            }
         }
+        self.tell(cx);
         cx.notify();
     }
 

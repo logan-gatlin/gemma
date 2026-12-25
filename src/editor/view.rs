@@ -254,8 +254,9 @@ impl Editor {
                 _ => return None,
             };
             let card = editor.group_card(data, group, cx);
-            let glow = [None, Some(rgb(BLUE).into())];
-            let card = card.children(outlines(editor.camera.scale(), glow));
+            let scale = editor.camera.scale();
+            let glow = [None, Some(paper::chosen(scale))];
+            let card = card.children(outlines(scale, glow));
             Some(in_hand(editor.with_jacks(card, data)))
         })
     }
@@ -464,9 +465,9 @@ impl Editor {
         let mount = held.and_then(|held| held.get(input, name));
         let hovered = held.is_some() && self.hovers(data.id, name, input);
         let tint = if hovered || self.offers(input) {
-            BLUE
+            instruments::NEAR
         } else {
-            MUTED
+            instruments::IDLE
         };
         Jack {
             face: Face::Spare(mount.is_none().then_some(tint)),
@@ -661,6 +662,29 @@ impl Editor {
         } else {
             words::kind_of(&name, shape)
         };
+        let fits = misfit.is_none();
+        let required = || self.card_data(&port.node).role(&port.port) == gemma::Role::Required;
+        let state = if self.unused(socket) {
+            Some(aside("not in use"))
+        } else if socket.input
+            && fits
+            && !socket.wired(snapshot)
+            && !self.is_panel(&port.node)
+            && !self.controls.closed.contains(socket)
+            && required()
+        {
+            let sign = dot(palette::ORANGE).size(px(7.));
+            Some(row().gap(px(5.)).child(sign).child("needed"))
+        } else {
+            None
+        };
+        let head = row()
+            .flex_wrap()
+            .gap_x(px(8.))
+            .child(bold(name, palette::WORD))
+            .children(kind.filter(|_| fits).map(aside))
+            .children(state);
+        let does = click.map(|(does, _)| format!("Right-click to {does}"));
         let point = self
             .camera
             .project(self.try_socket_point(port, socket.input)?);
@@ -687,40 +711,14 @@ impl Editor {
                 .snap_to_window_with_margin(px(8.))
                 .child(
                     tip()
-                        .max_w(px(420.).min(view.width - px(16.)))
-                        .child(
-                            row()
-                                .gap(px(6.))
-                                .child(bold(name, palette::WORD).truncate())
-                                .children(
-                                    kind.filter(|_| misfit.is_none())
-                                        .map(|kind| aside(kind).min_w_0().truncate()),
-                                )
-                                .when(self.unused(socket), |s| s.child("· Not in use"))
-                                .when(
-                                    socket.input
-                                        && misfit.is_none()
-                                        && !self.unused(socket)
-                                        && !self.is_panel(&port.node)
-                                        && !self.controls.closed.contains(socket),
-                                    |s| {
-                                        s.child(match self.card_data(&port.node).role(&port.port) {
-                                            gemma::Role::Required => "· Required",
-                                            gemma::Role::Override => "· Overrides setting",
-                                            gemma::Role::Optional => "· Optional",
-                                        })
-                                    },
-                                )
-                                .children(
-                                    click.map(|(does, _)| format!("· Right-click to {does}")),
-                                ),
-                        )
-                        .children(
-                            words
-                                .filter(|_| misfit.is_none())
-                                .map(|words| div().max_w(px(300.)).child(words)),
-                        )
-                        .children(misfit.map(complaint)),
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .max_w(px(320.).min(view.width - px(16.)))
+                        .child(head)
+                        .children(words.filter(|_| fits))
+                        .children(misfit.map(complaint))
+                        .children(does.map(|does| aside(does).text_size(px(palette::SMALL_WORD)))),
                 ),
         )
     }
@@ -770,6 +768,7 @@ impl Editor {
     fn lights(&self, lights: Vec<Light>, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
+        let left = editor.clone();
         let pan = cards::whole(self.camera.pan, window);
         canvas(
             |_, _, _| (),
@@ -777,6 +776,11 @@ impl Editor {
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
                         let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
+                    }
+                });
+                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                    if phase.capture() {
+                        let _ = left.update(cx, |this, cx| this.pointer_left(cx));
                     }
                 });
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
@@ -1062,8 +1066,8 @@ impl Render for Editor {
                 |s| Self::library_shortcuts(s, cx),
             )
             .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
-            .bg(rgb(BG))
-            .text_color(rgb(TEXT))
+            .bg(rgb(palette::INK))
+            .text_color(rgb(palette::CHALK))
             .text_size(px(14.))
             .on_action(cx.listener(Self::asked_to_write))
             .on_mouse_move(cx.listener(Self::hover))
@@ -1149,7 +1153,7 @@ impl Render for Editor {
             .children(library)
             .children(gallery)
             .children(browser)
-            .when(self.file().is_some() || files, |s| {
+            .when(self.file().is_some() && !files, |s| {
                 s.children(self.leave_button(now, cx))
             })
             .children(flying)

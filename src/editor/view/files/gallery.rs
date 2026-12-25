@@ -1,9 +1,10 @@
 use super::{
+    palette::{CREAM, CREASE, FIELD, MIST, PRESS, SAYING, SMALL_WORD, YELLOW},
     wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
 use crate::editor::{
-    motion::{self, MOVE, QUICK, Slide, between},
+    motion::{self, QUICK, Slide},
     project_preview::{contents, preview},
     projects::{self, Project},
     tabs,
@@ -11,10 +12,10 @@ use crate::editor::{
 };
 use gpui::{App, Focusable};
 use gpui_component::input::InputEvent;
-use std::collections::HashMap;
 
 const HEAD: f32 = BAR + palette::TOP;
 const CAPTION: f32 = 48.;
+const UNDER: f32 = 10.;
 const SHAPE: Shape = Shape {
     edge: 40.,
     gap: 28.,
@@ -34,16 +35,11 @@ pub(in crate::editor::view) struct Stage {
     pub now: Instant,
     pub live: bool,
     pub browsing: bool,
-    pub current: PathBuf,
+    pub renaming: bool,
     pub open: Vec<PathBuf>,
     pub opening: Option<PathBuf>,
     pub covered: bool,
     pub faces: Arc<Faces>,
-}
-
-struct Shuffle {
-    from: HashMap<PathBuf, (Pos, f32)>,
-    slide: Slide,
 }
 
 pub(in crate::editor) struct Gallery {
@@ -56,7 +52,6 @@ pub(in crate::editor) struct Gallery {
     wall: Wall,
     open: Slide,
     dim: Slide,
-    shuffle: Option<Shuffle>,
     pictures: Pictures<usize>,
     visit: usize,
     looking: Option<Task<()>>,
@@ -88,7 +83,6 @@ impl Gallery {
             wall: Wall::new(SHAPE),
             open: rest,
             dim: rest,
-            shuffle: None,
             pictures: Pictures::default(),
             visit: 0,
             looking: None,
@@ -103,7 +97,6 @@ impl Gallery {
         self.visit += 1;
         self.wall.scroll.rest(0.);
         self.open = Slide::rest(1.);
-        self.shuffle = None;
         self.arrange(false);
         self.look(cx);
     }
@@ -127,7 +120,6 @@ impl Gallery {
             let _ = this.update(cx, |this, cx| {
                 this.looking = None;
                 if this.projects != found {
-                    this.keep_places(!this.projects.is_empty());
                     this.projects = found;
                     this.arrange(false);
                 }
@@ -143,7 +135,6 @@ impl Gallery {
     fn searched(&mut self, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().trim().to_owned();
         if self.query != query {
-            self.keep_places(true);
             self.query = query;
             self.arrange(true);
         }
@@ -162,24 +153,6 @@ impl Gallery {
     fn at(&self) -> usize {
         let marked = self.marked.as_ref();
         marked.and_then(|path| self.place(path)).unwrap_or(0)
-    }
-
-    fn keep_places(&mut self, moves: bool) {
-        let now = Instant::now();
-        if !moves || self.open.at(now) == 0. {
-            self.shuffle = None;
-            return;
-        }
-        let places = (0..self.shown.len()).map(|at| {
-            let path = self.projects[self.shown[at]].path.clone();
-            let (place, opacity) = self.trace(at, now);
-            (path, (place - pos(0., self.wall.scroll.at(now)), opacity))
-        });
-        let from = places.collect();
-        self.shuffle = Some(Shuffle {
-            from,
-            slide: Slide::new(0., 1., motion::span(MOVE), now),
-        });
     }
 
     fn arrange(&mut self, searched: bool) {
@@ -202,40 +175,10 @@ impl Gallery {
         };
         self.marked = self.project(at).map(|project| project.path.clone());
         let wall = &mut self.wall;
-        let before = wall.scroll.at(Instant::now());
         let start = if searched { 0. } else { wall.scroll.end() };
         let after = wall.grid.reveal(at, start, wall.room, self.shown.len());
         wall.scroll.rest(after);
-        let goal = wall.grid.picture(at).origin;
-        let (now, span) = (Instant::now(), motion::span(MOVE));
-        if self.shuffle.is_some() {
-            let [x, y] = wall.frame.map(|slide| slide.at(now));
-            wall.frame = [
-                Slide::new(x, goal.x.into(), span, now),
-                Slide::new(y + after - before, goal.y.into(), span, now),
-            ];
-        } else {
-            wall.place(at);
-        }
-    }
-
-    fn trace(&self, at: usize, now: Instant) -> (Pos, f32) {
-        let goal = self.wall.grid.picture(at).origin;
-        let Some(shuffle) = &self.shuffle else {
-            return (goal, 1.);
-        };
-        let project = self.project(at).expect("a picture on the wall");
-        match shuffle.from.get(&project.path) {
-            Some((from, opacity)) => {
-                let t = shuffle.slide.at(now);
-                let from = *from + pos(0., self.wall.scroll.at(now));
-                (from + (goal - from) * t, opacity + (1. - opacity) * t)
-            }
-            None => {
-                let time = shuffle.slide.progress(now);
-                (goal, ((time - 0.35) / 0.65).clamp(0., 1.))
-            }
-        }
+        wall.marked = at;
     }
 
     fn mark(&mut self, at: usize) {
@@ -243,7 +186,7 @@ impl Gallery {
             return;
         };
         self.chosen = true;
-        self.wall.mark(at);
+        self.wall.marked = at;
         self.marked = Some(path);
     }
 
@@ -290,7 +233,7 @@ impl Gallery {
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
         let open = f32::from(u8::from(stage.live));
-        let span = if stage.covered { 0 } else { MOVE };
+        let span = if stage.covered { 0 } else { QUICK };
         self.open.go(open, motion::span(span), now);
         let dim = f32::from(u8::from(stage.opening.is_some()));
         self.dim.go(dim, motion::span(QUICK), now);
@@ -298,20 +241,15 @@ impl Gallery {
             return false;
         }
         if self.wall.fit(pos(0., HEAD), stage.view) {
-            self.shuffle = None;
             self.arrange(false);
         }
         self.wall.turn(self.shown.len(), now);
-        let over = |shuffle: &Shuffle| !shuffle.slide.moving(now);
-        if self.shuffle.as_ref().is_some_and(over) {
-            self.shuffle = None;
-        }
         let arrives = self.shown.iter().any(|&at| {
             let known = self.pictures.get(&self.projects[at].path);
             known.is_some_and(|(_, since)| arriving(since, now))
         });
-        let shuffles = arrives || self.shuffle.is_some() || self.wall.moving(now);
-        shuffles || self.open.moving(now) || self.dim.moving(now)
+        let moves = arrives || self.wall.moving(now);
+        moves || self.open.moving(now) || self.dim.moving(now)
     }
 
     pub(in crate::editor::view) fn layer(
@@ -332,52 +270,30 @@ impl Gallery {
         let near = self.wall.near(count, now);
         self.order(near.clone(), pixels, &stage.faces, cx);
 
-        let hero = self.open.moving(now);
-        let hero = hero.then(|| self.place(&stage.current)).flatten();
-        let hero = hero.filter(|at| near.contains(at));
-
         let dim = self.dim.at(now);
         let mut wall = vec![];
-        if let Some(shuffle) = &self.shuffle {
-            let left = 1. - shuffle.slide.progress(now) / 0.4;
-            for project in &self.projects {
-                if let Some((place, opacity)) = shuffle.from.get(&project.path)
-                    && self.place(&project.path).is_none()
-                    && left > 0.
-                {
-                    let place = Bounds::new(*place, self.wall.grid.picture(0).size);
-                    let print = self.print(&project.path, place, pixels, now);
-                    wall.push(print.opacity(opacity * left));
-                }
-            }
-        }
         let shift = pos(0., -whole(offset));
-        let drawn = if self.shuffle.is_some() {
-            0..count
-        } else {
-            near
-        };
-        for at in drawn {
-            let (place, opacity) = self.trace(at, now);
-            let bounds = Bounds::new(place + shift, self.wall.grid.picture(at).size);
-            if bounds.top() > px(self.wall.room) || bounds.bottom() + px(CAPTION) < px(0.) {
-                continue;
-            }
+        for at in near {
+            let bounds = self.wall.grid.picture(at) + shift;
             let project = self.project(at).expect("a picture on the wall");
             let opening = stage.opening.as_ref() == Some(&project.path);
             let faint = if opening { 1. } else { 1. - 0.65 * dim };
-            if hero != Some(at) {
-                let print = self.print(&project.path, bounds, pixels, now);
-                wall.push(print.opacity(opacity * faint));
-            }
+            let print = wall::print(
+                self.pictures.get(&project.path),
+                bounds,
+                1. / pixels,
+                || paper::scrap().into_any_element(),
+                now,
+            );
+            wall.push(print.opacity(faint));
             let caption = self.caption(project, stage);
             wall.push(
                 caption
                     .absolute()
                     .left(bounds.left())
-                    .top(bounds.bottom() + px(10.))
+                    .top(bounds.bottom() + px(UNDER))
                     .w(bounds.size.width)
-                    .opacity(opacity * faint),
+                    .opacity(faint),
             );
             if stage.live {
                 wall.push(self.cover(at, bounds, cx));
@@ -395,26 +311,14 @@ impl Gallery {
             .when(count > 0, |s| s.child(self.wall.ring(pixels, now)))
             .when(count == 0, |s| s.child(self.nothing(cx)))
             .children(bar);
-        let sheet = div()
-            .absolute()
-            .inset_0()
-            .opacity(t)
-            .child(paper::plain())
-            .child(wall)
-            .child(self.head(stage, aside, cx));
-        let hero = hero.map(|at| {
-            let rest = self.wall.grid.picture(at) + pos(0., HEAD - whole(offset));
-            let path = &self.project(at).expect("a picture on the wall").path;
-            let window = Bounds::new(Pos::default(), stage.view);
-            let print = self.print(path, between(window, rest, t), pixels, now);
-            print.opacity((1.6 * t).min(1.))
-        });
         let gallery = div()
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .child(sheet)
-            .children(hero);
+            .opacity(t)
+            .child(paper::plain())
+            .child(wall)
+            .child(self.head(stage, aside, cx));
         if !stage.live {
             return Some(gallery);
         }
@@ -457,17 +361,6 @@ impl Gallery {
         &mut this.pictures
     }
 
-    fn print(&self, path: &Path, bounds: Bounds<Pixels>, pixels: f32, now: Instant) -> Div {
-        let scale = bounds.size.width / px(self.wall.grid.width) / pixels;
-        wall::print(
-            self.pictures.get(path),
-            bounds,
-            scale,
-            || paper::scrap().into_any_element(),
-            now,
-        )
-    }
-
     fn caption(&self, project: &Project, stage: &Stage) -> Div {
         let marked = self.marked.as_ref() == Some(&project.path);
         let opening = stage.opening.as_ref() == Some(&project.path);
@@ -477,38 +370,34 @@ impl Gallery {
         } else {
             &project.path
         };
-        let title = one_line(div())
-            .flex_none()
-            .max_w_full()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(rgb(if marked { TEXT } else { MUTED }))
-            .child(project.title.clone());
-        let origin = project.origin.as_ref();
-        let origin = origin.map(|name| one_line(muted(name.clone())).flex_1());
+        let side = |text: &str| {
+            let text = one_line(div()).child(text.to_owned());
+            text.text_size(px(SMALL_WORD)).text_color(rgb(MIST))
+        };
+        let title = bold(project.title.clone(), SAYING).flex_none();
+        let title = one_line(title).max_w_full().text_color(rgb(CREAM));
+        let origin = project.origin.as_ref().map(|name| side(name).flex_1());
         let open = stage.open.contains(&project.path);
         column()
-            .gap(px(1.))
             .child(
                 row()
                     .h(px(20.))
                     .gap(px(8.))
-                    .text_size(px(14.))
                     .child(title)
                     .child(row().flex_1().min_w_0().children(origin))
-                    .when(open, |s| s.child(muted("Open").flex_none())),
+                    .when(open, |s| s.child(side("Open").flex_none())),
             )
-            .when(marked, |s| {
+            .when(marked && !stage.renaming, |s| {
                 let (above, end) = if opening {
                     (String::new(), "Opening".into())
                 } else {
                     names::halves(&names::full(place, user_folder().as_deref()))
                 };
-                let end = one_line(muted(end)).flex_none().max_w_full();
                 s.child(
                     row()
                         .h(px(18.))
-                        .child(one_line(muted(above)).min_w_0())
-                        .child(end),
+                        .child(side(&above))
+                        .child(side(&end).flex_none().max_w_full()),
                 )
             })
     }
@@ -576,7 +465,7 @@ impl Gallery {
             cx,
         );
         let search = search.flex_none().w(px(self.wall.grid.width));
-        top_row()
+        top_row(cx)
             .pl(first)
             .pr(stage.view.width - last)
             .when(!self.bare(), |s| s.child(search))
@@ -597,17 +486,46 @@ impl Gallery {
     }
 
     fn nothing(&self, cx: &Context<Self>) -> Div {
-        let empty = self.query.is_empty();
-        wall::nothing(self.wall.room)
-            .when(empty && self.bare(), |s| s.child(muted("No projects yet")))
-            .when(!empty, |s| {
-                s.child(
-                    one_line(div())
-                        .max_w(px(SEARCH))
-                        .text_color(rgb(MUTED))
-                        .child(format!("No project matches “{}”", self.query)),
-                )
-                .child(button("Clear search", palette::CREASE, cx, Self::clear))
-            })
+        let room = wall::nothing(self.wall.room);
+        if !self.query.is_empty() {
+            let text = one_line(div()).max_w(px(SEARCH));
+            let text = text.child(format!("No project matches “{}”", self.query));
+            let clear = button("Clear search", YELLOW, cx, Self::clear);
+            return room.child(text.text_color(rgb(CREAM))).child(clear);
+        }
+        let new = |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+            cx.emit(GalleryEvent::New);
+        };
+        let new = button(Command::New.name(), YELLOW, cx, new);
+        room.when(self.bare(), |s| s.child(new.h(px(FIELD)).px(px(20.))))
+    }
+
+    pub(super) fn new_face(&self) -> Option<u32> {
+        let face = if self.shown.is_empty() {
+            CREASE
+        } else {
+            YELLOW
+        };
+        (!self.bare()).then_some(face)
+    }
+
+    pub(in crate::editor::view) fn name_place(&self, project: &Path) -> Option<Bounds<Pixels>> {
+        let picture = self.wall.grid.picture(self.place(project)?);
+        let top = HEAD - self.wall.scroll.end() + UNDER - 4.;
+        let place = picture.bottom_left() + pos(-8., top);
+        Some(Bounds::new(
+            place,
+            size(picture.size.width + px(16.), px(PRESS)),
+        ))
+    }
+
+    pub(in crate::editor::view) fn renamed(&mut self, former: &Path, project: &Path) {
+        let mut projects = self.projects.iter_mut();
+        if let Some(own) = projects.find(|own| own.path == former) {
+            own.path = project.to_owned();
+            own.title = projects::title(project);
+        }
+        self.keep_mark(project.to_owned());
+        self.arrange(false);
     }
 }

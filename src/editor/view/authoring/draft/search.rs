@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    super::super::palette::CREASE,
+    panel::{MORE, START},
+    *,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Tool {
@@ -206,154 +210,100 @@ impl Draft {
         }
     }
 
-    pub(super) fn tools(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let tool = self.tool.as_ref()?;
+    pub(super) fn tool_lines(&self, cx: &Context<Self>) -> Vec<Div> {
+        let Some(tool) = &self.tool else {
+            return vec![];
+        };
         let go = tool.kind == Tool::GoTo;
         let text = tool.query.read(cx).value();
         let status = if go {
-            if self.buffer.go_to(&text).is_none() {
-                format!("1–{}", self.buffer.text.lines_len())
-            } else {
-                String::new()
-            }
+            let fits = self.buffer.go_to(&text).is_some();
+            (!fits).then(|| format!("1–{}", self.buffer.text.lines_len()))
         } else if text.is_empty() {
-            String::new()
+            None
         } else if self.matches.is_empty() {
-            "No matches".to_owned()
+            Some("No matches".to_owned())
         } else {
             let start = self.buffer.selection.range().start;
             let index = self.matches.partition_point(|m| m.start < start);
-            format!(
-                "{} of {}",
-                index % self.matches.len() + 1,
-                self.matches.len()
-            )
+            let count = self.matches.len();
+            Some(format!("{} of {count}", index % count + 1))
         };
-        let icon = |name, color, up| {
+        let line = || {
             row()
-                .justify_center()
-                .size(px(28.))
-                .rounded(px(5.))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(LIT)))
-                .child(symbol(name, px(10.), color).when(up, |s| {
-                    s.with_transformation(gpui::Transformation::rotate(gpui::radians(
-                        std::f32::consts::PI,
-                    )))
-                }))
+                .flex_none()
+                .h(px(MORE - 8.))
+                .mt(px(-4.))
+                .mb(px(12.))
+                .pl(px(START))
+                .pr(px(ADD_INSET))
+                .gap(px(8.))
         };
-        let field = |name: &'static str, input: &Entity<InputState>| {
-            let active = input.focus_handle(cx).is_focused(window);
-            row()
-                .w(px(if go { 198. } else { 304. }))
-                .min_w_0()
-                .h(px(32.))
-                .pl(px(10.))
-                .bg(rgb(BG))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(rgb(if active { BLUE } else { EDGE }))
-                .child(muted(name).flex_none())
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .child(written_line(input, |line| line.text_size(px(14.)))),
-                )
-        };
+        let hint = if go { "Go to line" } else { "Find" };
+        let field = kit::field(&tool.query, hint, true, cx)
+            .max_w(px(if go { 200. } else { 340. }))
+            .children(status.map(|status| said(status).flex_none()));
+        let steps = [true, false].map(|previous| {
+            let step = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.next_result(previous, window, cx);
+            };
+            icon_button(if previous { "up.svg" } else { "down.svg" }, 11., cx, step)
+        });
         let replacing = tool.replacement.is_some();
-        let mut top = row()
-            .h(px(42.))
-            .gap(px(7.))
-            .when(!go, |s| {
-                s.child(
-                    icon(
-                        if replacing {
-                            "expanded.svg"
-                        } else {
-                            "collapsed.svg"
-                        },
-                        MUTED,
-                        false,
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.open_tool(
-                                if replacing { Tool::Find } else { Tool::Replace },
-                                window,
-                                cx,
-                            );
-                        }),
-                    ),
-                )
-            })
-            .child(field(if go { "Go to line" } else { "Find" }, &tool.query))
-            .child(muted(status).min_w(px(72.)));
-        if go {
-            top = top.child(button(
-                "Go",
-                palette::CREASE,
-                cx,
-                |this: &mut Self, window, cx| {
-                    this.next_result(false, window, cx);
-                },
-            ));
+        let first = line().child(field);
+        let first = if go {
+            first.child(button("Go", CREASE, cx, |this: &mut Self, window, cx| {
+                this.next_result(false, window, cx);
+            }))
         } else {
-            for previous in [true, false] {
-                top = top.child(icon("expanded.svg", TEXT, previous).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        this.next_result(previous, window, cx);
-                    }),
-                ));
-            }
-        }
-        top = top.child(icon("close.svg", TEXT, false).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, window, cx| this.close_tool(window, cx)),
-        ));
-        let mut panel = column().flex_none().px(px(14.)).pb(px(2.)).child(top);
-        if let Some(replacement) = &tool.replacement {
-            let mut bottom = row()
-                .h(px(42.))
-                .gap(px(7.))
-                .pl(px(35.))
-                .child(field("Replace", replacement));
-            for (name, all) in [("Replace", false), ("Replace all", true)] {
-                bottom = bottom.child(
-                    button(
-                        name,
-                        palette::CREASE,
-                        cx,
-                        move |this: &mut Self, window, cx| {
-                            this.replace_match(all, cx);
-                            if all {
-                                this.focus.focus(window, cx);
-                            }
-                        },
-                    )
-                    .when(self.matches.is_empty(), |s| s.opacity(0.55)),
-                );
-            }
-            panel = panel.child(bottom);
-        }
-        Some(
-            panel
-                .capture_action::<input::Enter>(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    if this.tool.as_ref().and_then(|t| t.focused(window, cx)) == Some(Tool::Replace)
-                    {
-                        this.replace_match(false, cx);
-                    } else {
-                        this.next_result(false, window, cx);
+            let swap = self.writable().then(|| {
+                switch(
+                    "Replace",
+                    replacing,
+                    cx,
+                    move |this: &mut Self, window, cx| {
+                        let kind = if replacing { Tool::Find } else { Tool::Replace };
+                        this.open_tool(kind, window, cx);
+                    },
+                )
+            });
+            first.children(steps).children(swap)
+        };
+        let enter = |line: Div| {
+            line.capture_action::<input::Enter>(cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                let focused = this.tool.as_ref().and_then(|t| t.focused(window, cx));
+                if focused == Some(Tool::Replace) {
+                    this.replace_match(false, cx);
+                } else {
+                    this.next_result(false, window, cx);
+                }
+            }))
+            .capture_action::<input::Escape>(cx.listener(|this, _, window, cx| {
+                cx.stop_propagation();
+                this.close_tool(window, cx);
+            }))
+        };
+        let second = tool.replacement.as_ref().map(|replacement| {
+            let field = kit::field(replacement, "Replace with", true, cx).max_w(px(340.));
+            let ways = [("Replace one", false), ("Replace all", true)].map(|(name, all)| {
+                if self.matches.is_empty() {
+                    return dead_button(name);
+                }
+                button(name, CREASE, cx, move |this: &mut Self, window, cx| {
+                    this.replace_match(all, cx);
+                    if all {
+                        this.focus.focus(window, cx);
                     }
-                }))
-                .capture_action::<input::Escape>(cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.close_tool(window, cx);
-                })),
-        )
+                })
+            });
+            line().child(field).children(ways)
+        });
+        [Some(first), second]
+            .into_iter()
+            .flatten()
+            .map(enter)
+            .collect()
     }
 }
 

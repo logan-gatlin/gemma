@@ -232,7 +232,7 @@ fn order(name: &str) -> Vec<(String, u64)> {
     parts
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     Taken(String),
     Other(String),

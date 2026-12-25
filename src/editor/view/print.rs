@@ -93,15 +93,6 @@ pub(super) fn symbol(file: &'static str, size: Pixels, color: u32) -> Part<gpui:
         .text_color(rgb(color))
 }
 
-impl Part<gpui::Svg> {
-    pub(super) fn with_transformation(self, transformation: gpui::Transformation) -> Self {
-        Self {
-            element: self.element.with_transformation(transformation),
-            ink: None,
-        }
-    }
-}
-
 impl Div {
     pub(super) fn id(self, id: impl Into<ElementId>) -> Part<gpui::Stateful<gpui::Div>> {
         Part {

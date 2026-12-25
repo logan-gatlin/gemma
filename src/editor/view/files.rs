@@ -23,11 +23,10 @@ use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
 pub(super) use names::known;
 use std::path::{Path, PathBuf};
-use wall::{HEAD, SEARCH};
+use wall::SEARCH;
 
 pub(super) const TOP: f32 = ADD_TOP + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
-const SIDE: f32 = 200.;
 const APART: f32 = 8.;
 const PATIENCE: Duration = Duration::from_millis(300);
 const LONG: Duration = Duration::from_secs(1);
@@ -520,7 +519,7 @@ impl FileBar {
         div().child(panel.with_animation("wait", Animation::new(PATIENCE), late))
     }
 
-    fn aside(&self, cx: &Context<Self>) -> Div {
+    fn aside(&self, new: Option<u32>, cx: &Context<Self>) -> Div {
         if self.flow.busy()
             && let Some(state) = self.state(INK, cx)
         {
@@ -532,11 +531,11 @@ impl FileBar {
             }
         };
         let browse = quiet_button("Browse…", cx, way(Command::Open));
-        let new = button(Command::New.name(), YELLOW, cx, way(Command::New));
+        let new = new.map(|face| button(Command::New.name(), face, cx, way(Command::New)));
         row()
             .flex_none()
             .gap(px(8.))
             .child(browse.h(px(FIELD)))
-            .child(new.h(px(FIELD)))
+            .children(new.map(|new| new.h(px(FIELD))))
     }
 }

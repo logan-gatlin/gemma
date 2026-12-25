@@ -1,7 +1,7 @@
 use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
-    instruments::{CONTROL_RADIUS, IVORY, ramp},
+    instruments::{CONTROL_RADIUS, IVORY, MINT, RED, ramp},
     palette::{CREASE, FADED, INK, INSIDE},
     *,
 };

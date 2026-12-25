@@ -558,6 +558,7 @@ impl Trip {
 pub struct History {
     past: Vec<Step>,
     future: Vec<Step>,
+    kept: Vec<Step>,
     open: Option<u64>,
     origin: Pos,
     trip: Option<Trip>,
@@ -619,8 +620,12 @@ impl History {
         }
     }
 
+    pub fn lay_aside(&mut self) {
+        self.kept = std::mem::take(&mut self.future);
+    }
+
     pub fn forget_undone(&mut self) {
-        self.future.clear();
+        self.future = std::mem::take(&mut self.kept);
     }
 
     fn record(&mut self, step: u64, name: &'static str, before: State) {
@@ -749,7 +754,12 @@ impl History {
     }
 
     pub fn move_to(&mut self, from: &std::path::Path, to: &std::path::Path) {
-        for step in self.past.iter_mut().chain(&mut self.future) {
+        for step in self
+            .past
+            .iter_mut()
+            .chain(&mut self.future)
+            .chain(&mut self.kept)
+        {
             if let Some(code) = &mut step.aside.code {
                 code.move_to(from, to);
             }
@@ -762,7 +772,12 @@ impl History {
 
     pub fn rename(&mut self, old: &str, new: &str) {
         let mut renamed = HashMap::new();
-        for step in self.past.iter_mut().chain(&mut self.future) {
+        for step in self
+            .past
+            .iter_mut()
+            .chain(&mut self.future)
+            .chain(&mut self.kept)
+        {
             let nodes = step.state.parts.nodes.iter_mut();
             for node in nodes.filter(|node| node.kind == old) {
                 let next = renamed.entry(Arc::as_ptr(node)).or_insert_with(|| {

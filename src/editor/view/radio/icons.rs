@@ -56,6 +56,7 @@ impl Editor {
                     scroll: ScrollHandle::new(),
                 };
                 self.open_popup(at, Face::Icons(icons));
+                self.focus.focus(window, cx);
             }
             _ => self.name_channel(ask, &id, at, window, cx),
         }
@@ -81,22 +82,26 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let channel = self.worker.snapshot.graph.channel(&icons.channel)?;
-        let color = self.tone_of(&channel.id);
+        let color = on_cream(self.tone_of(&channel.id));
         let kinds = self.worker.library.values().filter(|kind| kind.listed);
         let mut kinds: Vec<_> = kinds.collect();
         kinds.sort_by_key(|kind| &kind.stem);
         let cells = kinds.into_iter().enumerate().map(|(at, kind)| {
             let (id, stem) = (channel.id.clone(), kind.stem.clone());
             let chosen = channel.icon == stem;
+            let icon = &kind.metadata.icon;
             row()
                 .id(at)
                 .size(px(CELL))
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(CORNER))
                 .cursor_pointer()
-                .hover(|s| s.bg(paper::lit()))
-                .when(chosen, |s| s.bg(paper::lit()))
-                .child(disc(Some(&kind.metadata.icon), color, 28.))
+                .hover(|s| s.bg(rgb(CREASE)))
+                .child(if chosen {
+                    disc(Some(icon), color, 32.)
+                } else {
+                    div().children(badge(icon, INK).map(|icon| image(&icon).size(px(20.))))
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
@@ -117,7 +122,7 @@ impl Editor {
             .overflow_y_scroll()
             .track_scroll(&icons.scroll)
             .children(cells);
-        let panel = paper::patch(sheet()).p(px(10.)).child(grid);
+        let panel = slip().p(px(12.)).child(grid);
         Some(panel.into_any_element())
     }
 }

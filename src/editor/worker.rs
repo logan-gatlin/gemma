@@ -1118,13 +1118,17 @@ fn serve(
                 checking = None;
             }
         }
-        if tired && portraits.is_empty() && checking.is_none() && put_off.is_none() {
+        if tired
+            && !doc.windows.play()
+            && portraits.is_empty()
+            && checking.is_none()
+            && put_off.is_none()
+        {
             tired = false;
             clock.sleep(&mut doc.live);
             if !slumber(jobs, &mut later) {
                 break;
             }
-            doc.windows.wake();
             clock.wake(&mut doc.live);
         }
         let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
@@ -1263,13 +1267,9 @@ fn serve(
             continue;
         } else if let Job::Sleep = job {
             tired = true;
-            doc.windows.sleep();
             continue;
         } else if let Job::Wake = job {
             tired = false;
-            clock.sleep(&mut doc.live);
-            doc.windows.wake();
-            clock.wake(&mut doc.live);
             continue;
         } else if let Job::News = job {
             if clock.progress.next.is_none() {
@@ -1287,7 +1287,12 @@ fn serve(
             }
             continue;
         } else if let Job::Windows = job {
-            if !notified && replies.unbounded_send(Reply::SimulationDue).is_err() {
+            let news = if notified {
+                Reply::Nudge
+            } else {
+                Reply::SimulationDue
+            };
+            if replies.unbounded_send(news).is_err() {
                 break;
             }
             notified = true;
@@ -1871,7 +1876,8 @@ impl Worker {
     }
 
     pub fn sleep(&mut self) {
-        if self.retired() && !self.asleep && self.state == State::Idle && self.pending.is_empty() {
+        let idle = self.state == State::Idle && self.pending.is_empty();
+        if self.retired() && !self.asleep && idle && !self.windows.play() {
             self.asleep = self.jobs.send(Job::Sleep).is_ok();
         }
     }
@@ -2351,6 +2357,11 @@ impl Worker {
                 Some((_, Edit::Set { .. } | Edit::Action { .. }))
             ) {
             self.layout_job()
+        } else if let Some((from, to)) = self.moved.take() {
+            self.state = State::Reloading;
+            let (watch, stop) = mpsc::channel();
+            self.watch = watch;
+            Job::Move(from, to, stop)
         } else if let Some((Stamp { at, step }, edit)) = self.pending.pop_front() {
             self.editing = edit.lasts();
             self.making = match &edit {
@@ -2384,11 +2395,6 @@ impl Worker {
             self.passing &= self.state == State::Validating;
             self.idle_frame = None;
             Job::Edit(at, edit)
-        } else if let Some((from, to)) = self.moved.take() {
-            self.state = State::Reloading;
-            let (watch, stop) = mpsc::channel();
-            self.watch = watch;
-            Job::Move(from, to, stop)
         } else if let Some(checks) = self.dirty.take() {
             self.state = State::Reloading;
             Job::Reload(checks)

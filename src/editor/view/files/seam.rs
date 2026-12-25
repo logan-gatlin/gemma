@@ -2,6 +2,7 @@ use super::*;
 use crate::editor::{
     files::{Operation, Outcome},
     projects::{self, home},
+    stash::Refusal,
     tabs::{self, TabEvent},
     view::{menu::Whose, stash::Thing, wall::Escape},
 };
@@ -155,6 +156,27 @@ impl Editor {
         self.rename_file(name, true, cx);
     }
 
+    pub(in crate::editor) fn answer_rename(&mut self, cx: &mut Context<Self>) {
+        let outcome = self.files.outcome.take_if(|outcome| {
+            self.hidden && matches!(outcome.operation, Operation::Rename(Some(_)))
+        });
+        let Some(Outcome {
+            operation: Operation::Rename(Some(former)),
+            result,
+        }) = outcome
+        else {
+            return;
+        };
+        if let Ok(project) = &result {
+            self.record_title(former, projects::title(project));
+        }
+        cx.emit(TabEvent::Renamed(result.map_err(|failure| match failure {
+            Failure::Other(reason) => Refusal::Other(reason),
+            Failure::Exists(path) => Refusal::Taken(projects::title(&path)),
+        })));
+        cx.notify();
+    }
+
     fn retitled(
         &mut self,
         former: Option<String>,
@@ -227,6 +249,9 @@ impl Editor {
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
                 }
+                BrowserEvent::Leave => {
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                }
                 BrowserEvent::NewFolder(folder, at) => {
                     this.name_folder(folder.clone(), *at, window, cx);
                 }
@@ -286,7 +311,7 @@ impl Editor {
             now,
             live: bar.filing(),
             browsing: bar.choosing(),
-            current: PathBuf::new(),
+            renaming: false,
             open: vec![],
             opening: bar.flow.opened().map(Path::to_owned),
             covered: false,
@@ -296,7 +321,7 @@ impl Editor {
             return None;
         }
         let state = self.file_bar.update(cx, |bar, cx| {
-            bar.flow.busy().then(|| bar.state(TEXT, cx)).flatten()
+            bar.flow.busy().then(|| bar.state(INK, cx)).flatten()
         });
         let pixels = window.scale_factor();
         let browser = self.browser.clone();
@@ -343,7 +368,7 @@ impl Editor {
             now,
             live: bar.gallery(),
             browsing: bar.browsing(),
-            current: bar.status.path.clone(),
+            renaming: self.renames_in_place(),
             open: tabs::opened(cx).to_vec(),
             opening: bar.flow.opened().map(Path::to_owned),
             covered: self.browser.read(cx).travel(now) >= 1.,
@@ -353,7 +378,8 @@ impl Editor {
             self.gallery.update(cx, |gallery, _| gallery.rest());
             return None;
         }
-        let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
+        let new = self.gallery.read(cx).new_face();
+        let aside = self.file_bar.update(cx, |bar, cx| bar.aside(new, cx));
         let pixels = window.scale_factor();
         let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
             let moving = gallery.advance(&stage);
@@ -467,6 +493,7 @@ impl Editor {
 
     pub(in crate::editor) fn come_back(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.hidden) {
+            self.time_remark(cx);
             self.remembered = None;
             self.worker.wake();
             self.rescan_stash(cx);
@@ -478,6 +505,11 @@ impl Editor {
         self.canvas.owe_all();
         self.authoring.refocus();
         cx.notify();
+    }
+
+    pub(in crate::editor) fn calls(&self) -> bool {
+        let trouble = self.worker.workspace_error.is_some() || self.worker.save_error.is_some();
+        self.hidden && (trouble || self.remark.as_ref().is_some_and(Remark::stays))
     }
 
     fn file_status(&self) -> Option<Status> {

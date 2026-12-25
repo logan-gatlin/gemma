@@ -438,34 +438,28 @@ impl Editor {
         let sheet = page.sheet && !code;
         let preview = value.and_then(|text| field_preview(text, language, page.rows));
         let lines = value.unwrap_or_default().split('\n').count();
+        let strong = |text: String| {
+            one_line(div())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text)
+        };
+        let kind = if language == Language::Json {
+            "JSON"
+        } else {
+            "JS"
+        };
+        let count = (lines > 1).then(|| strong(format!("{lines} lines")).flex_none());
         let info = row()
             .gap(u(5.))
+            .text_size(u(11.))
+            .text_color(rgb(instruments::LEGEND))
             .child(
-                label(name.unwrap_or_default())
-                    .text_color(rgb(instruments::LEGEND))
+                strong(name.unwrap_or_default().to_owned())
                     .flex_1()
-                    .min_w_0()
-                    .text_size(u(12.))
-                    .truncate(),
+                    .text_size(u(12.)),
             )
-            .when(lines > 1, |s| {
-                s.child(
-                    label(format!("{lines} lines"))
-                        .text_color(rgb(instruments::LEGEND))
-                        .text_size(u(11.)),
-                )
-            })
-            .when(code, |s| {
-                s.child(
-                    muted(if language == Language::Json {
-                        "JSON"
-                    } else {
-                        "JS"
-                    })
-                    .text_color(rgb(instruments::LEGEND))
-                    .text_size(u(11.)),
-                )
-            });
+            .children(count)
+            .when(code, |s| s.child(kind));
         let paper = |el: Div| {
             el.bg(instruments::ramp(0xf0eddd, 0xfbf9ef))
                 .border(u(0.8))
@@ -500,7 +494,7 @@ impl Editor {
                         linear_color_stop(rgba(0x2e301c00), 1.),
                     )),
             )
-            .group_hover("text-field", |s| s.border_color(rgb(BLUE)));
+            .group_hover("text-field", |s| s.border_color(rgb(instruments::NEAR)));
         let content = if code {
             column().gap(u(5.)).child(info).child(
                 field.flex_1().justify_center().child(

@@ -1,7 +1,7 @@
 use super::{
     super::{Tabs, tabs::Tab},
     art::{Art, picture},
-    palette::{CREAM, CREASE, FADED, INK, SKY, WORD},
+    palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, WORD},
     *,
 };
 
@@ -91,6 +91,7 @@ impl Tabs {
             path,
             width,
             shift,
+            calls,
             ..
         }: &Tab,
         front: bool,
@@ -151,7 +152,12 @@ impl Tabs {
             let area = div().absolute().inset_0();
             tipped(area, format!("tab:{id}"), &name)
         });
+        let calls = calls.then(|| {
+            let mark = row().absolute().left(px(INSET)).top_0().bottom_0();
+            mark.child(dot(ORANGE).size(px(7.)))
+        });
         tab(("piece", id), short, width.at(now), narrow, lies, close)
+            .children(calls)
             .children(hint)
             .id((NAME, id))
             .left(room * shift.at(now))

@@ -65,7 +65,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search channels"));
+        let search = cx.new(|cx| line_input(window, cx));
         search.update(cx, |search, cx| search.focus(window, cx));
         cx.subscribe(&search, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -327,11 +327,21 @@ impl Editor {
 
     fn line_row(&self, line: &Line, list: &Channels, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = line.id.clone();
-        let faint = |s: Div| s.text_color(rgb(MUTED));
         let own = list.card.as_deref();
         let own = own.and_then(|card| self.worker.snapshot.node(card));
         let chosen = own.and_then(Node::channel) == Some(&line.id);
         let marked = list.mark.as_ref() == Some(&line.id);
+        let (ground, words, side) = match chosen {
+            true => (INK, CREAM, ASH),
+            false => (CREAM, INK, FADED),
+        };
+        let near = if chosen {
+            blend(INK, CREAM, 0.15)
+        } else {
+            CREASE
+        };
+        let faint = |s: Div| s.text_size(px(SMALL_WORD)).text_color(rgb(side));
+        let color = on_cream(line.color);
         let (press, pull, take) = (id.clone(), id.clone(), id.clone());
         let (menu, next) = (id.clone(), id.clone());
         let face = line.sender.as_ref().filter(|_| line.from.is_some());
@@ -344,21 +354,22 @@ impl Editor {
         let name = column()
             .flex_1()
             .min_w_0()
-            .child(one_line(label(&line.name)).text_size(px(14.)))
+            .child(one_line(bold(&line.name, WORD)))
             .when(!line.about.is_empty(), |s| {
-                s.child(one_line(muted(line.about.clone())))
+                s.child(faint(one_line(div())).child(line.about.clone()))
             });
         let count = row()
             .flex_none()
             .w(px(56.))
-            .h_full()
-            .justify_end()
-            .pr(px(4.))
+            .h(px(PRESS))
+            .justify_center()
             .gap(px(6.))
-            .child(symbol("receiver.svg", px(13.), MUTED))
-            .child(div().min_w(px(16.)).child(line.count.to_string()))
+            .rounded_full()
+            .child(symbol("receiver.svg", px(13.), side))
+            .child(bold(line.count.to_string(), WORD))
             .when(line.count > 0, |s| {
                 s.cursor_pointer()
+                    .hover(move |s| s.bg(gpui::Hsla::from(rgb(words)).opacity(0.18)))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(
                         MouseButton::Left,
@@ -375,11 +386,12 @@ impl Editor {
             .h(px(LINE))
             .px(px(10.))
             .gap(px(12.))
-            .rounded(px(8.))
+            .rounded(px(CORNER))
+            .bg(rgb(if marked { near } else { ground }))
+            .text_color(rgb(words))
             .cursor_pointer()
-            .hover(|s| s.bg(paper::lit()))
-            .when(marked || chosen, |s| s.bg(paper::lit()))
-            .child(disc(line.icon.as_deref(), line.color, 28.))
+            .hover(move |s| s.bg(rgb(near)))
+            .child(disc(line.icon.as_deref(), color, 28.))
             .child(name)
             .child(faint(one_line(div()).w(px(88.)).flex_none()).child(line.word.clone()))
             .child(row().flex_none().w(px(108.)).justify_end().child(face))
@@ -388,7 +400,8 @@ impl Editor {
                     .flex_none()
                     .w(px(124.))
                     .gap(px(7.))
-                    .child(symbol("transmitter.svg", px(13.), MUTED))
+                    .text_size(px(WORD))
+                    .child(symbol("transmitter.svg", px(13.), side))
                     .child(from),
             )
             .child(count)
@@ -451,9 +464,7 @@ impl Editor {
                     .flex_none()
                     .h(px(HEAD))
                     .px(px(10.))
-                    .gap(px(12.))
-                    .child(label(name).text_size(px(12.)).text_color(rgb(SKY)))
-                    .child(div().flex_1().h(px(1.)).bg(paper::line()));
+                    .child(bold(name, WORD).text_color(rgb(FADED)));
                 rows.push(head.into_any_element());
                 before = Some(line.category.clone());
             }
@@ -464,49 +475,29 @@ impl Editor {
                 true => "A channel carries a value to any number of receivers, without cables.",
                 false => "No channel is called that.",
             };
-            muted(words).p(px(12.))
+            said(words).px(px(10.)).py(px(8.))
         });
-        let new = row()
-            .flex_none()
-            .h(px(34.))
-            .px(px(14.))
-            .rounded(px(8.))
-            .bg(rgb(RED))
-            .text_color(rgb(CREAM))
-            .font_weight(FontWeight::BOLD)
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.9))
-            .child("New channel")
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    let card = this.channels().and_then(|list| list.card.clone());
-                    if card.is_some() {
-                        this.shut_popup(window, cx);
-                    }
-                    this.worker.queue(Edit::Radio(Radio::New(card)));
-                    cx.notify();
-                }),
-            );
-        let field = gpui_component::input::Input::new(&list.search);
-        let field = row()
-            .flex_1()
-            .h(px(34.))
-            .px(px(8.))
-            .gap(px(4.))
-            .rounded(px(8.))
-            .border_1()
-            .border_color(paper::line())
-            .child(symbol("search.svg", px(14.), MUTED))
-            .child(field.appearance(false).text_size(px(14.)));
-        paper::patch(sheet())
+        let new = button("New channel", YELLOW, cx, |this: &mut Self, window, cx| {
+            let card = this.channels().and_then(|list| list.card.clone());
+            if card.is_some() {
+                this.shut_popup(window, cx);
+            }
+            this.worker.queue(Edit::Radio(Radio::New(card)));
+        });
+        let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            if let Some(list) = this.channels() {
+                let search = list.search.clone();
+                search.update(cx, |search, cx| search.set_value("", window, cx));
+            }
+        };
+        let field = search(&list.search, "Search channels", true, clear, cx);
+        slip()
             .w(px(WIDTH))
             .p(px(12.))
             .gap(px(8.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(row().gap(px(10.)).child(field).child(new))
+            .child(row().gap(px(8.)).child(field).child(new))
             .children(none)
             .child(
                 column()

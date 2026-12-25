@@ -2,12 +2,14 @@ mod folder;
 mod places;
 
 use super::{
+    super::art::paper_folder,
+    palette::{CREAM, CREASE, FIELD, INK, MIST, ORANGE, PATCH, SAYING, TOP, WORD, YELLOW},
     wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
 use crate::editor::{
     disk::apart,
-    motion::{self, MOVE, QUICK, Slide},
+    motion::{self, QUICK, Slide},
     project_preview::{bounded, contents, preview},
     projects,
     view::pictures::{Likeness, Pictures, likeness, picture},
@@ -22,16 +24,17 @@ use std::{ffi::OsString, process::Stdio, time::SystemTime};
 const LENGTHS: [f64; 14] = [
     1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
 ];
-const TRAIL: f32 = 40.;
+const HEAD: f32 = BAR + TOP;
+const TRAIL: f32 = 32.;
 const MORE: f32 = 44.;
-const SAVE: f32 = 68.;
 const CHOOSE: f32 = 300.;
+const WIDE: f32 = 860.;
 const PLACES: f32 = 184.;
+const LEFT: f32 = PLACES + SHAPE.edge;
 const CAPTION: f32 = 38.;
-const NAME: f32 = 12.5;
 const LINE: f32 = 16.;
 const SHAPE: Shape = Shape {
-    edge: 18.,
+    edge: 20.,
     gap: 18.,
     least: 148.,
     columns: 12,
@@ -48,6 +51,7 @@ const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
     NewFolder(PathBuf, Pos),
+    Leave,
 }
 
 pub(in crate::editor::view) struct Start {
@@ -77,6 +81,12 @@ impl Start {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Taken {
+    Project,
+    File,
+}
+
 pub(in crate::editor::view) struct Wish {
     pub errand: Errand,
     pub kind: String,
@@ -99,6 +109,7 @@ pub(in crate::editor) struct Browser {
     marked: Option<OsString>,
     chosen: bool,
     waiting: bool,
+    house: bool,
     places: Vec<Vec<Place>>,
     wall: Wall,
     open: Slide,
@@ -176,6 +187,7 @@ impl Browser {
             marked: None,
             chosen: false,
             waiting: false,
+            house: false,
             places: vec![],
             wall: Wall::new(SHAPE),
             open: Slide::rest(0.),
@@ -222,6 +234,41 @@ impl Browser {
 
     fn films(&self) -> bool {
         self.wish.errand == Errand::Film
+    }
+
+    fn title(&self) -> &'static str {
+        match self.wish.errand {
+            Errand::Open => "Open",
+            Errand::Save | Errand::Target => "Save As",
+            Errand::File => "Choose file",
+            Errand::Folder => "Choose folder",
+            Errand::Picture => "Save picture",
+            Errand::Film => "Save film",
+        }
+    }
+
+    fn taken(&self) -> Option<Taken> {
+        if !self.saves() || !self.listing.whole || self.name.is_empty() {
+            return None;
+        }
+        let ending = format!(".{}", self.wish.errand.ending());
+        let stem = self.name.strip_suffix(&*ending);
+        let file = match self.wish.errand {
+            Errand::Target => self.name.clone(),
+            _ => format!("{}{ending}", stem.unwrap_or(&self.name)),
+        };
+        let house = self.house && self.wish.errand == Errand::Save;
+        let title = stem.unwrap_or(&self.name).to_lowercase();
+        let own = |entry: &folder::Entry| match entry.kind {
+            Kind::Project { folder: true } if house => {
+                (entry.text.to_lowercase() == title).then_some(Taken::Project)
+            }
+            Kind::File | Kind::Project { folder: false } if !house || stem.is_some() => {
+                (entry.text == file).then_some(Taken::File)
+            }
+            _ => None,
+        };
+        self.listing.entries.iter().find_map(own)
     }
 
     fn head_height(&self) -> f32 {
@@ -317,6 +364,7 @@ impl Browser {
 
     fn visit(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         self.leave(folder.clone());
+        self.house = home::folder().is_some_and(|home| folder.starts_with(home));
         let projects = matches!(self.wish.errand, Errand::Open | Errand::Save);
         let (tell, mut news) = mpsc::unbounded();
         drop(apart(move || {
@@ -449,7 +497,7 @@ impl Browser {
         let offset = wall.scroll.end();
         let offset = wall.grid.reveal(at, offset, wall.room, self.shown.len());
         wall.scroll.rest(offset);
-        wall.place(at);
+        wall.marked = at;
     }
 
     fn renew(&mut self, near: usize) {
@@ -461,14 +509,14 @@ impl Browser {
             self.chosen = false;
         }
         if let Some(at) = self.at() {
-            self.wall.place(at);
+            self.wall.marked = at;
         }
     }
 
     fn mark(&mut self, at: usize) {
         if let Some(name) = self.entry(at).map(|entry| entry.name.clone()) {
             self.marked = Some(name);
-            self.wall.mark(at);
+            self.wall.marked = at;
         }
     }
 
@@ -542,7 +590,7 @@ impl Browser {
             if !self.length.focus_handle(cx).is_focused(window) {
                 self.change_field(window, cx);
             }
-        } else if !self.name.is_empty() {
+        } else if !self.name.is_empty() && self.taken() != Some(Taken::Project) {
             self.pick(path, cx);
         }
     }
@@ -598,7 +646,7 @@ impl Browser {
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
         let open = f32::from(u8::from(stage.live));
-        self.open.go(open, motion::span(MOVE), now);
+        self.open.go(open, motion::span(QUICK), now);
         if !stage.live {
             self.reading = None;
         }
@@ -643,7 +691,7 @@ impl Browser {
         let last = marked.filter(|at| near.contains(at));
         let tiles: Vec<_> = others
             .chain(last)
-            .map(|at| self.tile(at, Some(at) == marked, pixels, stage, cx))
+            .map(|at| self.tile(at, Some(at) == marked, pixels, stage, width, cx))
             .collect();
         let offset = self.wall.scroll.at(now);
         let wall = div()
@@ -658,14 +706,21 @@ impl Browser {
             .when(marked.is_some(), |s| s.child(self.wall.ring(pixels, now)))
             .children(tiles)
             .when(count == 0, |s| s.children(self.nothing(cx)))
-            .child(paper::lip(offset))
+            .when(offset > 0., |s| {
+                s.child(
+                    under_bar()
+                        .top_0()
+                        .left(px(SHAPE.edge))
+                        .right(px(ADD_INSET)),
+                )
+            })
             .children(self.wall.bar(count).filter(|_| stage.live));
-        let room = f32::from(stage.view.width) - PLACES - SHAPE.edge;
+        let room = f32::from(stage.view.width) - LEFT;
         let sheet = div()
             .absolute()
             .inset_0()
             .opacity(t)
-            .text_color(rgb(TEXT))
+            .text_color(rgb(CREAM))
             .child(paper::plain())
             .child(wall)
             .child(self.shelf(cx))
@@ -735,48 +790,52 @@ impl Browser {
         &mut this.pictures
     }
 
-    fn tile(&self, at: usize, marked: bool, pixels: f32, stage: &Stage, cx: &Context<Self>) -> Div {
+    fn tile(
+        &self,
+        at: usize,
+        marked: bool,
+        pixels: f32,
+        stage: &Stage,
+        width: &dyn Fn(&str) -> f32,
+        cx: &Context<Self>,
+    ) -> Div {
         let now = stage.now;
         let entry = self.entry(at).expect("a file on the wall");
         let offset = (self.wall.scroll.at(now) * pixels).round() / pixels;
         let bounds = self.wall.grid.picture(at) - pos(0., offset);
         let known = self.pictures.get(&self.shown_by(entry));
         let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
+        let middle = || row().absolute().inset_0().justify_center();
         let bare = || {
-            let sign = match entry.kind {
-                Kind::Folder => symbol("folder.svg", px(46.), MUTED).into_any_element(),
-                Kind::Lost => muted("Leads nowhere").into_any_element(),
-                Kind::Silent => muted("Does not answer").into_any_element(),
+            let word = match entry.kind {
                 Kind::Project { .. } => return paper::scrap().into_any_element(),
-                Kind::File => {
-                    let ending = one_line(div()).child(entry.ending().to_uppercase());
-                    ending
-                        .max_w_full()
-                        .px(px(8.))
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(MUTED))
-                        .into_any_element()
-                }
+                Kind::Folder => String::new(),
+                Kind::Lost => "Leads nowhere".into(),
+                Kind::Silent => "Does not answer".into(),
+                Kind::File => entry.ending().to_uppercase(),
             };
-            let place = row().absolute().inset_0().justify_center();
-            place.child(sign).into_any_element()
+            let word = one_line(bold(word, WORD)).max_w_full().px(px(8.));
+            let word = word.text_color(rgb(MIST));
+            middle().child(word).into_any_element()
         };
         let picture = Bounds::new(Pos::default(), bounds.size);
-        let picture = wall::print(known, picture, 1. / pixels, bare, now);
+        let picture = if entry.kind == Kind::Folder {
+            let folder = middle().child(paper_folder(f32::from(bounds.size.height) * 0.8));
+            div().h(bounds.size.height).child(folder)
+        } else {
+            wall::print(known, picture, 1. / pixels, bare, now)
+        };
         let opening = stage
             .opening
             .as_ref()
             .is_some_and(|open| open.starts_with(self.folder.join(&entry.name)));
         let name = if opening { "Opening" } else { &entry.text };
-        let color = if marked { TEXT } else { MUTED };
-        let name = div()
-            .text_size(px(NAME))
+        let long = marked && width(name) > 1.8 * f32::from(bounds.size.width);
+        let name = bold(name, WORD)
             .line_height(px(LINE))
-            .text_color(rgb(color))
+            .text_color(rgb(CREAM))
             .line_clamp(if marked { 6 } else { 2 })
-            .text_ellipsis()
-            .child(name.to_owned());
+            .text_ellipsis();
         let tile = div()
             .absolute()
             .left(bounds.left())
@@ -785,9 +844,12 @@ impl Browser {
             .child(picture.relative())
             .child(
                 div()
-                    .mt(px(6.))
+                    .mt(px(8.))
+                    .mx(px(-6.))
+                    .px(px(6.))
                     .pb(px(4.))
-                    .when(marked, |s| s.bg(rgb(BG)))
+                    .rounded(px(6.))
+                    .when(long, |s| s.bg(rgb(PATCH)))
                     .child(name),
             );
         if !stage.browsing {
@@ -835,15 +897,14 @@ impl Browser {
                 let here = own == Some(place);
                 let path = place.path.clone();
                 let line = row()
-                    .h(px(28.))
-                    .px(px(10.))
-                    .rounded(px(6.))
+                    .h(px(26.))
+                    .px(px(14.))
+                    .rounded_full()
                     .cursor_pointer()
-                    .text_size(px(13.))
-                    .text_color(rgb(if here { TEXT } else { MUTED }))
-                    .when(here, |s| s.bg(rgb(palette::PATCH)))
-                    .hover(|s| s.bg(paper::lit()))
-                    .child(one_line(div()).child(place.name.clone()))
+                    .text_color(rgb(if here { CREAM } else { MIST }))
+                    .when(here, |s| s.bg(rgb(INK)))
+                    .when(!here, |s| s.hover(|s| s.bg(paper::lit())))
+                    .child(one_line(bold(place.name.clone(), WORD)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -862,19 +923,19 @@ impl Browser {
             .bottom_0()
             .left_0()
             .w(px(PLACES))
+            .pt(px(12.))
             .pl(px(ADD_INSET))
-            .pr(px(10.))
+            .pr(px(24.))
             .pb(px(16.))
-            .gap(px(14.))
+            .gap(px(16.))
             .overflow_y_scroll()
             .children(groups)
     }
 
     fn trail(&self, room: f32, width: &dyn Fn(&str) -> f32, cx: &Context<Self>) -> Div {
-        const APART: f32 = 28.;
-        const TOOLS: f32 = 230.;
+        const APART: f32 = 32.;
         let mut parts = names::trail(&self.folder, user_folder().as_deref());
-        let mut left = room - TOOLS;
+        let mut left = room;
         let fit = parts.iter().rev().take_while(|(name, _)| {
             left -= width(name) + APART;
             left >= 0.
@@ -886,18 +947,13 @@ impl Browser {
         }
         let last = parts.len().saturating_sub(1);
         let parts = parts.into_iter().enumerate().map(|(at, (name, path))| {
-            let name = one_line(div()).child(name);
-            let part = row()
-                .h(px(28.))
-                .px(px(6.))
-                .min_w_0()
-                .rounded(px(6.))
-                .text_size(px(13.))
-                .child(name);
+            let part = row().h(px(26.)).px(px(8.)).min_w_0().rounded_full();
             let part = if at == last {
-                part.text_color(rgb(TEXT))
+                part.child(one_line(bold(name, SAYING)))
             } else {
-                part.text_color(rgb(MUTED))
+                part.child(one_line(div()).child(name))
+                    .text_size(px(SAYING))
+                    .text_color(rgb(MIST))
                     .flex_none()
                     .cursor_pointer()
                     .hover(|s| s.bg(paper::lit()))
@@ -912,62 +968,50 @@ impl Browser {
                 .min_w_0()
                 .when(at < last, |s| s.flex_none())
                 .gap(px(4.))
-                .when(at > 0, |s| s.child(symbol("collapsed.svg", px(6.), DIM)))
+                .when(at > 0, |s| s.child(symbol("collapsed.svg", px(6.), MIST)))
                 .child(part)
         });
         row()
             .absolute()
-            .top(px(self.head_height()))
-            .left(px(PLACES + SHAPE.edge - 6.))
+            .top(px(self.head_height() + 12.))
+            .left(px(LEFT - 8.))
             .right(px(ADD_INSET))
-            .h(px(28.))
-            .gap(px(4.))
-            .child(row().flex_1().min_w_0().gap(px(4.)).children(parts))
-            .child(self.tools(cx))
+            .gap(px(2.))
+            .children(parts)
     }
 
     fn tools(&self, cx: &Context<Self>) -> Div {
-        let tool = |text: &str, on: bool| {
-            row()
-                .h(px(28.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .flex_none()
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(rgb(if on { TEXT } else { MUTED }))
-                .when(on, |s| s.bg(paper::lit()))
-                .hover(|s| s.text_color(rgb(TEXT)))
-                .child(text.to_owned())
-        };
-        let newest = tool("Newest first", self.sieve.newest).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
+        let newest = switch(
+            "Newest first",
+            self.sieve.newest,
+            cx,
+            |this: &mut Self, _, cx| {
                 this.sift(|sieve| sieve.newest = !sieve.newest, cx);
-            }),
+            },
         );
         let second = match self.wish.errand {
-            Errand::Save | Errand::Target | Errand::Picture | Errand::Film => {
-                let folder = self.folder.clone();
-                Some(tool("New folder", false).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |_, e: &MouseDownEvent, _, cx| {
-                        cx.emit(BrowserEvent::NewFolder(folder.clone(), e.position));
-                    }),
-                ))
-            }
             Errand::Folder => None,
-            Errand::Open | Errand::File => Some(tool("All files", self.sieve.all).on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+            errand if errand.saves() => Some(quiet_button(
+                "New folder",
+                cx,
+                |this: &mut Self, window, cx| {
+                    let at = pos(LEFT, this.head_height() + APART);
+                    let at = window.mouse_position().max(&at);
+                    cx.emit(BrowserEvent::NewFolder(this.folder.clone(), at));
+                },
+            )),
+            _ => Some(switch(
+                "All files",
+                self.sieve.all,
+                cx,
+                |this: &mut Self, _, cx| {
                     this.sift(|sieve| sieve.all = !sieve.all, cx);
-                }),
+                },
             )),
         };
-        let hidden = tool("Hidden files", true).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| this.sift(|sieve| sieve.hidden = false, cx)),
-        );
+        let hidden = switch("Hidden files", true, cx, |this: &mut Self, _, cx| {
+            this.sift(|sieve| sieve.hidden = false, cx);
+        });
         row()
             .flex_none()
             .gap(px(4.))
@@ -978,93 +1022,91 @@ impl Browser {
 
     fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
         let live = stage.browsing;
+        let taken = self.taken();
         let field = if self.saves() {
-            wall::field(&self.input, "Name", live, cx)
+            let warning = taken.map(|_| {
+                row()
+                    .flex_none()
+                    .gap(px(6.))
+                    .child(dot(ORANGE))
+                    .child("Already exists")
+            });
+            kit::field(&self.input, "Name", live, cx).children(warning)
         } else {
             let hint = "Search here, or go to a path";
-            wall::search(&self.input, hint, live, Self::clear, cx)
+            kit::search(&self.input, hint, live, Self::clear, cx)
         };
-        let field = paper::patch(field);
+        let save = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.chosen = false;
+            this.submit(window, cx);
+        };
         let done = match self.wish.errand {
-            errand if errand.saves() => Some(button(
-                "Save",
-                palette::YELLOW,
-                cx,
-                |this: &mut Self, window, cx| {
-                    this.chosen = false;
-                    this.submit(window, cx);
-                },
-            )),
+            errand if errand.saves() => Some(match taken {
+                Some(Taken::Project) => dead_button("Save"),
+                Some(Taken::File) => button("Replace…", YELLOW, cx, save),
+                None if self.name.is_empty() => dead_button("Save"),
+                None => button("Save", YELLOW, cx, save),
+            }),
             Errand::Folder if self.trouble.is_none() => {
                 let name = names::trail(&self.folder, user_folder().as_deref()).pop();
-                let name = one_line(div()).children(name.map(|(name, _)| format!("“{name}”")));
+                let name = name.map_or("Choose".into(), |(name, _)| format!("Choose “{name}”"));
                 let pick = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
                     this.pick(this.folder.clone(), cx);
                 };
-                let choose = button("Choose", palette::YELLOW, cx, pick);
-                Some(choose.max_w(px(CHOOSE)).gap(px(4.)).child(name))
+                Some(button(name, YELLOW, cx, pick).max_w(px(CHOOSE)))
             }
             _ => None,
         };
-        let done = done.map(|done| done.h(px(36.)).px(px(16.)));
-        let beside = if self.wish.errand == Errand::Folder {
-            CHOOSE
-        } else {
-            SAVE
-        };
+        let done = done.map(|done| done.h(px(FIELD)).px(px(20.)));
+        let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
+        let wide = stage.view.width >= px(WIDE);
+        let title = row()
+            .flex_none()
+            .w(px(if wide { LEFT } else { 58. }))
+            .pl(px(ADD_INSET))
+            .gap(px(8.))
+            .child(leave.size(px(26.)))
+            .children(wide.then(|| headline(self.title())));
         let length = self.films().then(|| {
-            let field = paper::patch(wall::named("Length", &self.length, live, cx));
-            let sound = self.sound.then(|| muted("with sound").text_size(px(14.)));
             let step = |text, longer| {
-                button(
-                    text,
-                    palette::CREASE,
-                    cx,
-                    move |this: &mut Self, window, cx| {
-                        this.stretch(longer, window, cx);
-                    },
-                )
-                .size(px(36.))
+                button(text, CREASE, cx, move |this: &mut Self, window, cx| {
+                    this.stretch(longer, window, cx);
+                })
+                .size(px(FIELD))
                 .px_0()
             };
+            let sound = self.sound.then(|| said("with sound").pl(px(4.)));
+            let field = kit::field(&self.length, "10 s", live, cx);
             row()
+                .absolute()
+                .top(px(HEAD - 4.))
+                .left(px(LEFT))
                 .gap(px(8.))
-                .child(field)
+                .child(said("Length"))
+                .child(field.flex_none().w(px(96.)))
                 .child(step("−", false))
                 .child(step("+", true))
-                .children(sound.map(|sound| sound.pl(px(4.))))
+                .children(sound)
         });
-        row()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
+        let first = row()
+            .w_full()
+            .when(self.films(), |s| s.h(px(TOP)))
+            .pr(px(ADD_INSET))
+            .gap(px(12.))
+            .child(title.mr(px(-12.)))
+            .child(field.max_w(px(SEARCH)))
+            .children(if state.is_some() { state } else { done })
+            .child(self.tools(cx).ml_auto());
+        top_row(cx)
             .h(px(self.head_height()))
-            .pt(px(BAR))
-            .px(px(SIDE))
-            .justify_center()
-            .child(
-                column()
-                    .w_full()
-                    .min_w_0()
-                    .max_w(px(SEARCH + beside))
-                    .gap(px(8.))
-                    .child(row().gap(px(8.)).child(field).children(done))
-                    .children(length),
-            )
-            .child(
-                row()
-                    .absolute()
-                    .right(px(ADD_INSET))
-                    .top(px(ADD_TOP))
-                    .h(px(ADD_SIZE))
-                    .children(state),
-            )
+            .when(self.films(), |s| s.items_start())
+            .child(first)
+            .children(length)
     }
 
     fn nothing(&self, cx: &Context<Self>) -> Option<Div> {
         let say = |text: String| {
-            let text = one_line(div()).text_color(rgb(MUTED)).child(text);
+            let text = one_line(div()).text_size(px(SAYING)).child(text);
             wall::nothing(self.wall.room).child(text.max_w(px(SEARCH)))
         };
         if let Some(trouble) = &self.trouble {
@@ -1082,25 +1124,15 @@ impl Browser {
         let (hidden, others) = self.listing.left_out(&self.sieve);
         if others > 0 && !self.saves() {
             let text = format!("No {} here.", self.wish.kind.to_lowercase());
-            let all = button(
-                "Show all files",
-                palette::CREASE,
-                cx,
-                |this: &mut Self, _, cx| {
-                    this.sift(|sieve| sieve.all = true, cx);
-                },
-            );
+            let all = button("Show all files", YELLOW, cx, |this: &mut Self, _, cx| {
+                this.sift(|sieve| sieve.all = true, cx);
+            });
             return Some(say(text).child(all));
         }
         if others == 0 && hidden > 0 {
-            let show = button(
-                "Show hidden files",
-                palette::CREASE,
-                cx,
-                |this: &mut Self, _, cx| {
-                    this.sift(|sieve| sieve.hidden = true, cx);
-                },
-            );
+            let show = button("Show hidden files", CREASE, cx, |this: &mut Self, _, cx| {
+                this.sift(|sieve| sieve.hidden = true, cx);
+            });
             return Some(say("Only hidden files here.".into()).child(show));
         }
         let empty = if others > 0 {

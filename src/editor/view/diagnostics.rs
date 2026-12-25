@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
-
 use super::{
-    palette::{self, CREASE, FADED, INK, ORANGE},
+    instruments::AMBER,
+    palette::{self, CREASE, FADED, INK, ORANGE, SHADE},
     *,
 };
 use crate::editor::sources::home_of;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Badge {
@@ -15,7 +15,7 @@ pub(super) struct Badge {
 
 const FAILURE: Badge = Badge {
     glyph: "!",
-    color: RED,
+    color: instruments::RED,
     sign: palette::RED,
 };
 const VALIDATION: Badge = Badge {
@@ -55,8 +55,8 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
                 .size(unit(21.))
                 .justify_center()
                 .rounded(unit(instruments::CONTROL_RADIUS))
-                .bg(rgb(BG))
-                .hover(|s| s.bg(rgb(LIT)))
+                .bg(rgb(INK))
+                .hover(|s| s.bg(rgb(SHADE)))
                 .font_family(fonts::TITLE)
                 .font_weight(FontWeight::BOLD)
                 .text_size(unit(16.))

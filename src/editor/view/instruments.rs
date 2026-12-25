@@ -1,7 +1,11 @@
 use super::{marks::Pen, *};
-use gemma::ui_metrics::AMBER;
-pub(super) use gemma::ui_metrics::{CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT};
+pub(super) use gemma::ui_metrics::{
+    AMBER, CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT, RED,
+};
 use gpui::{Background, BoxShadow};
+
+pub(super) const NEAR: u32 = 0x75baff;
+pub(super) const IDLE: u32 = 0xa1a9b9;
 
 pub(super) fn ramp(from: u32, to: u32) -> Background {
     linear_gradient(
