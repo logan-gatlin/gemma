@@ -724,3 +724,32 @@ async fn curves_bend_each_color_first_and_then_all_of_them() {
         assert!(found.abs_diff(wanted) <= 1, "{seen:?}");
     }
 }
+
+#[tokio::test]
+async fn thicken_moves_a_round_edge_by_its_amount() {
+    let Some(mut engine) = library(&["thicken"]).await else {
+        return;
+    };
+    let disc = "
+    const side = 400, cover = i => Math.min(1, Math.max(0, 60.5 - Math.hypot(i % side - 199.5, (i / side | 0) - 199.5)));
+    const image = createTexture({ width: side, height: side }, Uint8Array.from({ length: 4 * side * side }, (_, i) => 255 * cover(i >> 2)));
+    export default { outputs: { image: texture() }, execute: () => ({ image }) };";
+    engine.register("disc", disc).await.unwrap();
+    for amount in [3.5, 40., 120., -20.] {
+        let nodes = json!([
+            {"id": "disc", "kind": "disc"},
+            {"id": "thicken", "kind": "thicken", "config": {"amount": amount}},
+        ]);
+        let mut plan = engine
+            .compile(&graph(nodes, &[("disc:image", "thicken:image")]))
+            .unwrap();
+        plan.run().unwrap();
+        let picture = plan.read_buffer("thicken", "image", None).unwrap();
+        let MediaBuffer::Bytes(bytes) = picture else {
+            panic!("expected bytes")
+        };
+        let area: f64 = bytes.chunks(4).map(|c| f64::from(c[3]) / 255.).sum();
+        let radius = (area / std::f64::consts::PI).sqrt();
+        assert!((radius - 60. - amount).abs() < 0.25, "{amount}: {radius}");
+    }
+}

@@ -20,6 +20,7 @@ mod marks;
 mod menu;
 mod nine;
 mod note;
+mod palette;
 pub(super) mod paper;
 mod pictures;
 mod plant;

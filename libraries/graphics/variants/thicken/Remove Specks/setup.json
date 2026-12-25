@@ -1,0 +1,56 @@
+{
+  "main": "thicken",
+  "node": "Thicken",
+  "about": "Take small bright specks out of a mask and leave the rest as it was. Give both the same amount, one with a minus; more takes larger specks",
+  "tags": [
+    "despeckle",
+    "clean mask",
+    "dust",
+    "noise",
+    "opening",
+    "open",
+    "morphology",
+    "erode",
+    "dilate",
+    "stray pixels",
+    "mask"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "thicken",
+          "kind": "@gemma/graphics#thicken",
+          "config": {
+            "amount": 8
+          }
+        },
+        {
+          "id": "thicken-2",
+          "kind": "@gemma/graphics#thicken",
+          "config": {
+            "amount": -8
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "thicken-2",
+            "port": "image"
+          },
+          "to": {
+            "node": "thicken",
+            "port": "image"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "thicken": [0, 0],
+        "thicken-2": [-506, 0]
+      }
+    }
+  }
+}

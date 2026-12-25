@@ -1,7 +1,11 @@
 use super::{
-    art::{Art, CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, VIOLET, YELLOW},
+    art::Art,
     flower::{Drawn, HUB, MIDDLE, Nine, Stem, TIP, aim, extent},
     menu::{Choice, Choices, Item, printed},
+    palette::{
+        CREAM, DROP_DARK, GREEN, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD, VIOLET, WORD,
+        YELLOW,
+    },
     plant::Level,
     popup::Face,
     *,
@@ -102,9 +106,10 @@ impl Editor {
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
             let hub = label.seat == HUB;
-            let long = choice.text.split(' ').any(|word| word.len() > 10);
+            let long =
+                choice.short().is_none() && choice.text.split(' ').any(|word| word.len() > 10);
             let wide = if long { 82. } else { 70. };
-            let small = if hub || long { 11. } else { 12. };
+            let small = if hub || long { SMALL_WORD } else { WORD };
             let lines = if choice.side.is_some() || hub { 1 } else { 2 };
             let photo = choice.photo().map(|saved| {
                 let place = Bounds::centered_at(label.picture, PHOTO.map(px));
@@ -119,7 +124,7 @@ impl Editor {
             let side = choice.side.clone().map(|side| {
                 word(side)
                     .truncate()
-                    .text_size(px(10.5))
+                    .text_size(px(SIDE_WORD))
                     .line_height(px(13.))
                     .opacity(0.8)
             });
@@ -134,7 +139,7 @@ impl Editor {
                 .font_family(fonts::TITLE)
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(label.ink))
-                .child(word(choice.text.clone()).line_clamp(lines))
+                .child(word(choice.short().unwrap_or(choice.text.clone())).line_clamp(lines))
                 .children(side);
             div()
                 .absolute()
@@ -145,7 +150,7 @@ impl Editor {
         });
         let labels: Vec<_> = labels.collect();
         let paint = move |_, (), window: &mut Window, _: &mut gpui::App| {
-            drawn.shade.paint(0.35, window);
+            drawn.shade.paint(DROP_DARK, window);
             drawn.petals.paint(1., window);
         };
         div()
@@ -263,7 +268,7 @@ impl Editor {
         let hint = told.and_then(|at| nine[at].as_ref()).and_then(|choice| {
             match (&choice.under, choice.keys) {
                 (Some(under), _) => Some(under.clone()),
-                (None, "") => None,
+                (None, "") => choice.short().map(|_| choice.text.clone()),
                 (None, keys) => Some(printed(keys)),
             }
         });

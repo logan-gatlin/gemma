@@ -1,0 +1,32 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Take the leftover color of the old background off the rim of a cut-out. Place it after Remove Background or Remove Color",
+  "tags": [
+    "defringe",
+    "fringe",
+    "halo",
+    "matte",
+    "spill",
+    "color spill",
+    "green screen",
+    "chroma key",
+    "cut out",
+    "decontaminate",
+    "edge color"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Clean Edges;\ninput image: picture;\ninput width: f32 = 6, 1 to 30 px;\ninput tighten: f32 = 0.35, 0 to 0.9 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let cover = smoothstep(tighten, 1, c.a);\n  if (cover <= 0) { return vec4f(0); }\n  var inside = vec4f(0);\n  for (var i = 0; i < 48; i++) {\n    let k = f32(i) + 0.5;\n    let way = width * sqrt(k / 48) * vec2f(cos(2.3999632 * k), sin(2.3999632 * k));\n    let near = look(image, at + way);\n    inside += near * smoothstep(0.97, 1, near.a) * exp(-2 * k / 48);\n  }\n  let own = c.rgb / max(c.a, 1e-5);\n  let clean = select(own, inside.rgb / max(inside.a, 1e-5), inside.a > 0.01);\n  var rim = 0.0;\n  for (var i = 0; i < 12; i++) {\n    let turn = 6.2831853 * f32(i) / 12;\n    rim = max(rim, 1 - look(image, at + 0.6 * width * vec2f(cos(turn), sin(turn))).a);\n  }\n  return vec4f(mix(own, clean, smoothstep(0.02, 0.5, rim)), 1) * cover;\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

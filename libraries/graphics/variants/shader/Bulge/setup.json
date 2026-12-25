@@ -1,0 +1,31 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Blow a round part of a picture up like a balloon, or pinch it with a minus",
+  "tags": [
+    "fisheye",
+    "magnify",
+    "pinch",
+    "punch",
+    "balloon",
+    "spherize",
+    "lens",
+    "big head",
+    "inflate",
+    "distort"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Bulge;\ninput image: picture;\ninput strength: f32 = 0.6, -1 to 1 %;\ninput radius: f32 = 350, 1 to 2000 px;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let far = length(p) / max(radius, 1);\n  if (far >= 1) { return look(image, at); }\n  let rim = (1 - far * far) * (1 - far * far);\n  return look(image, toPixel(center + p * (1 - 0.75 * strength * rim)));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

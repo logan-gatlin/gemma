@@ -1,6 +1,7 @@
 use super::{
-    art::{CREAM, INK, SHADE, Sheet, ink, quiet},
+    art::Sheet,
     menu::Choice,
+    palette::{CREAM, DROP, INK, RIM, SHADE, ink, quiet},
     *,
 };
 use crate::editor::motion::{self, Spring};
@@ -12,7 +13,6 @@ pub(super) const TIP: f32 = 176.;
 const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
 const LINGER: f32 = 0.07;
-const RIM: f32 = 4.;
 const ROOT: f32 = 38.;
 const LABEL: f32 = 118.;
 const HALF: f32 = 50.;
@@ -358,7 +358,7 @@ impl Drawn {
             (middle, small * grown)
         } else {
             let shape = petal.shape(0.);
-            let shade = shape.iter().map(|at| *at + pos(0., 8. + 4. * lit) * size);
+            let shade = shape.iter().map(|at| *at + pos(0., DROP + 4. * lit) * size);
             self.shade.add(0, shade.collect());
             if choice.chosen {
                 self.petals.add(CREAM, petal.shape(2. * RIM));

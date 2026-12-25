@@ -1,0 +1,31 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Wrap a picture around a point, so that a landscape becomes a small planet. Unwrap turns rings into a strip",
+  "tags": [
+    "polar coordinates",
+    "tiny planet",
+    "little planet",
+    "stereographic",
+    "wrap",
+    "circle",
+    "tunnel",
+    "radial",
+    "unwrap",
+    "360"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Polar;\ninput image: picture;\ninput unwrap: bool = false;\ninput rotation: f32 = 0, -180 to 180 °;\ninput zoom: f32 = 1, 0.1 to 4;\ninput seam: f32 = 0.15, 0 to 0.5 %;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  if (unwrap) {\n    let a = 6.2831853 * (at.x / size.x - 0.25) - radians(rotation);\n    let far = 0.5 * size.y * (1 - at.y / size.y) / max(zoom, 0.01);\n    return look(image, toPixel(center + far * vec2f(cos(a), sin(a))));\n  }\n  let p = (fromMiddle(at) - center) / max(zoom, 0.01);\n  let place = fract(atan2(p.x, p.y) / 6.2831853 + 0.5 - rotation / 360);\n  let high = 1 - 2 * length(p) / size.y;\n  let c = look(image, vec2f(place, max(high, 0)) * size);\n  let other = look(image, vec2f(1 - place, max(high, 0)) * size);\n  return mix(c, other, 0.5 * (1 - smoothstep(0, max(seam, 1e-4), min(place, 1 - place))));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

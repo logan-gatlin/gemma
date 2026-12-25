@@ -1,0 +1,31 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Get by with few colors and mix the rest from a pattern of dots, like an early computer or a hand-held game",
+  "tags": [
+    "ordered dither",
+    "bayer",
+    "pixel art",
+    "8-bit",
+    "retro",
+    "1-bit",
+    "game boy",
+    "posterize",
+    "limited palette",
+    "old computer"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Dither;\ninput image: picture;\ninput pixel: f32 = 4, 1 to 40 px;\ninput steps: i32 = 3, 1 to 16;\ninput strength: f32 = 1, 0 to 1 %;\n\nfn bayer(cell: vec2i) -> f32 {\n  var sum = 0;\n  var p = cell;\n  for (var i = 0; i < 3; i++) {\n    let x = p.x & 1;\n    let y = p.y & 1;\n    sum = 4 * sum + 2 * (x ^ y) + y;\n    p = p / 2;\n  }\n  return (f32(sum) + 0.5) / 64;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let cell = floor(at / max(pixel, 1));\n  let c = toScreen(look(image, (cell + 0.5) * max(pixel, 1)));\n  let many = f32(max(steps, 1));\n  let limit = mix(0.5, bayer(vec2i(cell) & vec2i(7)), strength);\n  let few = floor(saturate(c.rgb / max(c.a, 1e-5)) * many + limit) / many;\n  return toLight(vec4f(few * c.a, c.a));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

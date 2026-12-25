@@ -141,11 +141,13 @@ export default {
       if (!points) return p.note("—");
       p.path(trail(points), "#0b1013b0", 4);
       p.path(trail(points), inks[key], 2);
-      pins.forEach((at, i) => pin(p, at, { locked, dot: i === chosen ? instruments.amber : instruments.ivory }));
-      if (!locked) p.draw.circle(...pins[chosen], 9.5, { stroke: instruments.amber, strokeWidth: 1.8 });
+      if (locked) return pins.forEach(at => p.draw.circle(...at, 2.8, { fill: instruments.mint }));
+      pins.forEach((at, i) => pin(p, at, { dot: i === chosen ? instruments.amber : instruments.ivory }));
+      p.draw.circle(...pins[chosen], 9.5, { stroke: instruments.amber, strokeWidth: 1.8 });
     });
     const spot = ([x, y], r, cursor) => gp.div().absolute().left(x - r).top(y - r).size(2 * r).rounded(r).cursor(cursor).hover({ bg: "#ffffff30" });
-    if (points && !locked) scope.children(beads(points).map(at => spot(held([at, sample(points, at)]), bead, "DragCopy").onDrag(ui.action("add", { at }))))
+    if (locked) scope.cursor("OperationNotAllowed");
+    else scope.children(beads(points).map(at => spot(held([at, sample(points, at)]), bead, "DragCopy").onDrag(ui.action("add", { at }))))
       .children(pins.map((at, i) => spot(at, reach, "grab").onDrag(ui.action("pull", { i })).onRightPress(ui.action("remove", { i }))));
     const field = axis => {
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);

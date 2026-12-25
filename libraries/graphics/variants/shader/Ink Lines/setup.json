@@ -1,0 +1,33 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Redraw a picture with a black pen: lines along the edges, solid ink in the dark parts",
+  "tags": [
+    "line art",
+    "drawing",
+    "pen",
+    "comic",
+    "sketch",
+    "manga",
+    "xdog",
+    "difference of gaussians",
+    "outline",
+    "cartoon",
+    "stamp",
+    "linocut"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Ink Lines;\ninput image: picture;\ninput width: f32 = 2, 0.5 to 3 px;\ninput lines: f32 = 40, 0 to 100;\ninput darkness: f32 = 0.4, 0 to 1 %;\ninput ink: color = #14161c;\ninput paper: color = #f7f3e8;\n\nfn level(at: vec2f) -> f32 {\n  let c = look(image, at);\n  return mix(1, displayRGB(vec3f(saturate(brightnessOf(c) / max(c.a, 1e-5)))).x, c.a);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let reach = i32(ceil(4 * width));\n  var near = vec2f(0);\n  var far = vec2f(0);\n  for (var y = -reach; y <= reach; y++) {\n    for (var x = -reach; x <= reach; x++) {\n      let away = vec2f(f32(x), f32(y));\n      let d = dot(away, away) / (width * width);\n      let c = level(at + away);\n      near += vec2f(c, 1) * exp(-0.5 * d);\n      far += vec2f(c, 1) * exp(-0.5 * d / 2.56);\n    }\n  }\n  let soft = near.x / near.y;\n  let edge = soft + lines * (soft - far.x / far.y);\n  let drawn = smoothstep(darkness - 0.03, darkness + 0.03, edge);\n  return mix(ink, paper, drawn);\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

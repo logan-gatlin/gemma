@@ -1,0 +1,101 @@
+{
+  "main": "composite",
+  "node": "Composite",
+  "about": "Bright lights draw long level lines, as in a film shot with a wide lens. Wire a picture to Bright Parts",
+  "tags": [
+    "anamorphic",
+    "lens flare",
+    "light streaks",
+    "cinematic",
+    "headlights",
+    "sci-fi",
+    "glow",
+    "horizontal flare",
+    "star",
+    "shine"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "composite",
+          "kind": "@gemma/graphics#composite",
+          "config": {
+            "mode": "Add"
+          }
+        },
+        {
+          "id": "motion-blur",
+          "kind": "@gemma/graphics#motion-blur",
+          "config": {
+            "motion": [600, 0]
+          }
+        },
+        {
+          "id": "motion-blur-2",
+          "kind": "@gemma/graphics#motion-blur",
+          "config": {
+            "motion": [600, 0]
+          }
+        },
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Bright Parts;\ninput image: picture;\ninput threshold: f32 = 0.85, 0 to 1 %;\ninput strength: f32 = 8, 0 to 20;\ninput tint: color = #8fb8ff;\noutput original: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  original = c;\n  let bright = toScreen(vec4f(vec3f(brightnessOf(c)), c.a)).r;\n  return c * tint * strength * smoothstep(threshold - 0.1, threshold + 0.1, bright);\n}"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "shader",
+            "port": "original"
+          },
+          "to": {
+            "node": "composite",
+            "port": "background"
+          }
+        },
+        {
+          "from": {
+            "node": "shader",
+            "port": "image"
+          },
+          "to": {
+            "node": "motion-blur",
+            "port": "image"
+          }
+        },
+        {
+          "from": {
+            "node": "motion-blur",
+            "port": "image"
+          },
+          "to": {
+            "node": "motion-blur-2",
+            "port": "image"
+          }
+        },
+        {
+          "from": {
+            "node": "motion-blur-2",
+            "port": "image"
+          },
+          "to": {
+            "node": "composite",
+            "port": "foreground"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "composite": [0, 0],
+        "motion-blur-2": [-506, -132],
+        "motion-blur": [-1012, -132],
+        "shader": [-1518, 0]
+      }
+    }
+  }
+}

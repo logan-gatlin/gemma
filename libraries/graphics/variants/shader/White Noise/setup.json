@@ -1,0 +1,29 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Every cell gets its own random gray or color, like the snow of an old television. Wire a clock to Time to keep it moving",
+  "tags": [
+    "static",
+    "tv snow",
+    "random",
+    "random numbers",
+    "per pixel",
+    "speckle",
+    "dust",
+    "glitch"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name White Noise;\ninput cell: f32 = 4, 1 to 500 px;\ninput colors: bool = false;\ninput seed: f32;\ninput time: f32;\n\nfn random(p: vec3f) -> vec3f {\n  let q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = random(vec3f(floor(at / max(cell, 1)), 7 * seed + floor(time * 24)));\n  return toLight(vec4f(select(c.rrr, c, colors), 1));\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

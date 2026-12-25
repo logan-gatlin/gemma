@@ -33,6 +33,7 @@
       "virtual-webcam": "./virtual-webcam.js",
       "composite": "./composite.js",
       "mask": "./mask.js",
+      "thicken": "./thicken.js",
       "remove-background": "./remove-background.js",
       "remove-color": "./remove-color.js",
       "shader": "./shader.js",

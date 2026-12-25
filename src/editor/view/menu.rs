@@ -1,8 +1,9 @@
 use super::{
-    art::{Art, CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
+    art::Art,
     authoring::packages::Want,
     files::{Command as File, Errand, TOP},
     flower::{Bloom, HUB, Nine},
+    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     plant::Level,
     popup::Face,
     stash::Thing,
@@ -280,6 +281,27 @@ impl Choice {
 
     pub fn close() -> Self {
         Self::new(Item::Shut, "")
+    }
+
+    pub fn short(&self) -> Option<String> {
+        let mut lines = vec![String::new()];
+        for word in self.text.split_whitespace() {
+            let line = lines.last_mut().expect("a line");
+            if line.is_empty() {
+                line.push_str(word);
+            } else if line.chars().count() + word.chars().count() < 11 {
+                line.extend([" ", word]);
+            } else {
+                lines.push(word.to_owned());
+            }
+        }
+        let cut = lines.len() > 2 || lines.iter().any(|line| line.chars().count() > 13);
+        cut.then(|| {
+            lines.truncate(2);
+            let last = lines.last_mut().expect("a line");
+            *last = last.chars().take(10).chain(['…']).collect();
+            lines.join(" ")
+        })
     }
 
     pub fn wraps(&self) -> bool {

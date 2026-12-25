@@ -3,8 +3,9 @@ pub(super) mod packages;
 mod surface;
 
 use super::{
-    art::{Art, CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, YELLOW},
+    art::Art,
     menu::{Choice, Item, Whose},
+    palette::{CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, YELLOW},
     *,
 };
 use crate::editor::{
