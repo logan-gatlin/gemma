@@ -120,11 +120,14 @@ ${lookup(2)}
 @group(0) @binding(4) var<storage, read_write> one: array<f32>;
 @group(0) @binding(5) var<storage, read_write> two: array<f32>;
 @group(0) @binding(6) var<storage, read_write> opacity: array<f32>;
+@group(0) @binding(7) var<storage, read_write> loose: array<f32>;
 ${each(`  let at = ${threeOf("position", "3u * i")};
+  var nearest = settings.wide;
   var found = 0u;
   var who = array<u32, ${most}>();
   var how = array<f32, ${most}>();
-${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${most}u && far >= how[${most - 1}u])) { continue; }
+${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      nearest = min(nearest, far);
+      if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${most}u && far >= how[${most - 1}u])) { continue; }
       var k = min(found, ${most - 1}u);
       for (; k > 0u && how[k - 1u] > far; k--) {
         how[k] = how[k - 1u];
@@ -137,14 +140,15 @@ ${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      
     one[${most}u * i + k] = f32(i);
     two[${most}u * i + k] = f32(who[k]);
     opacity[${most}u * i + k] = 1 - how[k] / settings.wide;
-  }`)}`);
+  }
+  loose[i] = smoothstep(0.7, 1.0, nearest / settings.wide);`)}`);
 
 const kinds = [16, 8, 4].map(each => ({ each })), mostLinks = 2 ** 21;
 export function pairs(position, wide) {
   const { count, cells, rows, spans } = sorted(position, wide), kind = kinds.find(({ each }) => each * count <= mostLinks) ?? kinds.at(-1), length = kind.each * count;
-  const { one, two, opacity } = computeColumns({
+  const { one, two, opacity, loose } = computeColumns({
     code: linking(kind), groups: ceil(count / group), numbers: Float32Array.of(count, wide, cells, 0), tables: [position, rows, spans],
-    columns: { one: length, two: length, opacity: length },
+    columns: { one: length, two: length, opacity: length, loose: count },
   });
-  return { from: one, to: two, opacity };
+  return { from: one, to: two, opacity, loose };
 }

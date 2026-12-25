@@ -419,7 +419,7 @@ impl Recorder {
             self.show(self.ticks - 1)?;
         }
         let camera = self.camera.take();
-        let (camera, _) = camera.ok_or("The card gives no picture in this time.")?;
+        let (camera, _) = camera.ok_or("The node gives no picture in this time.")?;
         camera.finish()?;
         let [picture, sound, both] =
             ["picture.mp4", "sound.m4a", "both.mp4"].map(|name| self.folder.join(name));

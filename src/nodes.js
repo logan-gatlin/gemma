@@ -164,7 +164,7 @@ export default ({
   function disable(step, { display, raw, timed, cache }, stuck = false) {
     const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall();
     const wait = stuck ? Infinity : past && now < past.until + past.wait ? 2 * past.wait : 5 * watch.budget;
-    step[key] = { error: stopped(step, display && "card", stuck), raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
+    step[key] = { error: stopped(step, display && "face", stuck), raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
   }
 
   function retry(step, key) {
@@ -872,7 +872,7 @@ export default ({
   }
 
   const unreadable = view => Object.fromEntries(view.map(key => [key, {
-    get() { fail("config." + key, "only the card and its actions can read a setting that is listed in view"); },
+    get() { fail("config." + key, "only the face of the node and its actions can read a setting that is listed in view"); },
   }]));
   const shut = (config, hidden) => freezeTree(Object.isFrozen(config) ? config : Object.defineProperties(config, hidden));
 
@@ -957,7 +957,7 @@ export default ({
 
   function checkLabels({ title, ...labels }) {
     exactKeys(labels, Object.keys(labels).filter(side => ["inputs", "outputs"].includes(side)), "labels");
-    if (title !== undefined && (typeof title !== "string" || !title.trim())) fail("labels.title", "expected a title for the card");
+    if (title !== undefined && (typeof title !== "string" || !title.trim())) fail("labels.title", "expected a title for the node");
     return Object.fromEntries([["title", title], ...["inputs", "outputs"].map(side => [side,
       mapRecord(labels[side] ?? {}, "labels." + side, (label, path) => {
         if (typeof label !== "function" && (typeof label !== "string" || !label.trim()))
@@ -2701,7 +2701,7 @@ export default ({
     return copy;
   }
 
-  const AGAIN = "$gemma.again", EDIT = "$gemma.edit", COLOR = "$gemma.color";
+  const AGAIN = "$gemma.again", EDIT = "$gemma.edit", built = name => Object.hasOwn(toolkit.settingActions, name) && toolkit.settingActions[name];
 
   function act(step, name, values, tick, inputs) {
     const { id } = step;
@@ -2709,7 +2709,7 @@ export default ({
       background.again(id);
       return {};
     }
-    const edit = name === EDIT, handler = edit ? toolkit.editSetting : name === COLOR ? toolkit.turnColor : Object.hasOwn(step.def.actions, name) && step.def.actions[name];
+    const edit = name === EDIT, handler = edit ? toolkit.editSetting : built(name) || Object.hasOwn(step.def.actions, name) && step.def.actions[name];
     if (!handler) fail("action", "unknown action " + name);
     clocks.enter(Math.max(0, tick), live.hz);
     const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {};
@@ -3054,7 +3054,7 @@ export default ({
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
         const expanded = widgets => widgets.map(widget => toolkit.expand(widget, context, sentence));
         const grown = expanded(raw), widgets = snapshot(toolkit.compose(grown, context), "display");
-        if (!lists.settle(step)) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
+        if (!lists.settle(step)) fail("display", "the face of a node must not change a list that it shows. Change a copy, such as [...list]");
         const anchors = { input: new Set(), output: new Set() };
         const sides = { input: { ...shapes, ...step.variadic }, output: outputs };
         function anchor(side, key) {
@@ -3112,7 +3112,7 @@ export default ({
             } else if (type === "remove") {
               if (!Object.values(step.variadic).some(({ stays, members }) => stays && members.includes(action.input)))
                 fail("surface", action.input + " is not a row of a list");
-            } else if (type === "action" && name === COLOR) bind(data.binding, element);
+            } else if (type === "action" && built(name)) bind(data.binding, element);
             else if (type === "action" && name === AGAIN) {
               if (!step.def.background) fail("surface", "only an async execute can run again");
             } else if (type === "action") {

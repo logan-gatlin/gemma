@@ -1,5 +1,5 @@
 import { choice, input, instruments, number, output, ui } from "@gemma/core";
-import { board, outline, rescale, squareRule, view } from "./board.js";
+import { board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, chevron, clamp, inside, neat, pull, stand } from "./rail.js";
 import { tape, trim } from "./tape.js";
@@ -46,7 +46,6 @@ export default {
     return { path: cut(inputs.path, inputs, config.contours) };
   },
   actions: {
-    rescale,
     pull({ config, start: { contours, square }, inputs: first, connected, data: key, dx, dy, settled }) {
       const path = connected.includes("path") ? first.path : practice;
       const line = path && railOf(path, contours);
@@ -73,7 +72,7 @@ export default {
     }
     const shown = parts.filter(({ place }) => inside(place, sheet));
 
-    const face = board({ ...size, keys: "rescale", note: !path && "—", fault: error }, p => {
+    const face = board({ ...size, note: !path && "—", fault: error }, p => {
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
       if (path === practice) p.veil({ ground: instruments.paper });

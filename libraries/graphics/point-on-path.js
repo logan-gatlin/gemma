@@ -1,5 +1,5 @@
 import { gp, input, instruments, number, output, transform, ui, vector } from "@gemma/core";
-import { board, outline, rescale, squareRule, view } from "./board.js";
+import { board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, inside, neat, pull, stand } from "./rail.js";
 import { tape } from "./tape.js";
@@ -86,7 +86,6 @@ export default {
     return { position, tangent, normal, transform: place && frame(place), distance, length };
   },
   actions: {
-    rescale,
     ride({ config, start, inputs, connected, dx, dy, settled }) {
       const path = connected.includes("path") ? inputs.path : practice;
       const { line, length } = path ? survey(path, null) : {};
@@ -102,7 +101,7 @@ export default {
     const { line, place, length, fault } = path ? instruments.attempt(() => survey(path, at)) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
-    const face = board({ ...size, keys: "rescale", note: !path && "—", fault }, p => {
+    const face = board({ ...size, note: !path && "—", fault }, p => {
       outline(p, path, to, sheet, accent, { trace: true });
       if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
       const others = output.all("transform").filter((transform, i) => transform && i !== context.item);

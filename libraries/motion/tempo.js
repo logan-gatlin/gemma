@@ -1,6 +1,6 @@
 import { gp, input, instruments, now, number, output, ui, wrapped } from "@gemma/core";
 
-const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86, plate = 58;
+const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
 const wrap = (n, size) => wrapped(Math.round(n * 1e9) / 1e9, size);
 const barOf = beats => Math.max(1, Math.min(longest, Math.round(beats)));
@@ -34,22 +34,12 @@ function measure(beat, bar, length, beats) {
   });
 }
 
-function pad(beat) {
-  const { linear, blend } = gp, x = width / 2 - 21, y = (plate - 9) / 2, light = beat === null ? 0 : (1 - beat) ** 2;
-  const bed = instruments.face(width, plate, ({ draw }) => {
-    draw.rect(0, 0, width, plate, { radius: 8, fill: linear("#727b7e", "#ffffff") });
-    draw.rect(1, 1, width - 2, plate - 2, { radius: 7, fill: "#24292c" });
-  });
-  const cap = instruments.face(width - 6, plate - 6, ({ draw, text }) => {
-    draw.rect(0, 0, width - 6, plate - 6, { radius: 5, fill: "#a9a89c" });
-    draw.rect(0, 0, width - 6, plate - 10, { radius: 5, fill: linear("#fffef8", "#dedccf"), stroke: "#ffffff", strokeWidth: 0.8 });
-    for (const [r, share] of [[19, 0.3], [13.5, 0.6]]) draw.circle(x, y, r, { stroke: blend("#c9c6b8", "#da4137", light * share), strokeWidth: 1.8 });
-    draw.circle(x, y, 8, { fill: blend("#6f716c", "#e8432f", light) });
-    text(x + 30, y + 5, "Tap", instruments.ink, 14, "start");
-  });
-  return ui.fixed(width, plate, gp.div().relative().size(width, plate).child(bed)
-    .child(gp.div().absolute().left(3).top(2).size(width - 6, plate - 6).active({ inset: { top: "4px" } }).onPress({ ...ui.action("tap"), joins: pause }).child(cap)));
-}
+const pad = beat => ({ draw, text }, x, y, ink) => {
+  const { blend } = gp, left = x - 21, light = beat === null ? 0 : (1 - beat) ** 2;
+  for (const [r, share] of [[19, 0.3], [13.5, 0.6]]) draw.circle(left, y, r, { stroke: blend("#c9c6b8", "#da4137", light * share), strokeWidth: 1.8 });
+  draw.circle(left, y, 8, { fill: blend("#6f716c", "#e8432f", light) });
+  text(x + 9, y + 5, "Tap", ink, 14, "start");
+};
 
 export default {
   name: "Tempo", accent: "#ffbc73",
@@ -95,7 +85,7 @@ export default {
     return [
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
         { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),
-      pad(beat),
+      instruments.springKeys([[{ ...ui.action("tap"), joins: pause }, pad(beat)]], { width, height: 58 }),
       instruments.encoder(context, "tempo", { min: slowest, max: fastest, step: 1, unit: "BPM" }),
       ui.number("beatsPerBar", { min: 1, max: longest, format: "integer" }),
     ];

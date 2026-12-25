@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, number, numbered, output, plural, ui, variadic, vector } from "@gemma/core";
-import { board, clip, glass, picture, rescale, slats, squareRule, view } from "./board.js";
+import { board, clip, glass, picture, slats, squareRule, view } from "./board.js";
 import { bounds, caps, drawing, joins, recall } from "./drawing.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
@@ -65,7 +65,6 @@ export default {
     return path && { drawing: painted(path, config, inputs) };
   },
   actions: {
-    rescale,
     grade({ start, inputs, connected, data: { i }, dx, dy, moved }) {
       const used = numbered(inputs, "fill").filter(name => inputs[name] !== null), path = connected.includes("path") ? inputs.path : example;
       if (used.length < 2 || i >= used.length || !closed(path) || !dx && !dy) return {};
@@ -108,7 +107,7 @@ export default {
       });
       beads.sort((a, b) => a.end - b.end);
     }
-    const face = board({ ...size, keys: "rescale", note: !path && "—", sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
+    const face = board({ ...size, note: !path && "—", sheet: glass, picture: result && picture([result], sheet, { scale }) }, p => {
       if (preview) p.veil({ ground: "#e2e6e7" });
       if (!graded) return;
       const [a, b] = ends, radius = hypot(b[0] - a[0], b[1] - a[1]);

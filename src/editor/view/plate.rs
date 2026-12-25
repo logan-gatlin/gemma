@@ -1206,7 +1206,7 @@ impl Editor {
         let mut list = vec![
             self.mount_choice(target),
             rename,
-            Choice::new(Item::Card(target.node.clone()), "Card"),
+            Choice::new(Item::Card(target.node.clone()), "Node"),
         ];
         list.extend((flow.is_none()).then(|| Choice::new(Item::Lift(target.clone()), "Move")));
         list.extend((wide < most).then(|| {

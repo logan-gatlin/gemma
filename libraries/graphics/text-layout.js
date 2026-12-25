@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, output, string, ui, vector } from "@gemma/core";
-import { board, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
+import { board, hairline, paper, picture, pin, pitch, squareRule, view } from "./board.js";
 import { drawing, memo } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./stops.js";
@@ -68,7 +68,6 @@ export default {
     return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements };
   },
   actions: {
-    rescale,
     move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
     resize({ start: { align, weight, square }, inputs, connected, dx, dy, moved }) {
       const { size, position } = inputs, text = connected.includes("text") ? inputs.text ?? "" : specimen;
@@ -92,7 +91,7 @@ export default {
     }
     const shown = pins.map(({ place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < sheet.width + 6 && y > -6 && y < sheet.height + 6);
-    const face = board({ ...sheet, square, keys: "rescale", note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
+    const face = board({ ...sheet, square, note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
       if (result) hairline(p, sample ? silhouette(sample) : context.output("path"), at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));

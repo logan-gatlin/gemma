@@ -4,7 +4,6 @@ import { flatten } from "./knots.js";
 
 export const pitch = 22;
 const scaleHeight = 25;
-const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
 export function squareRule(square) {
   if (!(square > 0 && square < Infinity)) throw "A square needs a size above 0";
@@ -105,24 +104,6 @@ export function hub({ draw }, [x, y], color) {
   draw.circle(x, y, 2.4, { fill: color });
 }
 
-function stepped(squares, square, by) {
-  const i = squares.findIndex(n => n >= square);
-  return squares[Math.max(0, Math.min(squares.length - 1, i + by))];
-}
-
-export const rescale = ({ config, data }) => ({ square: stepped(sizes, config.square, data.by) });
-
-function key(label, press) {
-  const face = gp.canvas(({ draw }) => {
-    draw.rect(0, 0, 26, 19, { radius: 4, fill: "#20272a" });
-    draw.rect(1, 1, 24, 16.6, { radius: 3, fill: gp.linear("#fffef8", "#cfcfc7"), stroke: "#fbfaf4", strokeWidth: 0.7 });
-    instruments.magnifier(draw, 12, 8.4, label === "+", instruments.ink);
-  }, { width: 26, height: 19 });
-  return gp.div().absolute().size(26, 19).child(face)
-    .child(gp.div().absolute().inset(0).rounded(4).hover({ bg: "#ffffff30" }).active({ bg: "#0b101330" }))
-    .onPress(press);
-}
-
 export function slats() {
   const steel = gp.canvas(({ draw, width, height }) => {
     for (let i = 0; i < 3; i++) draw.rect(0, i * height / 3, width, height / 3 - 0.8, { fill: gp.linear("#f2f5f3", "#97a3a7") });
@@ -130,9 +111,8 @@ export function slats() {
   return gp.div().sizeFull().relative().rounded(4).bg("#202628").child(steel);
 }
 
-export function board({ width, height, square, squares = sizes, keys, sheet = paper, picture, note, fault = note ? instruments.faultOf() : null }, paint, parts = []) {
+export function board({ width, height, square, squares = instruments.squares, sheet = paper, picture, note, fault = note ? instruments.faultOf() : null }, paint, parts = []) {
   const { linear } = gp, ruled = square !== undefined, tall = height + (ruled ? scaleHeight : 0);
-  const step = by => keys ? ui.action(keys, { by }) : ui.set("square", stepped(squares, square, by));
   const layer = paint => instruments.face(width, tall, paint).absolute().inset(0);
   const front = layer(p => {
     const { draw, path, text } = p;
@@ -148,7 +128,7 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     draw.rect(0, height + 1, width, scaleHeight - 1, { fill: linear("#101a1e", "#243537") });
     const marks = Math.floor((width / 2 - 38) / pitch);
     for (let i = -marks; i <= marks; i++) path(`M${width / 2 + i * pitch} ${height + 2}v${i % 2 ? 4 : 7}`, instruments.mint, 1);
-    for (const i of [-2, 0, 2]) text(width / 2 + i * pitch, height + 20, String(i * square), instruments.mint, 11);
+    for (const i of [-2, 0, 2]) text(width / 2 + i * pitch, height + 20, instruments.markText(i * square), instruments.mint, 11);
   });
   const interior = gp.div().absolute().inset(1).overflowHidden().child(gp.div().absolute().inset(-1)
     .child(layer(p => sheet(p, { width, height }))).children(picture ? [picture] : []).child(front));
@@ -156,7 +136,8 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .child(interior)
     .child(layer(({ draw }) => draw.rect(0, 0, width, tall, { radius: 3, stroke: "#39454a", strokeWidth: 1.4 })))
     .children(fault ? [] : parts)
-    .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
+    .children(ruled ? instruments.zoomKeys(square, squares).map((key, i) =>
+      instruments.key(key, 26, 21).absolute()[i ? "right" : "left"](5).top(height + 2).size(26, 21)) : []));
 }
 
 const reach = once(({ knots }) => [0, 1].map(axis => rangeOf(knots.map(knot => knot[axis]))));

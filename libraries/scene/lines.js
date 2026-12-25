@@ -10,12 +10,12 @@ const fadesOf = once(opacity => opacity.desk ? { faint: true, clear: false } : {
 
 export const linesOf = once(({ points, links, width }) => {
   enough(links.length, "lines");
-  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(points), wide = max(0, width);
+  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(points), wide = max(0, width), thickness = wide * widest;
   const ends = columnsOf(links), fades = ends[2] ? fadesOf(ends[2]) : { faint: false, clear: false }, { rows, args } = links.length ? usedOnCard(ends, count) : {};
   return {
-    count: links.length, line: [wide / 2, count, links.length], faint: faint || fades.faint || !least, clear: clear || fades.clear, least: wide * least,
+    count: links.length, thickness, line: [wide / 2, count, links.length], faint: faint || fades.faint || !least, clear: clear || fades.clear, least: wide * least,
     columns: { position: null, normal: null, uv: null, face: rows, color: null }, args, wires: [position, sizes, paints, ...ends],
-    box: links.length && wide * widest ? padded(tableOf(points).box, wide * widest / 2) : null,
+    box: links.length && thickness ? padded(tableOf(points).box, thickness / 2) : null,
   };
 });
 

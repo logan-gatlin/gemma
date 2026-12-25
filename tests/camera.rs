@@ -215,8 +215,8 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
     let on_target = json!({"position":[1,2,3],"target":[1,2,3]});
     let refused = engine.execute("camera", &values(on_target), &Values::new());
     assert!(refused.unwrap_err().to_string().contains("the same point"));
-    let reach = engine.resolve("camera", &values(json!({"reach":0})));
-    assert!(reach.is_err());
+    let square = engine.resolve("camera", &values(json!({"square":0})));
+    assert!(square.is_err());
 }
 
 #[tokio::test]
@@ -375,7 +375,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
         }
     }
     hand.drag("movePosition", still, &[[1120., 1120.]]);
-    let reach = hand.setting("reach").as_f64().unwrap();
+    let reach = 5. * hand.setting("square").as_f64().unwrap();
     for axis in [0, 2] {
         let place = hand.setting("position")[axis].as_f64().unwrap();
         assert!(place > 1000. && place <= reach, "{place} {reach}");
@@ -393,12 +393,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
     assert!(eye[1] > 6.99 && eye[0] > 1., "{eye:?}");
 
-    hand.set(json!({"position":[0,0,30000]}));
-    for (action, reach) in [("closer", 50_000), ("wider", 100_000)] {
-        hand.act(action, json!({"gesture":"press"}));
-        assert_eq!(*hand.setting("reach"), reach);
-    }
-    hand.set(json!({"position":[0,0,3],"reach":5}));
+    hand.set(json!({"position":[0,0,3],"square":1}));
     assert_eq!(hand.drag("raisePosition", still, &[]), json!({}));
 
     hand.wire(&[["p", "first", "c", "position"]]);

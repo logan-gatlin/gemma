@@ -60,7 +60,7 @@ pub fn save(from: &Path, cards: &[(&str, Size)], to: &Path) -> Result<(), String
                 image.resize_exact(w, h, FilterType::Triangle)
             };
             let image = image.into_rgba8();
-            let image = PixmapRef::from_bytes(&image, w, h).ok_or("A card has no size")?;
+            let image = PixmapRef::from_bytes(&image, w, h).ok_or("A node has no size")?;
             let (paint, (x, y)) = (PixmapPaint::default(), (x as i32, (y + LABEL) as i32));
             let mut sheet = sheet.lock().unwrap();
             sheet.draw_pixmap(x, y, image, &paint, Transform::identity(), None);

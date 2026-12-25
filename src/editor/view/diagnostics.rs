@@ -24,7 +24,7 @@ const VALIDATION: Badge = Badge {
     sign: ORANGE,
 };
 const WORST_FIRST: [Badge; 2] = [FAILURE, VALIDATION];
-const ONLY_THE_CARD: &str = "Only the card is affected. The node still runs.";
+const ONLY_THE_FACE: &str = "Only the face is affected. The node still runs.";
 const WIDTH: f32 = 380.;
 
 #[derive(Clone, Copy)]
@@ -90,7 +90,7 @@ impl Editor {
         if let Some(display) = self.worker.previews.displays.get(id) {
             let drawn = display.error.as_ref();
             list.extend(display.media_error.iter().map(|trace| failure(trace, None)));
-            list.extend(drawn.map(|trace| failure(trace, Some(ONLY_THE_CARD))));
+            list.extend(drawn.map(|trace| failure(trace, Some(ONLY_THE_FACE))));
         }
         list.extend(definition.rejected.as_ref().map(|rejected| Issue {
             trace: &rejected.trace,

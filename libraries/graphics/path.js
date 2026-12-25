@@ -1,5 +1,5 @@
 import { array, choice, gp, input, instruments, integer, literal, output, ui, union, vector } from "@gemma/core";
-import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
+import { board, clip, outline, pin, pitch, squareRule, view } from "./board.js";
 import { through } from "./outlines.js";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
 
@@ -92,7 +92,6 @@ export default {
     return { path: draw(own, known) };
   },
   actions: {
-    rescale,
     draw(event) {
       const { inputs, from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
       const { order, points, own } = present(wired ? inputs.points ?? [] : event.start.points, event.start), n = points.length;
@@ -161,7 +160,7 @@ export default {
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
 
     const note = !points.length && (wired ? "—" : "Click to add a point");
-    const face = board({ ...paper, square: config.square, keys: "rescale", note }, p => {
+    const face = board({ ...paper, square: config.square, note }, p => {
       if (contour) outline(p, path, at, paper, accent);
       const side = contour && segments(contour)[0];
       if (side) {

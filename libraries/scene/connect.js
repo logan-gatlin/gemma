@@ -18,12 +18,24 @@ function chain(length) {
   return last;
 }
 
+const loners = new WeakMap();
+function near(places, distance) {
+  const { loose, ...ends } = pairs(tableOf(places).position, distance), links = createPoints({ ...link, opacity: number() }, ends);
+  loners.set(links, loose);
+  return links;
+}
+function shown(lines) {
+  const { points, links } = lines, scale = loners.get(links);
+  if (!links.length) return [points];
+  return scale ? [lines, createPoints({ ...points.points, scale: number() }, { ...points.columns, scale }, points.length, points)] : [lines];
+}
+
 const ready = ({ distance, width }, mode) => width !== null && (mode !== "Near" || distance !== null);
 export function connected(elements, { mode, distance, width }) {
   const places = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length } = places;
-  const near = mode === "Near" && distance > 0 && length > 1;
-  if (near) atMost(length, most, "points");
-  const links = near ? createPoints({ ...link, opacity: number() }, pairs(tableOf(places).position, distance)) : chain(mode === "Near" ? 0 : max(0, length - 1));
+  const searched = mode === "Near" && distance > 0 && length > 1;
+  if (searched) atMost(length, most, "points");
+  const links = searched ? near(places, distance) : chain(mode === "Near" ? 0 : max(0, length - 1));
   return { points: places, links, width: max(0, width) };
 }
 
@@ -50,7 +62,7 @@ export default {
   execute: ({ inputs: { points, ...inputs }, config: { mode } }) => points && ready(inputs, mode) ? { lines: connected(points, { mode, ...inputs }) } : null,
   preview({ inputs, outputs, config: { mode, view }, connected: wired }) {
     const lines = wired.includes("points") || !ready(inputs, mode) ? outputs.lines : connected(sample, { mode, ...inputs });
-    return lines && portrait([lines.links.length ? lines : lines.points], view);
+    return lines && portrait(shown(lines), view);
   },
   actions: { look: lookAround },
   display(context) {

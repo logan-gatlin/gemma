@@ -1,5 +1,5 @@
 const instruments = (() => {
-  const { on, ...prints } = goods(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
+  const { on, ...prints } = goods(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -71,13 +71,6 @@ const instruments = (() => {
     } else {
       draw.circle(x - radius * 0.23, y - radius * 0.35, radius * 0.23, { fill: on ? "#ffffffce" : "#ffffff44" });
     }
-  }
-
-  function magnifier(draw, x, y, closer, color) {
-    draw.line(x + 4, y + 4, x + 8, y + 7.6, { color, width: 2.4, round: true });
-    draw.circle(x, y, 5.6, { stroke: color, strokeWidth: 1.4, fill: "#ffffff90" });
-    draw.line(x - 2.6, y, x + 2.6, y, { color, width: 1.4, round: true });
-    if (closer) draw.line(x, y - 2.6, x, y + 2.6, { color, width: 1.4, round: true });
   }
 
   function tools({ draw, width, height }) {
@@ -248,14 +241,6 @@ const instruments = (() => {
     if (long) draw.rect(...tall ? [x + 4, y + 2 + full * (1 - Math.max(share, from)), 7, long] : [x + 2 + full * Math.min(share, from), y + 3, long, 5], { radius: 1.5, fill: mint });
   }
 
-  function keycap(color) {
-    const radius = corners.control, width = 2 * radius;
-    return face(width, 30, ({ draw }) => {
-      draw.rect(0, 0, width, 30, { radius, fill: "#878c8c" });
-      draw.rect(0, 0, width, 27, { radius, fill: linear(color, tint(color, -0.15)), stroke: "#ffffff77", strokeWidth: 0.8 });
-    }).absolute().inset(0);
-  }
-
   const hexColor = value => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite)
     ? gp.hex(value.slice(0, 3)) : null;
   const track = { width: 264, height: 44, x: 16, y: 15, w: 176, meter: 34 };
@@ -293,16 +278,6 @@ const instruments = (() => {
       },
       ...(field && { edit: { ...field, text: value } }),
     };
-  }
-  const signs = {
-    folder: ["M6.5 14.6V6.4q0-1 1-1h2.9l1.5 1.7h5.1q1 0 1 1v6.5q0 1-1 1h-9.5q-1 0-1-1z", 1.5],
-    again: ["M16.6 8.2A5 5 0 1 0 17 11.4M16.9 5v3.6h-3.6", 1.7],
-  };
-  function sideKey(press, height) {
-    const [sign, weight] = signs[press.type === "action" ? "again" : "folder"], high = height - 6;
-    return gp.div().absolute().right(3).top(3).size(24, high).overflowHidden().rounded(corners.control - 1).onPress(press)
-      .child(gp.div().absolute().inset(0).hover({ opacity: 0.93 }).active({ inset: { top: "1px", bottom: "-1px" } })
-        .child(keycap("#efeee6")).child(face(24, high, p => p.path(sign, ink, weight)).absolute().inset(0))).build(24, high);
   }
   function figure(value, { key, unit, format, size, room, right, color, quiet, live, field }) {
     const print = steady(key, value, { format, unit, size, room, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
@@ -392,25 +367,8 @@ const instruments = (() => {
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
       .size(width, height).rounded(3).hover({ bg: "#292e3212" }).onPress(press);
   }
-  function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
-    const bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
-    for (const [action, label, locked] of keys) {
-      const words = gp.text(label).color(locked ? "#6c777b" : ink).weight(600), long = 13 * prints.measure(label) > width / keys.length - 20;
-      const press = typeof action === "string" ? ui.action(action) : action;
-      const key = gp.row().absolute().inset(0).justifyCenter()
-        .child(keycap(locked ? "#a9b1b2" : "#efeee6"))
-        .children(press.type === "learn" ? [keycap(amber).opacity(0).armed({ opacity: 1 })] : [])
-        .child(long ? words.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } })
-          : words.truncate().fontSize(13));
-      key.hover({ opacity: 0.93 }).active({ inset: { top: "2px", bottom: "-2px" } }).onPress(press);
-      if (locked) key.locked();
-      bed.child(gp.div().flex1().minWidth(0).height("100%").relative().overflowHidden().rounded(corners.control).child(key));
-    }
-    return ui.fill({ width, height }, bed);
-  }
-
   return Object.freeze({
-    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, numberText, clockText, encoder, addInput, crossKey, springKeys, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
+    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, colorHex: hexColor,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

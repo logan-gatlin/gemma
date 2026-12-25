@@ -72,15 +72,11 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
     }
     let root = editor::project_root();
     let showcase = Showcase::open(&root)?;
-    let mut files = vec![];
-    if names.is_empty() {
-        for place in ["demos/*.json", "variants/*/*/demo.json"] {
-            let place = root.join("libraries/*").join(place);
-            for file in glob::glob(&place.to_string_lossy())? {
-                files.push(file?);
-            }
-        }
-    }
+    let mut files = if names.is_empty() {
+        showcase.demos()
+    } else {
+        vec![]
+    };
     for name in &names {
         files.push(match showcase.variants.get(name) {
             Some(folder) => folder.join("demo.json"),

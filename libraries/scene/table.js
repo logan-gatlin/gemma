@@ -1,25 +1,13 @@
 import { gp, instruments, ui } from "@gemma/core";
 
-export const sizes = [];
-for (let power = -6; power < 10; power++) for (const n of [1, 2, 5]) sizes.push(Number(n + "e" + power));
-
 export const tidy = n => Number(n.toPrecision(12)) || 0;
 export const snap = (n, step) => tidy(Math.round(n / step) * step);
 export const free = (connected, key) => !connected.includes(key);
 
-export function sizeFor({ position, pivot, square }, reach) {
-  const need = position.reduce((n, p, i) => Math.max(n, Math.abs(p + pivot[i]) / reach[i], Math.abs(pivot[i]) / 3), 0);
-  return sizes.find(size => size >= square && size >= need * (1 - 1e-9)) ?? sizes.at(-1);
-}
+export const needed = ({ position, pivot }, reach) =>
+  position.reduce((n, p, i) => Math.max(n, Math.abs(p + pivot[i]) / reach[i], Math.abs(pivot[i]) / 3), 0);
 
 export const shrink = (scale, limit) => Math.min(1, limit / Math.max(...scale.map(Math.abs), 1e-9));
-
-export function mark(n) {
-  if (!n) return "0";
-  const [size, unit] = [[1e9, "G"], [1e6, "M"], [1e3, "k"]].find(([size]) => Math.abs(n) >= size) ?? [1, ""];
-  const text = Math.abs(n) < 0.01 ? n.toExponential() : String(tidy(n / size));
-  return text.replace("-", "−") + unit;
-}
 
 export const windowHeight = 28;
 function cells(p, left, y, parts, options) {
@@ -42,30 +30,6 @@ export function whole(p, y, held, solid) {
   p.well(0, y, p.width, windowHeight);
   cells(p, 11, y, [["X", at[0]], ["Y", at[1]], solid ? ["Z", at[2]] : ["∠", angle, "°"], ["×", lengths && Math.max(...lengths)]],
     { size: 13, digits: 5 });
-}
-
-export const zoomKeys = {
-  paint({ draw, cast }, x, y, sizes) {
-    const { linear } = gp;
-    draw.rect(x, y, 54, 28, { radius: 4, fill: "#39454a", shadow: cast(1.2) });
-    draw.rect(x + 0.7, y + 0.7, 52.6, 26.6, { radius: 3.4, fill: linear("#f4f6f5", "#a3aeb0") });
-    sizes.forEach((next, i) => {
-      const left = x + 4 + 24 * i, ink = next ? instruments.ink : "#87949a";
-      draw.rect(left, y + 3, 22, 22, { radius: 3.4, fill: "#20272a" });
-      draw.rect(left + 1, y + 4, 20, 18.6, { radius: 2.6, fill: next ? linear("#fffef8", "#d2d2c9") : linear("#cfd7d9", "#aab6b9") });
-      instruments.magnifier(draw, left + 10, y + 12.2, i, ink);
-    });
-  },
-  mount(board, x, y, sizes) {
-    sizes.forEach((next, i) => {
-      board.child(gp.div().absolute().left(x + 4 + 24 * i).top(y + 3).size(22, 22)
-        .hover({ bg: "#ffffff30" }).onPress(next && ui.set("square", next)));
-    });
-  },
-};
-export function neighbors(size, fits) {
-  const i = sizes.indexOf(size), nearer = sizes[i - 1];
-  return [sizes[i + 1], nearer !== undefined && fits(nearer) ? nearer : undefined];
 }
 
 export function tag(p, [x, y], width, value, { ink, locked, size = 12, digits = 4, unit }) {

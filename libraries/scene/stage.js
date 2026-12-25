@@ -1,10 +1,10 @@
 import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { orbit } from "./orbit.js";
-import { coordinates, free, neighbors, shrink, sizeFor, tag, whole, windowHeight, zoomKeys } from "./table.js";
+import { coordinates, free, needed, shrink, tag, whole, windowHeight } from "./table.js";
 
 const square = 26, width = 270, height = 7 * instruments.jack - 34, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
 const windows = [height + 6, height + 6 + instruments.jack], tall = windows[1] + windowHeight;
-const ring = 76, largest = 2.2, plate = [width - 60, height - 34];
+const ring = 76, largest = 2.2;
 const { dot, minus, plus, times } = vectors, { right, up, toward } = orbit([30, 22]);
 export const project = v => [dot(right, v), -dot(up, v)];
 
@@ -59,8 +59,7 @@ export const actions = {
 
 export function stage({ position, rotation, scale, pivot, connected, square: chosen, whole: held, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
-  const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
-  const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
+  const { square: size, squares } = instruments.ruling(chosen, present ? needed({ position, pivot }, reach) : 0);
   const hub = present && position.map((n, i) => (n + pivot[i]) / size);
   const offset = present ? project(hub).map((v, i) => clamp(v * square, i ? 80 - height / 2 : -42, i ? height / 2 - 80 : 42) - v * square) : [0, 0];
   const px = v => project(v).map((n, i) => middle[i] + offset[i] + n * square);
@@ -80,7 +79,6 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   });
 
   const frame = instruments.face(width, tall, p => {
-    zoomKeys.paint(p, ...plate, steps);
     whole(p, windows[0], held, true);
     coordinates(p, windows[1], result, 3);
   });
@@ -160,7 +158,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
     board.child(inside().child(instruments.face(width, height, hang).absolute().left(-3).top(-3).size(width, height)));
     board.child(frame.absolute().inset(0)).child(grips);
   } else board.child(frame.absolute().inset(0));
-  zoomKeys.mount(board, ...plate, steps);
+  board.child(instruments.zoomBed(size, squares).left(width - 60).top(height - 34));
   return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at: (windows[0] + windowHeight / 2) / tall }),
     { output: "position", at: (windows[1] + windowHeight / 2) / tall });
 }

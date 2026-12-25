@@ -93,6 +93,7 @@ pub struct Feed {
 type States = IndexMap<String, State>;
 
 struct Entry {
+    own: bool,
     kind: String,
     demo: PathBuf,
     label: String,
@@ -121,7 +122,7 @@ pub fn library(scenes: &[Scene]) -> io::Result<TempDir> {
 
 impl fmt::Display for Showcase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for entry in &self.entries {
+        for entry in self.own() {
             let states: Vec<_> = entry.states.keys().map(String::as_str).collect();
             let title = entry.title.as_deref().unwrap_or("?");
             writeln!(f, "{} ({title}): {}", entry.label, states.join(", "))?;
@@ -162,12 +163,19 @@ impl Showcase {
         let project = Project::open(root)?;
         let variants = variants(&project.root);
         let mut entries: Vec<Entry> = vec![];
-        let mut add = |nodes: &BTreeMap<String, PathBuf>, prefix: String, file: PathBuf| {
-            let mut states = read_states(&project.root, &file, &variants)
-                .map_err(|error| format!("{}: {error}", file.display()))?;
+        let mut add = |nodes: &BTreeMap<String, PathBuf>,
+                       prefix: &str,
+                       file: PathBuf,
+                       own: bool| {
+            let mut states = if own {
+                read_states(&project.root, &file, &variants)
+                    .map_err(|error| format!("{}: {error}", file.display()))?
+            } else {
+                IndexMap::new()
+            };
             for (stem, path) in nodes {
-                let own = states.shift_remove(stem).unwrap_or_default();
-                if let Some(bad) = own.keys().find(|name| {
+                let saved = states.shift_remove(stem).unwrap_or_default();
+                if let Some(bad) = saved.keys().find(|name| {
                     name.is_empty()
                         || !name
                             .chars()
@@ -180,8 +188,9 @@ impl Showcase {
                 }
                 let mut states = States::new();
                 states.insert(DEFAULT.into(), State::default());
-                states.extend(own);
+                states.extend(saved);
                 entries.push(Entry {
+                    own,
                     kind: format!("{prefix}{stem}"),
                     demo: file.with_file_name("demos").join(format!("{stem}.json")),
                     label: stem.clone(),
@@ -194,18 +203,22 @@ impl Showcase {
                 None => Ok(()),
             }
         };
-        for package in project.packages.values().filter(|p| p.editable) {
+        for package in project.packages.values() {
+            let prefix = format!("{}#", package.name);
             let file = package.dir.join("shots.json");
-            add(&package.nodes, format!("{}#", package.name), file)?;
+            add(&package.nodes, &prefix, file, package.editable)?;
         }
         let own = project.nodes.iter().filter(|(kind, _)| !kind.contains('#'));
         let own = own.map(|(k, v)| (k.clone(), v.clone())).collect();
-        add(&own, String::new(), project.root.join("nodes/shots.json"))?;
+        add(&own, "", project.root.join("nodes/shots.json"), true)?;
 
         let mut samples: Value = serde_json::from_str(GROUPS).map_err(|e| e.to_string())?;
         let samples = serde_json::from_value(samples["graph"].take());
         let samples: Graph = samples.map_err(|e| e.to_string())?;
-        let known = |node: &Node| entries.iter().any(|entry| entry.kind == node.kind);
+        let known = |node: &Node| {
+            let mut own = entries.iter().filter(|entry| entry.own);
+            own.any(|entry| entry.kind == node.kind)
+        };
         if samples.nodes.iter().all(known) {
             let card = |(name, card): (&str, _)| {
                 let state = State {
@@ -215,6 +228,7 @@ impl Showcase {
                 (name.to_owned(), state)
             };
             entries.push(Entry {
+                own: true,
                 kind: GROUP.into(),
                 demo: PathBuf::new(),
                 label: GROUP.into(),
@@ -223,9 +237,11 @@ impl Showcase {
             });
         }
 
-        let labels: Vec<_> = entries.iter().map(|entry| entry.label.clone()).collect();
+        entries.sort_by_key(|entry| !entry.own);
+        let labels: Vec<_> = entries.iter().map(|e| (e.own, e.label.clone())).collect();
         for entry in &mut entries {
-            if labels.iter().filter(|label| **label == entry.label).count() > 1 {
+            let same = |(own, label): &&(bool, String)| *label == entry.label && *own >= entry.own;
+            if labels.iter().filter(same).count() > 1 {
                 entry.label = entry.kind.trim_start_matches('@').replace(['/', '#'], "-");
             }
         }
@@ -234,6 +250,10 @@ impl Showcase {
             variants,
             entries,
         })
+    }
+
+    fn own(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter().filter(|entry| entry.own)
     }
 
     fn find(&self, name: &str) -> Result<&Entry, String> {
@@ -247,8 +267,10 @@ impl Showcase {
             title.to_lowercase() == lower
         };
         let found: Vec<_> = self.entries.iter().filter(titled).collect();
-        if let [entry] = found[..] {
-            return Ok(entry);
+        match found[..] {
+            [entry] => return Ok(entry),
+            [entry, next, ..] if entry.own && !next.own => return Ok(entry),
+            _ => {}
         }
         let near: Vec<_> = if found.is_empty() {
             self.entries
@@ -273,6 +295,18 @@ impl Showcase {
         Ok(self.find(name)?.demo.clone())
     }
 
+    pub fn demos(&self) -> Vec<PathBuf> {
+        let nodes = self.own().map(|entry| entry.demo.clone());
+        let variants = self
+            .variants
+            .values()
+            .map(|folder| folder.join("demo.json"));
+        nodes
+            .chain(variants)
+            .filter(|file| file.is_file())
+            .collect()
+    }
+
     pub fn graph(&self, feed: &Feed) -> Result<(Graph, Endpoint), String> {
         let mut plan = Plan::new(self);
         plan.known = Some(vec![]);
@@ -285,7 +319,7 @@ impl Showcase {
             if options.custom.is_some() {
                 return Err("--set and --input need the name of a node".into());
             }
-            self.entries.iter().collect()
+            self.own().collect()
         } else {
             let mut entries: Vec<&Entry> = vec![];
             for name in &options.nodes {

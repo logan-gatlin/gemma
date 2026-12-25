@@ -1,9 +1,9 @@
 import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
-import { coordinates, free, mark, neighbors, shrink, sizeFor, snap, tag, windowHeight, zoomKeys } from "./table.js";
+import { coordinates, free, needed, shrink, snap, tag, windowHeight } from "./table.js";
 
 const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 38;
 const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5], { minus, plus } = vectors;
-const wheel = 63, plate = [width - 58, height - 32], largest = 2.5;
+const wheel = 63, largest = 2.5;
 
 const heading = degrees => [Math.cos(degrees * Math.PI / 180), -Math.sin(degrees * Math.PI / 180)];
 
@@ -52,7 +52,7 @@ export const actions = {
 export function sheet({ position, rotation, scale, pivot, connected, square: chosen, result }) {
   const present = [position, rotation, scale, pivot].every(value => value !== null);
   const uniform = typeof scale === "number" ? [scale, scale] : scale;
-  const size = present ? sizeFor({ position, pivot, square: chosen }, reach) : chosen;
+  const { square: size, squares } = instruments.ruling(chosen, present ? needed({ position, pivot }, reach) : 0);
   const origin = middle.map((n, i) => {
     if (!present) return n;
     const shift = (position[i] + pivot[i]) / size * square * (i ? -1 : 1);
@@ -125,7 +125,6 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     }
   }
 
-  const steps = neighbors(size, next => !present || sizeFor({ position, pivot, square: next }, reach) === next);
   const paper = instruments.face(width, height, p => {
     const { draw, path } = p;
     p.opening(0, 0, width, height, { fill: "#f7f3e4" });
@@ -150,17 +149,16 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       const x = origin[0] + i * square, y = origin[1] - i * square, even = i % 2 === 0;
       if (x > left + 6 && x < width - 6) {
         ticks += `M${x} ${top}v${even ? -4 : -3}`;
-        if (even && Math.abs(x - (hub?.[0] ?? 0)) > 18) text(x, 13, mark(i * size), instruments.ink, 11, "middle", 38);
+        if (even && Math.abs(x - (hub?.[0] ?? 0)) > 18) text(x, 13, instruments.markText(i * size), instruments.ink, 11, "middle", 38);
       }
       if (y > top + 6 && y < height - 6) {
         ticks += `M${left} ${y}h${even ? -4 : -3}`;
-        const name = mark(i * size), room = left - 8;
+        const name = instruments.markText(i * size), room = left - 8;
         if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(left - 6, y + 4, name, instruments.ink, Math.min(11, room / instruments.measure(name)), "end");
       }
     }
     path(ticks, instruments.legend, 1);
     p.screw(left / 2, 11, 4);
-    zoomKeys.paint(p, ...plate, steps);
     coordinates(p, height + 6, result, 2);
     if (!present) return;
     const carriage = (cx, cy, i) => {
@@ -197,7 +195,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     board.child(grips).children([[[x, 11], "across", "ew-resize"], [[left - 12, y], "up", "ns-resize"]]
       .map(([at, action, cursor]) => instruments.grip(at, !locked.position && action, size).cursor(cursor)));
   }
-  zoomKeys.mount(board, ...plate, steps);
+  board.child(instruments.zoomBed(size, squares).left(width - 58).top(height - 32));
   return ui.ports(ui.ports(ui.fixed(width, tall, board), { output: "transform", at }),
     { output: "position", at: (height + 6 + windowHeight / 2) / tall });
 }

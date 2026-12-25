@@ -93,10 +93,10 @@ export const tableOf = once(elements => {
 export const padded = (box, half) => half > 0 && box?.every(([low]) => low < Infinity) ? box.map(([low, high]) => [low - half, high + half]) : null;
 
 export const dotsOf = once(elements => {
-  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements);
+  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements), thickness = breadth * widest;
   return {
-    count, faint: faint || !least, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
-    box: widest ? padded(tableOf(elements).box, breadth * widest / 2) : null,
+    count, thickness, faint: faint || !least, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
+    box: thickness ? padded(tableOf(elements).box, thickness / 2) : null,
   };
 });
 

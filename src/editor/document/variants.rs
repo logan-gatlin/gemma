@@ -18,14 +18,14 @@ pub struct Brought {
 #[serde(deny_unknown_fields)]
 pub struct Batch {
     main: String,
-    cards: Vec<String>,
+    companions: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     displaced: Vec<Connection>,
 }
 
 #[derive(Clone)]
 struct Unit {
-    card: String,
+    id: String,
     nodes: Vec<Node>,
     groups: Vec<NodeGroup>,
     ends: HashSet<String>,
@@ -33,9 +33,9 @@ struct Unit {
 }
 
 impl Unit {
-    fn of(graph: &Graph, card: &str) -> Self {
-        let contents = graph.contents(card);
-        let ids: HashSet<_> = contents.into_iter().chain([card]).collect();
+    fn of(graph: &Graph, id: &str) -> Self {
+        let contents = graph.contents(id);
+        let ids: HashSet<_> = contents.into_iter().chain([id]).collect();
         let nodes = graph.nodes.iter();
         let nodes = nodes.filter(|node| ids.contains(&*node.id)).cloned();
         let groups = graph.groups.iter();
@@ -51,7 +51,7 @@ impl Unit {
             .collect();
         fed.sort_by(|a, b| (&a.to.node, &a.to.port).cmp(&(&b.to.node, &b.to.port)));
         Self {
-            card: card.to_owned(),
+            id: id.to_owned(),
             nodes: nodes.collect(),
             groups,
             ends,
@@ -60,7 +60,7 @@ impl Unit {
     }
 
     fn untouched(&self, graph: &Graph) -> bool {
-        let now = Self::of(graph, &self.card);
+        let now = Self::of(graph, &self.id);
         now.nodes == self.nodes && now.groups == self.groups && now.fed == self.fed
     }
 }
@@ -165,12 +165,12 @@ impl Document {
     ) {
         let routes = self.routes();
         let home = routes.home(main);
-        let cards = ids.values().filter(|id| *id != main);
-        let cards = cards.filter(|id| {
+        let companions = ids.values().filter(|id| *id != main);
+        let companions = companions.filter(|id| {
             let node = self.graph.nodes.iter().any(|node| node.id == **id);
             (node || self.graph.group(id).is_some()) && routes.home(id) == home
         });
-        let units: Vec<_> = cards.map(|id| Unit::of(&self.graph, id)).collect();
+        let units: Vec<_> = companions.map(|id| Unit::of(&self.graph, id)).collect();
         if units.is_empty() {
             return;
         }
@@ -187,11 +187,11 @@ impl Document {
         let batches = self.brought.iter().filter_map(|batch| {
             let units = batch.units.iter();
             let units = units.filter(|unit| unit.untouched(&self.graph));
-            let cards: Vec<_> = units.map(|unit| unit.card.clone()).collect();
-            let used = !cards.is_empty() && self.graph.place(&batch.main).is_some();
+            let companions: Vec<_> = units.map(|unit| unit.id.clone()).collect();
+            let used = !companions.is_empty() && self.graph.place(&batch.main).is_some();
             used.then(|| Batch {
                 main: batch.main.clone(),
-                cards,
+                companions,
                 displaced: batch.displaced.clone(),
             })
         });
@@ -202,9 +202,9 @@ impl Document {
         let graph = &self.graph;
         let batches = batches.into_iter().map(|batch| Brought {
             main: batch.main,
-            units: (batch.cards.iter())
-                .filter(|card| graph.place(card).is_some())
-                .map(|card| Unit::of(graph, card))
+            units: (batch.companions.iter())
+                .filter(|id| graph.place(id).is_some())
+                .map(|id| Unit::of(graph, id))
                 .collect(),
             displaced: batch.displaced,
         });
@@ -217,7 +217,7 @@ impl Document {
         let batches: Vec<_> = self.brought.iter().filter(|b| b.main == id).collect();
         let units = batches.iter().flat_map(|batch| &batch.units);
         let mut units: Vec<_> = units
-            .filter(|unit| routes.home(&unit.card) == home && unit.untouched(&self.graph))
+            .filter(|unit| routes.home(&unit.id) == home && unit.untouched(&self.graph))
             .collect();
         loop {
             let ends: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
@@ -288,9 +288,9 @@ mod tests {
             .unwrap();
     }
 
-    fn cut(doc: &Document, cards: &[&str]) -> Graph {
-        let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
-        excerpt(&doc.graph, &cards, false).0
+    fn cut(doc: &Document, ids: &[&str]) -> Graph {
+        let ids: Vec<_> = ids.iter().map(|id| (*id).to_owned()).collect();
+        excerpt(&doc.graph, &ids, false).0
     }
 
     fn node<'a>(doc: &'a Document, id: &str) -> &'a Node {
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn factory_settings_leave_a_card_its_name_cables_and_group() {
+    async fn factory_settings_leave_a_node_its_name_cables_and_group() {
         let mut doc = Document::demo().await.unwrap();
         let next = doc.add("mix").unwrap();
         link(&mut doc, ("mix-3", "mixed"), (&next, "color"));
@@ -372,7 +372,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_variant_changes_a_card_in_its_place_and_brings_its_own_sources() {
+    async fn a_variant_changes_a_node_in_its_place_and_brings_its_own_sources() {
         let (mut doc, red, _) = mixes().await;
         let next = doc.add("mix").unwrap();
         link(&mut doc, ("mix-3", "mixed"), (&next, "color"));

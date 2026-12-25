@@ -149,6 +149,12 @@ function numberText(value, { format, ...options } = {}) {
   const { text, unit } = formatNumber(format, value, options);
   return unit ? text + " " + unit : text;
 }
+const magnitudes = [[1e9, "G"], [1e6, "M"], [1e3, "k"]];
+function markText(n) {
+  const [size, unit] = magnitudes.find(([size]) => Math.abs(n) >= size) ?? [1, ""];
+  const text = n && Math.abs(n) < 0.01 ? n.toExponential() : String(Number((n / size).toPrecision(12)));
+  return text.replace("-", "−") + unit;
+}
 
 const unitShare = 0.73, unitGap = 3;
 const cellWidth = ch => ".,: ".includes(ch) ? 0.269 : ch === "e" ? 0.583 : 0.648;

@@ -25,7 +25,7 @@ const LAST: usize = 2 * ACROSS;
 const WELL: u32 = 0x1b222c;
 
 const PORTS: &str = "Ports";
-const CARD: &str = "Card";
+const CARD: &str = "On the canvas";
 const READY: &str = "Ready-made";
 const CHANNELS: &str = "Channels";
 const SIMILAR: &str = "Similar";
@@ -210,7 +210,7 @@ fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
 fn legend(interface: &Interface) -> Div {
     let roles = [
         (Role::Required, "has to be wired"),
-        (Role::Override, "can also be set on the card"),
+        (Role::Override, "can also be set on the node"),
         (Role::Optional, "can stay free"),
     ];
     let mut roles: Vec<_> = roles.into_iter().collect();

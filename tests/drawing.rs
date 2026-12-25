@@ -985,13 +985,13 @@ const STILL: [f64; 2] = [0., 0.];
 async fn quick_presses_on_the_scale_of_a_board_all_count() {
     let graph = json!({"nodes":[{"id":"n","kind":"shape"}]});
     let mut hand = Board::new(&["shape"], graph, STILL).await;
-    let mut press = |by: i32| {
-        let event = json!({"gesture":"press","begin":true,"data":{"by":by}});
-        hand.act("rescale", event);
+    let press = |by: i32| {
+        let data = json!({"binding":"square","values":[100, 200, 500],"by":by,"from":100});
+        let event = json!({"gesture":"press","begin":true,"data":data});
+        hand.act("$gemma.step", event);
         hand.setting("square").clone()
     };
-    assert_eq!([1, 1, 1, -1].map(&mut press), [200, 500, 1000, 500]);
-    assert_eq!([1, 1, 1, 1, 1].map(press), [1000, 2000, 5000, 5000, 5000]);
+    assert_eq!([1, 1, 1, -1].map(press), [200, 500, 500, 200]);
 }
 
 #[tokio::test]

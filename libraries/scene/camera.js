@@ -1,14 +1,14 @@
 import { clamp, gp, input, instruments, output, transform, ui, union, vector, vectors } from "@gemma/core";
+import { squareRule } from "@gemma/graphics/board.js";
 import { box, crop, finder, finderSize } from "./panels.js";
 import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
-const { ink } = instruments, { dot, minus, unit } = vectors;
+const { dot, minus, unit } = vectors;
 const places = ["position", "target"], plain = { projection: lenses[0], ...optics };
 const { width, height: glass } = finderSize;
-const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
+const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5;
 const titles = { position: "Position", target: "Target" }, jacks = { position: 18, target: 18 + instruments.jack };
 const rods = { position: heights + 18, target: heights + 48 }, grip = 28;
-const closest = 0.1;
 
 function settingsOf(inputs, connected) {
   const { position: given } = inputs, pose = given?.origin ? given : null;
@@ -18,24 +18,15 @@ function settingsOf(inputs, connected) {
   return { ...lens, lens: lens?.projection, position, target, up, oriented };
 }
 
-function fit(settings) {
-  const points = settings.oriented ? ["position"] : places;
-  return gp.roundUp(Math.max(closest, ...points.flatMap(key => (settings[key] ?? []).map(Math.abs))));
-}
+const needed = (...points) => Math.max(...points.flat().map(Math.abs)) / reach;
+const ruled = (square, { position, target, oriented }) => instruments.ruling(square, needed(position, oriented ? null : target));
 
 function slide(key, along) {
   return ({ start, inputs, connected, dx, dy, moved }) => {
     if (!dx && !dy) return {};
-    const reach = Math.max(start.reach, fit(settingsOf(inputs, connected))), place = [...start[key]], way = [dx, -dy, dy];
-    for (const i of along) place[i] = moved(place[i], way[i], reach / throwOf);
-    return { [key]: place, reach: Math.max(reach, gp.roundUp(Math.max(closest, ...place.map(Math.abs)))) };
-  };
-}
-
-function zoom(factor) {
-  return ({ config, inputs, connected }) => {
-    const least = fit(settingsOf(inputs, connected));
-    return { reach: Math.max(least, gp.roundUp(Math.max(config.reach, least) * factor)) };
+    const { square } = ruled(start.square, settingsOf(inputs, connected)), place = [...start[key]], way = [dx, -dy, dy];
+    for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
+    return { [key]: place, square: instruments.ruling(square, needed(place)).square };
   };
 }
 
@@ -90,18 +81,16 @@ function rider(p, x, y, key, driven) {
 }
 
 function table(settings, camera, config, connected) {
-  const least = fit(settings), reach = Math.max(config.reach, least);
-  const scale = throwOf / reach, units = gp.roundUp(reach / 5), step = units * scale;
-  const center = [plan / 2, half];
-  const px = n => gp.round(clamp(n * scale, -throwOf, throwOf));
+  const { square, squares } = ruled(config.square, settings), scale = pitch / square, center = [plan / 2, half], end = reach * pitch;
+  const px = n => gp.round(clamp(n * scale, -end, end));
   const sheet = instruments.face(width, board, p => {
     const { draw, path, text, line } = p;
     for (const [x, w, columns] of [[0, plan, true], [heights, rail, false]]) {
       p.opening(x, 0, w, board, { fill: "#f6f3e6" });
       let grid = "";
-      for (let i = 1; i <= center[0] / step; i++) for (const side of [-i, i]) {
-        if (i <= half / step) grid += `M${x + 1.5} ${half + side * step}h${w - 3}`;
-        if (columns) grid += `M${center[0] + side * step} 1.5v${board - 3}`;
+      for (let i = 1; i < center[0] / pitch; i++) for (const side of [-i, i]) {
+        if (i < half / pitch) grid += `M${x + 1.5} ${half + side * pitch}h${w - 3}`;
+        if (columns) grid += `M${center[0] + side * pitch} 1.5v${board - 3}`;
       }
       path(grid, "#b9cbc6", 0.8);
     }
@@ -114,7 +103,7 @@ function table(settings, camera, config, connected) {
     text(heights + rail / 2, 15, "Y", y, 12);
     if (camera) {
       const { eye, right, forward, distance, height, frame, angle } = camera;
-      const depth = settings.oriented ? Math.min(camera.far, reach * 4) : distance;
+      const depth = settings.oriented ? Math.min(camera.far, 20 * square) : distance;
       const wide = height * frame[0] / frame[1] / 2 * (angle ? depth / distance : 1);
       const at = (depth, side) => [0, 2].map((i, k) =>
         center[k] + (eye[i] + forward[i] * depth + right[i] * side) * scale);
@@ -122,14 +111,13 @@ function table(settings, camera, config, connected) {
       const field = crop([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], box(2, 2, plan - 4, board - 4));
       if (field.length > 2) draw.path(gp.trail(field, true), { fill: "#23877330", stroke: "#237a68", strokeWidth: 1.2 });
     }
-    for (let i = -4; i <= 4; i++) {
-      const y = half + i * throwOf / 4, span = i % 2 ? 2 : 4;
+    for (let i = -reach; i <= reach; i++) {
+      const y = half + i * pitch, span = i % reach ? 2 : 4;
       line(heights + 3, y, heights + 3 + span, y, "#526763", 1);
       line(width - 3, y, width - 3 - span, y, "#526763", 1);
     }
-    const scaleEnd = plan - 9;
-    path(`M${scaleEnd - step} ${board - 15}v6h${step}v-6`, instruments.legend, 1.5);
-    text(scaleEnd - step / 2, board - 19, instruments.numberText(units), instruments.legend, 12);
+    path(`M${plan - 9 - pitch} ${board - 15}v6h${pitch}v-6`, instruments.legend, 1.5);
+    text(plan - 9, board - 19, instruments.markText(square), instruments.legend, 12, "end");
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });
@@ -149,14 +137,7 @@ function table(settings, camera, config, connected) {
       (p, c, driven) => key === "position" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
     handle(rods[key], half - px(place[1]), key, "raise" + name, (p, c, driven) => rider(p, c, c, key, driven));
   }
-  [["wider", -1, true], ["closer", 1, reach > least]].forEach(([action, sign, free], i) => {
-    const key = instruments.face(20, 20, p => {
-      p.draw.rect(0, 0, 20, 20, { radius: 4, fill: "#767c7b" });
-      p.draw.rect(0.5, 0.5, 19, 17.5, { radius: 3.5, fill: gp.linear("#fffef8", "#d3d4cd") });
-      instruments.magnifier(p.draw, 9, 8.2, sign > 0, free ? ink : "#a7adab");
-    });
-    panel.child(gp.div().absolute().left(6).top(28 - i * 22).size(20).child(key).onPress(free && ui.action(action)));
-  });
+  panel.child(instruments.zoomBed(square, squares).left(5).top(5));
   const slot = ui.fixed(width, board, panel);
   return Object.entries(jacks).reduce((part, [key, y]) => ui.ports(part, { input: key, at: y / board }), slot);
 }
@@ -189,9 +170,9 @@ export default {
     target: input(vector(3), config.target, "The point it looks at."),
     lens: input(lensShape, null, "How the camera sees, from Lens, instead of a plain view.", { role: "override" }),
   }),
-  config: { ...stand, reach: 1000 },
-  view: ["reach"],
-  validate: { position: vector(3), target: vector(3), reach(n) { if (!(n > 0 && n < Infinity)) throw "The view needs a size above 0"; } },
+  config: { ...stand, square: 200 },
+  view: ["square"],
+  validate: { position: vector(3), target: vector(3), square: squareRule },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute({ inputs, connected }) {
     const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
@@ -201,7 +182,6 @@ export default {
     orbit,
     movePosition: slide("position", [0, 2]), raisePosition: slide("position", [1]),
     moveTarget: slide("target", [0, 2]), raiseTarget: slide("target", [1]),
-    wider: zoom(1.5), closer: zoom(1 / 3),
   },
   display(context) {
     const { config, ports, error } = context, connected = Object.keys(ports).filter(key => ports[key].connected);

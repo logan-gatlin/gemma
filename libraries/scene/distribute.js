@@ -10,7 +10,6 @@ import { portrait } from "./portrait.js";
 import { areasOf, solidsOf } from "./scatter.js";
 import { geometry, objectShape } from "./shapes.js";
 import { around } from "./surface.js";
-import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
 const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
@@ -32,11 +31,12 @@ const extentOf = ({ count, x, y }) => count ? [x, y].map(rangeOf) : [[0, 0], [0,
 const roomFor = spare => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = spare => (18 + spare) / pitch;
 
 function scalesOf(extent, wired) {
-  if (wired || !extent) return sizes;
+  const { squares } = instruments;
+  if (wired || !extent) return squares;
   const room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
-  const fit = sizes.find(n => n >= need) ?? sizes.at(-1);
-  return sizes.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
+  const fit = squares.find(n => n >= need) ?? squares.at(-1);
+  return squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
 }
 
 const steps = n => max(0, floor(n) - 1) / 2;

@@ -126,7 +126,7 @@ impl Editor {
             }
             let Some((feeds, graph)) = feeds else {
                 let photo = photo.as_ref().and_then(|photo| photo.as_ref().as_ref());
-                let photo = photo.ok_or_else(|| failed("The card shows no picture now."))?;
+                let photo = photo.ok_or_else(|| failed("The node shows no picture now."))?;
                 let made = develop(photo, &path, Taken::replaced(replace));
                 return made.map(|_| None).map_err(|error| match error.kind() {
                     io::ErrorKind::AlreadyExists => Failure::Exists(path),

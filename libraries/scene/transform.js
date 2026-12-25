@@ -1,7 +1,8 @@
-import { choice, input, instruments, number, output, transform, ui, union, vector } from "@gemma/core";
+import { input, instruments, number, output, transform, ui, union, vector } from "@gemma/core";
+import { squareRule } from "@gemma/graphics/board.js";
 import { finite, place } from "./placing.js";
 import { actions, sheet } from "./sheet.js";
-import { rail, sizes } from "./table.js";
+import { rail } from "./table.js";
 
 export default {
   name: "Transform",
@@ -19,7 +20,7 @@ export default {
   },
   config: { square: 100 },
   view: ["square"],
-  validate: { square: choice(...sizes), scale: vector(2) },
+  validate: { square: squareRule, scale: vector(2) },
   outputs: {
     transform: output(transform(2), "Position, rotation and scale together."),
     position: output(vector(2), "Where the pivot ends up."),

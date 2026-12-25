@@ -1,6 +1,6 @@
 import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { project } from "./stage.js";
-import { coordinates, mark, sizes, windowHeight } from "./table.js";
+import { coordinates, windowHeight } from "./table.js";
 
 const height = 150, square = 16;
 
@@ -13,7 +13,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
   const all = [...frames.flatMap(frame => [frame.origin, ...tips(frame)]), ...before, ...after].map(view);
   const need = all.reduce((n, [x, y]) => Math.max(n, Math.abs(x) * square / half[0], Math.abs(y) * square / half[1]), 0);
   const least = !editable ? 0.1 : kind === "Point" ? 50 : 0.5;
-  const size = !need ? (editable ? least : 100) : sizes.find(n => n >= need * (1 - 1e-9) && n >= least) ?? sizes.at(-1);
+  const size = instruments.ruling(need || editable ? least : 100, need).square;
   const unit = instruments.travel("size", size), px = v => vectors.plus(middle, view(v), square / unit);
   const window = height + 6, tall = count ? window + windowHeight : height;
 
@@ -67,7 +67,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
         if (kind === "Point" || Math.hypot(...v) === 0) draw.circle(...px(v), i < faint ? 2.4 : 3.4, { fill: shade(instruments.mint, i) });
       });
     }
-    if (all.length) text(12, height - 11, mark(size) + " per square", instruments.low, 11, "start");
+    if (all.length) text(12, height - 11, instruments.markText(size) + " per square", instruments.low, 11, "start");
     if (count) coordinates(p, window, result, count, { fault, note });
   });
   const board = gp.div().relative().sizeFull().child(screen.absolute().inset(0));

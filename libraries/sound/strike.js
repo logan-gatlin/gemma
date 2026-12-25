@@ -1,6 +1,6 @@
 import { boolean, createSound, describeSound, gp, input, instruments, output, sound, ui } from "@gemma/core";
 
-const width = 236, height = 112, plate = 84, rim = 6, middle = width / 2;
+const width = 236, height = 112, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, pace = (middle - rim) / window;
 const tones = ["#79e6bf", "#ffb45e", "#7db8ff", "#ff8f7d", "#d9b3ff", "#f2e27a"];
 
@@ -57,22 +57,21 @@ function strip(starts, name) {
 }
 
 function pad(down, struck) {
-  const { linear, blend, fade: pale } = gp, light = down ? 1 : struck === null ? 0 : Math.max(0, 1 - struck / 0.3) ** 2, y = down ? 5 : 3;
-  const glow = blend("#5b3d1f", "#ffa23e", light);
-  return instruments.face(width, plate, ({ draw }) => {
-    draw.rect(0, 0, width, plate, { radius: 9, fill: linear("#727b7e", "#ffffff") });
-    draw.rect(1, 1, width - 2, plate - 2, { radius: 8, fill: "#15191b" });
-    draw.rect(4, y, width - 8, plate - 8, { radius: 6, fill: glow, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.7 * light), blur: 9 } } });
-    draw.rect(6.5, y + 2.5, width - 13, plate - 13, { radius: 4.5, fill: linear(blend("#4b5357", "#8a6237", 0.7 * light), blend("#2b3235", "#5d3f20", 0.7 * light)) });
-    const heart = y + (plate - 8) / 2, ink = blend("#14191b", "#ffb45e", light);
-    for (const [r, share] of [[29, 0.45], [21, 0.7]]) {
-      draw.circle(middle, heart + 1, r, { stroke: "#ffffff1c", strokeWidth: 2 });
-      draw.circle(middle, heart, r, { stroke: blend("#14191b", "#ffb45e", light * share), strokeWidth: 2 });
+  const { blend, linear, fade: pale } = gp, light = down ? 1 : struck === null ? 0 : Math.max(0, 1 - struck / 0.3) ** 2;
+  const rubber = [["#4b5357", "#8a6237"], ["#2b3235", "#5d3f20"]].map(([dark, lit]) => blend(dark, lit, 0.7 * light));
+  const rings = ({ draw, width: w, height: h }, x, y, ink) => {
+    draw.rect(0, 0, w, h, { radius: 4, fill: blend("#5b3d1f", "#ffa23e", light), ...light > 0 && { shadow: { color: pale("#ffa23e", 0.7 * light), blur: 9 } } });
+    draw.rect(2.5, 2.5, w - 5, h - 5, { radius: 2.5, fill: linear(...rubber) });
+    draw.rect(2.5, 2.5, w - 5, 1.4, { radius: 0.7, fill: "#ffffff38" });
+    for (const [r, share] of [[27, 0.45], [19.5, 0.7]]) {
+      draw.circle(x, y + 1, r, { stroke: "#ffffff1c", strokeWidth: 2 });
+      draw.circle(x, y, r, { stroke: blend("#14191b", "#ffb45e", light * share), strokeWidth: 2 });
     }
-    draw.circle(middle, heart + 1, 12.5, { fill: "#ffffff24" });
-    draw.circle(middle, heart, 12.5, { fill: ink, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.6 * light), blur: 8 } } });
-    draw.rect(6.5, y + 2.5, width - 13, 1.4, { radius: 0.7, fill: "#ffffff38" });
-  });
+    draw.circle(x, y + 1, 12, { fill: "#ffffff24" });
+    draw.circle(x, y, 12, { fill: ink, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.6 * light), blur: 8 } } });
+  };
+  const tone = [...rubber, "#14191b", "#0d1112", blend("#14191b", "#ffb45e", light)];
+  return instruments.springKeys([[ui.hold("startPressed"), rings, false, { tone, down }]], { width, height: 84 });
 }
 
 export default {
@@ -132,7 +131,7 @@ export default {
     const down = config.startPressed || ports.start.value === true;
     return [
       instruments.mount(ui.fixed(width, height, strip(report?.starts ?? [], ports.sound.connected)), { sound: height / 2 }, { sound: height / 2 }),
-      ui.ports(ui.fixed(width, plate, pad(down, report?.struck ?? null).onPress(ui.hold("startPressed"))), { input: "start" }),
+      ui.ports(pad(down, report?.struck ?? null), { input: "start" }),
     ];
   },
 };

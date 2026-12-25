@@ -57,9 +57,13 @@ fn gemmaBeside(t: GemmaThing, i: u32, here: vec4f, near: f32) -> vec4f {
   line.at = vec4f(0, 0, 2, 1);
   let link = gemmaLink(t, row);
   if (link.x == link.y) { return line; }
-  let a = gemmaKnot(t, link.x);
-  let b = gemmaKnot(t, link.y);
+  var a = gemmaKnot(t, link.x);
+  var b = gemmaKnot(t, link.y);
   if (!gemmaReal(a.xyz) || !gemmaReal(b.xyz) || a.w + b.w <= 0.0) { return line; }
+  if (distance(a.xyz, b.xyz) < 0.1 * gemmaPixel(a.xyz)) {
+    a.w = 0.5 * gemmaBroad(2.0 * a.w, 1.0, a.xyz);
+    b.w = 0.5 * gemmaBroad(2.0 * b.w, 1.0, b.xyz);
+  }
   let ahead = vec2f(gemmaAhead(a.xyz), gemmaAhead(b.xyz));
   let near = select(0.0, max(gemmaView.near, 1e-6 * max(ahead.x, ahead.y)), gemmaView.perspective > 0.0);
   if (max(ahead.x, ahead.y) <= near) { return line; }

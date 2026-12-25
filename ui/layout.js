@@ -116,6 +116,7 @@ const ui = (() => {
     scrub: (binding, { step = 0.1, ...rules } = {}) => ({ type: "scrub", binding, rules: numberRules({ step, ...rules }) }),
     action: (name, data) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
     again: () => ({ type: "action", name: "$gemma.again" }),
+    step: (binding, values, by, from) => ({ type: "action", name: "$gemma.step", data: { binding, values, by, from } }),
     input: ref("input"),
     output: ref("output"),
     number: (key, { path, format, unit, from, min, max, step, ...look } = {}) =>

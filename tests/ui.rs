@@ -1503,7 +1503,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
             Ok(()) => engine.execute(&kind, &given(), &given()).unwrap_err(),
             Err(error) => error,
         };
-        let words = "config.angle: only the card and its actions can read";
+        let words = "config.angle: only the face of the node and its actions can read";
         assert!(error.to_string().contains(words), "{reads}: {error}");
     }
     let source = r#"

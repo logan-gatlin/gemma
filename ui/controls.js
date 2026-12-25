@@ -114,6 +114,11 @@ function editSetting(event) {
   const clears = first !== undefined && valueAt(first, path) == null;
   return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held, clears)) };
 }
+function stepSetting({ config, data: { binding, values, by, from } }) {
+  const at = values.includes(config[binding]) ? config[binding] : from, next = by > 0 ? values.find(n => n > at) : values.findLast(n => n < at);
+  return next === undefined ? {} : { [binding]: next };
+}
+const settingActions = { "$gemma.color": colors.turn, "$gemma.step": stepSetting };
 
 function lower(w, env, at) {
   if (w.type === "ports") return { ...w, widget: lower(w.widget, env, at) };

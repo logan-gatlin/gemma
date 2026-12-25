@@ -1,5 +1,5 @@
 import { choice, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
-import { board, clip, outline, pin, pitch, rescale, squareRule, view } from "./board.js";
+import { board, clip, outline, pin, pitch, squareRule, view } from "./board.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
 
@@ -53,7 +53,6 @@ export default {
     return path && { path };
   },
   actions: {
-    rescale,
     move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
     resize({ start: { width, height, square }, dx, dy, moved }) {
       const [across, down] = [[width, dx], [height, dy]].map(([from, way]) => moved(from, way, 2 * square / pitch, { min: 0 }));
@@ -76,7 +75,7 @@ export default {
     }
     const shown = pins.map(({ at: place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < size.width + 6 && y > -6 && y < size.height + 6);
-    const face = board({ ...size, square: config.square, keys: "rescale", note: !path && "—" }, p => {
+    const face = board({ ...size, square: config.square, note: !path && "—" }, p => {
       outline(p, path, at, size, accent);
       if (shape === "Ellipse" || shape === "Polygon") {
         const [x, y] = values.position, w = Math.abs(values.width / 2), h = Math.abs(values.height / 2);

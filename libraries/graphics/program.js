@@ -123,7 +123,7 @@ function read(code, { rules, tools, results, place, most, lacks }) {
   };
 }
 
-const heads = [["name Ripples;", "The name of this card"], ["input gain: f32 = 1, 0 to 2;", "A port with its first value and its limits"],
+const heads = [["name Ripples;", "The name of this node"], ["input gain: f32 = 1, 0 to 2;", "A port with its first value and its limits"],
   ['input time: f32, "The seconds.";', "A port that says what it does"]];
 const kinds = [["f32 i32 bool vec2f vec3f vec4f color picture gray map array<f32>", "Types of ports"], ["gray", "How bright a picture is, as light"],
   ["map", "The numbers of a picture, as painted or stored"]];

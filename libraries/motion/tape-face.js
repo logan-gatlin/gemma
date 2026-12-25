@@ -23,20 +23,8 @@ function curves({ columns, count, every }, end) {
   });
 }
 
-function eject(on) {
-  const w = 44, h = 30, { linear } = gp, { ink } = instruments;
-  const key = instruments.face(w, h, ({ draw }) => {
-    draw.rect(0, 0, w, h, { radius: 6, fill: linear("#727b7e", "#ffffff") });
-    draw.rect(1, 1, w - 2, h - 2, { radius: 5, fill: "#24292c" });
-    draw.rect(3, 2, w - 6, h - 5, { radius: 4, fill: "#828481" });
-    draw.rect(3, 2, w - 6, h - 8, { radius: 4, fill: linear("#fffef8", "#deded7"), stroke: "#ffffff", strokeWidth: 0.8 });
-    const color = on ? ink : "#a9aaa4";
-    draw.path(`M${w / 2 - 7} 14L${w / 2} 6.5L${w / 2 + 7} 14Z`, { fill: color });
-    draw.rect(w / 2 - 7, 16.5, 14, 2.6, { fill: color });
-  });
-  const spot = gp.div().absolute().left(side - w / 2).top(height - h - 8).size(w, h).child(key);
-  return on ? spot.onPress(ui.set("file", "")) : spot;
-}
+const eject = ({ draw }, x, y, fill) =>
+  draw.path(`M${x - 7} ${y + 1.5}L${x} ${y - 6}L${x + 7} ${y + 1.5}ZM${x - 7} ${y + 4}h14v2.6h-14Z`, { fill });
 
 export function deck({ report, error, file, ejects, live, down }) {
   const { mint, red, amber, ivory, low, dim } = instruments, { recording = null, strip = null, cut = null, at = null, seconds, of, full = null } = report ?? {};
@@ -72,7 +60,8 @@ export function deck({ report, error, file, ejects, live, down }) {
     }
     instruments.recordKey(p, side, 48, on, down);
   });
-  const parts = [panel, instruments.recordSpot(side, 48).onPress(ui.hold("recordPressed")), eject(ejects)];
+  const parts = [panel, instruments.recordSpot(side, 48).onPress(ui.hold("recordPressed")),
+    instruments.keyBed([[ui.set("file", ""), eject, !ejects]], 44, 30).absolute().left(side - 22).top(height - 38)];
   if (taken) for (const key of ["start", "end"])
     parts.push(instruments.grip([x(cut[key]), bottom + 4], "trim", { key, cut, seconds, of, unit: seconds / wide }).id(key).cursor("ew-resize"));
   return ui.fixed(width, height, gp.div().relative().size(width, height).children(parts));
