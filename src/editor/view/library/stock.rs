@@ -642,7 +642,7 @@ mod tests {
         let specs = library.iter();
         let specs = specs.map(|(key, node)| (key.clone(), Arc::new(node.interface.clone())));
         let specs = specs.collect();
-        let shelves = |place: &str, query: &str| {
+        let want = |place: &str| {
             let (side, end) = place.split_once(' ').unwrap();
             let (node, port) = end.split_once('.').unwrap();
             let node = format!("@gemma/{node}");
@@ -653,7 +653,10 @@ mod tests {
                 "after" => WireSource::Output(end),
                 _ => WireSource::EmptyInput(end),
             };
-            let want = Want::of(&wire, &specs).unwrap();
+            Want::of(&wire, &specs).unwrap()
+        };
+        let shelves = |place: &str, query: &str| {
+            let want = want(place);
             let shelves = stock(library, labels, &Rack::default(), Wish::Seat(&want), query);
             let items = shelves[0].rows.iter().flat_map(|row| &row.items);
             items.map(|item| item.name.clone()).collect::<Vec<_>>()
@@ -670,7 +673,12 @@ mod tests {
             (
                 "after basics#button.pressed",
                 "Counter, Envelope",
-                "Mask, Video, Lamp, Sun",
+                "Mask, Video, Lamp, Sun, Notes Out",
+            ),
+            (
+                "after data#folder.files",
+                "Image, Video, Sound, Model",
+                "Save",
             ),
             ("after graphics#cel.image", "Screen, Blur, Levels", ""),
             ("after scene#distribute.places", "Instance, Render", ""),
@@ -693,6 +701,28 @@ mod tests {
             ("after graphics#cel.image", "previous", "Previous"),
         ] {
             assert_eq!(shelves(place, query)[0], first);
+        }
+        for (from, to, step) in [
+            (
+                "after graphics#paint.drawing",
+                "graphics#composite.foreground",
+                "@gemma/graphics#cel",
+            ),
+            (
+                "after scene#object.object",
+                "graphics#composite.foreground",
+                "@gemma/scene#render",
+            ),
+            (
+                "after basics#number.value",
+                "graphics#composite.foreground",
+                "",
+            ),
+        ] {
+            let nodes = library.iter().filter(|(_, node)| node.listed);
+            let nodes = nodes.map(|(key, node)| (&**key, &node.interface));
+            let found = want(from).step(&want(&format!("before {to}")), nodes);
+            assert_eq!(found.unwrap_or_default(), step, "{from}");
         }
     }
 }

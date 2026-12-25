@@ -1078,8 +1078,13 @@ impl Editor {
             self.resume_draft(cx);
         } else if submitted {
             self.finish_submission(result.map_err(String::from), published, cx);
-        } else if let Err(refusal) = result {
+        } else if let Err(mut refusal) = result {
+            let step = held.as_ref();
+            let step = step.and_then(|(wire, end)| self.step_between(wire, end));
             if !held.is_some_and(|(wire, end)| self.offer_steps(wire, end, None, cx)) {
+                if let Some((_, words)) = step {
+                    refusal.text = format!("{} {words}.", refusal.text);
+                }
                 self.refuse(refusal);
             }
             cx.notify();

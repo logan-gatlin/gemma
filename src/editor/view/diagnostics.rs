@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::editor::sources::home_of;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Badge {
@@ -31,6 +31,7 @@ const WIDTH: f32 = 380.;
 pub(super) struct Issue<'a> {
     trace: &'a str,
     note: Option<&'static str>,
+    port: Option<&'a str>,
     pub badge: Badge,
 }
 
@@ -80,13 +81,19 @@ impl Editor {
         let failure = |trace: &'a String, note| Issue {
             trace,
             note,
+            port: None,
             badge: FAILURE,
         };
         let misfits = self.worker.snapshot.misfits.get(id);
-        let misfits: BTreeSet<_> = misfits.iter().flat_map(|all| all.values()).collect();
+        let misfits = misfits.into_iter().flatten();
+        let misfits: BTreeMap<_, _> = misfits.map(|(port, trace)| (trace, &**port)).collect();
+        let misfits = misfits.into_iter().map(|(trace, port)| Issue {
+            port: Some(port),
+            ..failure(trace, None)
+        });
         let ran = self.worker.previews.errors.get(id);
-        let told = misfits.into_iter().chain(ran);
-        let mut list: Vec<_> = told.map(|trace| failure(trace, None)).collect();
+        let ran = ran.map(|trace| failure(trace, None));
+        let mut list: Vec<_> = misfits.chain(ran).collect();
         if let Some(display) = self.worker.previews.displays.get(id) {
             let drawn = display.error.as_ref();
             list.extend(display.media_error.iter().map(|trace| failure(trace, None)));
@@ -99,6 +106,7 @@ impl Editor {
             } else {
                 "The last working version keeps running."
             }),
+            port: None,
             badge: VALIDATION,
         }));
         list
@@ -128,6 +136,23 @@ impl Editor {
                 cx.notify();
             }),
         )
+    }
+
+    fn step_button(&self, id: &str, port: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let mut wires = self.worker.snapshot.graph.connections.iter();
+        let wire = wires.find(|wire| wire.to.node == id && wire.to.port == port)?;
+        let (from, to) = (WireSource::Output(wire.from.clone()), wire.to.clone());
+        let (kind, words) = self.step_between(&from, &to)?;
+        let put = move |this: &mut Self, window: &mut Window, _: &mut Context<Self>| {
+            this.inspector = None;
+            this.put_between(
+                kind.clone(),
+                from.clone(),
+                to.clone(),
+                window.viewport_size(),
+            );
+        };
+        Some(row().child(quiet_button(words, cx, put).mx(px(-14.))))
     }
 
     fn place_link(trace: &str, place: trace::Place, cx: &mut Context<Self>) -> Div {
@@ -207,7 +232,8 @@ impl Editor {
                     .children(lines.next())
                     .children(lines.next().map(|code| said(code).font_family(fonts::CODE)))
                     .children(place.map(|place| Self::place_link(issue.trace, place, cx)))
-                    .children(issue.note.map(said));
+                    .children(issue.note.map(said))
+                    .children(issue.port.and_then(|port| self.step_button(id, port, cx)));
                 row()
                     .items_start()
                     .flex_none()

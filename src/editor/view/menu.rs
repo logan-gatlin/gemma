@@ -673,16 +673,34 @@ impl Editor {
         true
     }
 
+    fn wants(&self, wire: &WireSource, end: &Endpoint) -> Option<[plugs::Want; 2]> {
+        let want = |wire| plugs::Want::of(wire, &self.worker.snapshot.interfaces);
+        Some([want(wire)?, want(&wire.answer(end.clone()))?])
+    }
+
+    fn steps(&self) -> impl Iterator<Item = (&str, &gemma::Interface)> {
+        let labels = &self.worker.snapshot.project.labels;
+        let nodes = library::shelved(&self.worker.library, labels).into_iter();
+        let nodes = nodes.filter(|(_, node)| node.listed);
+        nodes.map(|(kind, node)| (kind, &node.interface))
+    }
+
     fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
-        let snapshot = &self.worker.snapshot;
-        let want = |wire| plugs::Want::of(wire, &snapshot.interfaces);
-        let wants = want(wire).zip(want(&wire.answer(end.clone())));
-        let nodes = library::shelved(&self.worker.library, &snapshot.project.labels);
-        let nodes = nodes.into_iter().filter(|(_, node)| node.listed);
-        let nodes = nodes.map(|(kind, node)| (kind, &node.interface));
-        let steps = wants.map(|(from, to)| from.between(&to, nodes));
+        let wants = self.wants(wire, end);
+        let steps = wants.map(|[from, to]| from.between(&to, self.steps()));
         let steps = steps.unwrap_or_default().into_iter();
         steps.map(str::to_owned).collect()
+    }
+
+    pub(in crate::editor) fn step_between(
+        &self,
+        wire: &WireSource,
+        end: &Endpoint,
+    ) -> Option<(String, String)> {
+        let [from, to] = self.wants(wire, end)?;
+        let kind = from.step(&to, self.steps())?;
+        let name = &self.worker.library.get(kind)?.metadata.name;
+        Some((kind.to_owned(), format!("Put {name} between them")))
     }
 
     fn step_choices(&self, wire: &WireSource, end: &Endpoint, steps: &[String]) -> Vec<Choice> {

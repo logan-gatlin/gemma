@@ -2,7 +2,7 @@ use super::{
     WireSource,
     document::{Document, NODE_GONE, Refusal},
 };
-use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values};
+use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values, words::plural};
 use serde_json::Value;
 
 #[derive(Clone, PartialEq)]
@@ -11,6 +11,7 @@ pub struct Want {
     input: bool,
     undecided: bool,
     onward: Option<Shape>,
+    name: Option<String>,
 }
 
 enum Fit {
@@ -37,6 +38,7 @@ pub enum Grade {
 
 const MOST: usize = 5;
 
+type Step = (Grade, usize, Grade, usize);
 pub type Seat = (Grade, usize, usize);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -293,6 +295,7 @@ impl Want {
             input,
             undecided: !input && spec.undecided.contains(port),
             onward: onward.cloned(),
+            name: Some(spec.name(input, port)),
         })
     }
 
@@ -328,6 +331,7 @@ impl Want {
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
         let ((grade, row, _), port) = *self.seats(spec).first()?;
         let bare = members(&self.shape).into_iter().all(is_bare);
+        let namesake = row == 0 && self.is_namesake(spec, port);
         let grade = match grade {
             Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
             _ => grade,
@@ -348,7 +352,7 @@ impl Want {
             }
             let near = Near {
                 strange: !knows(&self.shape, given),
-                class: class as usize,
+                class: if namesake { 0 } else { 1 + class as usize },
                 late: media(given) && inputs.any(|input| related(input, given)),
                 place,
                 dull: false,
@@ -363,11 +367,12 @@ impl Want {
         };
         let subject = row == 0 && needs(spec).next().is_none();
         let class = match grade {
-            Grade::Same if place == 0 => 0,
-            Grade::SideSame if place == 0 && subject => 1,
-            Grade::SideSame if place == 0 => 2,
-            Grade::Same => 3,
-            _ => 4 + grade as usize,
+            _ if namesake => 0,
+            Grade::Same if place == 0 => 1,
+            Grade::SideSame if place == 0 && subject => 2,
+            Grade::SideSame if place == 0 => 3,
+            Grade::Same => 4,
+            _ => 5 + grade as usize,
         };
         let vector = matches!(self.shape, Shape::Array { vector: true, .. });
         let first = spec.outputs.values().next();
@@ -397,6 +402,51 @@ impl Want {
         other: &Self,
         nodes: impl Iterator<Item = (&'a str, &'a Interface)>,
     ) -> Vec<&'a str> {
+        let steps = self.steps(other, nodes).into_iter().take(MOST);
+        steps.map(|(_, kind, _)| kind).collect()
+    }
+
+    pub fn step<'a>(
+        &self,
+        other: &Self,
+        nodes: impl Iterator<Item = (&'a str, &'a Interface)>,
+    ) -> Option<&'a str> {
+        let (given, wanted) = if self.input {
+            (other, self)
+        } else {
+            (self, other)
+        };
+        let telling = |kind: &Shape| match kind {
+            Shape::Array { name, .. } => name.is_some(),
+            kind => !is_bare(kind),
+        };
+        let mut kinds = [given, wanted]
+            .into_iter()
+            .flat_map(|end| leaves(&end.shape));
+        if !kinds.all(telling) {
+            return None;
+        }
+        let mut steps = self.steps(other, nodes).into_iter();
+        let (place, kind, spec) = steps.next()?;
+        let (_, near) = given.near(spec)?;
+        let names = |grade| {
+            use Grade::{Gathers, Same, SideGathers, SideSame};
+            matches!(grade, Same | Gathers | SideSame | SideGathers)
+        };
+        let main = wanted
+            .seats(spec)
+            .first()
+            .is_some_and(|(seat, _)| seat.1 == 0);
+        let made = names(place.0) && names(place.2) && main && !near.strange && near.place == 0;
+        let first = steps.next().is_none_or(|(next, ..)| place < next);
+        (made && first).then_some(kind)
+    }
+
+    fn steps<'a>(
+        &self,
+        other: &Self,
+        nodes: impl Iterator<Item = (&'a str, &'a Interface)>,
+    ) -> Vec<(Step, &'a str, &'a Interface)> {
         let (given, wanted) = if self.input {
             (other, self)
         } else {
@@ -412,9 +462,11 @@ impl Want {
                 let mut names = spec.inputs.keys();
                 let alone = names.all(|name| name == port || spec.role(name) != Role::Required);
                 let main = into.0.sure() || into.0.likely() && into.1 == 0;
+                let bare = leaves(&given.shape).into_iter().all(is_bare);
+                let subject = !bare && into.1 == 0 && needs(spec).next().is_none();
                 let takes = alone
                     && main
-                    && spec.role(port) != Role::Optional
+                    && (spec.role(port) != Role::Optional || subject && !given.is_media())
                     && (!given.is_media() || into.2 == 1);
                 let first = spec.outputs.values().next()?;
                 let makes = if wanted.is_media() {
@@ -422,12 +474,11 @@ impl Want {
                 } else {
                     !media(first) && (out.0.likely() || out.0 == Grade::Side && out.1 == 0)
                 };
-                (takes && makes).then_some((into, out, kind))
+                (takes && makes).then_some(((into.0, into.2, out.0, into.1 + out.1), kind, spec))
             })
             .collect();
-        steps.sort_by_key(|(into, out, _)| (into.0, into.2, out.0, into.1 + out.1));
-        steps.truncate(MOST);
-        steps.into_iter().map(|(.., kind)| kind).collect()
+        steps.sort_by_key(|(place, ..)| *place);
+        steps
     }
 
     fn given(&self, wanted: &Shape) -> Shape {
@@ -436,6 +487,16 @@ impl Want {
         } else {
             self.shape.clone()
         }
+    }
+
+    fn is_namesake(&self, spec: &Interface, port: &str) -> bool {
+        let Some(name) = &self.name else {
+            return false;
+        };
+        let other = &spec.name(!self.input, port);
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        leaves(&self.shape).into_iter().all(is_bare)
+            && (same(name, other) || same(&plural(name), other) || same(name, &plural(other)))
     }
 
     fn onward(&self, spec: &Interface, port: &str, given: &Shape) -> Option<bool> {
@@ -473,6 +534,8 @@ impl Want {
                 } else {
                     fit(shape, &given)
                 }?;
+                let group = spec.variadic.get(name).filter(|_| !self.input);
+                let row = group.map_or(row, |group| group.row);
                 let free = given.is_open()
                     && if self.input {
                         !vague(shape)
@@ -488,7 +551,8 @@ impl Want {
                     None => role != Role::Optional || !self.is_media(),
                 };
                 let subject = needy.is_none() && row == 0;
-                let side = side && !(subject && matches!(fit, Fit::Each));
+                let namesake = row == 0 && self.is_namesake(spec, name);
+                let side = side && !(namesake || subject && matches!(fit, Fit::Each));
                 let breadth = members(shape).len();
                 let fit = if vaguely { Fit::Any } else { fit };
                 Some(((Grade::new(fit, side), row, breadth), name.as_str()))
@@ -620,6 +684,7 @@ mod tests {
             input,
             undecided: false,
             onward: None,
+            name: None,
         }
     }
 
