@@ -142,7 +142,7 @@ export default {
     }
     sheet.key([width - side + 3, 4, side - 6, head - 7], ui.action("add"));
     for (const i of seen) sheet.key([3, y(i) + 2, i === lines.length ? gutter - 5 : 17, pitch - 4], ui.action("row", i));
-    for (const i of seen) if (i < lines.length) sheet.put(gp.div().rounded(3).hover({ bg: "#292e3212" }).onDrag(ui.action("move", i), { follows: true }), 21, y(i) + 2, gutter - 23, pitch - 4);
+    for (const i of seen) if (i < lines.length) sheet.put(gp.div().rounded(3).hover(look => look.bg("#292e3212")).onDrag(ui.action("move", i), { follows: true }), 21, y(i) + 2, gutter - 23, pitch - 4);
     for (const { i, k, from, code, words, side, wrong, shade, well } of cells) {
       const letters = shade ? Math.min(size, (code - 18) / instruments.measure(words)) : size;
       sheet.cell([x(k) + from, y(i) + 1, code, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size: letters, side, color: wrong ? odd : ink, format: words && reads(words) === "number" && (whole[k - left] ? "integer" : "default") });

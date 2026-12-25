@@ -84,7 +84,6 @@ const ui = (() => {
     fixed: (width, height, root) => slot({ width, height }, root),
     fill: ({ width = fieldSize.width, height = fieldSize.height }, root) => slot({ width, height, grow: true }, root),
     field: root => slot({ ...fieldSize, grow: true }, root),
-    component: (name, props = {}) => ({ type: "component", name, props }),
     set: (binding, value) => ({ type: "set", binding, value }),
     hold: binding => ({ type: "hold", binding }),
     flick: binding => ({ type: "flick", binding }),
@@ -155,13 +154,8 @@ function defaultDisplay(context, kindOf, words) {
 }
 
 function expand(widget, context, words, depth = 0) {
-  if (depth > 32) throw RangeError("UI components are nested too deeply");
+  if (depth > 32) throw RangeError("Widgets are nested too deeply");
   const next = child => expand(child, context, words, depth + 1);
-  if (widget?.type === "component") {
-    const build = components[widget.name];
-    if (typeof build !== "function") throw TypeError("Unknown UI component " + widget.name);
-    return next(build(widget.props, context));
-  }
   if (widget?.type === "ports") return { ...widget, widget: next(widget.widget) };
   if (Array.isArray(widget?.children)) return { ...widget, children: widget.children.map(next) };
   if (widget?.type === "select" && context.ports[widget.binding]) return { ...widget, label: "" };
@@ -181,8 +175,8 @@ function spanOf(widget, open = 0) {
 }
 function signOf({ binding, path, rules, width, height = fieldSize.height, sign }, context) {
   const held = instruments.sample(context, binding), value = rules.from ?? (Number.isFinite(held) ? held : valueAt(held, path));
-  const color = instruments.inkOf(value, context.ports[binding]?.connected);
-  return instruments.painted(width, height, p => sign(p, { value, color })).build(width, height).canvas.commands;
+  const color = inkOf(value, context.ports[binding]?.connected);
+  return instruments.face(width, height, p => sign(p, { value, color })).build(width, height).canvas.commands;
 }
 const stacked = widget => widget?.type === "ports" ? stacked(widget.widget) : widget?.type === "column" ? widget.children.flatMap(stacked) : [widget];
 const insetOf = (widgets, room) => Math.max(0, ...widgets.flatMap(stacked).map(widget => widget?.type === "select" ? besides(widget, room) : 0));

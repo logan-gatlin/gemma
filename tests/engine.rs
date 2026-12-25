@@ -2270,16 +2270,6 @@ async fn invalid_widgets_only_affect_the_display() {
             "expected a position from 0 to 1",
         ),
         (
-            "role",
-            r#"ui.ports(ui.field(gp.text("X")), { input: "x", role: "needed" })"#,
-            "role must be required, override or optional",
-        ),
-        (
-            "output-role",
-            r#"ui.ports(ui.field(gp.text("X")), { output: "x", role: "optional" })"#,
-            "only an input has a role",
-        ),
-        (
             "missing",
             r#"ui.ports(ui.field(gp.text("X")), {})"#,
             "expected an input or output",

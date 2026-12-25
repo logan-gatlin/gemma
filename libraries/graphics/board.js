@@ -33,7 +33,7 @@ export function picture(drawings, { width, height }, options) {
   const images = drawings.map(drawing => gp.svg(`<svg viewBox="0 0 ${width} ${height}">` +
     `${markup(drawing, { width, height, ...options })}</svg>`, { width, height }));
   return gp.div().absolute().left(1).top(1).size(width - 2, height - 1).overflowHidden()
-    .children(images.map(image => image.absolute().left(-1).top(-1).size(width, height)));
+    .children(images.map(image => image.absolute().left(-1).top(-1)));
 }
 
 const rim = 30;

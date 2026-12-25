@@ -15,21 +15,21 @@ function pushKeys() {
     draw.rect(0, 0, width, height - sink, { radius, strokeWidth: 0.8, ...look });
   });
   function words(label, room, color) {
-    const text = gp.text(label).color(color).weight(600);
+    const text = gp.text(label).color(color);
     if (13 * instruments.measure(label) <= room - 20) return text.truncate().fontSize(13);
     return text.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } });
   }
 
-  function key([press, label, locked, { tone = "white", down } = {}], width, height) {
+  function key([press, label, locked, { tone = "white", down, joins } = {}], width, height) {
     const act = typeof press === "string" ? ui.action(press) : press, look = locked ? tones.locked : tones[tone] ?? tone, color = look[4], high = height - sink;
     const sunk = down === undefined ? 0 : instruments.travel("key:" + (act.binding ?? act.name), down ? sink : 0, down ? 85 : 215);
     const sign = typeof label === "string" ? words(label, width, color)
       : instruments.face(width, high, p => label(p, width / 2, high / 2, color)).size(width, high).shrink(0);
     return gp.div().relative().overflowHidden().rounded(corners.control).bg(slot)
       .child(gp.div().absolute().inset(0).top(sunk).bottom(-sunk).child(cap(look, height, down))
-        .children(act.type === "learn" ? [cap(tones.amber, height).opacity(0).armed({ opacity: 1 })] : [])
+        .children(act.type === "learn" ? [cap(tones.amber, height).opacity(0).armed(look => look.opacity(1))] : [])
         .child(gp.row().absolute().inset(0).bottom(sink).justifyCenter().child(sign))
-        .hover({ opacity: 0.93 }).active({ inset: { top: length(sink), bottom: length(-sink) } }).onPress(!locked && act));
+        .hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink)).onPress(!locked && act, { joins }));
   }
   function keyBed(keys, width, height) {
     const cell = (width - 6 - 2 * (keys.length - 1)) / keys.length;

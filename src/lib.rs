@@ -33,7 +33,7 @@ pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata, Picture,
     Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
-pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
+pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

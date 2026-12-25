@@ -43,7 +43,7 @@ export function board(height, figures, chains) {
   });
   const sheet = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
   const key = (x, y, w, h, name) => sheet.child(gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(h / 2)
-    .hover({ bg: "#ffffff2b" }).cursor("pointer").onPress(ui.action("toggle", name)));
+    .hover(look => look.bg("#ffffff2b")).cursor("pointer").onPress(ui.action("toggle", name)));
   for (const { at, names, title } of figures) {
     at.forEach(([x, y], i) => key(x, y, 16, 16, names[i]));
     key(title.x, title.y - 4.5, 56, 20, title.name);
@@ -62,7 +62,7 @@ export const rack = (names, output) => names.map(name => {
     p.text(32, 34.5, words(value), value === null ? dim : mint, 14, "start", wide - 42);
   });
   const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
-    .hover({ bg: "#ffffff17" }).cursor("pointer").onPress(ui.action("toggle", name)));
+    .hover(look => look.bg("#ffffff17")).cursor("pointer").onPress(ui.action("toggle", name)));
   return instruments.mount(ui.fixed(wide, strip, row), {}, { [name]: (strip - 3) / 2 });
 });
 

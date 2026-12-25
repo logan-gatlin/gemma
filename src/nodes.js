@@ -898,7 +898,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -921,11 +921,7 @@ export default ({
     <path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
   </svg>`;
 
-  function checkRole(name, path) {
-    if (!["required", "override", "optional"].includes(name))
-      fail(path, "role must be required, override or optional");
-  }
-
+  const waves = ["transmits", "receives"];
   const portForms = { inputs: ["input", "variadic"], outputs: ["output"] };
 
   function splitPorts(declarations, side, read = shape) {
@@ -943,7 +939,7 @@ export default ({
       if (told.trim()) words[key] = told;
       if (role !== undefined) {
         if (side === "outputs") fail(path, "only an input has a role");
-        checkRole(role, path);
+        if (!["required", "override", "optional"].includes(role)) fail(path, "role must be required, override or optional");
         roles[key] = role;
       }
       if (min !== undefined && !(Number.isSafeInteger(min) && min >= 0)) fail(path, "min needs a whole number of at least 0");
@@ -1031,6 +1027,7 @@ export default ({
       saves = false,
       window,
       camera,
+      channel,
       when = {},
       heavy,
       restart = [],
@@ -1094,6 +1091,12 @@ export default ({
         Object.defineProperty(saved, key, { value, enumerable: true });
         locals.set(key, kind);
       }
+    }
+    const taken = waves.find(wave => Object.hasOwn(saved, wave));
+    if (taken) fail(taken, `only a node with channel: "${taken}" has this setting, and it gets it by itself`);
+    if (channel !== undefined) {
+      if (!waves.includes(channel)) fail("channel", "expected \"transmits\" or \"receives\"");
+      saved[channel] = null;
     }
     const display = layout === undefined ? null : declaration(layout, "display");
     const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
@@ -3093,10 +3096,6 @@ export default ({
           if ("output" in location) anchor("output", location.output);
           if ("at" in location && !(Number.isFinite(location.at) && location.at >= 0 && location.at <= 1))
             fail("ports", "expected a position from 0 to 1");
-          if ("role" in location) {
-            if (!("input" in location)) fail("ports", "only an input has a role");
-            checkRole(location.role, "ports");
-          }
         }
         function place(slot, ends) {
           if (slot.element) (slot.element.anchors ??= []).push(ends);
@@ -3377,7 +3376,7 @@ export default ({
         return JSON.stringify(Object.fromEntries(Array.from(plan, ([id, step]) => [id, describe(step, undefined, 0)])));
       }
       case "portCap":
-        return JSON.stringify(toolkit.instruments.portCap());
+        return JSON.stringify(toolkit.portCap());
       case "refresh":
         return withFreshBuffers(() => refresh(arg, config));
       case "shutdown":

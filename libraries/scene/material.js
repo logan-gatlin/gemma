@@ -13,7 +13,7 @@ function surroundings(picture) {
     draw.path("M8 21H204M8 21L30 11L41 16L58 6L84 21M71 14L82 9L106 21M118 21Q140 13 164 21M176 21L188 13L200 21", ink);
   }));
   if (picture) view.child(gp.div().absolute().inset(rim).overflowHidden().child(
-    gp.image(picture, { width: w, height: w / 2 }).absolute().left(0).top((h - w / 2) / 2).size(w, w / 2)));
+    gp.image(picture, { width: w, height: w / 2 }).absolute().left(0).top((h - w / 2) / 2)));
   return ui.fixed(wide, high, view);
 }
 

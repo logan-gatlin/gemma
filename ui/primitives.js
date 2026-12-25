@@ -1,5 +1,3 @@
-const components = Object.create(null);
-
 function dimensionPx(n, name) {
   if (!Number.isFinite(n) || n <= 0 || n > 16384)
     throw RangeError(name + " must be positive and at most 16384");
@@ -34,6 +32,12 @@ function mergeStyle(base, patch) {
       style[key] = { ...style[key], ...value };
     else style[key] = value;
   }
+  return style;
+}
+
+function styleOf(look) {
+  const { data, items } = typeof look === "function" ? look(new Element()) ?? {} : {}, { style, ...more } = data ?? {};
+  if (!style || items.length || Object.keys(more).length) throw TypeError("Expected a look, for example look => look.opacity(0.5)");
   return style;
 }
 
@@ -73,9 +77,9 @@ class Element {
     this.data.locked = true;
     return this;
   }
-  onPress(action) {
+  onPress(action, { joins } = {}) {
     if (!action) return this.locked();
-    this.data.press = action;
+    this.data.press = joins ? { ...action, joins } : action;
     return this;
   }
   onRightPress(action) {
@@ -94,20 +98,20 @@ class Element {
     });
     return this;
   }
-  hover(style) {
-    this.data.hover = style;
+  hover(look) {
+    this.data.hover = styleOf(look);
     return this;
   }
-  active(style) {
-    this.data.active = style;
+  active(look) {
+    this.data.active = styleOf(look);
     return this;
   }
-  armed(style) {
-    this.data.armed = style;
+  armed(look) {
+    this.data.armed = styleOf(look);
     return this;
   }
-  sent(style, control) {
-    this.data.sent = { ...(control && { control }), style };
+  sent(look, control) {
+    this.data.sent = { ...(control && { control }), style: styleOf(look) };
     return this;
   }
   cursor(name) {
@@ -217,12 +221,6 @@ class Element {
   }
   fontFamily(name) {
     return this.style({ text: { font_family: name } });
-  }
-  weight(n) {
-    return this.style({ text: { font_weight: n } });
-  }
-  bold() {
-    return this.weight(700);
   }
   truncate() {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
@@ -368,7 +366,7 @@ const gp = Object.freeze({
     if (typeof markup !== "string" || !markup.trim()) throw TypeError("Expected inline SVG markup");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("SVG dimensions must be integers from 1 to 1024");
-    return new Element({ image: { markup, width, height } });
+    return new Element({ image: { markup, width, height } }).size(width, height);
   },
   image(picture, { width, height, density = 2 } = {}) {
     if (!picture?.texture) throw TypeError("Expected a picture");
@@ -376,7 +374,7 @@ const gp = Object.freeze({
       throw RangeError("Image dimensions must be integers from 1 to 1024");
     const fit = (size, room) => Math.max(1, Math.min(2048, size, Math.round(room * density)));
     const small = shrink(picture, fit(picture.texture.width, width), fit(picture.texture.height, height));
-    return new Element(small ? { image: { width, height, ...small } } : {});
+    return new Element(small ? { image: { width, height, ...small } } : {}).size(width, height);
   },
   canvas(paint, { width, height } = {}) {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");

@@ -205,7 +205,7 @@ export default {
       },
       grips: frame ? [
         locked ? area.cursor("pointer") : area.onRightPress(ui.action("home")),
-        ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover({ bg: "#ffffff40" }).onPress(ui.action("home", { i: chosen }))] : [],
+        ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover(look => look.bg("#ffffff40")).onPress(ui.action("home", { i: chosen }))] : [],
       ] : [],
     });
     return [

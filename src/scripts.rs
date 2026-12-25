@@ -1,6 +1,5 @@
 use crate::{project::libraries, words::misread};
 use std::{
-    borrow::Cow,
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -24,6 +23,7 @@ const TOOLKIT: &str = "
     lower,
     openEdit,
     partsOf,
+    portCap,
     readPath,
     settingActions,
     ui,
@@ -109,7 +109,7 @@ impl Kit {
         Ok(kit)
     }
 
-    pub fn ui(&self, mut own: Texts) -> String {
+    pub fn ui(&self) -> String {
         use crate::ui_metrics::*;
         let paint = |color: u32| format!("#{color:06x}");
         let host = serde_json::json!({
@@ -134,21 +134,12 @@ impl Kit {
             .keys()
             .filter(|name| !self.order.contains(name));
         for name in self.order.iter().chain(new) {
-            let own = own.remove(name).map(Cow::Owned);
-            let shipped = || self.toolkit.get(name).map(|body| Cow::Borrowed(&**body));
-            if let Some(body) = own.or_else(shipped) {
-                append(name, &body);
+            if let Some(body) = self.toolkit.get(name) {
+                append(name, body);
             }
-        }
-        for (name, body) in own {
-            append(&name, &body);
         }
         source
     }
-}
-
-pub fn ui_source(own: Texts) -> String {
-    Kit::shipped().ui(own)
 }
 
 pub fn embedded_prelude() -> &'static str {
@@ -156,7 +147,7 @@ pub fn embedded_prelude() -> &'static str {
 }
 
 pub fn embedded_ui() -> &'static str {
-    static SHIPPED: LazyLock<String> = LazyLock::new(|| ui_source(BTreeMap::new()));
+    static SHIPPED: LazyLock<String> = LazyLock::new(|| Kit::shipped().ui());
     &SHIPPED
 }
 

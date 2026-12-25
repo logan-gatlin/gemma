@@ -21,7 +21,7 @@ function choiceFrame(driven) {
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
 
-const word = (text, color) => gp.text(text).truncate().fontSize(13).weight(600).color(color);
+const word = (text, color) => gp.text(text).truncate().fontSize(13).color(color);
 const wordWidth = text => 12 * instruments.measure(text);
 const wordsOf = ({ keys }) => keys.map(({ print }) => wordWidth(print) + keyAir);
 const inRow = group => wordsOf(group).reduce((sum, width) => sum + width, 2 * keyPadding);
@@ -77,7 +77,7 @@ function select(w, value, driven) {
   for (const seat of seats) {
     const key = put(gp.row().justifyCenter().rounded(corners.control), seat.x, seat.y, seat.w, pitch)
       .child(word(seat.print, !driven ? ink : seat === chosen ? mint : low));
-    if (!driven) key.hover({ bg: gp.fade(amber, 0.2) }).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
+    if (!driven) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
     board.child(key);
   }
   if (chosen) {
@@ -139,18 +139,18 @@ function lower(w, env, at) {
       : env.config[key];
   switch (w.type) {
     case "readout":
-      return instruments.pane(w.source ? env.read(w.source) : w.value, undefined, { ...w, key: at, shape: w.source && env.shape(w.source) });
+      return pane(w.source ? env.read(w.source) : w.value, undefined, { ...w, key: at, shape: w.source && env.shape(w.source) });
     case "number": {
       const { path, rules, action } = w, live = Object.hasOwn(env.driven, key);
       const held = live ? bound() : env.config[key], part = Number.isFinite(held) ? held : valueAt(held, path);
       const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
-      return { ...instruments.pane(value, field, { ...w, key: at, unused, format: rules.profile, unit: rules.unit }), binding: key };
+      return { ...pane(value, field, { ...w, key: at, unused, format: rules.profile, unit: rules.unit }), binding: key };
     }
     case "textLine": {
       const live = Object.hasOwn(env.driven, key);
-      return { ...instruments.pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, w), binding: key };
+      return { ...pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, w), binding: key };
     }
     case "select":
       return { ...select(w, w.from === undefined ? bound() : w.from, Object.hasOwn(env.driven, key)), binding: key };

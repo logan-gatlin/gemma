@@ -449,8 +449,6 @@ impl Paths {
             project.nodes.extend(nodes::files(&folder));
         }
         let root = &project.root;
-        let prelude = root.join("src/prelude.js");
-        used.insert(prelude.clone());
         used.extend(project.nodes.values().cloned());
         let own = [root].into_iter().chain(project.workspaces.values());
         let locks = ["bun.lock", "bunfig.toml"].map(|name| root.join(name));
@@ -465,35 +463,14 @@ impl Paths {
             }
             used.insert(path);
         }
-        let dir = root.join("ui");
-        used.insert(dir.clone());
-        let mut scripts = BTreeMap::new();
-        if dir.is_dir() && !held {
-            for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
-                let path = entry.map_err(|e| e.to_string())?.path();
-                if let Some(name) = path.file_name().and_then(|s| s.to_str())
-                    && !name.starts_with('.')
-                    && name.ends_with(".js")
-                {
-                    used.insert(path.clone());
-                    if path.is_file() {
-                        scripts.insert(name.to_owned(), read(&path)?);
-                    }
-                }
-            }
-        }
         let mut files = Sources {
             scripts: Arc::new(Scripts {
                 engine: kit.engine.clone(),
                 libraries,
                 apart,
             }),
-            ui: kit.ui(scripts),
-            prelude: if prelude.is_file() && !held {
-                read(&prelude)?
-            } else {
-                kit.prelude.clone()
-            },
+            ui: kit.ui(),
+            prelude: kit.prelude.clone(),
             project: Arc::new(project),
             nodes: BTreeMap::new(),
             read_errors: BTreeMap::new(),

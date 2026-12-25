@@ -82,7 +82,7 @@ export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixe
     const art = { layers: net?.layers.filter(({ stroke }) => !stroke) ?? [] };
     if (art.layers.length) board.child(gp.div().absolute().left(1).top(1).size(width - 2, height - 2).overflowHidden()
       .child(gp.svg(`<svg viewBox="0 0 ${width} ${height}">${markup(art, { width, height, scale: sheet.scale / unit })}</svg>`, { width, height })
-        .absolute().left(-1).top(-1).size(width, height)));
+        .absolute().left(-1).top(-1)));
     const place = spot && planted(faces, spot, sheet), [x, y] = place ? sheet.px(place.foot) : [];
     const tip = place && !spot.lost && rotation !== null ? pointer(place.ways, rotation) : null, end = tip && [x + tip[0], y - tip[1]];
     board.child(layer(p => {

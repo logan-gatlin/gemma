@@ -90,7 +90,7 @@ export default {
     });
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
     if (!wired) seen.forEach(([name], i) => face.child(gp.div().absolute().left(4).top(4 + i * pitch).size(right - 4, pitch).rounded(4)
-      .hover({ bg: "#ffffff10" }).onPress(ui.set("animation", name))));
+      .hover(look => look.bg("#ffffff10")).onPress(ui.set("animation", name))));
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(0).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
     return [ui.column([
       instruments.mount(solidScreen(preview, { error }), { objects: height / 2 }, { objects: height / 2 }),

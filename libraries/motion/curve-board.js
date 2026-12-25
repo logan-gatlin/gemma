@@ -109,7 +109,7 @@ const works = ({ pins, selected, arms, progress, value }) => instruments.face(wi
 export function wireBoard({ keys, ...shown }, action, rightPress) {
   const pins = keys.map(({ at, value }) => place([at, value])), { stretches, arms } = shown;
   const spot = ([x, y], r, cursor, color) => gp.div().absolute().left(x - r).top(y - r).size(2 * r).rounded(r)
-    .cursor(cursor).hover({ bg: color });
+    .cursor(cursor).hover(look => look.bg(color));
   return ui.fixed(width, height, gp.div().sizeFull().relative().cursor("Arrow").onDrag(action).onRightPress(rightPress)
     .child(sheet())
     .child(gp.div().absolute().inset(0).child(wire({ pins, ...shown })))
@@ -135,5 +135,5 @@ export function passage(progress, value) {
   })), { input: "progress", output: "value", at: 21 / height });
 }
 
-export const foot = () => ui.fixed(width, 8, instruments.painted(width, 8, ({ draw }) =>
+export const foot = () => ui.fixed(width, 8, instruments.face(width, 8, ({ draw }) =>
   draw.path(`M0 0H${width}V1A7 7 0 0 1 ${width - 7} 8H7A7 7 0 0 1 0 1Z`, { fill: frame })));

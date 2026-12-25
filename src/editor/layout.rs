@@ -338,7 +338,6 @@ impl CardLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shown::look;
     use serde_json::{Value, json};
 
     fn window() -> Value {
@@ -621,53 +620,6 @@ mod tests {
         assert_eq!(fields[1].name, "Layout");
         assert_eq!(fields[0].language, Language::Text);
         assert_eq!(fields[1].language, Language::Json);
-    }
-
-    #[tokio::test]
-    async fn a_display_states_the_role_of_an_input_for_the_current_sample() {
-        use super::super::display::Display;
-        use gemma::Role::{Optional, Override, Required};
-        let mut engine =
-            gemma::Engine::for_editor(include_str!("../prelude.js"), super::super::catalog::BUDGET)
-                .unwrap();
-        engine
-            .register(
-                "node",
-                r#"export default {
-                    config: {on: false},
-                    inputs: {a: number(), b: number(), c: number(), d: number()}, outputs: {out: number()},
-                    execute: () => ({out: 1}),
-                    display: ({config}) => {
-                        const role = config.on ? "required" : "optional";
-                        return [
-                            ui.ports(instruments.screen(80, () => {}), {input: "a", output: "out", role}),
-                            ui.row([ui.ports(ui.field(gp.text("B")), {input: "b", role: "override"})]),
-                            ui.fixed(200, 40, gp.div().child(gp.div().height(40).ports({input: "c", role}))),
-                        ];
-                    },
-                }"#,
-            )
-            .await
-            .unwrap();
-        let mut graph: gemma::Graph =
-            serde_json::from_value(json!({"nodes":[{"id":"n","kind":"node"}],"connections":[]}))
-                .unwrap();
-        let mut live = engine.live(&graph).unwrap();
-        let mut displays = vec![];
-        for (on, role) in [(false, Optional), (true, Required)] {
-            graph.nodes[0].config.insert("on".into(), json!(on));
-            live.update(&graph).unwrap();
-            let frame = look(&mut live, &["n".into()], None);
-            let display: Display = serde_json::from_value(frame.displays["n"].clone()).unwrap();
-            assert_eq!(display.error, None);
-            assert_eq!(
-                ["a", "b", "c", "d", "out"].map(|port| display.role(port)),
-                [Some(role), Some(Override), Some(role), None, None]
-            );
-            displays.push(display);
-        }
-        assert!(displays[0].widgets != displays[1].widgets);
-        assert!(displays[0].same_layout(&displays[1]));
     }
 
     #[test]

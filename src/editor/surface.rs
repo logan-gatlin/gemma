@@ -121,7 +121,6 @@ pub struct Anchor {
     pub input: Option<String>,
     pub output: Option<String>,
     pub at: Option<f32>,
-    pub role: Option<gemma::Role>,
 }
 
 impl Anchor {

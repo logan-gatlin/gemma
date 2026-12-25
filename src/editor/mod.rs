@@ -336,9 +336,7 @@ struct CardData<'a> {
 
 impl CardData<'_> {
     fn role(&self, input: &str) -> gemma::Role {
-        self.display
-            .and_then(|display| display.role(input))
-            .unwrap_or_else(|| self.spec.role(input))
+        self.spec.role(input)
     }
 }
 

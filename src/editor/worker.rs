@@ -4123,22 +4123,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn custom_components_render_and_edit_a_live_node() {
+    async fn drawn_widgets_render_and_edit_a_live_node() {
         use crate::editor::CardLayout;
-        let ui = gemma::ui_source(
-            [(
-                "gain-strip.js".into(),
-                include_str!("../../tests/fixtures/gain-strip.js").to_owned(),
-            )]
-            .into(),
-        );
-        let mut engine = gemma::Engine::in_project_with_ui(
-            std::path::Path::new("."),
-            include_str!("../prelude.js"),
-            Some(Duration::from_secs(2)),
-            &ui,
-        )
-        .unwrap();
+        let prelude = include_str!("../prelude.js");
+        let mut engine = gemma::Engine::for_editor(prelude, Duration::from_secs(2)).unwrap();
         for (kind, source) in [
             ("gain", include_str!("../../tests/fixtures/gain.js")),
             ("pair", include_str!("../../tests/fixtures/pair.js")),
@@ -4184,54 +4172,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adding_a_missing_component_recovers_the_node_and_its_workspace() {
-        use std::fs;
-        let (_folder, paths) = Paths::bare();
-        let root = paths.root.clone();
-        fs::write(
-            root.join("nodes/label.js"),
-            r#"
-            export default {display:[ui.component("Missing")]};
-        "#,
-        )
-        .unwrap();
-        fs::write(
-            root.join("workspace.json"),
-            r#"{"graph":{"nodes":[
-            {"id":"n","kind":"label"}
-        ]}}"#,
-        )
-        .unwrap();
-        let (mut worker, mut events) = Worker::start_at(paths);
-        worker.receive(next(&mut events).await).unwrap();
-        assert!(worker.workspace_error.is_none());
-        assert!(worker.library["label"].rejected.is_some());
-        fs::create_dir(root.join("ui")).unwrap();
-        fs::write(
-            root.join("ui/missing.js"),
-            r#"components.Missing = () => ui.field(gp.text("Ready"));"#,
-        )
-        .unwrap();
-        worker.receive(next(&mut events).await).unwrap();
-        drain(&mut worker, &mut events, &["n".into()]).await;
-        assert_eq!(worker.reload_error, None);
-        let node = &worker.snapshot.graph.nodes[0];
-        assert_eq!(node.id, "n");
-        assert!(worker.library[&node.kind].rejected.is_none());
-        assert!(worker.previews.displays["n"].error.is_none());
-    }
-
-    #[tokio::test]
     async fn toolkit_saves_refresh_the_picker_and_live_instances_as_a_unit() {
         use super::super::display::Widget;
         use std::fs;
         let (_folder, paths) = Paths::bare();
         let root = paths.root.clone();
-        fs::create_dir(root.join("ui")).unwrap();
-        let component = root.join("ui/badge.js");
-        let original = r#"components.Badge = (props, {config}) =>
-            ui.field(gp.text("first " + config.count).onPress(ui.action("bump")));"#;
-        fs::write(&component, original).unwrap();
+        copy_program(&root);
+        let badge = root.join("ui/badge.js");
+        let original = r#"numberProfiles.badge = { ...numberProfiles.default,
+            format: n => ({ text: "first " + n }) };"#;
+        fs::write(&badge, original).unwrap();
         fs::write(
             root.join("nodes/meter.js"),
             r#"
@@ -4243,7 +4193,7 @@ mod tests {
                     bump:({config})=>({count:config.count+1}),
                     invalid:()=>({count:-1}),
                 },
-                display:[ui.component("Badge"),ui.readout(ui.output("value"),{label:"Calls"})],
+                display:({config})=>[ui.readout(config.count,{format:"badge"}),ui.readout(ui.output("value"),{label:"Calls"})],
             }
         "#,
         )
@@ -4263,7 +4213,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let label = |d: &Display| {
             let Widget::Surface(s) = &d.widgets[0] else {
-                panic!("expected component")
+                panic!("expected a readout")
             };
             s.root.text.clone().unwrap()
         };
@@ -4277,17 +4227,14 @@ mod tests {
         let count = reading(&worker, "n");
         let position = worker.status.position;
         assert!(position > 0.);
-        let bad_instance = original.replace("first ", "bad ").replace(
-            "ui.field(",
-            "config.count ? ui.field(gp.div().style({typo:true})) : ui.field(",
-        );
+        let bad_instance = original.replace(r#""first " + n"#, r#"n ? 0 : "bad 0""#);
         for (source, expected, valid) in [
             (original.replace("first ", "second "), "second", true),
-            ("components.Badge = ???".to_owned(), "second", false),
+            ("numberProfiles.badge = ???".to_owned(), "second", false),
             (bad_instance, "second", false),
             (original.replace("first ", "fixed "), "fixed", true),
         ] {
-            fs::write(&component, source).unwrap();
+            fs::write(&badge, source).unwrap();
             reload(&mut worker, &mut events, &ids).await;
             assert_eq!(
                 worker.reload_error.is_none(),
@@ -4389,14 +4336,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disk_saves_wake_idle_cards_and_recover_from_bad_modules_and_preludes() {
+    async fn disk_saves_wake_idle_cards_and_recover_from_bad_modules() {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         let root = folder.path();
         let library = root.join("nodes");
-        fs::create_dir(root.join("src")).unwrap();
-        let prelude = root.join("src/prelude.js");
-        fs::write(&prelude, include_str!("../prelude.js")).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let ids = vec!["mix-3".to_owned()];
@@ -4464,21 +4408,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let added = worker.snapshot.graph.nodes.last().unwrap().id.clone();
 
-        fs::write(&prelude, "const broken = ;").unwrap();
-        until(&mut worker, &mut events, &ids, |worker| {
-            worker.reload_error.is_some()
-        })
-        .await;
-        assert_eq!(mixed(&worker).unwrap()[1], 255);
-        fs::write(
-            &prelude,
-            format!(
-                "{}\nconst freshColor = [0,0,1];",
-                include_str!("../prelude.js")
-            ),
-        )
-        .unwrap();
-        fs::write(&color, green.replace("[0,1,0]", "freshColor")).unwrap();
+        fs::write(&color, green.replace("[0,1,0]", "[0,0,1]")).unwrap();
         fs::write(&new, "export default {name:'Renamed'}").unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             named(worker, "Renamed") && mixed(worker).unwrap()[2] == 255
@@ -4531,20 +4461,26 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn a_running_editor_takes_new_scripts_and_keeps_its_own_when_they_need_a_newer_program() {
+    fn copy_program(root: &Path) {
         use std::fs;
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
-        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         for part in ["src", "ui"] {
-            fs::create_dir(root.join(part)).unwrap();
+            fs::create_dir_all(root.join(part)).unwrap();
             for entry in fs::read_dir(here.join(part)).unwrap().flatten() {
                 if entry.path().is_file() && entry.path().extension().unwrap() != "rs" {
                     fs::copy(entry.path(), root.join(part).join(entry.file_name())).unwrap();
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_running_editor_takes_new_scripts_and_keeps_its_own_when_they_need_a_newer_program() {
+        use std::fs;
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        copy_program(&root);
         let copy = crate::editor::packages::copy_package;
         for name in ["basics", "core", "math"] {
             let place = Path::new("libraries").join(name);
@@ -4574,11 +4510,11 @@ mod tests {
             ("src/bun.js", &*wired),
             (
                 "ui/fresh.js",
-                "components.Fresh = () => ui.field(gp.text(String(fresh)))",
+                "numberProfiles.fresh = { ...numberProfiles.default, format: () => ({ text: String(fresh) }) };",
             ),
             (
                 "nodes/fresh.js",
-                r#"export default {name: "Fresh", display: [ui.component("Fresh")]}"#,
+                r#"export default {name: "Fresh", display: [ui.readout(1, {format: "fresh"})]}"#,
             ),
         ] {
             fs::write(root.join(path), text).unwrap();
@@ -5286,14 +5222,12 @@ mod tests {
 
     #[tokio::test]
     async fn package_labels_reload_without_a_new_simulation() {
-        use super::super::display::Widget;
         use serde_json::{Value, json};
         use std::fs;
         let (_folder, paths) = Paths::bare();
         let root = paths.root.clone();
         let library = root.join("libraries/test");
         fs::create_dir_all(&library).unwrap();
-        fs::create_dir(root.join("ui")).unwrap();
         let project = r#"{"workspaces":["libraries/*"],"dependencies":{"test":"workspace:*"}}"#;
         fs::write(root.join("package.json"), project).unwrap();
         fs::write(
@@ -5301,7 +5235,7 @@ mod tests {
             r#"let runs = 0;
             export default {
                 outputs:{value:number()}, execute:()=>({value:++runs}),
-                display:[ui.component("Badge"),ui.readout(ui.output("value"),{label:"Runs"})],
+                display:[ui.readout(ui.output("value"),{label:"Runs"})],
             }"#,
         )
         .unwrap();
@@ -5315,37 +5249,24 @@ mod tests {
             let manifest = json!({"name":"test","version":version,"gemma":gemma});
             fs::write(library.join("package.json"), manifest.to_string()).unwrap();
         };
-        let toolkit = |text: &str| {
-            let source = format!("components.Badge = () => ui.field(gp.text({text:?}));");
-            fs::write(root.join("ui/badge.js"), source).unwrap();
-        };
         let state = |worker: &Worker| {
             assert_eq!(worker.reload_error, None);
-            let display = &worker.previews.displays["n"];
-            let Widget::Surface(badge) = &display.widgets[0] else {
-                panic!("expected component")
-            };
             let label = &worker.snapshot.project.labels["test"];
             (
                 [&label.name, &label.description].map(String::clone),
-                badge.root.text.clone().unwrap(),
                 reading(worker, "n"),
                 worker.status.position,
             )
         };
         let ids = ["n".to_owned()];
         save("1.0.0", json!({}));
-        toolkit("first");
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
         worker.queue(Edit::Transport(Command::Step));
         drain(&mut worker, &mut events, &ids).await;
-        let (label, badge, runs, position) = state(&worker);
-        assert_eq!(
-            (label, badge.as_str()),
-            (["test", ""].map(String::from), "first")
-        );
+        let (label, runs, position) = state(&worker);
+        assert_eq!(label, ["test", ""].map(String::from));
         assert!(position > 0.);
 
         for (gemma, name, description) in [
@@ -5359,18 +5280,12 @@ mod tests {
             save("1.0.0", gemma);
             reload(&mut worker, &mut events, &ids).await;
             let label = [name, description].map(String::from);
-            assert_eq!(state(&worker), (label, badge.clone(), runs, position));
+            assert_eq!(state(&worker), (label, runs, position));
         }
-        toolkit("second");
-        save("1.0.0", json!({"displayName":"Credits"}));
+        save("1.1.0", json!({"displayName":"Captions"}));
         reload(&mut worker, &mut events, &ids).await;
-        let credits = ["Credits", ""].map(String::from);
-        let badge = "second".to_owned();
-        assert_eq!(state(&worker), (credits.clone(), badge, runs, position));
-        save("1.1.0", json!({"displayName":"Credits"}));
-        reload(&mut worker, &mut events, &ids).await;
-        let (label, .., position) = state(&worker);
-        assert_eq!((label, position), (credits, 0.));
+        let (label, _, position) = state(&worker);
+        assert_eq!((label, position), (["Captions", ""].map(String::from), 0.));
     }
 
     #[tokio::test]

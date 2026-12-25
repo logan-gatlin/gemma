@@ -328,12 +328,9 @@ mod tests {
         for (kind, node) in [
             (
                 "transmitter",
-                "config: { transmits: null }, inputs: { value: any() }",
+                "channel: 'transmits', inputs: { value: any() }",
             ),
-            (
-                "receiver",
-                "config: { receives: null }, outputs: { value: any() }",
-            ),
+            ("receiver", "channel: 'receives', outputs: { value: any() }"),
         ] {
             let node =
                 format!("export default {{ name: '{kind}', {node}, execute: () => ({{}}) }};");

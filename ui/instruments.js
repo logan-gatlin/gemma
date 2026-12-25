@@ -1,4 +1,4 @@
-const instruments = (() => {
+const { instruments, pane, inkOf, portCap } = (() => {
   const { on, ...prints } = goods(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
@@ -135,11 +135,10 @@ const instruments = (() => {
   function sendLamp(control) {
     const size = 22, height = fieldSize.height, light = on => face(size, height, p => p.lamp(size / 2, height / 2, on, 7, amber));
     return ui.fixed(size, height, gp.div().relative().size(size, height).child(light(false))
-      .child(light(true).absolute().inset(0).opacity(0).sent({ opacity: 1 }, control)));
+      .child(light(true).absolute().inset(0).opacity(0).sent(look => look.opacity(1), control)));
   }
 
-  const painted = (width, height, paint) => gp.canvas(args => paint(tools(args)), { width, height });
-  const face = (width, height, paint) => painted(width, height, paint).fontFamily("Noto Sans");
+  const face = (width, height, paint) => gp.canvas(args => paint(tools(args)), { width, height }).fontFamily("Noto Sans");
   function portCap() {
     return face(28, 28, ({ draw, cast, line }) => {
       draw.circle(14, 14, 12, { fill: "#1d2326", shadow: cast(1.5) });
@@ -157,10 +156,9 @@ const instruments = (() => {
     paint(p);
   }));
 
-  function mount(slot, inputs, outputs = {}, roles = {}) {
+  function mount(slot, inputs, outputs = {}) {
     let part = slot;
-    for (const [input, y] of Object.entries(inputs))
-      part = ui.ports(part, { input, at: y / slot.height, ...(roles[input] && { role: roles[input] }) });
+    for (const [input, y] of Object.entries(inputs)) part = ui.ports(part, { input, at: y / slot.height });
     for (const [output, y] of Object.entries(outputs)) part = ui.ports(part, { output, at: y / slot.height });
     return part;
   }
@@ -226,7 +224,7 @@ const instruments = (() => {
   function grip([x, y], action, data, size = 24) {
     const [w, h = w] = [size].flat();
     return gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(w === h ? w / 2 : 4)
-      .hover({ bg: gp.fade(amber, 0.25) }).onDrag(action && ui.action(action, data));
+      .hover(look => look.bg(gp.fade(amber, 0.25))).onDrag(action && ui.action(action, data));
   }
 
   function gauge({ draw, line }, x, y, w, h, share, from = 0) {
@@ -347,11 +345,11 @@ const instruments = (() => {
     const put = (element, x, y, w, h) => whole.child(element.absolute().left(x).top(y).size(w, h));
     const cell = (box, text, edit, { color = ink, size = 14, side, format } = {}) => put(gp.text(text).paddingX(7).rounded(3).fontSize(size).color(color).truncate()
       .style({ ...(color === odd && { bg: gp.fade(amber, 0.25) }), text: { line_height: length(box[3]), ...(side && { text_align: side }) } })
-      .hover({ bg: touched }).edit(edits.binding, { ...edit, action: edits.action, ...format && { format, words: true } }), ...box);
+      .hover(look => look.bg(touched)).edit(edits.binding, { ...edit, action: edits.action, ...format && { format, words: true } }), ...box);
     return {
       whole, put, cell,
       name: (box, name, title, edit, look) => cell(box, name || title, edit, { ...look, color: !name ? "#7b8584" : name === title ? ink : odd }),
-      key: (box, press) => put(gp.div().rounded(3).hover({ bg: touched }).onPress(press), ...box),
+      key: (box, press) => put(gp.div().rounded(3).hover(look => look.bg(touched)).onPress(press), ...box),
     };
   }
   const inlay = (key, value, look) =>
@@ -365,10 +363,10 @@ const instruments = (() => {
   }
   function crossKey(press, width, height) {
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
-      .size(width, height).rounded(3).hover({ bg: "#292e3212" }).onPress(press);
+      .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
-  return Object.freeze({
+  return { pane, inkOf, portCap, instruments: Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
-  });
+    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
+  }) };
 })();

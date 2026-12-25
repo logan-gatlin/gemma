@@ -1189,21 +1189,21 @@ mod tests {
     use std::fs;
 
     #[test]
-    fn a_component_and_its_caller_can_change_names_in_the_same_save() {
+    fn the_toolkit_and_a_node_can_change_a_name_in_the_same_save() {
         let mut files = Paths::local().read().unwrap();
         files.nodes.clear();
         let version = |name: &str, max: u32| {
             let mut next = files.clone();
-            next.ui = gemma::ui_source([("badge.js".into(), format!(
-                "components.{name} = (_, {{ config }}) => ui.field(gp.text('{name} ' + config.count));"
-            ))].into());
+            next.ui += &format!(
+                "numberProfiles.{name} = {{ ...numberProfiles.default, format: n => ({{ text: '{name} ' + n }}) }};"
+            );
             next.nodes.insert(
                 "meter".into(),
                 format!(
                     r#"
                 export default {{
                     config: {{ count: 0 }}, validate: {{ count: integer({{ max: {max} }}) }},
-                    display: [ui.component("{name}")],
+                    display: ({{ config }}) => [ui.readout(config.count, {{ format: "{name}" }})],
                 }}
             "#
                 ),

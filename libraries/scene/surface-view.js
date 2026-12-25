@@ -186,7 +186,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
   }));
   const tall = min(width, height);
   if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height: tall })
-    .absolute().left(0).top(cy - tall / 2).size(width, tall));
+    .absolute().left(0).top(cy - tall / 2));
   const stand = scene && placed && footing(scene, placed), spot = stand && [cx + stand.foot[0], cy - stand.foot[1]];
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {

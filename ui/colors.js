@@ -76,7 +76,7 @@ const colors = (() => {
       <g clip-path="url(#rim)" fill="none" stroke="url(#wall)">
         <circle r="${radius}" stroke-width="5.4" opacity=".4"/><circle r="${radius}" stroke-width="3.8" opacity=".66"/><circle r="${radius}" stroke-width="2"/>
         <path d="M-.855 -.467A.974 .974 0 0 1 .109 -.968" transform="scale(${radius})" stroke="#fff" stroke-opacity=".72" stroke-width=".016" stroke-linecap="round"/>
-      </g>${marks.join("")}</svg>`, { width: 1.5 * side, height: 1.5 * side }).absolute().inset(0));
+      </g>${marks.join("")}</svg>`, { width: 1.5 * side, height: 1.5 * side }).absolute().left(0).top(0).size(side));
     return dials.get(size);
   }
 
@@ -225,7 +225,7 @@ const colors = (() => {
       .onPress(context.open(key, () => popup(context, key, { alpha, coded: !code }))));
     if (code) {
       const print = gp.text(text).absolute().right(3).top(3).size(code, height - 6).center()
-        .fontSize(14).weight(600).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);
+        .fontSize(14).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);
       box.child(free ? print.edit(key, { text: held ? text : "", action }) : print);
     }
     return connected ? box.locked() : box;

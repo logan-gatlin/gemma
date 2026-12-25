@@ -22,11 +22,11 @@ const ABOVE: &str = "export default {
 }";
 
 const SENDER: &str = "export default {
-    config: { transmits: null }, inputs: { value: any() }, outputs: {},
+    channel: 'transmits', inputs: { value: any() }, outputs: {},
     execute: () => ({}),
 }";
 const RECEIVER: &str = "export default {
-    config: { receives: null }, inputs: { value: any() }, outputs: { value: any() },
+    channel: 'receives', inputs: { value: any() }, outputs: { value: any() },
     execute: ({ inputs }) => ({ value: inputs.value ?? null }),
 }";
 
@@ -47,6 +47,15 @@ fn engine() -> Engine {
         engine.register_at(kind, &source, None).unwrap();
     }
     engine
+}
+
+#[test]
+fn a_setting_makes_no_channel_by_its_name_alone() {
+    let mut engine = Engine::new().unwrap();
+    let node = "export default { config: { receives: 3 } }";
+    let error = engine.register_at("board", node, None).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains(r#"channel: "receives""#), "{error}");
 }
 
 fn cable(text: &str) -> Value {

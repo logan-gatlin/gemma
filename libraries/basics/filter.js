@@ -74,6 +74,6 @@ export default {
   display({ ports }) {
     const { list, keep } = ports, preview = !list.connected && !keep.connected;
     const panel = face(preview ? [3, null, 2] : list.value, preview ? number() : itemOf(list.shape), keep.value, keep.connected, preview);
-    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { kept: rows.list }, { keep: "optional" })];
+    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { kept: rows.list })];
   },
 };

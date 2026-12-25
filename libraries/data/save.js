@@ -98,7 +98,7 @@ export default {
     const press = instruments.recordSpot(at, middle).onPress(ui.hold("savePressed"));
     const kinds = trouble || on || file.connected ? [] : endings.map((ending, i) =>
       gp.div().absolute().left(6).top(rowAt(i) - pitched / 2).size(glass - 12, pitched).rounded(4)
-        .hover({ bg: "#ffffff17" }).cursor("pointer").onPress(ui.set("file", `${stemOf(file.value)}.${ending}`)));
+        .hover(look => look.bg("#ffffff17")).cursor("pointer").onPress(ui.set("file", `${stemOf(file.value)}.${ending}`)));
     const face = ui.fixed(width, height, gp.div().relative().size(width, height).children([panel, ...kinds, press]));
     return [
       instruments.mount(face, Object.fromEntries(rows.map((row, i) => [row, (i + 0.5) * pitch]).reverse()), { savedFile: middle }),

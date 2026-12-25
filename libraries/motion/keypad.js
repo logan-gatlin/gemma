@@ -31,7 +31,7 @@ function rocker() {
   for (const [dx, dy] of directions) {
     const x = center + dx * reach, y = center - dy * reach;
     board.child(gp.div().absolute().left(x - 16).top(y - 16).size(32, 32).rounded(5)
-      .hover({ bg: "#ffffff18" }).active({ bg: "#00000048" })
+      .hover(look => look.bg("#ffffff18")).active(look => look.bg("#00000048"))
       .onPress(ui.action("nudge", { dx, dy })));
   }
   return ui.fixed(size, size, board);

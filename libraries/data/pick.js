@@ -123,7 +123,7 @@ export default {
     });
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
     const key = (x, y, w, h, action) => face.child(gp.div().absolute().left(x).top(y).size(w, h).rounded(3)
-      .hover({ bg: "#ffffff17" }).onPress(action));
+      .hover(look => look.bg("#ffffff17")).onPress(action));
     if (deep) key(4, 3, width - 100, bar - 6, ui.action("leave"));
     else if (data !== null) key(5, 3, width - 10, bar - 6, toggled([], tintAt(shape, [], data)));
     for (const { path, tint, y, inner, nested } of shown) {
@@ -143,7 +143,7 @@ export default {
         p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
       });
       const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
-        .hover({ bg: "#ffffff17" }).onPress(ui.action("remove", pick.port)));
+        .hover(look => look.bg("#ffffff17")).onPress(ui.action("remove", pick.port)));
       return instruments.mount(ui.fixed(width, strip, row), {}, { [pick.port]: (strip - 3) / 2 });
     });
     return [ui.column([

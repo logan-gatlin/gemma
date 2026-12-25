@@ -45,7 +45,7 @@ export default {
   },
   outputs: {
     objects: output(array(union(objectShape, literal(null))), "The objects where they are now."),
-    places: output(points(places, "place"), "Where each object is now."),
+    places: output(points(places, "place"), "Where each object is now, without the empty ones."),
   },
   execute({ inputs, connected, previous, changed, saveState, simulationHz, report, rest }) {
     const { objects, obstacles = nothing, forces, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;

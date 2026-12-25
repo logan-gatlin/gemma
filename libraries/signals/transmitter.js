@@ -14,7 +14,7 @@ export default {
   accent: "#61e3c2",
   name: "Transmitter", description: "Send a value on a channel, to every receiver tuned to it",
   tags: ["wireless", "radio", "send", "channel", "broadcast", "variable", "global", "share", "remote", "named"],
-  config: { transmits: null },
+  channel: "transmits",
   inputs: { value: input(any(), null, "The value to send.") },
   outputs: {},
   execute: () => ({}),

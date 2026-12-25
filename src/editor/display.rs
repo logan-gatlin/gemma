@@ -109,10 +109,6 @@ impl Display {
         same_layout(&self.widgets, &other.widgets)
     }
 
-    pub fn role(&self, input: &str) -> Option<gemma::Role> {
-        self.widgets.iter().find_map(|widget| widget.role(input))
-    }
-
     pub fn lamps(&self, node: &str) -> Vec<String> {
         let mut lamps = vec![];
         for widget in &self.widgets {
@@ -407,31 +403,6 @@ impl Widget {
         match self {
             Surface(s) => s.binding.as_deref(),
             TextEditor { binding, .. } => Some(binding),
-            _ => None,
-        }
-    }
-
-    fn role(&self, port: &str) -> Option<gemma::Role> {
-        match self {
-            Self::Ports { widget, ends } => {
-                let mut ends = ends.iter();
-                let end = ends.find(|end| end.input.as_deref() == Some(port));
-                end.and_then(|end| end.role).or_else(|| widget.role(port))
-            }
-            Self::Surface(s) => {
-                let mut found = None;
-                s.root.visit(&mut |part| {
-                    let anchor = part
-                        .anchors
-                        .iter()
-                        .find(|a| a.input.as_deref() == Some(port));
-                    found = found.or(anchor.and_then(|a| a.role));
-                });
-                found
-            }
-            Self::Row { children, .. } | Self::Column { children, .. } => {
-                children.iter().find_map(|child| child.role(port))
-            }
             _ => None,
         }
     }

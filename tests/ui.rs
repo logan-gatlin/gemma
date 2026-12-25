@@ -256,7 +256,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     let mut engine = editor();
     let toolkit = |heading: &str| {
         format!(
-            "{}\ncomponents.Heading = p => ui.field(gp.text('{heading} ' + p));",
+            "{}\nnumberProfiles.heading = {{ ...numberProfiles.default, format: n => ({{ text: '{heading} ' + n }}) }};",
             embedded_ui()
         )
     };
@@ -268,7 +268,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         export default {
           outputs:{n:number(),seconds:number()},
           execute:()=>({n:++executions,seconds:performance.now() / 1000}),
-          display:[ui.component("Heading","live"),ui.readout(ui.output("n")),ui.readout(ui.output("seconds"), {label:"Time"})]
+          display:[ui.readout(5,{format:"heading"}),ui.readout(ui.output("n")),ui.readout(ui.output("seconds"), {label:"Time"})]
         }"#,
         )
         .await
@@ -283,7 +283,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     let before = look(&mut live, &ids, None);
     let original = &before.displays["n"];
     assert_eq!(
-        original["widgets"][0]["root"]["text"], "Original live",
+        original["widgets"][0]["root"]["text"], "Original 5",
         "{original}"
     );
     assert_eq!(original["widgets"][2]["widget"]["root"]["text"], "0.05");
@@ -291,7 +291,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     assert!(live.install_ui("let x = ;").is_err());
     let after = look(&mut live, &ids, None);
     let changed = &after.displays["n"];
-    assert_eq!(changed["widgets"][0]["root"]["text"], "Updated live");
+    assert_eq!(changed["widgets"][0]["root"]["text"], "Updated 5");
     assert_eq!(original["widgets"][1], changed["widgets"][1]);
     live.advance_to(Duration::from_millis(75), 32).unwrap();
     let next = look(&mut live, &ids, None);
@@ -302,19 +302,14 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
 async fn package_imports_in_validation_use_the_last_accepted_toolkit() {
     let source = r#"
         import { gp, ui } from "@gemma/core";
-        export default {display: () => [ui.component("Tag"), ui.field(gp.text("direct"))]};
+        export default {display: () => [ui.readout(5, {format: "tag"}), ui.field(gp.text("direct"))]};
     "#;
     let mut live = editor().live(&Graph::default()).unwrap();
-    let toolkit = gemma::ui_source(
-        [(
-            "tag.js".into(),
-            "components.Tag = () => ui.field(gp.text('accepted'))".into(),
-        )]
-        .into(),
-    );
-    live.install_ui(&toolkit).unwrap();
+    let tag =
+        "numberProfiles.tag = { ...numberProfiles.default, format: () => ({ text: 'accepted' }) };";
+    live.install_ui(&(embedded_ui().to_owned() + tag)).unwrap();
     live.register("tagged", source).await.unwrap();
-    assert!(live.install_ui("components.Tag = ;").is_err());
+    assert!(live.install_ui("numberProfiles.tag = ;").is_err());
     let mut validation = live.validation(None).unwrap();
     validation.register("tagged", source).await.unwrap();
     let (_, preview) = validation.template("tagged").unwrap();
@@ -378,7 +373,7 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
             "custom",
             r#"
         const title = gp.text("Title");
-        export default {display:()=>[ui.field(gp.row().child(title)), ui.component("Extra")]};
+        export default {display:()=>[ui.field(gp.row().child(title)), ui.readout(5, {format: "extra"})]};
     "#,
         )
         .await
@@ -395,14 +390,16 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
     let place = format!("ui/layout.js:{line}:");
     assert!(error.as_str().unwrap().contains(&place), "{error}");
     live.update(&single("custom")).unwrap();
-    let script = |s: &str| gemma::ui_source([("extra.js".into(), s.into())].into());
-    let broken = live
-        .install_ui(&script("components.Extra = ;"))
-        .unwrap_err()
-        .to_string();
+    let script = |s: &str| {
+        format!(
+            "{}// @gemma-ui extra.js\nnumberProfiles.extra = {s}",
+            embedded_ui()
+        )
+    };
+    let broken = live.install_ui(&script(";")).unwrap_err().to_string();
     assert!(broken.contains("ui/extra.js"), "{broken}");
     live.install_ui(&script(
-        "components.Extra = () => {\n  throw Error('missing color');\n}",
+        "{ ...numberProfiles.default, format() {\n  throw Error('missing color');\n} };",
     ))
     .unwrap();
     let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
@@ -411,7 +408,7 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
         "{error}"
     );
     live.install_ui(&script(
-        "components.Extra = () => ui.field(gp.text('Updated'))",
+        "{ ...numberProfiles.default, format: () => ({ text: 'Updated' }) };",
     ))
     .unwrap();
     let result = &look(&mut live, &["n".into()], None).displays["n"];
@@ -1857,7 +1854,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
         .register(
             "gain",
             r#"export default {
-        config:{level:2},display:()=>[ui.number("level",{format:"gain"}),ui.component("Gain")]
+        config:{level:2},display:({config})=>[ui.number("level",{format:"gain"}),ui.readout(config.level,{format:"gain"})]
     }"#,
         )
         .await
@@ -1871,8 +1868,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
             format: n => ({{text:String(n*{factor}),unit:"db"}}),
             parse: text => Number(text)/{factor},
             least: () => {factor}
-          }};
-          components.Gain = (_, context) => ui.readout(context.config.level, {{ format:"gain" }});"#,
+          }};"#,
             embedded_ui()
         );
         live.install_ui(&source).unwrap();

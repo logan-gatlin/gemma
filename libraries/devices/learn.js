@@ -25,7 +25,7 @@ export function plate([above, below], { asked, across = width } = {}) {
   if (!asked) return ui.fixed(across, name, said);
   const ask = screen(across, p => pair(p, ...asked, amber, amber));
   return ui.fixed(across, name, gp.div().relative().size(across, name).child(said)
-    .child(ask.absolute().inset(0).opacity(0).armed({ opacity: 1 })));
+    .child(ask.absolute().inset(0).opacity(0).armed(look => look.opacity(1))));
 }
 
 export function parted(control) {

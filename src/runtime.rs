@@ -298,16 +298,7 @@ impl Engine {
         prelude: &str,
         timeout: Option<Duration>,
     ) -> Result<Self, Error> {
-        Self::in_project_with_ui(root, prelude, timeout, embedded_ui())
-    }
-
-    pub fn in_project_with_ui(
-        root: &Path,
-        prelude: &str,
-        timeout: Option<Duration>,
-        ui: &str,
-    ) -> Result<Self, Error> {
-        let scripts = Scripts::embedded().into();
+        let (ui, scripts) = (embedded_ui(), Scripts::embedded().into());
         Self::in_project_with_scripts(root, prelude, timeout, ui, scripts, None)
     }
 
