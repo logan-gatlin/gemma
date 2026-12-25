@@ -1,4 +1,4 @@
-const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle", "use"]), empty = new Set(["img", "input", "br", "hr"]);
+const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle", "use"]), empty = new Set(["img", "input", "br", "hr", "wbr"]);
 const kebab = name => name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
 export const escaped = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 export const el = (tag, attrs, ...children) => ({ tag, attrs: attrs ?? {}, children: children.flat(9).filter(child => child || child === 0 || child === "") });

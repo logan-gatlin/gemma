@@ -147,7 +147,7 @@ function give(...items) {
 function surface(width, height, format, { mips = 1, sampleCount = 1, computed = false } = {}) {
   const { GPUTextureUsage: usage } = flags;
   const use = usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
-    (sampleCount > 1 ? 0 : usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0));
+    usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0);
   const bytes = Math.ceil(depths[format] * width * height * sampleCount * (mips > 1 ? 4 / 3 : 1));
   return take([format, width, height, mips, sampleCount, computed].join(), bytes, () =>
     device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));

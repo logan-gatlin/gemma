@@ -1,4 +1,5 @@
 import { corner } from "./corner.js";
+import { smoothing } from "./smoothing.js";
 
 const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float32", 4], ["float32x3", 12]], tints = 4, wires = 6;
 const [node, least, most] = [16, 2 ** 18, 2 ** 23], format = "depth32float";
@@ -22,7 +23,8 @@ function kitOf({ device, flags, smoothly }) {
     skin: layout({ texture: {} }, { texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     level: layout({ texture: { sampleType: "depth" } }),
-    gather: layout(read, read, { texture: { sampleType: "unfilterable-float", multisampled: true } }),
+    gather: layout({ buffer: { type: "uniform" } }, read, read, { texture: { sampleType: "depth", multisampled: true } }),
+    smooth: layout({ texture: { sampleType: "unfilterable-float", multisampled: true } }, { texture: { sampleType: "depth", multisampled: true } }),
     samplers: [smoothly, device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
     tiled: device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" }),
     open: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView(),
@@ -160,9 +162,8 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   const drawn = many ? [await own(colors[0].format, samples)] : colors;
   const depth = colors.length ? await own(format, samples) : goals[0], level = i => depth.createView({ baseMipLevel: i, mipLevelCount: 1 });
   run(batch.encoder.beginRenderPass({
-    colorAttachments: drawn.map((thing, i) => ({ view: face(thing), loadOp: "clear", clearValue: [job.clear[i], 0, 0, 0],
-      storeOp: many && !hazy ? "discard" : "store", ...(many && !hazy && { resolveTarget: face(goals[0]) }) })),
-    depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: colors.length && !hazy ? "discard" : "store" },
+    colorAttachments: drawn.map((thing, i) => ({ view: face(thing), loadOp: "clear", clearValue: [job.clear[i], 0, 0, 0], storeOp: "store" })),
+    depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
   }), solids);
   if (job.nearest) {
     const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipeline({
@@ -177,13 +178,26 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
       pass.end();
     }
   }
-  if (!hazy) return;
-
-  const module = await moduleOf(corner + job.gather);
-  const gather = await made("gather " + serials.get(module), () => device.createRenderPipeline({
-    layout: device.createPipelineLayout({ bindGroupLayouts: [kit.gather] }),
-    vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "gather", targets: [{ format: goals[0].format }] },
+  const { format: tint } = goals[0];
+  const sheetOf = (module, entryPoint, layout, target, rest) => made([entryPoint, serials.get(module), tint].join(), () => device.createRenderPipeline({
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: "passCorner" },
+    fragment: { module, entryPoint, targets: [{ format: tint, ...target }] }, ...rest,
   }));
+  async function smooth() {
+    const pass = batch.encoder.beginRenderPass({ colorAttachments: [{ view: face(goals[0]), loadOp: "clear", storeOp: "store" }] });
+    pass.setPipeline(await sheetOf(await moduleOf(smoothing), "soften", kit.smooth));
+    pass.setBindGroup(0, group(kit.smooth, [face(drawn[0]), face(depth)]));
+    pass.draw(3);
+    pass.end();
+  }
+  if (!hazy) return many && smooth();
+
+  const module = await moduleOf(corner + job.gather), over = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+  const laying = (entry, depthWriteEnabled, depthCompare) => sheetOf(module, entry, kit.gather, { blend: { color: over, alpha: over } },
+    { multisample: { count: samples }, depthStencil: { format, depthWriteEnabled, depthCompare } });
+  const evenly = await laying("gather", true, "always"), each = await laying("gatherEach", false, "equal");
+  const wide = await numbers(batch, Uint32Array.of(width)), under = await shared("under" + [width, height], () => surface(width, height, format, { sampleCount: samples }));
+  batch.encoder.copyTextureToTexture({ texture: depth }, { texture: under }, [width, height]);
   const length = 4 * (width * height + 1);
   const heads = await shared("heads" + length, () => memory(length, STORAGE | COPY_SRC | COPY_DST));
   const tally = await shared("tally", () => memory(4, MAP_READ | COPY_DST));
@@ -219,10 +233,14 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
         return pile(top + half, rows - half);
       }
     }
-    const pass = batch.encoder.beginRenderPass({ colorAttachments: [{ view: face(goals[0]), loadOp: top ? "load" : "clear", storeOp: "store" }] });
-    pass.setPipeline(gather);
-    pass.setBindGroup(0, group(kit.gather, [{ buffer: heads, size: length }, { buffer: heap }, face(drawn[0])]));
+    const pass = batch.encoder.beginRenderPass({ colorAttachments: [{ view: face(drawn[0]), loadOp: "load", storeOp: "store" }],
+      depthStencilAttachment: { view: face(depth), depthLoadOp: "load", depthStoreOp: "store" } });
+    pass.setBindGroup(0, group(kit.gather, [wide, { buffer: heads, size: length }, { buffer: heap }, face(under)]));
     pass.setScissorRect(0, top, width, rows);
+    pass.setPipeline(evenly);
+    pass.draw(3);
+    pass.setViewport(0, 0, width, height, 1, 1);
+    pass.setPipeline(each);
     pass.draw(3);
     pass.end();
     return found;
@@ -230,4 +248,5 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   await widen(room);
   const found = await pile(0, height);
   if (found < room / 4) room = max(least, room / 2);
+  await smooth();
 }

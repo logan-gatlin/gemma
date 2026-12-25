@@ -323,40 +323,64 @@ fn gemmaStack(at: vec4f, color: vec4f, seen: u32) {
 }`;
 
 export const gather = `struct Veil { color: vec2u, depth: f32, next: u32 }
-@group(0) @binding(0) var<storage, read> heads: array<u32>;
-@group(0) @binding(1) var<storage, read> veils: array<Veil>;
-@group(0) @binding(2) var under: texture_multisampled_2d<f32>;
-fn deeper(a: Veil, b: Veil) -> bool {
-  if (a.depth != b.depth) { return a.depth < b.depth; }
-  if (a.color.x != b.color.x) { return a.color.x < b.color.x; }
-  if (a.color.y != b.color.y) { return a.color.y < b.color.y; }
-  return a.next >> 28u < b.next >> 28u;
+struct Laid { @location(0) color: vec4f, @builtin(frag_depth) depth: f32, @builtin(sample_mask) seen: u32 }
+@group(0) @binding(0) var<uniform> wide: u32;
+@group(0) @binding(1) var<storage, read> heads: array<u32>;
+@group(0) @binding(2) var<storage, read> veils: array<Veil>;
+@group(0) @binding(3) var under: texture_depth_multisampled_2d;
+struct Seen { all: u32, any: u32, depths: f32 }
+struct Pick { veil: Veil, at: u32 }
+fn closer(a: Pick, b: Pick) -> bool {
+  if (a.at == 0u || b.at == 0u) { return a.at != 0u; }
+  if (a.veil.depth != b.veil.depth) { return a.veil.depth > b.veil.depth; }
+  if (a.veil.color.x != b.veil.color.x) { return a.veil.color.x > b.veil.color.x; }
+  if (a.veil.color.y != b.veil.color.y) { return a.veil.color.y > b.veil.color.y; }
+  if (a.veil.next >> 28u != b.veil.next >> 28u) { return a.veil.next >> 28u > b.veil.next >> 28u; }
+  return a.at > b.at;
 }
-@fragment fn gather(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let p = vec2u(at.xy);
-  var link = heads[1u + p.y * textureDimensions(under).x + p.x] & 0xfffffffu;
-  var order: array<u32, 32>;
-  var count = 0u;
+fn firstOf(at: vec4f) -> u32 { return heads[1u + u32(at.y) * wide + u32(at.x)] & 0xfffffffu; }
+fn seenBy(first: u32) -> Seen {
+  var seen = Seen(15u, 0u, 0.0);
+  var link = first;
   while (link != 0u) {
-    let veil = link - 1u;
-    var at = count;
-    while (at > 0u && deeper(veils[order[at - 1u]], veils[veil])) {
-      if (at < 32u) { order[at] = order[at - 1u]; }
-      at--;
-    }
-    if (at < 32u) { order[at] = veil; }
-    count = min(32u, count + 1u);
-    link = veils[veil].next & 0xfffffffu;
+    let veil = veils[link - 1u];
+    let taps = veil.next >> 28u;
+    link = veil.next & 0xfffffffu;
+    seen = Seen(seen.all & taps, seen.any | taps, seen.depths + veil.depth);
   }
-  var sum = vec4f(0);
-  for (var k = 0u; k < 4u; k++) {
-    var c = vec4f(0);
-    for (var i = 0u; i < count; i++) {
-      let veil = veils[order[i]];
-      if (((veil.next >> (28u + k)) & 1u) == 0u) { continue; }
-      c += (1.0 - c.a) * vec4f(unpack2x16float(veil.color.x), unpack2x16float(veil.color.y));
+  return seen;
+}
+fn stacked(first: u32, seen: u32) -> vec4f {
+  var c = vec4f(0);
+  var last = Pick();
+  for (var round = 0u; round < 8u; round++) {
+    var near = array<Pick, 4>();
+    var link = first;
+    while (link != 0u) {
+      var one = Pick(veils[link - 1u], link);
+      link = one.veil.next & 0xfffffffu;
+      if (((one.veil.next >> 28u) & seen) == 0u || (last.at != 0u && !closer(last, one))) { continue; }
+${[0, 1, 2, 3].map(k => `      if (closer(one, near[${k}])) {
+        let was = near[${k}];
+        near[${k}] = one;
+        one = was;
+      }`).join("\n")}
     }
-    sum += c + (1.0 - c.a) * textureLoad(under, p, k);
+${[0, 1, 2, 3].map(k => `    if (near[${k}].at == 0u || c.a >= ${whole}) { return c; }
+    c += (1.0 - c.a) * vec4f(unpack2x16float(near[${k}].veil.color.x), unpack2x16float(near[${k}].veil.color.y));`).join("\n")}
+    last = near[3];
   }
-  return sum / 4.0;
+  return c;
+}
+@fragment fn gather(@builtin(position) at: vec4f) -> Laid {
+  let first = firstOf(at);
+  let seen = seenBy(first);
+  if (seen.any == 0u) { discard; }
+  if (seen.all != seen.any) { return Laid(vec4f(0), 1.0, seen.any); }
+  var depths = seen.depths;
+  for (var k = 0u; k < 4u; k++) { depths += 0.25 * textureLoad(under, vec2u(at.xy), k); }
+  return Laid(stacked(first, seen.any), min(depths / 64.0, 0.9999999), seen.any);
+}
+@fragment fn gatherEach(@builtin(position) at: vec4f, @builtin(sample_index) k: u32) -> @location(0) vec4f {
+  return stacked(firstOf(at), 1u << k);
 }`;

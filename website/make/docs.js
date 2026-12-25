@@ -118,8 +118,8 @@ class Page {
   all(blocks) { return Promise.all(blocks.map(block => this.block(block))); }
 
   signature(said) {
-    const [, name, rest = ""] = /^([\w$.]+)(.*)$/.exec(said) ?? [, said];
-    return [el("b", null, name), rest && el("span", null, rest)];
+    const [, name, open, rest = ""] = /^([\w$.]+)(\(?)(.*)$/.exec(said) ?? [, said];
+    return [el("b", null, name), (open || rest) && el("span", null, open, open && el("wbr"), rest)];
   }
 
   table({ head, rows }) {

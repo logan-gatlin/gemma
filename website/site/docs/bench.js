@@ -106,7 +106,8 @@ export class Bench {
     this.print = this.fit.innerHTML;
     this.told = document.createElement("div");
     this.told.className = "told";
-    this.tape.append(this.told, this.keyed(), this.faulty());
+    this.bed.before(this.keyed());
+    this.tape.append(this.told, this.faulty());
     this.pane = new Pane(glass, source => this.typed(source), () => this.typed(this.example.source));
     tool(this.pane.tabs, "Download", () => saved(this.example.slot ? this.example.path.split("/").at(-1) + ".wgsl" : this.example.title.split("/").at(-1).replace(/ /g, "-") + (this.example.own ? "" : ".js"), new Blob([this.code], { type: "text/javascript" })));
   }
@@ -128,6 +129,11 @@ export class Bench {
 
   get code() { return this.edits.get(this.example.id) ?? this.example.source; }
   get id() { return this.desk?.ids[0]; }
+  group(port) {
+    const { variadic = {} } = this.desk?.interfaces[this.id] ?? {};
+    return Object.keys(variadic).find(name => name === port || variadic[name].members.includes(port));
+  }
+  members(name) { return this.desk.interfaces[this.id].variadic?.[name]?.members ?? [name]; }
 
   async load(example, { fresh = true } = {}) {
     if (this.example === example && fresh) return;
@@ -173,7 +179,7 @@ export class Bench {
     this.lines = {};
     this.heard = undefined;
     this.stale = false;
-    this.wrong = undefined;
+    this.wrong = this.shownNote = undefined;
     this.written();
     this.waking();
     this.paint();
@@ -326,10 +332,10 @@ export class Bench {
     if (slot && code !== undefined) this.judged();
     return true;
   }
-  async feed(port, value) {
-    const { desk } = this, node = desk.node(this.id);
-    if (value === undefined) delete node.given[port];
-    else node.given[port] = value;
+  async feed(name, values) {
+    const { desk } = this, { given } = desk.node(this.id);
+    for (const port of this.members(name)) delete given[port];
+    Object.assign(given, values);
     await desk.update(false);
     this.dirty = true;
   }
@@ -401,7 +407,7 @@ export class Bench {
       this.leads.delete(port);
     }
     for (const port of ports) {
-      const chip = this.told.querySelector(`[data-feed="${CSS.escape(port)}"]`), jack = dom.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="input"]`);
+      const chip = this.told.querySelector(`[data-feed="${CSS.escape(this.group(port) ?? port)}"]`), jack = dom.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="input"]`);
       if (!chip || !jack) continue;
       const from = chip.getBoundingClientRect(), to = jack.getBoundingClientRect(), ends = [[from.right - frame.left - 13, from.top - frame.top + from.height / 2], [to.left - frame.left + to.width / 2, to.top - frame.top + to.height / 2]], at = JSON.stringify(ends);
       const cable = this.leads.get(port) ?? this.leads.set(port, new Cable(this.ties ??= this.tying())).get(port);
@@ -471,12 +477,17 @@ export class Bench {
     const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note?.got, note?.gave, note?.kept, node.given, fault, this.stale, desk.outside, this.heard]);
     if (this.shownNote !== shown) {
       this.shownNote = shown;
-      const row = (name, parts) => el("div", null, el("dt", null, name), el("dd", null, parts));
+      const row = (name, parts) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port, said) => [el("b", null, port), " ", said];
+      const { variadic = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(variadic)])], gives = Object.keys(spec.outputs), nothing = note?.gave === null;
+      const chip = port => {
+        const wired = this.members(port).some(port => port in node.given), many = port in variadic;
+        return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note?.got?.[port] ?? (many ? "[]" : "null")));
+      };
       const tree = el("dl", null,
-        Object.keys(spec.inputs).length > 0 && row("Gets", Object.keys(spec.inputs).map(port => el("button", { type: "button", class: port in node.given ? "value wired" : "value", "data-feed": port, "data-word": port, title: port in node.given ? "A cable brings this value. Click to change it." : "Click to plug in a cable with another value." }, el("b", null, port), " ", note?.got?.[port] ?? "null"))),
-        note?.kept && row("Keeps", el("span", { class: "value" }, note.kept)),
-        Object.keys(spec.outputs).length > 0 && row("Gives", note?.gave === null ? el("span", { class: "value" }, "null") : Object.keys(spec.outputs).map(port => el("span", { class: "value", "data-word": port }, el("b", null, port), " ", note?.gave?.[port] ?? "null"))),
-        this.outer(desk.outside));
+        gets.length > 0 && row("Gets", gets.map(chip)),
+        this.outer(desk.outside),
+        gives.length > 0 && row("Gives", gives.map((port, i) => nothing ? el("span", { class: "value", style: i > 0 ? "visibility:hidden" : undefined }, "null") : el("span", { class: "value", "data-word": port }, value(port, note?.gave?.[port] ?? "null")))),
+        /\bsaveState\b/.test(this.code) && row("Keeps", el("span", { class: "value" }, note?.kept || "null")));
       if (this.toldTree && this.told.firstChild) patch(this.told.firstChild, this.toldTree, tree);
       else this.told.replaceChildren(make(tree));
       this.toldTree = tree;
@@ -491,12 +502,13 @@ export class Bench {
   }
 
   outer({ pages = [], controls = [], driven = [], files = [] } = {}) {
-    if (!pages.length && !controls.length && !driven.length && !files.length) return false;
+    const saves = /\bsaves\s*:/.test(this.code), [path = "File", words = "not written yet"] = files.at(-1) ?? [];
+    if (!pages.length && !controls.length && !driven.length && !saves) return false;
     const gone = (name, said) => el("span", { class: "value" }, el("b", null, name), " ", said);
     return el("div", null, el("dt", null, "Outside"), el("dd", null,
-      pages.flatMap(page => [el("button", { type: "button", class: "value", "data-knock": page }, el("b", null, "Open"), " ", page.replace("http://", "")), this.heard?.[0] === page && gone("It says", this.heard[1])]),
-      controls.map(control => el("label", { class: "value turn" }, el("b", null, control), ENDLESS.test(control) ? [["-0.05", "−"], ["0.05", "+"]].map(([by, sign]) => el("button", { type: "button", "data-turn": control, "data-by": by, "aria-label": by > 0 ? "Turn right" : "Turn left" }, sign)) : el("input", { type: "range", min: SWINGS.test(control) ? "-1" : "0", max: "1", step: "0.01", "data-turn": control }))),
-      driven.map(([control, value]) => gone(control, value)), files.map(([path, words]) => gone(path, words))));
+      pages.map(page => el("button", { type: "button", class: "value", "data-knock": page }, el("b", null, "Open"), " ", page.replace("http://", ""))),
+      controls.map(control => el("label", { class: "value turn" }, el("b", null, control), ENDLESS.test(control) ? [["-0.05", "−"], ["0.05", "+"]].map(([by, sign]) => el("button", { type: "button", "data-turn": control, "data-by": by, "aria-label": by > 0 ? "Turn right" : "Turn left" }, sign)) : el("input", { type: "range", min: SWINGS.test(control) ? "-1" : "0", max: "1", step: "0.01", value: "0", "data-turn": control }))),
+      pages.length > 0 && gone("It says", this.heard?.[1] ?? "nothing yet"), driven.map(([control, value]) => gone(control, value)), saves && gone(path, words)));
   }
   async knock(page) {
     const { desk } = this, said = await call("knock", desk.stage, page).catch(({ message }) => message);
@@ -568,7 +580,7 @@ export class Bench {
   targets(said) {
     const dom = this.cards.get(this.id)?.dom, word = coreOf(said), shown = /^(ui|instruments|p|draw)\./.test(said);
     if (!dom) return [];
-    const jacks = word && !shown ? [...dom.querySelectorAll(`.jack[data-port="${CSS.escape(word)}"]`)] : [];
+    const jacks = word && !shown ? [...dom.querySelectorAll(".jack")].filter(({ dataset: { port, side } }) => port === word || side === "input" && this.group(port) === word) : [];
     const bound = word ? [...dom.querySelectorAll(".part")].filter(part => boundTo(part.$part).includes(word)) : [], field = word && dom.querySelector(`[data-field="${CSS.escape(word)}"]`);
     const outer = bound.filter(part => !bound.some(other => other !== part && other.contains(part)));
     if (jacks.length || outer.length || field) return [...jacks, ...outer, field].filter(Boolean);
@@ -609,7 +621,7 @@ export class Bench {
     const clear = () => { if (this.pinned === undefined) this.light(); };
     const over = target => {
       const port = target.closest("[data-port]"), part = target.closest("[data-at], [data-path]");
-      if (port) return this.light({ lines: this.spoken(port.dataset.port).lines, parts: [this.fit.querySelector(`.jack[data-port="${CSS.escape(port.dataset.port)}"][data-side="${port.dataset.side}"]`)].filter(Boolean) }, true);
+      if (port) return this.light({ lines: this.spoken(port.dataset.side === "input" && this.group(port.dataset.port) || port.dataset.port).lines, parts: [this.fit.querySelector(`.jack[data-port="${CSS.escape(port.dataset.port)}"][data-side="${port.dataset.side}"]`)].filter(Boolean) }, true);
       if (!part) return clear();
       const lines = this.linesOf(part);
       this.light({ lines, parts: [] }, true);
@@ -653,26 +665,26 @@ export class Bench {
 
   feeding(port) {
     if (!this.desk) return;
-    const node = this.desk.node(this.id), field = document.createElement("form"), now = port in node.given ? node.given[port] : this.desk.notes[node.kind]?.got?.[port];
+    const group = this.group(port), name = group ?? port, { given, kind } = this.desk.node(this.id), wired = this.members(name).filter(port => port in given), got = this.desk.notes[kind]?.got?.[name] ?? "";
+    const read = (text, other) => { try { return JSON.parse(text); } catch { return other; } }, field = document.createElement("form");
     field.className = "feed";
     field.innerHTML = `<label><b></b><input spellcheck="false" autocomplete="off"></label><button type="submit">Plug in</button><button type="button">Pull out</button>`;
-    field.querySelector("b").textContent = port;
+    field.querySelector("b").textContent = name;
     const [input] = field.getElementsByTagName("input"), [, out] = field.getElementsByTagName("button");
-    input.value = port in node.given ? JSON.stringify(now) : now ?? "";
-    out.hidden = !(port in node.given);
+    input.value = !wired.length || group && read(got) ? got : JSON.stringify(group ? wired.map(port => given[port]) : given[name]);
+    out.hidden = !wired.length;
     this.tape.querySelector(".feed")?.remove();
     this.told.after(field);
     input.focus({ preventScroll: true });
     input.select();
     const over = () => field.remove();
-    out.addEventListener("click", () => { this.feed(port, undefined); over(); });
+    out.addEventListener("click", () => { this.feed(name, {}); over(); });
     field.addEventListener("keydown", event => { event.stopPropagation(); if (event.key === "Escape") over(); });
     field.addEventListener("focusout", ({ relatedTarget }) => { if (!field.contains(relatedTarget)) setTimeout(over, 120); });
     field.addEventListener("submit", event => {
       event.preventDefault();
-      let value = input.value.trim();
-      try { value = JSON.parse(value); } catch { value = value === "" ? null : value; }
-      this.feed(port, value);
+      const text = input.value.trim(), value = read(text, group ? read(`[${text}]`, [text]) : text || null);
+      this.feed(name, group ? Object.fromEntries([value].flat().map((one, i) => [name + i, one])) : { [name]: value });
       over();
     });
   }

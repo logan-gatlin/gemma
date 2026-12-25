@@ -642,15 +642,54 @@ struct Seen {
     things: BTreeSet<usize>,
 }
 
+struct Spot {
+    taps: [Tap; 5],
+    near: Vec<Hit>,
+}
+
+impl Spot {
+    fn of(shot: &Shot, i: usize) -> Option<Self> {
+        let around = shot.around(i);
+        let taps = shot.taps(i, &around)?;
+        let near = CORNERS.map(|corner| shot.world.meet(shot.spot(i, corner), &around));
+        let near = near.into_iter().flatten();
+        let near = near.chain(taps.iter().flatten().flatten().copied());
+        Some(Self {
+            taps,
+            near: near.collect(),
+        })
+    }
+}
+
+fn parts(spots: &[Option<Spot>], width: usize, i: usize) -> Option<Vec<(f64, &Spot, &Tap)>> {
+    let [x, y, right, low] =
+        [i % width, i / width, width - 1, spots.len() / width - 1].map(|n| n as i32);
+    let mut parts = Vec::new();
+    for [dx, dy] in (0..9).map(|k| [k % 3 - 1, k / 3 - 1]) {
+        let [at, down] = [(x + dx).clamp(0, right), (y + dy).clamp(0, low)];
+        let spot = spots[down as usize * width + at as usize].as_ref()?;
+        for (tap, [a, b]) in spot.taps.iter().zip(TAPS).skip(1) {
+            let [a, b] = [(a, dx), (b, dy)].map(|(n, step)| (n - 0.5 + f64::from(step)).abs());
+            if a < 1. && b < 1. {
+                parts.push(((1. - a) * (1. - b) / 4., spot, tap));
+            }
+        }
+    }
+    Some(parts)
+}
+
 fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
     let far = shot.world.clip[1];
     let mut seen = Seen::default();
-    for i in 0..shot.width * shot.height {
-        let around = shot.around(i);
-        let Some(taps) = shot.taps(i, &around) else {
+    let spots: Vec<_> = (0..shot.width * shot.height)
+        .map(|i| Spot::of(shot, i))
+        .collect();
+    for (i, spot) in spots.iter().enumerate() {
+        let Some(spot) = spot else {
             seen.unclear += 1;
             continue;
         };
+        let taps = &spot.taps;
         let at = format!("{name} at {}, {}", i % shot.width, i / shot.width);
         let depth = f64::from(shot.depth[i]);
         let id = taps[0].map_or(0, |hits| hits[0].thing + 1);
@@ -667,36 +706,40 @@ fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
             None => assert_eq!(shot.depth[i], far as f32, "{at}"),
         }
         let met: Vec<_> = taps[1..].iter().flatten().collect();
-        let pixel = shot.pixel(i);
-        let alpha = met.len() as f32 / 4.;
-        assert!((shot.light[4 * i + 3] - alpha).abs() < 5e-3, "{at}");
-        if met.is_empty() {
-            assert_eq!(pixel, [0; 4], "{at}");
-            seen.empty += 1;
-            continue;
+        match met.len() {
+            0 => seen.empty += 1,
+            4 => seen.whole += 1,
+            _ => seen.edges += 1,
         }
         seen.things.extend(met.iter().map(|hits| hits[0].thing));
-        seen.backs += usize::from(met.iter().all(|hits| hits[0].back));
-        if met.len() == 4 {
-            seen.whole += 1;
-        } else {
-            seen.edges += 1;
+        seen.backs += usize::from(!met.is_empty() && met.iter().all(|hits| hits[0].back));
+        let Some(mut parts) = parts(&spots, shot.width, i) else {
+            continue;
+        };
+        let mixed = parts.iter().any(|part| kind(*part.2) != kind(taps[0]));
+        if !mixed {
+            parts = vec![(1., spot, &taps[0])];
         }
-        let near = CORNERS.map(|corner| shot.world.meet(shot.spot(i, corner), &around));
-        let own: Vec<_> = taps.iter().flatten().flatten().copied().collect();
-        let own: Vec<_> = own.into_iter().chain(near.into_iter().flatten()).collect();
+        parts.retain(|part| part.2.is_some());
+        let alpha: f64 = parts.iter().map(|part| part.0).sum();
+        assert!(
+            (f64::from(shot.light[4 * i + 3]) - alpha).abs() < 5e-3,
+            "{at}"
+        );
+        if alpha == 0. {
+            assert_eq!(shot.pixel(i), [0; 4], "{at}");
+            continue;
+        }
         for channel in 0..3 {
             let mut ends = [0.; 2];
-            for hits in &met {
-                let own = own
-                    .iter()
-                    .filter(|&&hit| face(Some(hit)) == face(Some(hits[0])));
-                let color = linear(colors[hits[0].thing][channel]);
-                let levels = range(own.map(|hit| hit.lit(color)));
-                ends = [0, 1].map(|k| ends[k] + levels[k] / met.len() as f64);
+            for &(share, there, tap) in &parts {
+                let known = there.near.iter().chain(&spot.near);
+                let same = known.filter(|&&hit| face(Some(hit)) == kind(*tap));
+                let color = linear(colors[tap.unwrap()[0].thing][channel]);
+                let levels = range(same.map(|hit| hit.lit(color)));
+                ends = [0, 1].map(|k| ends[k] + levels[k] * share / alpha);
             }
-            let mixed = taps.iter().any(|&tap| kind(tap) != kind(taps[0]));
-            let give = if mixed { 0.02 } else { 0. };
+            let give = if mixed { 0.05 } else { 0. };
             let ends = [ends[0] - give, ends[1] + give].map(display);
             let level = display(f64::from(shot.light[4 * i + channel]));
             let slack = 0.5 + level / 1024.;
@@ -869,6 +912,37 @@ async fn every_pixel_shows_what_a_ray_through_it_meets_first() {
 }
 
 #[tokio::test]
+async fn a_slanted_edge_has_no_steps_however_bright_it_is() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let camera =
+        json!({"position":[0,0,500],"projection":"Orthographic","orthoHeight":96,"frame":[96, 96]});
+    let plane = json!({"shape":"Plane","width":300,"height":300,"divisions":1});
+    for fill in [1., 8.] {
+        for turn in [2., 92.] {
+            let position = if turn > 90. {
+                [-150, 0, 0]
+            } else {
+                [0, -150, 0]
+            };
+            let place = json!({"position":position,"rotation":[0,0,turn]});
+            let light = json!({"rotation":180,"tilt":0,"fill":fill});
+            let things = [thing(plane.clone(), place, [1.; 3])];
+            let shot = shoot(&mut engine, &Scene::new(camera.clone(), light, &things));
+            let shown = |x: usize, y: usize| {
+                let at = 4 * if turn > 90. { 96 * x + y } else { 96 * y + x };
+                display(f64::from(shot.light[at] * shot.light[at + 3]).min(1.))
+            };
+            for (x, y) in (4..91).flat_map(|x| (4..92).map(move |y| (x, y))) {
+                let step = (shown(x, y) - shown(x + 1, y)).abs();
+                assert!(step < 64., "{fill} {turn} at {x}, {y}: {step}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
     let Some(mut engine) = library().await else {
         return;
@@ -944,8 +1018,16 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
                 let [low, high] = range(corners.iter().map(|corner| corner.2.unwrap().depth));
                 let slack = BLUR * (high - low) + 2e-6 * depth;
                 assert!((even(found) - depth).abs() < slack, "{at}: {depth}");
-                let [x, y] = position.map(|n| n as usize);
-                let pixel = shot.pixel(y * shot.width + x);
+                let [x, y] = position.map(f64::floor);
+                let around =
+                    (0..9).map(|k| [x + f64::from(k % 3) - 0.5, y + f64::from(k / 3) - 0.5]);
+                if !around
+                    .map(|[x, y]| shot.world.look([x, y]))
+                    .all(|hit| hit.is_some_and(same))
+                {
+                    continue;
+                }
+                let pixel = shot.pixel(y as usize * shot.width + x as usize);
                 for (level, share) in pixel.iter().zip(things[0].color) {
                     let expected = display(first.lit(linear(share)));
                     assert!(
