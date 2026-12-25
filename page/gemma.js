@@ -1,9 +1,12 @@
 const engine = new URL("$engine", import.meta.url), scenes = new Map(), idle = 5000;
 const look = new CSSStyleSheet();
-look.replaceSync(`:host { display: block; position: relative; object-fit: contain; }
-canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: inherit; object-position: inherit; }
+look.replaceSync(`:host { display: block; position: relative; object-fit: cover; }
+canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; object-fit: inherit; object-position: inherit; }
+canvas { position: absolute; inset: 0; }
 canvas:not(.live), canvas.live ~ slot { visibility: hidden; }`);
-let worker, count = 0, ending;
+const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)"), none = "This browser has no WebGPU, so this scene is a still picture.";
+const valued = name => `Page value ${name}`;
+let worker, count = 0, ending, hand;
 
 function tell(message, moved) {
   clearTimeout(ending);
@@ -27,7 +30,16 @@ function scrolled(scene, own) {
   const held = stuck ? [parseFloat(getComputedStyle(stuck).top) || 0, stuck.offsetHeight] : [0, 0];
   return [at, root.scrollHeight - innerHeight, innerHeight, at + section.top, section.height, at + own.top, own.height, ...held].map(n => n * devicePixelRatio);
 }
-const facts = { Scroll: scrolled, "Page area": place };
+function wishes(scene) {
+  const { colorScheme } = getComputedStyle(scene), dark = colorScheme.includes("dark");
+  return [dark === colorScheme.includes("light") ? night.matches : dark, calm.matches];
+}
+function pointed(scene, { left, top, width, height }, size) {
+  if (!hand) return null;
+  const real = devicePixelRatio;
+  return [real * (hand.x - left - width / 2), real * (top + height / 2 - hand.y), hand.on === scene, ...size];
+}
+const facts = { Scroll: scrolled, "Page area": place, Pointer: pointed, Preferences: wishes };
 
 const [FAR, NEAR, SEEN] = [0, 1, 2];
 const margins = [[NEAR, "100%"], [SEEN, "20%"]].map(([near, rootMargin]) =>
@@ -49,23 +61,48 @@ function moved() {
 }
 addEventListener("scroll", moved, { capture: true, passive: true });
 addEventListener("resize", moved);
+for (const wish of [night, calm]) wish.addEventListener("change", moved);
+new MutationObserver(moved).observe(document.documentElement, { attributes: true });
+
+const holds = ({ left, right, top, bottom }, { x, y }) => x >= left && x <= right && y >= top && y <= bottom;
+function point(event) {
+  if (!event.isPrimary) return;
+  const { type, clientX: x, clientY: y, button } = event, at = { x, y };
+  let on = hand?.on ?? null;
+  if (type === "pointerdown" && !button) on = [...watching].filter(scene => holds(scene.getBoundingClientRect(), at)).at(-1) ?? null;
+  if (type === "pointerup" && !button || type === "pointercancel") on = null;
+  hand = { ...at, on };
+  moved();
+}
+for (const type of ["pointermove", "pointerdown", "pointerup", "pointercancel"]) addEventListener(type, point, { capture: true, passive: true });
 
 class GemmaScene extends HTMLElement {
   #canvas;
+  #still;
   #watches;
   #told;
   #id;
   #size;
   #within = new Set();
+  #given = new Map();
+  #taken = new Map();
+  live = false;
+  failed = null;
 
   constructor() {
     super();
     this.attachShadow({ mode: "open" }).adoptedStyleSheets = [look];
     this.shadowRoot.append(document.createElement("slot"));
+    this.shadowRoot.lastChild.append(this.#still = Object.assign(new Image(), { loading: "lazy", alt: "" }));
   }
 
   connectedCallback() {
-    if (!navigator.gpu) return;
+    this.#still.src = this.getAttribute("src").replace(/\.json$/, ".svg");
+    if (!navigator.gpu) {
+      if (!this.failed) setTimeout(() => this.#fail(none));
+      this.failed = none;
+      return;
+    }
     this.#canvas = document.createElement("canvas");
     this.#canvas.host = this;
     this.shadowRoot.prepend(this.#canvas);
@@ -79,6 +116,7 @@ class GemmaScene extends HTMLElement {
     sized.unobserve(this.#canvas);
     this.#canvas.remove();
     this.#canvas = this.#size = undefined;
+    this.live = false;
     this.#within.clear();
     this.#end();
   }
@@ -101,7 +139,7 @@ class GemmaScene extends HTMLElement {
     this.#watches = Object.keys(facts);
     this.#told = {};
     scenes.set(this.#id = ++count, this);
-    tell(["open", this.#id, new URL(this.getAttribute("src"), document.baseURI).href, canvas, this.#news()], [canvas]);
+    tell(["open", this.#id, new URL(this.getAttribute("src"), document.baseURI).href, canvas, { ...this.#news(), ...Object.fromEntries(this.#given) }], [canvas]);
     this.#look();
   }
 
@@ -138,6 +176,15 @@ class GemmaScene extends HTMLElement {
     this.#begin();
   }
 
+  set(name, value = null) {
+    const control = valued(name), given = [value], said = JSON.stringify(given);
+    if (said === JSON.stringify(this.#given.get(control) ?? [null])) return;
+    this.#given.set(control, structuredClone(given));
+    if (this.#id) tell(["touch", this.#id, { [control]: given }]);
+  }
+
+  get(name) { return this.#taken.get(name) ?? null; }
+
   state() {
     if (!this.#id) return null;
     tell(["state", this.#id]);
@@ -150,14 +197,25 @@ class GemmaScene extends HTMLElement {
 
   hear(name, given) {
     if (name === "watches") this.#watches = given;
-    if (name === "live") this.#canvas.className = "live";
+    if (name === "value") this.#taken.set(given.name, given.value);
+    if (name === "live") {
+      this.live = true;
+      this.#canvas.className = "live";
+    }
     if (name === "fault") {
-      this.failed = true;
       this.#canvas.className = "";
       this.#end();
-      console.error(given);
+      return this.#fail(given);
     }
+    if (name === "trouble") return console.error(`${this.getAttribute("src")}: ${given}`);
     this.dispatchEvent(new CustomEvent(name, { detail: given }));
   }
+
+  #fail(said) {
+    this.live = false;
+    this.failed = said;
+    console.error(`${this.getAttribute("src")}: ${said}`);
+    this.dispatchEvent(new CustomEvent("fault", { detail: said }));
+  }
 }
-customElements.define("gemma-scene", GemmaScene);
+if (!customElements.get("gemma-scene")) customElements.define("gemma-scene", GemmaScene);

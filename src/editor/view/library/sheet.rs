@@ -1,5 +1,5 @@
 use super::{
-    board::{edge, square, write},
+    board::{edge, square, write, write_line},
     plan::{Grid, Text, UNDER},
     *,
 };
@@ -354,12 +354,11 @@ impl Editor {
 
     fn band(&self, name: &str, beside: Div, size: Text) -> Div {
         let [.., pad] = sides(&self.showroom.space);
-        let tail = px(size.size * 0.1);
         row()
             .px(px(pad))
             .gap(px(20.))
             .justify_between()
-            .child(one_line(write(name, size)).pb(tail).mb(-tail))
+            .child(write_line(name, size))
             .child(beside.flex_none())
     }
 
@@ -842,18 +841,21 @@ impl Editor {
         let query = self.showroom.search.read(cx).value();
         let near = self.showroom.plan.tiles.iter();
         let near = near.map(|tile| tile.item.name.clone()).collect::<Vec<_>>();
-        let matches = if near.len() == 1 { "matches" } else { "match" };
+        let [matches, are] = match near.len() {
+            1 => ["matches", "It is"],
+            _ => ["match", "They are"],
+        };
         let help = match gemma::words::all(near, 3) {
             Some(names) if self.showroom.misfits => {
                 format!("{names} {matches} the word, but not the cable.")
             }
-            Some(names) => format!("Close by name: {names}. They are on the wall."),
+            Some(names) => format!("Closest: {names}. {are} on the wall."),
             None => "Try a word for what it should do, like glow or random.".into(),
         };
         let title = if self.showroom.misfits {
             format!("No “{}” fits here", query.trim())
         } else {
-            format!("No node called “{}”", query.trim())
+            format!("No node for “{}”", query.trim())
         };
         let write_one = outlined(cx, |this, window, cx| {
             this.new_node(Destination::New, window, cx);

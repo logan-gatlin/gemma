@@ -23,7 +23,7 @@ function standing({ ring }, { start, end, offset }) {
 export default {
   name: "Trim Path",
   description: "Keep the part of a path between two places",
-  tags: ["draw", "trim", "write", "cut", "reveal", "line", "start", "end", "offset", "section", "dash", "animate", "stroke"],
+  tags: ["draw", "trim", "write", "cut", "reveal", "line", "start", "end", "offset", "section", "dash", "animate", "stroke", "draw on", "write on"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round">
     <path d="M1.2 11.5L3.4 10.4M14.6 7.6L16.8 6.5" stroke="#b18cff" stroke-opacity=".5"/>

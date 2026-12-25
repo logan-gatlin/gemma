@@ -97,6 +97,7 @@ pub enum Errand {
     Picture,
     Film,
     Show,
+    Page,
 }
 
 impl Errand {
@@ -105,7 +106,7 @@ impl Errand {
     }
 
     pub fn exports(self) -> bool {
-        matches!(self, Self::Picture | Self::Film | Self::Show)
+        matches!(self, Self::Picture | Self::Film | Self::Show | Self::Page)
     }
 
     pub fn ending(self) -> &'static str {

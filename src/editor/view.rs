@@ -27,7 +27,7 @@ pub(super) mod offer;
 mod palette;
 mod panel;
 pub(super) mod paper;
-mod pictures;
+pub(super) mod pictures;
 mod plant;
 mod popup;
 mod print;

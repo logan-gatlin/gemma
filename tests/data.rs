@@ -163,8 +163,8 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     let mut engine = Engine::new().unwrap();
     engine.register("load", library_node("load")).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({"nodes": [
-        {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
-        {"id": "gone", "kind": "load", "config": {"from": gone}},
+        {"id": "load", "kind": "load", "config": {"file": address, "every": 1}},
+        {"id": "gone", "kind": "load", "config": {"file": gone}},
     ]}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();

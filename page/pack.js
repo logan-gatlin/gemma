@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, relative } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative } from "node:path";
 import { partsOf } from "./parts.js";
 import { deflateRawSync } from "node:zlib";
 import { hash } from "./shims.js";
@@ -73,34 +73,47 @@ const own = (text, more = []) => `function (${[...given, ...more].join(", ")}) {
 const factory = async (entry, { core, more } = {}) => own(await bundled(entry, [readied(core)], { format: "cjs" }), more);
 const from = (name, file) => `export { default as ${name} } from ${quoted(join(home, file))};\n`;
 
-const parts = {
+const core = {
   shared: await factory(from("clock", "clock.js") + from("telling", "telling.js")),
   engine: await factory([...names, "nodes", "lists", "pictures", "ui"].map(name => from(name, name + ".js")).join("") + `export * as core from "@gemma/core";`, { core: true }),
-  nodes: await factory(["pass", "resize", "develop"].map(name => `import * as ${name} from ${quoted(join(libraries, "graphics", name + ".js"))};\n`).join("") +
-    files.map((file, i) => `import kind${i} from ${quoted(file)};\n`).join("") +
-    `export const graphics = { ${["pass", "resize", "develop"].map(name => `"${name}.js": ${name}`)} }, kinds = [${files.map((_, i) => "kind" + i)}];`, { more: words }),
 };
-const threads = new Map();
-for (const [place, file] of helpers) threads.set(place, await factory(`import ${quoted(file)};`));
+const nodes = await factory(["pass", "resize", "develop"].map(name => `import * as ${name} from ${quoted(join(libraries, "graphics", name + ".js"))};\n`).join("") +
+  files.map((file, i) => `import kind${i} from ${quoted(file)};\n`).join("") +
+  `export const graphics = { ${["pass", "resize", "develop"].map(name => `"${name}.js": ${name}`)} }, kinds = [${files.map((_, i) => "kind" + i)}];`, { more: words });
+const threads = [];
+for (const [place, file] of helpers) {
+  const text = await factory(`import ${quoted(file)};`);
+  threads.push(`${quoted(place)}: ["${hashed(text)}", ${text}]`);
+}
 
-const seen = new Map(), made = () => `export const ${Object.entries(parts).map(([name, text]) => `${name} = ${text}`).join(",\n")};
-export const helpers = { ${[...threads].map(([place, text]) => `${quoted(place)}: ${text}`).join(",\n")} };
-export const woven = { ${[...seen].map(([key, [names, text]]) => `"${key}": function (${names}) { ${text} }`).join(",\n")} };
+const seen = new Map(), made = () => `export const ${Object.entries(core).map(([name, text]) => `${name} = ${text}`).join(",\n")};
 export const names = ${quoted(names)}, words = ${quoted(words)};`;
+const needed = () => `export const nodes = ${nodes};
+export const helpers = { ${threads.join(",\n")} };
+export const woven = { ${[...seen].map(([key, [names, text]]) => `"${key}": function (${names}) { ${text} }`).join(",\n")} };`;
 const packed = { name: "parts", setup(build) {
   build.onResolve({ filter: /^gemma:parts$/ }, () => ({ path: "parts", namespace: "made" }));
+  build.onResolve({ filter: /^(node:|bun$|bun:)/ }, ({ path }) => ({ path, namespace: "far" }));
+  build.onLoad({ filter: /./, namespace: "far" }, () => ({ contents: `throw new Error("A web page can't use the programs of a computer.");`, loader: "js" }));
   build.onLoad({ filter: /./, namespace: "made" }, () => ({ contents: made(), loader: "js" }));
 } };
 
-function asset(path, root) {
+function asset(path, root, whole) {
   if (blobs.has(path)) return blobs.get(path);
-  const file = [found(path), join(root, path), path].find(file => file && statSync(file, { throwIfNoEntry: false })?.isFile());
-  return file ? readFileSync(file) : null;
+  const file = [found(path), join(root, path), path].find(file => file && existsSync(file));
+  if (!file) return null;
+  if (!statSync(file).isDirectory()) return readFileSync(file);
+  return whole ? readdirSync(file, { withFileTypes: true }).filter(({ name }) => !name.startsWith(".")).map(entry => [entry.name, statSync(join(file, entry.name), { throwIfNoEntry: false })?.isDirectory() ?? false]) : [];
+}
+async function decode(bytes, maxPixels) {
+  const { width, height } = await new Bun.Image(bytes, { maxPixels }).metadata();
+  return { width, height, data: new Uint8Array(4 * width * height) };
 }
 const rehearsal = `import { worlds } from ${quoted(join(here, "world.js"))};
-export const rehearse = async (asset, weave, scene, recorded) => {
-  const world = worlds(asset, weave)(scene, { asset, recorded });
-  for (let tick = 0; tick < 3; tick++) await world.advance((tick + 0.5) / world.hz);
+${needed()}
+export const rehearse = async (asset, weave, decode, scene, recorded) => {
+  const world = worlds(() => null, decode)(scene, { asset, recorded, parts: { nodes, helpers, weave } });
+  for (let tick = 0; tick < 12; tick++) await world.advance((tick + 0.5) / world.hz);
   const { faults } = world;
   world.close();
   return faults;
@@ -111,37 +124,50 @@ writeFileSync(trial, await bundled(rehearsal, [packed], { format: "esm" }));
 const { rehearse } = await import(trial);
 rmSync(trial);
 
-const written = new Map(), faults = {}, bare = "This browser has no WebGPU";
+const written = new Map(), faults = {}, plans = [], bare = "This browser has no WebGPU";
 const kept = (name, bytes) => {
   const end = extname(name), file = `${basename(name, end)}-${hashed(bytes)}${end}`;
   written.set(file, bytes);
   return file;
 };
+const bundle = (entry, plugins) => bundled(entry, plugins, { format: "esm" });
 const weave = (names, text) => {
   seen.set(hash(text), [names, text]);
   return new Function(...names, text);
 };
-for (const { name, root, recorded, ...scene } of scenes) {
-  const assets = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))])), look = path => {
-    const bytes = asset(path, root);
+function drawn({ size: [width, height], colors, cover }) {
+  const layer = (file, more = "") => `<image width="${width}" height="${height}"${more} href="data:image/jpeg;base64,${readFileSync(file, "base64")}"/>`;
+  const inside = cover ? `<mask id="a" maskUnits="userSpaceOnUse">${layer(cover)}</mask>${layer(colors, ' mask="url(#a)"')}` : layer(colors);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${inside}</svg>`;
+}
+for (const { name, root, recorded, still, ...scene } of scenes) {
+  const assets = {}, folders = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))])), look = (path, whole) => {
+    const bytes = asset(path, root, whole);
+    if (Array.isArray(bytes)) {
+      if (whole) folders[path] = bytes;
+      for (const [name, folder] of bytes) if (!folder) look(join(path, name));
+      return bytes;
+    }
     if (bytes) assets[path] ??= kept(path.startsWith("/made/") ? "part.wasm" : basename(path), bytes);
     return bytes && bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   };
-  faults[name] = Object.entries(await rehearse(look, weave, structuredClone(scene), takes)).filter(([, said]) => !said.includes(bare)).map(([node, said]) => [node, said.split("\n    at ")[0]]);
+  faults[name] = Object.entries(await rehearse(look, weave, decode, structuredClone(scene), takes)).filter(([, said]) => !said.includes(bare)).map(([node, said]) => [node, said.split("\n    at ")[0]]);
   for (const path of blobs.keys()) look(path);
   const recordings = Object.fromEntries(Object.entries(takes).map(([id, bytes]) => [id, kept("recorded.bin", deflateRawSync(bytes, { level: 9 }))]));
-  written.set(name + ".json", quoted({ ...scene, assets, recorded: recordings }));
+  if (still) written.set(name + ".svg", drawn(still));
+  plans.push([name, { ...scene, folders, assets, recorded: recordings }]);
 }
-const engine = kept("engine.js", await bundled(`import ${quoted(join(here, "worker.js"))};`, [packed], { format: "esm" }));
-written.set("gemma.js", (await bundled(`import ${quoted(join(here, "gemma.js"))};`, [], { format: "esm" })).replace("$engine", engine));
+const engine = kept("engine.js", await bundle(`import ${quoted(join(here, "worker.js"))};`, [packed])), kinds = kept("nodes.js", await bundle(needed(), [packed]));
+for (const [name, plan] of plans) {
+  const { folders, assets } = plan, far = paths => Object.keys(paths).filter(path => isAbsolute(path) && !/^\/(made|gemma|project|other)\//.test(path)), masked = path => quoted(path).slice(0, -1);
+  let text = quoted({ engine, nodes: kinds, ...plan });
+  for (const path of far(folders)) for (const end of ['"', "/"]) text = text.replaceAll(masked(path) + end, masked("/other/" + hashed(path)) + end);
+  for (const path of far(assets)) text = text.replaceAll(quoted(path), quoted("/other/" + assets[path]));
+  written.set(name + ".json", text);
+}
+written.set("gemma.js", (await bundle(`import ${quoted(join(here, "gemma.js"))};`, [])).replace("$engine", engine));
 
 mkdirSync(out, { recursive: true });
-const old = readdirSync(out), text = file => readFileSync(join(out, file), "utf8");
-for (const file of old.filter(file => file.endsWith(".json"))) try {
-  const { assets, live, recorded = {} } = JSON.parse(text(file));
-  if (assets && live) for (const gone of [file, ...Object.values(assets), ...Object.values(recorded)]) rmSync(join(out, basename(gone)), { force: true });
-} catch {}
-if (old.includes("gemma.js")) for (const [gone] of text("gemma.js").matchAll(/engine-[0-9a-f]{10}\.js/g)) rmSync(join(out, gone), { force: true });
 for (const [file, bytes] of written) writeFileSync(join(out, file), bytes);
 const sizes = [...written].map(([file, bytes]) => [file, Buffer.byteLength(bytes)]);
 process.stdout.write(quoted({ sizes, faults }) + "\n", () => process.exit());

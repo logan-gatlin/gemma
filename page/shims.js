@@ -88,9 +88,11 @@ export const scopeOf = port => Object.defineProperties(realmOf(), {
 });
 export const placed = size => ({ file: { bytes: new Uint8Array(size) }, at: 0, size });
 
-export const absent = what => { throw Object.assign(new Error(`This page has no ${what}.`), { code: "ENOENT" }); };
+export const cant = { files: "A web page can't write files", network: "A web page can't open network sockets", programs: "A web page can't start other programs" };
+export const absent = (said, code) => { throw Object.assign(new Error(said), { code }); };
+const gone = () => absent("There is no such file", "ENOENT");
 const hollow = (what, own = {}) => new Proxy(own, {
-  get: (own, key) => key in own ? own[key] : typeof key === "symbol" || key === "then" ? undefined : key === "default" ? hollow(what, own) : () => absent(what),
+  get: (own, key) => key in own ? own[key] : typeof key === "symbol" || key === "then" ? undefined : key === "default" ? hollow(what, own) : () => absent(cant[what]),
   has: () => true,
 });
 
@@ -154,8 +156,103 @@ export class Buffer extends Uint8Array {
     this.set(bytes, at);
     return bytes.length;
   }
-  readUInt32LE(at = 0) { return new DataView(this.buffer, this.byteOffset).getUint32(at, true); }
-  writeUInt32LE(value, at = 0) { new DataView(this.buffer, this.byteOffset).setUint32(at, value, true); }
+}
+for (const [name, kind, long] of [["UInt8", "Uint8", 1], ["Int8", "Int8", 1], ["UInt16", "Uint16", 2], ["Int16", "Int16", 2], ["UInt32", "Uint32", 4], ["Int32", "Int32", 4], ["Float", "Float32", 4], ["Double", "Float64", 8], ["BigUInt64", "BigUint64", 8], ["BigInt64", "BigInt64", 8]])
+  for (const end of long > 1 ? ["LE", "BE"] : [""]) {
+    const view = own => new DataView(own.buffer, own.byteOffset, own.byteLength);
+    Buffer.prototype["read" + name + end] = function (at = 0) { return view(this)["get" + kind](at, end === "LE"); };
+    Buffer.prototype["write" + name + end] = function (value, at = 0) {
+      view(this)["set" + kind](at, value, end === "LE");
+      return at + long;
+    };
+  }
+
+const spans = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const spread = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const order = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+function codesOf(lengths) {
+  const most = Math.max(1, ...lengths), table = new Uint16Array(1 << most);
+  let code = 0;
+  for (let long = 1; long <= most; long++, code <<= 1) lengths.forEach((own, sign) => {
+    if (own !== long) return;
+    let turned = 0;
+    for (let bit = 0; bit < long; bit++) turned |= (code >> bit & 1) << long - 1 - bit;
+    for (let at = turned; at < table.length; at += 1 << long) table[at] = sign << 4 | long;
+    code++;
+  });
+  return { most, table };
+}
+
+function inflate(bytes) {
+  let out = new Uint8Array(4 * bytes.length + 1024), size = 0, at = 2, held = 0, bits = 0;
+  const damaged = () => absent("This is damaged", "Z_DATA_ERROR"), fixed = [codesOf([...Array(144).fill(8), ...Array(112).fill(9), ...Array(24).fill(7), ...Array(8).fill(8)]), codesOf(Array(30).fill(5))];
+  const need = count => {
+    for (; bits < count; bits += 8) held |= bytes[at++] << bits;
+    if (at > bytes.length + 4) damaged();
+  };
+  const take = count => {
+    need(count);
+    const got = held & (1 << count) - 1;
+    held >>>= count;
+    bits -= count;
+    return got;
+  };
+  const next = ({ most, table }) => {
+    need(most);
+    const found = table[held & table.length - 1], long = found & 15;
+    if (!long) damaged();
+    held >>>= long;
+    bits -= long;
+    return found >> 4;
+  };
+  const grow = more => {
+    if (size + more <= out.length) return;
+    const wider = new Uint8Array(2 * out.length + more);
+    wider.set(out);
+    out = wider;
+  };
+  const codes = () => {
+    const [plain, far, few] = [take(5) + 257, take(5) + 1, take(4) + 4], lengths = Array(19).fill(0), all = [];
+    for (let i = 0; i < few; i++) lengths[order[i]] = take(3);
+    const own = codesOf(lengths);
+    while (all.length < plain + far) {
+      const sign = next(own);
+      if (sign < 16) all.push(sign);
+      else all.push(...Array(sign === 16 ? 3 + take(2) : sign === 17 ? 3 + take(3) : 11 + take(7)).fill(sign === 16 ? all.at(-1) ?? 0 : 0));
+    }
+    return [codesOf(all.slice(0, plain)), codesOf(all.slice(plain))];
+  };
+  for (let last = 0; !last;) {
+    last = take(1);
+    const kind = take(2);
+    if (kind === 3) damaged();
+    if (!kind) {
+      at -= bits >> 3;
+      held = bits = 0;
+      const long = bytes[at] | bytes[at + 1] << 8;
+      grow(long);
+      out.set(bytes.subarray(at + 4, at += 4 + long), size);
+      size += long;
+      continue;
+    }
+    const [letters, ways] = kind === 1 ? fixed : codes();
+    for (;;) {
+      const sign = next(letters);
+      if (sign < 256) {
+        grow(1);
+        out[size++] = sign;
+        continue;
+      }
+      if (sign === 256) break;
+      const long = spans[sign - 257] + take(spread[sign - 257]), way = next(ways), more = Math.max(0, (way >> 1) - 1);
+      const back = (way < 4 ? way : 2 + (way & 1) << more) + 1 + take(more);
+      if (back > size) damaged();
+      grow(long);
+      for (let i = 0; i < long; i++, size++) out[size] = out[size - back];
+    }
+  }
+  return Buffer.from(out.buffer, 0, size);
 }
 
 export function hash(bytes) {
@@ -177,42 +274,48 @@ class CryptoHasher {
 }
 
 const same = (a, b) => a === b || a && b && typeof a === "object" && typeof b === "object" && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => same(a[key], b[key]));
-export const Bun = hollow("programs", { hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: ms => new Promise(done => setTimeout(done, ms)), isMainThread: true });
+const sockets = Object.fromEntries(["connect", "listen", "serve", "udpSocket"].map(name => [name, () => absent(cant.network)]));
+export const Bun = hollow("programs", { ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: ms => new Promise(done => setTimeout(done, ms)), isMainThread: true });
 
-export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, freemem: () => absent("memory of its own") } }) {
+export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, freemem: () => absent("A web page can't measure the memory") } }) {
   const file = url => decodeURIComponent(String(url).replace(/^file:\/\//, ""));
   const read = (from, kind) => {
-    const bytes = asset(file(from)) ?? absent("files");
-    return (kind?.encoding ?? kind) ? Buffer.from(bytes).toString("utf8") : Buffer.from(bytes);
+    const bytes = asset(file(from)) ?? gone();
+    if (Array.isArray(bytes)) absent("This is a folder", "EISDIR");
+    return (typeof kind === "string" ? kind : kind?.encoding) ? Buffer.from(bytes).toString("utf8") : Buffer.from(bytes);
+  };
+  const about = found => ({ size: found.byteLength ?? 0, mtimeMs: 0, isFile: () => !Array.isArray(found), isDirectory: () => Array.isArray(found), isSymbolicLink: () => false });
+  const list = path => {
+    const found = asset(file(path), true) ?? gone();
+    return Array.isArray(found) ? found.map(([name, folder]) => ({ name, ...about(folder ? [] : {}) })) : absent("This is not a folder", "ENOTDIR");
   };
   const fs = hollow("files", {
     constants: {}, existsSync: path => !!asset(file(path)),
-    fstatSync: file => ({ ino: file, size: file?.bytes?.length ?? absent("files") }),
-    readSync: (file, into) => file?.read ? file.read(into) : absent("files"),
+    fstatSync: file => ({ ino: file, size: file?.bytes?.length ?? gone() }),
+    readSync: (file, into) => file?.read ? file.read(into) : gone(),
     closeSync() {},
     writeSync(file, from, start = 0, count = from.length - start, at = 0) {
       if (file?.write) {
         file.write(from.subarray(start, start + count));
         return count;
       }
-      if (!file?.bytes) absent("files");
+      if (!file?.bytes) absent(cant.files);
       file.bytes.set(from.subarray(start, start + count), at);
       return count;
     },
-    promises: hollow("files", { readFile: async (from, kind) => read(from, kind) }),
+    promises: hollow("files", { readFile: async (from, kind) => read(from, kind), stat: async path => about(asset(file(path)) ?? gone()), readdir: async path => list(path) }),
     readFileSync: read,
     statSync(path, { throwIfNoEntry = true } = {}) {
-      const bytes = asset(file(path));
-      if (bytes) return { size: bytes.byteLength, mtimeMs: 0, isFile: () => true, isDirectory: () => false };
-      return throwIfNoEntry ? absent("files") : undefined;
+      const found = asset(file(path));
+      return found ? about(found) : throwIfNoEntry ? gone() : undefined;
     },
   });
   const known = {
-    fs, "fs/promises": fs.promises, path, os: { homedir: () => "/home", ...memory, tmpdir: () => "/tmp", setPriority() {} },
+    fs, "fs/promises": fs.promises, path, os: { availableParallelism: () => 2, homedir: () => "/home", ...memory, tmpdir: () => "/tmp", setPriority() {} },
     url: { fileURLToPath: file, pathToFileURL: path => new URL("file://" + path), URL },
-    perf_hooks: { performance, PerformanceMark: globalThis.PerformanceMark }, worker_threads: hollow("threads", { isMainThread: true }),
+    perf_hooks: { performance, PerformanceMark: globalThis.PerformanceMark }, worker_threads: hollow("programs", { isMainThread: true }),
     crypto: { createHash: () => new CryptoHasher(), randomUUID: () => crypto.randomUUID() }, util: { inspect: value => String(value), promisify: fn => fn },
-    zlib: hollow("files"), child_process: hollow("programs"), module: hollow("programs"), async_hooks: { AsyncLocalStorage },
+    zlib: { inflateSync: inflate }, ...Object.fromEntries(["dgram", "dns", "http", "http2", "https", "net", "tls"].map(name => [name, hollow("network")])), child_process: hollow("programs"), module: hollow("programs"), async_hooks: { AsyncLocalStorage },
   };
   return name => name === "webgpu" ? webgpu() : known[name.replace(/^node:/, "")] ?? hollow("programs");
 }

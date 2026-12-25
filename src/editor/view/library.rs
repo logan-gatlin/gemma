@@ -509,12 +509,15 @@ impl Editor {
             let elsewhere = stock::stock(library, labels, &rack, Wish::Any, &order.query);
             let rows = elsewhere.into_iter().flat_map(|shelf| shelf.rows);
             let others: Vec<_> = rows.flat_map(|row| row.items).take(2 * columns).collect();
-            let near = stock::near(library, wish, &order.query);
             misfits = !others.is_empty();
             if misfits {
                 shelves.push(more("Without this cable".into(), others));
-            } else if !near.is_empty() {
-                shelves.push(more("Close by name".into(), near));
+            } else {
+                let mut near = stock::near(library, wish, &order.query);
+                near.truncate(2 * columns);
+                if !near.is_empty() {
+                    shelves.push(more("Closest".into(), near));
+                }
             }
         } else if !order.blank() {
             let hits = || shelves.iter().flat_map(|shelf| &shelf.rows);

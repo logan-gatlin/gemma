@@ -9,6 +9,7 @@ use gemma::{
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
 use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
@@ -16,6 +17,7 @@ use std::{
     io::{self, Write as _},
     ops::Range,
     path::{Path, PathBuf},
+    str::FromStr,
     thread,
     time::Duration,
 };
@@ -139,7 +141,7 @@ fn serve() {
     });
 }
 
-fn plainly(error: Failure) -> Trouble {
+pub fn plainly(error: Failure) -> Trouble {
     let error = error.downcast::<io::Error>().map_or_else(
         |error| error,
         |error| editor::plain(*error).to_string().into(),
@@ -153,6 +155,12 @@ fn plainly(error: Failure) -> Trouble {
     };
     close(&mut trouble.text);
     trouble
+}
+
+pub fn closed(said: &str) -> String {
+    let mut said = said.to_owned();
+    close(&mut said);
+    said
 }
 
 fn close(said: &mut String) {
@@ -209,13 +217,10 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
                 job.size = Some((w.parse()?, h.parse()?));
             }
             "--set" => {
-                let setting = value()?;
-                let (key, json) = setting.split_once('=').ok_or(USAGE)?;
-                let (id, name) = key.rsplit_once('.').ok_or(USAGE)?;
-                let node = job.graph.nodes.iter_mut().find(|node| node.id == id);
-                let node = node.ok_or_else(|| format!("No node named {id}"))?;
-                node.config
-                    .insert(name.to_owned(), serde_json::from_str(json)?);
+                let setting = value()?.parse::<Setting>()?;
+                if !setting.fill(&mut job.graph) {
+                    return Err(setting.lost().into());
+                }
             }
             _ => return Err(USAGE.into()),
         }
@@ -226,8 +231,41 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     Ok(done.said(&file))
 }
 
+pub struct Setting {
+    node: String,
+    key: String,
+    value: Value,
+}
+
+impl FromStr for Setting {
+    type Err = Failure;
+
+    fn from_str(said: &str) -> Result<Self, Failure> {
+        let parts = said.split_once('=');
+        let parts = parts.and_then(|(key, json)| Some((key.rsplit_once('.')?, json)));
+        let ((node, key), json) = parts.ok_or("A setting is written NODE.KEY=JSON.")?;
+        Ok(Self {
+            node: node.to_owned(),
+            key: key.to_owned(),
+            value: serde_json::from_str(json)?,
+        })
+    }
+}
+
+impl Setting {
+    pub fn fill(&self, graph: &mut Graph) -> bool {
+        let node = graph.nodes.iter_mut().find(|node| node.id == self.node);
+        let old = node.map(|node| node.config.insert(self.key.clone(), self.value.clone()));
+        old.is_some()
+    }
+
+    pub fn lost(&self) -> String {
+        format!("There is no {}.", self.node)
+    }
+}
+
 impl Export {
-    fn write(mut self, stop: &Interrupt, mut tell: impl FnMut(f32)) -> Result<Done, Failure> {
+    pub fn write(mut self, stop: &Interrupt, mut tell: impl FnMut(f32)) -> Result<Done, Failure> {
         let ending = self.file.extension().unwrap_or_default();
         let film = ending.eq_ignore_ascii_case("mp4");
         if !film && !ending.eq_ignore_ascii_case("png") {

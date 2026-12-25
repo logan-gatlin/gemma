@@ -58,6 +58,7 @@ This flower is a project of seven nodes, and it runs. The node Number says how m
 - [Saved nodes](shots.md) How to keep states of a node and draw them as pictures and small films.
 - [The command line](command-line.md) Every command of `gemma`.
 - [Exported films](films.md) What an exported file contains, frame by frame.
+- [Scenes in web pages](web-pages.md) How a project runs live in a web page, and how both talk with each other.
 - [Versions](versions.md) Where Gemma lies on the disk, and the letter in which it finds a new version.
 
 ## Look something up

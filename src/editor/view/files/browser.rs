@@ -14,14 +14,16 @@ use crate::editor::{
     parcel::Parcel,
     project_preview::{bounded, contents, preview},
     projects,
-    view::pictures::{Likeness, Picture, Pictures, developed, likeness, picture},
+    view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
+    web::Web,
 };
 use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
+pub(super) use goods::PRINT;
 use gpui::{ClickEvent, Focusable as _};
 use gpui_component::input::{self, InputEvent};
 use places::{Place, around};
-use std::{ffi::OsString, process::Stdio, sync::Arc, time::SystemTime};
+use std::{ffi::OsString, io::PipeWriter, process::Stdio, sync::Arc, time::SystemTime};
 
 const LENGTHS: [f64; 14] = [
     1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
@@ -46,15 +48,22 @@ const SHAPE: Shape = Shape {
 const LOOK: Duration = Duration::from_millis(500);
 const LARGEST: u64 = 128 << 20;
 const SHOWN: u32 = 4096;
-const PICTURES: [&str; 10] = [
-    "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "json",
+const PICTURES: [&str; 11] = [
+    "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "svg", "json",
 ];
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
     NewFolder(PathBuf, Pos),
+    See(String, String),
     Leave,
+}
+
+#[derive(Clone)]
+pub(in crate::editor::view) enum Goods {
+    Program(Arc<Parcel>),
+    Page(Arc<Web>),
 }
 
 pub(in crate::editor::view) struct Start {
@@ -114,7 +123,8 @@ pub(in crate::editor) struct Browser {
     shown: Vec<u32>,
     sieve: Sieve,
     marked: Option<OsString>,
-    goods: Option<Result<Arc<Parcel>, String>>,
+    goods: Option<Result<Goods, String>>,
+    held: Option<PipeWriter>,
     chosen: bool,
     waiting: bool,
     house: bool,
@@ -164,11 +174,18 @@ fn film(path: &Path, room: (u32, u32)) -> Option<Picture> {
     Some(developed(film, room))
 }
 
+fn drawn(path: &Path, room: (u32, u32)) -> Option<Likeness> {
+    let text = String::from_utf8(bounded(path, LARGEST)?).ok()?;
+    drawing(&text, room).map(Likeness::Picture)
+}
+
 fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     let ending = path.extension()?.to_string_lossy().to_lowercase();
     let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
     match ending.as_str() {
+        "json" if let Some(still) = drawn(&path.with_extension("svg"), room) => Some(still),
         "json" => likeness(preview(path), || contents(path), faces, room),
+        "svg" => drawn(path, room),
         ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
         _ => picture(bounded(path, LARGEST)?),
     }
@@ -205,6 +222,7 @@ impl Browser {
             sieve: Sieve::default(),
             marked: None,
             goods: None,
+            held: None,
             chosen: false,
             waiting: false,
             house: false,
@@ -227,7 +245,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         self.leave(PathBuf::new());
-        (self.goods, self.weighing) = (None, None);
+        self.unload();
         self.write("", window, cx);
         self.sieve.all = wish.errand == Errand::Folder;
         self.sieve.endings = wish.endings.clone();
@@ -250,30 +268,36 @@ impl Browser {
         cx.notify();
     }
 
+    fn unload(&mut self) {
+        (self.goods, self.weighing, self.held) = (None, None, None);
+    }
+
     pub(in crate::editor::view) fn weigh(
         &mut self,
-        plan: impl FnOnce() -> Result<Parcel, String> + Send + 'static,
+        plan: impl FnOnce() -> Result<Goods, String> + Send + 'static,
+        held: Option<PipeWriter>,
         cx: &mut Context<Self>,
     ) {
+        self.held = held;
         let plan = apart(plan);
         self.weighing = Some(cx.spawn(async move |this, cx| {
             let goods = plan.await;
             let _ = this.update(cx, |this, cx| {
                 let goods =
                     goods.unwrap_or_else(|| Err("Gemma could not read the project.".into()));
-                this.goods = Some(goods.map(Arc::new));
+                this.goods = Some(goods);
                 cx.notify();
             });
         }));
     }
 
-    pub(in crate::editor::view) fn parcel(&self) -> Option<Arc<Parcel>> {
+    pub(in crate::editor::view) fn goods(&self) -> Option<Goods> {
         let goods = self.goods.as_ref()?.as_ref().ok();
         goods.filter(|_| self.ships()).cloned()
     }
 
     fn ships(&self) -> bool {
-        self.wish.errand == Errand::Show
+        matches!(self.wish.errand, Errand::Show | Errand::Page)
     }
 
     fn beside(&self) -> f32 {
@@ -296,7 +320,8 @@ impl Browser {
             Errand::Folder => "Choose folder",
             Errand::Picture => "Save picture",
             Errand::Film => "Save film",
-            Errand::Show => "Export",
+            Errand::Show => "Export program",
+            Errand::Page => "Export web page",
         }
     }
 
@@ -620,7 +645,7 @@ impl Browser {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.trouble.is_some() || self.ships() && self.parcel().is_none() {
+        if self.trouble.is_some() || self.ships() && self.goods().is_none() {
             return;
         }
         if !self.listing.whole {
@@ -708,6 +733,7 @@ impl Browser {
             self.reading = None;
         }
         if self.open.at(now) <= 0. && !stage.live {
+            self.unload();
             return false;
         }
         let room = stage.view - gpui::size(px(self.beside()), px(0.));
@@ -780,7 +806,7 @@ impl Browser {
             .child(wall)
             .child(self.shelf(cx))
             .child(self.trail(room, width, cx))
-            .children(self.ships().then(|| self.goods()))
+            .children(self.ships().then(|| self.load(pixels, now, cx)))
             .child(self.head(stage, state, cx));
         if !stage.live {
             return Some(sheet);
@@ -1098,7 +1124,7 @@ impl Browser {
             this.chosen = false;
             this.submit(window, cx);
         };
-        let waits = self.ships() && self.parcel().is_none();
+        let waits = self.ships() && self.goods().is_none();
         let word = if self.ships() { "Export" } else { "Save" };
         let done = match self.wish.errand {
             errand if errand.saves() => Some(match taken {

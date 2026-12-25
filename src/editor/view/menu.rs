@@ -66,6 +66,7 @@ pub(super) enum Page {
     Project,
     Settings,
     Export,
+    Ship,
     Wireless,
     Line,
     Letters,
@@ -157,6 +158,7 @@ pub(super) enum Item {
     Wear(String, Arc<Saved>),
     Save(Vec<String>),
     Order(Errand, Endpoint),
+    Web,
     Lay(Errand, Endpoint),
     StopFilm,
     Browse(String),
@@ -255,7 +257,9 @@ impl Item {
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
             Self::Click(_) => (Art::Plug, VIOLET, HUB),
             Self::Unplug(_) => (Art::Unplug, RED, 7),
+            Self::Order(Errand::Page, _) | Self::Lay(Errand::Page, _) => (Art::Globe, GREEN, 7),
             Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
+            Self::Web => (Art::Globe, GREEN, 3),
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Project) => (Art::Folder, YELLOW, 6),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
@@ -272,6 +276,7 @@ impl Item {
             Self::File(File::Export) => (Art::Export, VIOLET, 5),
             Self::File(File::Close) => (Art::Close, CREAM, 8),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
+            Self::Turn(Page::Ship) => (Art::Export, VIOLET, 5),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
             other => return (other.art(), CREAM, None),
@@ -766,6 +771,7 @@ impl Editor {
             (_, Page::Playback) => self.playback_choices(),
             (_, Page::Rate) => self.rate_choices(),
             (_, Page::Project) => self.project_choices(choices.own, cx),
+            (_, Page::Ship) => self.ship_choices(cx).into(),
             (Whose::Start, _) => vec![
                 Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, RED, HUB),
                 Choice::new(Item::File(File::Open), "Browse"),
@@ -895,22 +901,42 @@ impl Editor {
         rates.into()
     }
 
+    fn ship_choices(&self, cx: &gpui::App) -> [Choice; 2] {
+        let (free, shows) = (!self.file_bar.read(cx).busy(), self.is_a_show());
+        let shapes = self.worker.snapshot.interfaces.values();
+        let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
+        let drawn = shapes.any(|shape| matches!(shape, gemma::Shape::Texture { .. }));
+        let way = |item, text, able, fits, needs: &str| {
+            let way = Choice::new(item, text).able(free && able && fits);
+            if fits { way } else { way.under(needs.into()) }
+        };
+        let needs = "Needs a panel, a Screen or a Virtual Webcam";
+        let ready = self.ship.is_none();
+        [
+            way(Item::File(File::Export), "Program", ready, shows, needs),
+            way(Item::Web, "Web page", true, drawn, "Needs a picture"),
+        ]
+    }
+
     fn project_choices(&self, own: bool, cx: &gpui::App) -> Vec<Choice> {
-        let (bar, shows) = (self.file_bar.read(cx), self.is_a_show());
+        let bar = self.file_bar.read(cx);
         let files = File::ALL.map(|file| {
+            if file == File::Export {
+                let export = Choice::new(Item::Turn(Page::Ship), "Export");
+                let able = self.ship_choices(cx).iter().any(|way| way.able);
+                let export = export.able(able);
+                let bare = "Needs a picture, a panel or a Virtual Webcam";
+                return if able {
+                    export
+                } else {
+                    export.under(bare.into())
+                };
+            }
             let name = file.name().trim_end_matches('…');
             let name = name.trim_end_matches(" project");
             let choice = Choice::new(Item::File(file), name);
-            let able = match file {
-                File::StartPage | File::Close => true,
-                File::Export => shows && self.ship.is_none() && !bar.busy(),
-                _ => !bar.busy(),
-            };
-            let choice = choice.keys(file.keys()).able(able);
-            if file == File::Export && !shows {
-                return choice.under("Needs a panel, a Screen or a Virtual Webcam".into());
-            }
-            choice
+            let able = matches!(file, File::StartPage | File::Close) || !bar.busy();
+            choice.keys(file.keys()).able(able)
         });
         let (name, folder) = bar.about();
         let rename = self.file().map(|path| {
@@ -1025,6 +1051,11 @@ impl Editor {
             }
             Item::Save(cards) => self.name_saved(cards, at, window, cx),
             Item::Order(errand, from) => self.begin_order(errand, from, window, cx),
+            Item::Web => {
+                if let Some(from) = self.pictured() {
+                    self.begin_order(Errand::Page, from, window, cx);
+                }
+            }
             Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
             Item::StopFilm => self.stop_film(cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),

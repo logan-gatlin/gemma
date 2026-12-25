@@ -44,6 +44,17 @@
   "page-area": {
     "phone": {"config": {"size": [390, 520], "position": [0, 60], "window": [390, 844]}}
   },
+  "page-value": {
+    "named": {"config": {"name": "camera distance", "otherwise": 420}},
+    "wired": {"config": {"name": "accent"}, "inputs": {"otherwise": {"node": "@gemma/graphics#color", "port": "color"}}}
+  },
+  "page-out": {
+    "number": {"config": {"name": "picked"}, "inputs": {"value": 3}},
+    "list": {"config": {"name": "levels"}, "inputs": {"value": {"node": "@gemma/basics#list", "inputs": {"in0": 0.2, "in1": 0.75, "in2": 1}}}}
+  },
+  "preferences": {
+    "dark": {"config": {"dark": true, "lessMotion": true}}
+  },
   "scroll": {
     "middle": {"config": {"page": 0.42}}
   }

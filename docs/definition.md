@@ -40,7 +40,7 @@ A list of other words under which the search finds the node.
 tags: ["wave", "slow", "calm"],
 ```
 
-Good words are those that somebody would type who doesn't know the name.
+Good words are those that somebody would type who doesn't know the name. The words that fit best come first. The very first one counts like a second name.
 
 ### icon
 

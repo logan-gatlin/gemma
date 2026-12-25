@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const {
-    core: { mustMatch }, weaver, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
+    core: { mustMatch }, weaver, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api;
@@ -260,6 +260,10 @@ export default (api) => {
     get config() { return this.#raw.config; }
     get state() { return this.#raw.state; }
   }
+
+  for (const members of Object.values(abilities))
+    for (const name of Object.keys(denied))
+      if (Object.hasOwn(members, name)) Object.defineProperty(members, name, { get: () => () => { throw denied[name]; } });
 
   const wanting = {
     ...Object.fromEntries(["remembers", "everyTick", "speaker", "drives", "saves"].map(flag => [flag, `write ${flag}: true into the node to get it`])),

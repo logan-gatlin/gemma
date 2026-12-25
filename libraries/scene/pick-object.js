@@ -35,7 +35,7 @@ export default {
     camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
     object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects to choose among."),
     position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
-    windowSize: input(vector(2), null, "The size of the window that the position belongs to.", { role: "optional" }),
+    size: input(vector(2), null, "The size of the window that the position belongs to, such as the one that Pointer gives.", { role: "optional" }),
   },
   labels: { inputs: { object: (i, count) => count > 1 ? "Object " + i : "Object" } },
   outputs: {
@@ -46,10 +46,10 @@ export default {
     over: output(boolean(), "Whether there is an object under the point."),
   },
   execute({ inputs, connected, changed, previous, saveState, rest }) {
-    const { object, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (!camera || !position || !object.some(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
+    const { object, position, size } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+    if (!camera || !position || !object.some(Boolean) || connected.includes("size") && !size) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
-    const spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
+    const spot = spotOf(camera, position, size), anew = !before || Object.keys(inputs).some(changed);
     const asked = anew && isWithin(camera, spot) ? pick(camera, object, spot, calledIn(object, 0)) : null;
     saveState(anew ? { asked } : { hit });
     if (!anew) rest();
@@ -62,12 +62,12 @@ export default {
   actions: {
     aim({ inputs, connected, x, y, settled }) {
       const { frame } = connected.includes("camera") ? inputs.camera ?? plain : plain, { left, top, w, h } = viewOf({ frame });
-      const [wide, high] = roomOf({ frame }, inputs.windowSize), place = (way, long, room) => settled(clamp(way, -long / 2, long / 2) * room / long, room / long, [0]);
+      const [wide, high] = roomOf({ frame }, inputs.size), place = (way, long, room) => settled(clamp(way, -long / 2, long / 2) * room / long, room / long, [0]);
       return { position: [place(x - left - w / 2, w, wide), place(top + h / 2 - y, h, high)] };
     },
   },
   display(context) {
-    const { ports, outputs, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.windowSize.value;
+    const { ports, outputs, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.size.value;
     const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = outputs.over;
     const picture = camera && preview, fault = error ?? (picture && mediaError(picture));
     const face = instruments.face(pane, glass, p => {
@@ -86,7 +86,7 @@ export default {
     });
     if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
-      instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
+      instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "size"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
       thingRows(ports.object),
       ui.column(["object", "item", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];

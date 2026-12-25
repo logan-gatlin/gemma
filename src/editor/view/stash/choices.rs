@@ -123,7 +123,8 @@ impl Editor {
                 if here { Some(stop) } else { wait() }
             }
         };
-        let orders = [order(Errand::Picture, "Save picture"), film];
+        let page = order(Errand::Page, "Web page");
+        let orders = [order(Errand::Picture, "Save picture"), film, page];
         orders.into_iter().flatten().collect()
     }
 

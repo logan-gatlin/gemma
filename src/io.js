@@ -61,7 +61,8 @@ export default (api) => {
         arrive(session, value);
         return true;
       } catch (cause) {
-        error(session, cause);
+        if (session.told) session.trouble = trace(cause);
+        else error(session, cause);
         return false;
       }
     }
@@ -138,12 +139,15 @@ export default (api) => {
           if (session.trouble !== trouble) changed = true;
           session.trouble = trouble;
           if (trouble || value === null) continue;
+          session.told = true;
           try {
             const { turn } = session;
             outside(() => callback(value, turn.waiting ? turn.newest : valueOf(session.id)));
           } catch (cause) {
             error(session, cause);
           }
+          session.told = false;
+          if (session.trouble) changed = true;
         }
       }
     }

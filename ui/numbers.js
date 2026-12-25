@@ -114,13 +114,13 @@ function clockText(seconds, places = 0, whole = false) {
   return (seconds < 0 ? "-" : "") + [...long ? [whole ? pair(hours) : hours, pair(minutes)] : [minutes], rest].join(":");
 }
 
-const shortTime = ms => Math.abs(ms) < 1000 ? ["ms", 1] : ["s", 1000];
+const shortTime = (ms, held) => Math.abs(ms) < 1000 && held !== "s" ? ["ms", 1] : ["s", 1000];
 numberProfiles.duration = {
   hint: "Enter a time, for example 1.5s or 1:30.",
   format(value, options = {}) {
-    const ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms), n = ms / scale, { fixed } = options;
+    const { fixed, held, digits = 6 } = options, ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms, held), n = ms / scale;
     if (size < 60000 || !Number.isSafeInteger(size))
-      return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, options), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
+      return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, { ...options, digits: held && unit === "ms" ? Math.min(4, digits) : digits }), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
     const text = clockText(value, decimals(size / 1000));
     return { text: fixed ? clockText(value, fixed) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
   },
@@ -175,20 +175,20 @@ function steady(key, value, { format = "default", size = 16, room = Infinity, le
   const tail = formatNumber(format, value, options).unit;
   const fits = type => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
   const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
+  const frame = currentMotion(), tracks = frame && (frame.tracks ??= new Map());
+  if (frame) key = ownName(frame, key);
+  const track = tracks?.get(key), old = track && frame.now < track.until ? track : null;
   const print = (value, fixed) => {
-    const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed });
+    const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed, held: old?.unit });
     return { text, edit, unit, size: fitNumber(text, unit, size, room) };
   };
-  const natural = print(value), frame = currentMotion();
+  const natural = print(value);
   natural.size = Math.min(natural.size, ...peers.map(peer => print(peer).size));
-  if (!frame) return natural;
-  key = ownName(frame, key);
-  if (!Number.isFinite(value)) return natural;
-  const tracks = frame.tracks ??= new Map(), old = tracks.get(key), need = placesOf(natural.text);
-  const moves = old && frame.now < old.until && old.unit === natural.unit, places = moves ? Math.max(need, old.places) : need;
-  const shown = places > need ? print(value, places) : { ...natural }, until = old?.value === value ? old.until : frame.now + lull;
+  if (!frame || !Number.isFinite(value)) return natural;
+  const need = placesOf(natural.text), moves = old?.unit === natural.unit, places = moves ? Math.max(need, old.places) : need;
+  const shown = places > need ? print(value, places) : { ...natural }, until = track?.value === value ? track.until : frame.now + lull;
   shown.size = Math.min(shown.size, natural.size, moves ? old.size : size);
-  if (places > need || shown.size < natural.size) frame.until = Math.min(frame.until ?? Infinity, until);
+  if (places > need || shown.size < natural.size || natural.unit !== tail) frame.until = Math.min(frame.until ?? Infinity, until);
   tracks.set(key, { value, places, until, unit: natural.unit, size: shown.size });
   return shown;
 }

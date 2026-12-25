@@ -10,7 +10,7 @@ export default {
   </svg>`,
   accent: "#ffb45c",
   name: "Control", description: "Follow a knob, fader, stick, button or key",
-  tags: ["gamepad", "midi", "joystick", "controller", "keyboard", "key", "mouse", "button", "wheel", "learn", "fader", "slider", "input"],
+  tags: ["gamepad", "midi", "joystick", "controller", "keyboard", "key", "mouse", "button", "wheel", "learn", "fader", "slider", "input", "knob"],
   config: { control: "", value: 0 },
   outputs: {
     value: output(number(), "How far the control is turned, from 0 to 1, or from -1 to 1 for a stick."),

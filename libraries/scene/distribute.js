@@ -255,7 +255,7 @@ export default {
         line(...beside(from, 0), ...beside(to, 0), instruments.ink, 1.3);
         stroke(gp.trail([beside(to - 4, 3.2), beside(to, 0), beside(to - 4, -3.2)]), instruments.ink, 1.3);
       }
-      const center = extentOf(shown).map(([low, high]) => (low + high) / 2);
+      const center = extentOf(shown).map(([low, high]) => (low + high) / 2), written = [];
       const label = i => {
         const [x, y] = spot(i), text = String(i), wide = 3.6 * text.length, away = 2 * r + 9;
         const first = hypot(x - center[0], y - center[1]) > 1 ? atan2(y - center[1], x - center[0]) : PI;
@@ -265,9 +265,12 @@ export default {
         });
         const clear = ([u, v]) => u > wide + 5 && u < paper.width - wide - 5 && v > 10 && v < paper.height - 9 &&
           !pins.some(({ at }) => abs(at[0] - u) < wide + 8 && abs(at[1] - v) < 13) &&
+          !written.some(([x, y, half]) => abs(x - u) < wide + half + 6 && abs(y - v) < 14) &&
           !(count < 400 && shown.x.some((x, i) => abs(x - u) < wide + r + 1 && abs(shown.y[i] - v) < r + 6));
         const free = spots.find(clear);
-        if (free) p.text(text, free[0], free[1] + 4.5, instruments.ink, 12);
+        if (!free) return;
+        p.text(text, free[0], free[1] + 4.5, instruments.ink, 12);
+        written.push([...free, wide]);
       };
       if (count) label(0);
       if (count > 1) label(count - 1);

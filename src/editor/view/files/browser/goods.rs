@@ -2,6 +2,7 @@ use super::*;
 use crate::editor::parcel::amount;
 
 pub(super) const WIDTH: f32 = 272.;
+pub(in super::super) const PRINT: f32 = WIDTH - 8. - ADD_INSET;
 
 fn entry(name: &str, size: u64) -> Div {
     row()
@@ -20,7 +21,12 @@ fn trouble(text: String) -> Div {
 }
 
 impl Browser {
-    pub(super) fn goods(&self) -> impl IntoElement + use<> {
+    pub(super) fn load(
+        &self,
+        pixels: f32,
+        now: Instant,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let list = column()
             .id("goods")
             .absolute()
@@ -37,9 +43,14 @@ impl Browser {
             .line_height(px(LINE))
             .overflow_y_scroll();
         let parcel = match &self.goods {
-            None => return list,
+            None => {
+                let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
+                let text = div().text_color(rgb(MIST)).child("Getting it ready");
+                return list.child(text.with_animation("ready", Animation::new(PATIENCE), late));
+            }
             Some(Err(error)) => return list.child(trouble(error.clone())),
-            Some(Ok(parcel)) => parcel,
+            Some(Ok(Goods::Page(web))) => return list.children(Self::page(web, pixels, now, cx)),
+            Some(Ok(Goods::Program(parcel))) => parcel,
         };
         let goods = &parcel.goods;
         let lacking = goods.lacking.iter().map(|lacking| {
@@ -65,5 +76,48 @@ impl Browser {
                     .child(first)
                     .children(later)
             }))
+    }
+
+    fn page(web: &Web, pixels: f32, now: Instant, cx: &Context<Self>) -> Vec<Div> {
+        let shown = web.likeness.as_ref().map(|likeness| {
+            let (_, height) = likeness.extent().unwrap_or((0, 0));
+            let height = height as f32 / pixels;
+            let room = Bounds::new(Pos::default(), gpui::size(px(PRINT), px(height)));
+            let old = now - Duration::from_secs(1);
+            let print = wall::print(
+                Some((Some(likeness), old)),
+                room,
+                1. / pixels,
+                || div().into_any_element(),
+                now,
+            );
+            div()
+                .flex_none()
+                .w_full()
+                .h(px(height))
+                .mb(px(4.))
+                .child(print)
+        });
+        let notes = web.notes.iter().map(|note| {
+            let line = trouble(note.text.clone());
+            let Some(card) = note.card.clone() else {
+                return line;
+            };
+            let text = note.text.clone();
+            let see =
+                move |_: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+                    cx.stop_propagation();
+                    cx.emit(BrowserEvent::See(card.clone(), text.clone()));
+                };
+            line.mx(px(-8.))
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.bg(paper::lit()))
+                .on_mouse_down(MouseButton::Left, cx.listener(see))
+        });
+        let size = bold(format!("About {}", amount(web.size)), WORD);
+        shown.into_iter().chain([size]).chain(notes).collect()
     }
 }

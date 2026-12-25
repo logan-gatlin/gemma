@@ -1,5 +1,5 @@
 use super::{
-    board::{square, write},
+    board::{square, write, write_line},
     plan::Text,
     sheet::told,
     *,
@@ -99,7 +99,7 @@ impl Editor {
         });
         let words = line()
             .child(square(tint(name), FADED))
-            .child(one_line(write(title, ROW)))
+            .child(write_line(title, ROW))
             .when(id.is_none(), |s| s.child(div().flex_1()))
             .children(id)
             .child(told(state, SIDE).flex_none().text_color(rgb(FADED)));
@@ -255,7 +255,7 @@ impl Editor {
         let files = files.map(|file| {
             let (path, target) = (file.clone(), file.clone());
             let name = file.strip_prefix(home).unwrap_or(file).display();
-            let words = line().child(one_line(write(name.to_string(), ROW)));
+            let words = line().child(write_line(name.to_string(), ROW));
             let words = click(words, cx, move |this, window, cx| {
                 this.edit_file(path.clone(), window, cx);
             });

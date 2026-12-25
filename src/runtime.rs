@@ -86,6 +86,7 @@ pub struct Metadata {
     pub remembers: bool,
     pub connected: bool,
     pub speaker: bool,
+    pub drives: bool,
     pub saves: bool,
     pub ahead: Option<String>,
     pub instead: BTreeMap<String, Vec<String>>,

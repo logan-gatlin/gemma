@@ -3,7 +3,8 @@ use super::{
     document::{Document, NODE_GONE, Refusal},
 };
 use gemma::{
-    Connection, Endpoint, Graph, Interface, Interfaces, Role, Shape, Values, words::plural,
+    Connection, Endpoint, Graph, Interface, Interfaces, Role, Shape, Values,
+    words::{kind, plural},
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -132,7 +133,7 @@ fn is_thing(shape: &Shape) -> bool {
 
 fn needs(spec: &Interface) -> impl Iterator<Item = &String> {
     let names = spec.inputs.keys().chain(spec.variadic.keys());
-    names.filter(|name| spec.role(name) == Role::Required)
+    names.filter(|name| spec.role(name) == Role::Required && !spec.unused.contains(*name))
 }
 
 fn vague(shape: &Shape) -> bool {
@@ -306,14 +307,16 @@ impl Whole {
             ends: Interface::default(),
             places: HashMap::new(),
         };
-        for (card, spec) in &cards {
+        let mut starts = cards.clone();
+        starts.sort_by_key(|(card, spec)| !needs(spec).any(|port| !wired(true, card, port)));
+        for (card, spec) in &starts {
             let before = whole.ends.inputs.len();
             let mut rows = vec![0];
             for (port, shape) in &spec.inputs {
-                let free = !wired(true, card, port) && !spec.lacks(port);
+                let free = !spec.lacks(port);
                 if free {
                     let key = whole.seat(true, card, port, spec);
-                    if spec.unused.contains(port) {
+                    if spec.unused.contains(port) || wired(true, card, port) {
                         whole.ends.unused.insert(key.clone());
                     }
                     whole.ends.roles.insert(key.clone(), spec.role(port));
@@ -433,7 +436,7 @@ impl Want {
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
         let ((grade, row, _), port) = *self.seats(spec).first()?;
         let bare = members(&self.shape).into_iter().all(is_bare);
-        let namesake = row == 0 && self.is_namesake(spec, port);
+        let namesake = self.is_namesake(spec, port, row);
         let grade = match grade {
             Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
             _ => grade,
@@ -482,7 +485,7 @@ impl Want {
         let near = Near {
             strange: flat || !knows(wanted, &self.shape),
             class,
-            late: grade.sure() && needs(spec).any(|name| name != port),
+            late: grade.sure() && needs(spec).any(|name| name != port && !self.fills(spec, name)),
             place,
             dull: !first.is_some_and(|shape| media(shape) || is_thing(shape)),
         };
@@ -562,8 +565,8 @@ impl Want {
             .filter_map(|(kind, spec)| {
                 let (into, port) = *given.seats(spec).first()?;
                 let (out, _) = *wanted.seats(spec).first()?;
-                let mut names = spec.inputs.keys();
-                let alone = names.all(|name| name == port || spec.role(name) != Role::Required);
+                let mut needed = needs(spec).filter(|name| spec.inputs.contains_key(*name));
+                let alone = needed.all(|name| name == port);
                 let main = into.0.sure() || into.0.likely() && into.1 == 0;
                 let bare = leaves(&given.shape).into_iter().all(is_bare);
                 let subject = !bare && into.1 == 0 && needs(spec).next().is_none();
@@ -592,13 +595,24 @@ impl Want {
         }
     }
 
-    fn is_namesake(&self, spec: &Interface, port: &str) -> bool {
+    fn fills(&self, spec: &Interface, port: &str) -> bool {
+        let group = spec.variadic.get(port).map(|group| &group.shape);
+        let shape = spec.inputs.get(port).or(group);
+        shape.is_some_and(|shape| seats(shape, &self.shape))
+    }
+
+    fn is_namesake(&self, spec: &Interface, port: &str, row: usize) -> bool {
         let Some(name) = &self.name else {
             return false;
         };
         let other = &spec.name(!self.input, port);
         let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
-        leaves(&self.shape).into_iter().all(is_bare)
+        if let Some(own) = members(&self.shape).into_iter().find(|shape| media(shape)) {
+            let [name, other] = [name, other].map(|name| name.trim_end_matches(" map"));
+            return same(name, other) && !kind(own).starts_with(&name.to_lowercase());
+        }
+        row == 0
+            && leaves(&self.shape).into_iter().all(is_bare)
             && (same(name, other) || same(&plural(name), other) || same(name, &plural(other)))
     }
 
@@ -615,8 +629,11 @@ impl Want {
     }
 
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
-        let mut names = spec.inputs.keys().chain(spec.variadic.keys());
-        let needy = names.position(|name| spec.role(name) == Role::Required);
+        let rows = spec.inputs.keys().enumerate();
+        let groups = spec.variadic.iter().map(|(name, group)| (group.row, name));
+        let mut needy = rows.chain(groups);
+        let needy = needy.find(|(_, name)| spec.role(name) == Role::Required);
+        let needy = needy.map(|(row, _)| row);
         let ports = if self.input {
             &spec.outputs
         } else {
@@ -654,15 +671,17 @@ impl Want {
                     None => role != Role::Optional || !self.is_media(),
                 };
                 let subject = needy.is_none() && row == 0;
-                let namesake = row == 0 && self.is_namesake(spec, name);
+                let namesake = self.is_namesake(spec, name, row);
                 let side = side && !(namesake || subject && matches!(fit, Fit::Each));
                 let breadth = members(shape).len();
                 let fit = if vaguely { Fit::Any } else { fit };
-                Some(((Grade::new(fit, side), row, breadth), name.as_str()))
+                let grade = Grade::new(fit, side);
+                let away = !(namesake && grade.sure());
+                Some((away, ((grade, row, breadth), name.as_str())))
             })
             .collect();
-        seats.sort_by_key(|(seat, _)| *seat);
-        seats
+        seats.sort_by_key(|(away, (seat, _))| (*away, *seat));
+        seats.into_iter().map(|(_, seat)| seat).collect()
     }
 }
 
@@ -841,6 +860,16 @@ mod tests {
             let seats = want(json!("number"), false).seats(&node);
             assert_eq!(seats[0].1, "index");
         }
+
+        let picture = json!({ "texture": { "width": "*", "height": "*" } });
+        let inputs = json!({ "image": picture, "mask": picture });
+        let node = self::node(inputs, json!({}), json!({}));
+        for (name, port) in [("Image", "image"), ("Mask map", "mask")] {
+            let name = Some(name.into());
+            let want = want(picture.clone(), false);
+            let seats = Want { name, ..want }.seats(&node);
+            assert_eq!(seats[0].1, port);
+        }
     }
 
     #[test]
@@ -871,8 +900,8 @@ mod tests {
     #[test]
     fn the_node_that_is_made_for_a_value_is_nearer_than_one_that_takes_it_too() {
         let nodes = [
+            json!({ "a": "number", "b": "string" }),
             json!({ "a": "number", "b": "number" }),
-            json!({ "a": "number" }),
             json!({ "a": { "union": ["string", "number"] } }),
         ];
         let near = nodes.map(|inputs| {

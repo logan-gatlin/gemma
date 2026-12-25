@@ -14,6 +14,7 @@ Gemma is one program. Without a word after its name it opens the editor. With a 
 | `gemma play` | shows a project without the editor |
 | `gemma pack` | makes a program of a project, which runs without Gemma |
 | `gemma export` | saves a picture or a film |
+| `gemma page` | makes the files with which a project runs in a web page |
 | `gemma shot` | draws [nodes as pictures](shots.md) |
 | `gemma demos` | makes the [small films](shots.md#small-films-for-the-library) of a package |
 | `gemma profile` | measures what a running Gemma spends its time on |
@@ -48,7 +49,7 @@ $ ./lantern
 
 `gemma pack` writes one file that can be started. It has the project in it, the nodes that the project uses, and Gemma itself. So it also runs on a Linux computer that has no Gemma. It shows the same as `gemma play`.
 
-In the editor, "Export" does the same. Click the empty canvas with the right mouse button, and then "Project". It is there for a project with a control panel, a Screen or a Virtual Webcam. Any other project has nothing to show, and `gemma pack` says so, like `gemma play`.
+In the editor, "Program" does the same. Click the empty canvas with the right mouse button, then "Project" and "Export". It is there for a project with a control panel, a Screen or a Virtual Webcam. Any other project has nothing to show, and `gemma pack` says so, like `gemma play`.
 
 Two things come after `gemma pack`: the project and the new file. A file that is there already stays as it is. `--force` writes over it.
 
@@ -100,6 +101,24 @@ A film has 60 pictures a second. So 300 pictures are five seconds.
 | `--force` | writes over a file that is there already |
 
 [Exported films](films.md) says what is in the file.
+
+## Make a web page
+
+```terminal
+$ gemma page First site
+    0.3 MB  engine-1f0c93a2be.js
+      6 KB  gemma.js
+    0.2 MB  nodes-77b20c4d19.js
+     21 KB  First.json
+     14 KB  First.svg
+
+<script type="module" src="gemma.js"></script>
+<gemma-scene src="First.json"></gemma-scene>
+```
+
+The last word is the folder for the files. Before it stands one project or several, which then share one engine. `First#picture.image` names the node and the output whose picture is shown. The last two lines go into your page. [Scenes in web pages](web-pages.md) says what the files are.
+
+`--at` takes a number of seconds, and says which moment the still picture shows. `--set` and `--force` do the same as for a film.
 
 ## Pictures in a row
 

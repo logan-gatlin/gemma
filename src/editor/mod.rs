@@ -46,6 +46,7 @@ mod tabs;
 mod trace;
 mod typing;
 mod view;
+mod web;
 mod widget;
 mod windows;
 mod wires;

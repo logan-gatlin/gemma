@@ -34,7 +34,7 @@ memmap2 = "0.9"
 midir = "0.11.2"
 pollster = "1"
 regex = "1"
-resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }
+resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 semver = "1"
 sha2 = "0.11"

@@ -1,6 +1,7 @@
-use super::{takes::free, *};
+use super::{browser::Goods, takes::free, *};
 use crate::editor::{
     disk::is_folder,
+    document,
     files::{Operation, Outcome},
     projects::{self, home},
     stash::Refusal,
@@ -82,15 +83,16 @@ impl Editor {
                     });
                 }
                 Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
-                Request::Export { path, replace }
-                    if let Some(parcel) = self.browser.read(cx).parcel() =>
-                {
-                    self.send_parcel(parcel, path, replace, window, cx);
-                }
-                Request::Export { path, replace } => {
-                    let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
-                    self.save_order(path, replace, seconds, window, cx);
-                }
+                Request::Export { path, replace } => match self.browser.read(cx).goods() {
+                    Some(Goods::Program(parcel)) => {
+                        self.send_parcel(parcel, path, replace, window, cx);
+                    }
+                    Some(Goods::Page(web)) => self.put_web(web, path, replace, window, cx),
+                    None => {
+                        let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
+                        self.save_order(path, replace, seconds, window, cx);
+                    }
+                },
             },
         }
         cx.notify();
@@ -259,6 +261,14 @@ impl Editor {
                 BrowserEvent::Leave => {
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
+                BrowserEvent::See(card, text) => {
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                    this.visit(card, window.viewport_size());
+                    this.warn(document::Refusal {
+                        text: text.clone(),
+                        cards: vec![card.clone()],
+                    });
+                }
                 BrowserEvent::NewFolder(folder, at) => {
                     this.name_folder(folder.clone(), *at, window, cx);
                 }
@@ -306,10 +316,16 @@ impl Editor {
                     Start::at(folder, name)
                 };
                 self.browse_files(wish, start, window, cx);
+                let plan = || plan().map(|parcel| Goods::Program(Arc::new(parcel)));
                 self.browser
-                    .update(cx, |browser, cx| browser.weigh(plan, cx));
+                    .update(cx, |browser, cx| browser.weigh(plan, None, cx));
             }
-            Errand::File | Errand::Folder | Errand::Target | Errand::Picture | Errand::Film => {}
+            Errand::File
+            | Errand::Folder
+            | Errand::Target
+            | Errand::Picture
+            | Errand::Film
+            | Errand::Page => {}
         }
     }
 

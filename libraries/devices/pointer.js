@@ -8,20 +8,20 @@ export default {
     <path d="M4 2.5 14.5 9l-4.8 1.2L7.2 15Z"/>
   </svg>`,
   accent: "#ffb45c",
-  name: "Pointer", description: "Follow the mouse across the window",
-  tags: ["mouse", "cursor", "position", "click", "hover", "input"],
+  name: "Pointer", description: "Follow the mouse or a finger across the window",
+  tags: ["mouse", "cursor", "position", "click", "hover", "touch", "finger", "input"],
   config: { position: [0, 0] },
   validate: { position: vector(2) },
   outputs: {
-    position: output(vector(2), "Where the mouse is, in pixels from the middle of the window."),
-    windowSize: output(vector(2), "The width and height of the window, in pixels."),
-    pressed: output(boolean(), "On while the mouse button is held."),
+    position: output(vector(2), "Where the mouse or finger is, in pixels from the middle of the window, or of the scene on a page."),
+    size: output(vector(2), "The width and height of the window, or of the scene on a web page, in pixels."),
+    pressed: output(boolean(), "On while the mouse button is held, or a finger is down."),
   },
   connect({ watch, emit }) {
-    watch("Pointer", ([x, y, pressed, ...windowSize]) => emit({ position: [x, y], windowSize, pressed }));
+    watch("Pointer", ([x, y, pressed, ...size]) => emit({ position: [x, y], size, pressed }));
   },
   inFilm: true,
-  execute: ({ config, arrived }) => arrived ?? { position: config.position, windowSize: screen, pressed: false },
+  execute: ({ config, arrived }) => arrived ?? { position: config.position, size: screen, pressed: false },
   actions: {
     move: ({ x, y }) => ({
       position: [x - width / 2, height / 2 - y].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
@@ -29,7 +29,7 @@ export default {
   },
   display({ config, outputs }) {
     const [x, y] = outputs.position ?? config.position, pressed = outputs.pressed;
-    const size = outputs.windowSize ?? screen;
+    const size = outputs.size ?? screen;
     const at = [width / 2 + clamp(x / size[0], -0.5, 0.5) * field[0], height / 2 - clamp(y / size[1], -0.5, 0.5) * field[1]];
     const pad = instruments.face(width, height + foot, p => {
       p.well(0, 0, width, height + foot);
@@ -45,7 +45,7 @@ export default {
     const row = (output, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
     return [
       ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"), { follows: true })), { output: "position" }),
-      row("windowSize", p => {
+      row("size", p => {
         p.well(0, 0, width, 26);
         p.text(size.map(Math.round).join(" × "), width / 2, 17.5, low, 12, "middle");
       }),

@@ -15,6 +15,7 @@ pub(in crate::editor) struct Remark {
     pub note: Note,
     cards: Vec<String>,
     ways: Vec<Command>,
+    copies: Option<String>,
     end: Option<Task<()>>,
     refused: bool,
     step: Option<u64>,
@@ -23,6 +24,10 @@ pub(in crate::editor) struct Remark {
 impl Remark {
     pub fn stays(&self) -> bool {
         self.end.is_none()
+    }
+
+    fn lasts(&self) -> bool {
+        self.note.trashed.is_some() || self.copies.is_some()
     }
 
     pub fn refusal(&self) -> Option<&str> {
@@ -50,6 +55,7 @@ impl Editor {
             note: trace::message(&text).to_owned().into(),
             cards,
             ways: vec![],
+            copies: None,
             end: None,
             refused: true,
             step: None,
@@ -81,6 +87,7 @@ impl Editor {
             note: note.into(),
             cards: vec![],
             ways: vec![],
+            copies: None,
             end: Some(Task::ready(())),
             refused: false,
             step: self.history.last(),
@@ -88,11 +95,24 @@ impl Editor {
         self.time_remark(cx);
     }
 
+    pub(in crate::editor) fn hand_out(
+        &mut self,
+        text: String,
+        copies: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.say(None, text, cx);
+        if let Some(remark) = &mut self.remark {
+            remark.copies = Some(copies);
+        }
+        self.time_remark(cx);
+    }
+
     pub(super) fn time_remark(&mut self, cx: &mut Context<Self>) {
         let Some(remark) = self.remark.as_mut().filter(|remark| !remark.stays()) else {
             return;
         };
-        let lasts = remark.note.trashed.is_some();
+        let lasts = remark.lasts();
         remark.end = Some(cx.spawn(async move |this, cx| {
             let shown = SHOWN * if lasts { 2 } else { 1 };
             cx.background_executor().timer(shown).await;
@@ -116,7 +136,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn drop_remark(&mut self) -> bool {
-        let gone = self.remark.take_if(|remark| remark.note.trashed.is_none());
+        let gone = self.remark.take_if(|remark| !remark.lasts());
         gone.is_some()
     }
 
@@ -155,8 +175,16 @@ impl Editor {
     fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
         let remark = self.remark.as_ref()?;
         let asks = remark.end.is_none().then(|| dot(ORANGE));
-        let lasts = remark.note.trashed.is_some();
-        let undo = lasts.then(|| {
+        let lasts = remark.lasts();
+        let copy = remark.copies.clone().map(|text| {
+            let copy = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
+                this.say(None, "Copied. Paste it into your page.".to_owned(), cx);
+                cx.notify();
+            };
+            button("Copy HTML", YELLOW, cx, copy).occlude()
+        });
+        let undo = remark.note.trashed.is_some().then(|| {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
             button("Undo", YELLOW, cx, undo).occlude()
         });
@@ -176,7 +204,7 @@ impl Editor {
             })
             .occlude()
         });
-        let ends = undo.is_some() || look.is_some() || ways.len() > 0;
+        let ends = undo.is_some() || copy.is_some() || look.is_some() || ways.len() > 0;
         let text = row()
             .max_w(px(480.))
             .min_h(px(2. * ROUND))
@@ -192,6 +220,7 @@ impl Editor {
             .children(asks)
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo)
+            .children(copy)
             .children(look)
             .children(ways)
             .when(lasts, |s| {
@@ -236,7 +265,7 @@ impl Editor {
             (point(at.x + px(12.), below), gpui::Anchor::TopLeft)
         });
         let place = self.popup_place(view).map(beside).or(free);
-        let lasts = remark.note.trashed.is_some();
+        let lasts = remark.lasts();
         Some(match place.filter(|_| !lasts) {
             Some((at, corner)) => gpui::anchored()
                 .position(at)

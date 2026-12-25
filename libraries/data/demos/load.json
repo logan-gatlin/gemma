@@ -19,7 +19,7 @@
               "position": [220, 0],
               "leading": 1.05
             },
-            "inputs": {"text": {"node": "load", "port": "text", "config": {"from": "libraries/data/demos/table.csv"}}}
+            "inputs": {"text": {"node": "load", "port": "text", "config": {"file": "libraries/data/demos/table.csv"}}}
           }
         }
       }

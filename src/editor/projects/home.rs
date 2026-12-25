@@ -32,6 +32,12 @@ pub fn folder() -> Option<PathBuf> {
     folder.map(|dir| dir.canonicalize().unwrap_or(dir))
 }
 
+pub fn beside(name: &str) -> Option<PathBuf> {
+    let own = folder()?.with_file_name(name);
+    fs::create_dir_all(&own).ok()?;
+    Some(own)
+}
+
 pub fn root(file: &Path) -> Option<PathBuf> {
     let folder = folder()?;
     let parent = file.parent()?;

@@ -3,6 +3,7 @@ use crate::editor::{disk::apart, workspace::Workspace};
 use futures::future::{Either, select};
 use gpui::{Context, RenderImage, Task};
 use image::ImageDecoder as _;
+use resvg::{tiny_skia, usvg};
 use std::{
     collections::HashMap,
     io::Cursor,
@@ -38,6 +39,13 @@ impl Likeness {
     pub fn mat(&self) -> Option<u32> {
         match self {
             Self::Picture(picture) => picture.mat,
+            Self::Map(_) => None,
+        }
+    }
+
+    pub fn extent(&self) -> Option<Extent> {
+        match self {
+            Self::Picture(picture) => Some(picture.extent),
             Self::Map(_) => None,
         }
     }
@@ -184,6 +192,24 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
     }
     source.apply_orientation(turned);
     Some(developed(source, room))
+}
+
+pub fn drawing(text: &str, room: Extent) -> Option<Picture> {
+    let fonts = crate::fonts::drawn();
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        ..Default::default()
+    };
+    let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers).ok()?;
+    let own = tree.size();
+    let scale = 2. * (room.0 as f32 / own.width()).min(room.1 as f32 / own.height());
+    let side = |own: f32| (own * scale).round().max(1.) as u32;
+    let mut paper = tiny_skia::Pixmap::new(side(own.width()), side(own.height()))?;
+    let fit = tiny_skia::Transform::from_scale(scale, scale);
+    resvg::render(&tree, fit, &mut paper.as_mut());
+    let (width, height) = (paper.width(), paper.height());
+    let paper = image::RgbaImage::from_raw(width, height, paper.take_demultiplied())?;
+    Some(developed(paper.into(), room))
 }
 
 pub fn developed(source: image::DynamicImage, room: Extent) -> Picture {

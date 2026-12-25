@@ -38,15 +38,15 @@ function clock(at, now) {
 export default {
   name: "Load",
   inputs: {
-    from: input(string(), "", "The path of a file or a web address."),
+    file: input(string(), "", "The path of a file or a web address."),
     every: input(number(), 600, "How long until a web address is asked again, in seconds."),
   },
   outputs: { text: output(string(), "The whole text found there.") },
-  restart: ["from"],
-  when: { every: ({ config, connected }) => connected.includes("from") || isAddress(config.from.trim()) },
-  async execute({ inputs: { from, every }, again, exporting, watchFile, againIn, report, warn }) {
-    if (!from?.trim()) return null;
-    const path = from.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
+  restart: ["file"],
+  when: { every: ({ config, connected }) => connected.includes("file") || isAddress(config.file.trim()) },
+  async execute({ inputs: { file, every }, again, exporting, watchFile, againIn, report, warn }) {
+    if (!file?.trim()) return null;
+    const path = file.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
     const { text, next, trouble, ...rest } = await ask({ source, every: every === null ? null : Math.max(1, every), again, exporting });
     if (next !== null) againIn(next);
     const state = { ...rest, trouble: trouble && (web ? trouble.message ?? trouble : fileFault(trouble, path)) };
@@ -57,17 +57,17 @@ export default {
   },
   display(context) {
     const { ports, busy, report, outputs, error } = context, { mint, amber, red, low } = instruments;
-    const from = (instruments.sample(context, "from") ?? "").trim(), text = outputs.text, web = isAddress(from), typed = !ports.from.connected;
-    const { at = null, since = null, now = at, trouble = error } = report ?? {}, failed = !!from && !busy && !!trouble;
+    const file = (instruments.sample(context, "file") ?? "").trim(), text = outputs.text, web = isAddress(file), typed = !ports.file.connected;
+    const { at = null, since = null, now = at, trouble = error } = report ?? {}, failed = !!file && !busy && !!trouble;
     const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array(line.length).fill(mint) });
     const paper = instruments.face(width, height, p => {
-      const middle = glass + 3 + (height - glass - 3) / 2, time = !from ? "" : old ? "from " + clock(at, now) : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
-      sheet(p, rows, text === "" || !from && text === null);
+      const middle = glass + 3 + (height - glass - 3) / 2, time = !file ? "" : old ? "from " + clock(at, now) : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";
+      sheet(p, rows, text === "" || !file && text === null);
       if (failed && text === null) instruments.complain(p, trouble, width, glass);
       p.well(0, glass + 3, width, height - glass - 3);
-      if (from) p.lamp(busy || failed || text !== null, 16, middle, 5, busy ? amber : failed ? red : mint);
+      if (file) p.lamp(busy || failed || text !== null, 16, middle, 5, busy ? amber : failed ? red : mint);
       if (old) p.text(trouble, 30, middle + 4.5, red, 13, "start", width - 40);
-      else if (from && !web && !failed) p.text("on change", 30, middle + 4.5, low, 13, "start");
+      else if (file && !web && !failed) p.text("on change", 30, middle + 4.5, low, 13, "start");
       if (time) p.text(time, width - 10, old ? glass - 10 : middle + 4.5, failed ? red : mint, 13, "end");
     });
     const warning = instruments.face(width, 26, p => {
@@ -77,8 +77,8 @@ export default {
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
-      ui.textLine("from", { hint: "File or https://…", press: web ? ui.again() : ui.file("from", kinds) }),
-      ...typed && holdsKey(from) ? [ui.fixed(width, 26, warning)] : [],
+      ui.textLine("file", { hint: "File or https://…", press: web ? ui.again() : ui.file("file", kinds) }),
+      ...typed && holdsKey(file) ? [ui.fixed(width, 26, warning)] : [],
       ui.number("every", { format: "duration", min: 1 }),
     ];
   },

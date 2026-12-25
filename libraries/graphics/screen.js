@@ -36,7 +36,7 @@ function monitor(p, { name, x, y, w, h, width, height, gone }, { open, chosen, i
 export default {
   name: "Screen",
   description: "Show a picture on a whole monitor or projector",
-  tags: ["output", "projector", "fullscreen", "full screen", "monitor", "display", "window", "beamer", "show", "stage", "present"],
+  tags: ["output", "projector", "fullscreen", "full screen", "monitor", "display", "window", "beamer", "show", "stage", "present", "projection"],
   accent: "#b7c4ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>

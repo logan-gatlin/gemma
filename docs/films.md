@@ -8,10 +8,11 @@ After this page you know what is in a film or a picture that Gemma saves, and yo
 
 ## Save one in the editor
 
-A right click on a node that gives a picture opens its menu. "Export" has two entries:
+A right click on a node that gives a picture opens its menu. "Export" has these entries:
 
 - "Save picture" saves the picture that the node gives right now.
 - "Save film" asks for a name and a length, and makes a film of the project.
+- "Web page" makes [a scene that runs live in a web page](web-pages.md).
 
 The node Paint gives a [drawing](paths.md), which is not a picture yet. For such a node Gemma puts a Cel beside it, and saves the picture that the Cel makes.
 
@@ -110,6 +111,7 @@ The node Save makes files from inside the project. It records what comes along i
 | `.mp4` | a film as above. When the computer is too slow, a picture stands a little longer. |
 | `.wav` | the sound with 24 bits, stereo |
 | `.png` | one picture with 8 bits for each color |
+| `.jpg` | one picture with 8 bits for each color in a small file. What is clear gets black. |
 | `.exr` | one picture with 16 bits for each color. It keeps light that is brighter than white. |
 | `.csv` or `.json` | rows and values |
 

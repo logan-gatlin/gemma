@@ -81,7 +81,7 @@ function coreOf(said) {
   return /"([\w$]+)"/.exec(said)?.[1] ?? /^(?:inputs|config|outputs|previous)\.([\w$]+)$/.exec(said)?.[1];
 }
 
-const ENDLESS = /^Endless/, SWINGS = /^(Pitch bend|Left stick|Right stick)/, LACKS = /^This page has no /;
+const ENDLESS = /^Endless/, SWINGS = /^(Pitch bend|Left stick|Right stick)/, LACKS = /^(This page has no|A web page can.t) /;
 const lacking = desk => [...Object.values(desk.errors), ...Object.values(desk.displays).map(({ error }) => error)].find(error => LACKS.test(error ?? ""));
 
 export class Bench {

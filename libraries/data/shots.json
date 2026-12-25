@@ -22,13 +22,13 @@
     "list": {"inputs": {"folder": {"node": "list", "inputs": {"in0": "tests/sounds", "in1": "tests/images"}}}}
   },
   "load": {
-    "file": {"config": {"from": "package.json"}},
-    "gone": {"error": "There is no such file", "config": {"from": "no/such/file.csv"}},
-    "folder": {"error": "This is a folder, not a file", "config": {"from": "libraries"}},
-    "picture": {"error": "This is not a text", "config": {"from": "libraries/graphics/fonts/NotoSans-Bold.ttf"}},
-    "address": {"error": "The server does not answer", "config": {"from": "http://127.0.0.1:9/weather.json?key=abc"}},
-    "wired": {"inputs": {"from": "package.json", "every": 60}},
-    "list": {"error": "There is no such file", "inputs": {"from": {"node": "list", "inputs": {"in0": "package.json", "in1": "justfile", "in2": "nothing.txt"}}}}
+    "file": {"config": {"file": "package.json"}},
+    "gone": {"error": "There is no such file", "config": {"file": "no/such/file.csv"}},
+    "folder": {"error": "This is a folder, not a file", "config": {"file": "libraries"}},
+    "picture": {"error": "This is not a text", "config": {"file": "libraries/graphics/fonts/NotoSans-Bold.ttf"}},
+    "address": {"error": "The server does not answer", "config": {"file": "http://127.0.0.1:9/weather.json?key=abc"}},
+    "wired": {"inputs": {"file": "package.json", "every": 60}},
+    "list": {"error": "There is no such file", "inputs": {"file": {"node": "list", "inputs": {"in0": "package.json", "in1": "justfile", "in2": "nothing.txt"}}}}
   },
   "parse": {
     "json": {"inputs": {"text": "{\n  \"city\": \"Lisbon\",\n  \"now\": {\"temperature\": 17.4, \"rain\": false},\n  \"hours\": [\n    {\"at\": \"09:00\", \"temperature\": 15.1, \"clouds\": null},\n    {\"at\": \"12:00\", \"temperature\": 18.9, \"clouds\": 0.4}\n  ]\n}"}},

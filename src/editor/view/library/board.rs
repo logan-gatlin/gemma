@@ -24,6 +24,11 @@ pub(super) fn write(text: impl Into<String>, Text { size, line }: Text) -> Div {
         .child(text.into())
 }
 
+pub(super) fn write_line(text: impl Into<String>, size: Text) -> Div {
+    let tail = px(size.size * 0.1);
+    one_line(write(text, size)).pb(tail).mb(-tail)
+}
+
 pub(super) fn square(tint: Option<u32>, ring: u32) -> Div {
     let square = div().flex_none().size(px(11.)).rounded(px(2.5));
     match tint {
@@ -183,7 +188,7 @@ impl Editor {
                 };
                 let Text { size, line } = space.about();
                 column()
-                    .child(one_line(write(sign.name.clone(), space.title())))
+                    .child(write_line(sign.name.clone(), space.title()))
                     .when(!about.is_empty(), |s| {
                         let about = one_line(div()).child(about);
                         let about = about.text_size(px(size)).line_height(px(line));
@@ -194,7 +199,7 @@ impl Editor {
                 let name = plan.shelves[shelf].rows[at].name.clone();
                 row()
                     .gap(px(14.))
-                    .child(one_line(write(name.unwrap_or_default(), space.row())))
+                    .child(write_line(name.unwrap_or_default(), space.row()))
                     .child(div().flex_1().min_w(px(24.)).h(px(2.)).bg(rgb(SEAM)))
             }
         }

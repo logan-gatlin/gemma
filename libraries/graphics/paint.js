@@ -36,7 +36,7 @@ function painted(path, config, { fill, stroke, thickness, dash, dashOffset: offs
 export default {
   name: "Paint",
   description: "Fill and stroke a path",
-  tags: ["fill", "stroke", "outline", "gradient", "color", "brush", "line", "dash", "dots", "width", "cap", "join", "style"],
+  tags: ["fill", "stroke", "outline", "gradient", "color", "brush", "line", "dash", "dots", "width", "cap", "join", "style", "shape"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M15.6 2.4 9.6 8.4" stroke="#ffd27a" stroke-width="2.2"/>

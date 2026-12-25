@@ -299,6 +299,7 @@ export default (api) => {
       remembers,
       connected: connect !== undefined,
       speaker,
+      drives,
       saves,
       ahead,
       instead,

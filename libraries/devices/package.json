@@ -15,7 +15,7 @@
     "description": "Keys, controllers, lights and other programs",
     "groups": {
       "Receive": ["control", "notes", "osc", "pointer", "serial"],
-      "Web page": ["page-area", "scroll"],
+      "Web page": ["page-area", "page-out", "page-value", "preferences", "scroll"],
       "Send": ["control-out", "lights", "notes-out", "osc-out"]
     },
     "nodes": {
@@ -27,7 +27,10 @@
       "osc": "./osc.js",
       "osc-out": "./osc-out.js",
       "page-area": "./page-area.js",
+      "page-out": "./page-out.js",
+      "page-value": "./page-value.js",
       "pointer": "./pointer.js",
+      "preferences": "./preferences.js",
       "scroll": "./scroll.js",
       "serial": "./serial.js"
     }

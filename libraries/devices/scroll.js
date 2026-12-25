@@ -1,7 +1,7 @@
 import { clamp, instruments, number, output, ui } from "@gemma/core";
 
-const { amber, dim, jack, low, mint } = instruments;
-const width = 236, height = 4 * jack, left = 14, top = 13, tall = height - 2 * top, wide = 66, right = left + wide + 24, screen = 1080, pages = 5, band = [1, 3];
+const { amber, dim, jack, mint } = instruments;
+const width = 192, height = 4 * jack, left = 14, top = 13, tall = height - 2 * top, wide = 66, right = left + wide + 14, screen = 1080, pages = 5, band = [1, 3], percent = { format: "percentage", digits: 3 };
 
 const share = (at, from, to) => to > from ? clamp((at - from) / (to - from)) : 0;
 function scrolled([at, most, window, section, long, scene, high, inset, stuck]) {
@@ -41,7 +41,7 @@ export default {
   },
   display({ config, outputs }) {
     const { section, window, page = config.page, position } = outputs, step = tall / pages, [start, long] = band.map(n => n * step), frame = top + page * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
-    const rows = [["Section", section, "%"], ["Window", window, "%"], ["Page", page, "%"], ["Position", position, "px"]], line = i => (i + 0.5) * jack;
+    const rows = [["section", section, percent], ["window", window, percent], ["page", page, percent], ["position", position, { unit: "px", digits: 4 }]], line = i => (i + 0.5) * jack;
     const face = instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       p.draw.rect(left, top, wide, tall, { radius: 3, fill: "#2c4345" });
@@ -50,11 +50,8 @@ export default {
       p.draw.rect(left, top + start, wide, long, { fill: "#1b3031", stroke: dim });
       p.draw.rect(left + 5, scene + 4, wide - 10, step - 8, { radius: 2, fill: mint + "38", stroke: mint });
       p.draw.rect(left - 5, frame, wide + 10, step, { radius: 4, fill: amber + "12", stroke: amber, strokeWidth: 2 });
-      rows.forEach(([name, value, unit], i) => {
-        p.text(name, right, line(i) + 5, low, 13, "start");
-        p.text(value == null ? "—" : unit === "%" ? `${Math.round(100 * value)} %` : `${Math.round(value)} px`, width - 14, line(i) + 5, mint, 14, "end");
-      });
+      rows.forEach(([, value, look], i) => p.number(value, { x: right, y: line(i), width: width - 12 - right, ...look }));
     });
-    return [instruments.mount(ui.fixed(width, height, face.cursor("ns-resize").onDrag(ui.action("move"), { follows: true })), {}, Object.fromEntries(rows.map(([name], i) => [name.toLowerCase(), line(i)])))];
+    return [instruments.mount(ui.fixed(width, height, face.cursor("ns-resize").onDrag(ui.action("move"), { follows: true })), {}, Object.fromEntries(rows.map(([port], i) => [port, line(i)])))];
   },
 };

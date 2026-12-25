@@ -15,6 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+const PAGE: &str = "Page value ";
 const FULL: usize = 65_536;
 const SURE: f64 = 0.05;
 const ROUNDS: usize = 4;
@@ -121,14 +122,19 @@ struct Owner {
 pub struct Devices(Arc<Owner>);
 
 pub fn part_and_device(control: &str) -> (&str, Option<&str>) {
-    match control.split_once(" on ") {
+    match control
+        .split_once(" on ")
+        .filter(|_| !control.starts_with(PAGE))
+    {
         Some((part, device)) => (part, Some(device)),
         None => (control, None),
     }
 }
 
 fn part_and_goal(control: &str) -> Option<(&str, &str)> {
-    control.split_once(" to ")
+    control
+        .split_once(" to ")
+        .filter(|_| !control.starts_with(PAGE))
 }
 
 fn stays(part: &str) -> bool {

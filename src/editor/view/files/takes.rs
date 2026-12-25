@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    browser::{Goods, PRINT},
+    *,
+};
 use crate::editor::{
     disk::{PATIENCE, is_folder},
     history::Way,
@@ -132,6 +135,7 @@ impl Editor {
         let project = self.file().map(Path::to_owned).unwrap_or_default();
         let kind = match errand {
             Errand::Film => "Films",
+            Errand::Page => "Web pages",
             _ => "Pictures",
         };
         let wish = Wish {
@@ -142,7 +146,18 @@ impl Editor {
         let shown = from.clone();
         let feeds =
             (errand == Errand::Film).then(|| self.worker.ask(move |live| live.feeds(&shown)));
-        let photo = (errand == Errand::Picture).then(|| {
+        let title = projects::title(&project);
+        let card = (errand == Errand::Page && self.pictured().as_ref() != Some(&from)).then(|| {
+            let snapshot = &self.worker.snapshot;
+            let mut nodes = snapshot.graph.nodes.iter();
+            let node = nodes.find(|node| node.id == from.node)?;
+            Some(self.worker.title(snapshot, node).to_owned())
+        });
+        let title = match card.flatten() {
+            Some(card) => format!("{title} {card}"),
+            None => title,
+        };
+        let photo = (errand != Errand::Film).then(|| {
             let from = from.clone();
             let photo = self
                 .worker
@@ -158,9 +173,13 @@ impl Editor {
         let last = self.film_length();
         let start = move || {
             let known = projects::folders(kind).into_iter();
-            let mut known = known.chain(dirs::home_dir());
+            let own = (errand == Errand::Page).then(|| projects::home::beside(kind));
+            let mut known = known.chain(own.flatten()).chain(dirs::home_dir());
             let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
-            let name = free(&folder, &projects::title(&project), &errand.suffix());
+            let name = match errand {
+                Errand::Page => title.to_lowercase().replace([' ', '/'], "-"),
+                _ => free(&folder, &title, &errand.suffix()),
+            };
             let start = Start::at(folder, name);
             let Some(feeds) = feeds else { return start };
             let feeds = feeds.recv_timeout(PATIENCE).ok().and_then(Result::ok);
@@ -169,6 +188,16 @@ impl Editor {
             start.lasting(seconds.unwrap_or(last), sound, side)
         };
         self.browse_files(wish, start, window, cx);
+        let room = (PRINT * window.scale_factor()).round() as u32;
+        if let Some((weave, going)) = (errand == Errand::Page)
+            .then(|| self.plan_web(room))
+            .flatten()
+        {
+            let held = going.try_clone().ok();
+            let plan = || weave.web(going).map(|web| Goods::Page(Arc::new(web)));
+            self.browser
+                .update(cx, |browser, cx| browser.weigh(plan, held, cx));
+        }
     }
 
     pub(in crate::editor) fn film_length(&self) -> f64 {

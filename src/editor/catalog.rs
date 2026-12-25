@@ -266,7 +266,7 @@ impl NodeKind {
     }
 }
 
-pub(super) type SearchRank = ([bool; 9], (bool, usize), bool);
+pub(super) type SearchRank = ([bool; 9], (bool, usize), usize, bool);
 
 pub(super) struct Search {
     words: Vec<String>,
@@ -338,7 +338,7 @@ impl Search {
         });
         let inside = inside.filter(|(_, own)| by_node || *own);
         inside.map(|(inside, _)| {
-            let tagged = self.tagged(&saved.tags);
+            let (tagged, missing) = (self.tagged(&saved.tags), self.missing(&name));
             let named = [
                 false,
                 inside,
@@ -346,12 +346,17 @@ impl Search {
                 true,
                 true,
                 tagged != (false, 0),
-                !self.words.iter().all(|word| name.contains(word)),
+                missing > 0,
                 !name.starts_with(&self.joined),
                 !name.contains(&self.joined),
             ];
-            (named, tagged, true)
+            (named, tagged, missing, true)
         })
+    }
+
+    fn missing(&self, name: &str) -> usize {
+        let words = self.words.iter();
+        words.filter(|word| !name.contains(&***word)).count()
     }
 
     fn tagged(&self, tags: &[String]) -> (bool, usize) {
@@ -401,7 +406,7 @@ impl Search {
         let shelf = search_key(shelf, true);
         let description = search_key(&meta.description, false);
         let (package, id) = split(&origin);
-        let tagged = self.tagged(&meta.tags);
+        let (tagged, missing) = (self.tagged(&meta.tags), self.missing(&name));
         let named = [
             far,
             inside,
@@ -409,12 +414,12 @@ impl Search {
             shelf != self.joined && package != self.joined,
             id != self.joined,
             tagged != (false, 0),
-            !self.words.iter().all(|word| name.contains(word)),
+            missing > 0,
             !name.starts_with(&self.joined),
             !name.contains(&self.joined),
         ];
         let told = description.contains(&self.phrase);
-        Some((named, tagged, !told))
+        Some((named, tagged, missing, !told))
     }
 }
 

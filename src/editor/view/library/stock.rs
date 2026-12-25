@@ -4,7 +4,7 @@ use crate::editor::{
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
 };
-use gemma::{Interface, project::Label};
+use gemma::{Interface, Metadata, project::Label};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
@@ -25,8 +25,7 @@ const ORDER: [&str; 9] = [
 pub const LOST: &str = "?";
 pub const LIKELY: &str = "!";
 const FEW: usize = 9;
-const NEAR: usize = 3;
-const ALIKE: f32 = 0.25;
+const ALIKE: f32 = 0.5;
 pub const OWN: &str = "Own";
 pub const PROJECT: &str = "Project";
 
@@ -192,23 +191,32 @@ impl Wish<'_> {
             let wares = rack.kinds.get(key).into_iter().flatten();
             let wares = wares.filter_map(|ware| Some((&ware.saved, ware.ends.as_deref()?)));
             let wares = wares.filter(|(_, ends)| better(ends, &node.interface));
-            let wares = wares.map(|(saved, ends)| (Item::key(key, saved), ends));
-            [(key.to_owned(), &node.interface)].into_iter().chain(wares)
+            let wares = wares.map(|(saved, ends)| {
+                let set = saved.cards.len() > 1;
+                (Item::key(key, saved), ends, set)
+            });
+            let plain = (key.to_owned(), &node.interface, false);
+            [plain].into_iter().chain(wares)
         });
         let groups = rack.groups.iter();
         let nodes = nodes.chain(groups.filter_map(|ware| {
             let ends = ware.ends.as_deref()?;
-            Some((Item::key("", &ware.saved), ends))
+            Some((Item::key("", &ware.saved), ends, false))
         }));
         let mut nodes: Vec<_> = nodes
-            .filter_map(|(key, node)| {
+            .filter_map(|(key, node, set)| {
+                let saves = library.get(&key).is_some_and(|kind| kind.metadata.saves);
                 let (grade, near) = want.near(node).filter(|(grade, _)| grade.likely())?;
                 let bare = want.is_bare_beside(node);
                 let aside = grade == Grade::Same && near.place > 0;
                 let shows = !aside && (grade.sure() || !want.is_media());
-                let last = !(shows && want.is_shown_by(node));
+                let last = match shows && want.is_media() && saves {
+                    true => 1,
+                    false if shows && want.is_shown_by(node) => 0,
+                    false => 2,
+                };
                 let made = !grade.sure() && key.contains('\n');
-                let place = ((near.strange, last), near.class, made, near);
+                let place = ((near.strange, last), near.class, set, made, near);
                 Some((place, bare, grade == Grade::Form, key))
             })
             .collect();
@@ -220,12 +228,12 @@ impl Wish<'_> {
             Some((home, (!loose).then(|| seat_in(groups, id).0)))
         };
         let mut turns = HashMap::new();
-        nodes.sort_by_cached_key(|((first, class, ..), _, loose, key)| {
+        nodes.sort_by_cached_key(|((first, class, set, ..), _, loose, key)| {
             let turn = turns
-                .entry((*first, *class, part(key, *loose)))
+                .entry((*first, *class, *set, part(key, *loose)))
                 .or_insert(0);
             *turn += 1;
-            (*first, *class, *turn)
+            (*first, *class, *set, *turn)
         });
         nodes.truncate(FEW);
         nodes.sort_by_key(|((last, ..), bare, ..)| (*last, *bare));
@@ -265,6 +273,7 @@ pub fn fitting(library: &Library, wish: Wish) -> usize {
 }
 
 type Place = (SearchRank, usize, usize, String, String, usize);
+type Pairs = HashSet<(char, char)>;
 
 struct Heap {
     sign: Sign,
@@ -475,28 +484,62 @@ fn tell_apart<'a>(items: impl Iterator<Item = &'a mut Item>) {
     }
 }
 
-fn pairs(text: &str) -> HashSet<(char, char)> {
-    let letters = text.chars().filter(|c| c.is_alphanumeric());
-    let letters: Vec<_> = letters.flat_map(char::to_lowercase).collect();
-    letters.windows(2).map(|two| (two[0], two[1])).collect()
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    let words = text.split(|c: char| !c.is_alphanumeric());
+    words.filter(|word| !word.is_empty()).map(str::to_lowercase)
+}
+
+fn pairs(word: &str) -> Pairs {
+    let letters: Vec<_> = [' '].into_iter().chain(word.chars()).collect();
+    let apart = |by: usize| letters.iter().zip(letters.iter().skip(by));
+    apart(1).chain(apart(2)).map(|(a, b)| (*a, *b)).collect()
+}
+
+fn alike(a: &Pairs, b: &Pairs) -> f32 {
+    let alike = a.intersection(b).count() as f32 / a.len().max(b.len()) as f32;
+    if alike < ALIKE { 0. } else { alike }
+}
+
+fn told(node: &NodeKind) -> Vec<(Pairs, f32)> {
+    let Metadata {
+        name,
+        tags,
+        description,
+        ..
+    } = &node.metadata;
+    let texts = [(name, 1.), (&tags.join(" "), 0.7), (description, 0.4)];
+    let mut told = vec![];
+    for (text, weight) in texts {
+        told.extend(words(text).map(|word| (pairs(&word), weight)));
+    }
+    told
 }
 
 pub fn near(library: &Library, wish: Wish, query: &str) -> Vec<Item> {
     let kinds = Kinds::of(library);
-    let asked = pairs(query);
     let nodes = library
         .iter()
         .filter(|(key, node)| listed(library, &kinds, key) && wish.seat(&node.interface).is_some());
-    let mut nodes: Vec<_> = nodes
-        .filter_map(|(key, node)| {
-            let name = pairs(&node.metadata.name);
-            let both = asked.intersection(&name).count() as f32;
-            let alike = both / ((asked.len() * name.len()) as f32).sqrt().max(1.);
-            (alike > ALIKE).then(|| (alike, Item::node(key, node)))
-        })
-        .collect();
-    nodes.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-    nodes.into_iter().take(NEAR).map(|(_, item)| item).collect()
+    let nodes = nodes.map(|(key, node)| (0_f32, told(node), Item::node(key, node)));
+    let mut nodes: Vec<_> = nodes.collect();
+    for asked in words(query).map(|word| pairs(&word)) {
+        let hit = |told: &[(Pairs, f32)]| {
+            let hits = told
+                .iter()
+                .map(|(word, weight)| alike(&asked, word) * weight);
+            hits.fold(0., f32::max)
+        };
+        let hits: Vec<_> = nodes.iter().map(|(_, told, _)| hit(told)).collect();
+        let few = hits.iter().filter(|hit| **hit > 0.).count().max(1);
+        let rare = (1. + hits.len() as f32 / few as f32).ln();
+        for ((score, ..), hit) in nodes.iter_mut().zip(hits) {
+            *score += rare * hit;
+        }
+    }
+    nodes.sort_by(|(a, ..), (b, ..)| b.total_cmp(a));
+    let best = nodes.first().map_or(0., |(score, ..)| *score);
+    nodes.retain(|(score, ..)| *score > best / 2.);
+    nodes.into_iter().map(|(.., item)| item).collect()
 }
 
 pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Item> {
@@ -505,9 +548,8 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
     };
     let kinds = Kinds::of(library);
     let words = |tag: &String| -> Vec<String> {
-        let words = tag.split(|c: char| !c.is_alphanumeric());
-        let words = words.filter(|word| word.chars().count() > 2);
-        words.map(str::to_lowercase).collect()
+        let words = words(tag);
+        words.filter(|word| word.chars().count() > 2).collect()
     };
     let tags = |node: &NodeKind| -> Vec<_> { node.metadata.tags.iter().map(words).collect() };
     let known = |tags: &[Vec<String>], others: &[Vec<String>]| {
@@ -717,7 +759,16 @@ mod tests {
                 "Image, Video, Sound, Model",
                 "Save",
             ),
-            ("after graphics#cel.image", "Screen, Blur, Levels", ""),
+            (
+                "after graphics#cel.image",
+                "Screen, Composite, Blur, Levels",
+                "",
+            ),
+            (
+                "before graphics#motion-blur.motion",
+                "Find Motion, Motion Map",
+                "",
+            ),
             ("after scene#distribute.places", "Instance, Render", ""),
             ("after scene#mesh.mesh", "Render, Object", ""),
             (

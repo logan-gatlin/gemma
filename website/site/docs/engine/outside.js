@@ -1,4 +1,4 @@
-import { absent, Bun } from "../../../../page/shims.js";
+import { absent, Bun, cant } from "../../../../page/shims.js";
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const nowhere = () => Object.assign(new Error("wait"), { code: "EAGAIN" });
@@ -68,7 +68,7 @@ export function outside(asset) {
     Bun: Object.assign(Object.create(Bun), {
       isMainThread: false,
       spawn([name]) {
-        const pipe = new Pipe(programs[name] ?? absent("programs"));
+        const pipe = new Pipe(programs[name] ?? absent(cant.programs));
         return { stdio: [null, null, null, pipe], kill() {}, unref() {} };
       },
       serve({ port, routes = {}, fetch }) {

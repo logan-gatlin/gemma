@@ -32,10 +32,11 @@ function unwrap(png) {
   return { width, height, data, profile };
 }
 
+const decode = globalThis[Symbol.for("gemma.image")] ?? (async (bytes, maxPixels) => unwrap(await new Bun.Image(bytes, { maxPixels }).png({ compressionLevel: 0 }).bytes()));
+
 export async function decodeImage(bytes, opaque = false) {
   try {
-    const image = new Bun.Image(bytes, { maxPixels: megapixels * 1e6 });
-    const { width, height, data, profile } = unwrap(await image.png({ compressionLevel: 0 }).bytes());
+    const { width, height, data, profile } = await decode(bytes, megapixels * 1e6);
     if (profile) toSrgb(data, profile);
     for (let at = 0; at < data.length; at += 4) {
       if (opaque) data[at + 3] = 255;

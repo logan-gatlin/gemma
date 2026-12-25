@@ -81,7 +81,7 @@ A node with `saves: true` gets a `saver`. It writes files beside everything else
 | `.mp4` | `picture` and `sound` | until `finish` |
 | `.wav` | `sound` | until `finish` |
 | `.exr` | `picture`, with all its light | one picture |
-| anything else | `text`, or `picture` for a PNG | at once |
+| anything else | `text`, or `picture` for a PNG or a JPG | at once |
 
 A file that is there already is never written over. When there is a `note.txt`, the next one is called `note 2.txt`.
 
