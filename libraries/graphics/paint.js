@@ -3,7 +3,7 @@ import { board, clip, glass, picture, slats, squareRule, view } from "./board.js
 import { bounds, caps, drawing, joins, recall } from "./drawing.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
-import { drop, grabbed, places, rgba, stopsRule } from "./stops.js";
+import { drop, grabbed, places, rgba, stopsRule, tint } from "./stops.js";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
@@ -44,7 +44,7 @@ export default {
   </svg>`,
   inputs: {
     path: input(path(), null, "The path to paint."),
-    fill: variadic(color(), [1, 0.62, 0.42], "A color for the inside; two or more make a gradient."),
+    fill: variadic(color(), tint, "A color for the inside; two or more make a gradient."),
     stroke: input(color(), [0, 0, 0], "The color of the outline."),
     thickness: input(number(), 8, "How thick the outline is."),
     dash: input(vector(2), [0, 0], "How long the dashes and the gaps between them are."),
@@ -56,6 +56,7 @@ export default {
     cap: "Flat", join: "Sharp", square: 100,
   },
   view: ["square"],
+  when: { dashOffset: ({ config, connected }) => connected.includes("dash") || config.dash[1] > 0 },
   validate: {
     gradient: choice("Linear", "Radial"), linear: vector(4), radial: vector(4),
     stops: stopsRule,
@@ -66,8 +67,8 @@ export default {
     return path && { drawing: painted(path, config, inputs, names.fill) };
   },
   actions: {
-    grade({ start, inputs, names, connected, data: { i }, dx, dy, moved }) {
-      const used = usedOf(names.fill, inputs.fill), path = connected.includes("path") ? inputs.path : example;
+    grade({ start, names, connected, data: { i }, dx, dy, moved }) {
+      const used = usedOf(names.fill, start.fill), path = connected.includes("path") ? start.path : example;
       if (used.length < 2 || i >= used.length || !closed(path) || !dx && !dy) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], long = hypot(...along);
@@ -95,6 +96,7 @@ export default {
     const values = Object.fromEntries(["stroke", "thickness", "dash", "dashOffset"].map(key => [key, ports[key].value]));
     const result = preview ? painted(path, config, { ...values, fill }, names) : context.outputs.drawing;
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
+    const ringed = !preview && !!path?.contours.every(contour => contour.closed) && values.dash?.[1] <= 0;
     const beads = [];
     let ends;
     if (graded) {
@@ -130,8 +132,8 @@ export default {
       ]),
       ui.column([
         ui.ports(face, { output: "drawing" }),
-        ui.select("gradient", { options: ["Linear", "Radial"], label: "Gradient" }),
-        ui.select("cap", { options: caps, label: "Ends" }),
+        ui.select("gradient", { options: ["Linear", "Radial"], label: "Gradient", unused: used.length < 2 || open }),
+        ui.select("cap", { options: caps, label: "Ends", unused: ringed }),
         ui.select("join", { options: joins, label: "Corners" }),
       ]),
     ], { gap: "section", align: "start" })];

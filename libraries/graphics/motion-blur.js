@@ -37,9 +37,9 @@ export default {
     return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
   },
   actions: {
-    aim({ start, inputs: { image }, dx, dy, settled }) {
+    aim({ start: { image, motion }, dx, dy, settled }) {
       if (!image || !dx && !dy) return {};
-      const [x, y] = vectors.plus(tipOf(start.motion, image), [dx, dy]), long = hypot(x, y), unit = lever.radiusOf(long, image) / long;
+      const [x, y] = vectors.plus(tipOf(motion, image), [dx, dy]), long = hypot(x, y), unit = lever.radiusOf(long, image) / long;
       return { motion: unit ? [x, -y].map(n => settled(n * unit, unit, [0])) : [0, 0] };
     },
   },

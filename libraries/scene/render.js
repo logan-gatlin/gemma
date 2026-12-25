@@ -1,7 +1,7 @@
 import { array, choice, glance, gp, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
-import { isAmbient, lightFrom, lightShape, numbered, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
+import { isAmbient, lightFrom, lightShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
@@ -65,7 +65,6 @@ export default {
     light: variadic(array(union(lightShape, literal(null))), null, "A light that shines on them.", { role: "optional" }),
     surfaceShader: input(shaderShape, null, "Your own code for how every surface looks.", { role: "override" }),
   },
-  labels: { inputs: { object: numbered("Object"), light: numbered("Light") } },
   config: { resolution: "Full" },
   validate: { resolution: choice(...Object.keys(resolutions)) },
   outputs: {

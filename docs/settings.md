@@ -103,6 +103,26 @@ What happens then depends on the way the value came.
 
 **You change the code of the node.** When an old value doesn't fit into the new code, the first value takes its place. Gemma keeps the old one aside while the project is open. Change the code back, and it is there again.
 
+## Begin with the value of an input
+
+```bench nodes/beat-length
+```
+
+Pull a cable out of an input, let go, and choose a node in the library. The new node begins with the value that the input held, so nothing changes at first.
+
+Gemma does this by itself when the node has a setting with the same name as its output, or as the input that it feeds. This node has only a tempo and gives a time. So it says how one follows from the other:
+
+```js nodes/beat-length#settingsFor
+```
+
+In front of an input that held 0.5 seconds, the tempo becomes 120.
+
+### settingsFor
+
+Gives the settings with which a node gives a certain value.
+
+Gemma asks it when the node is chosen for an input that holds a value. It gets this value as `value` and gives back settings, as an [action](hands.md#actions) does. With `null` or `{}` Gemma looks for a setting of the same name. When it throws a sentence, Gemma shows it, and the node keeps its first values. A [variant](order.md#variants) keeps the settings that it brings along.
+
 ## Settings only for the eye
 
 ```graph

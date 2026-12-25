@@ -3,7 +3,7 @@ import { dash, markup, polyline } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.js";
 import { chain } from "@gemma/graphics/drawing.js";
 import { along, at, axes, inverse, nearest, plan } from "./attachment.js";
-import { mark, start, tag, turn } from "./surface-view.js";
+import { begun, mark, tag, turn } from "./surface-view.js";
 import { rhythm, unfold } from "./unfolding.js";
 
 const { ceil, hypot, log10, max, min } = Math, { plus, times } = vectors;
@@ -24,7 +24,7 @@ function planted(faces, spot, { places, scale }) {
 
 export const actions = {
   pin(drag) {
-    const { dx, dy, settled } = drag, { mesh, spot, face, u, v, free } = start(drag);
+    const { dx, dy, settled } = drag, { mesh, spot, face, u, v, free } = begun(drag);
     if (!spot || !dx && !dy) return {};
     const { faces } = mesh, sheet = arrange(faces), { cells, sheets, index } = plan(faces), { foot, ways } = planted(faces, spot, sheet);
     const by = [dx, -dy].map(n => n / sheet.scale);
@@ -44,7 +44,7 @@ export const actions = {
     return Object.fromEntries(["across", "up"].flatMap((key, i) => free.includes(key) ? [[key, moved[i]]] : []));
   },
   turn(drag) {
-    const { mesh, spot, rotation } = start(drag);
+    const { mesh, spot, rotation } = begun(drag);
     if (!spot || rotation === null || !drag.dx && !drag.dy) return {};
     const { ways } = planted(mesh.faces, spot, arrange(mesh.faces));
     return turn(drag, ways, pointer(ways, rotation));

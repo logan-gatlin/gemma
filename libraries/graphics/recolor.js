@@ -1,5 +1,5 @@
 import { clamp, color, gp, input, instruments, mediaError, number, output, texture, ui, variadic } from "@gemma/core";
-import { colorAt, drop, inked, ramp, ramped, seeThrough, stopsRule, finer } from "./stops.js";
+import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsRule } from "./stops.js";
 import { toneOf } from "./pass.js";
 import { pass } from "./shading.js";
 import { bars, histogram } from "./tones.js";
@@ -24,15 +24,15 @@ export default {
   inputs: {
     image: input(texture(), null, "The picture to recolor.", { role: "optional" }),
     place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last."),
-    color: variadic(color(), [1, 0.62, 0.48], "A new color; the first replaces the dark parts, the last the bright ones.", { min: 2, role: "optional" }),
+    color: variadic(color(), fresh, "A new color; the first replaces the dark parts, the last the bright ones.", { min: 2, role: "optional" }),
   },
   outputs: context => ({
     image: output(texture(), "The recolored picture."),
     color: output(color(seeThrough(context) ? 4 : 3), "The color at the place."),
   }),
   labels: { inputs: { color: (i, count) => i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
-  config: { stops: {}, color0: [0, 0, 0], color1: [1, 1, 1] },
-  validate: { stops: stopsRule, color0: color(), color1: color() },
+  config: { stops: {} },
+  validate: { stops: stopsRule },
   execute(context) {
     const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
     if (!shade) return null;
@@ -41,8 +41,8 @@ export default {
       code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
   },
   actions: {
-    slide({ start, inputs, names, data: { i }, dx, moved }) {
-      const shade = shaded(inputs.color, names.color, start.stops);
+    slide({ start, names, data: { i }, dx, moved }) {
+      const shade = shaded(start.color, names.color, start.stops);
       if (!dx || !(i < shade?.used.length)) return {};
       const { used, stops } = shade, held = dx > 0 ? stops.lastIndexOf(stops[i]) : stops.indexOf(stops[i]);
       const next = moved(stops[held], dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });

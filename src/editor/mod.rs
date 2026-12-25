@@ -933,14 +933,15 @@ impl Editor {
                 }
             }
         }
-        let (mut pasted, mut fitted, note) = match &mut reply {
+        let (mut pasted, mut fitted, note, fault) = match &mut reply {
             Reply::Edited(e) => (
                 e.pasted.take(),
                 e.fitted.take(),
                 e.note.take().map(|note| *note),
+                e.fault.take(),
             ),
-            Reply::Ready { note, .. } if !self.alone => (None, None, note.take()),
-            _ => (None, None, None),
+            Reply::Ready { note, .. } if !self.alone => (None, None, note.take(), None),
+            _ => (None, None, None, None),
         };
         if let Reply::Edited(Edited { moved, .. }) = &mut reply
             && let Some((from, to)) = moved.take().map(|moved| *moved)
@@ -1088,6 +1089,9 @@ impl Editor {
         }
         if let Some(note) = note {
             self.say(self.place.filter(|_| edited), note, cx);
+        }
+        if let Some(fault) = fault {
+            self.refuse(fault);
         }
         if refresh_ports {
             self.controls

@@ -70,13 +70,13 @@ export default {
     return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
   },
   actions: {
-    pick({ start: { by }, inputs, connected, from, dx, dy }) {
-      const elements = connected.includes("textPieces") ? inputs.textPieces : specimen();
+    pick({ start, connected, from, dx, dy }) {
+      const elements = connected.includes("textPieces") ? start.textPieces : specimen();
       if (!elements?.length) return {};
       const { places, at } = still(elements), driven = connected.includes("first");
       const [a, b] = [[from.x, from.y], [from.x + dx, from.y + dy]]
-        .map(spot => elements[nearest(places, at.from(spot))][kinds[by]]);
-      const first = driven ? floor(inputs.first) : min(a[0], b[0]);
+        .map(spot => elements[nearest(places, at.from(spot))][kinds[start.by]]);
+      const first = driven ? floor(start.first) : min(a[0], b[0]);
       return { first, count: max(0, max(a[1], b[1]) - first + 1) };
     },
   },

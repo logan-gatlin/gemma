@@ -31,7 +31,7 @@ export default {
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   },
   actions: {
-    pull({ config, inputs: { image, radius, rotation }, dx, dy, moved, turned }) {
+    pull({ config, start: { image, radius, rotation }, dx, dy, moved, turned }) {
       if ([image, radius, rotation].includes(null) || !dx && !dy) return {};
       const long = lever.armOf(radius, image), old = minus(at(long, rotation), middle), { grown, angle } = polar(old, plus(old, [dx, dy]));
       return {

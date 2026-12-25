@@ -20,6 +20,7 @@ pub struct Surface {
     #[serde(default)]
     pub unused: bool,
     pub binding: Option<String>,
+    pub label: Option<String>,
     pub root: Arc<Primitive>,
 }
 

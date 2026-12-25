@@ -190,7 +190,7 @@ mod tests {
         let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
         let wrong = wrong.unwrap_err();
-        assert_eq!(wrong.text, "Color 0 takes a color, not a list of numbers.");
+        assert_eq!(wrong.text, "Color 1 takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
 
         doc.connect(port(&hold, "value"), port(&delay, "value"))

@@ -32,7 +32,6 @@ export default {
   config: { levels: {} },
   validate: { levels(levels) { if (!Object.values(levels).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } },
   inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to mix in.") },
-  labels: { inputs: { sound: "Sound" } },
   outputs: { sound: output(sound(), "All sounds together.") },
   execute({ inputs, names, config: { levels }, listen, report }) {
     const channels = inputs.sound.map((value, i) => {

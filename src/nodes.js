@@ -110,7 +110,7 @@ export default (given) => {
   });
   function tidy(sim, state) {
     pictures.tidy([{ plan: sim.plan, state }, ...[graph.live, graph.compiled].filter(Boolean)],
-      [grabbedInputs(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
+      [grabbedStart(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
   }
 
   function compile(order, entries, hz) {
@@ -322,7 +322,7 @@ export default (given) => {
       const sample = samples.get(id);
       if (sample) samples.set(id, { ...sample, raw: undefined, timed: true });
     }
-    graph.live.state = { ...state, samples, observed: undefined, previews: undefined, edited: true };
+    graph.live.state = { ...state, samples, observed: undefined, previews: undefined, before: undefined, edited: true };
     learned = true;
   }
 
@@ -378,7 +378,7 @@ export default (given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedInputs, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe } = cards;
+  const { grabbedStart, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -401,6 +401,7 @@ export default (given) => {
         const step = graph.live.plan.get(arg) ?? fail("action", "unknown node " + arg);
         return JSON.stringify(act(step, config, values, graph.live.state.tick, () => inputsOf(arg)));
       }
+      case "settingsFor": return JSON.stringify(settingsFor(graph.live.plan.get(arg), config, graph.live.state.tick));
       case "disable": {
         const step = graph.live.plan.get(arg);
         if (step) disable(step, { display: config }, true);

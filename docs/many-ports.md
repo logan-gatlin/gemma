@@ -68,7 +68,7 @@ In a `display` of your own, this makes the fields:
 ports.cost.map(({ name }) => ui.number(name))
 ```
 
-The inputs of a group for a color begin with different colors. When the first value is red, the next inputs begin with green and with blue, and then red comes again.
+`value` may also be a function, so that every input begins with a value of its own. It gets the number in the name of the input: with `i => 10 * i`, `cost2` begins with 20.
 
 ## Ports that follow a setting
 

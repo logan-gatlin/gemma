@@ -69,7 +69,6 @@ export default {
     <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
   </svg>`,
   inputs: { list: variadic(array(any()), null, "A list to join on, in order from the top.") },
-  labels: { inputs: { list: "List" } },
   outputs({ shapes, names, connected }) {
     const wired = shapes.list.map((shape, i) => connected.includes(names.list[i]) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>

@@ -1035,6 +1035,41 @@ async fn a_hidden_counter_keeps_time_when_the_requested_outputs_change() {
 }
 
 #[tokio::test]
+async fn a_node_runs_only_once_while_its_inputs_stay_and_another_one_remembers() {
+    let mut engine = library(&[]).await;
+    let nodes = [
+        (
+            "still",
+            "let runs = 0; export default { outputs: { runs: number() }, execute: () => ({ runs: ++runs }) }",
+        ),
+        (
+            "ticks",
+            "export default {
+                remembers: true, everyTick: true, outputs: { ticks: number() },
+                execute: ({ previous }) => ({ ticks: (previous?.outputs.ticks ?? 0) + 1 }),
+            }",
+        ),
+    ];
+    for (kind, source) in nodes {
+        engine.register(kind, source).await.unwrap();
+    }
+    let g = graph(
+        json!([{"id":"still","kind":"still"},{"id":"ticks","kind":"ticks"}]),
+        &[],
+    );
+    let mut live = engine.live(&g).unwrap();
+    for (time, ticks) in [(0, 1), (1, 2), (5, 6)] {
+        live.refresh_at(&["still".into(), "ticks".into()], ms(time))
+            .unwrap();
+        let results = live.results();
+        assert_eq!(
+            [&results["still"]["runs"], &results["ticks"]["ticks"]],
+            [1, ticks]
+        );
+    }
+}
+
+#[tokio::test]
 async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
     let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), ms(120)).unwrap();
     engine

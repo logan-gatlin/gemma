@@ -64,6 +64,7 @@ The color of the sign, written as `"#ffb45f"`.
 | `when` | when a port or a setting is of use | [Ports in any number](many-ports.md#when) |
 | `config` | the settings and their first values | [Settings](settings.md) |
 | `validate` | what a setting may be | [Settings](settings.md#validate) |
+| `settingsFor` | the settings with which it gives a certain value | [Settings](settings.md#settingsfor) |
 | `view` | the settings that change only the look of the face | [Settings](settings.md#view) |
 | `execute` | the work | [Execute](execute.md) |
 | `remembers` | whether it knows its last run | [Memory](memory.md) |

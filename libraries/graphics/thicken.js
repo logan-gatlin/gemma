@@ -50,7 +50,7 @@ export default {
     return { image: amount ? spread(image, amount) : image };
   },
   actions: {
-    pull({ start: { amount }, inputs: { image }, dx, moved }) {
+    pull({ start: { image, amount }, dx, moved }) {
       if (!image) return {};
       const reach = reachOf(amount, image);
       return { amount: moved(amount, dx, way => amountOf(reach + way, image), { stops: [0] }) };

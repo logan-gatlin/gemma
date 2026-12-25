@@ -45,11 +45,11 @@ export default {
     return { path: cut(inputs.path, inputs, config.contours) };
   },
   actions: {
-    pull({ config, start: { contours, square }, inputs: first, connected, data: key, dx, dy, settled }) {
+    pull({ config, start: first, connected, data: key, dx, dy, settled }) {
       const path = connected.includes("path") ? first.path : practice;
-      const line = path && railOf(path, contours);
+      const line = path && railOf(path, first.contours);
       if (!line || !dx && !dy || keys.some(key => first[key] === null)) return {};
-      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square });
+      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square: first.square });
       const place = pull(line, standing(line, first)[key], standing(line, now)[key], [dx, dy], scale), unit = 1 / (line.length * scale);
       if (key === "offset") return { offset: settled(place - (first.start + first.end) / 2, unit, 1) };
       const value = settled(place - first.offset, unit, 1), other = key === "start" ? "end" : "start", wall = first[other];
@@ -93,7 +93,7 @@ export default {
       ui.number("start", share),
       ui.number("end", share),
       ui.number("offset", { format: "percentage" }),
-      ui.select("contours", { options: orders, label: "Contours" }),
+      ui.select("contours", { options: orders, label: "Contours", unused: path !== practice && path?.contours.length === 1 }),
     ];
   },
 };

@@ -21,9 +21,9 @@ export default {
     return stream === null ? null : { x: config.place + stream };
   },
   actions: {
-    row({ start, inputs, now, dx, moved }) {
-      const x = moved(start.place + inputs.stream, dx, 1 / scale, { min: -1, max: 1 });
-      return { place: x - now().stream };
+    row({ start, inputs, dx, moved }) {
+      const x = moved(start.place + start.stream, dx, 1 / scale, { min: -1, max: 1 });
+      return { place: x - inputs.stream };
     },
   },
   display({ outputs: { x } }) {

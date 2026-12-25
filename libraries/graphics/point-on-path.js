@@ -80,8 +80,8 @@ export default {
     return { position, tangent, normal, transform: place && frame(place), distance, length };
   },
   actions: {
-    ride({ config, start, inputs, connected, dx, dy, settled }) {
-      const path = connected.includes("path") ? inputs.path : practice;
+    ride({ config, start, connected, dx, dy, settled }) {
+      const path = connected.includes("path") ? start.path : practice;
       const { line, length } = path ? survey(path, null) : {};
       if (!length || !dx && !dy) return {};
       const { scale } = view({ ...sheet, square: start.square });

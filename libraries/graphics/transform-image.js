@@ -70,19 +70,19 @@ export default {
     return { image: same ? image : place(image, through, edges) };
   },
   actions: {
-    move({ start: { transform }, inputs: { image }, dx, dy, moved }) {
+    move({ start: { image, transform }, dx, dy, moved }) {
       if (!image) return {};
       const ways = [dx, -dy], unit = 1 / frameOf(image).scale;
       return { transform: { ...transform, origin: transform.origin.map((n, i) => moved(n, ways[i], unit, { stops: [0] })) } };
     },
-    grow({ start: { transform }, inputs: { image }, data: { i }, dx, dy, moved }) {
+    grow({ start: { image, transform }, data: { i }, dx, dy, moved }) {
       const old = hypot(...transform.x);
       if (!image || !old || !dx && !dy) return {};
       const { middle, pins } = stage(image, transform), arm = pins[i].map((n, k) => n - middle[k]), length = hypot(...arm);
       const size = moved(old, (dx * arm[0] + dy * arm[1]) / length, old / length, { stops: [1], min: 0.01 });
       return { transform: shaped(transform, axis => axis.map(n => n * size / old)) };
     },
-    turn({ start: { transform }, inputs: { image }, dx, dy, settled }) {
+    turn({ start: { image, transform }, dx, dy, settled }) {
       if (!image || !dx && !dy) return {};
       const { middle, knob } = stage(image, transform), arm = minus(knob, middle), old = angleOf(transform);
       const [from, to] = [arm, plus(arm, [dx, dy])].map(([x, y]) => atan2(-y, x) * 180 / PI);

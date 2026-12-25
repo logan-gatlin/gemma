@@ -68,9 +68,9 @@ export default {
   },
   actions: {
     move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
-    resize({ start: { align, weight, square }, inputs, connected, dx, dy, moved }) {
-      const { size, position } = inputs, text = inputs.text || (connected.includes("text") ? "" : specimen);
-      const [x, y] = corner(typeset({ ...inputs, text, align, weight }), align, position), length = hypot(x, y);
+    resize({ start, connected, dx, dy, moved }) {
+      const { size, position, align, square } = start, text = start.text || (connected.includes("text") ? "" : specimen);
+      const [x, y] = corner(typeset({ ...start, text }), align, position), length = hypot(x, y);
       return length ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
     },
   },

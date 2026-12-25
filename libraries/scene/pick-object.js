@@ -3,7 +3,7 @@ import { mount, thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
 import { sized } from "./portrait.js";
-import { lightFrom, numbered, standard, thingsOf, thingsShape } from "./shapes.js";
+import { lightFrom, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, plain } from "./view.js";
 
 const pane = 284, glass = 176, line = instruments.jack, white = [1, 1, 1];
@@ -37,7 +37,7 @@ export default {
     position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
     windowSize: input(vector(2), null, "The size of the window that the position belongs to.", { role: "optional" }),
   },
-  labels: { inputs: { object: numbered("Object") } },
+  labels: { inputs: { object: (i, count) => count > 1 ? "Object " + i : "Object" } },
   outputs: {
     object: output(number(), "Which object lies under the point, counted from 0."),
     copy: output(number(), "Which copy of that object lies under the point, counted from 0."),

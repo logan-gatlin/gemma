@@ -61,7 +61,7 @@ export default {
   validate: { kind: choice(...kinds) },
   inputs: ({ config }) => ({ in: config.kind === "Vector" ? variadic(number(), 0, "One number of the vector.", { min: 2 })
     : variadic(any(), null, "One item of the list.") }),
-  labels: ({ config }) => ({ title: config.kind, inputs: { in: config.kind === "Vector" ? axisOf : "Item" }, outputs: { value: config.kind } }),
+  labels: ({ config }) => ({ title: config.kind, inputs: { in: config.kind === "Vector" ? axisOf : (i, count) => count > 1 ? "Item " + i : "Item" }, outputs: { value: config.kind } }),
   outputs({ shapes, names, connected, config }) {
     const count = shapes.in.length;
     const value = config.kind === "Vector" ? vector(count) : array(itemShape(shapes.in, names.in, connected), count);

@@ -7,9 +7,7 @@ export default {
   config: { tempo: 90 },
   outputs: { seconds: output(number(), "The time from one beat to the next.") },
   execute: ({ config }) => ({ seconds: 60 / config.tempo }),
-  actions: {
-    take: ({ value }) => (value > 0 ? { tempo: 60 / value } : {}),
-  },
+  settingsFor: ({ value }) => (value > 0 ? { tempo: 60 / value } : null),
   display({ outputs }) {
     return [
       ui.number("tempo", { unit: "/min", min: 1, max: 600, step: 1 }),

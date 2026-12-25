@@ -81,9 +81,9 @@ export default {
     return { numbers: spread(from, to, count) };
   },
   actions: {
-    pull({ inputs, dx, moved, data: name }) {
-      const [low, high] = scaleOf(inputs.from, inputs.to).ends;
-      return { [name]: moved(inputs[name], dx, (high - low) / room) };
+    pull({ start, dx, moved, data: name }) {
+      const [low, high] = scaleOf(start.from, start.to).ends;
+      return { [name]: moved(start[name], dx, (high - low) / room) };
     },
   },
   display(context) {

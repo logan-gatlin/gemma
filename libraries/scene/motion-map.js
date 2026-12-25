@@ -1,7 +1,7 @@
 import { boolean, createTexture, input, instruments, mediaError, output, texture, ui, variadic, vectors } from "@gemma/core";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.js";
 import { finder, thingRows } from "./panels.js";
-import { numbered, thingsOf, thingsShape } from "./shapes.js";
+import { thingsOf, thingsShape } from "./shapes.js";
 import { shiftsOf } from "./shifts.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
 
@@ -74,7 +74,6 @@ export default {
     objectMap: input(texture(), null, "The object map that Render made with the same camera and objects."),
     reset: input(boolean(), null, "Forgets what was visible before while this is on.", { role: "optional" }),
   },
-  labels: { inputs: { object: numbered("Object") } },
   outputs: {
     motionMap: output(texture(), "How far and which way each pixel moved."),
     seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),

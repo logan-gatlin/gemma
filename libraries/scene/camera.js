@@ -40,18 +40,18 @@ const tidy = (place, square) => {
 };
 
 function slide(key, along) {
-  return ({ start, inputs, now, connected, dx, dy, moved }) => {
+  return ({ start, inputs, connected, dx, dy, moved }) => {
     if (!dx && !dy) return {};
-    const { square } = ruled(start.square, settingsOf(inputs, connected)), way = [dx, -dy, dy];
-    const { orbit, target } = inputs, spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
+    const { square } = ruled(start.square, settingsOf(start, connected)), way = [dx, -dy, dy];
+    const { orbit, target } = start, spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
     const place = spins ? turned(start[key], orbit, target) : [...start[key]];
     for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
-    return { [key]: spins ? tidy(turned(place, -(now().orbit ?? orbit), target), square) : place, square: instruments.ruling(square, needed(place)).square };
+    return { [key]: spins ? tidy(turned(place, -(inputs.orbit ?? orbit), target), square) : place, square: instruments.ruling(square, needed(place)).square };
   };
 }
 
-function orbit({ inputs, now, connected, dx, dy }) {
-  const { position, target, up } = settingsOf(inputs, connected);
+function orbit({ start, inputs, connected, dx, dy }) {
+  const { position, target, up } = settingsOf(start, connected);
   if (!dx && !dy || !target) return {};
   const offset = minus(position, target), distance = Math.hypot(...offset);
   if (!distance) return {};
@@ -62,7 +62,7 @@ function orbit({ inputs, now, connected, dx, dy }) {
   const flat = distance * Math.cos(height);
   const place = target.map((n, i) =>
     n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i]);
-  return { position: tidy(turned(place, -(now().orbit ?? inputs.orbit), target), distance / 10) };
+  return { position: tidy(turned(place, -(inputs.orbit ?? start.orbit), target), distance / 10) };
 }
 
 function body(p, x, y, heading, driven) {

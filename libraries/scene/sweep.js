@@ -17,12 +17,12 @@ const empty = connected => !connected.includes("path") && !connected.includes("p
 const solids = kept((profile, path, divisions, join, start, end, rotation) =>
   sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), rotation), 2);
 
-const slide = name => ({ start, config, connected, inputs, dx, dy, settled }) => {
-  const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : inputs;
+const slide = name => ({ start, config, connected, dx, dy, settled }) => {
+  const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : start;
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
-  const { at, right, up } = lookAt({ ...start, curveSteps: inputs.curveSteps }, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
-  const ends = { start: clamp(inputs.start ?? 0), end: clamp(inputs.end ?? 1) };
+  const { at, right, up } = lookAt(start, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
+  const ends = { start: clamp(start.start ?? 0), end: clamp(start.end ?? 1) };
   const spots = { start: spot(ends.start), end: spot(ends.end) };
   let held = name;
   if (!["start", "end"].some(key => connected.includes(key)) && hypot(spots.start[0] - spots.end[0], spots.start[1] - spots.end[1]) < 4) {

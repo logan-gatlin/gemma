@@ -48,8 +48,8 @@ function armOf(kind, { count, rows, items, spacing, radius, rotation }) {
 const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "rotation"])
   .every(key => connected.includes(key));
 
-function drag({ start, inputs: { items, ...inputs }, connected, dx, dy, data: { square } }) {
-  const now = { ...start, ...inputs, ...connected.includes("items") && { items } };
+function drag({ start: { items, ...start }, connected, dx, dy, data: { square } }) {
+  const now = { ...start, ...connected.includes("items") && { items } };
   if (!dx && !dy || [...keys, "items"].some(key => now[key] === null)) return null;
   Object.assign(now, sized(start.layout, now));
   const unit = square / pitch, at = position => flatten[start.plane](originOf(position, start.plane));

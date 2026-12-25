@@ -478,7 +478,12 @@ impl Editor {
             _ => {
                 let key = widget.binding();
                 let key = key.filter(|key| !card.spec.inputs.contains_key(*key));
-                area.child(instruments::blank(key.map(words::capital), scale))
+                let word = key.map(|key| {
+                    widget
+                        .label()
+                        .map_or_else(|| words::capital(key), str::to_owned)
+                });
+                area.child(instruments::blank(word, scale))
             }
         }
     }

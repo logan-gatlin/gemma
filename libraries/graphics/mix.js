@@ -40,7 +40,6 @@ export default {
     weights: input(array(number()), null, "How much of each color goes in, instead of the faders.", { role: "optional" }),
   },
   outputs: context => context.shapes.color.length ? { mixed: output(color(seeThrough(context) ? 4 : 3), "The mixed color.") } : {},
-  labels: { inputs: { color: "Color" } },
   execute(context) {
     const { inputs, names, config } = context, wired = context.connected.includes("weights");
     if (wired && inputs.weights === null) return null;
@@ -58,8 +57,8 @@ export default {
     return { mixed: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
   },
   actions: {
-    fade({ start: { weights }, inputs, names: { color: names }, data: at, dx, moved }) {
-      const shares = sharesOf(inputs.color, names, weights);
+    fade({ start: { weights, color }, names: { color: names }, data: at, dx, moved }) {
+      const shares = sharesOf(color, names, weights);
       if (!dx || shares[at] === null) return {};
       const share = moved(shares[at], dx, 1 / instruments.faderTravel, { min: 0, max: 1 }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
       return { weights: Object.fromEntries(names.map((other, i) => [other, shares[i] === null ? weights[other] ?? 1

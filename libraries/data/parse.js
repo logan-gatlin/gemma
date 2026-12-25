@@ -64,7 +64,7 @@ export default {
     return [
       instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
       ui.select("form", { options: ["Auto", ...forms] }),
-      ...csv ? [ui.select("names", { label: "First row", labels: ["Values", "Names"], from: titled, action: "title" })] : [],
+      ui.select("names", { label: "First row", labels: ["Values", "Names"], from: !!titled, action: "title", unused: !csv }),
     ];
   },
 

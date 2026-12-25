@@ -13,12 +13,12 @@ function draw(shape, values) {
   return Object.values(values).includes(null) ? null : { contours: [shapes[shape](values)] };
 }
 
-const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
-  if (!dx && !dy || !inputs.position) return {};
+const pull = side => ({ start, connected, dx, dy, moved }) => {
+  if (!dx && !dy || !start.position) return {};
   const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], size = {}, ways = [dx, -dy];
   ["width", "height"].forEach((key, axis) => {
     if (connected.includes(key)) return;
-    const middle = inputs.position[axis], half = side * start[key] / 2;
+    const middle = start.position[axis], half = side * start[key] / 2;
     const end = moved(middle + half, ways[axis], start.square / pitch);
     const other = connected.includes("position") ? 2 * middle - end : middle - half;
     position[axis] = tidy((end + other) / 2);

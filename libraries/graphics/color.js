@@ -40,14 +40,14 @@ export default {
     const color = instruments.joinColor(mixed(hue, saturation, brightness));
     return { color: alpha ? [...color, clamp(opacity)] : color };
   },
+  settingsFor: ({ value }) => Array.isArray(value) ? settings(instruments.splitColor(value)) : null,
   actions: {
-    take: ({ value }) => Array.isArray(value) ? settings(instruments.splitColor(value)) : {},
     type({ text, config }) {
       const [r, g, b, a] = instruments.readHex(text), { hue, saturation, value } = instruments.splitColor([r, g, b]);
       return { ...settings({ hue: saturation ? hue : config.hue / 360, saturation: value ? saturation : config.saturation, value }), ...(a !== undefined && { alpha: true, opacity: a }) };
     },
     turn(event) {
-      const { connected, inputs, data: part } = event, held = parts.map(key => inputs[key]);
+      const { connected, start, data: part } = event, held = parts.map(key => start[key]);
       const spot = held.every(Number.isFinite) && instruments.moveColor(mixed(...held), event, part, connected.includes("hue") ? held[0] / 360 : undefined);
       return spot ? settings(spot) : {};
     },

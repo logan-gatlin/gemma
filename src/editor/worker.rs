@@ -373,6 +373,7 @@ pub struct Edited {
     pub shut: Option<Box<super::Socket>>,
     pub seated: Option<Box<(WireSource, Option<gemma::Connection>)>>,
     pub note: Option<Box<Note>>,
+    pub fault: Option<Refusal>,
     pub error: Option<Refusal>,
 }
 
@@ -658,7 +659,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         let seated = card.and_then(|card| match doc.plug(&wire, card) {
             Ok(end) => {
                 if matches!(wire, WireSource::EmptyInput(_)) {
-                    doc.keep_value(&end);
+                    edited.fault = doc.keep_value(&end).err();
                 }
                 Some(end)
             }

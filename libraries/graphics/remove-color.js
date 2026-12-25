@@ -119,7 +119,7 @@ export default {
       buffers: [Float32Array.of(...key, clamp(tolerance), ...order, max(hard, softness), lean, full, tinted, 0)] });
   },
   actions: {
-    pick({ inputs: { image }, x, y }) {
+    pick({ start: { image }, x, y }) {
       const seen = image && glance(image);
       if (!seen) return {};
       const { width, height, data } = seen, [across, up] = gp.fit(seen, face, 5).from([x, y]);
@@ -132,7 +132,7 @@ export default {
       }
       return sum[3] ? { color: sum.slice(0, 3).map(n => round(1000 * n / sum[3] / 255) / 1000) } : {};
     },
-    slide({ inputs: { tolerance, softness }, connected, from, dx, moved }) {
+    slide({ start: { tolerance, softness }, connected, from, dx, moved }) {
       if (!dx || tolerance === null || softness === null) return {};
       const ends = { tolerance: [tolerance, 1], softness: [tolerance + softness, 0] };
       const away = key => hypot(room.x + clamp(ends[key][0]) * room.w - from.x, (room.y + ends[key][1] * room.h - from.y) / 2);

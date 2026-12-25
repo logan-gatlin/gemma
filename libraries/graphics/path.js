@@ -92,8 +92,8 @@ export default {
   },
   actions: {
     draw(event) {
-      const { inputs, from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
-      const { order, points, own } = present(wired ? inputs.points ?? [] : event.start.points, event.start), n = points.length;
+      const { from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
+      const { order, points, own } = present(event.start.points ?? [], event.start), n = points.length;
       const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected) };
       const contour = curve(start, points), at = view({ ...paper, square: start.square }), unit = start.square / pitch;
       const place = [from.x, from.y], still = !dx && !dy, held = grab(start, contour, place, at);

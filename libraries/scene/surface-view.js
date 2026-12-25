@@ -209,8 +209,8 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
   return ui.fixed(width, height, board);
 }
 
-export function start({ inputs, connected }) {
-  const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), { face, across: u, up: v, rotation } = inputs;
+export function begun({ start, connected }) {
+  const mesh = connected.includes("mesh") ? start.mesh : previewBox(), { face, across: u, up: v, rotation } = start;
   const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null;
   return { mesh, spot, face, u, v, rotation, free: ["face", "across", "up"].filter(key => !connected.includes(key)) };
 }
@@ -265,7 +265,7 @@ function struck(scene, faces, hand, only) {
 export const actions = height => ({
   look: lookAround,
   pin(drag) {
-    const { start: { view }, dx, dy, settled } = drag, { mesh, spot, face, free } = start(drag), placed = spot && pose(mesh, spot, 0);
+    const { start: { view }, dx, dy, settled } = drag, { mesh, spot, face, free } = begun(drag), placed = spot && pose(mesh, spot, 0);
     if (!placed || !dx && !dy) return {};
     const scene = stage(mesh, view, height), hand = plus(scene.on(placed.origin).slice(0, 2), [dx, -dy]);
     const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
@@ -274,7 +274,7 @@ export const actions = height => ({
     return Object.fromEntries(free.map(key => [key, found[key]]));
   },
   turn(drag) {
-    const { mesh, spot, rotation } = start(drag), [flat, now] = spot && rotation !== null ? [0, rotation].map(angle => pose(mesh, spot, angle)) : [];
+    const { mesh, spot, rotation } = begun(drag), [flat, now] = spot && rotation !== null ? [0, rotation].map(angle => pose(mesh, spot, angle)) : [];
     if (!flat || !drag.dx && !drag.dy) return {};
     const { look } = stage(mesh, drag.start.view, height), [x, y] = [flat.x, flat.y].map(look);
     return turn(drag, [x[0], x[1], y[0], y[1]], times(look(now.x), arm));

@@ -62,7 +62,7 @@ export default {
     return { level: levels(heard, [min(low, high), max(low, high)])[0] };
   },
   actions: {
-    slide({ connected, inputs: values, from, dx, moved }) {
+    slide({ connected, start: values, from, dx, moved }) {
       if (keys.some(key => values[key] === null)) return {};
       const press = (from.x - room.x) / room.w, places = keys.map(key => part(values[key]));
       const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1, long = abs(places[1] - places[0]);

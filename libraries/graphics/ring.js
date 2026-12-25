@@ -23,7 +23,7 @@ export function heads(p, [x, y], out, along, across) {
     p.head(x + 9 * cos(angle), y + 9 * sin(angle), angle, instruments.amber);
 }
 
-export function pull({ start: { radius }, inputs: { image }, dx, moved }) {
+export function pull({ start: { image, radius }, dx, moved }) {
   const long = beam.armOf(radius, image);
   return { radius: moved(radius, dx, way => beam.radiusOf(long + way, image)) };
 }

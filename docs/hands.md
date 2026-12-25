@@ -64,9 +64,9 @@ Pull the boat. It goes with your pointer, although the stream carries it on.
 ```js nodes/boat#row
 ```
 
-The boat is at `place` plus `stream`. `inputs` holds the values as they were when the pull began, just as `start` does for the settings. So `start.place + inputs.stream` is where you took the boat, and `moved` adds the way of the hand.
+The boat is at `place` plus `stream`. `start` holds both as they were when the pull began, the setting and the value from the cable. So `start.place + start.stream` is where you took the boat, and `moved` adds the way of the hand.
 
-[`now()`](#actions) gives the inputs as they are at this moment. The action subtracts the stream of this moment, and what is left is the new `place`.
+`inputs` holds what comes in at this moment. The action subtracts the stream of this moment, and what is left is the new `place`.
 
 ## Everything about an action
 
@@ -88,9 +88,8 @@ One pull is one step for "Undo", however long it is.
 | `dx`, `dy` | how far it has come since the pull began |
 | `from` | where it was when the pull began, as `{ x, y }` |
 | `config` | the settings as they are now |
-| `start` | the settings as they were when the pull began |
-| `inputs` | the values on the inputs as they were when the pull began, also those that come over a cable |
-| [`now`](#when-something-else-moves-it-too) | a function that gives these values as they are at this moment |
+| `inputs` | the values on the inputs as they are now |
+| `start` | the settings and the inputs as they were when the pull began, also what came over a cable |
 | `connected` | the names of the inputs with a cable |
 | `names` | the names of the inputs in every [group](many-ports.md#names) |
 | `data` | what [`ui.action`](#ui-action-name-data) was given |
@@ -278,26 +277,6 @@ Gives an action that opens a small popup beside the thing that was pressed.
 
 ```js nodes/crayon#choice
 ```
-
-## Begin with the value of an input
-
-```bench nodes/beat-length
-```
-
-Pull a cable out of an input, let go, and choose a node in the library. The new node begins with the value that the input held, so nothing changes at first.
-
-Gemma does this by itself when the node has a setting with the same name as its output, or as the input that it feeds. This node has only a tempo and gives a time. So it says how one follows from the other:
-
-```js nodes/beat-length#actions
-```
-
-In front of an input that held 0.5 seconds, the tempo becomes 120.
-
-### take
-
-The action that sets a new node so that it gives the value of the input for which it was chosen.
-
-It gets this value as `value` and gives back settings, like every action. It runs only when Gemma has found no place for the value. A [variant](order.md#variants) keeps the settings that it brings along.
 
 ## Keep the scale still
 

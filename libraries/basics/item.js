@@ -35,8 +35,8 @@ export default {
   outputs: ({ shapes }) => ({ item: output(itemOf(shapes.list), "The item at that index.") }),
   execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {
-    roll({ start, inputs, connected, data: { pitch }, dx }) {
-      const list = connected.includes("list") ? inputs.list : example;
+    roll({ start, connected, data: { pitch }, dx }) {
+      const list = connected.includes("list") ? start.list : example;
       return !dx || !list?.length ? {} : { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx / pitch))) };
     },
   },

@@ -1449,7 +1449,7 @@ async fn a_hand_moves_by_round_steps_and_lets_go_of_what_it_no_longer_names() {
 }
 
 #[tokio::test]
-async fn a_drag_knows_where_it_began_and_what_came_in_at_that_moment() {
+async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
     let mut engine = editor();
     engine
         .register("number", common::library_node("number"))
@@ -1460,7 +1460,7 @@ async fn a_drag_knows_where_it_began_and_what_came_in_at_that_moment() {
             "pad",
             r#"export default {
                 inputs: { level: input(number(), 5), free: input(number(), 7) }, config: { seen: [] },
-                actions: { move: ({ from, inputs, x }) => ({ seen: [from, inputs.level, inputs.free, x] }) },
+                actions: { move: ({ from, start, inputs, x }) => ({ seen: [from, start.level, inputs.level, start.free, x] }) },
             }"#,
         )
         .await
@@ -1478,14 +1478,14 @@ async fn a_drag_knows_where_it_began_and_what_came_in_at_that_moment() {
         json!(live.ui_action("d", "move", &event).unwrap())["seen"].clone()
     };
     let pressed = drag(&mut live, 0.5, 0., true);
-    assert_eq!(pressed, json!([{"x":0.5,"y":0.25}, 1, 7, 0.5]));
+    assert_eq!(pressed, json!([{"x":0.5,"y":0.25}, 1, 1, 7, 0.5]));
     graph.nodes[0].config.insert("value".into(), json!(2));
     live.update(&graph).unwrap();
     live.refresh(&ids).unwrap();
     let moved = drag(&mut live, 0.75, 0.25, false);
-    assert_eq!(moved, json!([{"x":0.5,"y":0.25}, 1, 7, 0.75]));
+    assert_eq!(moved, json!([{"x":0.5,"y":0.25}, 1, 2, 7, 0.75]));
     let again = drag(&mut live, 0.1, 0., true);
-    assert_eq!(again, json!([{"x":0.1,"y":0.25}, 2, 7, 0.1]));
+    assert_eq!(again, json!([{"x":0.1,"y":0.25}, 2, 2, 7, 0.1]));
 }
 
 #[tokio::test]

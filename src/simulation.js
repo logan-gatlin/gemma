@@ -264,7 +264,7 @@ export default (api) => {
           }
           return;
         }
-        const old = (state.observed ?? state.previews)?.get(step.id) ?? committed;
+        const old = (state.observed ?? state.previews)?.get(step.id) ?? committed ?? state.before?.get(step.id);
         if (changed(step, samples, clock.tick, old)) {
           samples.set(step.id, evaluate(step, read(step, samples), old, clock, strict, { edited }));
         } else if (old !== committed) {
@@ -272,7 +272,7 @@ export default (api) => {
         }
       });
       state.observed = samples;
-      state.previews = undefined;
+      state.previews = state.before = undefined;
     }
 
     continuous(groups, samples) {
@@ -322,6 +322,7 @@ export default (api) => {
         if (committed?.(state.samples, state.tick / hz)) break;
       }
       if (steps) {
+        state.before = observe ? state.observed ?? state.previews ?? state.before : undefined;
         state.observed = state.previews = undefined;
       }
       if ((observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)

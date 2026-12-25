@@ -80,15 +80,15 @@ export default {
     return { image: `${points}` === `${own(image.texture)}` ? image : pinned(image, points) };
   },
   actions: {
-    pull({ start, inputs: { image }, data: { i }, dx, dy, moved }) {
+    pull({ start: { image, corners }, data: { i }, dx, dy, moved }) {
       if (!image || !dx && !dy) return { selected: i };
-      const points = cornersOf(start.corners, image.texture), home = own(image.texture)[i], unit = 1 / frameOf(image).scale;
+      const points = cornersOf(corners, image.texture), home = own(image.texture)[i], unit = 1 / frameOf(image).scale;
       return { selected: i, corners: points.with(i, [dx, -dy].map((way, k) => moved(points[i][k], way, unit, { stops: [home[k]] }))) };
     },
-    move({ start, inputs: { image }, dx, dy, moved }) {
+    move({ start: { image, corners }, dx, dy, moved }) {
       if (!image || !dx && !dy) return {};
       const by = [dx, -dy].map(way => moved(0, way, 1 / frameOf(image).scale));
-      return { corners: cornersOf(start.corners, image.texture).map(point => point.map((n, i) => n + by[i])) };
+      return { corners: cornersOf(corners, image.texture).map(point => point.map((n, i) => n + by[i])) };
     },
     place({ config, inputs: { image }, path: [i, axis], value }) {
       const points = cornersOf(config.corners, image?.texture);

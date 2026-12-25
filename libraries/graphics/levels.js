@@ -37,7 +37,7 @@ export default {
     return { image: pass({ size: image, inputs: { image, black, span: spanOf(black, white), gamma: curved(gamma) }, code }) };
   },
   actions: {
-    slide({ connected, inputs: values, from, dx, moved }) {
+    slide({ connected, start: values, from, dx, moved }) {
       const free = keys.filter(key => !connected.includes(key));
       if (!dx || keys.some(key => values[key] === null)) return {};
       const places = placesOf(values), press = (from.x - room.x) / room.w;

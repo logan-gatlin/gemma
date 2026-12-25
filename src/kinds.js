@@ -56,18 +56,19 @@ export default (api) => {
   }]));
   const shut = (config, hidden) => freezeTree(Object.isFrozen(config) ? config : Object.defineProperties(config, hidden));
 
+  const portOf = (given, path) => given?.variadic && typeof given.value === "function"
+    ? { ...snapshot({ ...given, value: null }, path), value: given.value } : snapshot(given, path);
+
   function declaration(value, key) {
     if (typeof value === "function") return value;
-    if (key === "display") {
-      if (!Array.isArray(value)) fail(key, "expected an array of widgets or a function");
-    } else record(value, key);
-    const data = snapshot(value, key);
+    if (key === "display" && !Array.isArray(value)) fail(key, "expected an array of widgets or a function");
+    const data = key === "display" ? snapshot(value, key) : mapRecord(value, key, portOf);
     return () => data;
   }
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -118,8 +119,7 @@ export default (api) => {
     return { ports, roles, words };
   }
 
-  const isColor = kind => kind.name === "color" || !!kind.union?.some(isColor);
-  const numbered = ({ kind, value }, i) => Array.isArray(value) && isColor(kind) ? [...value.slice(0, 3).map((_, k) => value[(k + 2 * i) % 3]), ...value.slice(3)] : value;
+  const begun = (value, i) => typeof value === "function" ? value(i) : value;
 
   function inputRoles(ports, groups, locals, stated, owners, unused) {
     const roles = Object.create(null);
@@ -148,14 +148,15 @@ export default (api) => {
     return () => fixed;
   }
 
+  const rowOf = (name, i, count) => count > 1 ? `${name} ${i + 1}` : name;
+
   function printLabels(stated, ports, groups = {}) {
     const labels = Object.create(null);
     const print = key => typeof stated[key] === "string" ? stated[key] : sentence(key) || key;
     for (const key of [...Object.keys(ports), ...Object.keys(groups)]) labels[key] = print(key);
     for (const [key, { members }] of Object.entries(groups)) {
       members.forEach((name, i) => {
-        const place = members.length > 1 ? " " + i : "";
-        labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : print(key) + place;
+        labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : rowOf(print(key), i, members.length);
       });
     }
     return labels;
@@ -202,6 +203,7 @@ export default (api) => {
       view = [],
       preview,
       lasts,
+      settingsFor,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
     if (typeof description !== "string") fail("description", "expected a string");
@@ -223,6 +225,8 @@ export default (api) => {
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
     if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
+    if (settingsFor !== undefined && typeof settingsFor !== "function")
+      fail("settingsFor", "expected a function that gives the settings for a value, such as ({ value }) => ({ size: value })");
     if (connect !== undefined) {
       if (typeof connect !== "function") fail("connect", "expected a function");
       if (remembers || everyTick || delay !== undefined) fail("connect", "a live connection goes without remembers, everyTick and delay. Keep what you need in a variable inside connect");
@@ -281,7 +285,7 @@ export default (api) => {
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, accent, delay, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, settingsFor, accent, delay, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick, remembers,
     });
@@ -314,7 +318,7 @@ export default (api) => {
       for (const [key, { kind, value, held, many }] of Object.entries(splitPorts(declared, "inputs", lenient).ports)) {
         if (many) names[key] = [];
         if (kind) inputs[key] = kind;
-        if (held) try { config[key] = snapshot(value, key); } catch {}
+        if (held) try { config[key] = snapshot(many ? begun(value, 0) : value, key); } catch {}
       }
     } catch {}
     try {
@@ -445,15 +449,15 @@ export default (api) => {
     for (const name of Object.keys(others))
       if (!def.open && !many.some(key => declared[key].held && memberOf(key)(name))) fail(`config.${name}`, "unknown option");
     const ports = Object.create(null), groups = Object.create(null), locals = Object.create(null), settings = {};
-    function open(name, { kind, value, held }, rule = def.rules[name]) {
+    function open(name, { kind, value, held }, rule = def.rules[name], called = name) {
       ports[name] = kind;
       if (!held) return;
       if (!Object.hasOwn(fixed, name)) {
-        let own = suited(kind, snapshot(value, name), name);
-        if (Object.hasOwn(others, name)) try { own = suited(kind, others[name], name); } catch (error) {
+        let own = suited(kind, snapshot(value, called), called);
+        if (Object.hasOwn(others, name)) try { own = suited(kind, others[name], called); } catch (error) {
           if (!def.open) throw error;
         }
-        settings[name] = obeyed(rule, own, name);
+        settings[name] = obeyed(rule, own, called);
       }
       locals[name] = (Object.hasOwn(fixed, name) ? fixed : settings)[name];
     }
@@ -472,7 +476,7 @@ export default (api) => {
         fail(path, "invalid saved input identities");
       const role = stated[key] ?? (port.value === null ? "required" : "override");
       groups[key] = { shape: kind, members, ...stays && { stays, min }, ...role !== "required" && { role } };
-      for (const name of members) open(name, { ...port, value: numbered(port, place(name)) }, def.rules[key]);
+      members.forEach((name, i) => open(name, { ...port, value: begun(port.value, place(name)) }, def.rules[key], rowOf(key, i, members.length)));
     }
     const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);

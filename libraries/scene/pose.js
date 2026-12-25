@@ -181,10 +181,10 @@ export default {
     items && !isDrawn(shapes.items) ? solid(items, { ...inputs, color: colorOf({ inputs, config, connected }) }, config.view) : null,
   actions: {
     look: lookAround,
-    move({ start, inputs, connected, dx, dy, settled }) {
-      const given = connected.includes("items") ? inputs.items : specimen();
-      if (!given || !dx && !dy || lacks(inputs, connected)) return {};
-      const from = piecesOf(given), { at } = stage(from, changeOf(inputs)), own = from.at(-1)?.position ?? [0, 0], unit = 1 / at.scale;
+    move({ start, connected, dx, dy, settled }) {
+      const given = connected.includes("items") ? start.items : specimen();
+      if (!given || !dx && !dy || lacks(start, connected)) return {};
+      const from = piecesOf(given), { at } = stage(from, changeOf(start)), own = from.at(-1)?.position ?? [0, 0], unit = 1 / at.scale;
       const [x, y] = [dx, -dy].map((way, axis) => {
         const half = ([width, height][axis] / 2 - 8) * unit, low = at.center[axis] - half - own[axis];
         return way ? settled(max(low, min(low + 2 * half, start.move[axis] + way * unit)), unit) : start.move[axis];

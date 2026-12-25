@@ -148,11 +148,11 @@ export default {
     return { image: `${at}` === `${own(image.texture, grid)}` ? image : warped(image, at, grid, edges) };
   },
   actions: {
-    pull({ start, inputs, from, dx, dy, moved }) {
-      const { image } = inputs, { points, i } = grabbed(inputs, start.grid, from);
+    pull({ start, from, dx, dy, moved }) {
+      const { image, grid } = start, { points, i } = grabbed(start, grid, from);
       if (i < 0) return {};
       if (!dx && !dy) return { selected: i };
-      const home = own(image.texture, start.grid)[i], unit = 1 / frameOf(image).scale;
+      const home = own(image.texture, grid)[i], unit = 1 / frameOf(image).scale;
       return { selected: i, points: points.with(i, [dx, -dy].map((way, k) => moved(points[i][k], way, unit, { stops: [home[k]] }))) };
     },
     home({ config, inputs, from, data }) {
@@ -164,8 +164,8 @@ export default {
       const points = pointsOf(config.points, image.texture, config.grid);
       return { points: points.with(i, points[i].with(axis, value)) };
     },
-    divide({ start, inputs: { image }, path: [axis], value }) {
-      const grid = start.grid.with(axis, value), [columns, rows] = grid;
+    divide({ start, path: [axis], value }) {
+      const { image } = start, grid = start.grid.with(axis, value), [columns, rows] = grid;
       if (!image || start.points.length !== start.grid[0] * start.grid[1]) return { grid };
       const place = surface(knotsOf(pointsOf(start.points, image.texture, start.grid), start.grid)), scale = start.grid.map((n, i) => (n - 1) / (grid[i] - 1));
       return { grid, points: Array.from({ length: columns * rows }, (_, i) => place(i % columns * scale[0], floor(i / columns) * scale[1])) };

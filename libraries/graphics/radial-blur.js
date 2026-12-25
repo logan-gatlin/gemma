@@ -41,12 +41,12 @@ export default {
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },
   actions: {
-    move({ start, inputs: { image }, dx, dy, moved }) {
+    move({ start: { image, position }, dx, dy, moved }) {
       if (!image) return {};
       const unit = 1 / frameOf(image).scale;
-      return { position: [dx, -dy].map((way, i) => moved(start.position[i], way, unit, { stops: [0] })) };
+      return { position: [dx, -dy].map((way, i) => moved(position[i], way, unit, { stops: [0] })) };
     },
-    pull({ config, inputs: { image, position, spin, zoom }, dx, dy, moved, turned }) {
+    pull({ config, start: { image, position, spin, zoom }, dx, dy, moved, turned }) {
       if ([image, position, spin, zoom].includes(null) || !dx && !dy) return {};
       const { side, long, angle } = stage(image, position, spin, zoom);
       const old = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx, old[1] - side * dy]);

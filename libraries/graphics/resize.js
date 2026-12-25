@@ -48,7 +48,7 @@ export default {
     return [image, size, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
   },
   actions: {
-    move({ start: { fit, align }, inputs: { image, size }, dx, dy, moved }) {
+    move({ start: { image, size, fit, align }, dx, dy, moved }) {
       if ([image, size].includes(null)) return {};
       const { scale, room } = stage(pixels(image), pixels(size), fit, align);
       return { align: [dx, -dy].map((way, i) => room[i]

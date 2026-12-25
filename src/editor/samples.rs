@@ -135,7 +135,6 @@ pub const NODES: &[(&str, &str)] = &[
     config: { weights: {} }, validate: { weights(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } },
     inputs: { color: variadic(color()) },
     outputs: ({ shapes }) => shapes.color.length ? { mixed: color(3) } : {},
-    labels: { inputs: { color: "Color" } },
     execute({ inputs, names, config }) {
         const weights = names.color.map((name, i) => inputs.color[i] ? config.weights[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
         return total ? { mixed: [0, 1, 2].map(i => inputs.color.reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;

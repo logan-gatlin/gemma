@@ -3,7 +3,7 @@ use super::{
     document::{Document, NODE_GONE, Refusal},
 };
 use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
@@ -308,10 +308,31 @@ fn kindred(a: &Value, b: &Value) -> bool {
     }
 }
 
+fn by_name(spec: &Interface, names: [&String; 2], value: &Value) -> Values {
+    let fits = |name: &&String| {
+        spec.config
+            .get(*name)
+            .is_some_and(|own| kindred(own, value))
+    };
+    if let Some(name) = names.into_iter().find(fits) {
+        return [(name.clone(), value.clone())].into_iter().collect();
+    }
+    let alone = spec.variadic.first().filter(|_| spec.variadic.len() == 1);
+    let (Some(items), Some((_, group))) = (value.as_array(), alone) else {
+        return Values::default();
+    };
+    let row = matches!(group.shape, Shape::Number)
+        && group.members.len() == items.len()
+        && items.iter().all(Value::is_number);
+    if !row {
+        return Values::default();
+    }
+    let members = group.members.iter().cloned();
+    members.zip(items.iter().cloned()).collect()
+}
+
 impl Document {
-    pub fn keep_value(&mut self, wire: &Connection) {
-        let specs = self.live.interfaces();
-        let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
+    pub fn keep_value(&mut self, wire: &Connection) -> Result<(), Refusal> {
         let Endpoint { node: card, port } = &wire.from;
         let mut to = wire.to.clone();
         while let Some(group) = self.graph.group(&to.node) {
@@ -319,50 +340,37 @@ impl Document {
             let mut wires = self.graph.connections.iter();
             let inside = |wire: &&Connection| wire.from.node == inlet && wire.from.port == to.port;
             let Some(wire) = wires.find(inside) else {
-                return;
+                return Ok(());
             };
             to = wire.to.clone();
         }
-        let ends = (
-            find(card),
-            find(&to.node),
-            specs.get(card),
-            specs.get(&to.node),
-        );
-        let (Some(new), Some(old), Some(spec), Some(asked)) = ends else {
-            return;
+        let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
+        let specs = self.live.interfaces();
+        let ends = (find(card), find(&to.node), specs.get(&to.node));
+        let (Some(new), Some(old), Some(asked)) = ends else {
+            return Ok(());
         };
         let value = old.config.get(&to.port).or(asked.config.get(&to.port));
         let Some(value) = value.filter(|value| !value.is_null()).cloned() else {
-            return;
+            return Ok(());
         };
         let own = new.config.clone();
-        let mut names = [port, &to.port].into_iter();
-        let name = names.find(|name| {
-            let given = spec.config.get(*name);
-            given.is_some_and(|given| kindred(given, &value))
-        });
-        let row = || {
-            let items = value.as_array()?;
-            let (_, group) = spec.variadic.first().filter(|_| spec.variadic.len() == 1)?;
-            let fits = matches!(group.shape, Shape::Number)
-                && group.members.len() == items.len()
-                && items.iter().all(Value::is_number);
-            fits.then(|| group.members.iter().cloned().zip(items.iter().cloned()))
+        let blame = |refusal| Refusal {
+            cards: vec![card.clone()],
+            ..refusal
         };
-        let mut values: Values = match name {
-            Some(name) => [(name.clone(), value.clone())].into_iter().collect(),
-            None => row().into_iter().flatten().collect(),
-        };
-        if values.is_empty() {
-            let asked = json!({ "value": value });
-            let told = self.live.ui_action(card, "take", &asked);
-            values = told.unwrap_or_default();
+        let told = self.live.settings_for(card, &value);
+        let mut values = told.map_err(|error| blame(self.failure(error)))?;
+        let told = !values.is_empty();
+        if let Some(spec) = self.live.interfaces().get(card).filter(|_| !told) {
+            values = by_name(spec, [port, &to.port], &value);
         }
         values.retain(|key, _| !own.contains_key(key));
-        if !values.is_empty() {
-            _ = self.set(&wire.from.node, values);
+        if values.is_empty() {
+            return Ok(());
         }
+        let set = self.set(card, values);
+        set.or_else(|refusal| if told { Err(blame(refusal)) } else { Ok(()) })
     }
 
     pub fn plug(&mut self, wire: &WireSource, card: &str) -> Result<Connection, Refusal> {

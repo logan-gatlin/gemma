@@ -132,9 +132,9 @@ export default {
     return { image: pass({ size: image, inputs: { image, push: pushOf(map), amount: [across, -up] }, code: code(edges) }) };
   },
   actions: {
-    push({ start, inputs: { image }, dx, dy, moved }) {
+    push({ start: { image, amount }, dx, dy, moved }) {
       if (!image) return {};
-      return { amount: [dx, -dy].map((way, i) => moved(start.amount[i], way, 1 / frameOf(image).scale, { stops: [0] })) };
+      return { amount: [dx, -dy].map((way, i) => moved(amount[i], way, 1 / frameOf(image).scale, { stops: [0] })) };
     },
   },
   display(context) {

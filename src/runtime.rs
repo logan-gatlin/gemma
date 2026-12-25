@@ -1124,6 +1124,11 @@ impl LiveGraph {
         decode(value)
     }
 
+    pub fn settings_for(&mut self, id: &str, value: &serde_json::Value) -> Result<Values, Error> {
+        let asked = json!(["settingsFor", id, value]);
+        decode(self.engine.request(asked).map_err(Error::Execution)?)
+    }
+
     pub fn recover_ports(&mut self) -> Result<Interface, Error> {
         let result = self
             .engine

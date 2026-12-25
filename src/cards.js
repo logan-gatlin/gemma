@@ -9,7 +9,7 @@ export default (api) => {
   const { freezeTree } = lists;
   let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits, grabbed;
   Object.defineProperty(globalThis, Symbol.for("gemma.ui"), { get: () => toolkit });
-  const grabbedInputs = () => grabbed?.inputs ?? null;
+  const grabbedStart = () => grabbed?.start ?? null;
   const locate = stack => toolkit?.locate(stack) ?? stack;
 
   function installUi(source, editor) {
@@ -429,8 +429,12 @@ export default (api) => {
     if (!handler) fail("action", "unknown action " + name);
     clocks.enter(Math.max(0, tick), graph.live.hz);
     const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {};
-    if (begin || gesture !== "drag" || grabbed?.id !== id || grabbed.name !== name)
-      grabbed = { id, name, start: step.settings, from: { x, y }, dx, dy, touched: new Set() };
+    const came = () => bundler(step.def.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
+    if (begin || gesture !== "drag" || grabbed?.id !== id || grabbed.name !== name) {
+      const start = { ...step.settings };
+      if (!edit) for (const [key, value] of Object.entries(came())) if (step.wired.has(key) || !Object.hasOwn(start, key)) start[key] = value;
+      grabbed = { id, name, settings: step.settings, start: Object.freeze(start), from: { x, y }, dx, dy, touched: new Set() };
+    }
     const { start, touched } = grabbed;
     const event = { ...values, config: step.settings, start, ...edit && { first: step.def.config[values.binding] } };
     if (!edit) {
@@ -440,11 +444,12 @@ export default (api) => {
       Object.assign(event, { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       Object.assign(event, toolkit.hand(event));
       Object.assign(event, { connected: step.def.connected, names: step.def.names });
-      event.now = () => bundler(event.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
-      event.inputs = grabbed.inputs ??= event.now();
     }
-    const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
-    if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = start[key];
+    Object.values(event).forEach(freezeTree);
+    let present;
+    if (!edit) Object.defineProperty(event, "inputs", { get: () => present ??= came(), enumerable: true });
+    const updates = mapRecord(handler(Object.freeze(event)), "action", snapshot);
+    if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = grabbed.settings[key];
     const [, seen] = parted(updates, step.def.view);
     step.def.sees({ ...step.def.look, ...seen });
     for (const [key, value] of Object.entries(updates)) {
@@ -453,6 +458,14 @@ export default (api) => {
       else touched.add(key);
     }
     return updates;
+  }
+
+  function settingsFor({ def, settings }, value, tick) {
+    if (!def.settingsFor) return {};
+    clocks.enter(Math.max(0, tick), graph.live.hz);
+    const found = mapRecord(def.settingsFor(freezeTree({ value })) ?? {}, "settingsFor", snapshot);
+    for (const key in found) if (!Object.hasOwn(settings, key)) fail("settingsFor", "unknown setting " + key);
+    return found;
   }
 
   const BRIEF = 50;
@@ -1004,6 +1017,6 @@ export default (api) => {
   }
 
   return {
-    grabbedInputs, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe,
+    grabbedStart, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe,
   };
 };

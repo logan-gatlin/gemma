@@ -2,7 +2,7 @@ import { choice, color, gp, input, instruments, number, output, texture, ui, var
 import { pin } from "./board.js";
 import { pass } from "./shading.js";
 import { pixels, sizeField, sizePort } from "./size.js";
-import { drop, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.js";
+import { drop, fresh, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.js";
 
 const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
 const shapes = ["Linear", "Radial", "Angular", "Corners"], corners = ["Top left", "Top right", "Bottom right", "Bottom left"];
@@ -38,7 +38,7 @@ function stage(size, shape, { position, rotation, scale }, stops) {
 }
 
 const keys = ["position", "rotation", "scale"];
-const shifted = ({ inputs: { position }, dx, dy, moved }, size) => ({ position: [dx, -dy].map((n, i) => moved(position[i], n, 1 / frameOf(size).scale, { stops: [0] })) });
+const shifted = ({ start: { position }, dx, dy, moved }, size) => ({ position: [dx, -dy].map((n, i) => moved(position[i], n, 1 / frameOf(size).scale, { stops: [0] })) });
 
 export default {
   name: "Gradient",
@@ -49,7 +49,7 @@ export default {
     <path d="M2 3.500h2.800v11H2z" fill="#5b6cff"/><path d="M4.8 3.500h2.800v11H4.800z" fill="#9468f0"/><path d="M7.6 3.500h2.800v11H7.600z" fill="#cf6bd6"/><path d="M10.4 3.500h2.800v11h-2.800z" fill="#ff86a8"/><path d="M13.2 3.500H16v11h-2.800z" fill="#ffc27a"/>
   </svg>`,
   inputs: {
-    color: variadic(color(), [1, 0.36, 0.42], "One color of the gradient.", { min: 2 }),
+    color: variadic(color(), fresh, "One color of the gradient.", { min: 2 }),
     position: input(vector(2), [0, 0], "Where the middle lies."),
     rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
     scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
@@ -61,8 +61,8 @@ export default {
     scale: ({ config }) => ["Linear", "Radial"].includes(config.shape),
   },
   outputs: { image: output(texture(), "The picture of the gradient.") },
-  config: { shape: "Linear", stops: {}, color0: [0, 0, 0], color1: [1, 1, 1] },
-  validate: { shape: choice(...shapes), stops: stopsRule, color0: color(), color1: color() },
+  config: { shape: "Linear", stops: {} },
+  validate: { shape: choice(...shapes), stops: stopsRule },
   labels: ({ config }) => ({ inputs: { color: config.shape === "Corners" ? i => corners[i] ?? "Not used" : "Color" } }),
   execute({ inputs, names, config: { shape, stops } }) {
     const shade = ramp(inputs.color, names.color, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
@@ -74,14 +74,14 @@ export default {
   },
   actions: {
     move(event) {
-      const { position, size } = event.inputs, extent = pixels(size);
+      const { position, size } = event.start, extent = pixels(size);
       return position && extent ? shifted(event, extent) : {};
     },
     pull(event) {
-      const { config, start: { shape, stops: kept }, inputs, names, connected, data: { i }, dx, dy, moved, settled, turned } = event, { position, rotation, scale } = inputs;
-      const size = pixels(inputs.size), shade = ramp(inputs.color, names.color, kept);
+      const { config, start, names, connected, data: { i }, dx, dy, moved, settled, turned } = event, { shape, stops: kept, position, rotation, scale } = start;
+      const size = pixels(start.size), shade = ramp(start.color, names.color, kept);
       if (!size || !(i < shade?.stops.length) || !dx && !dy || [position, rotation, scale].includes(null)) return {};
-      const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, inputs, stops), round = shape === "Angular";
+      const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, start, stops), round = shape === "Angular";
       const [x, y] = minus(within(spots[i]), middle), angle = round && atan2(x + dx, y + dy) - atan2(x, y), spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;
       const [forward, aside] = round ? [spin, 0] : shape === "Radial" ? [dx, dy] : [dx * way[0] - dy * way[1], dx * way[1] + dy * way[0]];
       const held = grabbed(spots.map(within), stops, i, forward, aside);

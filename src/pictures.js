@@ -166,8 +166,8 @@ export default (memory) => (api) => {
       else weigh(data.origin ?? null, add);
     }
     for (const { plan, state } of sims) {
-      const ids = carriersOf(plan), { samples, observed, previews, delays } = state;
-      for (const known of new Set([samples, observed, previews])) if (known) for (const id of ids) {
+      const ids = carriersOf(plan), { samples, observed, previews, before, delays } = state;
+      for (const known of new Set([samples, observed, previews, before])) if (known) for (const id of ids) {
         const sample = known.get(id);
         if (sample) handlesOf(sample).forEach(add);
       }

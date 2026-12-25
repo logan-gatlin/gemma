@@ -200,6 +200,14 @@ impl Widget {
         }
     }
 
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Self::Surface(s) => s.label.as_deref(),
+            Self::TextEditor { label, .. } => label.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn visit_surfaces(&self, f: &mut impl FnMut(&Primitive)) {
         match self {
             Self::Surface(s) => s.root.visit(f),

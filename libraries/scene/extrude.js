@@ -45,9 +45,9 @@ function measured({ path, text }, { back, front, beside, ends }) {
   text("D", x, y + 4, ivory, 12);
 }
 
-const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
-  const path = connected.includes("path") ? inputs.path : example;
-  const box = path && sections(path, shown(inputs.curveSteps)).box, axis = box && along(lookAt(start.view, box, reachOf(box, start.depth)));
+const pull = side => ({ start, connected, dx, dy, moved }) => {
+  const path = connected.includes("path") ? start.path : example;
+  const box = path && sections(path, shown(start.curveSteps)).box, axis = box && along(lookAt(start.view, box, reachOf(box, start.depth)));
   return axis ? { depth: moved(start.depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
 };
 

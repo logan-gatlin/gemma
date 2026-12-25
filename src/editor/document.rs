@@ -651,7 +651,11 @@ mod tests {
             ),
             (
                 "half",
-                "{ config: { twice: 0 }, outputs: { out: number() }, execute: ({ config }) => ({ out: config.twice / 2 }), actions: { take: ({ value }) => ({ twice: 2 * value }) } }",
+                "{ config: { width: 0 }, outputs: { out: number() }, execute: ({ config }) => ({ out: config.width / 2 }), settingsFor: ({ value }) => ({ width: 2 * value }) }",
+            ),
+            (
+                "small",
+                "{ outputs: { out: number() }, execute: () => ({ out: 1 }), settingsFor() { throw 'Too large'; } }",
             ),
         ] {
             engine
@@ -659,21 +663,29 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let nodes = ["box", "knob", "pair", "half"].map(|kind| json!({"id": kind, "kind": kind}));
+        let nodes =
+            ["box", "knob", "pair", "half", "small"].map(|kind| json!({"id": kind, "kind": kind}));
         let graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
         let mut doc = Document::new(engine.live(&graph).unwrap());
         doc.graph = graph;
         for (card, input, config) in [
             ("knob", "width", json!({"value": 100})),
-            ("half", "width", json!({"twice": 200})),
+            ("half", "width", json!({"width": 200})),
             ("pair", "place", json!({"in0": 3, "in1": 4})),
         ] {
             let wire = WireSource::EmptyInput(port("box", input));
             let wire = doc.plug(&wire, card).unwrap();
-            doc.keep_value(&wire);
+            doc.keep_value(&wire).unwrap();
             let node = doc.graph.nodes.iter().find(|node| node.id == card);
             assert_eq!(json!(node.unwrap().config), config);
         }
+        let wire = WireSource::EmptyInput(port("box", "width"));
+        let wire = doc.plug(&wire, "small").unwrap();
+        let fault = doc.keep_value(&wire).unwrap_err();
+        assert_eq!(
+            (&*fault.text, &*fault.cards),
+            ("Too large", &["small".to_string()][..])
+        );
     }
 
     #[tokio::test]
@@ -1343,7 +1355,7 @@ mod tests {
         let bad = doc
             .connect(port(&repeat, "repeated"), input.clone())
             .unwrap_err();
-        assert_eq!(bad.text, "Color 1 takes a color, not a list of 2 numbers.");
+        assert_eq!(bad.text, "Color 2 takes a color, not a list of 2 numbers.");
         assert_eq!(bad.cards, ["mix-3".to_owned(), repeat.clone()]);
         assert!(
             doc.connect(port("mix-3", "missing"), input.clone())
@@ -1400,7 +1412,7 @@ mod tests {
         doc.delete(&HashSet::from(["color-1".into()])).unwrap();
         assert_eq!(
             doc.misfits(&doc.routes())["mix-3"]["color0"],
-            "Color 0 takes a color, not a list of numbers."
+            "Color 1 takes a color, not a list of numbers."
         );
         let output = &doc.live.interfaces()[&repeat].outputs["repeated"];
         assert_eq!(json!(output), json!({"length":"*", "items":"number"}));

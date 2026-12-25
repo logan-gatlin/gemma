@@ -33,7 +33,6 @@ export default {
   speaker: true,
   config: { device: "" },
   inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to play.") },
-  labels: { inputs: { sound: "Sound" } },
   outputs: {},
   execute({ inputs, config: { device }, play, listen, report }) {
     const sounds = inputs.sound.flat().filter(Boolean);

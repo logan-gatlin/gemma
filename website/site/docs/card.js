@@ -222,7 +222,7 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     if (inner.children) return el("div", { class: "widget", style }, inner.children.map((child, i) => blank(child, item.children[i], held)));
     if (inner.type === "surface" && !inner.root.canvas && !inner.root.text && !inner.root.children?.length) return el("div", { class: "widget", style });
     const key = inner.binding, named = key && !held.inputs.has(key);
-    return el("div", { class: "widget", style }, el("span", { class: "unused" }, named ? key[0].toUpperCase() + key.slice(1) : el("i")));
+    return el("div", { class: "widget", style }, el("span", { class: "unused" }, named ? inner.label ?? key[0].toUpperCase() + key.slice(1) : el("i")));
   }
 
   function field({ language = "text", page = {} }, value) {

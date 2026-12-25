@@ -7,6 +7,9 @@ export const seeThrough = ({ shapes, names, connected }) => shapes.color.some((s
 
 export const rgba = ([r, g, b, a = 1]) => [r, g, b, clamp(a)];
 
+export const tint = i => [[1, 0.62, 0.42], [0.42, 1, 0.62], [0.62, 0.42, 1]][i % 3];
+export const fresh = i => i > 1 ? tint(i) : [i, i, i];
+
 export function places(stops, names, { ends = false } = {}) {
   const last = names.length - 1;
   let reached = 0;

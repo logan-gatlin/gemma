@@ -146,6 +146,7 @@ function stepSetting({ config, data: { binding, values, by, from } }) {
 }
 const settingActions = { "$gemma.color": colors.turn, "$gemma.step": stepSetting };
 
+const tied = (face, { binding, label }) => ({ ...face, binding, ...(label && { label }) });
 function lower(w, env, at) {
   if (w.type === "ports") return { ...w, widget: lower(w.widget, env, at) };
   if (w.children) return { ...w, children: w.children.map((child, i) => lower(child, env, at + "/" + i)) };
@@ -164,14 +165,14 @@ function lower(w, env, at) {
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
       const peers = Array.isArray(list) && list.length < 5 && list.every(Number.isFinite) ? list : [];
-      return { ...pane(value, field, { ...w, key: at, unused, peers, format: rules.profile, unit: rules.unit }), binding: key };
+      return tied(pane(value, field, { ...w, key: at, unused, peers, format: rules.profile, unit: rules.unit }), w);
     }
     case "textLine": {
       const live = Object.hasOwn(env.driven, key);
-      return { ...pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, w), binding: key };
+      return tied(pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, w), w);
     }
     case "select":
-      return { ...select(w, w.from === undefined ? bound() : w.from, Object.hasOwn(env.driven, key)), binding: key };
+      return tied(select(w, w.from === undefined ? bound() : w.from, Object.hasOwn(env.driven, key)), w);
     default:
       return w;
   }
