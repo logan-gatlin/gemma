@@ -33,7 +33,7 @@ export default {
   config: { held: "Origin", view: home },
   view: ["view"],
   validate: { held: choice(...holds), view: angles },
-  outputs: ({ shapes, connected }) => ({ copies: output(connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together.") }),
+  outputs: ({ shapes }) => ({ copies: output(copiesOf(shapes.original), "All copies together.") }),
   execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
   preview({ outputs, config: { held, view }, connected }) {
     const { copies } = connected.length ? outputs : copied(previewBox(), sampleGrid, held);

@@ -112,6 +112,8 @@ outputs({ shapes }) {
 }
 ```
 
+While the kind of a cable is not decided, a refusal does not count yet. Gemma then asks once more, with the kind that the input itself names.
+
 ## Ports that are not needed now
 
 ```bench nodes/frame

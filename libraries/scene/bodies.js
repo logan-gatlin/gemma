@@ -110,6 +110,12 @@ export function match(old, now) {
   return from;
 }
 
+export function driven(old, now, from) {
+  if (!old || !from) return 0;
+  const last = bodiesOf(old), next = bodiesOf(now);
+  return from.reduce((sum, k, i) => sum + (k < 0 && next.id[i] < 0 && last.id[i] < 0 && next.form[i] === last.form[i]), 0);
+}
+
 export function reformed(old, now, from) {
   if (!old) return null;
   const last = bodiesOf(old), next = bodiesOf(now);

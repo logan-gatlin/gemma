@@ -41,6 +41,7 @@ const LANDING: u32 = 0x6f777a;
 struct Coming {
     target: Target,
     wide: u16,
+    name: Option<String>,
 }
 
 #[derive(Default)]
@@ -469,7 +470,7 @@ impl Editor {
              }| (node, key, name),
         );
         let coming = self.panel_view.coming.iter();
-        let coming = coming.map(|Coming { target, .. }| (&target.node, &target.key, &None));
+        let coming = coming.map(|Coming { target, name, .. }| (&target.node, &target.key, name));
         let all: Vec<_> = controls.chain(coming).collect();
         let mut from = DefaultHasher::new();
         self.worker.snapshot.edits().hash(&mut from);
@@ -518,7 +519,7 @@ impl Editor {
         for control in self.panel.controls().filter(|_| shown) {
             ask(&control.node, &control.key, control.cell.w);
         }
-        for Coming { target, wide } in &self.panel_view.coming {
+        for Coming { target, wide, .. } in &self.panel_view.coming {
             ask(&target.node, &target.key, *wide);
         }
         let nodes = asks.keys().map(|node| (*node).to_owned()).collect();
@@ -595,7 +596,9 @@ impl Editor {
         let part = self.part_of(&target);
         let half = part.is_some_and(|part| part.size.width <= px(HALF));
         let wide = if half { 1 } else { 2 };
-        self.panel_view.coming.push(Coming { target, wide });
+        let name = self.door_to(&target.node, &target.key);
+        let name = name.map(str::to_owned);
+        self.panel_view.coming.push(Coming { target, wide, name });
         cx.notify();
     }
 
@@ -651,7 +654,8 @@ impl Editor {
     }
 
     pub(super) fn resize_piece(&mut self, target: Target, wide: u16, cx: &mut Context<Self>) {
-        self.panel_view.coming.push(Coming { target, wide });
+        let name = None;
+        self.panel_view.coming.push(Coming { target, wide, name });
         cx.notify();
     }
 
@@ -880,7 +884,12 @@ impl Editor {
                     None => self.refuse(FULL),
                 }
             } else {
-                let put = |panel: &mut Panel| panel.put(&node, &key, size);
+                let put = |panel: &mut Panel| {
+                    panel.put(&node, &key, size);
+                    if let Some((zone, at)) = panel.find(&node, &key) {
+                        panel.zones[zone].controls[at].name = coming.name.clone();
+                    }
+                };
                 self.change_panel("add to panel", &coming.target, put, cx);
             }
         }

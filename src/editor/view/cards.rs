@@ -626,10 +626,25 @@ impl Editor {
         };
         let later = self.canvas.stale.keys().filter(|id| !seen(id));
         self.worker.later = later.cloned().collect();
-        self.worker.later.sort();
+        let near = self.canvas.cards.keys().filter(|id| seen(id));
+        let near = near.chain(&self.canvas.touched).chain(self.gripped());
+        self.worker.pace.near = near.cloned().collect();
+        self.worker.pace.whole = self.film.is_some();
         self.worker.unfold(popup);
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
+    }
+
+    fn gripped(&self) -> Option<&String> {
+        let Some(Drag::Move(group)) = &self.drag else {
+            return None;
+        };
+        let mut origins = group.origins.iter();
+        let gripped = origins.find(|(id, at)| {
+            let layout = self.layouts.get(*id);
+            layout.is_some_and(|layout| layout.footprint().contains(&(group.anchor - **at)))
+        });
+        gripped.map(|(id, _)| id)
     }
 
     pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {

@@ -123,6 +123,8 @@ One of several kinds.
 
 `union(number(), string())` takes both, and `execute` has to look which one came. `union(color(), literal(null))` is a color or nothing.
 
+An output of several kinds fits an input only if the input takes all of them. While a required input of the node is still free, it is enough that the input takes one of them.
+
 ### choice(...values)
 
 One of the values that are listed.

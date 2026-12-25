@@ -209,34 +209,45 @@ struct Seen {
     sources: BTreeMap<String, Endpoint>,
     open: BTreeSet<String>,
     doors: BTreeSet<String>,
-    fed: Vec<Option<Shape>>,
+    fed: Vec<Option<(Shape, bool)>>,
 }
 
 fn feeds<'a>(
     step: &'a Step<'_>,
     interfaces: &'a Interfaces,
-) -> impl Iterator<Item = Option<&'a Shape>> {
+) -> impl Iterator<Item = Option<(&'a Shape, bool)>> {
     let sources = step.sources.values();
-    sources.map(|from| interfaces.get(&from.node)?.outputs.get(&from.port))
+    sources.map(|from| {
+        let spec = interfaces.get(&from.node)?;
+        Some((spec.outputs.get(&from.port)?, spec.undecided))
+    })
+}
+
+fn undecided(source: &Endpoint, upstream: &Interfaces) -> bool {
+    let spec = upstream.get(&source.node);
+    spec.is_some_and(|spec| spec.undecided)
 }
 
 impl Seen {
     fn new(step: &Step<'_>, interfaces: &Interfaces) -> Self {
+        let own = |(shape, undecided): (&Shape, bool)| (shape.clone(), undecided);
         Self {
             node: step.node.clone(),
             sources: step.sources.clone(),
             open: step.open.clone(),
             doors: step.doors.clone(),
-            fed: feeds(step, interfaces).map(Option::<&_>::cloned).collect(),
+            fed: feeds(step, interfaces).map(|fed| fed.map(own)).collect(),
         }
     }
 
     fn holds(&self, step: &Step<'_>, interfaces: &Interfaces) -> bool {
+        let fed = self.fed.iter().map(Option::as_ref);
+        let fed = fed.map(|fed| fed.map(|(shape, undecided)| (shape, *undecided)));
         self.node == *step.node
             && self.sources == step.sources
             && self.open == step.open
             && self.doors == step.doors
-            && feeds(step, interfaces).eq(self.fed.iter().map(Option::as_ref))
+            && feeds(step, interfaces).eq(fed)
     }
 }
 
@@ -387,6 +398,7 @@ impl Engine {
             flat: Vec::new(),
         };
         self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
+        interface.decide(|_| None);
         Ok(interface)
     }
 
@@ -676,11 +688,19 @@ impl Engine {
                 let (step, base) = &members[i];
                 let (mut spec, inputs) =
                     self.resolve_step(step, base.clone(), interfaces, known, Pass::Infer)?;
-                self.collect(step, &mut spec, &inputs);
-                if interfaces
-                    .get(&step.node.id)
-                    .is_some_and(|prev| prev.outputs == spec.outputs)
-                {
+                self.collect(step, &mut spec, &inputs, interfaces);
+                let mut sources = step.sources.values();
+                let complete = sources.all(|from| interfaces.contains_key(&from.node));
+                if !complete && !spec.undecided {
+                    for shape in spec.outputs.values_mut() {
+                        if let Some(first) = shape.members().into_iter().next() {
+                            *shape = first;
+                        }
+                    }
+                }
+                if interfaces.get(&step.node.id).is_some_and(|prev| {
+                    prev.outputs == spec.outputs && prev.undecided == spec.undecided
+                }) {
                     continue;
                 }
                 if !crate::graph::finite_feedback(&spec.outputs) {
@@ -732,7 +752,7 @@ impl Engine {
                 json: gemma_shared::json(&json).into(),
                 look: serde_json::to_vec(&look)?,
             });
-            self.finish(&step, &mut spec, &inputs);
+            self.finish(&step, &mut spec, &inputs, interfaces);
             if feedback.is_some() && interfaces[&step.node.id].outputs != spec.outputs {
                 let ids = steps.iter().map(|step| step.node.id.clone());
                 return Err(GraphError::FeedbackType(ids.collect()).into());
@@ -744,22 +764,35 @@ impl Engine {
         Ok(made)
     }
 
-    fn finish(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
+    fn finish(
+        &self,
+        step: &Step<'_>,
+        spec: &mut Interface,
+        inputs: &crate::graph::InputShapes,
+        upstream: &Interfaces,
+    ) {
         for (port, error) in &step.misfits {
             if matches!(error, GraphError::UnknownInput(_)) {
                 spec.inputs.insert(port.clone(), Shape::Any);
             }
             spec.misfits.insert(port.clone(), error.clone());
         }
-        self.collect(step, spec, inputs);
+        self.collect(step, spec, inputs, upstream);
         let look = self.metadata[&step.node.kind].look(&step.node.config);
         spec.config.extend(look);
     }
 
-    fn collect(&self, step: &Step<'_>, spec: &mut Interface, inputs: &crate::graph::InputShapes) {
+    fn collect(
+        &self,
+        step: &Step<'_>,
+        spec: &mut Interface,
+        inputs: &crate::graph::InputShapes,
+        upstream: &Interfaces,
+    ) {
         if !self.metadata[&step.node.kind].connected {
             spec.collect(&inputs.levels);
         }
+        spec.decide(|port| Some(undecided(step.sources.get(port)?, upstream)));
     }
 
     fn tick_order(
@@ -887,14 +920,25 @@ impl Engine {
             })
             .map(|(port, _)| port.as_str())
             .collect::<Vec<_>>();
-        self.resolve_outputs(
-            &node.id,
-            &node.kind,
-            &mut interface,
-            &shapes,
-            &connected,
-            !matches!(pass, Pass::Once),
-        )?;
+        let (id, kind, again) = (&node.id, &node.kind, !matches!(pass, Pass::Once));
+        let asked = self.resolve_outputs(id, kind, &mut interface, &shapes, &connected, again);
+        if let Err(refused) = asked {
+            let sources = step.sources.iter();
+            let open: Vec<_> = sources
+                .filter(|(_, from)| undecided(from, upstream))
+                .collect();
+            if open.is_empty() {
+                return Err(refused);
+            }
+            for (port, _) in open {
+                let own = interface.inputs[port].unknown();
+                if let Some(kept) = interface.kept.get_mut(port) {
+                    kept.clone_from(&own);
+                }
+                shapes.actual[port] = own;
+            }
+            self.resolve_outputs(id, kind, &mut interface, &shapes, &connected, again)?;
+        }
         Ok((interface, shapes))
     }
 
@@ -906,7 +950,7 @@ impl Engine {
     ) -> Result<Interface, Error> {
         let spec = self.declare_step(step)?;
         let (mut spec, inputs) = self.resolve_step(step, spec, around, Some(around), pass)?;
-        self.finish(step, &mut spec, &inputs);
+        self.finish(step, &mut spec, &inputs, around);
         Ok(spec)
     }
 

@@ -33,8 +33,7 @@ export default {
   config: { kind: "Point", to: "To world" },
   validate: { kind: choice(...kinds), to: choice(...ways), point: vector(3) },
   outputs({ shapes, connected }) {
-    const through = connected.includes("transform") ? depths(shapes.transform) : [2];
-    const unique = [...new Set(through.flatMap(depth => depth === 3 || !connected.includes("point") ? depth : lengths(shapes.point)))];
+    const unique = [...new Set(depths(shapes.transform).flatMap(depth => depth === 3 || !connected.includes("point") ? depth : lengths(shapes.point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(vector)) : vector(unique[0]), "What it becomes.") };
   },
   execute({ inputs: { transform: through, point }, config: { kind, to }, connected }) {

@@ -69,7 +69,7 @@ export default {
     scale: input(boolean(), true, "Whether the child grows along."),
   },
   outputs({ shapes, connected }) {
-    const [a, b] = ["parent", "child"].map(key => connected.includes(key) ? depths(shapes[key]) : [2]);
+    const wired = ["parent", "child"].filter(key => connected.includes(key)), [a, b = [2]] = (wired.length ? wired : ["parent"]).map(key => depths(shapes[key]));
     const all = [...new Set(a.flatMap(m => b.map(n => Math.max(m, n))))];
     return {
       transform: output(spread(all, transform), "Where the child ends up, how it is turned and how large it is."),

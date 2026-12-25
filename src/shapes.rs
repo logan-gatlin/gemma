@@ -108,6 +108,13 @@ impl Shape {
         [Self::Any, Self::One, Self::NULL].contains(self)
     }
 
+    pub(crate) fn unknown(&self) -> Self {
+        match self {
+            Self::One => Self::Any,
+            shape => shape.clone(),
+        }
+    }
+
     pub fn accepts(&self, output: &Shape) -> bool {
         self.matches(output, true, true)
     }
@@ -276,6 +283,8 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub unused: std::collections::BTreeSet<String>,
     #[serde(default)]
+    pub undecided: bool,
+    #[serde(default)]
     pub labels: Labels,
     #[serde(default)]
     pub words: Words,
@@ -346,6 +355,12 @@ impl Interface {
         let sides = [&self.words.inputs, &self.words.outputs];
         let mut told = sides.into_iter().flat_map(|words| words.values());
         told.any(|text| has(text))
+    }
+
+    pub(crate) fn decide(&mut self, source: impl Fn(&str) -> Option<bool>) {
+        let missing = |port: &String| self.role(port) == Role::Required;
+        let mut ports = self.inputs.keys();
+        self.undecided = ports.any(|port| source(port).unwrap_or_else(|| missing(port)));
     }
 
     pub fn role(&self, input: &str) -> Role {

@@ -74,7 +74,7 @@ export default {
     if (rests) drop(next.state.world);
     if (rests || reset) rest();
     saveState({ ...next.state, ...rests && { world: null }, frame });
-    report({ frame, count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: list.count - still });
+    report({ frame, count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: list.count - still, driven: next.driven });
     return moved;
   },
   preview({ inputs: { obstacle, floor }, outputs: { objects }, config: { view }, names, connected, report }) {
@@ -85,6 +85,7 @@ export default {
   display(context) {
     const { ports: { object, obstacle, forces, floor }, preview, report, error, keep } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
+    const many = (count, words) => count > 0 && count.toLocaleString("en") + words;
     const rows = (ports, counts, thing) => ports.map(({ name, value }, i) => told(name, value && counts?.[i] >= 0 && plural(counts[i], thing)));
     const list = forces.connected ? forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [] : ["Gravity"];
     const screen = solidScreen(preview, { veiled: !object.some(({ connected }) => connected), error, keep, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
@@ -102,7 +103,7 @@ export default {
       ]),
       ui.column([
         instruments.mount(screen, {}, { objects: height / 2 - 40, places: height / 2 + 40 }),
-        ui.readout(report?.count ? report.moving ? report.moving.toLocaleString("en") + " moving" : "At rest" : null),
+        ui.readout(report?.count ? many(report.driven, " held by the input") || many(report.moving, " moving") || "At rest" : null),
       ], { gap: "tight" }),
     ], { gap: "section", align: "start" })];
   },

@@ -1622,6 +1622,27 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             }"#
             .into(),
         ),
+        (
+            "open",
+            r#"export default {
+              inputs: { x: union(number(), string()) },
+              outputs: ({ shapes, connected }) => ({ y: connected.length ? shapes.x : union(number(), string()) }),
+              execute: ({ inputs: { x } }) => ({ y: x }),
+            }"#
+            .into(),
+        ),
+        (
+            "strict",
+            r#"export default {
+              remembers: true, inputs: { x: any() },
+              outputs({ shapes: { x } }) {
+                if (x.union) throw "One kind only";
+                return { y: x };
+              },
+              execute: ({ inputs: { x } }) => ({ y: x }),
+            }"#
+            .into(),
+        ),
     ] {
         engine.register(kind, source).await.unwrap();
     }
@@ -1689,6 +1710,24 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         assert_eq!(misfits.len(), 1, "{ports:?}");
         let error = misfits.values().next().unwrap().to_string();
         assert!(error.ends_with(message), "{error}");
+    }
+    for (fed, misfits) in [(false, 0), (true, 1)] {
+        let mut wires = vec![wire("s", "text", "l", "in0"), wire("o", "y", "l", "in1")];
+        wires.extend(fed.then(|| wire("s", "n", "o", "x")));
+        let nodes =
+            json!([{"id":"s","kind":"s"},{"id":"o","kind":"open"},{"id":"l","kind":"list"}]);
+        let graph = self::graph(json!({"nodes":nodes,"connections":wires}));
+        plan.update(&graph).unwrap();
+        assert_eq!(plan.interfaces()["l"].misfits.len(), misfits);
+        plan.refresh(&["l".into()]).unwrap();
+        assert_eq!(plan.results()["l"]["value"][0], "hi");
+    }
+    for cable in [Some(wire("o", "y", "k", "x")), None] {
+        let nodes = json!([{"id":"o","kind":"open"},{"id":"k","kind":"strict"}]);
+        let wires: Vec<_> = cable.into_iter().collect();
+        plan.update(&self::graph(json!({"nodes":nodes,"connections":wires})))
+            .unwrap();
+        assert_eq!(plan.interfaces()["k"].outputs["y"], Shape::Any);
     }
 }
 

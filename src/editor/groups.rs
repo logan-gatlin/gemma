@@ -435,16 +435,14 @@ impl Editor {
         around.find(|id| self.here(id)).unwrap_or(id)
     }
 
-    pub(super) fn on_group(&self, id: &str, port: &str) -> bool {
+    pub(super) fn door_to(&self, id: &str, port: &str) -> Option<&str> {
         let graph = &self.worker.snapshot.graph;
-        let group = graph.group(self.holder(id));
-        group.is_some_and(|group| {
-            let mut fed = group
-                .inputs
-                .iter()
-                .flat_map(|input| graph.fed(group, input));
+        let group = graph.group(self.holder(id))?;
+        let door = group.inputs.iter().find(|input| {
+            let mut fed = graph.fed(group, input).into_iter();
             fed.any(|end| end.node == id && end.port == port)
-        })
+        })?;
+        Some(door)
     }
 
     pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {

@@ -7,7 +7,7 @@ const longest = 60, most = 1000, page = 64;
 export default {
   name: "History", accent: "#7bbcff",
   description: "List the values that something had lately, from the oldest to the present one",
-  tags: ["trail", "past", "echo", "record", "buffer", "recent", "samples", "log", "memory", "trace", "graph"],
+  tags: ["trail", "past", "echo", "record", "buffer", "recent", "samples", "log", "memory", "trace", "graph", "ghost"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
@@ -20,7 +20,7 @@ export default {
   },
   outputs({ shapes, connected }) {
     if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
-    return { history: output(array(connected.includes("value") ? shapes.value : number()), "The remembered values, from the oldest to the present one.") };
+    return { history: output(array(connected.includes("value") ? shapes.value : any()), "The remembered values, from the oldest to the present one.") };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
     if (value === null) {

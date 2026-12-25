@@ -101,6 +101,37 @@ impl Shape {
         Some(flat)
     }
 
+    pub(crate) fn members(&self) -> Vec<Self> {
+        match self {
+            Self::Union { union } => union.iter().flat_map(Self::members).collect(),
+            Self::Array {
+                vector: false,
+                name: None,
+                items,
+                ..
+            } => {
+                let with = |item| {
+                    let mut list = self.clone();
+                    if let Self::Array { items, .. } = &mut list {
+                        **items = item;
+                    }
+                    list
+                };
+                match &**items {
+                    Self::Union { union } if union.contains(&Self::NULL) => vec![self.clone()],
+                    items => items.members().into_iter().map(with).collect(),
+                }
+            }
+            _ => vec![self.clone()],
+        }
+    }
+
+    pub fn among(&self, wanted: &Self) -> Self {
+        let mut members = self.members();
+        members.retain(|member| wanted.takes(member));
+        one_of(members).unwrap_or_else(|| self.clone())
+    }
+
     fn spreads(&self, output: &Self) -> bool {
         self.accepts(output) || output.items().is_some_and(|(_, item)| self.spreads(&item))
     }
@@ -200,13 +231,40 @@ pub(super) fn spread<'a>(
     }
 }
 
+fn collected(shape: &Shape, levels: &[Level]) -> Shape {
+    let levels = levels.iter().rev();
+    levels.fold(shape.clone(), |shape, level| level.collect(shape))
+}
+
 impl Interface {
     pub(crate) fn collect(&mut self, levels: &[Level]) {
         self.spread = levels.iter().map(|level| level.ports.clone()).collect();
         for shape in self.outputs.values_mut() {
-            for level in levels.iter().rev() {
-                *shape = level.collect(shape.clone());
-            }
+            *shape = collected(shape, levels);
         }
+    }
+
+    pub fn meant(&self, given: &Shape, wanted: &Shape) -> Shape {
+        if self.undecided {
+            given.among(wanted)
+        } else {
+            given.clone()
+        }
+    }
+
+    pub fn fed(&self, port: &str, given: &Shape) -> Vec<Shape> {
+        let name = port.to_owned();
+        let group = self.variadic.get(port).map(|group| &group.shape);
+        let wanted = self.inputs.get(port).or(group).unwrap_or(&Shape::Any);
+        let given = wanted.flattened(given).unwrap_or_else(|| given.clone());
+        let declared = Ports::from([(name.clone(), wanted.clone())]);
+        let mut item = Ports::from([(name.clone(), given)]);
+        let levels = spread([&name].into_iter(), &declared, &mut item);
+        let own = Some(&item[&name]).filter(|given| !given.is_open());
+        let outputs = self.outputs.values().map(|shape| {
+            let same = own.filter(|_| shape == wanted);
+            collected(same.unwrap_or(shape), &levels)
+        });
+        outputs.collect()
     }
 }

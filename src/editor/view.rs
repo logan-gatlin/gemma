@@ -758,7 +758,7 @@ impl Editor {
             .flex_wrap()
             .gap_x(px(8.))
             .child(bold(name, palette::WORD))
-            .children(kind.filter(|_| fits).map(aside))
+            .children(kind.filter(|_| fits).map(|kind| aside(kind).min_w_0()))
             .children(state);
         let does = click.map(|(does, _)| format!("Right-click to {does}"));
         let point = self

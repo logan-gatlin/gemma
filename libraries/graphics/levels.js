@@ -20,7 +20,7 @@ const placesOf = ({ black, gamma, white }) => [black, black + (white - black) * 
 export default {
   name: "Levels",
   description: "Set what counts as black, white and middle gray in a picture",
-  tags: ["histogram", "brightness", "contrast", "gamma", "black point", "white point", "invert", "threshold", "color correction", "grade", "color grading", "adjustment layer"],
+  tags: ["histogram", "brightness", "contrast", "gamma", "black point", "white point", "invert", "threshold", "color correction", "grade", "color grading", "adjustment layer", "exposure"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11.5C4 11.5 4.6 3 7.4 3s2.8 5 4.6 5 2.4 3.5 4.2 3.5Z" fill="currentColor" fill-opacity=".35"/><path d="m3.4 13.6 1.7 2.6H1.7ZM14.6 13.6l1.7 2.6h-3.4Z" fill="currentColor" stroke="none"/>

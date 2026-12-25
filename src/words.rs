@@ -299,6 +299,15 @@ impl Noun {
             let sizes = joined(sizes, "or", CHOICES).unwrap_or_default();
             words.push(Self::set(format!("{sizes} numbers")));
         }
+        let open = |shape: &&Shape| match shape {
+            Shape::Array { name: None, .. } => item(shape),
+            _ => None,
+        };
+        let lists: Vec<_> = shapes.iter().filter_map(open).collect();
+        if lists.len() > 1 {
+            shapes.retain(|shape| open(shape).is_none());
+            words.push(Self::list(&Self::any_of(&lists).many));
+        }
         for shape in shapes {
             match shape {
                 Shape::Boolean => words.extend([Self::mass("true"), Self::mass("false")]),
@@ -471,7 +480,12 @@ pub fn refusal(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> Str
 }
 
 pub fn kind_of(name: &str, shape: &Shape) -> Option<String> {
-    Some(kind(shape)).filter(|kind| !kind.eq_ignore_ascii_case(name))
+    let mut shape = shape.clone();
+    if let Shape::Union { union } = &mut shape {
+        union.retain(|shape| *shape != Shape::NULL);
+    }
+    let kind = kind(&shape);
+    (shape != Shape::NULL && !kind.eq_ignore_ascii_case(name)).then_some(kind)
 }
 
 #[derive(serde::Deserialize)]
@@ -740,6 +754,11 @@ mod tests {
                 "one or more lenses",
             ),
             (
+                json!({"union": [list(place), list(json!({"union": [lens, {"literal": null}]}))]}),
+                "list of places or lenses",
+                "a list of places or lenses",
+            ),
+            (
                 choice(&["a", "b", "c", "d", "e"]),
                 "“a”, “b”, “c” or 2 more",
                 "“a”, “b”, “c” or 2 more",
@@ -759,6 +778,10 @@ mod tests {
         let picture = serde_json::from_value(picture).unwrap();
         assert_eq!(kind_of("Image", &picture), None);
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
+        let size = json!({ "union": ["number", { "literal": null }] });
+        let size = serde_json::from_value(size).unwrap();
+        assert_eq!(kind_of("Size", &size).unwrap(), "number");
+        assert_eq!(kind_of("Selected", &Shape::NULL), None);
         assert_eq!(plural("entry"), "entries");
         assert_eq!(plural("lens"), "lenses");
         assert_eq!(plural("lines"), "lines");

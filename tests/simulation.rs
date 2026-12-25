@@ -929,8 +929,19 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
 }
 
 #[tokio::test]
-async fn feedback_preserves_declared_finite_vector_choices() {
+async fn feedback_keeps_declared_choices_and_settles_open_ones() {
     let mut engine = library(&["delay"]).await;
+    let source = r#"export default {
+        inputs:{x:union(number(),string())},
+        outputs:({shapes,connected})=>({y:connected.length ? shapes.x : union(number(),string())})
+    }"#;
+    engine.register("open", source).await.unwrap();
+    let g = graph(
+        json!([{"id":"a","kind":"open"},{"id":"d","kind":"delay"}]),
+        &[("a", "y", "d", "value"), ("d", "value", "a", "x")],
+    );
+    let settled = engine.check(&g).unwrap();
+    assert_eq!(settled["a"].outputs["y"], Shape::Number);
     engine
         .register(
             "choices",

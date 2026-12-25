@@ -1,6 +1,6 @@
 import { createPoints, number, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
-import { bodiesOf, match, reformed, wide } from "./bodies.js";
+import { bodiesOf, driven, match, reformed, wide } from "./bodies.js";
 import { numbersOf } from "./moved.js";
 import { pushed } from "./pushes.js";
 
@@ -69,7 +69,7 @@ function posed({ asked, count }, from, last, serial) {
     if (k < 0) body.set(start.subarray(7 * i, 7 * i + 7), wide * i), id[i] = serial++;
     else body.set(last.body.subarray(wide * k, wide * k + wide), wide * i), id[i] = last.id[k];
   }
-  return { body, id, serial };
+  return { body, id, serial, driven: 0 };
 }
 const anew = ({ count }) => new Int32Array(count).fill(-1), kept = ({ asked, count }, { body, id }) => ({ asked, bodies: createPoints(hold, { body, id }, count) });
 export function stood(list, serial) {
@@ -117,5 +117,5 @@ export function advance(state, list, walls, { forces, seconds, ...settings }) {
     count, seconds, ...settings, wake: !!state.settings && said.some((n, i) => n !== state.settings[i]), ways: felt(state, last, from, count),
     walls: alike(state.walls, walls.asked) ? null : around(), bodies: settled ? null : all(from, fresh),
   }, () => ({ walls: around(), bodies: all(anew(list), null) }));
-  return { ...now, state: { ...posted, ...kept(list, now), serial, walls: walls.asked, push: pushing(body, forces, count), settings: said } };
+  return { ...now, driven: driven(state.asked, asked, from), state: { ...posted, ...kept(list, now), serial, walls: walls.asked, push: pushing(body, forces, count), settings: said } };
 }

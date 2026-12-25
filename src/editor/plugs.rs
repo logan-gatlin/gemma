@@ -10,6 +10,7 @@ use std::iter;
 pub struct Want {
     shape: Shape,
     input: bool,
+    undecided: bool,
     onward: Option<Shape>,
 }
 
@@ -210,6 +211,11 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
         let mut lists = members(wanted).into_iter().filter_map(item);
         lists.any(|item| related(item, given))
     };
+    let lone = !given.is_list() && !vague(given);
+    let mut kinds = members(wanted).into_iter();
+    if lone && vague(wanted) && kinds.all(|kind| item(kind).is_some()) {
+        return Some(Fit::Bends);
+    }
     Some(if vague(wanted) || vague(given) {
         Fit::Any
     } else if related(wanted, given) {
@@ -240,6 +246,7 @@ impl Want {
         Some(Self {
             shape: shape.cloned().unwrap_or(Shape::Any),
             input,
+            undecided: !input && spec.undecided,
             onward: onward.cloned(),
         })
     }
@@ -265,6 +272,7 @@ impl Want {
         let bare = |shape: &Shape| matches!(core(shape), Shape::Number);
         let more = |shape: &Shape| !bare(shape) && *core(shape) != Shape::Sound;
         let rich = |given: &Shape| {
+            let given = &spec.meant(given, wanted);
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
                 && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
@@ -277,7 +285,7 @@ impl Want {
         let rows = spec.variadic.values().map(|group| &group.shape);
         let mut inputs = spec.inputs.values().chain(rows);
         if self.input {
-            let given = spec.outputs.get(port)?;
+            let given = &spec.meant(spec.outputs.get(port)?, &self.shape);
             let class = match grade {
                 Grade::Gathers if has_rows(&self.shape) => Grade::Same,
                 Grade::SideGathers if has_rows(&self.shape) => Grade::SideSame,
@@ -357,17 +365,29 @@ impl Want {
         steps.into_iter().map(|(.., kind)| kind).collect()
     }
 
-    pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
-        let mut vaguely = false;
-        if let Some(on) = &self.onward {
-            let exits = spec.outputs.values().filter(|given| on.takes(given));
-            let mut exits = exits.map(|given| vague(on) || vague(given)).peekable();
-            if exits.peek().is_none() {
-                return vec![];
-            }
-            vaguely = exits.all(|vague| vague);
+    fn given(&self, wanted: &Shape) -> Shape {
+        if self.undecided {
+            self.shape.among(wanted)
+        } else {
+            self.shape.clone()
         }
-        let needy = needs(spec).next().is_some();
+    }
+
+    fn onward(&self, spec: &Interface, port: &str, given: &Shape) -> Option<bool> {
+        let Some(on) = &self.onward else {
+            return Some(false);
+        };
+        let exits = spec.fed(port, given).into_iter();
+        let exits = exits.map(|given| spec.meant(&given, on));
+        let exits = exits.filter(|given| on.takes(given));
+        let mut exits = exits.map(|given| vague(on) || vague(&given)).peekable();
+        exits.peek()?;
+        Some(exits.all(|vague| vague))
+    }
+
+    pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
+        let mut names = spec.inputs.keys().chain(spec.variadic.keys());
+        let needy = names.position(|name| spec.role(name) == Role::Required);
         let ports = if self.input {
             &spec.outputs
         } else {
@@ -379,16 +399,18 @@ impl Want {
             .enumerate()
             .filter(|(_, (name, _))| self.input || !spec.unused.contains(*name))
             .filter_map(|(row, (name, shape))| {
+                let given = self.given(shape);
                 let fit = if self.input {
-                    fit(&self.shape, shape)
+                    fit(&given, &spec.meant(shape, &given))
                 } else {
-                    fit(shape, &self.shape)
+                    fit(shape, &given)
                 }?;
+                let vaguely = self.onward(spec, name, &given)?;
                 let role = spec.role(name);
-                let side = if self.input {
-                    needy || row > 0
-                } else {
-                    role != Role::Required && (needy || role != Role::Optional || !self.is_media())
+                let side = match needy {
+                    _ if self.input => needy.is_some() || row > 0,
+                    Some(needy) => role != Role::Required && row > needy,
+                    None => role != Role::Optional || !self.is_media(),
                 };
                 let breadth = members(shape).len();
                 let fit = if vaguely { Fit::Any } else { fit };
@@ -519,6 +541,7 @@ mod tests {
         Want {
             shape,
             input,
+            undecided: false,
             onward: None,
         }
     }
@@ -548,6 +571,15 @@ mod tests {
         assert_eq!(ports(want(json!("number"), false))[0], "all");
         assert_eq!(ports(want(json!("string"), true)), ["text"]);
         assert_eq!(ports(want(place, true)), ["tint"]);
+
+        for inputs in [
+            json!({ "index": "number", "value": "any" }),
+            json!({ "all": { "length": "*", "items": "any" }, "index": "number" }),
+        ] {
+            let node = self::node(inputs, json!({ "index": "override" }), json!({}));
+            let seats = want(json!("number"), false).seats(&node);
+            assert_eq!(seats[0].1, "index");
+        }
     }
 
     #[test]

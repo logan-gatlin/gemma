@@ -626,7 +626,7 @@ impl Editor {
         choices.control = match &choices.whose {
             Whose::Cards(cards) => {
                 let control = self.control_at(at);
-                control.filter(|control| *cards == [control.node.clone()])
+                control.filter(|control| cards[..] == [self.holder(&control.node)])
             }
             Whose::Text(Writing::Entry) => {
                 let entry = self.controls.entry.as_ref();

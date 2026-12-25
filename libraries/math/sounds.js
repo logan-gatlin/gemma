@@ -4,6 +4,7 @@ export const either = union(number(), sound()), isSound = value => typeof value 
 
 export function kindOf({ shapes, connected }, keys) {
   const kinds = keys.filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
+  if (!connected.length) return either;
   return kinds.some(kind => kind.every(shape => shape === sound())) ? sound() : may(any()) ? any() : may(sound()) ? either : number();
 }
 

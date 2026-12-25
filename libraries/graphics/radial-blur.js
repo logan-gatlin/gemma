@@ -22,7 +22,7 @@ function stage(image, position, spin, zoom) {
 export default {
   name: "Radial Blur",
   description: "Smear a picture around a point, spinning or zooming",
-  tags: ["spin blur", "zoom blur", "rotate", "rotation", "circular blur", "wheel", "swirl", "turn", "warp speed", "crash zoom", "rays", "cc radial blur"],
+  tags: ["spin blur", "zoom blur", "rotation blur", "circular blur", "wheel", "swirl", "warp speed", "crash zoom", "rays", "cc radial blur"],
   accent: "#8ec5ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="1.7" fill="currentColor" stroke="none"/><path d="M4.8 9A4.2 4.2 0 0 1 9 4.8M13.2 9A4.2 4.2 0 0 1 9 13.2" stroke-opacity=".6"/><path d="M9 1.6A7.4 7.4 0 0 1 16.4 9M9 16.4A7.4 7.4 0 0 1 1.6 9"/>

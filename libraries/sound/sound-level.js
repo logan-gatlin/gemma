@@ -45,7 +45,7 @@ function gauge(level) {
 export default {
   name: "Sound Level", accent: "#f0a35e",
   description: "How loud a sound is, in full or only between two pitches",
-  tags: ["audio level", "volume", "loudness", "amplitude", "meter", "envelope follower", "bass", "treble", "beat", "kick", "band", "frequency", "analyze", "react"],
+  tags: ["audio level", "volume", "loudness", "amplitude", "meter", "envelope follower", "bass", "treble", "beat", "kick", "band", "frequency", "analyze", "react", "analysis"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M3 15v-2.5M7 15V9M11 15V5.5M15 15V3"/>
   </svg>`,

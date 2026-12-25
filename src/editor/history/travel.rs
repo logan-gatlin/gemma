@@ -254,11 +254,16 @@ impl Editor {
             renamed,
             ..
         } = landing.changes;
-        let cards = if landing.trip.turns(|id, key| self.on_group(id, key)) {
-            cards.iter().map(|id| self.holder(id).to_owned()).collect()
-        } else {
-            cards
-        };
+        let outside = landing
+            .trip
+            .turns(|id, key| self.door_to(id, key).is_some());
+        let [cards, ends] = [cards, ends].map(|ids| -> HashSet<String> {
+            if outside {
+                ids.iter().map(|id| self.holder(id).to_owned()).collect()
+            } else {
+                ids
+            }
+        });
         let routes = &self.worker.snapshot.routes;
         let graph = &self.worker.snapshot.graph;
         let canvas = |id: &String| routes.home(id).map(str::to_owned);

@@ -221,6 +221,7 @@ Gemma finds a name for every control.
 - A node that only gives something out often has no such word. Then its control is called after the port at the end of its cable. The cable of the node Color leads into the group Lantern and ends at the port Stroke of a Paint. So the wheel is called "Stroke" on the panel. Gemma follows a cable through groups and channels, and through nodes that only change the value on its way.
 - A single letter says little, such as the B of the node Math. When no other part of the node is called by a letter, the control is called after the end of the cable too.
 - Any other control has the title of its node.
+- You can also put a control on the panel from the card of a group. Then it is called after the input of the group.
 
 When two controls get the same name, the title of the node comes before it, as in "Breath Pace".
 
@@ -249,7 +250,7 @@ And every control has these.
 |---|---|
 | `node` | the `id` of the node |
 | `key` | which part of its face it is, see below |
-| `name` | the name that somebody wrote. Without it Gemma finds one. |
+| `name` | the name that somebody wrote, or that of the input of the group it was put from. Without it Gemma finds one. |
 | `cell` | its place: how far from the left, how far from the top, how wide and how high |
 
 A place is counted in half columns and in rows. So `[2, 1, 2, 5]` begins at the second column and below the first row, is one column wide and five rows high. A control is half a column wide, one or two: 1, 2 or 4. The name takes a little of its height.

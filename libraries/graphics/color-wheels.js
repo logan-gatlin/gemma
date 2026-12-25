@@ -25,7 +25,7 @@ const slider = (level, wired) => instruments.slider(level === null ? 0.5 : (brig
 export default {
   name: "Color Wheels",
   description: "Tint and brighten the shadows, the middle and the highlights of a picture, each with its own wheel",
-  tags: ["color grading", "grade", "color correction", "color balance", "lift gamma gain", "three-way", "3-way", "tint", "teal and orange", "warm", "cool", "split toning", "film look", "lumetri", "white balance", "adjustment layer"],
+  tags: ["color grading", "grade", "color correction", "color balance", "lift gamma gain", "three-way", "3-way", "tint", "teal and orange", "warm", "cool", "split toning", "film look", "lumetri", "white balance", "adjustment layer", "temperature"],
   accent: "#ff9f80",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6">
     <circle cx="9" cy="5.3" r="3.5" stroke="#ffd27a"/><circle cx="4.8" cy="12.5" r="3.5" stroke="#6fb4ff"/><circle cx="13.2" cy="12.5" r="3.5" stroke="#ff8f6b"/>

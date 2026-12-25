@@ -54,7 +54,7 @@ export default {
   </svg>`,
   accent: "#c5acff",
   name: "Compare", description: "Compare numbers or test a threshold",
-  tags: ["condition", "less", "greater"],
+  tags: ["condition", "less", "greater", "more", "larger", "bigger", "smaller", "above", "below"],
   inputs: {
     a: input(number(), null, "The number to test."),
     b: input(number(), 0, "The number to compare it with."),

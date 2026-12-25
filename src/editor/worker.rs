@@ -336,6 +336,8 @@ pub struct Previews {
     pub displays: BTreeMap<String, Arc<Display>>,
     pub errors: BTreeMap<String, String>,
     basis: gemma::Basis,
+    looked: HashMap<String, bool>,
+    took: Duration,
 }
 
 impl Previews {
@@ -448,6 +450,7 @@ fn preview(
         painter.presenter.held = held;
         painter.presenter.popup = popup;
         painter.presenter.faces = faces;
+        let began = Instant::now();
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
@@ -464,6 +467,8 @@ fn preview(
             },
             errors: frame.errors,
             basis: frame.basis,
+            looked: frame.looked,
+            took: began.elapsed(),
         })
     }
 }
@@ -1628,6 +1633,79 @@ impl Refresh {
     }
 }
 
+struct Wait {
+    round: u64,
+    until: Instant,
+}
+
+pub struct Pace {
+    pub near: HashSet<String>,
+    pub whole: bool,
+    round: u64,
+    count: f32,
+    changing: HashMap<String, Wait>,
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            near: HashSet::new(),
+            whole: false,
+            round: 0,
+            count: f32::INFINITY,
+            changing: HashMap::new(),
+        }
+    }
+}
+
+impl Pace {
+    const FRAME: Duration = Duration::from_millis(8);
+    const QUIET: Duration = Duration::from_millis(500);
+    const LEAST: f32 = 4.;
+
+    fn span(&self) -> Duration {
+        let near = self.near.iter().any(|id| self.changing.contains_key(id));
+        Self::FRAME * if near { 1 } else { 2 }
+    }
+
+    fn arrive(&mut self, looked: HashMap<String, bool>, took: Duration, now: Instant) {
+        let made = looked.values().filter(|made| **made).count() as f32;
+        let span = self.span();
+        if made > 0. && (took > span || made > self.count / 2.) {
+            let fits = made * span.div_duration_f32(took);
+            let old = Some(self.count).filter(|count| count.is_finite());
+            let old = old.unwrap_or(fits);
+            self.count = fits.clamp(old / 2., 2. * old).max(Self::LEAST);
+        }
+        self.round += 1;
+        for (id, made) in looked {
+            let until = match self.changing.get(&id) {
+                Some(_) if made => Some(now + Self::QUIET),
+                Some(old) => Some(old.until).filter(|until| *until > now),
+                None => made.then_some(now),
+            };
+            let round = self.round;
+            match until {
+                Some(until) => _ = self.changing.insert(id, Wait { round, until }),
+                None => _ = self.changing.remove(&id),
+            }
+        }
+    }
+
+    fn left_out(&self, now: Instant) -> impl Iterator<Item = &String> {
+        let waits = self.changing.iter().filter(|(_, wait)| wait.until > now);
+        let (near, mut far): (Vec<_>, Vec<_>) = waits.partition(|(id, _)| self.near.contains(*id));
+        far.sort_by_key(|(id, wait)| (wait.round, *id));
+        let room = if self.whole {
+            f32::INFINITY
+        } else {
+            self.count
+        };
+        let room = (room as usize).max(near.len() + 1) - near.len();
+        far.into_iter().skip(room).map(|(id, _)| id)
+    }
+}
+
 pub struct Worker {
     jobs: Arc<mpsc::Sender<Job>>,
     pub(super) devices: Devices,
@@ -1657,6 +1735,7 @@ pub struct Worker {
     pub faces: Arc<Value>,
     pub rooms: Rooms,
     pub later: Vec<String>,
+    pub pace: Pace,
     dirty: Option<Checks>,
     installing: bool,
     moved: Option<(PathBuf, PathBuf)>,
@@ -1805,6 +1884,7 @@ impl Worker {
                 faces: Arc::default(),
                 rooms: None,
                 later: vec![],
+                pace: Pace::default(),
                 dirty: None,
                 installing: false,
                 moved: None,
@@ -1939,7 +2019,7 @@ impl Worker {
 
     pub fn settled(&self) -> bool {
         self.shows_every_edit()
-            && self.idle_frame.is_some()
+            && (self.idle_frame.as_ref()).is_some_and(|frame| frame.later.is_empty())
             && self.dirty.is_none()
             && self.moved.is_none()
             && !self.restore
@@ -2328,7 +2408,9 @@ impl Worker {
         let mut ids: Option<Vec<_>> = ids.map(|ids| ids.into_iter().collect());
         self.moving = ids.clone().unwrap_or_default();
         if whole && let Some(ids) = &mut ids {
-            ids.extend(self.refresh.visible.iter().cloned());
+            let left: HashSet<_> = self.pace.left_out(Instant::now()).collect();
+            let visible = self.refresh.visible.iter();
+            ids.extend(visible.filter(|id| !left.contains(id)).cloned());
             ids.sort();
             ids.dedup();
         }
@@ -2405,7 +2487,10 @@ impl Worker {
             let _ = self.jobs.send(Job::Hold(self.hand.clone()));
         }
         self.refresh.visible.clone_from(&visible);
-        let later = std::mem::take(&mut self.later);
+        let mut later = std::mem::take(&mut self.later);
+        later.extend(self.pace.left_out(Instant::now()).cloned());
+        later.sort();
+        later.dedup();
         self.paint_due = hand.is_some() && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
@@ -2795,6 +2880,8 @@ impl Worker {
                         return Ok(());
                     };
                     self.refresh.arrive();
+                    let looked = std::mem::take(&mut layout.looked);
+                    self.pace.arrive(looked, layout.took, Instant::now());
                     self.painting = Some(HashSet::new());
                     if let Some(at) = self.unseen.take() {
                         self.lag = at.elapsed();
@@ -2830,6 +2917,8 @@ impl Worker {
                         return Ok(());
                     };
                     self.refresh.arrive();
+                    let looked = previews.looked;
+                    self.pace.arrive(looked, previews.took, Instant::now());
                     self.keep_ahead(&mut previews.displays);
                     self.previews.basis.update(previews.basis);
                     let wake = previews.shows_clock && !status.active;
@@ -5019,6 +5108,27 @@ mod tests {
         assert_eq!(faces(&mut worker, "c", 4).await, ids);
         worker.refresh.cost = Duration::from_secs(600);
         assert_eq!(faces(&mut worker, "c", 3).await, ["c"]);
+    }
+
+    #[test]
+    fn changing_faces_take_turns_and_the_near_one_is_in_every_round() {
+        let mut pace = Pace {
+            near: HashSet::from(["a".to_owned()]),
+            ..Pace::default()
+        };
+        let now = Instant::now();
+        let look = |pace: &mut Pace, ids: &str, took| {
+            let looked = ids.chars().map(|id| (id.to_string(), true)).collect();
+            pace.arrive(looked, took, now);
+            pace.left_out(now).cloned().collect::<String>()
+        };
+        assert_eq!(look(&mut pace, "abcdefgh", 2 * Pace::FRAME), "");
+        assert_eq!(look(&mut pace, "abcdefgh", 2 * Pace::FRAME), "efgh");
+        assert_eq!(look(&mut pace, "abcd", Pace::FRAME), "hbcd");
+        assert_eq!(look(&mut pace, "aefg", Pace::FRAME), "defg");
+        assert_eq!(pace.left_out(now + Pace::QUIET).count(), 0);
+        pace.whole = true;
+        assert_eq!(pace.left_out(now).count(), 0);
     }
 
     #[tokio::test]

@@ -470,21 +470,22 @@ impl Trip {
         let nodes: HashMap<_, _> = nodes.map(|node| (&node.id, node)).collect();
         let mut kept = (to.parts.nodes.iter())
             .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
-        kept.any(|(new, old)| {
-            let mut keys = new.config.keys().chain(old.config.keys());
-            keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
-        })
+        let mut planted = self.planted().into_iter();
+        planted.any(|(node, key)| shows(node, key))
+            || kept.any(|(new, old)| {
+                let mut keys = new.config.keys().chain(old.config.keys());
+                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+            })
     }
 
-    fn planted(&self) -> HashSet<String> {
+    fn planted(&self) -> HashSet<(&String, &String)> {
         let [from, to] = [&self.from, &self.to].map(|state| -> HashSet<_> {
             let controls = state.panel.controls();
             controls
                 .map(|control| (&control.node, &control.key))
                 .collect()
         });
-        let changed = from.symmetric_difference(&to);
-        changed.map(|(node, _)| (*node).clone()).collect()
+        from.symmetric_difference(&to).copied().collect()
     }
 
     fn rearranged(&self) -> bool {
@@ -558,10 +559,9 @@ impl Trip {
             });
             changes.cards.extend(moved.map(|(id, _)| id.clone()));
         }
-        let planted = self.planted().into_iter();
-        changes
-            .ends
-            .extend(planted.filter(|id| after.contains(id.as_str())));
+        let planted = self.planted().into_iter().map(|(id, _)| id);
+        let planted = planted.filter(|id| after.contains(id.as_str()));
+        changes.ends.extend(planted.cloned());
         if !Arc::ptr_eq(&old.connections, &new.connections) {
             let sources = |parts: &Parts| -> HashMap<_, _> {
                 let wires = parts.connections.iter();

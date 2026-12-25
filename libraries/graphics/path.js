@@ -71,7 +71,7 @@ const replaced = (list, i, value, empty) => filled(list, max(list.length, i + 1)
 export default {
   name: "Path",
   description: "A curve through points that you draw",
-  tags: ["bezier", "curve", "pen", "spline", "line", "points", "vector", "handles"],
+  tags: ["draw", "bezier", "curve", "pen", "spline", "line", "points", "vector", "handles"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round">
     <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>

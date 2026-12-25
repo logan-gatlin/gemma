@@ -13,7 +13,7 @@ function edgesOf(count) {
 export default {
   name: "Spectrum", accent: "#f0a35e",
   description: "How loud a sound is at every pitch, from the lowest to the highest",
-  tags: ["audio", "frequency", "fft", "bands", "equalizer", "visualizer", "bars", "bass", "treble", "pitch", "analyze", "react"],
+  tags: ["audio", "frequency", "fft", "bands", "equalizer", "visualizer", "bars", "bass", "treble", "pitch", "analyze", "react", "analysis"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 15V8M5.5 15V3M9 15V6.5M12.5 15v-4.5M16 15v-2"/>
   </svg>`,

@@ -221,6 +221,7 @@ impl Snapshot {
             prints: shown.prints.clone(),
             sample: self.report.sample.clone(),
             errors: self.report.errors.clone(),
+            looked: HashMap::new(),
             animate: false,
             late: self.report.late || waits,
             asks: Vec::new(),
@@ -254,6 +255,7 @@ pub struct PreviewFrame {
     pub prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
     pub sample: Option<String>,
     pub errors: BTreeMap<String, String>,
+    pub looked: HashMap<String, bool>,
     pub animate: bool,
     pub late: bool,
     pub(crate) asks: Asks,
@@ -532,10 +534,11 @@ impl Presenter {
             .collect();
         let waits = |id: &str| snapshot.later.contains(id) && shown.displays.contains_key(id);
         let now = snapshot.rows.iter().filter(|(id, _)| !waits(id));
-        let changed: Vec<_> = now
-            .clone()
-            .filter(|(id, row)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row)))
-            .collect();
+        let changes =
+            |(id, row): &&(String, _)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row));
+        let changed: Vec<_> = now.clone().filter(changes).collect();
+        let looked = now.clone().map(|row| (row.0.clone(), changes(&row)));
+        let mut looked: HashMap<_, _> = looked.collect();
         let report = &snapshot.report;
         let known: BTreeMap<_, _> = snapshot
             .rows
@@ -599,6 +602,7 @@ impl Presenter {
             settling |= painted.settling;
             asks.extend(painted.asks);
             waits |= painted.waits;
+            looked.extend(painted.displays.keys().map(|id| (id.clone(), true)));
             shown.displays.extend(painted.displays);
             if !painted.parts.is_empty() || !painted.dropped.is_empty() {
                 let parts = Arc::make_mut(&mut shown.parts);
@@ -635,6 +639,7 @@ impl Presenter {
             .rows
             .extend(rows.map(|(id, row)| (id.clone(), row.clone())));
         let frame = PreviewFrame {
+            looked,
             animate,
             transitioning,
             settling,

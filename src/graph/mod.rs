@@ -277,6 +277,7 @@ impl<'a> Step<'a> {
                 }
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
+            let actual = &spec.meant(actual, expected);
             let untyped = *actual == Shape::NULL && !expected.is_open();
             if let Some(flattened) = expected.flattened(actual) {
                 flat.push(port.clone());
@@ -309,10 +310,7 @@ impl<'a> Step<'a> {
                     expected: Box::new(declared[port].clone()),
                 });
             }
-            shapes[port] = match &declared[port] {
-                Shape::One => Shape::Any,
-                shape => shape.clone(),
-            };
+            shapes[port] = declared[port].unknown();
         }
         Ok(InputShapes {
             levels,

@@ -62,7 +62,7 @@ export default {
     count: input(number(), 2, "How many times each item appears."),
   },
   outputs: ({ shapes, config, connected }) => ({
-    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("count") ? "*" : outputLength(n, countOf(config.count))) : array(number()), "The list with every item repeated."),
+    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("count") ? "*" : outputLength(n, countOf(config.count))) : array(any()), "The list with every item repeated."),
   }),
   execute({ inputs: { list, count: given } }) {
     if (list === null || given === null) return null;
