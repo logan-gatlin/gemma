@@ -1,7 +1,7 @@
-import { boolean, createTexture, input, instruments, mediaError, output, texture, ui, vectors } from "@gemma/core";
+import { boolean, createTexture, input, instruments, mediaError, output, texture, ui, variadic, vectors } from "@gemma/core";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.js";
-import { finder } from "./panels.js";
-import { listOf, thingsShape } from "./shapes.js";
+import { finder, thingRows } from "./panels.js";
+import { numbered, thingsOf, thingsShape } from "./shapes.js";
 import { shiftsOf } from "./shifts.js";
 import { cameraShape, mapFits, scaleAt } from "./view.js";
 
@@ -54,7 +54,7 @@ const side = 64, wheel = createTexture({ width: side, height: side, format: "rg3
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
 }));
-const known = ({ camera, objects, depthMap, objectMap }) => !!(camera && objects && depthMap && objectMap);
+const known = ({ camera, object, depthMap, objectMap }) => !!(camera && depthMap && objectMap && object.length && object.every(Boolean));
 const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
 export default {
@@ -69,23 +69,24 @@ export default {
   everyTick: true,
   inputs: {
     camera: input(cameraShape, null, "The camera to look through."),
-    objects: input(thingsShape, null, "The objects in the picture."),
+    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects in the picture."),
     depthMap: input(texture(), null, "The depth map that Render made with the same camera and objects."),
     objectMap: input(texture(), null, "The object map that Render made with the same camera and objects."),
     reset: input(boolean(), null, "Forgets what was visible before while this is on.", { role: "optional" }),
   },
+  labels: { inputs: { object: numbered("Object") } },
   outputs: {
     motionMap: output(texture(), "How far and which way each pixel moved."),
     seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
   },
   execute({ inputs, connected, previous, changed, rest }) {
-    const { camera, objects, depthMap: depth, objectMap: ids, reset } = inputs;
+    const { camera, object, depthMap: depth, objectMap: ids, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();
     if (!known(inputs) || connected.includes("reset") && reset == null) return null;
     if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size";
     const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depthMap) && follows(camera, before.camera);
     const last = reuse ? before : inputs, { width, height } = depth.texture;
-    const { models, shifts } = shiftsOf(camera, { width, height }, listOf(objects), listOf(last.objects));
+    const { models, shifts } = shiftsOf(camera, { width, height }, thingsOf(object), thingsOf(last.object));
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
     const data = new Float32Array([...last.camera.matrix, ...last.camera.eye, Number(reuse), ...last.camera.forward, Number(camera.angle > 0),
       ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
@@ -103,7 +104,8 @@ export default {
         p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
       }));
     return [
-      instruments.mount(screen, { camera: 77 - instruments.jack / 2, objects: 77 + instruments.jack / 2 }, { motionMap: 77 }),
+      instruments.mount(screen, { camera: 77 }, { motionMap: 77 }),
+      thingRows(ports.object),
       ui.column([map("depthMap"), map("objectMap"), ui.readout({ input: "reset" }),
         ui.ports(ui.readout(instruments.extent(outputs.seenBefore)), { output: "seenBefore" })]),
     ];

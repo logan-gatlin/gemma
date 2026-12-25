@@ -243,10 +243,11 @@ export default (api) => {
 
   function flush(ranAt) {
     let begun = false;
-    for (const [key, saver] of savers) {
-      if (saver.gone || ranAt(saver.id) === undefined) {
+    for (const [key, saver] of [...savers]) {
+      if (saver.gone ||= ranAt(saver.id) === undefined) {
         saver.takes.forEach(finish);
-        if (!saver.takes.size) savers.delete(key);
+        savers.delete(key);
+        if (saver.takes.size) savers.set(saver, saver);
       }
       for (const take of saver.takes) begun = tend(take) || begun;
     }

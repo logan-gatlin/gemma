@@ -9,7 +9,7 @@
           "config": {"position": [0, 330, 1000], "target": [0, 40, 0]},
           "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 42, "size": [1020, 680]}}}
         },
-        "objects": {
+        "object0": {
           "node": "list",
           "inputs": {
             "in0": {
@@ -127,7 +127,7 @@
             }
           }
         },
-        "lights": {
+        "light0": {
           "node": "list",
           "inputs": {
             "in0": {"node": "sun", "port": "light", "config": {"intensity": 1.3}},

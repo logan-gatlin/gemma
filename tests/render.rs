@@ -248,7 +248,7 @@ impl Scene {
             .node("render", "render", json!({"resolution":resolution}))
             .seen_from(camera)
             .lit(light)
-            .cable("stage:objects", "render:objects")
+            .cable("stage:objects", "render:object0")
     }
 
     fn staged(things: &[Thing]) -> Self {
@@ -274,7 +274,7 @@ impl Scene {
     fn lit(mut self, light: Value) -> Self {
         self.light = light.clone();
         self.node("lights", "lights", light)
-            .cable("lights:lights", "render:lights")
+            .cable("lights:lights", "render:light0")
     }
 
     fn node(mut self, id: &str, kind: &str, config: Value) -> Self {
@@ -724,7 +724,7 @@ async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
     let whole = shoot(&mut engine, &scene(&row));
     let none = scene(&row)
         .node("none", "empty", json!({}))
-        .cable("none:meshes", "render:objects");
+        .cable("none:meshes", "render:object0");
     let none = shoot(&mut engine, &none);
     assert!(none.image.iter().all(|&level| level == 0));
     assert!(none.depth.iter().all(|&depth| depth == 100_000.));
@@ -775,7 +775,7 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
                 .node("original", "mesh", mesh.clone())
                 .node("copies", "copies", json!({"places":places}))
                 .cable("original:mesh", "copies:original")
-                .cable("copies:copies", "render:objects");
+                .cable("copies:copies", "render:object0");
             let [single, together] = [single, together].map(|scene| shoot(&mut engine, &scene));
             let seen: BTreeSet<_> = single.ids.iter().map(|&id| id as usize).collect();
             assert_eq!(seen.len(), 6, "{mesh}: {seen:?}");
@@ -802,7 +802,7 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
             .seen_from(camera.clone())
             .lit(json!({}))
             .node("drawn", kind, config)
-            .cable(&format!("drawn:{output}"), "render:objects");
+            .cable(&format!("drawn:{output}"), "render:object0");
         let shot = shoot(&mut engine, &scene);
         if let Some(depth) = depth {
             let middle = 48 * 96 + 48;
@@ -881,7 +881,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     let mut live = engine
         .live(
             &aimed(scene, &spots)
-                .cable("stage:objects", "pick:objects")
+                .cable("stage:objects", "pick:object0")
                 .graph(),
         )
         .unwrap();
@@ -939,7 +939,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
         .cable("copies:copies", "all:a")
         .cable("strings:lines", "all:b")
         .cable("dots:elements", "all:c")
-        .cable("all:objects", "pick:objects");
+        .cable("all:objects", "pick:object0");
     live.update(&aimed(scene, &spots).graph()).unwrap();
     live.reset().unwrap();
     let mut paused = || {
@@ -981,7 +981,7 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
             .seen_from(camera)
             .lit(json!({"fill":1}))
             .node("squares", "squares", squares)
-            .cable(&format!("squares:{port}"), "render:objects");
+            .cable(&format!("squares:{port}"), "render:object0");
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = bytes(plan.read_buffer("render", "image", None).unwrap());
@@ -1029,7 +1029,7 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
                 json!({"places":[{"position":[0, 0, 0],"color":[1, 1, 1],"opacity":opacity}]}),
             )
             .cable("mesh:mesh", "copy:original")
-            .cable("copy:copies", "render:objects");
+            .cable("copy:copies", "render:object0");
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         bytes(plan.read_buffer("render", "image", None).unwrap())[4 * 40..4 * 41].to_vec()
@@ -1043,7 +1043,7 @@ struct Desk(LiveGraph);
 
 impl Desk {
     async fn new(scene: &Scene) -> Option<Self> {
-        Some(Self(editor().await?.live(&scene.graph()).unwrap()))
+        Some(Self(library().await?.live(&scene.graph()).unwrap()))
     }
 
     fn show(&mut self, scene: &Scene, id: &str) -> (BTreeMap<String, Values>, Value) {
@@ -1090,8 +1090,8 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     look(&whole, true);
     for (from, port) in [
         ("camera", "camera"),
-        ("mesh", "objects"),
-        ("light", "lights"),
+        ("mesh", "object0"),
+        ("light", "light0"),
     ] {
         let hole = whole
             .clone()
@@ -1099,9 +1099,9 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         look(&hole, false);
         look(&whole, true);
     }
-    look(&whole.clone().cable("gaps:meshes", "render:objects"), true);
+    look(&whole.clone().cable("gaps:meshes", "render:object0"), true);
     look(&whole.clone().without("render:camera"), true);
-    look(&whole.clone().without("render:objects"), false);
+    look(&whole.clone().without("render:object0"), false);
 }
 
 #[tokio::test]
@@ -1249,7 +1249,7 @@ async fn an_empty_pixel_is_no_wall_to_project() {
             .node("render", "render", json!({}))
             .seen_from(json!({"frame":[64, 36],"clipping":[10, far]}))
             .node("none", "empty", json!({}))
-            .cable("none:meshes", "render:objects")
+            .cable("none:meshes", "render:object0")
             .node("pin", "stands", json!({"stands":[[[0, 0, 0], 0]]}))
             .node("project", "project", json!({}))
             .cable("camera:camera", "project:camera")

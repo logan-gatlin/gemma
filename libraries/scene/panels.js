@@ -1,10 +1,15 @@
-import { gp, instruments, vectors } from "@gemma/core";
+import { gp, instruments, plural, ui, vectors } from "@gemma/core";
 import { crop } from "./clipping.js";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
 const { axisGlow, ivory } = instruments, { plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
+
+const told = things => !things ? null : things.points ? plural(things.length, "dot") : plural(things.filter(Boolean).length, "object");
+export const thingRows = rows => ui.column([
+  ...rows.map(({ name, value }) => ui.ports(ui.readout(told(value)), { input: name })), instruments.addInput("object"),
+]);
 
 export const box = (x, y, width, height) =>
   [([px]) => px - x, ([, py]) => py - y, ([px]) => x + width - px, ([, py]) => y + height - py];

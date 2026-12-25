@@ -16,7 +16,7 @@
                 "config": {"position": [0, 170, 900], "target": [0, 120, 0]},
                 "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 62, "size": [1020, 680]}}}
               },
-              "objects": {
+              "object0": {
                 "node": "list",
                 "inputs": {
                   "in0": {
@@ -341,7 +341,7 @@
                   }
                 }
               },
-              "lights": {
+              "light0": {
                 "node": "list",
                 "inputs": {
                   "in0": {
@@ -370,7 +370,7 @@
                 "config": {"position": [0, 170, 900], "target": [0, 120, 0]},
                 "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 15, "size": [1020, 680]}}}
               },
-              "objects": {
+              "object0": {
                 "node": "list",
                 "inputs": {
                   "in0": {
@@ -695,7 +695,7 @@
                   }
                 }
               },
-              "lights": {
+              "light0": {
                 "node": "list",
                 "inputs": {
                   "in0": {

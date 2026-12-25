@@ -984,6 +984,7 @@ impl Render for Editor {
             self.sync_files(window, cx);
         }
         self.shoot_new_cel(window, cx);
+        self.take_back_cel(cx);
         if let Some(channel) = self.unnamed.take() {
             let at = self.place.unwrap_or(self.pointer);
             self.name_channel(Ask::Name, &channel, at, window, cx);

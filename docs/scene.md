@@ -13,7 +13,7 @@ Space is counted in the same units as a picture. x goes to the right, y goes up,
 ```graph
 pyramid: nodes/pyramid width=200 height=160
 render: Render
-pyramid.mesh -> render.objects
+pyramid.mesh -> render.object0
 ```
 
 A mesh is a surface made of triangles. Every triangle has three corners, and every corner has a place.
@@ -76,7 +76,7 @@ Functions that calculate with directions and places, written as lists of numbers
 ```graph
 spiral: nodes/spiral count=400 turns=5
 render: Render
-spiral.places -> render.objects
+spiral.places -> render.object0
 ```
 
 ```js nodes/spiral#execute
@@ -125,7 +125,7 @@ render: Render
 clock.elapsed -> orbit.day
 orbit.planet -> planet.transform
 pyramid.mesh -> planet.geometry
-planet.object -> render.objects
+planet.object -> render.object0
 ```
 
 ### transforms
@@ -149,11 +149,9 @@ Functions that make transforms and calculate with them.
 ```graph
 pyramid: nodes/pyramid
 candle: nodes/candle
-lights: List
 render: Render
-candle.light -> lights.in0
-pyramid.mesh -> render.objects
-lights.value -> render.lights
+pyramid.mesh -> render.object0
+candle.light -> render.light0
 ```
 
 ```js nodes/candle#light

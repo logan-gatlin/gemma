@@ -619,6 +619,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::WireSource;
 
     fn refresh(doc: &mut Document) {
         let ids = doc.live.interfaces().keys().cloned().collect::<Vec<_>>();
@@ -629,6 +630,49 @@ mod tests {
         Endpoint {
             node: node.into(),
             port: port.into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_card_put_before_an_input_starts_with_its_value() {
+        let mut engine = gemma::Engine::new().unwrap();
+        for (kind, source) in [
+            (
+                "box",
+                "{ inputs: { width: input(number(), 100), place: input(vector(2), [3, 4]) }, execute: () => ({}) }",
+            ),
+            (
+                "knob",
+                "{ config: { value: 0 }, outputs: { value: number() }, execute: ({ config }) => config }",
+            ),
+            (
+                "pair",
+                "{ inputs: { in: variadic(number(), 0, '', { min: 2 }) }, outputs: { out: vector(2) }, execute: ({ inputs }) => ({ out: inputs.in }) }",
+            ),
+            (
+                "half",
+                "{ config: { twice: 0 }, outputs: { out: number() }, execute: ({ config }) => ({ out: config.twice / 2 }), actions: { take: ({ value }) => ({ twice: 2 * value }) } }",
+            ),
+        ] {
+            engine
+                .register(kind, format!("export default {source}"))
+                .await
+                .unwrap();
+        }
+        let nodes = ["box", "knob", "pair", "half"].map(|kind| json!({"id": kind, "kind": kind}));
+        let graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
+        let mut doc = Document::new(engine.live(&graph).unwrap());
+        doc.graph = graph;
+        for (card, input, config) in [
+            ("knob", "width", json!({"value": 100})),
+            ("half", "width", json!({"twice": 200})),
+            ("pair", "place", json!({"in0": 3, "in1": 4})),
+        ] {
+            let wire = WireSource::EmptyInput(port("box", input));
+            let wire = doc.plug(&wire, card).unwrap();
+            doc.keep_value(&wire);
+            let node = doc.graph.nodes.iter().find(|node| node.id == card);
+            assert_eq!(json!(node.unwrap().config), config);
         }
     }
 

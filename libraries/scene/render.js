@@ -1,10 +1,11 @@
-import { array, choice, glance, input, instruments, literal, mediaError, output, plural, texture, ui, union } from "@gemma/core";
+import { array, choice, glance, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
+import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
-import { isAmbient, lightFrom, lightShape, listOf, shaderShape, standard, thingsShape } from "./shapes.js";
+import { isAmbient, lightFrom, lightShape, numbered, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
-const jacks = ["camera", "objects", "lights", "surfaceShader"];
+const jacks = ["camera", "surfaceShader"];
 const resolutions = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const white = [1, 1, 1];
@@ -54,10 +55,11 @@ export default {
   </svg>`,
   inputs: {
     camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
-    objects: input(thingsShape, null, "The objects, meshes, dots and lines to draw."),
-    lights: input(array(union(lightShape, literal(null))), null, "The lights that shine on them.", { role: "override" }),
+    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects to draw."),
+    light: variadic(array(union(lightShape, literal(null))), null, "A light that shines on them.", { role: "optional" }),
     surfaceShader: input(shaderShape, null, "Your own code for how every surface looks.", { role: "override" }),
   },
+  labels: { inputs: { object: numbered("Object"), light: numbered("Light") } },
   config: { resolution: "Full" },
   validate: { resolution: choice(...Object.keys(resolutions)) },
   outputs: {
@@ -66,12 +68,12 @@ export default {
     objectMap: output(texture(), "Which object each pixel shows."),
   },
   execute({ inputs, config, connected }) {
-    const { objects } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (!objects || connected.some(key => inputs[key] === null)) return null;
+    const { object, light } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+    if (!object.length || [...object, ...light, camera].includes(null) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
     const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
-    const lamps = lit(connected.includes("lights") ? inputs.lights.filter(Boolean) : [sun]);
-    const { image, maps } = paint(camera, size, listOf(objects), lamps, inputs.surfaceShader ?? standard);
+    const lamps = lit(light.length ? light.flat().filter(Boolean) : [sun]);
+    const { image, maps } = paint(camera, size, thingsOf(object), lamps, inputs.surfaceShader ?? standard);
     return { image, ...maps() };
   },
   display(context) {
@@ -82,11 +84,11 @@ export default {
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
       ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depthMap" }),
-      ui.ports(panel(line, p => {
-        p.well(0, 0, pane, line);
-        const things = context.outputs.objectMap && ports.objects.value, count = things?.points ? things.length : things?.filter(Boolean).length;
-        p.text(count ? plural(count, things.points ? "dot" : "object") : "—", pane - 12, line / 2 + 5, count ? instruments.mint : instruments.dim, 14, "end");
-      }), { output: "objectMap" }),
+      ui.ports(thingRows(ports.object), { output: "objectMap" }),
+      ui.column([
+        ...ports.light.map(({ name, value }) => ui.ports(ui.readout(value && plural(value.filter(Boolean).length, "light")), { input: name })),
+        instruments.addInput("light"),
+      ]),
       ui.select("resolution", { options: Object.keys(resolutions), label: "Resolution" }),
     ];
   },

@@ -2,7 +2,8 @@ use super::{
     WireSource,
     document::{Document, NODE_GONE, Refusal},
 };
-use gemma::{Connection, Interface, Interfaces, Role, Shape};
+use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values};
+use serde_json::{Value, json};
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
@@ -180,6 +181,18 @@ impl Want {
         media(&self.shape)
     }
 
+    pub fn is_shown_by(&self, spec: &Interface) -> bool {
+        let thing =
+            |shape: &&Shape| matches!(core(shape), Shape::Record { .. } | Shape::Mesh { .. });
+        if self.is_media() {
+            return spec.outputs.is_empty();
+        }
+        !self.input
+            && members(&self.shape).iter().any(thing)
+            && spec.outputs.values().any(media)
+            && !spec.inputs.values().any(media)
+    }
+
     pub fn is_remade_by(&self, spec: &Interface) -> bool {
         let mut inputs = spec.inputs.values();
         self.input && self.is_media() && inputs.any(|input| self.takes(input))
@@ -285,7 +298,63 @@ impl Want {
     }
 }
 
+fn kindred(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| kindred(a, b))
+        }
+        (Value::Null, _) => false,
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
 impl Document {
+    pub fn keep_value(&mut self, wire: &Connection) {
+        let specs = self.live.interfaces();
+        let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
+        let (Endpoint { node: card, port }, to) = (&wire.from, &wire.to);
+        let ends = (
+            find(card),
+            find(&to.node),
+            specs.get(card),
+            specs.get(&to.node),
+        );
+        let (Some(new), Some(old), Some(spec), Some(asked)) = ends else {
+            return;
+        };
+        let value = old.config.get(&to.port).or(asked.config.get(&to.port));
+        let Some(value) = value.filter(|value| !value.is_null()).cloned() else {
+            return;
+        };
+        let own = new.config.clone();
+        let mut names = [port, &to.port].into_iter();
+        let name = names.find(|name| {
+            let given = spec.config.get(*name);
+            given.is_some_and(|given| kindred(given, &value))
+        });
+        let row = || {
+            let items = value.as_array()?;
+            let (_, group) = spec.variadic.first().filter(|_| spec.variadic.len() == 1)?;
+            let fits = matches!(group.shape, Shape::Number)
+                && group.members.len() == items.len()
+                && items.iter().all(Value::is_number);
+            fits.then(|| group.members.iter().cloned().zip(items.iter().cloned()))
+        };
+        let mut values: Values = match name {
+            Some(name) => [(name.clone(), value.clone())].into_iter().collect(),
+            None => row().into_iter().flatten().collect(),
+        };
+        if values.is_empty() {
+            let asked = json!({ "value": value });
+            let told = self.live.ui_action(card, "take", &asked);
+            values = told.unwrap_or_default();
+        }
+        values.retain(|key, _| !own.contains_key(key));
+        if !values.is_empty() {
+            _ = self.set(&wire.from.node, values);
+        }
+    }
+
     pub fn plug(&mut self, wire: &WireSource, card: &str) -> Result<Connection, Refusal> {
         let specs = self.interfaces(&self.routes());
         let want = Want::of(wire, &specs).ok_or(NODE_GONE)?;

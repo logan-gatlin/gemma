@@ -7,7 +7,7 @@ const aims = ({ config, connected }) => connected.includes("cone") || config.con
 export default {
   name: "Lamp",
   description: "Light a scene from a place, in a cone or to all sides",
-  tags: ["light", "lighting", "point light", "spot light", "spotlight", "bulb", "cone", "shadows"],
+  tags: ["light", "3d", "lighting", "point light", "spot light", "spotlight", "bulb", "cone", "shadows"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6.4 11.6a4.6 4.6 0 1 1 5.2 0v1.6H6.4zM7 15.8h4M9 13v-3.6M7.4 7.6 9 9.4l1.6-1.8"/>

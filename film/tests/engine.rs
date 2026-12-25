@@ -6,7 +6,7 @@ use std::{fs, path::Path, process::Command, time::Duration};
 const TELLER: &str = "export default {
     config: { path: '', times: [0] }, outputs: { number: number() },
     execute({ config: { path, times }, openFilm }) {
-        const film = openFilm(path), time = times[Math.floor(performance.now() / 1000 + 1e-6)];
+        const film = openFilm(path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
         if (!picture) return null;
         const bytes = readBuffer(picture, 'rgba8'), row = 8 * film.width;

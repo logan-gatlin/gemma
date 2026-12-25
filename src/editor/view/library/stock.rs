@@ -168,10 +168,11 @@ impl Wish<'_> {
         rack: &Rack,
         listed: impl Fn(&str) -> bool,
     ) -> Vec<String> {
-        let ends = |node: &Interface| {
-            let media = matches!(self, Self::Seat(want) if want.is_media());
-            media && node.outputs.is_empty()
+        let shows = |node: &Interface| match self {
+            Self::Seat(want) => want.is_shown_by(node),
+            Self::Any => false,
         };
+        let media = matches!(self, Self::Seat(want) if want.is_media());
         let again = |node: &Interface| match self {
             Self::Seat(want) => want.is_remade_by(node),
             Self::Any => false,
@@ -196,7 +197,7 @@ impl Wish<'_> {
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
-                let last = !(grade.sure() && ends(node));
+                let last = !((grade.sure() || !media) && shows(node));
                 Some(((last, grade, again(node), breadth), bare(node), key))
             })
             .collect();

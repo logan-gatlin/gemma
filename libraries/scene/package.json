@@ -32,13 +32,13 @@
     "displayName": "Scene",
     "description": "Transform geometry and project it through a camera",
     "groups": {
-      "Shapes": ["deform", "extrude", "mesh", "model", "sweep"],
-      "Surface": ["material", "surface-shader", "wrap-drawing"],
-      "Camera": ["camera", "lens", "pick-object", "project-point", "render"],
-      "Light": ["ambient-light", "lamp", "sun"],
-      "Move": ["animation", "apply-transform", "attach-to-surface", "motion-map", "object", "parent", "rigid-bodies", "transform", "transform-3d"],
-      "Many": ["connect", "distribute", "instance", "pose"],
-      "Particles": ["force", "particles", "trail"]
+      "Shapes": ["mesh", "model", "extrude", "sweep", "deform"],
+      "Surface": ["material", "wrap-drawing", "surface-shader"],
+      "Camera": ["render", "camera", "lens", "project-point", "pick-object"],
+      "Light": ["lamp", "sun", "ambient-light"],
+      "Move": ["object", "transform-3d", "transform", "parent", "animation", "rigid-bodies", "attach-to-surface", "apply-transform", "motion-map"],
+      "Many": ["distribute", "instance", "pose", "connect"],
+      "Particles": ["particles", "force", "trail"]
     },
     "nodes": {
       "ambient-light": "./ambient-light.js",

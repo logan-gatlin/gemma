@@ -27,6 +27,7 @@ pub(super) type Photo = Arc<LazyLock<Option<Picture>, Develop>>;
 pub(super) struct Order {
     pub from: Endpoint,
     pub photo: Option<Photo>,
+    pub laid: Option<u64>,
 }
 
 pub(super) struct Shoot {
@@ -176,6 +177,9 @@ impl Editor {
                         Ok(())
                     }
                 });
+                if let Some(order) = this.wanted.as_mut().filter(|_| made.is_ok()) {
+                    order.laid = None;
+                }
                 this.file_bar
                     .update(cx, |bar, cx| bar.answer(made, window, cx));
             });

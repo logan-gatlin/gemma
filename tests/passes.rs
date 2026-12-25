@@ -547,7 +547,8 @@ async fn transformed_pictures_move_like_drawings() {
 
 #[tokio::test]
 async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
-    let mut engine = Engine::new().unwrap();
+    let prelude = include_str!("../src/prelude.js");
+    let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     engine.register("answers", ANSWERS).await.unwrap();
     let nodes = graph(json!([{"id": "answers", "kind": "answers"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
@@ -561,11 +562,13 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
 async fn motion_of(stage: &str) -> Option<[MediaBuffer; 2]> {
     let engine = library(&["motion-map"]).await?;
     let nodes = json!([{"id": "stage", "kind": stage}, {"id": "motion", "kind": "motion-map"}]);
-    let ports = ["camera", "objects", "depthMap", "objectMap"];
-    let ends = ports.map(|port| (format!("stage:{port}"), format!("motion:{port}")));
-    let mut live = engine
-        .live(&graph(nodes, &ends.each_ref().map(|(a, b)| (&**a, &**b))))
-        .unwrap();
+    let ends = [
+        ("stage:camera", "motion:camera"),
+        ("stage:objects", "motion:object0"),
+        ("stage:depthMap", "motion:depthMap"),
+        ("stage:objectMap", "motion:objectMap"),
+    ];
+    let mut live = engine.live(&graph(nodes, &ends)).unwrap();
     for _ in 0..3 {
         live.step().unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());

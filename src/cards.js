@@ -440,7 +440,8 @@ export default (api) => {
       Object.assign(event, { from: grabbed.from, dx: dx - grabbed.dx, dy: dy - grabbed.dy });
       Object.assign(event, toolkit.hand(event));
       Object.assign(event, { connected: step.def.connected, names: step.def.names });
-      event.inputs = grabbed.inputs ??= bundler(event.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
+      event.now = () => bundler(event.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
+      event.inputs = grabbed.inputs ??= event.now();
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
     if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = start[key];

@@ -13,7 +13,7 @@
             "config": {"position": [340, 160, 360], "target": [0, 110, 0]},
             "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 32, "size": [1020, 680]}}}
           },
-          "objects": {
+          "object0": {
             "node": "animation",
             "port": "objects",
             "config": {"animation": "Walk", "loop": true},
@@ -27,7 +27,7 @@
               }
             }
           },
-          "lights": {
+          "light0": {
             "node": "list",
             "inputs": {
               "in0": {

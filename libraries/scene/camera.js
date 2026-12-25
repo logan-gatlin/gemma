@@ -1,4 +1,4 @@
-import { clamp, gp, input, instruments, output, transform, ui, union, vector, vectors } from "@gemma/core";
+import { clamp, gp, input, instruments, number, output, transform, ui, union, vector, vectors } from "@gemma/core";
 import { squareRule } from "@gemma/graphics/board.js";
 import { crop } from "./clipping.js";
 import { box, finder, finderSize } from "./panels.js";
@@ -12,26 +12,45 @@ const titles = { position: "Position", target: "Target" }, jacks = { position: 1
 const rods = { position: heights + 18, target: heights + 48 }, grip = 28;
 
 function settingsOf(inputs, connected) {
-  const { position: given } = inputs, pose = given?.origin ? given : null;
-  const position = pose ? pose.origin : given, up = pose ? pose.y : [0, 1, 0], oriented = !!pose && !connected.includes("target");
-  const target = oriented ? minus(position, unit(pose.z) ?? pose.z) : inputs.target;
+  const { position: given, orbit, target: middle } = inputs, pose = given?.origin ? given : null;
+  const oriented = !!pose && !connected.includes("target"), spun = (vector, around) => orbit ? turned(vector, orbit, around) : vector;
+  const known = given && Number.isFinite(orbit) && (!orbit || middle), position = known ? spun(pose ? pose.origin : given, middle) : null;
+  const up = pose && known ? spun(pose.y) : [0, 1, 0];
+  const target = oriented ? position && minus(position, spun(unit(pose.z) ?? pose.z)) : middle;
   const lens = connected.includes("lens") ? inputs.lens : plain;
-  return { ...lens, lens: lens?.projection, position, target, up, oriented };
+  return { ...lens, lens: lens?.projection, position, target, up, oriented, orbit, middle };
+}
+
+function framed(settings) {
+  const { position, target, up, orbit } = settings, [x, y, z] = minus(target, position);
+  return createCamera(Math.hypot(x, z) > 1e-6 * Math.abs(y) || Math.abs(up[1]) < 1 ? settings : { ...settings, up: turned([0, 0, Math.sign(y)], orbit) });
+}
+
+function turned([x, y, z], degrees, middle = [0, 0, 0]) {
+  const a = degrees * Math.PI / 180, dx = x - middle[0], dz = z - middle[2];
+  return [middle[0] + dx * Math.cos(a) + dz * Math.sin(a), y, middle[2] + dz * Math.cos(a) - dx * Math.sin(a)];
 }
 
 const needed = (...points) => Math.max(...points.flat().map(Math.abs)) / reach;
 const ruled = (square, { position, target, oriented }) => instruments.ruling(square, needed(position, oriented ? null : target));
 
+const tidy = (place, square) => {
+  const snap = 10 ** (Math.floor(Math.log10(square)) - 2);
+  return place.map(n => Number((Math.round(n / snap) * snap).toPrecision(10)));
+};
+
 function slide(key, along) {
-  return ({ start, inputs, connected, dx, dy, moved }) => {
+  return ({ start, inputs, now, connected, dx, dy, moved }) => {
     if (!dx && !dy) return {};
-    const { square } = ruled(start.square, settingsOf(inputs, connected)), place = [...start[key]], way = [dx, -dy, dy];
+    const { square } = ruled(start.square, settingsOf(inputs, connected)), way = [dx, -dy, dy];
+    const { orbit, target } = inputs, spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
+    const place = spins ? turned(start[key], orbit, target) : [...start[key]];
     for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
-    return { [key]: place, square: instruments.ruling(square, needed(place)).square };
+    return { [key]: spins ? tidy(turned(place, -(now().orbit ?? orbit), target), square) : place, square: instruments.ruling(square, needed(place)).square };
   };
 }
 
-function orbit({ inputs, connected, dx, dy }) {
+function orbit({ inputs, now, connected, dx, dy }) {
   const { position, target, up } = settingsOf(inputs, connected);
   if (!dx && !dy || !target) return {};
   const offset = minus(position, target), distance = Math.hypot(...offset);
@@ -40,11 +59,10 @@ function orbit({ inputs, connected, dx, dy }) {
   const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI / width;
   const limit = 89.5 * Math.PI / 180;
   const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2 / glass, -limit, limit);
-  const flat = distance * Math.cos(height), snap = 10 ** (Math.floor(Math.log10(distance)) - 3);
-  return { position: target.map((n, i) => {
-    const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i];
-    return Number((Math.round(place / snap) * snap).toPrecision(10));
-  }) };
+  const flat = distance * Math.cos(height);
+  const place = target.map((n, i) =>
+    n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i]);
+  return { position: tidy(turned(place, -(now().orbit ?? inputs.orbit), target), distance / 10) };
 }
 
 function body(p, x, y, heading, driven) {
@@ -129,10 +147,10 @@ function table(settings, camera, config, connected) {
     panel.child(instruments.grip([x, y], free && action, undefined, grip).child(part));
   };
   const flat = camera && Math.hypot(camera.forward[0], camera.forward[2]);
-  const heading = flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : [0, -1];
+  const heading = flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : camera ? [camera.up[0], camera.up[2]] : [0, -1];
   for (const key of [...places].reverse()) {
-    const place = settings[key];
-    if (!place || (settings.oriented && key === "target")) continue;
+    const place = key === "target" ? settings.middle : settings[key];
+    if (!place || (settings.oriented && key === "target" && !settings.orbit)) continue;
     const name = titles[key];
     handle(center[0] + px(place[0]), center[1] + px(place[2]), key, "move" + name,
       (p, c, driven) => key === "position" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
@@ -161,7 +179,7 @@ export default {
   name: "Camera",
   description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view",
   tags: ["aim", "look at", "view", "eye", "target", "perspective", "orthographic", "projection", "lens",
-    "field of view", "fov", "3d", "scene", "orbit", "frame", "aspect"],
+    "field of view", "fov", "3d", "scene", "orbit", "fly around", "turntable", "frame", "aspect"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
@@ -169,6 +187,7 @@ export default {
   inputs: ({ config }) => ({
     position: input(union(vector(3), transform(3)), config.position, "Where the camera stands, or a transform for it to follow."),
     target: input(vector(3), config.target, "The point it looks at."),
+    orbit: input(number(), 0, "How far it has gone around its target, in degrees."),
     lens: input(lensShape, null, "How the camera sees, from Lens, instead of a plain view.", { role: "override" }),
   }),
   config: { ...stand, square: 200 },
@@ -177,7 +196,7 @@ export default {
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute({ inputs, connected }) {
     const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
-    return position && target && lens ? { camera: createCamera(settings) } : null;
+    return position && target && lens ? { camera: framed(settings) } : null;
   },
   actions: {
     orbit,
@@ -202,6 +221,7 @@ export default {
         ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"), { follows: true })), { output: "camera" }),
         readout(settings),
         table(settings, camera, config, connected),
+        ui.number("orbit", { unit: "°", step: 1 }),
       ], { gap: "tight" }),
     ];
   },

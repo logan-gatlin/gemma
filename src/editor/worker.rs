@@ -656,7 +656,12 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
         let card = added.or_else(fitted).filter(|_| result.is_ok());
         let seated = card.and_then(|card| match doc.plug(&wire, card) {
-            Ok(wire) => Some(wire),
+            Ok(end) => {
+                if matches!(wire, WireSource::EmptyInput(_)) {
+                    doc.keep_value(&end);
+                }
+                Some(end)
+            }
             Err(refusal) => {
                 doc.note = Some(Note::from(refusal.text));
                 None

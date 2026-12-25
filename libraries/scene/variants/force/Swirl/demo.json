@@ -29,7 +29,7 @@
               "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
             }
           },
-          "objects": {
+          "object0": {
             "node": "list",
             "inputs": {
               "in0": {
@@ -47,7 +47,7 @@
               }
             }
           },
-          "lights": {
+          "light0": {
             "node": "list",
             "inputs": {
               "in0": {

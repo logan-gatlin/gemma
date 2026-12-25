@@ -41,6 +41,7 @@ export default {
     return { color: alpha ? [...color, clamp(opacity)] : color };
   },
   actions: {
+    take: ({ value }) => Array.isArray(value) ? settings(instruments.splitColor(value)) : {},
     type({ text, config }) {
       const [r, g, b, a] = instruments.readHex(text), { hue, saturation, value } = instruments.splitColor([r, g, b]);
       return { ...settings({ hue: saturation ? hue : config.hue / 360, saturation: value ? saturation : config.saturation, value }), ...(a !== undefined && { alpha: true, opacity: a }) };

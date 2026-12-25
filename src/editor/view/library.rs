@@ -551,6 +551,8 @@ impl Editor {
         let kept = self.showroom.chosen().is_none_or(known);
         let first = plan.tiles.first().map(|tile| tile.item.key.clone());
         let room = &mut self.showroom;
+        let former = room.plan.tiles.first().map(|tile| &*tile.item.key);
+        let led = former.is_some() && former == room.chosen();
         let last = room.order.replace(order.clone());
         room.plan = plan;
         room.rack = rack;
@@ -594,6 +596,8 @@ impl Editor {
         {
             room.show(Page::Node(swap.clone()));
             room.reveal(&swap, false);
+        } else if led && let Some(first) = first {
+            room.show(Page::Node(first));
         }
     }
 

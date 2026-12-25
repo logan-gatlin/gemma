@@ -4,7 +4,7 @@ use crate::{
 };
 use gemma::{Endpoint, Engine, Graph, LiveGraph, devices};
 use serde_json::{Value, json};
-use std::{fs, path::Path, time::Duration};
+use std::{collections::BTreeSet, fs, path::Path, time::Duration};
 
 fn runtime(root: &Path) -> Engine {
     Engine::in_project(
@@ -150,17 +150,17 @@ fn async_writes_stay_in_order() {
         assert_eq!(live.advance_to(Duration::ZERO, 1).unwrap().steps, 0);
         look(&mut live, &[], None);
     }
-    drive(&mut live, |_| {
-        fs::read_to_string(&file)
-            .unwrap_or_default()
-            .contains("3=9")
+    let mut sent = BTreeSet::new();
+    drive(&mut live, |live| {
+        sent.extend(live.sent());
+        let written = fs::read_to_string(&file).unwrap_or_default();
+        written.contains("3=9") && !sent.is_empty()
     });
     assert_eq!(
         fs::read_to_string(file).unwrap(),
         "1=3@0.001 2=6@0.002 3=9@0.003 "
     );
-    live.step().unwrap();
-    assert_eq!(live.sent(), ["writer"]);
+    assert_eq!(sent, BTreeSet::from(["writer".to_owned()]));
 }
 
 #[test]

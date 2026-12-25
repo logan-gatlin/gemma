@@ -13,7 +13,7 @@
             "config": {"position": [0, 120, 1250], "target": [0, 0, 0]},
             "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 32, "size": [1020, 680]}}}
           },
-          "objects": {
+          "object0": {
             "node": "chain",
             "port": "chain",
             "inputs": {
@@ -361,7 +361,7 @@
               }
             }
           },
-          "lights": {
+          "light0": {
             "node": "list",
             "inputs": {
               "in0": {

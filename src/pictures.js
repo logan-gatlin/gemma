@@ -19,9 +19,9 @@ export default (memory) => (api) => {
   const holdsNumbers = format => formats[format].Type === Float32Array;
   const steps = 65535;
   const part = n => n > 0 ? n < 1 ? n : 1 : 0;
-  const patiences = { tick: 1500, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
+  const patiences = { tick: watch.budget ? 1500 : 90_000, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
   const missing = [], asked = new Map();
-  let taken = 0, fresh = 0, round = 0, patience = patiences.tick, shades;
+  let taken = 0, fresh = 0, round = 0, patience = "tick", shades;
 
   function shade(n) {
     shades ??= Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
@@ -32,7 +32,7 @@ export default (memory) => (api) => {
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
   function wait(cells, cell, old) {
-    const start = wall(), rested = patience === patiences.tick && watch.node ? watch.rested - watch.node.rested : 0;
+    const start = wall(), rested = patience === "tick" && watch.node ? watch.rested - watch.node.rested : 0;
     const late = ms => {
       watch.beat();
       return Atomics.wait(cells, cell, old, ms) === "timed-out";
@@ -41,7 +41,7 @@ export default (memory) => (api) => {
     try {
       if (late(SOON)) {
         const starved = watch.starving();
-        for (let ms = Math.max(0, patience - SOON - rested); late(ms);)
+        for (let ms = Math.max(0, patiences[patience] - SOON - rested); late(ms);)
           if ((ms = starved()) < TRIFLE) throw trouble("late", () => Atomics.load(cells, cell) !== old);
       }
     } finally {
@@ -482,7 +482,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === "tick" && goOn(quietly), drawn }), patient(kind) { patience = kind; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

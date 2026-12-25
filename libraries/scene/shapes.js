@@ -30,3 +30,5 @@ export const objectShape = struct({
 
 export const thingsShape = union(spots, array(union(geometry, linesShape, objectShape, literal(null))));
 export const listOf = things => things.points ? [things] : things;
+export const thingsOf = rows => rows.length === 1 ? listOf(rows[0]) : rows.flatMap(listOf);
+export const numbered = name => (i, count) => count === 1 ? name : name + " " + (i + 1);

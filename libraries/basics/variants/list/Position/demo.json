@@ -45,7 +45,7 @@
               }
             }
           },
-          "objects": {
+          "object0": {
             "node": "list",
             "inputs": {
               "in0": {
@@ -244,7 +244,7 @@
               }
             }
           },
-          "lights": {
+          "light0": {
             "node": "list",
             "inputs": {
               "in0": {

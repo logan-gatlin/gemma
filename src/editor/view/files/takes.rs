@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::{
     disk::{PATIENCE, is_folder},
+    history::Way,
     layout::PORT_STEP,
     plugs::seats,
     projects,
@@ -102,6 +103,19 @@ impl Editor {
     ) {
         if let Some((errand, Some(cel))) = self.unshot.take_if(|(_, cel)| cel.is_some()) {
             self.begin_order(errand, sheet(&cel), window, cx);
+            if let Some(order) = &mut self.wanted {
+                order.laid = self.history.last();
+            }
+        }
+    }
+
+    pub(in crate::editor::view) fn take_back_cel(&mut self, cx: &mut Context<Self>) {
+        if self.file_bar.read(cx).flow.errand().is_some() {
+            return;
+        }
+        let laid = self.wanted.as_mut().and_then(|order| order.laid.take());
+        if laid.is_some() && laid == self.history.last() {
+            self.travel(Way::Undo, cx);
         }
     }
 
@@ -136,7 +150,11 @@ impl Editor {
             let photo = Box::new(move || photo.recv().ok().flatten());
             Arc::new(LazyLock::new(photo as _))
         });
-        self.wanted = Some(Order { from, photo });
+        self.wanted = Some(Order {
+            from,
+            photo,
+            laid: None,
+        });
         let last = self.film_length();
         let start = move || {
             let known = projects::folders(kind).into_iter();

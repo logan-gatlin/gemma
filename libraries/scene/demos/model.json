@@ -13,8 +13,8 @@
             "config": {"position": [550, 430, 850], "target": [0, 125, 0]},
             "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 25, "size": [1020, 680]}}}
           },
-          "objects": {"node": "model", "port": "objects", "config": {"file": "tests/models/house.obj"}},
-          "lights": {
+          "object0": {"node": "model", "port": "objects", "config": {"file": "tests/models/house.obj"}},
+          "light0": {
             "node": "list",
             "inputs": {
               "in0": {

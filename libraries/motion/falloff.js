@@ -60,7 +60,7 @@ const signs = {
 export default {
   name: "Falloff", accent: "#ffb45c",
   description: "Weigh a place from 0 to 1 by its distance from a line, plane, circle or sphere",
-  tags: ["field", "influence", "effector", "wave", "ripple", "line", "plane", "circle", "sphere", "radial", "distance",
+  tags: ["field", "influence", "effector", "wave", "ripple", "radial", "distance",
     "soft", "gradient", "mask", "per element", "animation"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="2.6" fill="currentColor" stroke="none"/><path d="M9 4.1a4.9 4.9 0 0 1 0 9.8a4.9 4.9 0 0 1 0-9.8" stroke-opacity=".75"/>

@@ -1,9 +1,9 @@
-import { boolean, clamp, gp, input, instruments, mediaError, number, output, ui, vector } from "@gemma/core";
-import { mount } from "./panels.js";
+import { boolean, clamp, gp, input, instruments, mediaError, number, output, ui, variadic, vector } from "@gemma/core";
+import { mount, thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
 import { sized } from "./portrait.js";
-import { lightFrom, listOf, standard, thingsShape } from "./shapes.js";
+import { lightFrom, numbered, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, plain } from "./view.js";
 
 const pane = 284, glass = 176, line = instruments.jack, white = [1, 1, 1];
@@ -33,10 +33,11 @@ export default {
   everyTick: true,
   inputs: {
     camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
-    objects: input(thingsShape, null, "The objects to choose among."),
+    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects to choose among."),
     position: input(vector(2), [0, 0], "The point in the picture to look under, such as the mouse."),
     windowSize: input(vector(2), null, "The size of the window that the position belongs to.", { role: "optional" }),
   },
+  labels: { inputs: { object: numbered("Object") } },
   outputs: {
     object: output(number(), "Which object lies under the point, counted from 0."),
     copy: output(number(), "Which copy of that object lies under the point, counted from 0."),
@@ -44,18 +45,18 @@ export default {
     over: output(boolean(), "Whether there is an object under the point."),
   },
   execute({ inputs, connected, changed, previous, saveState, rest }) {
-    const { objects, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (![camera, objects, position].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
+    const { object, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+    if (!object.length || ![camera, position, ...object].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
-    const things = listOf(objects), spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
+    const things = thingsOf(object), spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
     const asked = anew && isWithin(camera, spot) ? pick(camera, things, spot) : null;
     saveState(anew ? { asked } : { hit });
     if (!anew) rest();
     return hit ?? missed;
   },
-  preview({ inputs: { camera, objects }, outputs, connected }) {
+  preview({ inputs: { camera, object }, outputs, connected }) {
     const through = connected.includes("camera") ? camera : plain;
-    return through && objects && shown(through, listOf(objects), outputs.over && outputs);
+    return through && object.length && object.every(Boolean) && shown(through, thingsOf(object), outputs.over && outputs);
   },
   actions: {
     aim({ inputs, connected, x, y, settled }) {
@@ -84,7 +85,8 @@ export default {
     });
     if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
-      instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "objects", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1.5) * line])), { position: glass / 2 }),
+      instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
+      thingRows(ports.object),
       ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },

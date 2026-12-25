@@ -1193,7 +1193,7 @@
         },
         "to": {
           "node": "render-1",
-          "port": "objects"
+          "port": "object0"
         }
       },
       {
@@ -1223,7 +1223,7 @@
         },
         "to": {
           "node": "render-1",
-          "port": "lights"
+          "port": "light0"
         }
       },
       {
