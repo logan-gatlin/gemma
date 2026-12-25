@@ -13,15 +13,6 @@ impl Editor {
             .px(px(END))
             .justify_center()
             .child(self.tray_search(live, cx))
-            .child(
-                row()
-                    .absolute()
-                    .left(px(MENU_LEFT))
-                    .top(px(ADD_INSET))
-                    .h(px(ADD_SIZE))
-                    .gap(px(14.))
-                    .children(self.words(cx)),
-            )
             .child(self.more_button("library-menu", HINT, || Whose::Library, cx))
     }
 
@@ -48,7 +39,7 @@ impl Editor {
         row()
             .absolute()
             .right(px(ADD_INSET))
-            .top(px(ADD_INSET))
+            .top(px(ADD_TOP))
             .size(px(ADD_SIZE))
             .justify_center()
             .rounded_full()
@@ -64,7 +55,7 @@ impl Editor {
                 cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     let right = this.tray.space.width - FRONT - ADD_INSET;
-                    let at = pos(right - menu::WIDTH, ADD_INSET + ADD_SIZE + 7.);
+                    let at = pos(right - menu::WIDTH, ADD_TOP + ADD_SIZE + 7.);
                     this.open_choices(whose(), at, window, cx);
                 }),
             )

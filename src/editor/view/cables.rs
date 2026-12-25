@@ -450,11 +450,7 @@ impl Editor {
                 continue;
             }
             let root = self.outlet_point(&wire.from).expect("connected output");
-            let lane = if head.angle == 0. {
-                self.wire_lane(&wire.from, &wire.to)
-            } else {
-                None
-            };
+            let lane = self.wire_lane(&wire.from, &wire.to);
             let path = self
                 .lead(root, head, lane)
                 .raised(withdrawing.map_or(1., |(_, joint)| joint.lift));

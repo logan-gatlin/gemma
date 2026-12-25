@@ -431,6 +431,13 @@ impl Editor {
                 measure(root, size, &node.display, window, cx)
             });
         }
+        for cast in self.stash.casts() {
+            cast.measure(|display, layout, interface| {
+                layout.resolve_nested(interface, |root, size| {
+                    measure(root, size, display, window, cx)
+                });
+            });
+        }
         if resized {
             self.meet_faces();
             self.tray.restale();

@@ -68,7 +68,7 @@ pub(super) fn cross<T: 'static>(
         .justify_center()
         .size(px(24.))
         .rounded(px(6.))
-        .hover(|s| s.bg(rgb(LIT)))
+        .hover(|s| s.bg(paper::lit()))
         .cursor_pointer()
         .child(symbol("close.svg", px(10.), TEXT))
         .on_mouse_down(MouseButton::Left, pressed(cx, press))

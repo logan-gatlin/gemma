@@ -134,6 +134,7 @@ pub(super) struct Playback {
     pub devices: Option<Devices>,
     pub windows: Windows,
     pub walked: Arc<AtomicU64>,
+    pub visits: Arc<AtomicU64>,
 }
 
 impl Playback {
@@ -176,11 +177,21 @@ impl Playback {
             devices: None,
             windows: Windows::default(),
             walked: Arc::default(),
+            visits: Arc::default(),
         }
     }
 
+    fn visit(&self) -> Option<u64> {
+        let visit = self.visits.load(Ordering::Relaxed);
+        visit.is_multiple_of(2).then_some(visit)
+    }
+
     fn performs(&self) -> bool {
-        self.status.running && !self.held && !self.opening && self.status.fault.is_none()
+        self.visit().is_some()
+            && self.status.running
+            && !self.held
+            && !self.opening
+            && self.status.fault.is_none()
     }
 
     fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
@@ -215,7 +226,8 @@ impl Playback {
         self.tend(live);
         if !self.held {
             let (anchor, origin, rate) = (self.status.anchor, self.status.origin, self.status.rate);
-            self.speaker.follow(live, &self.status, |time| {
+            let visit = self.visit();
+            self.speaker.follow(live, &self.status, visit, |time| {
                 let after = Duration::from_secs_f64((time - origin).abs() / rate);
                 if time < origin {
                     anchor.checked_sub(after).unwrap_or(anchor)
@@ -473,6 +485,10 @@ impl Playback {
                 self.observe(now, progress);
             }
         }
+        self.start(live, now)
+    }
+
+    fn start(&mut self, live: &mut LiveGraph, now: Instant) -> Result<(), String> {
         self.anchor(now, self.progress.time);
         let woken = live.perform(self.performs()).map_err(|e| e.to_string())?;
         if self.progress.tick.is_none() {
@@ -482,6 +498,28 @@ impl Playback {
         }
         self.speak(live);
         Ok(())
+    }
+
+    pub fn sleep(&mut self, live: &mut LiveGraph) {
+        let now = Instant::now();
+        if self.asleep()
+            && self.status.runs()
+            && let Err(error) = self.advance(live, self.target(now))
+        {
+            self.fault(error);
+        }
+        self.speaker.leave();
+        let _ = live.perform(false);
+        self.tend(live);
+    }
+
+    pub fn wake(&mut self, live: &mut LiveGraph) {
+        if !self.held
+            && self.status.fault.is_none()
+            && let Err(error) = self.start(live, Instant::now())
+        {
+            self.fault(error);
+        }
     }
 
     pub fn advance(&mut self, live: &mut LiveGraph, target: Duration) -> Result<bool, String> {

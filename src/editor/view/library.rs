@@ -581,6 +581,7 @@ fn heavy(text: impl Into<String>) -> Div {
 pub(super) fn head() -> Div {
     row()
         .h(px(HEAD))
+        .pt(px(BAR))
         .pl(px(ADD_INSET + ADD_SIZE + 16.))
         .pr(px(PAD))
         .gap(px(10.))
@@ -794,6 +795,9 @@ impl Editor {
             return;
         }
         self.focus.focus(window, cx);
+        if let Some(saved) = &saved {
+            self.ask_cast(saved, cx);
+        }
         let view = window.viewport_size();
         match self.picker.take() {
             Some(Picker::Add { aim }) => {
@@ -812,14 +816,17 @@ impl Editor {
                     self.take_out(key, kind, saved, None);
                 } else {
                     self.take_out(key, kind, saved.clone(), Some(initial));
-                    self.reveal_new(kind, initial, view);
+                    self.reveal_new(kind, saved.as_deref(), initial, view);
                     self.add_node(kind.into(), saved, initial);
                 }
             }
             Some(Picker::Swap(id)) => {
                 let position = self.positions[&id];
                 self.take_out(key, kind, saved.clone(), Some(position));
-                self.reveal_new(kind, position, view);
+                if let Some(flight) = &mut self.tray.flight {
+                    flight.alone = true;
+                }
+                self.reveal_new(kind, saved.as_deref(), position, view);
                 self.worker.queue(match saved {
                     Some(saved) => {
                         let goal = Goal::Swap(id, position);
@@ -895,7 +902,7 @@ impl Editor {
         let bar = self.file_bar.read(cx);
         if bar.gallery() || bar.filing() {
             self.file_bar
-                .update(cx, |bar, cx| bar.shut_gallery(window, cx));
+                .update(cx, |bar, cx| bar.shut_browser(window, cx));
             return;
         }
         self.drop_all();
@@ -925,20 +932,27 @@ impl Editor {
 
     pub(super) fn add_button(&self, now: Instant, cx: &mut Context<Self>) -> Div {
         let bar = self.file_bar.read(cx);
-        let t = self.library_travel(now).max(self.raised(now, cx));
+        let raised = self.raised(now, cx);
+        let t = self.library_travel(now).max(raised);
         let open = self.picker.is_some() || bar.gallery() || bar.filing();
         row()
             .absolute()
             .left(px(ADD_INSET))
-            .top(px(ADD_INSET))
+            .top(px(ADD_TOP))
             .size(px(ADD_SIZE))
             .justify_center()
             .rounded_full()
             .border_1()
-            .border_color(rgb(blend(0xa5d3ff, 0x4d575c, t)))
-            .bg(rgb(blend(BLUE, 0x2f373b, t)))
-            .hover(move |s| s.bg(rgb(if open { 0x465056 } else { 0x98ccff })))
-            .shadow_lg()
+            .border_color(rgb(blend(0xa5d3ff, 0x4d575c, t)).opacity(1. - raised))
+            .bg(rgb(blend(BLUE, 0x2f373b, t)).opacity(1. - raised))
+            .hover(move |s| {
+                s.bg(match open {
+                    true if raised > 0. => paper::lit(),
+                    true => rgb(0x465056).into(),
+                    false => rgb(0x98ccff).into(),
+                })
+            })
+            .when(raised == 0., |s| s.shadow_lg())
             .occlude()
             .cursor_pointer()
             .child(
@@ -1295,7 +1309,13 @@ impl Editor {
         let title = ware.map_or(&meta.name, |ware| &ware.saved.name);
         let unknown = gemma::Interface::default();
         let interface = match ware {
-            Some(ware) => self.ports_of(&ware.saved, kind).unwrap_or(&unknown),
+            Some(ware) => {
+                let alone = matches!(self.picker, Some(Picker::Swap(_)));
+                let cast = self.cast(&ware.saved);
+                let asks = self.awaits_cast(&ware.saved);
+                let base = if asks { &unknown } else { &kind.interface };
+                cast.map_or(base, |cast| cast.interface(alone))
+            }
             None => &kind.interface,
         };
         let mut style = window.text_style();
@@ -1617,7 +1637,10 @@ impl Editor {
             kept.insert(spot.key.clone(), device);
         }
         self.develop_photos(&photos, self.photo_room(window), cx);
-        self.look_up_ports(cx);
+        let ware = self.tray.spot().and_then(|spot| spot.ware.as_ref());
+        if let Some(saved) = ware.map(|ware| ware.saved.clone()) {
+            self.ask_cast(&saved, cx);
+        }
         let library = &self.worker.library;
         kept.extend(
             (old.into_iter()).filter(|(kind, _)| library.get(kind).is_some_and(|kind| kind.listed)),

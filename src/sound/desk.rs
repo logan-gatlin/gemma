@@ -120,6 +120,19 @@ impl Book {
         }
     }
 
+    pub fn is_blank(&self) -> bool {
+        self.voices.is_empty()
+    }
+
+    pub fn anew(&self, tick: u64) -> Beat {
+        Beat {
+            afresh: true,
+            heard: Some(self.heard.clone()),
+            tapped: Some(self.tapped.clone()),
+            ..self.whole(tick)
+        }
+    }
+
     pub fn whole(&self, tick: u64) -> Beat {
         Beat {
             tick,

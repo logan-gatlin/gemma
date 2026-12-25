@@ -142,6 +142,34 @@ const LINE: &str = "
         },
     };";
 
+const BLURS: &str = "
+    import { lens } from 'ROOT/libraries/graphics/lens.js';
+    import { smearer } from 'ROOT/libraries/graphics/smear.js';
+    import { stream } from 'ROOT/libraries/graphics/stream.js';
+    import { surface } from 'ROOT/libraries/graphics/surface.js';
+    const width = 160, height = 100, flat = texel => createTexture({ width, height }, Uint8Array.from({ length: 4 * width * height }, (_, i) => texel(i >> 2)));
+    const white = flat(() => 255), glass = flat(() => 128), spot = flat(i => Math.hypot(i % width - 79.5, (i / width | 0) - 49.5) < 6 ? 255 : 0);
+    const motion = createTexture({ width, height, format: 'rg32f' }, Float32Array.from({ length: 2 * width * height }, (_, i) => i % 2 ? 0 : 60));
+    const line = smearer('fn moved(at: vec2f, t: f32) -> vec2f { return at + vec2f(60.0 * t, 0); }');
+    const shape = { blades: 0, rotation: 0, highlights: 4 };
+    const kinds = {
+        lens: image => lens(image, 30, shape), mapped: image => lens(image, 30, { ...shape, map: white }),
+        line: image => line(image, 60, {}), stream: image => stream(image, motion, [1, 1]),
+        surface: image => surface(image, 30, 0.1), fine: image => surface(image, 2, 0.1),
+    };
+    export default {
+        outputs: { uneven: array(number()), reach: array(number()) },
+        execute() {
+            const seen = image => readBuffer(image, 'rgba16f'), still = seen(glass);
+            const uneven = Object.values(kinds).map(blur => seen(blur(glass)).reduce((most, n, i) => Math.max(most, Math.abs(n - still[i])), 0));
+            const reach = Object.values(kinds).map(blur => {
+                const soft = seen(blur(spot)), row = Array.from({ length: width }, (_, x) => soft[4 * (width * 50 + x) + 3]);
+                return row.filter(n => n > Math.max(...row) / 2).length;
+            });
+            return { uneven, reach };
+        },
+    };";
+
 const HEAP: &str = "
     import { budget, drawn, onTheirWay } from 'ROOT/libraries/graphics/pass.js';
     budget.card = 1 << 30;
@@ -335,6 +363,25 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     let radii: Vec<f64> = serde_json::from_value(live.results()["line"]["radii"].clone()).unwrap();
     for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
         assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
+    }
+}
+
+#[tokio::test]
+async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let source = BLURS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("blurs", source).await.unwrap();
+    let nodes = graph(json!([{"id": "blurs", "kind": "blurs"}]), &[]);
+    let mut live = engine.live(&nodes).unwrap();
+    live.step().unwrap();
+    live.refresh(&["blurs".into()]).unwrap();
+    let results = &live.results()["blurs"];
+    let numbers = |name: &str| serde_json::from_value::<Vec<f64>>(results[name].clone()).unwrap();
+    assert!(numbers("uneven").iter().all(|n| *n < 0.004), "{results:?}");
+    for (reach, wanted) in numbers("reach").iter().zip([60., 60., 60., 60., 12., 12.]) {
+        assert!((reach - wanted).abs() <= 3., "{results:?}");
     }
 }
 
@@ -609,18 +656,20 @@ impl Window {
         Self(file)
     }
 
-    fn ask(&self, turn: i32) {
-        self.0.write_all_at(&turn.to_ne_bytes(), 0).unwrap();
+    fn newest(&self) -> i32 {
+        let mut cell = [0; 4];
+        self.0.read_exact_at(&mut cell, 4).unwrap();
+        i32::from_ne_bytes(cell)
+    }
+
+    fn ask(&self) {
+        let seen = self.newest().to_ne_bytes();
+        self.0.write_all_at(&seen, 0).unwrap();
     }
 
     fn read(&self, number: i32) -> Option<[[[u8; 4]; 4]; 4]> {
-        let newest = || {
-            let mut cell = [0; 4];
-            self.0.read_exact_at(&mut cell, 4).unwrap();
-            i32::from_ne_bytes(cell)
-        };
-        until(|| newest() / 4 == number);
-        let place = newest() as u64 % 4;
+        until(|| self.newest() / 4 == number);
+        let place = self.newest() as u64 % 4;
         (place < 3).then(|| {
             [0, 1, 2, 3].map(|row| {
                 let mut pixels = [[0; 4]; 4];
@@ -660,9 +709,9 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
         live.update(&showing(color)).unwrap();
         live.refresh(&[]).unwrap();
     }
-    window.ask(1);
+    window.ask();
     assert_eq!(read(2), framed([0, 0, 51, 255]));
-    window.ask(2);
+    window.ask();
     for (broken, node) in [
         (from("torn", json!({})), "screen"),
         (showing(json!("red")), "picture"),
@@ -679,7 +728,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     assert_eq!(read(3), framed([0, 255, 255, 255]));
     live.update(&showing(Value::Null)).unwrap();
     live.refresh(&[]).unwrap();
-    window.ask(3);
+    window.ask();
     assert_eq!(read(4), None);
     assert!(live.windows(&size).unwrap().is_empty());
     assert!(live.windows(&json!({})).unwrap().is_empty());

@@ -1,8 +1,8 @@
 import { input, instruments, number, texture, ui, union, vector } from "@gemma/core";
-import { grip, pin } from "./board.js";
 import { pass } from "./pass.js";
+import { pull, ring } from "./ring.js";
 
-const fold = `var<private> whole: vec2f;
+export const fold = `var<private> whole: vec2f;
 fn fold(at: vec2f) -> vec2f {
   return 1.0 - abs(1.0 - 2.0 * fract(0.5 * abs(at / whole)));
 }
@@ -68,14 +68,12 @@ export function blur(image, radius) {
   return soft;
 }
 
-const width = 266, height = 154, arm = width / 2 - 14;
 const sides = radius => typeof radius === "number" ? [radius, radius] : radius;
-const largest = image => Math.max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
 
 export default {
   name: "Blur",
   description: "Soften a picture",
-  tags: ["gaussian blur", "fast box blur", "smooth", "defocus", "soft", "glow", "directional blur", "low pass"],
+  tags: ["gaussian blur", "fast box blur", "smooth", "soft", "glow", "low pass", "feather"],
   accent: "#8ec5ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
     <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>
@@ -88,34 +86,11 @@ export default {
     if (!image || radius === null) return null;
     return { image: blur(image, sides(radius)) };
   },
-  actions: {
-    pull({ start, inputs, dx, shift }) {
-      if (!dx) return {};
-      const most = largest(inputs.image), at = Math.sqrt(Math.max(0, start.radius) / most) + dx * 26 / arm * (shift ? 0.1 : 1);
-      const radius = most * Math.max(0, Math.min(1, at)) ** 2;
-      return { radius: Number(radius.toFixed(radius < 10 ? 1 : 0)) };
-    },
-  },
+  actions: { pull },
   display(context) {
     const { ports, output } = context, radius = instruments.sample(context, "radius");
-    const most = largest(ports.image.value), locked = ports.radius.connected;
-    const [across, up] = (radius === null ? [] : sides(radius)).map(n => arm * Math.sqrt(Math.max(0, Math.min(1, n / most))));
-    const [x, y] = [width / 2, height / 2];
-    const ring = radius === null || !ports.image.value ? {} : {
-      paint(p) {
-        const oval = `M${x - across} ${y}a${across} ${up} 0 0 1 ${2 * across} 0a${across} ${up} 0 0 1 ${-2 * across} 0Z`;
-        const spokes = `M${x + across} ${y}H${x}` + (radius.length ? `V${y - up}` : "");
-        p.path(oval + spokes, "#0b1013a0", 4);
-        p.path(oval + spokes, locked ? instruments.ivory : instruments.amber, 1.8);
-        p.draw.circle(x, y, 3.4, { fill: "#0b1013a0" });
-        p.draw.circle(x, y, 2.4, { fill: locked ? instruments.ivory : instruments.amber });
-        if (!locked) p.ways([x + across, y], 6.5, instruments.amber);
-        pin(p, [x + across, y], { locked, dot: instruments.amber });
-      },
-      grips: locked ? [] : [grip([x + across, y], "pull", 13)],
-    };
     return [
-      ui.ports(instruments.picturePanel(output("image"), ring), { input: "image", output: "image" }),
+      ui.ports(instruments.picturePanel(output("image"), ring(ports, radius === null ? null : sides(radius))), { input: "image", output: "image" }),
       radius?.length ? ui.vector("radius", ["Across", "Up"], { unit: "px" })
         : ui.number("radius", { unit: "px", min: 0, step: 1 }),
     ];

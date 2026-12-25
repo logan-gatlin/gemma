@@ -58,6 +58,7 @@ struct State {
     helper: Option<Helper>,
     monitors: Vec<Monitor>,
     open: BTreeMap<String, Open>,
+    asleep: BTreeMap<String, String>,
     wake: Option<Wake>,
     point: Option<Point>,
     show: Option<Show>,
@@ -239,6 +240,27 @@ impl Windows {
     pub fn close(&self) {
         let mut state = self.state();
         if !std::mem::take(&mut state.open).is_empty() {
+            state.send();
+        }
+    }
+
+    pub fn sleep(&self) {
+        let mut state = self.state();
+        let open = std::mem::take(&mut state.open);
+        if !open.is_empty() {
+            state.asleep = open.into_iter().map(|(id, o)| (id, o.monitor)).collect();
+            state.send();
+        }
+    }
+
+    pub fn wake(&self) {
+        let mut state = self.state();
+        let open = std::mem::take(&mut state.asleep);
+        if !open.is_empty() {
+            let open = open
+                .into_iter()
+                .map(|(id, monitor)| (id, Open::on(monitor)));
+            state.open.extend(open);
             state.send();
         }
     }

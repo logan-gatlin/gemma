@@ -218,7 +218,7 @@ pub(crate) struct PlanStep {
 }
 
 impl PlanStep {
-    fn write(&self, whole: bool, bytes: &mut Vec<u8>) {
+    pub fn write(&self, whole: bool, bytes: &mut Vec<u8>) {
         bytes.extend(b"{\"look\":");
         bytes.extend(&self.look);
         bytes.push(b',');

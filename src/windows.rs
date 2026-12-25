@@ -330,7 +330,8 @@ impl Windows {
         };
         self.gpu = Some(gpu.clone());
         let link = Arc::new(Link::default());
-        paint::start(gpu, window.clone(), link.clone(), monitor.clone());
+        let proxy = events.create_proxy();
+        paint::start(gpu, window.clone(), link.clone(), monitor.clone(), proxy);
         #[cfg(target_os = "linux")]
         let awake = desk::keep_awake(&*window)
             .inspect_err(|error| eprintln!("gemma windows: the monitor may go to sleep: {error}"))

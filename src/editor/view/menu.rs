@@ -305,7 +305,7 @@ impl Editor {
         };
         let corner = self.camera.project(extent.origin) + pos(24., 24.);
         let view = window.viewport_size();
-        let corner = corner.clamp(&Pos::default(), &point(view.width, view.height));
+        let corner = corner.clamp(&pos(0., BAR), &point(view.width, view.height));
         self.open_choices(Whose::Cards(cards), corner, window, cx);
     }
 

@@ -23,7 +23,6 @@ pub(super) enum Operation {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Failure {
     Exists(PathBuf),
-    Unsaved(String),
     Other(String),
 }
 
@@ -42,7 +41,6 @@ enum Step {
     Rename(String, Option<u64>),
     Moving,
     Open {
-        discard: bool,
         anew: bool,
         change: Option<u64>,
     },
@@ -72,19 +70,16 @@ pub(super) struct Files {
 }
 
 impl Files {
-    pub fn open(&mut self, worker: &Worker, path: PathBuf, discard: bool, draft: bool) {
+    pub fn open(&mut self, worker: &Worker, path: PathBuf, draft: bool) {
         self.cancel();
         if !self.begin(worker, Operation::Open(path.clone())) {
             return;
         }
-        if let Some(reason) = lost(worker, None, draft)
-            && !discard
-        {
-            return self.finish(Err(Failure::Unsaved(reason)));
+        if let Some(reason) = lost(worker, None, draft) {
+            return self.finish(Err(Failure::Other(reason)));
         }
         self.asked += 1;
         self.step = Step::Open {
-            discard,
             anew: false,
             change: None,
         };
@@ -279,7 +274,6 @@ impl Files {
                         Ok(true) => {
                             self.asked += 1;
                             self.step = Step::Open {
-                                discard: false,
                                 anew: true,
                                 change: None,
                             };
@@ -289,18 +283,10 @@ impl Files {
                     }
                 }
             },
-            Step::Open {
-                discard,
-                anew,
-                change,
-            } => {
+            Step::Open { anew, change } => {
                 let busy = worker.ready() && !worker.quiet();
                 if self.arrival.is_none() || busy {
-                    self.step = Step::Open {
-                        discard,
-                        anew,
-                        change: None,
-                    };
+                    self.step = Step::Open { anew, change: None };
                     return None;
                 }
                 let fate = change.map(|change| worker.fate(change));
@@ -311,11 +297,7 @@ impl Files {
                         Some(Fate::Waiting) => change,
                         _ => Some(worker.write(layout())),
                     };
-                    self.step = Step::Open {
-                        discard,
-                        anew,
-                        change,
-                    };
+                    self.step = Step::Open { anew, change };
                     return None;
                 }
                 let loaded = self.arrival.as_ref().and_then(Arrival::file);
@@ -324,8 +306,8 @@ impl Files {
                     return None;
                 }
                 match reason {
-                    Some(reason) if !discard => self.finish(Err(Failure::Unsaved(reason))),
-                    _ => return self.hand_over(worker, hands.entry, discard, anew),
+                    Some(reason) => self.finish(Err(Failure::Other(reason))),
+                    None => return self.hand_over(worker, hands.entry, anew),
                 }
             }
         }
@@ -336,7 +318,6 @@ impl Files {
         &mut self,
         worker: &mut Worker,
         entry: &mut Option<Entry>,
-        discard: bool,
         anew: bool,
     ) -> Option<Arrival> {
         if let Some(entry) = entry.take() {
@@ -344,11 +325,7 @@ impl Files {
             match entry.commit(worker) {
                 Some(Err(reason)) => self.refuse(reason),
                 Some(Ok(())) if !worker.quiet() => {
-                    self.step = Step::Open {
-                        discard,
-                        anew,
-                        change: None,
-                    };
+                    self.step = Step::Open { anew, change: None };
                     return None;
                 }
                 _ => {}
@@ -356,7 +333,7 @@ impl Files {
         }
         if let Some(reason) = self.refused.take() {
             let reason = format!("Your last change was not made. {reason}");
-            self.finish(Err(Failure::Unsaved(reason)));
+            self.finish(Err(Failure::Other(reason)));
             return None;
         }
         let mut arrival = self.arrival.take()?;
@@ -394,9 +371,9 @@ fn empty() -> Failure {
 }
 
 impl Editor {
-    pub(super) fn open_file(&mut self, path: PathBuf, discard: bool, cx: &mut Context<Self>) {
+    pub(super) fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let draft = self.authoring.unsaved(cx);
-        self.files.open(&self.worker, path, discard, draft);
+        self.files.open(&self.worker, path, draft);
         cx.notify();
     }
 
@@ -533,7 +510,10 @@ mod tests {
 
     impl Desk {
         async fn start(root: &Path) -> Self {
-            let (worker, events) = Worker::start_at(Paths { root: root.into() });
+            Self::on(Worker::start_at(Paths { root: root.into() })).await
+        }
+
+        async fn on((worker, events): (Worker, UnboundedReceiver<Reply>)) -> Self {
             let mut desk = Self {
                 worker,
                 events,
@@ -652,18 +632,12 @@ mod tests {
             self.files.outcome.take().unwrap().result
         }
 
-        fn begin_open(&mut self, path: &Path, discard: bool) {
-            self.files
-                .open(&self.worker, path.into(), discard, self.draft);
+        fn begin_open(&mut self, path: &Path) {
+            self.files.open(&self.worker, path.into(), self.draft);
         }
 
         async fn open(&mut self, path: &Path) -> Result<PathBuf, Failure> {
-            self.begin_open(path, false);
-            self.outcome().await
-        }
-
-        async fn discard_and_open(&mut self, path: &Path) -> Result<PathBuf, Failure> {
-            self.begin_open(path, true);
+            self.begin_open(path);
             self.outcome().await
         }
 
@@ -1080,7 +1054,7 @@ mod tests {
         let (first, second) = (root.join("workspace.json"), root.join("other.json"));
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         for value in [2, 3] {
             desk.set(value);
@@ -1104,7 +1078,7 @@ mod tests {
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
         let edits = desk.edits;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         desk.enter(number(), "4");
         desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
@@ -1136,32 +1110,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn text_that_is_no_edit_stops_an_open_until_it_is_given_up() {
+    async fn text_that_is_no_edit_stops_an_open() {
         let (_folder, root) = project("One");
         let (first, second) = (root.join("workspace.json"), root.join("other.json"));
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        for discard in [false, true] {
-            desk.begin_open(&second, discard);
-            let reply = desk.opened().await;
-            desk.enter(number(), "4e");
-            desk.take(reply);
-            let Err(Failure::Unsaved(error)) = desk.outcome().await else {
-                panic!("lost the entry")
-            };
-            assert_eq!(
-                error,
-                "Your last change was not made. Enter a number, for example 12.5."
-            );
-            assert_eq!((desk.value(), desk.worker.file()), (1, Some(&*first)));
-            assert!(!desk.files.late_key(&key("4")), "the question has the keys");
-        }
-        assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
-        assert_eq!(fs::read_to_string(&first).unwrap(), text(1));
-        assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
-        assert_eq!(desk.open(&first).await, Ok(first.clone()));
+        desk.begin_open(&second);
+        let reply = desk.opened().await;
+        desk.enter(number(), "4e");
+        desk.take(reply);
+        let error = "Your last change was not made. Enter a number, for example 12.5.";
+        assert_eq!(desk.outcome().await, other(error));
+        assert_eq!((desk.value(), desk.worker.file()), (1, Some(&*first)));
+        assert!(!desk.files.late_key(&key("4")), "the question has the keys");
 
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         desk.controls.entry = Some(Entry::new(number(), "4e".into()));
         desk.controls.typed = None;
         assert_eq!(desk.outcome().await, Ok(second.clone()));
@@ -1202,7 +1165,7 @@ mod tests {
 
         desk.enter(name("group-1", ""), "  ");
         desk.controls.typed = None;
-        let Err(Failure::Unsaved(error)) = desk.open(&first).await else {
+        let Err(Failure::Other(error)) = desk.open(&first).await else {
             panic!("lost the name")
         };
         assert_eq!(error, "Your last change was not made. Enter a name.");
@@ -1221,16 +1184,16 @@ mod tests {
             port: "gone".into(),
         };
         let bad = || Edit::Connect(WireSource::Output(port.clone()), port.clone());
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         desk.worker.queue(bad());
         desk.take(reply);
-        let Err(Failure::Unsaved(error)) = desk.outcome().await else {
+        let Err(Failure::Other(error)) = desk.outcome().await else {
             panic!("lost a cable")
         };
         assert!(error.starts_with("Your last change was not made. "));
         let edits = desk.edits;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         desk.worker.queue(bad());
         let reply = desk.opened().await;
         desk.until(|desk| desk.edits > edits).await;
@@ -1247,7 +1210,7 @@ mod tests {
         let mut desk = Desk::start(&root).await;
         for before in [0, 13] {
             let start = at(&first);
-            desk.begin_open(&second, false);
+            desk.begin_open(&second);
             desk.turn(0..before);
             let reply = desk.opened().await;
             desk.held = true;
@@ -1278,7 +1241,7 @@ mod tests {
         let (first, second) = (root.join("workspace.json"), root.join("other.json"));
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         desk.held = true;
         let reply = desk.opened().await;
         desk.layout = at_place(22, 0);
@@ -1299,7 +1262,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&second).unwrap(), text(20));
 
         assert_eq!(desk.open(&first).await, Ok(first.clone()));
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         desk.enter(number(), "7");
         desk.controls.typed = Some(Instant::now() + Duration::from_secs(60));
@@ -1322,30 +1285,30 @@ mod tests {
             ["workspace", "second", "third"].map(|name| root.join(name).with_extension("json"));
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         desk.draft = true;
         desk.enter(number(), "42");
         desk.controls.typed = None;
         desk.take(reply);
-        let Err(Failure::Unsaved(reason)) = desk.outcome().await else {
+        let Err(Failure::Other(reason)) = desk.outcome().await else {
             panic!("lost the code")
         };
         assert!(reason.starts_with("The code editor"), "{reason}");
         assert!(desk.controls.entry.is_some());
         assert_eq!(value(&first), 1);
-        assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
-        assert_eq!(value(&first), 42);
         desk.draft = false;
+        assert_eq!(desk.open(&second).await, Ok(second.clone()));
+        assert_eq!(value(&first), 42);
 
         assert_eq!(desk.open(&first).await, Ok(first.clone()));
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         protect(&first, true);
         desk.enter(number(), "43");
         desk.take(reply);
         let reason = "The file is read-only.";
-        assert_eq!(desk.outcome().await, Err(Failure::Unsaved(reason.into())));
+        assert_eq!(desk.outcome().await, Err(Failure::Other(reason.into())));
         assert_eq!((desk.value(), desk.worker.file()), (43, Some(&*first)));
         assert_eq!(desk.save_as(&third, false).await, Ok(third.clone()));
         assert_eq!(desk.open(&second).await, Ok(second.clone()));
@@ -1360,7 +1323,7 @@ mod tests {
         write(&second, 20);
         write(&third, 30);
         let mut desk = Desk::start(&root).await;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         assert_eq!(
             desk.files.running,
             Some(Operation::Open(second.clone())),
@@ -1372,14 +1335,14 @@ mod tests {
         assert_eq!(desk.files.outcome, None);
         assert_eq!((desk.value(), desk.worker.file()), (1, Some(&*first)));
 
-        desk.begin_open(&second, false);
-        desk.begin_open(&third, false);
+        desk.begin_open(&second);
+        desk.begin_open(&third);
         assert_eq!(desk.outcome().await, Ok(third.clone()));
         desk.rest().await;
         assert_eq!(desk.files.outcome, None);
         assert_eq!((desk.value(), desk.worker.file()), (30, Some(&*third)));
 
-        desk.begin_open(&root, false);
+        desk.begin_open(&root);
         desk.until(|desk| desk.files.outcome.is_some()).await;
         assert!(desk.files.save(&desk.worker));
         assert_eq!(desk.files.outcome, None);
@@ -1388,7 +1351,7 @@ mod tests {
 
         desk.begin_save_as(&root.join("fourth.json"), false);
         desk.files.cancel();
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let refused = desk.files.outcome.take().unwrap();
         assert_eq!(refused.operation, Operation::Open(second));
         assert_eq!(
@@ -1420,7 +1383,7 @@ mod tests {
         desk.set(7);
         desk.settle().await;
         assert!(desk.worker.save_error.is_some());
-        desk.begin_open(&active, false);
+        desk.begin_open(&active);
         let reply = desk.opened().await;
         protect(&active, false);
         desk.until(|desk| !desk.worker.unsaved()).await;
@@ -1435,7 +1398,7 @@ mod tests {
         let second = root.join("second.json");
         write(&second, 20);
         let mut desk = Desk::start(&root).await;
-        desk.begin_open(&second, false);
+        desk.begin_open(&second);
         let reply = desk.opened().await;
         pause(100);
         let shown = Instant::now();
@@ -1494,7 +1457,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn changes_that_would_get_lost_stop_an_open_until_they_are_given_up() {
+    async fn changes_that_would_get_lost_stop_an_open() {
         let (_folder, root) = project("One");
         let (active, second) = (root.join("workspace.json"), root.join("second.json"));
         write(&second, 20);
@@ -1502,14 +1465,11 @@ mod tests {
         desk.draft = true;
         desk.set(2);
         let draft = "The code editor has changes that are not applied yet.";
-        assert_eq!(
-            desk.open(&second).await,
-            Err(Failure::Unsaved(draft.into()))
-        );
+        assert_eq!(desk.open(&second).await, other(draft));
         assert_eq!(desk.value(), 1);
-        assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
-        assert_eq!(value(&active), 2);
         desk.draft = false;
+        assert_eq!(desk.open(&second).await, Ok(second.clone()));
+        assert_eq!(value(&active), 2);
         assert_eq!(desk.open(&active).await, Ok(active.clone()));
 
         let broken = r#"{"graph":"#;
@@ -1520,14 +1480,11 @@ mod tests {
         desk.set(3);
         desk.settle().await;
         assert!(desk.worker.unsaved());
-        let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
+        let Err(Failure::Other(reason)) = desk.open(&second).await else {
             panic!("lost a change")
         };
         assert!(reason.starts_with("The file is damaged"), "{reason}");
         assert_eq!((desk.value(), desk.worker.file()), (3, Some(&*active)));
-        assert_eq!(desk.discard_and_open(&second).await, Ok(second.clone()));
-        assert_eq!(desk.value(), 20);
-        desk.rest().await;
         assert_eq!(fs::read_to_string(&active).unwrap(), broken);
     }
 
@@ -1544,10 +1501,7 @@ mod tests {
         assert_eq!(desk.worker.save_error.as_deref(), Some(reason));
         assert!(desk.worker.unsaved());
         assert_eq!(desk.save().await, other(reason));
-        assert_eq!(
-            desk.open(&second).await,
-            Err(Failure::Unsaved(reason.into()))
-        );
+        assert_eq!(desk.open(&second).await, Err(Failure::Other(reason.into())));
         assert_eq!(desk.save_as(&active, true).await, other(reason));
         assert_eq!((desk.value(), value(&active)), (2, 1));
         protect(&active, false);
@@ -1584,9 +1538,7 @@ mod tests {
     #[tokio::test]
     async fn a_save_that_fails_catches_up_without_another_edit() {
         let (_folder, root) = project("One");
-        let [first, second, third] =
-            ["workspace", "second", "third"].map(|name| root.join(name).with_extension("json"));
-        write(&second, 20);
+        let (first, second) = (root.join("workspace.json"), root.join("second.json"));
         let mut desk = Desk::start(&root).await;
         protect(&first, true);
         desk.set(2);
@@ -1598,32 +1550,16 @@ mod tests {
         assert_eq!(desk.worker.save_error, None);
         assert_eq!(value(&first), 3);
 
-        for path in [&second, &third] {
-            protect(&first, true);
-            desk.set(desk.value() + 1);
-            desk.settle().await;
-            assert!(desk.worker.unsaved());
-            if path == &second {
-                assert_eq!(desk.discard_and_open(path).await, Ok(path.clone()));
-            } else {
-                assert_eq!(desk.save_as(path, false).await, Ok(path.clone()));
-            }
-            protect(&first, false);
-            assert!(!desk.worker.unsaved());
-            desk.rest().await;
-            assert_eq!(value(&first), 3);
-            assert_eq!(desk.worker.save_error, None);
-            assert_eq!(desk.open(&first).await, Ok(first.clone()));
-        }
-        assert_eq!((value(&second), value(&third)), (20, 4));
-
         protect(&first, true);
-        desk.set(5);
+        desk.set(4);
         desk.settle().await;
-        assert_eq!(desk.discard_and_open(&first).await, Ok(first.clone()));
+        assert!(desk.worker.unsaved());
+        assert_eq!(desk.save_as(&second, false).await, Ok(second.clone()));
         protect(&first, false);
+        assert!(!desk.worker.unsaved());
         desk.rest().await;
-        assert_eq!((desk.value(), value(&first)), (3, 3));
+        assert_eq!(desk.worker.save_error, None);
+        assert_eq!((value(&first), value(&second)), (3, 4));
     }
 
     #[tokio::test]
@@ -2225,7 +2161,7 @@ mod tests {
 
         assert_eq!(desk.save().await, other(UNLOADED));
         assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
-        let Err(Failure::Unsaved(reason)) = desk.open(&second).await else {
+        let Err(Failure::Other(reason)) = desk.open(&second).await else {
             panic!("lost an edit")
         };
         assert!(reason.starts_with("This is not a project"), "{reason}");
@@ -2609,7 +2545,8 @@ mod tests {
             assert!(told(&desk));
             assert_eq!(fs::read_to_string(&file).unwrap(), other);
 
-            assert_eq!(desk.discard_and_open(&file).await, Ok(file.clone()));
+            drop(desk);
+            let desk = Desk::on(Worker::start_on(file.clone())).await;
             at_home(&desk, &one);
             assert_eq!((desk.project(), desk.value()), ("One", 5));
             fs::remove_file(two.join("nodes/extra.js")).unwrap();

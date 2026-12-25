@@ -1,0 +1,129 @@
+use super::*;
+use crate::editor::{
+    display::Display,
+    plan::Tracked,
+    worker::{Previews, Snapshot},
+};
+use gemma::Graph;
+use serde::Deserialize as _;
+
+pub struct Cast {
+    snapshot: Snapshot,
+    previews: Previews,
+    positions: Tracked<HashMap<String, Pos>>,
+    layouts: Tracked<HashMap<String, CardLayout>>,
+    node: String,
+    card: String,
+}
+
+fn held(id: &str) -> String {
+    format!("held:{id}")
+}
+
+fn set_apart(graph: &mut Graph) {
+    let nodes = graph.nodes.iter_mut().map(|node| &mut node.id);
+    let groups = graph.groups.iter_mut();
+    let groups = groups.flat_map(|group| group.members.iter_mut().chain([&mut group.id]));
+    let wires = graph.connections.iter_mut();
+    let ends = wires.flat_map(|wire| [&mut wire.from.node, &mut wire.to.node]);
+    for id in nodes.chain(groups).chain(ends) {
+        *id = held(id);
+    }
+}
+
+impl Cast {
+    pub fn of(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Result<Self, String> {
+        let (mut clip, main) = saved.open()?;
+        let kinds = Kinds::of(&catalog.entries);
+        if let Some(trouble) = kinds.trouble(saved) {
+            return Err(trouble);
+        }
+        for node in &mut clip.graph.nodes {
+            let kind = kinds.key(&node.kind).unwrap_or(&node.kind).to_owned();
+            catalog.ensure(doc, &kind)?;
+            node.kind = kind;
+        }
+        clip.layout.complete(&clip.graph);
+        let [places, _] = clip.layout.places();
+        let mut positions = Tracked::<HashMap<_, _>>::default();
+        positions.extend(places.into_iter().map(|(id, at)| (held(&id), at)));
+        set_apart(&mut clip.graph);
+        let (nodes, displays) = doc.rehearse(&mut clip.graph).map_err(|e| e.to_string())?;
+        let displays = displays.into_iter().map(|(id, display)| {
+            let display = Display::deserialize(display).map_err(|e| e.to_string())?;
+            Ok((id, Arc::new(display)))
+        });
+        let previews = Previews::of(displays.collect::<Result<_, String>>()?);
+        let project = catalog.sources.project.clone();
+        let snapshot = Snapshot::of(clip.graph, nodes, project, catalog.port_cap.clone())
+            .map_err(|e| e.to_string())?;
+        let node = held(&main);
+        let around = std::iter::successors(Some(&*node), |id| snapshot.routes.home(id));
+        let card = around.last().unwrap_or(&node).to_owned();
+        Ok(Self {
+            snapshot,
+            previews,
+            positions,
+            layouts: Tracked::default(),
+            node,
+            card,
+        })
+    }
+
+    fn id(&self, alone: bool) -> &str {
+        if alone { &self.node } else { &self.card }
+    }
+
+    pub fn interface(&self, alone: bool) -> &gemma::Interface {
+        &self.snapshot.interfaces[self.id(alone)]
+    }
+
+    pub fn layout(&self, alone: bool) -> &CardLayout {
+        &self.layouts[self.id(alone)]
+    }
+
+    pub fn block(&self) -> Option<Bounds<Pixels>> {
+        let corner = self.positions[&self.card];
+        let places = self.positions.iter();
+        let top = places.filter(|(id, _)| self.snapshot.routes.home(id).is_none());
+        let prints = top.map(|(id, at)| Spot::of(&self.layouts[id], *at - corner).footprint);
+        prints.reduce(|a, b| a.union(&b))
+    }
+
+    pub fn measure(
+        &mut self,
+        mut nested: impl FnMut(&Display, &mut CardLayout, &gemma::Interface),
+    ) {
+        for (id, layout) in self.layouts.iter_mut() {
+            if let Some(display) = self.previews.displays.get(id) {
+                nested(display, layout, &self.snapshot.interfaces[id]);
+            }
+        }
+    }
+
+    pub fn lay_out(&mut self, editor: &Editor) -> bool {
+        let layouts = editor.laid_out(&self.snapshot, &self.previews.displays, None);
+        self.layouts.extend(layouts);
+        self.layouts.values().any(CardLayout::needs_measurement)
+    }
+
+    pub fn show<T>(
+        &mut self,
+        editor: &mut Editor,
+        alone: bool,
+        draw: impl FnOnce(&mut Editor, &str) -> T,
+    ) -> T {
+        let id = self.id(alone).to_owned();
+        self.trade(editor);
+        let drawn = draw(editor, &id);
+        self.trade(editor);
+        drawn
+    }
+
+    fn trade(&mut self, editor: &mut Editor) {
+        std::mem::swap(&mut self.snapshot, &mut editor.worker.snapshot);
+        std::mem::swap(&mut self.previews, &mut editor.worker.previews);
+        std::mem::swap(&mut self.positions, &mut editor.positions);
+        std::mem::swap(&mut self.layouts, &mut editor.layouts);
+    }
+}

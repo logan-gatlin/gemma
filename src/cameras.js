@@ -3,7 +3,7 @@ export default (api) => {
   const { makeReaders, viewer, sameValue, wall, seen, ids, news, doors: { houses, leave, show } } = api;
   const { closeSync, fstatSync, openSync } = process.getBuiltinModule("node:fs");
   const CALM = 500;
-  const lit = new Set();
+  const lit = new Set(), said = new Map();
   let playing = false;
   const { readers, close, tell, hear, use } = makeReaders({
     ...viewer, awake: () => playing, blank: empty,
@@ -13,7 +13,7 @@ export default (api) => {
 
   function empty({ halls, flight }) {
     halls?.forEach(hall => leave(hall, flight));
-    return { halls: new Map(), free: [], watched: false, due: 0, given: undefined, made: null, fault: null };
+    return { ready: false, halls: new Map(), free: [], watched: false, due: 0, given: undefined, made: null, fault: null };
   }
 
   function enter(reader, { hall, file: path, inode, width, height, every }) {
@@ -39,7 +39,7 @@ export default (api) => {
     }
     if (watched !== undefined) Object.assign(reader, { watched, given: undefined });
     if (error !== undefined) {
-      reader.error = error || null;
+      Object.assign(reader, { ready: !error, error: error || null });
       news();
     }
   }
@@ -108,5 +108,23 @@ export default (api) => {
     return ids;
   }
 
-  return { play, sent, fault: id => readers.get(id)?.error ?? readers.get(id)?.fault };
+  const fault = id => readers.get(id)?.error ?? readers.get(id)?.fault;
+
+  function line(id) {
+    const { ready, what } = readers.get(id) ?? {}, now = seen(id), trouble = fault(id);
+    if (!what) return now && !now.on && !said.has(id) ? `The webcam ${now.name} is off.` : null;
+    if (trouble) return `The webcam ${what.name} has a problem: ${trouble}`;
+    return ready ? `The webcam ${what.name} is on, ${what.width} × ${what.height}.` : null;
+  }
+
+  function lines() {
+    return ids().map(id => {
+      const text = line(id);
+      if (!text || text === said.get(id)) return null;
+      said.set(id, text);
+      return text;
+    });
+  }
+
+  return { play, sent, lines, fault };
 };

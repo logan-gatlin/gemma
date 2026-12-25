@@ -8,7 +8,10 @@ use std::{
     thread,
     time::Duration,
 };
-use winit::{event_loop::OwnedDisplayHandle, window::Window};
+use winit::{
+    event_loop::{EventLoopProxy, OwnedDisplayHandle},
+    window::Window,
+};
 
 const LOOK: Duration = Duration::from_millis(2);
 
@@ -56,12 +59,19 @@ pub struct Link {
     pub uncovered: AtomicBool,
 }
 
-pub fn start(gpu: Arc<Gpu>, window: Arc<dyn Window>, link: Arc<Link>, monitor: String) {
+pub fn start(
+    gpu: Arc<Gpu>,
+    window: Arc<dyn Window>,
+    link: Arc<Link>,
+    monitor: String,
+    events: EventLoopProxy,
+) {
     thread::spawn(move || {
         if let Err(error) = run(&gpu, window, &link, &monitor) {
             eprintln!("gemma windows: {error}");
             leave(1);
         }
+        events.wake_up();
     });
 }
 

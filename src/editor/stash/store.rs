@@ -537,7 +537,7 @@ pub(in crate::editor) mod tests {
         document::Document,
         packages,
         sources::Paths,
-        stash::{Fit, Goal, Kinds, nodes},
+        stash::{Cast, Fit, Goal, Kinds, nodes},
         workspace::Layout,
     };
     use serde_json::json;
@@ -966,6 +966,48 @@ pub(in crate::editor) mod tests {
         assert_eq!(desk.catalog.entries[&graph.nodes[0].kind].stem, "dial");
         let copy = desk.catalog.sources.path("dial");
         assert_eq!(fs::read_to_string(copy).unwrap(), dial(2));
+    }
+
+    #[test]
+    fn a_held_variant_is_the_card_that_comes_and_changes_nothing_yet() {
+        let mut desk = Desk::new();
+        put(&desk.root.join("art/sun.png"), "sun");
+        let graph = json!({
+            "nodes":[
+                {"id":"n", "kind":"color", "config":{"hue":3}},
+                {"id":"o", "kind":"number"},
+                {"id":"m", "kind":"mix", "pinned_inputs":["color3"]},
+                {"id":"i", "kind":"image", "config":{"file":"art/sun.png"}}],
+            "connections":[
+                {"from":{"node":"n", "port":"color"}, "to":{"node":"m", "port":"color0"}},
+                {"from":{"node":"o", "port":"value"}, "to":{"node":"m", "port":"color1"}}],
+            "groups":[
+                {"id":"g", "name":"Group", "members":["n", "o", "m"], "outputs":["Mean"]}]});
+        let mix = desk.setup(graph.clone(), "m");
+        let mut group = desk.setup(graph, "m");
+        (group.main, group.node) = ("g".into(), None);
+        desk.save("Pair", mix, false).unwrap();
+        desk.save("Both", group, false).unwrap();
+        let assets = desk.root.join("assets");
+        let files = || fs::read_dir(&assets).map_or(0, Iterator::count);
+        for saved in desk.list() {
+            let known = (desk.doc.graph.clone(), files());
+            let cast = Cast::of(&saved, &mut desk.doc, &desk.catalog).unwrap();
+            assert_eq!((desk.doc.graph.clone(), files()), known);
+            let goal = Goal::Add {
+                canvas: None,
+                kind: "mix".into(),
+                at: Default::default(),
+            };
+            desk.fit(&saved, goal).unwrap();
+            let all = desk.doc.interfaces(&desk.doc.routes());
+            let group = &desk.doc.graph.groups.last().unwrap();
+            let mut inside = group.members.iter();
+            let mix = inside.find(|id| id.starts_with("mix")).unwrap();
+            let main = if saved.is_group() { &group.id } else { mix };
+            assert_eq!(*cast.interface(false), *all[&group.id]);
+            assert_eq!(*cast.interface(true), *all[main]);
+        }
     }
 
     #[test]

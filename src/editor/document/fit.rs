@@ -1,9 +1,9 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node, words};
+use gemma::{Connection, Endpoint, Error, Graph, LiveGraph, Node, Rehearsal, words};
 use serde_json::Value;
 
-use super::{Document, Refusal};
+use super::{Document, Refusal, cut};
 use crate::editor::stash::Note;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -123,6 +123,18 @@ pub(super) fn trim(live: &mut LiveGraph, node: &mut Node) -> Result<(), Error> {
 }
 
 impl Document {
+    pub fn rehearse(&mut self, graph: &mut Graph) -> Result<Rehearsal, Error> {
+        for node in &mut graph.nodes {
+            trim(&mut self.live, node)?;
+        }
+        loop {
+            match self.live.rehearse(graph) {
+                Err(error) => cut(graph, error)?,
+                found => return found,
+            }
+        }
+    }
+
     pub fn fit(&mut self, graph: &Graph) -> Result<Loose, Refusal> {
         self.try_fit(graph)
             .map_err(|error| self.refuse(error, graph))

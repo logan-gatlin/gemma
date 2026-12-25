@@ -10,6 +10,7 @@ use crate::editor::{
     display::{Blank, Language, Page, Piece},
     layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK},
     sources::path_of,
+    tabs::TabEvent,
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable, StyledText};
@@ -230,7 +231,9 @@ impl Editor {
                             given,
                             ..Default::default()
                         };
-                        this.close(exit, window, cx);
+                        if this.asked_to_close(exit, window, cx) {
+                            cx.emit(TabEvent::Gone);
+                        }
                     }
                     DraftEvent::Open(path) => this.open_import(path, window, cx),
                     DraftEvent::Install { owner, spec } => {

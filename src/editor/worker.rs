@@ -20,7 +20,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, Interface, Interfaces, LiveGraph, Routes, Values, Verdict,
+    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Routes, Values, Verdict,
     devices::{Devices, POINTER, Wish},
     project::moved,
 };
@@ -41,7 +41,7 @@ use super::{
     plan::Tracked,
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
-    stash::{Fit, Fitted, Goal, Note, Setup},
+    stash::{Cast, Fit, Fitted, Goal, Note, Saved},
     surface::Drawing,
     trace,
     windows::Windows,
@@ -96,15 +96,24 @@ impl Snapshot {
     }
 
     fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
-        let routes = graph.routes().ok()?;
         let nodes = kinds.interfaces(&graph);
+        Self::of(graph, nodes, kinds.project.clone(), kinds.port_cap.clone()).ok()
+    }
+
+    pub fn of(
+        graph: Graph,
+        nodes: Interfaces,
+        project: Arc<gemma::Project>,
+        port_cap: Arc<Drawing>,
+    ) -> Result<Self, GraphError> {
+        let routes = graph.routes()?;
         let mut interfaces = graph.group_interfaces(&routes, &nodes);
         interfaces.extend(nodes);
-        Some(Self {
-            project: kinds.project.clone(),
+        Ok(Self {
+            project,
             insides: Inside::of_all(&graph, &routes),
             lists: Lists::new(&graph, &interfaces, &routes),
-            port_cap: kinds.port_cap.clone(),
+            port_cap,
             interfaces,
             routes,
             nodes: Self::places(&graph),
@@ -174,6 +183,8 @@ enum Trace {
     Travel,
 }
 
+pub type Coming<'a> = (&'a str, Option<&'a Arc<Saved>>, Pos);
+
 impl Edit {
     fn lasts(&self) -> bool {
         match self {
@@ -231,12 +242,14 @@ impl Edit {
         matches!(self, Self::Fit(_) | Self::Reset(_))
     }
 
-    fn adds(&self) -> Option<(Option<&str>, &str, Pos)> {
+    fn adds(&self) -> Option<(Option<&str>, Coming<'_>)> {
         match self {
-            Self::Add(kind, at) => Some((None, kind, *at)),
-            Self::AddTo(group, kind, at) => Some((Some(group), kind, *at)),
+            Self::Add(kind, at) => Some((None, (kind, None, *at))),
+            Self::AddTo(group, kind, at) => Some((Some(group), (kind, None, *at))),
             Self::Fit(fit) => match &fit.goal {
-                Goal::Add { canvas, kind, at } => Some((canvas.as_deref(), kind, *at)),
+                Goal::Add { canvas, kind, at } => {
+                    Some((canvas.as_deref(), (kind, Some(&fit.saved), *at)))
+                }
                 _ => None,
             },
             _ => None,
@@ -263,10 +276,12 @@ enum Job {
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
-    Ports(String, PathBuf, mpsc::Sender<Interface>),
+    Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
     Windows,
+    Sleep,
+    Wake,
 }
 
 #[derive(Default)]
@@ -280,6 +295,15 @@ pub struct Previews {
     pub displays: BTreeMap<String, Arc<Display>>,
     pub errors: BTreeMap<String, String>,
     basis: gemma::Basis,
+}
+
+impl Previews {
+    pub fn of(displays: BTreeMap<String, Arc<Display>>) -> Self {
+        Self {
+            displays,
+            ..Self::default()
+        }
+    }
 }
 
 pub(super) struct Replacement {
@@ -707,29 +731,42 @@ fn run(
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
     })?;
-    watch(&paths, files, stop, &replies)?;
+    watch(&paths, files, stop, &clock.visits, &replies)?;
     if let Some(hold) = hold {
         let Ok(plays) = hold.recv() else {
             return Ok(None);
         };
-        let devices = clock.devices.take();
+        let (devices, visits) = (clock.devices.take(), clock.visits.clone());
         let now = Instant::now();
         clock = plays.map_or_else(|| Playback::opening(now), |_| Playback::new(now));
         clock.status.running = plays.unwrap_or(true);
-        clock.devices = devices;
+        (clock.devices, clock.visits) = (devices, visits);
     }
     Ok(serve(doc, catalog, paths, jobs, &replies, clock, painter))
+}
+
+fn slumber(jobs: &mpsc::Receiver<Job>, later: &mut VecDeque<Job>) -> bool {
+    loop {
+        match jobs.recv() {
+            Ok(Job::Wake) => return true,
+            Ok(Job::Sleep | Job::News | Job::Windows) => {}
+            Ok(job) => later.push_back(job),
+            Err(_) => return false,
+        }
+    }
 }
 
 fn watch(
     paths: &Paths,
     initial: Sources,
     stop: mpsc::Receiver<()>,
+    visits: &Arc<AtomicU64>,
     replies: &Replies,
 ) -> std::io::Result<()> {
-    let (events, paths) = (replies.clone(), paths.clone());
+    let (events, paths, visits) = (replies.clone(), paths.clone(), visits.clone());
     let watch = move || {
-        paths.watch(Ok(initial), stop, |old, new| {
+        let away = || visits.load(Ordering::Relaxed) % 2 == 1;
+        paths.watch(Ok(initial), stop, away, |old, new| {
             let checks = new
                 .map(|files| Catalog::check_changes(old, files))
                 .unwrap_or_default();
@@ -797,6 +834,7 @@ struct Restart {
     rate: f64,
     devices: Devices,
     windows: Windows,
+    visits: Arc<AtomicU64>,
 }
 
 impl Restart {
@@ -840,6 +878,7 @@ impl Restart {
         replies.unbounded_send(refreshed(&doc, &self.catalog, Some(replacement)))?;
         let mut clock = Playback::new(Instant::now());
         clock.devices = Some(self.devices);
+        clock.visits = self.visits;
         clock.status.running = self.running;
         clock.status.rate = self.rate;
         clock.status.speed = if self.running { self.rate } else { 0. };
@@ -954,6 +993,7 @@ fn serve(
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
     let mut drawn = Instant::now();
     let mut put_off = None;
+    let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
     loop {
@@ -986,6 +1026,15 @@ fn serve(
                 checking = None;
             }
         }
+        if tired && portraits.is_empty() && checking.is_none() && put_off.is_none() {
+            tired = false;
+            clock.sleep(&mut doc.live);
+            if !slumber(jobs, &mut later) {
+                break;
+            }
+            doc.windows.wake();
+            clock.wake(&mut doc.live);
+        }
         let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
         if evaluate_plan || wake {
             if simulation_hz != doc.live.simulation_hz() {
@@ -998,6 +1047,9 @@ fn serve(
                 clock.fault(error);
             }
             evaluate_plan = false;
+        }
+        if clock.alone {
+            play::say_webcams(&mut doc.live);
         }
         let sent = clock.sent(&mut doc.live);
         if !sent.is_empty() && replies.unbounded_send(Reply::Sent(sent)).is_err() {
@@ -1014,6 +1066,8 @@ fn serve(
         let wait = [wait.or(look), developing].into_iter().flatten().min();
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
             put_off.take().unwrap()
+        } else if let Some(job) = later.pop_front() {
+            job
         } else if let Some(wait) = wait {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
@@ -1056,10 +1110,12 @@ fn serve(
             | Job::StartAhead(_)
             | Job::Picture(..)
             | Job::Ask(_)
-            | Job::Ports(..)
+            | Job::Cast(..)
             | Job::Check(..)
             | Job::News
             | Job::Windows
+            | Job::Sleep
+            | Job::Wake
             | Job::Edit(
                 _,
                 Edit::Transport(Command::Reset | Command::Seek(_) | Command::Overflow),
@@ -1093,12 +1149,20 @@ fn serve(
         } else if let Job::Check(target, text, verdict) = job {
             checking = Some((target, text, verdict));
             continue;
-        } else if let Job::Ports(kind, folder, ports) = job {
-            let setup = Setup::read(&folder).ok();
-            let config = setup.as_ref().and_then(|setup| Some(&setup.node()?.config));
-            if let Some(found) = config.and_then(|config| doc.live.resolve(&kind, config).ok()) {
-                let _ = ports.send(found);
+        } else if let Job::Cast(saved, cast) = job {
+            if let Ok(found) = Cast::of(&saved, &mut doc, &catalog) {
+                let _ = cast.send(Box::new(found));
             }
+            continue;
+        } else if let Job::Sleep = job {
+            tired = true;
+            doc.windows.sleep();
+            continue;
+        } else if let Job::Wake = job {
+            tired = false;
+            clock.sleep(&mut doc.live);
+            doc.windows.wake();
+            clock.wake(&mut doc.live);
             continue;
         } else if let Job::News = job {
             if clock.progress.next.is_none() {
@@ -1206,6 +1270,7 @@ fn serve(
                         rate: clock.status.rate,
                         devices: clock.devices.clone().unwrap_or_else(|| Devices::new(false)),
                         windows: doc.windows.clone(),
+                        visits: clock.visits.clone(),
                     };
                     let events = replies.clone();
                     let new_paths = paths.clone();
@@ -1255,7 +1320,13 @@ fn serve(
             paths.root = moved(&paths.root, &from, &to);
             catalog.sources.move_to(&from, &to);
             let told = doc.live.move_to(&from, &to).map_err(|e| e.to_string());
-            let watch = watch(&paths, catalog.sources.clone(), stop, replies);
+            let watch = watch(
+                &paths,
+                catalog.sources.clone(),
+                stop,
+                &clock.visits,
+                replies,
+            );
             if let Err(error) = told.and(watch.map_err(|e| e.to_string())) {
                 clock.fault(error);
             }
@@ -1377,7 +1448,7 @@ enum State {
     Editing,
     Connecting(WireSource, Endpoint),
     Disconnecting,
-    Adding(Option<String>, String, Pos),
+    Adding(Option<String>, String, Option<Arc<Saved>>, Pos),
     Publishing,
     Managing,
     Cancelling,
@@ -1417,6 +1488,8 @@ pub struct Worker {
     pub(super) devices: Devices,
     pub(super) windows: Windows,
     walked: Arc<AtomicU64>,
+    visits: Arc<AtomicU64>,
+    asleep: bool,
     state: State,
     editing: bool,
     interrupt: Option<gemma::Interrupt>,
@@ -1471,6 +1544,10 @@ impl Worker {
         Self::start_with(Paths::bare_home(), Origin::Scene(EMPTY.into()))
     }
 
+    pub fn start_on(file: PathBuf) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        Self::start_file(Paths::of(&file, None), file)
+    }
+
     pub fn start_scene(workspace: String) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         Self::start_with(Paths::local(), Origin::Scene(workspace))
     }
@@ -1521,7 +1598,7 @@ impl Worker {
         heed(&devices, &windows, &jobs);
         clock.windows = windows.clone();
         clock.devices = Some(devices.clone());
-        let walked = clock.walked.clone();
+        let (walked, visits) = (clock.walked.clone(), clock.visits.clone());
         let status = clock.status.clone();
         let turn = Turn {
             paths,
@@ -1537,6 +1614,8 @@ impl Worker {
                 devices,
                 windows,
                 walked,
+                visits,
+                asleep: false,
                 state: State::Starting,
                 editing: false,
                 interrupt: None,
@@ -1680,6 +1759,29 @@ impl Worker {
             && !self.restore
     }
 
+    pub fn retire(&self) {
+        self.visits.fetch_or(1, Ordering::Relaxed);
+    }
+
+    pub fn retired(&self) -> bool {
+        self.visits.load(Ordering::Relaxed) % 2 == 1
+    }
+
+    pub fn sleep(&mut self) {
+        if self.retired() && !self.asleep && self.state == State::Idle && self.pending.is_empty() {
+            self.asleep = self.jobs.send(Job::Sleep).is_ok();
+        }
+    }
+
+    pub fn wake(&mut self) {
+        if self.retired() {
+            self.visits.fetch_add(1, Ordering::Relaxed);
+            self.asleep = false;
+            self.idle_frame = None;
+            let _ = self.jobs.send(Job::Wake);
+        }
+    }
+
     pub fn walked(&self) -> u64 {
         self.walked.load(Ordering::Relaxed)
     }
@@ -1794,6 +1896,9 @@ impl Worker {
     }
 
     pub fn dispatch_controls(&mut self) -> bool {
+        if self.asleep {
+            return false;
+        }
         if self.state == State::Idle
             && self.needs_layout
             && self.pending.is_empty()
@@ -1977,15 +2082,17 @@ impl Worker {
     pub fn pending_adds<'a>(
         &'a self,
         canvas: Option<&'a str>,
-    ) -> impl Iterator<Item = (&'a str, Pos)> + 'a {
+    ) -> impl Iterator<Item = Coming<'a>> + 'a {
         let active = match &self.state {
-            State::Adding(canvas, kind, at) => Some((canvas.as_deref(), kind.as_str(), *at)),
+            State::Adding(canvas, kind, saved, at) => {
+                Some((canvas.as_deref(), (kind.as_str(), saved.as_ref(), *at)))
+            }
             _ => None,
         };
         let waiting = self.pending.iter().filter_map(|(_, edit)| edit.adds());
         let all = active.into_iter().chain(waiting);
-        all.filter(move |(to, ..)| *to == canvas)
-            .map(|(_, kind, at)| (kind, at))
+        all.filter(move |(to, _)| *to == canvas)
+            .map(|(_, coming)| coming)
     }
 
     pub fn connecting(&self) -> Option<(&WireSource, &Endpoint)> {
@@ -2094,7 +2201,7 @@ impl Worker {
     }
 
     fn request_frame(&mut self, request: FrameRequest) {
-        if self.state != State::Idle || self.held() {
+        if self.state != State::Idle || self.held() || self.asleep {
             return;
         }
         if self.stale_preview && self.pending.is_empty() {
@@ -2125,18 +2232,11 @@ impl Worker {
                 (_, Some(name)) => Trace::Step(step, name),
                 _ => Trace::None,
             };
-            self.state = match &edit {
+            let adding = edit.adds().map(|(canvas, (kind, saved, at))| {
+                State::Adding(canvas.map(str::to_owned), kind.into(), saved.cloned(), at)
+            });
+            self.state = adding.unwrap_or_else(|| match &edit {
                 Edit::Set { .. } | Edit::Action { .. } => State::Validating,
-                Edit::Add(kind, at) => State::Adding(None, kind.clone(), *at),
-                Edit::AddTo(group, kind, at) => {
-                    State::Adding(Some(group.clone()), kind.clone(), *at)
-                }
-                Edit::Fit(fit) => match &fit.goal {
-                    Goal::Add { canvas, kind, at } => {
-                        State::Adding(canvas.clone(), kind.clone(), *at)
-                    }
-                    _ => State::Editing,
-                },
                 Edit::Publish(..) => State::Publishing,
                 Edit::Package(_) => State::Managing,
                 Edit::Connect(from, to) => State::Connecting(from.clone(), to.clone()),
@@ -2146,7 +2246,7 @@ impl Worker {
                 | Edit::RemoveInput(_)
                 | Edit::RemovePort(_) => State::Disconnecting,
                 _ => State::Editing,
-            };
+            });
             self.passing &= self.state == State::Validating;
             self.idle_frame = None;
             Job::Edit(at, edit)
@@ -2206,9 +2306,9 @@ impl Worker {
         answer
     }
 
-    pub fn ports(&self, kind: String, folder: PathBuf) -> mpsc::Receiver<Interface> {
-        let (ports, answer) = mpsc::channel();
-        let _ = self.jobs.send(Job::Ports(kind, folder, ports));
+    pub fn cast(&self, saved: Arc<Saved>) -> mpsc::Receiver<Box<Cast>> {
+        let (cast, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Cast(saved, cast));
         answer
     }
 
@@ -2899,7 +2999,7 @@ mod tests {
         worker.queue(add);
         assert_eq!(worker.pending_adds(None).count(), 0);
         let inside: Vec<_> = worker.pending_adds(Some("group-4")).collect();
-        assert_eq!(inside, [("number", at)]);
+        assert_eq!(inside, [("number", None, at)]);
         drain(&mut worker, &mut events, &mix).await;
         assert_eq!(worker.snapshot.routes.home("number-5"), Some("group-4"));
 
@@ -3453,6 +3553,46 @@ mod tests {
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
         assert!(reading(&worker, "timers-4") >= 5.);
         assert!(worker.status.active);
+    }
+
+    #[tokio::test]
+    async fn a_project_out_of_sight_stands_still_and_goes_on_from_there() {
+        let (folder, paths) = Paths::fixture();
+        let source = r#"export default {
+            stateful:true, outputs:{ticks:number()},
+            execute:({previous}) => ({ticks:(previous?.outputs.ticks ?? 0) + 1}),
+            display:[ui.readout(ui.output("ticks"))],
+        }"#;
+        std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Add("timers".into(), Pos::default()));
+        let ids = ["timers-4".to_owned()];
+        drain(&mut worker, &mut events, &ids).await;
+        let seen = reading(&worker, "timers-4");
+        worker.retire();
+        worker.sleep();
+        assert!(worker.asleep);
+        let (send, asleep) = mpsc::channel();
+        worker
+            .jobs
+            .send(Job::Ask(Box::new(move |_| {
+                let _ = send.send(());
+            })))
+            .unwrap();
+        patience::until(|| {
+            let before = worker.walked();
+            pause(30);
+            before == worker.walked()
+        });
+        let before = worker.walked();
+        assert!(patience::stays_quiet(&asleep, 100));
+        assert_eq!(worker.walked(), before);
+        worker.wake();
+        patience::arrives(&asleep);
+        patience::until(|| worker.walked() > before);
+        drain(&mut worker, &mut events, &ids).await;
+        assert!(reading(&worker, "timers-4") > seen);
     }
 
     #[tokio::test]
@@ -4362,12 +4502,12 @@ mod tests {
         worker.queue(Edit::Add("mix".into(), position));
         assert_eq!(
             worker.pending_adds(None).collect::<Vec<_>>(),
-            [("mix", position)]
+            [("mix", None, position)]
         );
         worker.request(vec![], None);
         assert_eq!(
             worker.pending_adds(None).collect::<Vec<_>>(),
-            [("mix", position)]
+            [("mix", None, position)]
         );
         let reply = next(&mut events).await;
         let Reply::Edited(Edited {

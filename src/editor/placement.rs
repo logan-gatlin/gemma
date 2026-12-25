@@ -3,12 +3,12 @@ use gpui::{Along, Axis};
 
 const CARD_GAP: f32 = 20.;
 const MARGIN: f32 = 16.;
-const BUTTONS: Pos = point(px(MENU_LEFT + ADD_SIZE), px(ADD_INSET + ADD_SIZE));
+const BUTTONS: Pos = point(px(MENU_LEFT + ADD_SIZE), px(ADD_TOP + ADD_SIZE));
 const HAIR: f32 = 0.01;
 
 pub(super) fn window(view: gpui::Size<Pixels>) -> Bounds<Pixels> {
-    let margin = pos(MARGIN, MARGIN);
-    Bounds::from_corners(margin, point(view.width, view.height) - margin)
+    let end = point(view.width, view.height) - pos(MARGIN, MARGIN);
+    Bounds::from_corners(pos(MARGIN, BAR + MARGIN), end)
 }
 
 #[derive(Clone, Copy)]
@@ -270,8 +270,11 @@ impl Editor {
 
     pub(super) fn arriving(&self, canvas: Option<&str>) -> Vec<Spot> {
         let adds = self.worker.pending_adds(canvas);
-        adds.filter_map(|(kind, at)| Some(Spot::of(self.library_card(kind)?.layout, at)))
-            .collect()
+        adds.filter_map(|(kind, saved, at)| {
+            let layout = self.held_layout(kind, saved.map(|saved| &**saved), false)?;
+            Some(Spot::of(layout, at))
+        })
+        .collect()
     }
 
     fn occupied(&self) -> Vec<Bounds<Pixels>> {
@@ -324,7 +327,7 @@ impl Editor {
         aim: Option<Pos>,
         view: gpui::Size<Pixels>,
     ) -> Pos {
-        let (_, footprint) = self.shape_of(kind);
+        let (_, footprint) = self.shape_of(kind, None);
         self.block_near(footprint, self.aim(aim, view), view)
     }
 
@@ -337,16 +340,25 @@ impl Editor {
         self.room_near(block, &self.occupied(), aim, Some(view))
     }
 
-    fn shape_of(&self, kind: &str) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    pub(super) fn shape_of(
+        &self,
+        kind: &str,
+        saved: Option<&Saved>,
+    ) -> (Bounds<Pixels>, Bounds<Pixels>) {
         let plain = Bounds::new(Pos::default(), size(px(FALLBACK_WIDTH), px(HEADER)));
-        let card = self.library_card(kind);
-        card.map_or((plain, plain), |card| {
-            (card.layout.header, card.layout.footprint())
-        })
+        let card = self.held_layout(kind, saved, false);
+        let card = card.or_else(|| self.library_layouts.get(kind));
+        card.map_or((plain, plain), |card| (card.header, card.footprint()))
     }
 
-    pub(super) fn drop_position(&self, kind: &str, initial: Pos, press: Pos) -> Pos {
-        let (header, footprint) = self.shape_of(kind);
+    pub(super) fn drop_position(
+        &self,
+        kind: &str,
+        saved: Option<&Saved>,
+        initial: Pos,
+        press: Pos,
+    ) -> Pos {
+        let (header, footprint) = self.shape_of(kind, saved);
         let delta = self.pointer - press;
         let target = if delta.x.abs().max(delta.y.abs()) <= px(4.) {
             initial
@@ -597,7 +609,7 @@ mod tests {
         };
         assert_eq!(place(&[], 600., 400.), Some(pos(440., 286.)));
         assert_eq!(place(&[], 1175., 755.), Some(pos(858., 484.)));
-        assert_eq!(place(&[], 0., 0.), Some(pos(22., 22.)));
+        assert_eq!(place(&[], 0., 0.), Some(pos(22., 66.)));
         let other = card(440., 220., 300., 300.).dilate(px(CARD_GAP));
         assert_eq!(place(&[other], 600., 200.), Some(pos(770., 88.)));
         let rows = [(200., 230.), (600., 230.)].map(|(x, y)| card(x, y, 300., 300.));

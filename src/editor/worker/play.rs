@@ -7,13 +7,21 @@ use crate::editor::{
     workspace::{Revision, Workspace},
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
-use gemma::devices::Devices;
+use gemma::{LiveGraph, devices::Devices};
 use std::{error::Error, path::PathBuf, sync::mpsc, thread, time::Instant};
 
 struct Show {
     doc: Document,
     catalog: Catalog,
     paths: Paths,
+}
+
+pub fn say_webcams(live: &mut LiveGraph) -> bool {
+    let webcams = live.webcams().unwrap_or_default();
+    for line in webcams.iter().flatten() {
+        eprintln!("gemma play: {line}");
+    }
+    !webcams.is_empty()
 }
 
 impl Show {
@@ -24,7 +32,7 @@ impl Show {
         let workspace = Workspace::read(&file)?;
         let paths = Paths::of(&file.canonicalize()?, workspace.project.as_deref());
         let Opened {
-            doc,
+            mut doc,
             catalog,
             workspace,
             warning,
@@ -35,8 +43,8 @@ impl Show {
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma play: {trouble}");
         }
-        if doc.monitors().is_empty() {
-            return Err("There is no Screen in this project.".into());
+        if !say_webcams(&mut doc.live) && doc.monitors().is_empty() {
+            return Err("There is no Screen and no Virtual Webcam in this project.".into());
         }
         Ok(Self {
             doc,

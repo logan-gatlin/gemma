@@ -1,7 +1,5 @@
-use super::{files::TOP, *};
+use super::*;
 use crate::editor::{packages::Action, playback::Command, worker::Notice};
-
-const STRIP: f32 = ADD_SIZE - 2.;
 
 #[derive(Default)]
 pub(in crate::editor) struct Strip {
@@ -47,76 +45,75 @@ impl Editor {
     pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
         let bar = self.file_bar.read(cx);
         let clear = !self.shows_menu() && !bar.asks();
-        column()
+        let trouble = self.trouble_panel(cx).filter(|_| clear);
+        let trouble = trouble.map(|panel| {
+            div()
+                .absolute()
+                .right(px(ADD_INSET))
+                .top(px(BAR + 8.))
+                .child(panel)
+        });
+        div()
             .absolute()
-            .top(px(ADD_INSET))
-            .left(px(MENU_LEFT))
-            .right(px(ADD_INSET))
-            .gap(px(TOP - ADD_INSET - ADD_SIZE))
-            .items_start()
-            .child(self.strip(cx))
-            .when(clear, |s| s.children(self.trouble_panel(cx)))
+            .inset_0()
+            .child(self.menu_button(cx))
+            .children(trouble)
     }
 
-    fn strip(&self, cx: &mut Context<Self>) -> Div {
+    fn menu_button(&self, cx: &Context<Self>) -> Div {
         let open =
             |this: &mut Self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>| {
                 cx.stop_propagation();
                 this.open_menu(window, cx);
                 cx.notify();
             };
-        let button = row()
-            .relative()
-            .size(px(STRIP))
-            .flex_none()
+        let lit = rgb(library::blend(paper::PATCH, paper::INK, 0.14));
+        paper::patch(row())
+            .absolute()
+            .left(px(MENU_LEFT))
+            .top(px(ADD_TOP))
+            .size(px(ADD_SIZE))
             .justify_center()
             .rounded_full()
+            .border_1()
+            .occlude()
             .cursor_pointer()
-            .when(self.shows_menu(), |s| s.bg(rgb(LIT)))
-            .hover(|s| s.bg(rgb(LIT)))
+            .when(self.shows_menu(), |s| s.bg(lit))
+            .hover(move |s| s.bg(lit))
             .child(symbol("menu.svg", px(16.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
                 s.child(tipped(area, "menu".into(), "Menu (F10)"))
             })
-            .on_mouse_down(MouseButton::Left, cx.listener(open));
+            .on_mouse_down(MouseButton::Left, cx.listener(open))
+    }
+
+    pub(super) fn state_of_things(&self, cx: &mut Context<Self>) -> Div {
+        if self.file().is_none() || self.authoring.editing() {
+            return row();
+        }
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();
         let time = paused.then(|| word(format!("Paused at {}", self.time()), MUTED));
-        let time = time.map(|time| time.on_mouse_down(MouseButton::Left, cx.listener(open)));
         let words = self.words(cx);
         let trail = self.trail(cx);
         let file = self.file_bar.update(cx, |bar, cx| bar.state(cx));
-        let grown = trail.is_some() || file.is_some() || time.is_some() || !words.is_empty();
         row()
-            .max_w_full()
-            .h(px(ADD_SIZE))
-            .bg(rgb(PANEL))
-            .border_1()
-            .border_color(rgb(EDGE))
-            .rounded(px(ADD_SIZE / 2.))
-            .shadow_lg()
-            .occlude()
-            .child(button)
-            .when(grown, |s| {
-                s.child(
-                    row()
-                        .min_w_0()
-                        .pl(px(8.))
-                        .pr(px(if paused { 5. } else { 15. }))
-                        .gap(px(14.))
-                        .children(trail)
-                        .children(file)
-                        .children(words)
-                        .children(time.map(|time| {
-                            row()
-                                .flex_none()
-                                .gap(px(6.))
-                                .child(time)
-                                .when(paused, |s| s.child(self.resume(cx)))
-                        })),
-                )
-            })
+            .min_w_0()
+            .pl(px(12.))
+            .pr(px(if paused { 4. } else { 14. }))
+            .gap(px(14.))
+            .children(trail)
+            .children(file)
+            .children(words)
+            .children(time.map(|time| {
+                let time = time.cursor_default();
+                row()
+                    .flex_none()
+                    .gap(px(4.))
+                    .child(time)
+                    .child(self.resume(cx))
+            }))
     }
 
     fn resume(&self, cx: &mut Context<Self>) -> Div {
@@ -127,7 +124,7 @@ impl Editor {
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(LIT)))
+            .hover(|s| s.bg(paper::lit()))
             .child(symbol("play.svg", px(13.), TEXT))
             .child(tipped(
                 div().absolute().inset_0(),

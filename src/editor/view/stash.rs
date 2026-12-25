@@ -1,7 +1,7 @@
+mod casts;
 mod choices;
 mod naming;
 mod photos;
-mod ports;
 
 use super::{authoring::packages::Want, library::one_line, menu::WIDTH, *};
 use crate::editor::{
@@ -10,11 +10,12 @@ use crate::editor::{
     projects::{self, home},
     sources::{editable, split},
     stash::{Kinds, Note, Refusal, Saved, Trashed, folder, list, remove},
+    tabs,
 };
+use casts::Known;
 use gpui::{ScrollHandle, Task};
 pub(super) use naming::Naming;
 use photos::Photos;
-use ports::Known;
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -27,7 +28,7 @@ pub(in crate::editor) struct Stash {
     due: bool,
     pub(in crate::editor) worn: HashMap<String, String>,
     photos: Photos,
-    ports: HashMap<PathBuf, Known>,
+    casts: HashMap<PathBuf, Known>,
 }
 
 #[derive(Clone)]
@@ -191,8 +192,8 @@ impl Editor {
         let Some(own) = home::own(project) else {
             return Some("It is not in your projects folder.");
         };
-        let open = |file: &Path| file.starts_with(&own) && (whole || file != project);
-        if self.file().is_some_and(open) {
+        let open = |file: &PathBuf| file.starts_with(&own) && (whole || file != project);
+        if tabs::opened(cx).iter().any(open) {
             return Some("It is open.");
         }
         let shared = whole && self.gallery.read(cx).shares(&own, project);
@@ -202,9 +203,7 @@ impl Editor {
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         self.rescan_stash(cx);
         if self.file_bar.read(cx).gallery() {
-            let current = self.file().map(Path::to_owned);
-            self.gallery
-                .update(cx, |gallery, cx| gallery.look(current, cx));
+            self.gallery.update(cx, |gallery, cx| gallery.look(cx));
         }
     }
 

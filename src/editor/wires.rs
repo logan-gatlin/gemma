@@ -2,7 +2,7 @@ use super::{
     view::{Pen, plate},
     *,
 };
-use lyon_geom::{CubicBezierSegment as Cubic, LineSegment, Vector};
+use lyon_geom::{LineSegment, Vector};
 use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone)]
@@ -125,6 +125,102 @@ impl PortLayout {
     }
 }
 
+const NEAR: f32 = 15.;
+const FAR: f32 = 30.;
+const WIDE: f32 = 50.;
+const ROUNDING: f32 = 36.;
+const ROUNDEST: f32 = 100.;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Lane {
+    y: Pixels,
+    share: f32,
+}
+
+impl Lane {
+    const LOFT: f32 = 28.;
+    const CLOSE: f32 = 10.;
+    const TURN: f32 = 160.;
+
+    fn between(source: Pos, target: Pos, a: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<Self> {
+        let back = f32::from(source.x - target.x) + cable::BEZEL_EDGE + cable::TAIL;
+        let share = cable::ease((back - Self::CLOSE) / Self::TURN);
+        let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
+        let beside = (bottom - top) / (a.size.height.min(b.size.height) * 0.5);
+        let (middle, above) = ((top + bottom) * 0.5, a.top().min(b.top()) - px(Self::LOFT));
+        (share > 0.).then(|| Self {
+            y: middle + (above - middle) * cable::ease(beside),
+            share,
+        })
+    }
+
+    fn scaled(self, scale: f32) -> Self {
+        Self {
+            y: self.y * scale,
+            ..self
+        }
+    }
+
+    fn shared(self, share: f32) -> Option<Self> {
+        let share = self.share * share;
+        (share > 0.).then_some(Self { share, ..self })
+    }
+}
+
+fn rounded(
+    corners: &[lyon_geom::Point<f32>],
+    reach: [f32; 2],
+    scale: f32,
+) -> Vec<lyon_geom::Point<f32>> {
+    let mut length = 0.;
+    let mut legs = vec![];
+    for ends in corners.windows(2) {
+        let leg = LineSegment {
+            from: ends[0],
+            to: ends[1],
+        };
+        let long = leg.length();
+        if long > 0. {
+            legs.push((length, long, leg));
+            length += long;
+        }
+    }
+    let [first, last] = reach.map(|reach| reach.min(length * 0.25));
+    let most = first.max(last);
+    let half = |along: f32| {
+        let reach = first + (last - first) * cable::ease(along / length);
+        let edge = along.min(length - along).min(2. * reach);
+        edge - edge * edge / (4. * reach)
+    };
+    let at = |along: f32| {
+        let half = half(along);
+        let mut sum = Vector::zero();
+        for (start, long, leg) in &legs {
+            let (from, to) = (along - half - start, along + half - start);
+            let (from, to) = (from.max(0.), to.min(*long));
+            if from < to {
+                sum += leg.sample((from + to) * 0.5 / long).to_vector() * (to - from);
+            }
+        }
+        (sum / (2. * half)).to_point()
+    };
+    let step = (3.5 * scale).min(5. * scale.sqrt());
+    let (mut points, mut along) = (vec![corners[0]], 0.);
+    for (corner, ..) in &legs[1..] {
+        if corner - most > along {
+            along = corner - most;
+            points.push(at(along));
+        }
+        while along < corner + most && along + 1.5 * step < length {
+            along += step * (half(along) / (ROUNDING * scale)).max(1.).sqrt();
+            points.push(at(along));
+        }
+    }
+    points.extend(corners.last());
+    points.dedup();
+    points
+}
+
 #[derive(Clone, Copy)]
 struct Rib(Vector<f32>, Vector<f32>);
 
@@ -144,66 +240,36 @@ pub(super) struct WirePath {
 }
 
 impl WirePath {
-    pub fn new(from: Pos, to: Pos, lane: Option<Pixels>, scale: f32) -> Self {
+    pub fn new(from: Pos, to: Pos, lane: Option<Lane>, scale: f32) -> Self {
         Self::routed(from, to, lane, scale, 0., 0.)
     }
 
-    fn routed(
-        from: Pos,
-        to: Pos,
-        lane: Option<Pixels>,
-        scale: f32,
-        outlet: f32,
-        plug: f32,
-    ) -> Self {
-        let start_axis = cable::axis(outlet);
-        let end_axis = cable::axis(plug);
-        let mut points = vec![from.into()];
-        if let Some(y) = lane {
-            let turn = pos(42., 0.) * scale;
-            let middle = (from.x + to.x) * 0.5;
-            let (a, b) = (point(from.x.max(middle), y), point(to.x.min(middle), y));
-            for (start, end, arm, exit) in [
-                (from, a, start_axis * (42. * scale), turn),
-                (b, to, turn * -1., end_axis * (-42. * scale)),
-            ] {
-                if start != from {
-                    points.push(start.into());
-                }
-                let bend = Cubic {
-                    from: start.into(),
-                    ctrl1: (start + arm).into(),
-                    ctrl2: (end + exit).into(),
-                    to: end.into(),
-                };
-                bend.for_each_flattened((0.06 * scale).min(0.12), &mut |line| points.push(line.to));
-            }
+    fn routed(from: Pos, to: Pos, lane: Option<Lane>, scale: f32, outlet: f32, plug: f32) -> Self {
+        let level = from.y == to.y && outlet == 0. && plug == 0.;
+        let points = if level && lane.is_none() {
+            vec![from.into(), to.into()]
         } else {
-            let dx = f32::from(to.x - from.x);
-            let dy = f32::from(to.y - from.y);
-            if dx > 0. && (dy != 0. || outlet != 0. || plug != 0.) {
-                let span = dx.max(dy.abs());
-                let k = (0.18 * span).min(5.2 * cable::RADIUS * scale);
-                let q = (-span / k).exp();
-                let denominator = span * (1. + q) - 2. * k * (1. - q);
-                let length = (6. * k).min(span * 0.5);
-                let end_steps = if outlet == plug { 16 } else { 32 };
-                let sample = |i: i32, n: i32| length * (i as f32 / n as f32).powi(2);
-                for u in (1..=16)
-                    .map(|i| sample(i, 16))
-                    .chain((1..=end_steps).rev().map(|i| span - sample(i, end_steps)))
-                {
-                    let decay = ((u - span) / k).exp();
-                    let t = (u * (1. + q) - k * (1. - (-u / k).exp() + decay - q)) / denominator;
-                    let s = span - u;
-                    let turn = (start_axis - end_axis) * (s * decay * (u / span).powi(2));
-                    points
-                        .push((from + (to - from) * t + start_axis * (u - span * t) + turn).into());
-                }
-            }
-            points.push(to.into());
-        }
-        points.dedup();
+            let (dx, dy) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
+            let near = (0.15 * dx.abs().max(dy.abs())).min(NEAR * scale);
+            let Lane { y, share } = lane.unwrap_or_default();
+            let turn = |end: Pos, away: Pos| {
+                let high = f32::from(y - end.y);
+                let room = (high.abs() / (2. * WIDE * scale)).min(1.);
+                let reach = (0.5 * high.abs() * share).clamp(ROUNDING * scale, ROUNDEST * scale);
+                let knee = end + away * (near + (FAR * scale * room - near) * share);
+                let out = |x: f32, down: f32| {
+                    let bulge = pos(f32::from(away.x).signum() * x * room, high * down);
+                    knee + (end + bulge - knee) * share
+                };
+                let (side, lane) = (out(WIDE * scale, 0.5), out(0.25 * reach, 1.));
+                let bend = [(end + knee) * 0.5, knee + (side - knee) * 0.3];
+                ([bend[0], bend[1], side, lane], reach)
+            };
+            let ([a, b, c, d], first) = turn(from, cable::axis(outlet));
+            let ([i, h, g, f], last) = turn(to, cable::axis(plug) * -1.);
+            let corners = [from, a, b, c, d, f, g, h, i, to].map(lyon_geom::Point::from);
+            rounded(&corners, [first, last], scale)
+        };
         Self {
             points,
             scale,
@@ -213,14 +279,13 @@ impl WirePath {
         }
     }
 
-    fn to_head(source: Pos, head: cable::Head, lane: Option<Pixels>, scale: f32) -> Self {
-        let (outlet, approach) = if let Some(y) = lane {
-            let toward = |dy| cable::tilt(point(px(0.), dy / scale));
+    fn to_head(source: Pos, head: cable::Head, lane: Option<Lane>, scale: f32) -> Self {
+        let lane = lane.and_then(|lane| lane.shared(head.alignment));
+        let angle = cable::tilt((head.shoulder - source) / scale);
+        let (outlet, approach) = lane.map_or((angle, angle), |Lane { y, share }| {
+            let toward = |dy| angle + (cable::tilt(point(px(0.), dy / scale)) - angle) * share;
             (toward(y - source.y), toward(head.shoulder.y - y))
-        } else {
-            let angle = cable::tilt((head.shoulder - source) / scale);
-            (angle, angle)
-        };
+        });
         let plug = head.angle + approach * head.alignment;
         let along = cable::axis(outlet);
         let root = source + along * (cable::BEZEL_EDGE * scale);
@@ -253,12 +318,12 @@ impl WirePath {
     fn from_input(
         source: Pos,
         mut head: cable::Head,
-        lane: Option<Pixels>,
+        lane: Option<Lane>,
         scale: f32,
         remaining: f32,
     ) -> Self {
         head.shoulder *= -1.;
-        let mut path = Self::to_head(source * -1., head, lane.map(|y| -y), scale);
+        let mut path = Self::to_head(source * -1., head, lane.map(|lane| lane.scaled(-1.)), scale);
         path.reel(remaining);
         path.points.reverse();
         for p in &mut path.points {
@@ -365,9 +430,9 @@ impl WirePath {
             let at = place * 2. * (r - thin);
             coat(at, 2. * thin, 0x1b222c, 1.);
             coat(at - thin * 0.12, thin * 1.72, 0x343c47, 1.);
-            coat(at - thin * 0.25, thin * 1.36, 0x4b5561, 1.);
-            coat(at - thin * 0.42, thin * 0.9, 0x5b6672, 1.);
-            coat(at - thin * 0.53, thin * 0.42, 0x717d89, 1.);
+            coat(at - thin * 0.25, thin * 1.36, 0x566270, 1.);
+            coat(at - thin * 0.42, thin * 0.9, 0x707d8b, 1.);
+            coat(at - thin * 0.53, thin * 0.42, 0x94a1ae, 1.);
         }
     }
 
@@ -378,9 +443,8 @@ impl WirePath {
         let rib = |i: usize| {
             let (before, after) = (at(i) - at(i.max(1) - 1), at((i + 1).min(last)) - at(i));
             let along = before * after.square_length() + after * before.square_length();
-            let along = along
-                .try_normalize()
-                .unwrap_or((before + after).normalize());
+            let along = along.try_normalize().or((before + after).try_normalize());
+            let along = along.unwrap_or(before.normalize());
             Rib(at(i), lyon_geom::vector(-along.y, along.x))
         };
         let line: Vec<_> = (0..=last).map(rib).collect();
@@ -529,6 +593,18 @@ impl WirePath {
             .intersects(&viewport)
     }
 
+    pub fn crosses(&self, area: Bounds<Pixels>) -> bool {
+        let thick = px(cable::RADIUS * self.scale);
+        let area = area.dilate(thick);
+        let mut crosses = false;
+        self.segments(|line| {
+            let steps = (line.length() / f32::from(area.size.height)).ceil().max(1.);
+            let hits = |i| area.contains(&line.sample(i as f32 / steps).into());
+            crosses = crosses || (0..=steps as u32).any(hits);
+        });
+        crosses
+    }
+
     fn hit_distance(&self, pointer: Pos, radius: f32) -> Option<f32> {
         let bounds = self.bounds();
         if !bounds.inflate(radius, radius).contains(pointer.into()) {
@@ -610,7 +686,7 @@ impl Trail {
 struct Route {
     from: Pos,
     shoulder: Pos,
-    lane: Option<Pixels>,
+    lane: Option<Lane>,
     lift: f32,
     scale: f32,
 }
@@ -754,27 +830,14 @@ impl Flow {
 }
 
 impl Editor {
-    pub(super) fn wire_lane(&self, from: &Endpoint, to: &Endpoint) -> Option<Pixels> {
+    pub(super) fn wire_lane(&self, from: &Endpoint, to: &Endpoint) -> Option<Lane> {
         let source = self.try_socket_point(from, false)?;
         let target = self.try_socket_point(to, true)?;
-        if target.x - px(cable::TAIL) > source.x + px(cable::BEZEL_EDGE) {
-            return None;
-        }
         let bounds = |id: &str| self.layouts[id].bounds + self.positions[id];
-        let (a, b) = (bounds(&from.node), bounds(&to.node));
-        Some(if a.bottom() < b.top() || b.bottom() < a.top() {
-            (a.bottom().min(b.bottom()) + a.top().max(b.top())) * 0.5
-        } else {
-            a.top().min(b.top()) - px(28.)
-        })
+        Lane::between(source, target, bounds(&from.node), bounds(&to.node))
     }
 
-    pub(super) fn held_lane(
-        &self,
-        start: &Endpoint,
-        end: &Endpoint,
-        input: bool,
-    ) -> Option<Pixels> {
+    pub(super) fn held_lane(&self, start: &Endpoint, end: &Endpoint, input: bool) -> Option<Lane> {
         if input {
             self.wire_lane(end, start)
         } else {
@@ -786,18 +849,18 @@ impl Editor {
         &self,
         source: Pos,
         head: cable::Head,
-        lane: Option<Pixels>,
+        lane: Option<Lane>,
         remaining: f32,
     ) -> WirePath {
         let (view, scale) = (self.camera.home(), self.camera.scale());
-        let lane = lane.map(|y| y * scale);
+        let lane = lane.map(|lane| lane.scaled(scale));
         let (source, head) = (view.project(source), head.project(view));
         WirePath::from_input(source, head, lane, scale, remaining)
     }
 
-    pub(super) fn lead(&self, source: Pos, head: cable::Head, lane: Option<Pixels>) -> WirePath {
+    pub(super) fn lead(&self, source: Pos, head: cable::Head, lane: Option<Lane>) -> WirePath {
         let (view, scale) = (self.camera.home(), self.camera.scale());
-        let lane = lane.map(|y| y * scale);
+        let lane = lane.map(|lane| lane.scaled(scale));
         WirePath::to_head(view.project(source), head.project(view), lane, scale)
     }
 
@@ -842,6 +905,13 @@ impl Editor {
 mod tests {
     use super::*;
 
+    fn lane(y: f32) -> Option<Lane> {
+        Some(Lane {
+            y: px(y),
+            share: 1.,
+        })
+    }
+
     fn check_tangents(path: &WirePath, source: Pos, shoulder: Pos) {
         let points = &path.points;
         let n = points.len();
@@ -876,13 +946,13 @@ mod tests {
             (280., 68., None, 1., 1.),
             (280., -68., None, -1., -1.),
             (80., 325., None, 1., 1.),
-            (-210., 0., Some(px(-90.)), -1., 1.),
-            (-210., 215., Some(px(95.)), 1., 1.),
+            (-210., 0., lane(-90.), -1., 1.),
+            (-210., 215., lane(95.), 1., 1.),
         ] {
             let head = cable::Head::straight(pos(x, y));
             let path = WirePath::to_head(source, head, lane, 1.);
             check_tangents(&path, source, head.shoulder);
-            let lane = point(px(0.), lane.unwrap_or_default());
+            let lane = point(px(0.), lane.map_or(px(0.), |lane| lane.y));
             let ends = Bounds::from_corners(
                 source.min(&head.shoulder).min(&lane),
                 source.max(&head.shoulder).max(&lane),
@@ -903,10 +973,59 @@ mod tests {
     fn a_short_way_back_goes_round_without_a_kink() {
         for x in [-60., 0., 20., 40.] {
             let head = cable::Head::straight(pos(x, 0.));
-            let path = WirePath::to_head(pos(0., 0.), head, Some(px(-90.)), 1.);
+            let path = WirePath::to_head(pos(0., 0.), head, lane(-90.), 1.);
             for ends in path.points.windows(3) {
                 let (before, after) = (ends[1] - ends[0], ends[2] - ends[1]);
                 assert!(before.dot(after) > 0., "{x}: {ends:?}");
+            }
+        }
+    }
+
+    fn strung(card: Pos) -> WirePath {
+        let (from, to) = (pos(264.5, 90.), card + pos(35.5, 70.));
+        let a = Bounds::new(pos(0., 0.), size(px(300.), px(260.)));
+        let b = Bounds::new(card, size(px(300.), px(220.)));
+        WirePath::to_head(
+            from,
+            cable::Head::straight(to),
+            Lane::between(from, to, a, b),
+            1.,
+        )
+    }
+
+    #[test]
+    fn a_cable_between_cards_that_touch_stays_between_its_ports() {
+        for x in 296..=330 {
+            for y in [-120., -30., 20., 130.] {
+                let (path, port) = (strung(pos(x as f32, y)).bounds(), y + 70.);
+                assert!(path.min.y >= port.min(90.) - 20., "{x} {y}: {path:?}");
+                assert!(path.max.y <= port.max(90.) + 20., "{x} {y}: {path:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cable_follows_a_card_past_the_other_without_a_jump() {
+        let ways = [
+            (pos(420., -10.), pos(-520., -10.)),
+            (pos(420., 150.), pos(-520., 150.)),
+            (pos(420., 275.), pos(-520., 275.)),
+            (pos(-330., 420.), pos(-330., -420.)),
+            (pos(-60., 420.), pos(-60., -420.)),
+            (pos(306., 420.), pos(306., -420.)),
+            (pos(420., 300.), pos(-420., -260.)),
+        ];
+        for (start, end) in ways {
+            let mut before = strung(start);
+            for step in 1..=160 {
+                let at = start + (end - start) * (step as f32 / 160.);
+                let path = strung(at);
+                let far = |a: &WirePath, b: &WirePath| {
+                    let reach = |at: &lyon_geom::Point<f32>| a.hit_distance((*at).into(), 26.);
+                    b.points.iter().step_by(3).any(|at| reach(at).is_none())
+                };
+                assert!(!far(&before, &path) && !far(&path, &before), "{at:?}");
+                before = path;
             }
         }
     }
@@ -940,7 +1059,7 @@ mod tests {
             for (output, lane) in [
                 (pos(40., 100.), None),
                 (pos(72., 374.), None),
-                (pos(510., 318.), Some(px(90. * scale))),
+                (pos(510., 318.), lane(90. * scale)),
             ] {
                 let loose = cable::Head::pull_from(input, output, 1., true);
                 let path = WirePath::from_input(
@@ -998,7 +1117,7 @@ mod tests {
                 (cable::Head::straight(source + pos(225., 160.)), None),
                 (
                     cable::Head::straight(source - pos(150., 90.)),
-                    Some(px(-120. * scale)),
+                    lane(-120. * scale),
                 ),
                 (
                     cable::Head::pulled(source, source + pos(130., -180.), 1.),
@@ -1015,7 +1134,7 @@ mod tests {
                 let base = camera.project(source);
                 let start = Pos::from(path.points[0]);
                 let shoulder = camera.project(head.shoulder);
-                let toward = lane.unwrap_or(shoulder.y) - base.y;
+                let toward = lane.map_or(shoulder.y, |lane| lane.y) - base.y;
                 assert!(f32::from(start.y - base.y).signum() == f32::from(toward).signum());
                 assert!(start.x - base.x >= px(PORT_INSET * scale - 0.001));
                 check_tangents(&path, base, shoulder);
@@ -1129,7 +1248,7 @@ mod tests {
             let b = pos(344., 118.) * scale;
             for path in [
                 WirePath::new(a, b, None, scale),
-                WirePath::new(b, a, Some(px(55. * scale)), scale),
+                WirePath::new(b, a, lane(55. * scale), scale),
             ] {
                 let trail = path.trail(&[]);
                 let step = trail.step;
@@ -1149,7 +1268,7 @@ mod tests {
         let under = WirePath::new(pos(0., 0.), pos(400., 90.), None, 1.);
         let over = [
             WirePath::new(pos(90., 160.), pos(260., -40.), None, 1.),
-            WirePath::new(pos(300., 60.), pos(150., 80.), Some(px(20.)), 1.).raised(1.),
+            WirePath::new(pos(300., 60.), pos(150., 80.), lane(20.), 1.).raised(1.),
         ];
         let over = over.map(Rc::new);
         let (seen, trail) = (under.trail(&[]), under.trail(&over));
@@ -1186,10 +1305,10 @@ mod tests {
         assert!(forward.hit_distance(pos(100., 50.), 0.3).is_some());
         assert!(forward.hit_distance(pos(100., 0.), 10.).is_none());
         assert!(forward.hit_distance(pos(-200., 0.), 10.).is_none());
-        let backward = WirePath::new(pos(300., 100.), pos(20., 200.), Some(px(20.)), 1.);
-        assert!(backward.hit_distance(pos(331.5, 60.), 0.3).is_some());
+        let backward = WirePath::new(pos(300., 100.), pos(20., 200.), lane(20.), 1.);
+        assert!(backward.hit_distance(pos(329.8, 60.), 0.3).is_some());
         assert!(backward.hit_distance(pos(150., 20.), 0.3).is_some());
-        assert!(backward.hit_distance(pos(-11.5, 110.), 0.3).is_some());
+        assert!(backward.hit_distance(pos(-20.1, 110.), 0.3).is_some());
         assert!(backward.hit_distance(pos(150., 150.), 10.).is_none());
     }
 }

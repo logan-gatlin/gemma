@@ -47,10 +47,10 @@ const { abs, ceil, floor, max, min, round, sign } = Math;
 const face = { width: 266, height: 166 }, rim = 12, center = [face.width / 2, face.height / 2];
 const both = amount => typeof amount === "number" ? [amount, amount] : amount;
 const scaleOf = ({ width, height }) => min((face.width - 2 * rim) / width, (face.height - 2 * rim) / height);
-const measured = map => map.texture.format === "rg32f";
-const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
+export const measured = map => map.texture.format === "rg32f";
+export const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
 const pushes = new WeakMap();
-function pushOf(map) {
+export function pushOf(map) {
   const { width, height } = map.texture;
   if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: measured(map) ? along : push }));
   return pushes.get(map);

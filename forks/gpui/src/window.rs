@@ -5352,8 +5352,9 @@ impl Window {
         self.content_mask_stack.push(everywhere);
         f(self);
         self.content_mask_stack.pop();
+        let scene = std::mem::replace(&mut self.next_frame.scene, scene);
         crate::Recording {
-            scene: std::mem::replace(&mut self.next_frame.scene, scene),
+            scene: Rc::new(crate::scene::RecordedScene::new(scene)),
             glyph_generation: self.glyph_cache.generation,
         }
     }
@@ -5369,11 +5370,9 @@ impl Window {
         let by = by
             .scale(self.scale_factor())
             .map(|v| ScaledPixels(v.0.round()));
-        self.next_frame.scene.replay_moved(
-            0..recording.scene.len(),
-            &recording.scene,
-            Some((by, content_mask)),
-        );
+        self.next_frame
+            .scene
+            .insert_recording(&recording.scene, by, content_mask);
         true
     }
 

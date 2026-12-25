@@ -1,5 +1,8 @@
 use super::{shelves::PILE, *};
-use crate::editor::{placement::Spot as Place, stash::Card, view::stash::Thing};
+use crate::editor::{
+    stash::{Card, Cast},
+    view::stash::Thing,
+};
 
 const TILE: gpui::Size<f32> = gpui::Size {
     width: 360.,
@@ -225,19 +228,15 @@ impl Editor {
     ) -> Pos {
         let kinds = self.kinds();
         let extent = |card: &Card| {
-            let own = if card.main && card.kind.is_some() {
-                Some(kind)
-            } else {
-                card.kind.as_deref().and_then(|stem| kinds.key(stem))
-            };
-            let known = own.and_then(|key| self.library_card(key));
-            known.map_or(
-                Bounds::new(card.offset, size(px(FALLBACK_WIDTH), px(HEADER))),
-                |known| Place::of(known.layout, card.offset).footprint,
-            )
+            let own = card.kind.as_deref().and_then(|stem| kinds.key(stem));
+            self.shape_of(own.unwrap_or_default(), None).1 + card.offset
         };
-        let block = saved.cards.iter().map(extent);
-        match block.reduce(|a, b| a.union(&b)) {
+        let cast = self.cast(saved).and_then(Cast::block);
+        let block = cast.or_else(|| {
+            let cards = saved.cards.iter().map(extent);
+            cards.reduce(|a, b| a.union(&b))
+        });
+        match block {
             Some(block) => self.block_near(block, self.aim(aim, view), view),
             None => self.initial_position(kind, aim, view),
         }

@@ -1,0 +1,51 @@
+{
+  "main": "lens-blur",
+  "node": "Lens Blur",
+  "about": "Sharp at one distance and blurred nearer and farther. Wire a picture to Lens Blur and its depth map to Focus",
+  "tags": [
+    "focus distance",
+    "rack focus",
+    "camera focus",
+    "z depth",
+    "depth map",
+    "out of focus"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "lens-blur",
+          "kind": "@gemma/graphics#lens-blur",
+          "config": {
+            "radius": 40
+          }
+        },
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Focus;\ninput depth: map;\ninput focus: f32 = 0;\ninput range: f32 = 0.1;\ninput fade: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depth, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "shader",
+            "port": "image"
+          },
+          "to": {
+            "node": "lens-blur",
+            "port": "radiusMap"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "lens-blur": [0, 0],
+        "shader": [-506, 0]
+      }
+    }
+  }
+}

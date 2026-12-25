@@ -14,6 +14,7 @@ mod scout;
 mod tests;
 
 pub use clip::{Recording, decode};
+pub use desk::Book;
 pub use devices::devices;
 pub use live::Offline;
 pub use output::{Session, click, end};

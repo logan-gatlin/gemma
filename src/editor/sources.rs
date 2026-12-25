@@ -402,6 +402,7 @@ impl Paths {
         &self,
         mut sent: Result<Sources, String>,
         stop: mpsc::Receiver<()>,
+        away: impl Fn() -> bool,
         notify: impl Fn(Option<&Sources>, Option<&Sources>) -> bool,
     ) {
         let mut previous = sent.clone();
@@ -411,6 +412,9 @@ impl Paths {
             stop.recv_timeout(pace(Duration::from_millis(175))),
             Err(mpsc::RecvTimeoutError::Timeout)
         ) {
+            if away() {
+                continue;
+            }
             let last = previous.as_ref().ok();
             if let Some(current) = seen.refresh(|used| self.read_tracked(last, used))
                 && current != previous
@@ -822,7 +826,8 @@ mod tests {
         let (stop, stopped) = mpsc::channel();
         let (send, changes) = mpsc::channel();
         let watch = std::thread::spawn(move || {
-            paths.watch(Ok(first), stopped, |old, new| {
+            let here = || false;
+            paths.watch(Ok(first), stopped, here, |old, new| {
                 let source = |files: Option<&Sources>| files.unwrap().nodes["own"].clone();
                 send.send((source(old), source(new))).is_ok()
             })

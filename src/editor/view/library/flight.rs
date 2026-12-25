@@ -10,6 +10,7 @@ pub(super) struct Flight {
     carried: Pos,
     slide: Slide,
     goal: Pos,
+    pub alone: bool,
     released: bool,
     node: Option<String>,
 }
@@ -34,6 +35,7 @@ impl Editor {
             carried: Pos::default(),
             slide: Slide::rest(0.),
             goal: goal.unwrap_or_default(),
+            alone: false,
             released: goal.is_some(),
             node: None,
         };
@@ -79,15 +81,17 @@ impl Editor {
         let held = match &self.drag {
             Some(Drag::Create {
                 kind,
+                saved,
                 initial,
                 press,
-                ..
             }) => Some((
                 self.pointer - *press,
-                self.drop_position(kind, *initial, *press),
+                self.drop_position(kind, saved.as_deref(), *initial, *press),
             )),
             _ => None,
         };
+        let saved = self.tray.flight.as_ref().and_then(|f| f.saved.as_ref());
+        let ready = saved.is_none_or(|saved| !self.awaits_cast(saved));
         let Some(flight) = &mut self.tray.flight else {
             return false;
         };
@@ -99,7 +103,7 @@ impl Editor {
         } else if let Some((carried, goal)) = held {
             flight.carried = carried;
             flight.goal = goal;
-            if carried.x.abs().max(carried.y.abs()) > px(SLOP) {
+            if ready && carried.x.abs().max(carried.y.abs()) > px(SLOP) {
                 flight.slide.go(1., motion::span(motion::TRAVEL), now);
             }
         } else {
@@ -118,11 +122,11 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let flight = self.tray.flight.as_ref()?;
-        let data = self.library_card(&flight.kind);
-        let (natural, goal) = match data {
-            Some(data) => {
-                let natural = data.layout.bounds.size.width;
-                (natural, self.card_bounds_at(data, flight.goal))
+        let layout = self.held_layout(&flight.kind, flight.saved.as_deref(), flight.alone);
+        let (natural, goal) = match layout {
+            Some(layout) => {
+                let natural = layout.bounds.size.width;
+                (natural, self.bounds_at(layout, flight.goal))
             }
             None => {
                 let tile = flight.from.size;
@@ -132,7 +136,7 @@ impl Editor {
                 (extent.width, goal)
             }
         };
-        let whole = data.is_none();
+        let whole = layout.is_none();
         let t = flight.slide.at(now);
         let bounds = motion::between(flight.from + flight.carried, goal, t);
         let scale = if t < 1. {
@@ -146,17 +150,19 @@ impl Editor {
             let photo = self.tile(saved, bounds.size);
             photo.when(!whole, |photo| photo.opacity(1. - t))
         });
-        let kind = flight.kind.clone();
+        let (kind, saved, alone) = (flight.kind.clone(), flight.saved.clone(), flight.alone);
         let card = self.at_scale(scale, |editor| {
-            let data = editor.library_card(&kind)?;
-            Some(editor.render_card(data, &kind, Guise::Preview, cx))
+            editor.held_card(&kind, saved.as_deref(), alone, cx)
         });
         Some(
             div()
                 .absolute()
                 .inset_0()
                 .child(cards::place(raised(scale, height), bounds))
-                .children(card.map(|card| cards::place(card, bounds)))
+                .children(card.map(|card| {
+                    let card = cards::place(card, bounds);
+                    card.when(photo.is_some(), Styled::overflow_hidden)
+                }))
                 .children(photo.map(|photo| cards::place(photo, bounds))),
         )
     }

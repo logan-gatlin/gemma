@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::{
     files::{Operation, Outcome},
     projects::{self, home},
-    tabs::TabEvent,
+    tabs::{self, TabEvent},
     view::{menu::Whose, stash::Thing, wall::Escape},
 };
 
@@ -30,19 +30,20 @@ impl Editor {
             }
             FileEvent::Browse => {
                 self.picker = None;
-                let current = self.file().map(Path::to_owned);
                 self.gallery
-                    .update(cx, |gallery, cx| gallery.begin(current, window, cx));
+                    .update(cx, |gallery, cx| gallery.begin(window, cx));
             }
             FileEvent::Choose(errand) => {
                 self.picker = None;
                 self.begin_errand(*errand, window, cx);
             }
             FileEvent::Moved => {
-                let bar = bar.read(cx);
-                if bar.asks() && !self.authoring.editing() {
-                    self.picker = None;
-                    self.popup = None;
+                if bar.read(cx).asks() {
+                    cx.emit(TabEvent::Calls);
+                    if !self.authoring.editing() {
+                        self.picker = None;
+                        self.popup = None;
+                    }
                 }
                 self.authoring.refocus();
             }
@@ -52,12 +53,10 @@ impl Editor {
                 }
                 return;
             }
-            FileEvent::Leave => {
-                cx.emit(TabEvent::Leaves);
-                return self.close(Exit::default(), window, cx);
-            }
+            FileEvent::Shell(command) => return cx.emit(TabEvent::Asks(*command)),
             FileEvent::Close => return cx.emit(TabEvent::Gone),
             FileEvent::Failed(trouble) => {
+                cx.emit(TabEvent::Calls);
                 let bar = bar.read(cx);
                 if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
                     let text = format!("{}. {}", trouble.title, trouble.reason);
@@ -65,9 +64,21 @@ impl Editor {
                 }
             }
             FileEvent::Send(request) => match request.clone() {
-                Request::Open { path, discard } => self.open_file(path, discard, cx),
+                Request::Open(path) if tabs::is_open(&path, cx) => {
+                    self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                    cx.emit(TabEvent::Goes(path));
+                }
+                Request::Open(path) => self.open_file(path, cx),
                 Request::Stop => self.cancel_open(cx),
                 Request::Save => self.save_file(cx),
+                Request::SaveAs { path, .. }
+                    if tabs::is_open(&path, cx) && self.file() != Some(&*path) =>
+                {
+                    let reason = "This project is open in another tab.".into();
+                    self.file_bar.update(cx, |bar, cx| {
+                        bar.answer(Err(Failure::Other(reason)), window, cx);
+                    });
+                }
                 Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
                 Request::Export { path, replace } => {
                     let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
@@ -163,7 +174,7 @@ impl Editor {
                 self.look_again(cx);
                 self.shut_popup(window, cx);
             }
-            Err(Failure::Other(reason) | Failure::Unsaved(reason)) => {
+            Err(Failure::Other(reason)) => {
                 self.naming_over();
                 self.refuse(reason);
             }
@@ -226,7 +237,9 @@ impl Editor {
     }
 
     fn begin_errand(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
-        let present = self.file().map(Path::to_owned).unwrap_or_default();
+        let last = || tabs::opened(cx).last().cloned();
+        let present = self.file().map(Path::to_owned).or_else(last);
+        let present = present.unwrap_or_default();
         let wish = Wish {
             errand,
             endings: vec![],
@@ -274,6 +287,7 @@ impl Editor {
             live: bar.filing(),
             browsing: bar.choosing(),
             current: PathBuf::new(),
+            open: vec![],
             opening: bar.flow.opened().map(Path::to_owned),
             covered: false,
             faces: self.faces.clone(),
@@ -330,11 +344,13 @@ impl Editor {
             live: bar.gallery(),
             browsing: bar.browsing(),
             current: bar.status.path.clone(),
+            open: tabs::opened(cx).to_vec(),
             opening: bar.flow.opened().map(Path::to_owned),
             covered: self.browser.read(cx).travel(now) >= 1.,
             faces: self.faces.clone(),
         };
         if !stage.live && self.gallery.read(cx).travel(now) <= 0. {
+            self.gallery.update(cx, |gallery, _| gallery.rest());
             return None;
         }
         let aside = self.file_bar.update(cx, |bar, cx| bar.aside(cx));
@@ -367,7 +383,7 @@ impl Editor {
             match gallery.read(cx).escape(self.held_key.repeats, cx) {
                 Escape::Stay => {}
                 Escape::Clear => gallery.update(cx, |gallery, cx| gallery.clear(window, cx)),
-                Escape::Close => self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx)),
+                Escape::Close => cx.emit(TabEvent::Back),
             }
         } else if self.held_key.repeats {
         } else if matches!(key, "enter" | "return") {
@@ -399,24 +415,67 @@ impl Editor {
 
     pub(in crate::editor) fn browse(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.file_bar
-            .update(cx, |bar, cx| bar.command(Command::Open, window, cx));
+            .update(cx, |bar, cx| bar.begin_home(window, cx));
     }
 
-    pub(in crate::editor) fn return_to(
+    pub(in crate::editor) fn command(
         &mut self,
-        (left, done): (PathBuf, Task<()>),
+        command: Command,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.file_bar
+            .update(cx, |bar, cx| bar.command(command, window, cx));
+    }
+
+    pub(in crate::editor) fn mark_left(
+        &mut self,
+        left: PathBuf,
+        done: Task<()>,
         cx: &mut Context<Self>,
     ) {
         self.gallery.update(cx, |gallery, cx| {
             gallery.keep_mark(left);
-            gallery.look_anew(cx);
             cx.spawn(async move |this, cx| {
                 done.await;
                 let _ = this.update(cx, Gallery::look_anew);
             })
             .detach();
         });
-        self.refocus(cx);
+    }
+
+    pub(in crate::editor) fn retire(&mut self, cx: &mut Context<Self>) {
+        self.drop_all();
+        self.held_key = Default::default();
+        self.hands_off(cx);
+        self.release_button(cx);
+        if self.drag.is_some() {
+            self.end_drag();
+            self.save_workspace(cx);
+        }
+        self.store_workspace();
+        self.hidden = true;
+        if !self.homeless() {
+            self.worker.dispatch_controls();
+            self.part_with_picture(cx);
+            self.worker.retire();
+            self.worker.sleep();
+        }
+    }
+
+    pub(in crate::editor) fn come_back(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.hidden) {
+            self.remembered = None;
+            self.worker.wake();
+            self.rescan_stash(cx);
+            if self.homeless() {
+                self.gallery.update(cx, |gallery, cx| gallery.look_anew(cx));
+            }
+        }
+        self.file_bar.update(cx, |bar, _| bar.show_anew());
+        self.canvas.owe_all();
+        self.authoring.refocus();
+        cx.notify();
     }
 
     fn file_status(&self) -> Option<Status> {
@@ -475,17 +534,6 @@ impl Editor {
         }
         self.may_close(exit, window, cx)
     }
-
-    pub(in crate::editor::view) fn close(
-        &mut self,
-        exit: Exit,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.asked_to_close(exit, window, cx) {
-            cx.emit(TabEvent::Gone);
-        }
-    }
 }
 
 fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
@@ -506,7 +554,7 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
         return Some(Trouble {
             title,
             reason: reason.clone(),
-            ways: &[Command::Open],
+            ways: &[Command::Again],
         });
     }
     if worker.removed() && worker.unsaved() {
@@ -533,7 +581,7 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
         (
             format!("{name} did not load"),
             "Gemma does not write over it, and loads it as soon as it can.",
-            &[Command::Open][..],
+            &[][..],
         )
     };
     Some(Trouble {
@@ -773,7 +821,7 @@ mod tests {
         assert_eq!(title, "Beat did not load");
         assert!(reason.starts_with("Gemma does not write over it"));
         assert!(reason.contains("This is not a project."), "{reason}");
-        assert_eq!(ways, [Command::Open]);
+        assert!(ways.is_empty());
         assert!(desk.bar.status.rescue().is_none());
 
         let next = desk.bar.flow.begin(Command::Save);

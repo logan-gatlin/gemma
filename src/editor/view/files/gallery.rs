@@ -1,15 +1,13 @@
 use super::{
-    wall::{self, Escape, Shape, Wall, Way, arriving, dots},
+    wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
 use crate::editor::{
     motion::{self, MOVE, QUICK, Slide, between},
     project_preview::{contents, preview},
     projects::{self, Project},
-    view::{
-        library::fade,
-        pictures::{Likeness, Pictures, likeness},
-    },
+    tabs,
+    view::pictures::{Likeness, Pictures, likeness},
 };
 use gpui::{App, Focusable};
 use gpui_component::input::InputEvent;
@@ -36,6 +34,7 @@ pub(in crate::editor::view) struct Stage {
     pub live: bool,
     pub browsing: bool,
     pub current: PathBuf,
+    pub open: Vec<PathBuf>,
     pub opening: Option<PathBuf>,
     pub covered: bool,
     pub faces: Arc<Faces>,
@@ -53,7 +52,6 @@ pub(in crate::editor) struct Gallery {
     shown: Vec<usize>,
     marked: Option<PathBuf>,
     chosen: bool,
-    own: bool,
     wall: Wall,
     open: Slide,
     dim: Slide,
@@ -86,7 +84,6 @@ impl Gallery {
             shown: vec![],
             marked: None,
             chosen: false,
-            own: false,
             wall: Wall::new(SHAPE),
             open: rest,
             dim: rest,
@@ -97,58 +94,39 @@ impl Gallery {
         }
     }
 
-    pub(in crate::editor::view) fn begin(
-        &mut self,
-        current: Option<PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::editor::view) fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.query.clear();
         self.chosen = false;
         self.visit += 1;
         self.wall.scroll.rest(0.);
-        self.own = current.is_some();
-        if let Some(current) = &current {
-            let known = self.projects.iter().position(|p| p.path == *current);
-            let own = match known {
-                Some(at) => self.projects.remove(at),
-                None => Project {
-                    title: projects::title(current),
-                    path: current.clone(),
-                    origin: None,
-                },
-            };
-            self.projects.insert(0, own);
-        } else {
-            self.open = Slide::rest(1.);
-        }
+        self.open = Slide::rest(1.);
         self.shuffle = None;
         self.arrange(false);
-        self.look(current, cx);
+        self.look(cx);
+    }
+
+    pub(in crate::editor::view) fn rest(&mut self) {
+        self.pictures = Pictures::default();
     }
 
     pub(in crate::editor::view) fn look_anew(&mut self, cx: &mut Context<Self>) {
         self.visit += 1;
-        self.look(None, cx);
+        self.look(cx);
     }
 
-    pub(in crate::editor::view) fn look(
-        &mut self,
-        current: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::editor::view) fn look(&mut self, cx: &mut Context<Self>) {
+        let open = tabs::opened(cx).last().cloned();
         let found = cx.background_spawn(async move {
-            projects::find(current.as_deref(), &crate::editor::project_root())
+            projects::find(open.as_deref(), &crate::editor::project_root())
         });
         self.looking = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             let _ = this.update(cx, |this, cx| {
                 this.looking = None;
                 if this.projects != found {
-                    let known = this.projects.len() > usize::from(this.own);
-                    this.keep_places(known);
+                    this.keep_places(!this.projects.is_empty());
                     this.projects = found;
                     this.arrange(false);
                 }
@@ -219,7 +197,7 @@ impl Gallery {
         } else if self.chosen {
             kept.unwrap_or(0)
         } else {
-            usize::from(self.own && self.shown.len() > 1 && word.is_empty())
+            0
         };
         self.marked = self.project(at).map(|project| project.path.clone());
         let wall = &mut self.wall;
@@ -405,7 +383,6 @@ impl Gallery {
             }
         }
         let bar = self.wall.bar(count).filter(|_| stage.live);
-        let shade = |strength: f32| ((strength / 24.).clamp(0., 1.) * 255.) as u32;
         let wall = div()
             .absolute()
             .top(px(HEAD))
@@ -416,21 +393,13 @@ impl Gallery {
             .children(wall)
             .when(count > 0, |s| s.child(self.wall.ring(pixels, now)))
             .when(count == 0, |s| s.child(self.nothing(cx)))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(18.))
-                    .bg(fade(180., BG << 8 | shade(offset), BG << 8)),
-            )
+            .child(paper::lip(offset))
             .children(bar);
         let sheet = div()
             .absolute()
             .inset_0()
             .opacity(t)
-            .bg(rgb(BG))
+            .child(paper::plain())
             .child(wall)
             .child(self.head(stage, aside, cx));
         let hero = hero.map(|at| {
@@ -490,7 +459,13 @@ impl Gallery {
 
     fn print(&self, path: &Path, bounds: Bounds<Pixels>, pixels: f32, now: Instant) -> Div {
         let scale = bounds.size.width / px(self.wall.grid.width) / pixels;
-        wall::print(self.pictures.get(path), bounds, scale, dots, now)
+        wall::print(
+            self.pictures.get(path),
+            bounds,
+            scale,
+            || paper::scrap().into_any_element(),
+            now,
+        )
     }
 
     fn caption(&self, project: &Project, stage: &Stage) -> Div {
@@ -510,7 +485,7 @@ impl Gallery {
             .child(project.title.clone());
         let origin = project.origin.as_ref();
         let origin = origin.map(|name| library::one_line(muted(name.clone())).flex_1());
-        let current = stage.current == project.path;
+        let open = stage.open.contains(&project.path);
         column()
             .gap(px(1.))
             .child(
@@ -520,7 +495,7 @@ impl Gallery {
                     .text_size(px(14.))
                     .child(title)
                     .child(row().flex_1().min_w_0().children(origin))
-                    .when(current, |s| s.child(muted("Current").flex_none())),
+                    .when(open, |s| s.child(muted("Open").flex_none())),
             )
             .when(marked, |s| {
                 let (above, end) = if opening {
@@ -592,20 +567,21 @@ impl Gallery {
     }
 
     fn head(&self, stage: &Stage, aside: Div, cx: &Context<Self>) -> Div {
-        let search = wall::search(
+        let search = paper::patch(wall::search(
             &self.search,
             None,
             "Search projects",
             stage.browsing,
             Self::clear,
             cx,
-        );
+        ));
         row()
             .absolute()
             .top_0()
             .left_0()
             .right_0()
             .h(px(HEAD))
+            .pt(px(BAR))
             .px(px(SIDE))
             .justify_center()
             .child(search.when(self.bare(), |s| s.opacity(0.)))
@@ -613,7 +589,7 @@ impl Gallery {
                 row()
                     .absolute()
                     .right(px(ADD_INSET))
-                    .top(px(ADD_INSET))
+                    .top(px(ADD_TOP))
                     .h(px(ADD_SIZE))
                     .max_w(px(SIDE - ADD_INSET - 8.))
                     .child(aside),

@@ -152,12 +152,12 @@ impl Editor {
         let size = size(px(panel.width + 2.), px(panel.height + 2.));
         let below = swatch.bottom() + px(APART);
         let above = swatch.top() - px(APART) - size.height;
-        let fits = below + size.height <= view.height - margin || above < margin;
+        let fits = below + size.height <= view.height - margin || above < margin + px(BAR);
         let most = view - size - gpui::size(margin, margin);
         let left = swatch.left().min(most.width).max(margin);
         let top = if fits { below } else { above };
         Some(Bounds::new(
-            gpui::point(left, top.min(most.height).max(margin)),
+            gpui::point(left, top.min(most.height).max(margin + px(BAR))),
             size,
         ))
     }
@@ -242,7 +242,7 @@ impl Editor {
         let at = self
             .panel_place(view)
             .map_or(popup.at, |place| place.origin);
-        let most = view.height - px(2. * MARGIN);
+        let most = view.height - px(BAR + 2. * MARGIN);
         let (ring, panel) = match &popup.face {
             Face::Choices(choices) if matches!(choices.whose, Whose::Main) => {
                 (None, self.choices_panel(most - at.y, window, cx))

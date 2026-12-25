@@ -42,7 +42,7 @@ use layout::CardLayout;
 use placement::GroupMove;
 use plan::{Plan, Tracked};
 use view::Change;
-use wires::{PortLayout, WirePath};
+use wires::{Lane, PortLayout, WirePath};
 
 use crate::shot::Scene;
 use document::{NEW_PORT, TOO_FEW};
@@ -55,12 +55,12 @@ use gpui::{
 use stash::{Fit, Goal, Saved};
 pub use stash::{NODES as OWN_NODES, nodes::stem as own_kind};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 pub use tabs::Tabs;
 pub use worker::play;
-use worker::{Edit, Edited, Reply, Worker};
+use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
 type Pos = Point<Pixels>;
 fn pos(x: f32, y: f32) -> Pos {
@@ -152,12 +152,15 @@ fn lay_out(layouts: &mut HashMap<String, CardLayout>, id: String, layout: CardLa
 }
 
 const GRID: f32 = 22.;
+const CENTIMETER: f32 = GRID;
 
 fn snap_to_grid(p: Pos) -> Pos {
     p.map(|v| (v / GRID).round() * GRID)
 }
 
+const BAR: f32 = 34.;
 const ADD_INSET: f32 = 16.;
+const ADD_TOP: f32 = BAR + ADD_INSET;
 const ADD_SIZE: f32 = 40.;
 const MENU_LEFT: f32 = ADD_INSET + ADD_SIZE + 10.;
 
@@ -399,6 +402,7 @@ pub struct Editor {
     reel: Option<reel::Reel>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
+    hidden: bool,
 }
 
 impl Editor {
@@ -412,9 +416,14 @@ impl Editor {
     }
 
     fn home(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let editor = Self::with_worker(Worker::start_home(), window, cx);
+        let mut editor = Self::with_worker(Worker::start_home(), window, cx);
+        editor.hidden = true;
         editor.browse(window, cx);
         editor
+    }
+
+    fn at(file: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_worker(Worker::start_on(file), window, cx)
     }
 
     fn homeless(&self) -> bool {
@@ -425,17 +434,16 @@ impl Editor {
         self.worker.starting()
     }
 
-    fn refocus(&mut self, cx: &mut Context<Self>) {
-        self.authoring.refocus();
-        cx.notify();
+    fn stopped(&self) -> bool {
+        self.worker.stopped()
     }
 
-    fn part(&mut self, cx: &mut Context<Self>) -> (std::path::PathBuf, gpui::Task<()>) {
+    fn part(&mut self, goes: bool, cx: &mut Context<Self>) -> (std::path::PathBuf, gpui::Task<()>) {
         let path = self.file().map(std::path::Path::to_owned);
         self.part_with_picture(cx);
         let done = cx
             .background_executor()
-            .spawn(disk::apart(self.worker.leave(true)).map(drop));
+            .spawn(disk::apart(self.worker.leave(goes)).map(drop));
         (path.unwrap_or_default(), done)
     }
 
@@ -462,7 +470,7 @@ impl Editor {
                 if matches!(&this.drag, Some(Drag::Control(drag)) if drag.relative()) {
                     this.drag = None;
                 }
-            } else {
+            } else if !this.hidden {
                 this.rescan_stash(cx);
             }
         })
@@ -491,6 +499,9 @@ impl Editor {
                         let change = editor.receive(reply, cx);
                         let more = editor.worker.dispatch_controls();
                         editor.show(change, setting && more, window, cx);
+                        if editor.files.running.is_none() {
+                            editor.worker.sleep();
+                        }
                         editor
                             .advance_files(cx)
                             .map(|arrival| (editor.turn_to(arrival, window, cx), editor.worker.forward()))
@@ -511,7 +522,7 @@ impl Editor {
             let _ = this.update(cx, |editor, cx| {
                 if !editor.worker.stopped() {
                     editor.store_workspace();
-                    let reason = "Gemma's engine crashed. Open the project again to go on.";
+                    let reason = "Gemma's engine crashed. Open it again to go on.";
                     let _ = editor.worker.receive(Reply::Failed(reason.into()));
                 }
                 editor.canvas.owe_all();
@@ -571,6 +582,7 @@ impl Editor {
             reel: None,
             album: Default::default(),
             faces: Default::default(),
+            hidden: false,
         }
     }
 
@@ -1041,6 +1053,7 @@ impl Editor {
     }
 
     fn meet_library(&mut self) {
+        self.stash.melt();
         self.tray.restale();
         self.library_layouts
             .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
@@ -1067,21 +1080,37 @@ impl Editor {
     fn relayout_cards(&mut self, changed: Option<&HashSet<String>>) {
         self.layouts
             .retain(|id, _| self.worker.snapshot.interfaces.contains_key(id));
-        for node in &self.worker.snapshot.graph.nodes {
-            let id = &node.id;
-            let Some(spec) = self.worker.snapshot.interfaces.get(id) else {
-                continue;
-            };
-            if changed.is_some_and(|set| !set.contains(id)) {
-                continue;
-            }
-            let mut layout = self.measured(node, spec);
-            self.cables.reserve_rows(id, &mut layout);
+        let displays = &self.worker.previews.displays;
+        for (id, mut layout) in self.laid_out(&self.worker.snapshot, displays, changed) {
+            self.cables.reserve_rows(&id, &mut layout);
             self.measure_layout |= layout.needs_measurement();
             self.canvas.owe([id.clone()]);
-            self.crowded |= lay_out(&mut self.layouts, id.clone(), layout);
+            self.crowded |= lay_out(&mut self.layouts, id, layout);
         }
-        for group in &self.worker.snapshot.graph.groups {
+    }
+
+    fn laid_out(
+        &self,
+        snapshot: &Snapshot,
+        displays: &BTreeMap<String, Arc<display::Display>>,
+        changed: Option<&HashSet<String>>,
+    ) -> Vec<(String, CardLayout)> {
+        let width = |label: &str, role| self.typography.width(label, role);
+        let same = |id: &str| changed.is_some_and(|set| !set.contains(id));
+        let mut layouts = vec![];
+        for node in &snapshot.graph.nodes {
+            let id = &node.id;
+            let Some(spec) = snapshot.interfaces.get(id).filter(|_| !same(id)) else {
+                continue;
+            };
+            let definition = self.worker.library.get(&node.kind);
+            let name = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
+            let title = spec.labels.title.as_deref().unwrap_or(name);
+            let widgets = displays.get(id).map_or(&[][..], |display| &display.widgets);
+            let layout = CardLayout::measured(spec, widgets, title, &width);
+            layouts.push((id.clone(), layout));
+        }
+        for group in &snapshot.graph.groups {
             let spare = |input, caption| Some(layout::Spare { input, caption });
             for (id, title, window, spare) in [
                 (group.id.clone(), group.name.as_str(), true, None),
@@ -1098,31 +1127,14 @@ impl Editor {
                     spare(true, view::ADD_OUTPUT),
                 ),
             ] {
-                if changed.is_some_and(|set| !set.contains(&id)) {
-                    continue;
+                if !same(&id) {
+                    let spec = &snapshot.interfaces[&id];
+                    let layout = CardLayout::terminals(spec, title, window, spare, &width);
+                    layouts.push((id, layout));
                 }
-                let spec = &self.worker.snapshot.interfaces[&id];
-                let width = |label: &str, role| self.typography.width(label, role);
-                let mut layout = CardLayout::terminals(spec, title, window, spare, &width);
-                self.cables.reserve_rows(&id, &mut layout);
-                self.canvas.owe([id.clone()]);
-                self.crowded |= lay_out(&mut self.layouts, id, layout);
             }
         }
-    }
-
-    fn widgets(&self, id: &str) -> &[display::Widget] {
-        let displays = &self.worker.previews.displays;
-        displays.get(id).map_or(&[][..], |display| &display.widgets)
-    }
-
-    fn measured(&self, node: &gemma::Node, spec: &gemma::Interface) -> CardLayout {
-        let definition = self.worker.library.get(&node.kind);
-        let name = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
-        let title = spec.labels.title.as_deref().unwrap_or(name);
-        let width = |label: &str, role| self.typography.width(label, role);
-        let widgets = self.widgets(&node.id);
-        CardLayout::measured(spec, widgets, title, &width)
+        layouts
     }
 
     fn card_data<'a>(&'a self, id: &'a str) -> CardData<'a> {
@@ -1142,6 +1154,13 @@ impl Editor {
             display: Some(&definition.display),
             layout: self.library_layouts.get(kind)?,
         })
+    }
+
+    fn held_layout(&self, kind: &str, saved: Option<&Saved>, alone: bool) -> Option<&CardLayout> {
+        match saved {
+            Some(saved) => Some(self.cast(saved)?.layout(alone)),
+            None => self.library_layouts.get(kind),
+        }
     }
 
     fn socket_point(&self, endpoint: &Endpoint, input: bool) -> Pos {
@@ -1222,9 +1241,13 @@ impl Editor {
     }
 
     fn card_bounds_at(&self, card: CardData<'_>, position: Pos) -> Bounds<Pixels> {
+        self.bounds_at(card.layout, position)
+    }
+
+    fn bounds_at(&self, layout: &CardLayout, position: Pos) -> Bounds<Pixels> {
         Bounds::new(
             self.camera.project(position),
-            self.camera.project_size(card.layout.bounds.size),
+            self.camera.project_size(layout.bounds.size),
         )
     }
 
@@ -1478,7 +1501,7 @@ impl Editor {
     fn update_hover(&mut self) -> bool {
         let mut port = None;
         let mut wire = None;
-        let launcher = Bounds::new(pos(ADD_INSET, ADD_INSET), size(px(ADD_SIZE), px(ADD_SIZE)));
+        let launcher = Bounds::new(pos(ADD_INSET, ADD_TOP), size(px(ADD_SIZE), px(ADD_SIZE)));
         if self.drag.is_none()
             && self.wire_source.is_none()
             && self.picker.is_none()
@@ -1506,10 +1529,10 @@ impl Editor {
         repaint
     }
 
-    fn hover(&mut self, e: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn hover(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
-        if !held && self.picker.is_none() && self.update_hover() {
+        if !held && self.picker.is_none() && (self.update_hover() | self.resighted(window, cx)) {
             self.redraw(cx);
         }
     }
@@ -1623,10 +1646,10 @@ impl Editor {
                     initial,
                     press,
                 } => {
-                    let position = self.drop_position(&kind, initial, press);
+                    let position = self.drop_position(&kind, saved.as_deref(), initial, press);
                     self.let_go(position);
                     if position == initial {
-                        self.reveal_new(&kind, position, view);
+                        self.reveal_new(&kind, saved.as_deref(), position, view);
                     }
                     self.add_node(kind, saved, position);
                 }

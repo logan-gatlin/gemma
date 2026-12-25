@@ -231,25 +231,19 @@ fn stored() -> Vec<PathBuf> {
     search.found
 }
 
-pub(super) fn find(current: Option<&Path>, start: &Path) -> Vec<Project> {
-    list(current, recent(), stored(), near(current, start))
+pub(super) fn find(open: Option<&Path>, start: &Path) -> Vec<Project> {
+    list(recent(), stored(), near(open, start))
 }
 
-fn list(
-    current: Option<&Path>,
-    recent: Vec<PathBuf>,
-    mut stored: Vec<PathBuf>,
-    mut near: Vec<PathBuf>,
-) -> Vec<Project> {
+fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) -> Vec<Project> {
     stored.sort_by_cached_key(|path| stem(path).to_lowercase());
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
     let there = each(recent.clone(), PATIENCE, |path| path.is_file(), || true);
     let recent = recent.into_iter().zip(there);
     let recent = recent.filter_map(|(path, there)| there?.then_some(path));
-    let known = current.map(Path::to_owned).into_iter().chain(recent);
     let mut seen = HashSet::new();
     let mut new = |path: &PathBuf| seen.insert(path.canonicalize().unwrap_or(path.clone()));
-    let mut paths: Vec<PathBuf> = known.filter(&mut new).take(RECENT + 1).collect();
+    let mut paths: Vec<PathBuf> = recent.filter(&mut new).take(RECENT).collect();
     paths.extend(stored.into_iter().chain(near).filter(&mut new));
     let titles: Vec<_> = paths.iter().map(|path| title(path)).collect();
     let mut twins: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -520,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn the_present_file_is_first_and_nothing_is_listed_twice() {
+    fn nothing_is_listed_twice() {
         let (_folder, root) = folder();
         let file = |name: &str| put(&root, name, WORKSPACE);
         let own = file("workspace.json");
@@ -530,8 +524,12 @@ mod tests {
         );
         let old = file("old/workspace.json");
         let all = list(
-            Some(&own),
-            vec![old.clone(), root.join("gone.json"), own.clone()],
+            vec![
+                own.clone(),
+                old.clone(),
+                root.join("gone.json"),
+                own.clone(),
+            ],
             vec![wheel.clone()],
             vec![wheel.clone(), sweep.clone(), old.clone(), own.clone()],
         );
@@ -549,7 +547,7 @@ mod tests {
             file("july/wheel.json"),
             file("july/other.json"),
         ];
-        let all = list(None, recent, vec![], vec![]);
+        let all = list(recent, vec![], vec![]);
         let origins: Vec<_> = all.iter().map(|p| p.origin.as_deref()).collect();
         assert_eq!(origins, [Some("may"), Some("june"), Some("july"), None]);
         assert!(matches(&all[0], "MAY wheel") && !matches(&all[1], "may wheel"));

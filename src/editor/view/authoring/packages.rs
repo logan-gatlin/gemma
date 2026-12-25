@@ -480,7 +480,6 @@ impl Editor {
             .relative()
             .flex_none()
             .child(button("‹  Library", false, cx, Self::focus_picker))
-            .children(self.words(cx))
             .child(self.more_button("packages-menu", "More", whose, cx));
         let page = div()
             .id(gpui::SharedString::from(format!("package-{}", state.owner)))

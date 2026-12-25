@@ -317,8 +317,66 @@ impl Scene {
                 }
                 PaintOperation::StartLayer => self.push_layer(),
                 PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::Recording(recording, by, content_mask) => {
+                    let (mut by, mut content_mask) = (*by, *content_mask);
+                    if let Some((further, outer_mask)) = &moved {
+                        by += *further;
+                        content_mask.bounds.origin += *further;
+                        content_mask.bounds = content_mask.bounds.intersect(&outer_mask.bounds);
+                    }
+                    self.insert_recording(recording, by, content_mask);
+                }
             }
         }
+    }
+
+    pub(crate) fn insert_recording(
+        &mut self,
+        recording: &Rc<RecordedScene>,
+        by: Point<ScaledPixels>,
+        content_mask: ContentMask<ScaledPixels>,
+    ) {
+        let scene = &recording.scene;
+        let Some((bounds, max_kind, max_shared_kind)) =
+            recording.layer.filter(|_| self.layer_stack.is_empty())
+        else {
+            return self.replay_moved(0..scene.len(), scene, Some((by, content_mask)));
+        };
+        let bounds = (bounds + by).intersect(&content_mask.bounds);
+        if bounds.is_empty() {
+            return;
+        }
+        let order = self
+            .primitive_bounds
+            .insert(bounds, max_kind, max_shared_kind);
+        macro_rules! insert {
+            ($($list:ident: $kind:ident),*) => {
+                $(
+                    self.$list.reserve(scene.$list.len());
+                    for primitive in &scene.$list {
+                        let mut primitive = Primitive::$kind(primitive.clone());
+                        primitive.translate(by, &content_mask);
+                        if !primitive.clipped_bounds().is_empty() {
+                            self.push_primitive(primitive, order);
+                        }
+                    }
+                )*
+            };
+        }
+        insert!(
+            shadows: Shadow,
+            quads: Quad,
+            paths: Path,
+            underlines: Underline,
+            monochrome_sprites: MonochromeSprite,
+            subpixel_sprites: SubpixelSprite,
+            polychrome_sprites: PolychromeSprite
+        );
+        self.paint_operations.push(PaintOperation::Recording(
+            recording.clone(),
+            by,
+            content_mask,
+        ));
     }
 
     pub fn finish(&mut self) {
@@ -501,14 +559,58 @@ impl PrimitiveKind {
 }
 
 pub struct Recording {
-    pub(crate) scene: Scene,
+    pub(crate) scene: Rc<RecordedScene>,
     pub(crate) glyph_generation: usize,
+}
+
+pub(crate) struct RecordedScene {
+    scene: Scene,
+    /// The bounds and kinds of the recording if it is a single layer, which
+    /// then goes into another scene as a whole.
+    layer: Option<(Bounds<ScaledPixels>, PrimitiveKind, PrimitiveKind)>,
+}
+
+impl RecordedScene {
+    pub(crate) fn new(scene: Scene) -> Self {
+        let layer = match &scene.paint_operations[..] {
+            [
+                PaintOperation::StartLayer,
+                primitives @ ..,
+                PaintOperation::EndLayer,
+            ] if scene.animations.is_empty()
+                && scene.surfaces.is_empty()
+                && scene.native_views.is_empty() =>
+            {
+                primitives
+                    .iter()
+                    .map(|operation| match operation {
+                        PaintOperation::Primitive(primitive) => {
+                            let kind = primitive.kind();
+                            Some((primitive.clipped_bounds(), kind, kind.max_shared_kind()))
+                        }
+                        _ => None,
+                    })
+                    .reduce(|a, b| {
+                        let ((a, a_kind, a_shared), (b, b_kind, b_shared)) = (a?, b?);
+                        Some((a.join(&b), a_kind.max(b_kind), a_shared.min(b_shared)))
+                    })
+                    .flatten()
+            }
+            _ => None,
+        };
+        Self { scene, layer }
+    }
 }
 
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer,
     EndLayer,
+    Recording(
+        Rc<RecordedScene>,
+        Point<ScaledPixels>,
+        ContentMask<ScaledPixels>,
+    ),
 }
 
 #[derive(Clone)]

@@ -18,7 +18,7 @@ use grid::Grid;
 pub use grid::{Shape, Way};
 use std::{cell::Cell, ops::Range};
 
-pub const HEAD: f32 = 72.;
+pub const HEAD: f32 = BAR + 72.;
 pub const SEARCH: f32 = 460.;
 const SHORT: f32 = 170.;
 const BAR_INSET: f32 = 4.;
@@ -431,30 +431,4 @@ pub fn nothing(room: f32) -> Div {
         .right_0()
         .items_center()
         .gap(px(14.))
-}
-
-pub fn dots() -> gpui::AnyElement {
-    canvas(
-        |_, _, _| (),
-        |bounds, _, window, _| {
-            const APART: f32 = 14.;
-            let inside = bounds.size.map(|v| f32::from(v) - APART);
-            window.paint_layer(|window| {
-                let mut y = APART;
-                while y <= inside.height {
-                    let mut x = APART;
-                    while x <= inside.width {
-                        let place = bounds.origin + pos(x, y);
-                        let dot = Bounds::new(place, size(px(1.), px(1.)));
-                        window.paint_quad(fill(dot, rgb(EDGE)));
-                        x += APART;
-                    }
-                    y += APART;
-                }
-            });
-        },
-    )
-    .absolute()
-    .inset_0()
-    .into_any_element()
 }

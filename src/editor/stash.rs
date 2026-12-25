@@ -1,3 +1,4 @@
+mod cast;
 pub mod nodes;
 mod store;
 mod trash;
@@ -7,9 +8,10 @@ use super::{
     disk::Stamp,
     document::{Document, dissolve},
     placement::{Spot, free_position},
-    workspace::Layout,
+    workspace::{Layout, Workspace},
     *,
 };
+pub use cast::Cast;
 use nodes::{Own, Twins};
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
@@ -50,6 +52,19 @@ impl Saved {
 
     pub fn stems(&self) -> impl Iterator<Item = &str> {
         self.kinds.iter().map(String::as_str)
+    }
+
+    fn open(&self) -> Result<(Workspace, String), String> {
+        let Setup {
+            main,
+            mut workspace,
+            ..
+        } = Setup::read(&self.path)?;
+        let mut groups = workspace.graph.groups.iter_mut();
+        if let Some(group) = groups.find(|group| group.id == main) {
+            group.name.clone_from(&self.name);
+        }
+        Ok((workspace, main))
     }
 
     #[cfg(test)]
@@ -181,19 +196,14 @@ impl Fit {
     }
 
     fn put(self, doc: &mut Document, catalog: &mut Catalog) -> Result<Fitted, String> {
-        let setup = Setup::read(&self.saved.path)?;
+        let (mut clip, main) = self.saved.open()?;
         let kinds = Kinds::of(&catalog.entries);
         if let Some(trouble) = kinds.trouble(&self.saved) {
             return Err(trouble);
         }
-        let (mut clip, main) = (setup.workspace, setup.main);
         clip.resolve(doc, catalog)?;
         for node in &clip.graph.nodes {
             catalog.ensure(doc, &node.kind)?;
-        }
-        let mut groups = clip.graph.groups.iter_mut();
-        if let Some(group) = groups.find(|group| group.id == main) {
-            group.name.clone_from(&self.saved.name);
         }
         clip.layout.complete(&clip.graph);
         let root = catalog.sources.project.root.clone();

@@ -13,11 +13,8 @@ use gemma::{NodeGroup, Place};
 pub(in crate::editor) const ADD_INPUT: &str = "Add input";
 pub(in crate::editor) const ADD_OUTPUT: &str = "Add output";
 
-pub(super) const INSIDE: u32 = 0x1a2226;
-pub(super) const DOTS: u32 = 0x35424a;
-
 pub(in crate::editor) fn clear_area(view: gpui::Size<Pixels>) -> Bounds<Pixels> {
-    let corner = pos(56., ADD_INSET + ADD_SIZE + 32.);
+    let corner = pos(56., ADD_TOP + ADD_SIZE + 32.);
     let end = point(view.width, view.height) - pos(56., 48.);
     Bounds::from_corners(
         corner,
@@ -143,7 +140,7 @@ impl Editor {
                     .inset(u(1.))
                     .rounded(u(CONTROL_RADIUS - 1.))
                     .overflow_hidden()
-                    .bg(rgb(INSIDE))
+                    .bg(rgb(paper::INSIDE))
                     .child(
                         drawing(scale, move |bounds, scale, pen| {
                             let origin = bounds.origin - shift - point(u(1.), u(1.));
@@ -228,7 +225,7 @@ impl Editor {
         };
         let lines = [
             self.trouble(&group.id, &issues),
-            self.chosen(data).then(|| rgb(BLUE).into()),
+            self.chosen(data).then(|| rgb(paper::CHOSEN).into()),
         ];
         self.shell(cx)
             .child(self.rails(data.layout))
@@ -262,7 +259,7 @@ impl Editor {
                 scale,
                 [
                     self.trouble(data.id, &[]),
-                    self.chosen(data).then(|| rgb(BLUE).into()),
+                    self.chosen(data).then(|| rgb(paper::CHOSEN).into()),
                 ],
             ))
             .child(self.spare_row(data, input, slot))
@@ -279,7 +276,7 @@ impl Editor {
         let current = open.last()?;
         let graph = &self.worker.snapshot.graph;
         let name = |id: &str| graph.group(id).map_or("", |group| group.name.as_str());
-        let slash = || div().flex_none().text_color(rgb(DIM)).child("/");
+        let slash = || div().flex_none().text_color(paper::line()).child("/");
         let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(
             row()
                 .relative()
@@ -288,7 +285,7 @@ impl Editor {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(LIT)))
+                .hover(|s| s.bg(paper::lit()))
                 .child(symbol("back.svg", px(13.), TEXT))
                 .child(tipped(
                     div().absolute().inset_0(),
@@ -313,7 +310,7 @@ impl Editor {
                 .rounded(px(6.))
                 .cursor_pointer()
                 .text_color(rgb(MUTED))
-                .hover(|s| s.bg(rgb(LIT)).text_color(rgb(TEXT)))
+                .hover(|s| s.bg(paper::lit()).text_color(rgb(TEXT)))
                 .child(
                     library::one_line(div())
                         .max_w(px(140.))
@@ -340,7 +337,7 @@ impl Editor {
                 .rounded(px(6.))
                 .cursor(CursorStyle::IBeam)
                 .font_weight(FontWeight::MEDIUM)
-                .hover(|s| s.bg(rgb(LIT)))
+                .hover(|s| s.bg(paper::lit()))
                 .child(
                     library::one_line(div())
                         .max_w(px(180.))

@@ -1,0 +1,60 @@
+{
+  "main": "lens-blur",
+  "node": "Lens Blur",
+  "about": "Keep a band sharp and blur what is above and below, like a photo of a model town. Wire a picture to Focus Band",
+  "tags": [
+    "miniature",
+    "toy town",
+    "model",
+    "focus band",
+    "diorama"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "lens-blur",
+          "kind": "@gemma/graphics#lens-blur",
+          "config": {
+            "radius": 30
+          }
+        },
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Focus Band;\ninput image: picture;\ninput height: f32 = 0, -1 to 1 %;\ninput width: f32 = 0.15, 0 to 1 %;\ninput fade: f32 = 0.35, 0.01 to 1 %;\ninput angle: f32 = 0, -90 to 90 °;\noutput original: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  original = look(image, at);\n  let turned = vec2f(-sin(radians(angle)), cos(radians(angle)));\n  let away = abs(dot(fromMiddle(at) / size.y, turned) - 0.5 * height);\n  return toLight(vec4f(vec3f(smoothstep(0, 1, (away - 0.5 * width) / fade)), 1));\n}"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "shader",
+            "port": "original"
+          },
+          "to": {
+            "node": "lens-blur",
+            "port": "image"
+          }
+        },
+        {
+          "from": {
+            "node": "shader",
+            "port": "image"
+          },
+          "to": {
+            "node": "lens-blur",
+            "port": "radiusMap"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "lens-blur": [0, 0],
+        "shader": [-506, 0]
+      }
+    }
+  }
+}

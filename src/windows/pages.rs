@@ -67,7 +67,7 @@ impl Pages {
     }
 
     pub fn ask(&self) {
-        self.map.cell(0).fetch_add(1, SeqCst);
+        self.map.cell(0).store(self.seen, SeqCst);
     }
 
     pub fn fresh(&mut self) -> Option<Fresh> {

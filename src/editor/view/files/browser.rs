@@ -10,10 +10,7 @@ use crate::editor::{
     motion::{self, MOVE, QUICK, Slide},
     project_preview::{bounded, contents, preview},
     projects,
-    view::{
-        library::fade,
-        pictures::{Likeness, Pictures, likeness, picture},
-    },
+    view::pictures::{Likeness, Pictures, likeness, picture},
 };
 use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
@@ -630,8 +627,6 @@ impl Browser {
             .map(|at| self.tile(at, Some(at) == marked, pixels, stage, cx))
             .collect();
         let offset = self.wall.scroll.at(now);
-        let shade = ((offset / 24.).clamp(0., 1.) * 255.) as u32;
-        let clear = BG << 8;
         let wall = div()
             .absolute()
             .top(px(self.head_height() + TRAIL))
@@ -644,23 +639,15 @@ impl Browser {
             .when(marked.is_some(), |s| s.child(self.wall.ring(pixels, now)))
             .children(tiles)
             .when(count == 0, |s| s.children(self.nothing(cx)))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .h(px(18.))
-                    .bg(fade(180., clear | shade, clear)),
-            )
+            .child(paper::lip(offset))
             .children(self.wall.bar(count).filter(|_| stage.live));
         let room = f32::from(stage.view.width) - PLACES - SHAPE.edge;
         let sheet = div()
             .absolute()
             .inset_0()
             .opacity(t)
-            .bg(rgb(BG))
             .text_color(rgb(TEXT))
+            .child(paper::plain())
             .child(wall)
             .child(self.shelf(cx))
             .child(self.trail(room, width, cx))
@@ -741,7 +728,7 @@ impl Browser {
                 Kind::Folder => symbol("folder.svg", px(46.), MUTED).into_any_element(),
                 Kind::Lost => muted("Leads nowhere").into_any_element(),
                 Kind::Silent => muted("Does not answer").into_any_element(),
-                Kind::Project { .. } => return wall::dots(),
+                Kind::Project { .. } => return paper::scrap().into_any_element(),
                 Kind::File => {
                     let ending = one_line(div()).child(entry.ending().to_uppercase());
                     ending
@@ -835,8 +822,8 @@ impl Browser {
                     .cursor_pointer()
                     .text_size(px(13.))
                     .text_color(rgb(if here { TEXT } else { MUTED }))
-                    .when(here, |s| s.bg(rgb(PANEL)))
-                    .hover(|s| s.bg(rgb(LIT)))
+                    .when(here, |s| s.bg(rgb(paper::PATCH)))
+                    .hover(|s| s.bg(paper::lit()))
                     .child(one_line(div()).child(place.name.clone()))
                     .on_mouse_down(
                         MouseButton::Left,
@@ -894,7 +881,7 @@ impl Browser {
                 part.text_color(rgb(MUTED))
                     .flex_none()
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(LIT)))
+                    .hover(|s| s.bg(paper::lit()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
@@ -930,7 +917,7 @@ impl Browser {
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(rgb(if on { TEXT } else { MUTED }))
-                .when(on, |s| s.bg(rgb(LIT)))
+                .when(on, |s| s.bg(paper::lit()))
                 .hover(|s| s.text_color(rgb(TEXT)))
                 .child(text.to_owned())
         };
@@ -969,6 +956,7 @@ impl Browser {
             let hint = "Search here, or go to a path";
             wall::search(&self.input, None, hint, live, Self::clear, cx)
         };
+        let field = paper::patch(field);
         let done = match self.wish.errand {
             errand if errand.saves() => {
                 Some(button("Save", true, cx, |this: &mut Self, window, cx| {
@@ -994,7 +982,7 @@ impl Browser {
             SAVE
         };
         let length = self.films().then(|| {
-            let field = wall::named("Length", &self.length, live, cx);
+            let field = paper::patch(wall::named("Length", &self.length, live, cx));
             let sound = self.sound.then(|| muted("with sound").text_size(px(14.)));
             row().gap(px(12.)).child(field).children(sound)
         });
@@ -1004,6 +992,7 @@ impl Browser {
             .left_0()
             .right_0()
             .h(px(self.head_height()))
+            .pt(px(BAR))
             .px(px(SIDE))
             .justify_center()
             .child(
@@ -1019,7 +1008,7 @@ impl Browser {
                 row()
                     .absolute()
                     .right(px(ADD_INSET))
-                    .top(px(ADD_INSET))
+                    .top(px(ADD_TOP))
                     .h(px(ADD_SIZE))
                     .children(state),
             )

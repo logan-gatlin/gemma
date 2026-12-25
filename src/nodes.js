@@ -3199,8 +3199,8 @@ export default ({
         return;
       }
       case "preview": {
-        const plan = buildPlan([arg], [{ id: arg, kind: arg, sources: {}, actual: config.inputs, interface: config }]);
-        return JSON.stringify(describe(plan.get(arg), undefined, 0));
+        const plan = buildPlan(arg.map(step => step.id), arg);
+        return JSON.stringify(Object.fromEntries(Array.from(plan, ([id, step]) => [id, describe(step, undefined, 0)])));
       }
       case "portCap":
         return JSON.stringify(toolkit.instruments.portCap());
@@ -3232,6 +3232,7 @@ export default ({
         return;
       case "touch": return touch(arg);
       case "windows": return JSON.stringify(pages.arrange(arg));
+      case "webcams": return JSON.stringify(cameras.lines());
       case "listens": return String(listens);
       case "perform":
         cameras.play(arg);

@@ -26,7 +26,7 @@ pub use graph::{
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,
-    Progress, Reel, Verdict, ui_metrics,
+    Progress, Reel, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, ui_source};
 use serde::{Deserialize, Serialize};

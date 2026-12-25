@@ -1,5 +1,6 @@
 mod authoring;
 mod backdrop;
+mod bar;
 mod cables;
 mod cards;
 mod controls;
@@ -15,10 +16,12 @@ mod kit;
 mod library;
 mod marks;
 mod menu;
+pub(super) mod paper;
 mod pictures;
 mod popup;
 mod print;
 mod remark;
+mod sights;
 mod stash;
 mod strip;
 mod surface;
@@ -34,7 +37,7 @@ pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use files::{Browser, Exit, FileBar, Gallery};
+pub(super) use files::{Browser, Command, Exit, FileBar, Gallery};
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
@@ -63,6 +66,15 @@ pub(super) use strip::Strip;
 fn written(part: Div, scale: f32) -> Div {
     part.text_size(px(13. * scale))
         .text_color(rgb(instruments::INK))
+}
+
+fn in_hand(card: Div) -> Div {
+    let cover = div().absolute().inset_0();
+    card.child(
+        cover
+            .block_mouse_except_scroll()
+            .cursor(CursorStyle::ClosedHand),
+    )
 }
 
 type Light = (Flow, Rc<Trail>);
@@ -184,9 +196,9 @@ impl Editor {
                 scale,
                 [
                     self.hauls_to(id)
-                        .then(|| rgb(MINT).into())
+                        .then(|| rgb(paper::CHOSEN).into())
                         .or_else(|| self.trouble(id, &issues)),
-                    (chosen > 0.).then(|| gpui::Hsla::from(rgb(BLUE)).opacity(chosen)),
+                    (chosen > 0.).then(|| gpui::Hsla::from(rgb(paper::CHOSEN)).opacity(chosen)),
                 ],
             ))
             .children(self.port_labels(data, !preview, false, cx));
@@ -194,18 +206,60 @@ impl Editor {
             card = card.child(self.spare_row(data, true, spec.inputs.len() + i));
         }
         if preview {
-            let jacks = self.sockets(data, None).into_iter();
-            let jacks = jacks.chain(self.spares(data, None));
-            card = card.children(jacks.map(|jack| jack.draw(scale)));
+            card = self.with_jacks(card, data);
         }
-        card.when(matches!(guise, Guise::Preview), |card| {
-            let cover = div().absolute().inset_0();
-            card.child(
-                cover
-                    .block_mouse_except_scroll()
-                    .cursor(CursorStyle::ClosedHand),
-            )
+        card.when(matches!(guise, Guise::Preview), in_hand)
+    }
+
+    fn with_jacks(&self, card: Div, data: CardData<'_>) -> Div {
+        let jacks = self.sockets(data, None).into_iter();
+        let jacks = jacks.chain(self.spares(data, None));
+        card.children(jacks.map(|jack| jack.draw(self.camera.scale())))
+    }
+
+    fn held_card(
+        &mut self,
+        kind: &str,
+        saved: Option<&Saved>,
+        alone: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let Some(saved) = saved else {
+            let data = self.library_card(kind)?;
+            return Some(self.render_card(data, kind, Guise::Preview, cx));
+        };
+        self.among(saved, alone, |editor, id| {
+            let data = editor.card_data(id);
+            let group = match editor.place_of(id)? {
+                Place::Node(node) => {
+                    return Some(editor.render_card(data, &node.kind, Guise::Preview, cx));
+                }
+                Place::Group(group) => group,
+                _ => return None,
+            };
+            let card = editor.group_card(data, group, cx);
+            let glow = [None, Some(rgb(BLUE).into())];
+            let card = card.children(outlines(editor.camera.scale(), glow));
+            Some(in_hand(editor.with_jacks(card, data)))
         })
+    }
+
+    fn ghosts(&mut self, cx: &mut Context<Self>) -> Vec<Div> {
+        let adds = self.worker.pending_adds(self.open_group());
+        let adds = adds.filter(|(kind, _, at)| !self.shows_pending(kind, *at));
+        let adds = adds.map(|(kind, saved, at)| (kind.to_owned(), saved.cloned(), at));
+        let adds: Vec<_> = adds.collect();
+        let mut ghosts = vec![];
+        for (kind, saved, at) in adds {
+            let saved = saved.as_deref();
+            let Some(layout) = self.held_layout(&kind, saved, false) else {
+                continue;
+            };
+            let bounds = self.bounds_at(layout, at);
+            let card = self.held_card(&kind, saved, false, cx);
+            ghosts.extend(card.map(|card| cards::place(card, bounds)));
+        }
+        ghosts
     }
 
     fn film_ring(&self, id: &str, share: f32, cx: &mut Context<Self>) -> Div {
@@ -718,11 +772,6 @@ impl Editor {
             .relative()
             .flex_1()
             .h_full()
-            .bg(rgb(if self.open_group().is_some() {
-                group::INSIDE
-            } else {
-                BG
-            }))
             .overflow_hidden()
             .child(backdrop)
             .child(self.lights(lights, window, cx))
@@ -737,21 +786,11 @@ impl Editor {
                         .top(rect.origin.y)
                         .w(rect.size.width)
                         .h(rect.size.height)
-                        .bg(rgba((BLUE << 8) | 0x20))
+                        .bg(rgba((paper::INK << 8) | 0x18))
                         .border_1()
-                        .border_color(rgb(BLUE)),
+                        .border_color(rgb(paper::INK)),
                 )
             })
-            .children(
-                self.worker
-                    .pending_adds(self.open_group())
-                    .filter(|(kind, position)| !self.shows_pending(kind, *position))
-                    .filter_map(|(kind, position)| {
-                        let data = self.library_card(kind)?;
-                        let card = self.render_card(data, kind, Guise::Preview, cx);
-                        Some(cards::place(card, self.card_bounds_at(data, position)))
-                    }),
-            )
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
@@ -909,15 +948,22 @@ impl Render for Editor {
         let label_due = SOON
             .checked_sub(self.hovered_since.elapsed())
             .filter(|_| hovers);
-        self.await_label(label_due, cx);
         self.await_digits(now, cx);
         if wires.iter().any(Wire::shines) {
             self.animate_lights(cx);
         }
-        let backdrop = self.backdrop(&wires, window, cx);
+        let sights = self.sights(now, &world, &wires, window, cx);
+        if self.canvas.sights.moving(now) {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        let waits = [label_due, self.canvas.sights.wait(now)];
+        self.await_label(waits.into_iter().flatten().min(), cx);
+        let backdrop = self.backdrop(&wires, sights, window, cx);
         let lights = self.painted(&wires);
         let cards = self.cards(viewport, ports, window, cx);
+        let ghosts = self.ghosts(cx);
         let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
+        let workspace = workspace.children(ghosts);
         self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;

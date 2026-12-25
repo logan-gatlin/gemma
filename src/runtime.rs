@@ -809,6 +809,8 @@ pub struct LiveGraph {
     sent: Vec<String>,
 }
 
+pub type Rehearsal = (Interfaces, BTreeMap<String, serde_json::Value>);
+
 type Ears = (u32, Vec<(sound::Id, Vec<Sample>)>);
 
 fn packed(ears: Ears) -> (serde_json::Value, Vec<Vec<u8>>) {
@@ -998,12 +1000,29 @@ impl LiveGraph {
     pub fn template(&mut self, kind: &str) -> Result<(Interface, serde_json::Value), Error> {
         let defaults = Values::new();
         let mut interface = self.engine.resolve_plain(kind, &defaults)?;
-        let display =
-            self.engine
-                .resolve_request(kind, kind, json!(["preview", kind, interface]))?;
+        let step = json!({
+            "id": kind, "kind": kind, "sources": {},
+            "actual": interface.inputs, "interface": interface,
+        });
+        let request = json!(["preview", [step]]);
+        let mut displays: BTreeMap<String, _> = self.engine.resolve_request(kind, kind, request)?;
+        let display = displays.remove(kind).unwrap_or_default();
         let look = self.engine.metadata[kind].look(&defaults);
         interface.config.extend(look);
         Ok((interface, display))
+    }
+
+    pub fn rehearse(&mut self, graph: &Graph) -> Result<Rehearsal, Error> {
+        let (resolved, plan) = self.engine.resolve_graph(graph, None)?;
+        let steps = plan.iter().map(|step| {
+            let mut bytes = vec![];
+            step.write(true, &mut bytes);
+            serde_json::from_slice(&bytes)
+        });
+        let steps: Vec<serde_json::Value> = steps.collect::<Result<_, _>>()?;
+        let displays = self.engine.request(json!(["preview", steps]));
+        let displays = decode(displays.map_err(Error::Execution)?)?;
+        Ok((resolved.interfaces, displays))
     }
 
     pub fn misfits(&mut self, kind: &str, config: &Values) -> Result<Vec<String>, Error> {
@@ -1203,6 +1222,14 @@ impl LiveGraph {
 
     pub fn sent(&mut self) -> Vec<String> {
         std::mem::take(&mut self.sent)
+    }
+
+    pub fn webcams(&mut self) -> Result<Vec<Option<String>>, Error> {
+        decode(
+            self.engine
+                .request(json!(["webcams"]))
+                .map_err(Error::Execution)?,
+        )
     }
 
     pub fn listens(&mut self) -> Result<bool, Error> {

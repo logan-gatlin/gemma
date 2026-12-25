@@ -226,7 +226,7 @@ impl Draft {
                 "Something else has changed this file.",
                 Some("After loading it, Undo brings your text back.".into()),
             ),
-            Mode::Discard { close_window: true } => ("Discard changes and quit?", None),
+            Mode::Discard { close_window: true } => ("Discard changes and close?", None),
             Mode::Discard { .. } => ("Discard changes?", None),
             _ => return None,
         };
@@ -371,7 +371,8 @@ impl Draft {
 }
 
 fn panel_bounds(view: gpui::Size<Pixels>, language: Language) -> Bounds<Pixels> {
-    let mut extent = view.map(|axis| (axis - px(32.)).max(px(0.)));
+    let room = Bounds::from_corners(pos(0., BAR), point(view.width, view.height));
+    let mut extent = room.size.map(|axis| (axis - px(32.)).max(px(0.)));
     if language == Language::Text {
         extent.width = extent
             .width
@@ -380,7 +381,7 @@ fn panel_bounds(view: gpui::Size<Pixels>, language: Language) -> Bounds<Pixels> 
             .height
             .min((view.height * 0.82).clamp(px(480.), px(860.)));
     }
-    Bounds::centered_at(view.center(), extent)
+    Bounds::centered_at(room.center(), extent)
 }
 
 impl Render for Draft {
@@ -460,16 +461,16 @@ mod tests {
         ] {
             let code = panel_bounds(view, Language::JavaScript);
             assert_eq!(code, panel_bounds(view, Language::Json));
-            assert_eq!(code.origin, pos(16., 16.));
+            assert_eq!(code.origin, pos(16., BAR + 16.));
             assert_eq!(code.size.width, view.width - px(32.));
-            assert_eq!(code.size.height, view.height - px(32.));
+            assert_eq!(code.size.height, view.height - px(BAR + 32.));
 
             let text = panel_bounds(view, Language::Text);
-            assert_eq!(text.center(), view.center());
+            assert_eq!(text.center(), code.center());
             assert!(text.left() >= code.left() && text.top() >= code.top());
             assert!(text.right() <= code.right() && text.bottom() <= code.bottom());
             assert!(text.size.width >= (view.width * 0.8).min(px(1000.)));
-            assert!(text.size.height >= view.height * 0.75);
+            assert!(text.size.height >= (view.height - px(BAR)) * 0.75);
         }
     }
 }

@@ -3,6 +3,7 @@ use super::{
     cables::{Jack, Ports},
     marks::Pose,
     print::{Keep, Print},
+    sights::Sights,
     wires::{Lights, Routes},
     *,
 };
@@ -292,6 +293,7 @@ pub(in crate::editor) struct Canvas {
     routes: Routes,
     plan: RefCell<Rc<Plan>>,
     pub(super) backdrop: Slot<Backdrop>,
+    pub(super) sights: Sights,
     pub(super) cables: HashMap<Endpoint, Cable>,
 }
 
@@ -326,6 +328,7 @@ impl Canvas {
             routes: Routes::default(),
             plan: Default::default(),
             cables: HashMap::new(),
+            sights: Sights::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
         }
     }

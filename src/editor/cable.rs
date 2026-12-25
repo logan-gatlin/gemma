@@ -359,7 +359,7 @@ pub(super) struct Release {
     pub input: bool,
     pub from: Endpoint,
     pub head: Head,
-    pub lane: Option<Pixels>,
+    pub lane: Option<Lane>,
     pub unplug: Option<Unplug>,
     pub retired_outlet: Option<Pos>,
     pub was_held: bool,

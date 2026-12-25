@@ -7,24 +7,24 @@ export default (api) => {
 
   function open({ width, height }) {
     const size = Math.ceil(width / 64) * 256 * height;
-    const page = { ...sharing.make(HEAD + 3 * size), width, height, size, newest: 0, asked: -1, given: undefined, made: null, flight: null, fault: null };
+    const page = { ...sharing.make(HEAD + 3 * size), width, height, size, newest: 0, given: undefined, made: null, flight: null, fault: null };
     return Object.assign(page, { take: image => take(page, image) });
   }
 
   function take(page, image) {
-    const { file, size, newest: old } = page, [asked, , read] = new Int32Array(sharing.read({ file, at: 0, size: 12 }).buffer);
-    if (asked === page.asked) return null;
+    const { file, size, newest: old } = page, [shown, , read] = new Int32Array(sharing.read({ file, at: 0, size: 12 }).buffer);
+    if (shown !== old) return null;
     if (image) sharing.write({ file, at: 12, size: 8 }, Int32Array.of(image.texture.width, image.texture.height));
     const following = place => 4 * ((old >> 2) % LAST + 1) + place;
     const free = [0, 1, 2].find(n => n !== (old & 3) && n !== read - 1), newest = following(free);
     return {
       place: { file, at: HEAD + free * size, size, last: { at: 4, value: newest } },
-      done: () => Object.assign(page, { asked, newest }),
+      done: () => Object.assign(page, { newest }),
       black() {
         if ((old & 3) === BLACK) return;
         const newest = following(BLACK);
         sharing.write({ file, at: 4, size: 4 }, Int32Array.of(newest));
-        Object.assign(page, { asked, newest });
+        page.newest = newest;
       },
     };
   }

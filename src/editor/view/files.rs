@@ -13,8 +13,7 @@ use super::{
 };
 pub(in crate::editor) use browser::Browser;
 use browser::{BrowserEvent, Start, Wish};
-pub(super) use flow::Command;
-pub(in crate::editor) use flow::{Errand, Exit};
+pub(in crate::editor) use flow::{Command, Errand, Exit};
 use flow::{FOREIGN, Next, Question, Step, Way};
 use flow::{Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
 pub(in crate::editor) use gallery::Gallery;
@@ -22,10 +21,11 @@ use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
 use library::one_line;
+pub(super) use names::known;
 use std::path::{Path, PathBuf};
 use wall::{HEAD, SEARCH};
 
-pub(super) const TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
+pub(super) const TOP: f32 = ADD_TOP + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
 const SIDE: f32 = 200.;
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -42,7 +42,7 @@ pub(super) struct Status {
 impl Status {
     fn rescue(&self) -> Option<Command> {
         let ways = self.trouble.as_ref()?.ways;
-        ways.last().copied().filter(|way| *way != Command::Open)
+        ways.last().copied().filter(|way| *way != Command::Again)
     }
 }
 
@@ -53,7 +53,7 @@ pub(super) enum FileEvent {
     Moved,
     Send(Request),
     Failed(Trouble),
-    Leave,
+    Shell(Command),
     Exit(Exit),
     Close,
 }
@@ -166,6 +166,15 @@ impl FileBar {
         }
     }
 
+    pub(in crate::editor) fn show_anew(&mut self) {
+        self.title.clear();
+    }
+
+    pub(in crate::editor) fn begin_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flow.homeless = true;
+        self.command(Command::Open, window, cx);
+    }
+
     fn sync_status(&mut self, status: Status) {
         self.status = status;
         self.flow.homeless = self.status.path.as_os_str().is_empty();
@@ -188,12 +197,9 @@ impl FileBar {
 
     fn offers(&self, trouble: &Trouble) -> Vec<Command> {
         let ways = trouble.ways.iter().copied();
-        let ways = ways.filter(|way| match self.flow.errand() {
-            Some(errand) if errand.saves() => *way != Command::SaveAs,
-            Some(_) => *way != Command::Open,
-            None => !self.gallery() || *way != Command::Open,
-        });
-        ways.collect()
+        let saves = self.flow.errand().is_some_and(Errand::saves);
+        ways.filter(|way| !saves || *way != Command::SaveAs)
+            .collect()
     }
 
     pub(super) fn command(
@@ -218,8 +224,7 @@ impl FileBar {
     }
 
     fn answered(&mut self, answer: Result<(), Failure>) -> Next {
-        let rescue = self.status.rescue();
-        let mut next = self.flow.answered(answer, &self.status.path, rescue);
+        let mut next = self.flow.answered(answer, &self.status.path);
         if let Next::Failed(own) = &mut next
             && own.reason == UNLOADED
         {
@@ -274,7 +279,7 @@ impl FileBar {
         match next {
             Next::Nothing | Next::AskCode => {}
             Next::Exit(exit) => cx.emit(FileEvent::Exit(exit)),
-            Next::Leave => cx.emit(FileEvent::Leave),
+            Next::Shell(command) => cx.emit(FileEvent::Shell(command)),
             Next::Close => cx.emit(FileEvent::Close),
             Next::Browse => cx.emit(FileEvent::Browse),
             Next::Make => {
@@ -320,12 +325,8 @@ impl FileBar {
         self.follow(next, window, cx);
     }
 
-    pub(super) fn shut_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let filing = self.filing();
+    pub(super) fn shut_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel(window, cx);
-        if self.browsing() && !filing {
-            self.cancel(window, cx);
-        }
     }
 
     fn choose(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
@@ -375,9 +376,9 @@ impl FileBar {
     pub(super) fn state(&self, cx: &Context<Self>) -> Option<Div> {
         let opening = |path: &Path| (format!("Opening {}", names::known(path)), MUTED);
         let (text, color) = match &self.flow.step {
-            Step::Making | Step::Running(Request::Open { .. }) if !self.long => return None,
+            Step::Making | Step::Running(Request::Open(_)) if !self.long => return None,
             Step::Making => ("Making a project".into(), MUTED),
-            Step::Running(Request::Open { path, .. }) => opening(path),
+            Step::Running(Request::Open(path)) => opening(path),
             Step::Running(_) => ("Saving".into(), MUTED),
             _ if self.said.is_some() => ("Saved".into(), MINT),
             _ if self.status.loading && self.long => opening(&self.status.path),
@@ -414,7 +415,7 @@ impl FileBar {
             Step::Asking(question, at) => self.question(question, *at, cx),
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
-                    Request::Open { path, .. } => ("Opening", path),
+                    Request::Open(path) => ("Opening", path),
                     Request::SaveAs { path, .. } | Request::Export { path, .. } => ("Saving", path),
                     Request::Save | Request::Stop => ("Saving", &self.status.path),
                 };
@@ -478,19 +479,6 @@ impl FileBar {
                 format!("Replace {}?", names::known(path)),
                 vec![format!("There is already a {thing} with this name.")],
                 "Replace",
-            ),
-            Question::Discard {
-                path,
-                reason,
-                rescue,
-            } => (
-                format!("Open {} and lose changes?", names::known(path)),
-                vec![if rescue.is_some() {
-                    lost(reason)
-                } else {
-                    reason.clone()
-                }],
-                "Lose changes",
             ),
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";

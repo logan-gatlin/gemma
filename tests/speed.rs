@@ -93,7 +93,7 @@ fn fault(line: &str) -> Option<String> {
     for (at, _) in line.match_indices('(') {
         let start = line[..at].rfind(|c: char| !c.is_alphanumeric() && c != '_');
         let (before, call) = line[..at].split_at(start.map_or(0, |start| start + 1));
-        if WAITS.contains(&call) && !before.ends_with("Bun.") {
+        if WAITS.contains(&call) && !(call == "sleep" && before.ends_with('.')) {
             return Some(format!(
                 "calls {call}: a test waits only with the functions of tests/patience.rs"
             ));

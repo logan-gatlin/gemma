@@ -85,6 +85,27 @@ fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
     slots
 }
 
+fn cut(graph: &mut Graph, error: Error) -> Result<(), Error> {
+    let count = graph.connections.len();
+    let cut = match &error {
+        Error::Graph(GraphError::Mismatch { to, .. } | GraphError::UnknownInput(to)) => {
+            graph.connections.retain(|wire| wire.to != *to);
+            count > graph.connections.len()
+        }
+        Error::Graph(GraphError::UnknownOutput(from)) => {
+            graph.connections.retain(|wire| wire.from != *from);
+            count > graph.connections.len()
+        }
+        Error::Graph(GraphError::InvalidPin(pin)) => {
+            let mut nodes = graph.nodes.iter_mut();
+            let node = nodes.find(|node| node.id == pin.node);
+            node.is_some_and(|node| node.pinned_inputs.remove(&pin.port))
+        }
+        _ => false,
+    };
+    if cut { Ok(()) } else { Err(error) }
+}
+
 impl Document {
     pub fn new(live: LiveGraph) -> Self {
         Self {
@@ -160,51 +181,21 @@ impl Document {
         changed: &[String],
     ) -> Result<(), Error> {
         loop {
-            match self.live.update(candidate) {
-                Ok(()) => {
-                    self.loose.keep(candidate);
-                    self.graph = std::mem::take(candidate);
-                    return Ok(());
-                }
-                Err(Error::Graph(err))
-                    if removing
-                        && matches!(
-                            err,
-                            GraphError::Mismatch { .. } | GraphError::UnknownInput(_)
-                        ) =>
+            let Err(error) = self.live.update(candidate) else {
+                self.loose.keep(candidate);
+                self.graph = std::mem::take(candidate);
+                return Ok(());
+            };
+            match &error {
+                _ if removing => cut(candidate, error)?,
+                Error::Graph(GraphError::UnknownInput(to))
+                    if changed.contains(&to.node) && self.renamed(candidate, to) => {}
+                Error::Graph(GraphError::UnknownOutput(from))
+                    if self.graph.behind(changed).contains(from.node.as_str()) =>
                 {
-                    let (GraphError::Mismatch { to, .. } | GraphError::UnknownInput(to)) = &err
-                    else {
-                        unreachable!()
-                    };
-                    let count = candidate.connections.len();
-                    candidate.connections.retain(|wire| &wire.to != to);
-                    if count == candidate.connections.len() {
-                        return Err(err.into());
-                    }
+                    cut(candidate, error)?;
                 }
-                Err(Error::Graph(GraphError::UnknownInput(to)))
-                    if changed.contains(&to.node) && self.renamed(candidate, &to) => {}
-                Err(Error::Graph(GraphError::UnknownOutput(from)))
-                    if removing || self.graph.behind(changed).contains(from.node.as_str()) =>
-                {
-                    let count = candidate.connections.len();
-                    candidate.connections.retain(|wire| wire.from != from);
-                    if count == candidate.connections.len() {
-                        return Err(GraphError::UnknownOutput(from).into());
-                    }
-                }
-                Err(Error::Graph(GraphError::InvalidPin(pin))) if removing => {
-                    let removed = candidate
-                        .nodes
-                        .iter_mut()
-                        .find(|n| n.id == pin.node)
-                        .is_some_and(|node| node.pinned_inputs.remove(&pin.port));
-                    if !removed {
-                        return Err(GraphError::InvalidPin(pin).into());
-                    }
-                }
-                Err(err) => return Err(err),
+                _ => return Err(error),
             }
         }
     }
