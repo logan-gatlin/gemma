@@ -110,9 +110,13 @@ impl Desk {
             rewrite,
             note,
             error,
+            moved,
             ..
         }) = &reply
         {
+            if let Some((from, to)) = moved.as_deref() {
+                self.history.move_to(from, to, &self.worker);
+            }
             save = error.is_none();
             if self.worker.travels() {
                 trip = self.history.arrive(error.is_none(), rewrite.as_deref());
@@ -758,4 +762,41 @@ async fn code_goes_back_and_forth_but_never_over_what_others_wrote() {
     assert!(desk.note.take().unwrap().contains("changed outside"));
     desk.go(Way::Undo).await;
     assert!(!desk.worker.snapshot.interfaces.contains_key(&id));
+}
+
+#[tokio::test]
+async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
+    let home = crate::editor::projects::home::tests::shared();
+    let mut desk = Desk::new().await;
+    let root = desk.folder.path().canonicalize().unwrap();
+    std::fs::create_dir(root.join(".private")).unwrap();
+    let source = r#"export default {
+        name: "Page", config: { file: "" }, outputs: { file: string() },
+        execute: ({ config: { file } }) => ({ file }),
+        display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pages", ["txt"]]] }) })],
+    }"#;
+    desk.write("page.js", source);
+    desk.until(|desk| desk.kind("page").is_some()).await;
+    let page = desk.add(&desk.kind("page").unwrap()).await;
+    for file in [".private/a.txt", ".private/b.txt"] {
+        std::fs::write(root.join(file), file).unwrap();
+        desk.press([Edit::Set {
+            id: page.clone(),
+            values: [("file".into(), json!(file))].into(),
+            scrub: None,
+        }])
+        .await;
+    }
+    desk.press([Edit::Delete(set([&page]))]).await;
+    let steps = desk.steps();
+    desk.worker
+        .save_as(home.join("Undone"), false, Layout::default());
+    desk.until(|desk| desk.worker.snapshot.project.root == home.join("Undone"))
+        .await;
+    desk.settle().await;
+    assert_eq!(desk.steps(), steps);
+    for file in [".private/b.txt", ".private/a.txt"] {
+        desk.go(Way::Undo).await;
+        assert_eq!(desk.setting(&page, "file"), json!(root.join(file)));
+    }
 }

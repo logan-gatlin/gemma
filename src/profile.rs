@@ -179,7 +179,13 @@ fn choose(editors: &[Hello], pid: Option<u32>, root: &std::path::Path) -> Result
 }
 
 const NODES: usize = 20;
-const COLUMNS: [&str; 4] = ["execute", "display", "card: build", "card: paint"];
+const COLUMNS: [&str; 5] = [
+    "execute",
+    "preview",
+    "display",
+    "card: build",
+    "card: paint",
+];
 const BACKGROUND: &str = "background";
 
 impl fmt::Display for Report {

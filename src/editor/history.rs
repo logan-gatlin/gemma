@@ -9,7 +9,7 @@ use super::{
 use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 mod travel;
 
@@ -753,7 +753,15 @@ impl History {
         }
     }
 
-    pub fn move_to(&mut self, from: &std::path::Path, to: &std::path::Path) {
+    pub fn move_to(&mut self, from: &Path, to: &Path, worker: &Worker) {
+        self.change_nodes(|node| {
+            let left = worker.left_behind(node, from, to);
+            (!left.is_empty()).then(|| {
+                let mut next = node.clone();
+                next.config.extend(left);
+                next
+            })
+        });
         for step in self
             .past
             .iter_mut()
@@ -771,19 +779,26 @@ impl History {
     }
 
     pub fn rename(&mut self, old: &str, new: &str) {
-        let mut renamed = HashMap::new();
+        self.change_nodes(|node| {
+            (node.kind == old).then(|| Node {
+                kind: new.into(),
+                ..node.clone()
+            })
+        });
+    }
+
+    fn change_nodes(&mut self, change: impl Fn(&Node) -> Option<Node>) {
+        let mut changed = HashMap::new();
         for step in self
             .past
             .iter_mut()
             .chain(&mut self.future)
             .chain(&mut self.kept)
         {
-            let nodes = step.state.parts.nodes.iter_mut();
-            for node in nodes.filter(|node| node.kind == old) {
-                let next = renamed.entry(Arc::as_ptr(node)).or_insert_with(|| {
-                    let mut next = (**node).clone();
-                    new.clone_into(&mut next.kind);
-                    (node.clone(), Arc::new(next))
+            for node in &mut step.state.parts.nodes {
+                let next = changed.entry(Arc::as_ptr(node)).or_insert_with(|| {
+                    let next = change(node).map_or_else(|| node.clone(), Arc::new);
+                    (node.clone(), next)
                 });
                 *node = next.1.clone();
             }

@@ -46,28 +46,28 @@ export default {
     <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>
   </svg>`,
   config: { source: initial, square: 100 },
+  view: ["square"],
   validate: { square: squareRule },
   inputs: ({ config }) => program(config.source).ports,
   outputs: { force: [forceShape, "The push, for Particles or Rigid Bodies."] },
   labels: ({ config }) => ({ title: program(config.source).title }),
   pixels: false,
   check: { source: text => judge(text, pushing) },
-  execute({ config: { source, square }, inputs, report }) {
+  execute({ config: { source }, inputs }) {
     const made = program(source);
     if (made.fault) throw made.fault;
     const given = feed(made, inputs);
     if (!given) return null;
-    const force = {
+    return { force: {
       source, numbers: Array.from(pack(given.settings).numbers),
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
-    };
-    report(() => arrows(force, square));
-    return { force };
+    } };
   },
+  preview: ({ outputs: { force }, config: { square } }) => force && arrows(force, square),
   display(context) {
-    const { config: { source, square }, report, error } = context;
+    const { config: { source, square }, preview, error } = context;
     return [
-      ui.ports(board({ ...paper, square, note: report && !error ? null : "—" }, p => drawn(p, report, square)), { output: "force" }),
+      ui.ports(board({ ...paper, square, note: preview && !error ? null : "—" }, p => drawn(p, preview, square)), { output: "force" }),
       page(),
       ...program(source).inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];

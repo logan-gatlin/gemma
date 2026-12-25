@@ -30,6 +30,7 @@ function played(objects, name, at, loop) {
   });
 }
 
+const nameOf = (objects, animation) => animation || animationsOf(objects).keys().next().value;
 const boxOf = (objects, name) => objects.filter(Boolean).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box ?? reachOf([thing]))
   .filter(Boolean).reduce((all, box) => all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
 
@@ -49,27 +50,27 @@ export default {
     loop: input(boolean(), true, "Whether it starts again after the end."),
   },
   config: { view: home, top: 0 },
-  view: ["top"],
+  view: ["view", "top"],
   validate: { view: angles, top: value => Number.isInteger(value) && value >= 0 },
   outputs: ({ shapes }) => ({
     objects: [shapes.objects, "The objects as they stand at this moment."],
     duration: [number(), "How long it lasts, in seconds."],
   }),
   pixels: [],
-  execute({ inputs: { objects, animation, time, loop }, connected, config: { view }, report }) {
+  execute({ inputs: { objects, animation, time, loop }, connected }) {
     const at = connected.includes("time") ? time : now();
     if (!objects || [animation, at, loop].includes(null)) return null;
-    const all = animationsOf(objects), name = animation || all.keys().next().value;
-    const things = played(objects, name, at, loop);
-    report(() => portrait(things.filter(Boolean), view, { box: boxOf(objects, name) }));
-    return { objects: things, duration: all.get(name) ?? null };
+    const name = nameOf(objects, animation);
+    return { objects: played(objects, name, at, loop), duration: animationsOf(objects).get(name) ?? null };
   },
+  preview: ({ inputs: { objects: given, animation }, outputs: { objects }, config: { view } }) =>
+    objects && portrait(objects.filter(Boolean), view, { box: boxOf(given, nameOf(given, animation)) }),
   actions: {
     look: lookAround,
     scroll: ({ start, dy, data: most }) => ({ top: max(0, min(most, round(start.top + dy * (most + rows) / glass))) }),
   },
   display(context) {
-    const { config, ports, report, error } = context, { mint, low, ivory, amber } = instruments;
+    const { config, ports, preview, error } = context, { mint, low, ivory, amber } = instruments;
     const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
     const loop = instruments.sample(context, "loop"), time = ports.time.connected ? ports.time.value : now(), longest = max(...found.map(([, seconds]) => seconds));
     const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
@@ -94,7 +95,7 @@ export default {
       .hover({ bg: "#ffffff10" }).onPress(ui.set("animation", name))));
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(0).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
     return [ui.column([
-      instruments.mount(solidScreen(report, { error }), { objects: height / 2 }, { objects: height / 2 }),
+      instruments.mount(solidScreen(preview, { error }), { objects: height / 2 }, { objects: height / 2 }),
       instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, time: glass / 2 + 23 }, { duration: glass / 2 }),
       ui.select("loop", { labels: ["Once", "Loop"], width }),
     ])];

@@ -46,7 +46,7 @@ use super::{
     surface::Drawing,
     trace,
     windows::Windows,
-    workspace::{self, EMPTY, Layout, Revision, Workspace},
+    workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
 pub(super) use file::{Arrival, Fate};
 
@@ -301,7 +301,7 @@ enum Job {
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
-    Move(PathBuf, PathBuf, mpsc::Receiver<()>),
+    Move(PathBuf, PathBuf, Vec<(String, Values)>, mpsc::Receiver<()>),
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>),
     Frame(FrameRequest),
@@ -1419,7 +1419,7 @@ fn serve(
                     Err(e) => refused(&files, e),
                 },
             }
-        } else if let Job::Move(from, to, stop) = job {
+        } else if let Job::Move(from, to, left, stop) = job {
             paths.root = moved(&paths.root, &from, &to);
             catalog.sources.move_to(&from, &to);
             let told = doc.live.move_to(&from, &to).map_err(|e| e.to_string());
@@ -1432,6 +1432,11 @@ fn serve(
             );
             if let Err(error) = told.and(watch.map_err(|e| e.to_string())) {
                 clock.fault(error);
+            }
+            for (id, values) in left {
+                if let Err(refusal) = doc.set(&id, values) {
+                    clock.fault(String::from(refusal));
+                }
             }
             Reply::Edited(Edited {
                 moved: Some(Box::new((from, to))),
@@ -1968,6 +1973,15 @@ impl Worker {
         }
     }
 
+    pub fn left_behind(&self, node: &Node, from: &Path, to: &Path) -> Values {
+        let mut kinds = self.library.values();
+        let kind = self.library.get(&node.kind);
+        let kind = kind.or_else(|| kinds.find(|kind| kind.stem == node.kind));
+        let own = self.previews.displays.get(&node.id);
+        let displays = kind.map(|kind| &kind.display).into_iter().chain(own);
+        left_behind(node, displays.map(|display| &**display), (from, to))
+    }
+
     pub fn travels(&self) -> bool {
         self.trace == Trace::Travel
     }
@@ -1988,7 +2002,9 @@ impl Worker {
 
     pub fn departs(&self) -> Option<Way> {
         match self.pending.front() {
-            Some((_, Edit::Travel(way, None))) if self.state == State::Idle && !self.holds => {
+            Some((_, Edit::Travel(way, None)))
+                if self.state == State::Idle && !self.holds && self.moved.is_none() =>
+            {
                 Some(*way)
             }
             _ => None,
@@ -2360,7 +2376,10 @@ impl Worker {
             self.state = State::Reloading;
             let (watch, stop) = mpsc::channel();
             self.watch = watch;
-            Job::Move(from, to, stop)
+            let nodes = self.snapshot.graph.nodes.iter();
+            let left = nodes.map(|node| (node.id.clone(), self.left_behind(node, &from, &to)));
+            let left = left.filter(|(_, values)| !values.is_empty()).collect();
+            Job::Move(from, to, left, stop)
         } else if let Some((Stamp { at, step }, edit)) = self.pending.pop_front() {
             self.editing = edit.lasts();
             self.making = match &edit {

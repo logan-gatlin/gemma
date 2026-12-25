@@ -17,7 +17,7 @@ const isWithin = ({ frame }, spot) => spot.every((n, i) => n >= 0 && n <= frame[
 function shown(camera, things, hit) {
   const { w, h } = viewOf(camera), size = { width: Math.round(w * sharp), height: Math.round(h * sharp) };
   const { image } = paint(camera, size, things, lamps, standard);
-  return { picture: hit ? mark(image, camera, things, hit, lit) : image };
+  return hit ? mark(image, camera, things, hit, lit) : image;
 }
 
 export default {
@@ -42,16 +42,19 @@ export default {
     position: [vector(3), "The place in space that was hit."],
     over: [boolean(), "Whether there is an object under the point."],
   },
-  execute({ inputs, connected, changed, previous, saveState, report, rest }) {
+  execute({ inputs, connected, changed, previous, saveState, rest }) {
     const { objects, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (![camera, objects, position].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), report(null), null;
+    if (![camera, objects, position].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
     const things = listOf(objects), spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
     const asked = anew && isWithin(camera, spot) ? pick(camera, things, spot) : null;
     saveState(anew ? { asked } : { hit });
     if (!anew) rest();
-    report(() => shown(camera, things, hit));
     return hit ?? missed;
+  },
+  preview({ inputs: { camera, objects }, outputs, connected }) {
+    const through = connected.includes("camera") ? camera : plain;
+    return through && objects && shown(through, listOf(objects), outputs.over && outputs);
   },
   actions: {
     aim({ inputs, connected, x, y, settled }) {
@@ -61,9 +64,9 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, report, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.windowSize.value;
+    const { ports, output, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.windowSize.value;
     const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = output("over");
-    const picture = camera && report?.picture, fault = error ?? (picture && mediaError(picture));
+    const picture = camera && preview, fault = error ?? (picture && mediaError(picture));
     const face = instruments.face(pane, glass, p => {
       p.well(0, 0, pane, glass);
       if (fault) return instruments.complain(p, fault);

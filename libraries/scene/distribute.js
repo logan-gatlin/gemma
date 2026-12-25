@@ -191,7 +191,7 @@ export default {
     rotation: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] }, seed: { layout: "Scatter" },
   },
   config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100, view: home },
-  view: ["square"],
+  view: ["square", "view"],
   validate: {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
     spacing: Array.isArray, position: value => value.length === 3,
@@ -203,14 +203,14 @@ export default {
     return { places: [points(element.fields, element.name, count), "The places in order."] };
   },
   pixels: [],
-  execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {
-    const { guide } = inputs, places = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
-    if (config.layout === "Scatter" && guide && solidsOf(guide)) report(() => covered(solidsOf(guide), places, view));
-    return { places };
+  execute: ({ inputs: { items, ...inputs }, config, connected }) => ({ places: arrange({ ...config, ...inputs, ...connected.includes("items") && { items } }) }),
+  preview({ inputs: { guide }, outputs: { places }, config: { layout, view } }) {
+    const solids = layout === "Scatter" && guide && solidsOf(guide);
+    return solids ? covered(solids, places, view) : null;
   },
   actions,
   display(context) {
-    const { config, ports, report, error } = context, { layout, plane } = config, connected = Object.keys(ports).filter(key => ports[key].connected);
+    const { config, ports, preview, error } = context, { layout, plane } = config, connected = Object.keys(ports).filter(key => ports[key].connected);
     const guided = guidedBy.includes(layout), scattered = layout === "Scatter";
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { items } = ports;
@@ -234,7 +234,7 @@ export default {
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
     const note = !made ? "—" : guide && !count && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length");
-    const face = solid ? solidScreen(report, { error }) : board({ ...paper, square, squares: scales, note }, p => {
+    const face = solid ? solidScreen(preview, { error }) : board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(paper.width - 10, cy - 5, letters[0], axisInk[0], 12);

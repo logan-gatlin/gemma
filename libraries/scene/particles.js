@@ -132,6 +132,7 @@ export default {
   stateful: true,
   pixels: [],
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   inputs: {
     places: [role("optional", union(spots, array(spot))), "Where the particles start."],
@@ -147,17 +148,18 @@ export default {
     places: [points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), "Where each particle is now."],
     age: [array(number()), "How much of its life each one has behind it, from 0 to 1."],
   },
-  execute({ inputs: { places: given, forces, ...inputs }, config: { view }, connected, previous, saveState, delta, report }) {
+  execute({ inputs: { places: given, forces, ...inputs }, connected, previous, saveState, delta, report }) {
     const from = given ? placesOf(given) : connected.includes("places") ? null : origin;
-    const next = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta), { places, age } = next, count = age.length;
-    saveState(next.state);
-    report(() => ({ ...(count && portrait([places], view, next.state.frame && { box: next.state.frame })), count, begun: next.state.time > 0 }));
+    const { state, places, age } = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta);
+    saveState(state);
+    report({ frame: state.frame, begun: state.time > 0 });
     return { places, age };
   },
+  preview: ({ outputs: { places }, config: { view }, report }) => places?.length ? portrait([places], view, report?.frame && { box: report.frame }) : null,
   actions: { look: lookAround },
   display(context) {
-    const { config: { view }, ports: { places, forces }, report, error } = context, list = forces.value?.filter(Boolean) ?? [];
-    const preview = !places.connected && !report?.begun, shown = preview ? cloud(context, view) : report;
+    const { config: { view }, ports: { places, forces }, preview, report, error } = context, list = forces.value?.filter(Boolean) ?? [];
+    const veiled = !places.connected && !report?.begun, made = context.output("places");
     return [ui.row([
       ui.column([
         ui.ports(ui.readout(places.value && plural(places.value.length, "place"), { width: wide }), { input: "places" }),
@@ -170,8 +172,8 @@ export default {
         ui.number("seed", { format: "integer" }),
       ]),
       ui.column([
-        instruments.mount(solidScreen(shown, { preview, error }), {}, { places: height / 2 - 40, age: height / 2 + 40 }),
-        ui.readout(report && plural(report.count, "particle")),
+        instruments.mount(solidScreen(veiled ? cloud(context, view) : preview, { veiled, error }), {}, { places: height / 2 - 40, age: height / 2 + 40 }),
+        ui.readout(made && plural(made.length, "particle")),
       ], { gap: "tight" }),
     ], { gap: "section", align: "start" })];
   },

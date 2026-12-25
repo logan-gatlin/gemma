@@ -103,17 +103,17 @@ export default {
     if (reel || held || !file) {
       saveState(state);
       if (!reel && !held) rest();
-      report(() => ({ recording: reel && reel.strip.count / simulationHz, strip: (reel ?? held)?.strip ?? null, full }));
+      report({ recording: reel && reel.strip.count / simulationHz, strip: (reel ?? held)?.strip ?? null, full });
       return { value: held ? held.value : value, duration: null };
     }
     const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, wired = connected.includes("time");
     const position = wired ? time : (tick - state.began) / simulationHz;
     const result = position === null || loop === null ? null : played(take, cut, wired ? state.position : position && position - ticks / simulationHz, position, loop);
     saveState({ ...state, position });
-    report(() => ({
+    report({
       strip: take.strip, seconds: take.values.length / take.hz, of: take.values.length, cut, full,
       at: position === null || loop === null ? null : Math.max(0, Math.min(length, instruments.around(position, length, loop))),
-    }));
+    });
     return { value: result, duration: length };
   },
   actions: {

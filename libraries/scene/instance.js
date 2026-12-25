@@ -31,26 +31,25 @@ export default {
     places: [union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))), "Where the copies go, one at each place."],
   },
   config: { held: "Origin", view: home },
+  view: ["view"],
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: [connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together."] }),
   pixels: ["places"],
-  execute({ inputs: { original, places }, config: { held, view }, connected, report }) {
-    if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;
-    if (!original || !places) return null;
-    const { copies } = copied(original, places, held);
-    if (!original.layers) report(() => portrait([copies].flat().filter(Boolean), view));
-    return { copies };
+  execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
+  preview({ outputs, config: { held, view }, connected }) {
+    const { copies } = connected.length ? outputs : copied(previewBox(), sampleGrid, held);
+    return copies && !copies.layers ? portrait([copies].flat().filter(Boolean), view) : null;
   },
   actions: { look: lookAround },
   display(context) {
-    const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.places.connected;
+    const { config: { held }, ports, preview, error } = context, veiled = !ports.original.connected && !ports.places.connected;
     const flat = !!ports.original.shape?.fields?.layers, [original, places] = [ports.original.value, ports.places.value];
     const told = (key, text) => ui.ports(ui.readout(ports[key].value && text(ports[key].value)), { input: key });
     return [ui.column([
       told("original", kindOf),
       told("places", list => plural(withoutGaps(list).length, isFrames(list) ? "transform" : "place")),
       ui.ports(flat ? flatScreen(original && places ? instruments.attempt(() => copied(original, places, held)) : {})
-        : solidScreen(report, { preview, error }), { output: "copies" }),
+        : solidScreen(preview, { veiled, error }), { output: "copies" }),
       ui.select("held", { options: holds, label: "Held at" }),
     ])];
   },

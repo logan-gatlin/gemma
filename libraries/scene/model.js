@@ -1,4 +1,4 @@
-import { array, createTexture, endings, gp, input, instruments, mesh, optional, plural, readBuffer, string, struct, ui, vector, vectors } from "@gemma/core";
+import { array, endings, gp, input, instruments, mediaError, mesh, optional, plural, string, struct, ui, vector, vectors } from "@gemma/core";
 import { readModel, stampOf } from "./model-file.js";
 import { angles, home, lookAround, orbit, scaleBar } from "./orbit.js";
 import { portrait } from "./portrait.js";
@@ -8,16 +8,6 @@ import { materialShape, placement } from "./shapes.js";
 const { max } = Math, { minus } = vectors, pane = { width: 290, height: 254, rim: 24 }, { width, height } = pane;
 const kinds = { filters: [["3D files", endings.Models]] };
 const part = struct({ name: string(), geometry: mesh({ position: vector(3), normal: vector(3) }), placement: optional(placement), material: optional(materialShape), rig: optional(rigShape) }, "object");
-
-const pictureOf = (() => {
-  let last;
-  return ({ text, ...size }) => {
-    if (last?.text !== text) last = { text, picture: createTexture(size, Uint8Array.fromBase64(text)) };
-    return last.picture;
-  };
-})();
-
-let held;
 
 export default {
   name: "Model",
@@ -30,44 +20,37 @@ export default {
   stateful: true,
   restart: ["file"],
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   inputs: { file: input(string(), "", "The path of the 3D file.") },
   outputs: { objects: [array(part), "The parts of the file, each with its place and material."] },
   pixels: [],
-  async execute({ inputs: { file }, config: { view }, previous, again, changed, signal, watchFile, saveState, report }) {
+  async execute({ inputs: { file }, previous, again, changed, signal, watchFile, saveState, report }) {
     if (!file?.trim()) return null;
     let { files, lacks } = previous?.state ?? {}, objects = previous?.outputs.objects;
     const seen = files && await Promise.all(files.map(([path]) => stampOf(path)));
-    if (again || changed("file") || !objects || seen.some((stamp, i) => stamp !== files[i][1])) {
-      const read = await readModel(file, signal, watchFile);
-      ({ files, lacks, objects } = read);
-      held = { files: files.join(), objects };
-    } else files.forEach(([path]) => watchFile(path));
-    if (held?.files !== files.join()) held = { files: files.join(), objects };
+    if (again || changed("file") || !objects || seen.some((stamp, i) => stamp !== files[i][1]))
+      ({ files, lacks, objects } = await readModel(file, signal, watchFile));
+    else files.forEach(([path]) => watchFile(path));
     saveState({ files, lacks });
-    const about = { lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + geometry.vertices / 3, 0) };
-    try {
-      const seen = portrait(held.objects, view, pane), { width, height } = seen?.picture.texture ?? {};
-      report({ ...about, ...seen, picture: seen && { width, height, text: readBuffer(seen.picture, "rgba8").toBase64() } });
-    } catch (error) {
-      report({ ...about, fault: error.message ?? error });
-    }
+    report({ lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + geometry.vertices / 3, 0) });
     return { objects };
   },
+  preview: ({ outputs: { objects }, config: { view } }) => objects && portrait(objects, view, pane),
   actions: { look: lookAround },
   display(context) {
-    const { report, busy, error } = context, seen = context.output("objects") && report, fault = seen?.fault ?? (seen || busy ? null : error);
+    const { report, preview, busy, error } = context, seen = report && preview, fault = busy ? null : error ?? (preview && mediaError(preview.picture));
     const panel = instruments.face(width, height, p => {
       const { mint, low } = instruments;
       p.well(0, 0, width, height);
       if (fault) return instruments.complain(p, fault);
-      if (!seen?.picture) return p.note("—");
-      const { center, half, scale, view, parts, moves, triangles, lacks } = seen, eye = orbit(view);
+      if (!seen) return p.note("—");
+      const { center, half, scale, view } = preview, { parts, moves, triangles, lacks } = report, eye = orbit(view);
       const px = point => { const [x, y] = eye.look(minus(point, center)); return [width / 2 + scale * x, height / 2 - scale * y]; };
       const base = center[1] - half[1], reach = max(half[0], half[2]);
       p.path([-1, 0, 1].flatMap(n => [[[n, -1], [n, 1]], [[-1, n], [1, n]]]).map(line =>
         gp.trail(line.map(([x, z]) => px([center[0] + x * reach, base, center[2] + z * reach])))).join(""), "#3a5a58", 0.8);
-      p.picture(pictureOf(seen.picture), 0, 0, width, height);
+      p.picture(preview.picture, 0, 0, width, height);
       scaleBar(p, scale);
       p.text(12, 20, half.map(n => instruments.formatNumber("default", 2 * n, { digits: 4 }).text).join(" × "), mint, 11, "start");
       p.text(width - 12, height - 11, [plural(parts, "part"), plural(triangles, "triangle"), ...(moves ? [plural(moves, "animation")] : [])].join(", "), low, 11, "end");

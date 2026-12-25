@@ -43,7 +43,7 @@ const gripsAt = ([x, y], unit, locked) => [[[x, y]], [[beside(x), y + 5], plate]
   .map(([at, size]) => instruments.grip(at, !locked && "lift", { unit }, size).cursor("ns-resize"));
 export const lifted = ({ start, dy, data: { unit }, moved }) => ({ floor: moved(start.floor, -dy, unit, { stops: [0] }) });
 
-export function solidScreen(told, { preview, error, floor } = {}) {
+export function solidScreen(told, { veiled, error, floor } = {}) {
   const eye = told?.view && orbit(told.view), fault = error ?? (told?.picture && mediaError(told.picture)), at = eye && placing(told, eye);
   const near = !floor || eye && abs(floor.level - told.center[1]) <= told.half[1] * (1 + 1e-9), corner = floor && near && !fault && eye ? cornerOf(told, eye, at, floor.level) : null;
   const face = instruments.face(width, height, p => {
@@ -54,7 +54,7 @@ export function solidScreen(told, { preview, error, floor } = {}) {
     if (corner) edge(p, told, at, floor);
     if (told.picture) p.picture(told.picture, 0, 0, width, height);
     if (told.dots) p.draw.path(told.dots.map(at).map(([x, y]) => `M${x - 1.2} ${y}a1.2 1.2 0 1 1 2.4 0a1.2 1.2 0 1 1-2.4 0Z`).join(""), { fill: instruments.ivory });
-    if (preview) p.veil();
+    if (veiled) p.veil();
     if (corner) knob(p, corner, floor);
     scaleBar(p, told.scale, instruments.low);
     [0, 1, 2].forEach(axis => p.line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2));

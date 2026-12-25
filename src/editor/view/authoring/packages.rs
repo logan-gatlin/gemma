@@ -217,9 +217,9 @@ impl Editor {
                 ways.push(run(Action::Pack(name.to_owned()), "Export"));
                 ways.push(sure(Action::Publish(name.to_owned()), "Publish"));
             } else {
-                ways.push(ask(Want::Copy, "Make a copy to edit"));
+                ways.push(ask(Want::Copy, "Make a copy"));
             }
-            if begun {
+            if begun && package.dir.starts_with(&project.root) {
                 ways.push(run(Action::Why(name.to_owned()), "Show uses"));
             }
         } else {

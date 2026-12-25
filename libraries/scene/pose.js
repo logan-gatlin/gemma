@@ -17,6 +17,7 @@ const settings = ["strength", "move", "rotation", "scale", "color", "opacity"];
 
 const drawingsOf = given => Array.isArray(given) ? given : [given];
 const changeOf = ({ move, rotation, scale, color, opacity }) => placeOf({ position: move, rotation, scale, color, opacity });
+const colorOf = ({ inputs, config, connected }) => connected.includes("color") ? inputs.color : config.color;
 const lacks = (values, connected) => settings.some(key => values[key] === null && (key !== "color" || connected.includes(key)));
 const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
@@ -38,11 +39,11 @@ function poseOf(piece, change) {
   return known.made;
 }
 
+const sharesOf = (strength, { length }) => Array.isArray(strength) ? Float64Array.from(strength) : new Array(length).fill(strength);
 function arrange({ items, strength, ...change }, drawn) {
-  const list = drawn ? drawingsOf(items) : placesOf(items), by = bounded(changeOf(change));
-  const shares = Array.isArray(strength) ? Float64Array.from(strength) : new Array(list.length).fill(strength);
+  const list = drawn ? drawingsOf(items) : placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, list);
   mustMatch(["Strength", "Items"], shares, list);
-  if (!drawn) return { shares, by, places: moved(list, by, shares) };
+  if (!drawn) return { items: moved(list, by, shares) };
   const parts = new Map(), all = JSON.stringify(by);
   const partAt = share => parts.get(share) ?? parts.set(share, { ...turned(part(by, share)), key: all + share }).get(share);
   const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i])) : piece);
@@ -81,7 +82,7 @@ const bars = (amounts, wide, tall) => glass(draw => {
   if (d) draw.path(d, { fill: instruments.mint });
 });
 
-function flat({ from, by, drawing, fault }, strength, { preview, locked, hold }) {
+function flat({ from, by, drawing, fault }, strength, { veiled, locked, hold }) {
   const still = back => instruments.travel("back", hold(back, old => old >= back));
   const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.at(-1), note = !last && "—";
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
@@ -98,7 +99,7 @@ function flat({ from, by, drawing, fault }, strength, { preview, locked, hold })
     if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, strength[i]))), { fill: "#3fae88" });
   };
   return board({ ...sheet, note, fault, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
-    if (preview) p.veil({ ground: instruments.paper });
+    if (veiled) p.veil({ ground: instruments.paper });
     for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
     hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
     p.rod(...rod[0], ...rod[1], 3);
@@ -114,8 +115,8 @@ function gapOf(position) {
   }
   return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 100;
 }
-function solid({ places, by, shares }, given, view) {
-  const own = placesOf(given), position = readBuffer(own, "position"), size = 0.75 * gapOf(position);
+function solid(places, { items, strength, ...change }, view) {
+  const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), position = readBuffer(own, "position"), size = 0.75 * gapOf(position);
   const thing = marker(size);
   const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));
@@ -143,6 +144,7 @@ export default {
     opacity: input(number(), 1, "How solid the items are, from 0 for clear to 1."),
   },
   config: { view: home, color: null },
+  view: ["view"],
   validate: {
     color: union(color(), literal(null)),
     strength: value => typeof value === "number", move: value => value.length === 3,
@@ -162,13 +164,13 @@ export default {
     };
   },
   pixels: [],
-  execute({ inputs, shapes, connected, config, report }) {
+  execute({ inputs, shapes, connected, config }) {
     if (inputs.items === null || lacks(inputs, connected)) return null;
-    const color = connected.includes("color") ? inputs.color : config.color, drawn = isDrawn(shapes.items);
-    const made = arrange({ ...inputs, color }, drawn), { places, items, drawing } = made;
-    if (!drawn) report(() => solid(made, inputs.items, config.view));
-    return places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
+    const { items, drawing } = arrange({ ...inputs, color: colorOf({ inputs, config, connected }) }, isDrawn(shapes.items));
+    return !drawing ? { items } : inputs.items.layers ? { drawing } : { drawing, items };
   },
+  preview: ({ inputs, outputs: { items }, config, connected, shapes }) =>
+    items && !isDrawn(shapes.items) ? solid(items, { ...inputs, color: colorOf({ inputs, config, connected }) }, config.view) : null,
   actions: {
     look: lookAround,
     move({ start, inputs, connected, dx, dy, settled }) {
@@ -183,14 +185,14 @@ export default {
     },
   },
   display(context) {
-    const { ports, report, error } = context, preview = !ports.items.connected, given = preview ? specimen() : ports.items.value;
+    const { ports, preview, error } = context, veiled = !ports.items.connected, given = veiled ? specimen() : ports.items.value;
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { strength } = values;
-    const drawn = preview || isDrawn(ports.items.shape), missing = !given || lacks(values, settings.filter(key => ports[key].connected));
+    const drawn = veiled || isDrawn(ports.items.shape), missing = !given || lacks(values, settings.filter(key => ports[key].connected));
     const made = missing || !drawn ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
-    const told = preview || !given ? null : given.layers ? "Drawing"
+    const told = veiled || !given ? null : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
-    const axes = ["X", "Y", "Z"], used = !preview && drawn ? 2 : 3;
+    const axes = ["X", "Y", "Z"], used = !veiled && drawn ? 2 : 3;
     return [ui.row([
       ui.column([
         ui.ports(ui.readout(told, { width: wide }), { input: "items" }),
@@ -202,7 +204,7 @@ export default {
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
-      instruments.mount(drawn ? flat(made, strength, { preview, locked: ports.move.connected, hold: context.hold }) : solidScreen(report, { error }),
+      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, hold: context.hold }) : solidScreen(preview, { error }),
         {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
     ], { gap: "section", align: "start" })];
   },

@@ -1,4 +1,4 @@
-use super::{Edit, Job, Origin, Replies, Reply, State, Worker};
+use super::{Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     catalog::Kinds,
     files::Failure,
@@ -345,7 +345,6 @@ impl Worker {
                     return;
                 };
                 file.away = false;
-                let mut carried = vec![];
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
                     if let Some((from, to)) = made.moves {
@@ -365,15 +364,7 @@ impl Worker {
                     if made.packages.is_some() {
                         self.package_message = made.packages.map(Err);
                     }
-                    carried = made.carried;
                 }));
-                for (id, key, path) in carried {
-                    self.queue(Edit::Set {
-                        id,
-                        values: [(key, path.into())].into(),
-                        scrub: None,
-                    });
-                }
             }
             _ if number != file.number => {}
             Event::Changed(revision) => {

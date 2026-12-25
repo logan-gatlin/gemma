@@ -12,7 +12,7 @@ use super::{
     surface::Press,
     view::clear_area,
 };
-use gemma::{Graph, Node, NodeGroup, Project, project, words::misread};
+use gemma::{Graph, Node, NodeGroup, Project, Values, project, words::misread};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -233,6 +233,26 @@ fn named_files(node: &Node, display: &Display) -> Vec<(String, bool)> {
     files
 }
 
+pub(super) fn left_behind<'a>(
+    node: &Node,
+    displays: impl Iterator<Item = &'a Display>,
+    (from, to): (&Path, &Path),
+) -> Values {
+    let files = displays.flat_map(|display| named_files(node, display));
+    let left = files.filter_map(|(key, _)| {
+        let path = node
+            .config
+            .get(&key)?
+            .as_str()
+            .filter(|path| !path.is_empty())?;
+        let old = from.join(path);
+        let left = Path::new(path).is_relative() && !to.join(path).exists();
+        let old = old.canonicalize().ok().filter(|_| left)?;
+        Some((key, old.to_str()?.into()))
+    });
+    left.collect()
+}
+
 pub(super) fn make_portable(node: &mut Node, definition: &NodeKind, display: Option<&Display>) {
     node.kind.clone_from(&definition.stem);
     clear_presses(&definition.display.widgets, &mut node.config);
@@ -368,19 +388,14 @@ impl Workspace {
         }
     }
 
-    pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<Vec<Carried>> {
-        let mut carried = vec![];
+    pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<()> {
         for ((node, key), wanted) in &self.files {
             let node = &mut self.graph.nodes[*node];
             if let Some(Value::String(path)) = node.config.get_mut(key) {
-                let now = carry(path, *wanted)?;
-                if now != *path {
-                    carried.push((node.id.clone(), key.clone(), now.clone()));
-                    *path = now;
-                }
+                *path = carry(path, *wanted)?;
             }
         }
-        Ok(carried)
+        Ok(())
     }
 
     pub fn each_file(&mut self, catalog: &Catalog, mut name: impl FnMut(&str, bool) -> String) {
@@ -787,11 +802,8 @@ pub(super) struct Created {
     pub path: PathBuf,
     pub revision: Revision,
     pub moves: Option<(PathBuf, PathBuf)>,
-    pub carried: Vec<Carried>,
     pub packages: Option<String>,
 }
-
-pub(super) type Carried = (String, String, String);
 
 pub(super) enum Event {
     Created(Result<Created, Failure>),
@@ -1095,7 +1107,6 @@ fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure>
     let folders = folder(from).zip(folder(&path));
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),
-        carried: vec![],
         packages: None,
         path,
         revision: Revision {
@@ -1130,9 +1141,8 @@ fn create(
         let root = root.clone();
         workspace.project = None;
         let code = std::mem::take(&mut workspace.code);
-        let mut carried = vec![];
         let copied = home::copy(&root, (&place, &file), &code, |carry| {
-            carried = workspace.carry_files(carry)?;
+            workspace.carry_files(carry)?;
             encode(&workspace)
         });
         let (path, json) = copied.map_err(broken)?;
@@ -1145,7 +1155,6 @@ fn create(
                 .as_ref()
                 .and_then(|(_, to)| Project::restore(to).err()),
             moves,
-            carried,
             path,
             revision: revision(json),
         });
@@ -1210,7 +1219,6 @@ fn create(
         path,
         revision: revision(json),
         moves: None,
-        carried: vec![],
         packages: None,
     })
 }

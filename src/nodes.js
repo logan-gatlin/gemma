@@ -83,15 +83,15 @@ export default ({
         this.read();
         return null;
       } catch (error) {
-        if (!this.#maker && !this.failed) throw error;
-        return this.failed ?? trace(error);
+        if (!this.#maker) throw error;
+        return trace(error);
       }
     }
   }
 
   let finished = 0, now = 0, moment;
-  function enter(step, raw, { clock, data, display = false, cache }) {
-    watch.node = { step, id: step.id, raw, clock, data, display, shut: display, cache, start: now || clocks.wall(), inner: 0 };
+  function enter(step, raw, { clock, data, display = false, cache, draft, look }) {
+    watch.node = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, start: now || clocks.wall(), inner: 0 };
     now = 0;
     watch.beat(2 * step.index + (display ? 2 : 1));
   }
@@ -141,7 +141,7 @@ export default ({
     const frame = watch.node, timed = clocks.leave();
     watch.node = null;
     lists.settle();
-    const { data } = frame ?? {}, progress = data ?? finished;
+    const { data, look } = frame ?? {}, progress = data ?? finished;
     const guilty = frame && clocks.wall() - frame.start - frame.inner - watch.starved >= 0.9 * watch.budget;
     if (!guilty && !seen.has(progress)) {
       seen.add(progress);
@@ -150,17 +150,21 @@ export default ({
     }
     const step = live.plan.get(frame?.id);
     if (!step) throw error;
+    if (look) return keepLook(step, frame, stopped(step, "preview"));
     disable(step, { ...frame, timed });
     data?.expire(step.timeout.error);
+  }
+
+  function stopped({ def: { title } }, part, stuck = false) {
+    const whose = part ? title ? `The ${part} of ${title}` : `This ${part}` : title ?? "This node";
+    const what = stuck ? "never finished, so Gemma had to restart its engine" : `took longer than ${seconds(watch.budget)} and was stopped`;
+    return `${whose} ${what}. It ${part ? "is drawn" : "runs"} again when an input or a setting changes.`;
   }
 
   function disable(step, { display, raw, timed, cache }, stuck = false) {
     const key = display ? "displayTimeout" : "timeout", past = step.past?.[key], now = clocks.wall();
     const wait = stuck ? Infinity : past && now < past.until + past.wait ? 2 * past.wait : 5 * watch.budget;
-    const what = stuck ? "never finished, so Gemma had to restart its engine" : `took longer than ${seconds(watch.budget)} and was stopped`;
-    const { title } = step.def, whose = !display ? title ?? "This node" : title ? "The card of " + title : "This card";
-    const error = `${whose} ${what}. It ${display ? "is drawn" : "runs"} again when an input or a setting changes.`;
-    step[key] = { error, raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
+    step[key] = { error: stopped(step, display && "card", stuck), raw, timed, cache, wait, until: now + wait, moving: false, waiting: false };
   }
 
   function retry(step, key) {
@@ -862,7 +866,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "window", "camera",
+    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -993,6 +997,7 @@ export default ({
       heavy,
       restart = [],
       view = [],
+      preview,
       lasts,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -1017,6 +1022,7 @@ export default ({
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
+    if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
     if (connect !== undefined) {
       if (typeof connect !== "function") fail("connect", "expected a function");
       if (stateful || delay !== undefined) fail("connect", "a node with a live connection can't be stateful or have a delay");
@@ -1069,7 +1075,7 @@ export default ({
     }
     const config = validate(plain);
     definitions.set(kind, {
-      view, hidden, look: sees(seen), sees,
+      view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
       config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, speaker, drives, saves, window, camera, lasts, locals, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
@@ -1611,8 +1617,8 @@ export default ({
       get openLive() { return eyes.open; },
       get report() {
         return value => {
-          const draft = this[DRAFT], late = typeof value === "function", make = () => snapshot(late ? value() : value, "report", true);
-          draft.told = late && !draft.report ? new Undrawn(() => ({ told: make() }), 0) : make();
+          const draft = this[DRAFT];
+          draft.told = snapshot(value, "report", true);
           draft.report?.(draft.told);
         };
       },
@@ -1947,7 +1953,7 @@ export default ({
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
         past: reusable?.past,
-        media: reusable?.media ?? { timed: false, last: null },
+        media: reusable?.media ?? { timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined },
         display: def.display,
         variadic,
         config,
@@ -2085,7 +2091,7 @@ export default ({
       if (strict) throw strictly(step, error);
       const timed = clocks.leave(), text = excuse(draft, error, clock), still = stillWaits(draft.passing, old, tick);
       return { raw, inputs, previous: error?.passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || still) && old ? old.value : emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
+        tracePoints: old?.tracePoints, traced: old?.traced, told: still ? old?.told : undefined, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();
@@ -2459,12 +2465,41 @@ export default ({
     return [value, samples(data)];
   }
 
-  const toldOf = (step, sample) => background.report(step, sample) ?? sample?.told ?? null;
-  const slipOf = told => told instanceof Undrawn && !told.samples ? told.failed ??= told.failure() : null;
-  const slippedOf = told => told instanceof Undrawn && told.failed || null;
-  const reportOf = told => slipOf(told) ? null : told instanceof Undrawn ? told.read().told : told;
+  const reportOf = (step, sample) => background.report(step, sample) ?? (step?.spread.length ? items.toldBy(step, sample?.previous?.state) : sample?.told) ?? null;
+  const lookOf = (step, sample) => !sample || sample.error && !step?.spread.length ? undefined : step?.media.look;
 
-  function wantedIn(id, step, { inputs, value, all }, report, room) {
+  const SHARE = 1 / 8;
+  function keepLook(step, { start, look, draft }, fault = null) {
+    const at = clocks.wall(), took = at - start, cost = Math.min(took, step.media.look?.took ?? 0);
+    step.media.look = { made: null, ...look, fault, at, took, cost, drawn: draft.drawn, late: !!draft.passing };
+  }
+
+  function lookAt(step, { raw, inputs, value }, report, { wait, count }) {
+    const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected } = def;
+    const basis = [config, shapes, connected, inputs, value, report];
+    if (old && !old.late && sameValue(old.basis, basis)) return;
+    const rest = old && !wait ? old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
+    if (clocks.wall() - old?.at < rest) return void (old.late = true);
+    const open = (specs, values) => lists.view(values, (value, name) => hand(specs[name], value));
+    const look = { basis }, start = probe.on ? probe.now() : 0;
+    let fault;
+    enter(step, raw, { clock: moment, draft: { drawn: old?.drawn }, look });
+    try {
+      const made = clocks.within(moment, () => snapshot(preview(Object.freeze({
+        inputs: open(step.wants, inputs), outputs: open(step.outputs, value), config, shapes, connected, report,
+      })) ?? null, "preview", true), () => {});
+      if (!lists.settle(def)) spoiled();
+      look.made = made;
+    } catch (error) {
+      lists.settle();
+      fault = trace(error);
+    }
+    keepLook(step, watch.node, fault);
+    leave(null);
+    if (probe.on) probe.add("preview", id, start);
+  }
+
+  function wantedIn(id, step, { inputs, value, all }, facts, room) {
     const wanted = [], seen = new Set(), { pixels } = step.def;
     const add = (path, room) => handle => {
       if (!handle.texture || seen.has(handle)) return;
@@ -2476,8 +2511,8 @@ export default ({
     for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
       pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length, room)));
     let count = 0;
-    pictures.find(report, ({ texture }) => { if (texture) count++; });
-    pictures.find(report, add("report ", pictures.roomFor(count, room)));
+    pictures.find(facts, ({ texture }) => { if (texture) count++; });
+    pictures.find(facts, add("facts ", pictures.roomFor(count, room)));
     return wanted;
   }
 
@@ -2485,14 +2520,17 @@ export default ({
     const { samples, previews = samples, observed = previews } = live.state;
     items.pick(picks);
     pictures.sweep();
+    const count = visible.filter(id => live.plan.get(id)?.def.preview).length;
     each(visible, id => {
-      const step = live.plan.get(id), pixels = step?.def.pixels;
+      const step = live.plan.get(id), pixels = step?.def.pixels, looks = !!step?.def.preview;
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
-      if (!sample || !pixels) return;
-      const known = old?.pixels === pixels ? old : null, report = reportOf(toldOf(step, sample));
+      if (!sample || !pixels && !looks) return;
+      const known = old?.pixels === pixels ? old : null, report = reportOf(step, sample);
+      if (looks && (!sample.error || step.spread.length)) lookAt(step, sample, report, { wait, count });
+      const preview = lookOf(step, sample)?.made ?? null;
       const room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
-      if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report) return;
-      pictures.follow(id, wantedIn(id, step, sample, report, room), wait, room);
+      if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report && known.preview === preview) return;
+      pictures.follow(id, wantedIn(id, step, sample, [report, preview], room), wait, room);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
         for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
     });
@@ -2521,7 +2559,7 @@ export default ({
         for (const {id} of group) {
           const sample = samples.get(id);
           if (!sample) continue;
-          const error = sample.error ?? faultOf(id) ?? (near.has(id) ? slipOf : slippedOf)(toldOf(live.plan.get(id), sample));
+          const error = sample.error ?? faultOf(id) ?? (near.has(id) ? lookOf(live.plan.get(id), sample)?.fault : null);
           if (error) errors[id] = error;
           for (const port of Object.keys(sample.value)) {
             if (sample.value[port] !== null) flowing.push(id, port);
@@ -2567,24 +2605,24 @@ export default ({
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), told = toldOf(step, sample), report = reportOf(told);
-      const error = sample?.error ?? faultOf(id) ?? slipOf(told);
-      late ||= pictures.late(id) || busy && !step.storage && !step.def.background && !sample.job;
+      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
+      const error = sample?.error ?? faultOf(id) ?? look?.fault ?? null;
+      late ||= pictures.late(id) || !!look?.late || busy && !step.storage && !step.def.background && !sample.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
-          old.report === report && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
+          old.report === report && old.preview === preview && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
         Object.assign(old, { inputs, value, all });
         continue;
       }
-      const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs];
+      const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs], parts = [inputs, value, all, report, preview];
       ports = new Set(groups.flatMap(group => Object.values(group ?? {})));
-      const plain = pictures.isLight(report) && ports.values().every(pictures.isLight);
+      const plain = pictures.isLight(report) && pictures.isLight(preview) && ports.values().every(pictures.isLight);
       const lent = (part, ...how) => lend(part, numbers, () => how);
       let read = pixels;
-      const text = JSON.stringify([inputs, value, all, report], plain ? undefined : function (key, item) {
+      const text = JSON.stringify(parts, plain ? undefined : function (key, item) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
-        else if (report !== null && item === report) read = true;
+        else if (this === parts) read = item === report || item === preview;
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         item = lists.solid(item);
@@ -2607,7 +2645,7 @@ export default ({
           : data instanceof Undrawn && !read ? data : item;
         return "\0" + lent(part, item.texture ? part : item, read, pixels);
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, error, plain, text, media: [...numbers], looks: looks.list });
+      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, preview, error, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
     const contents = [];
@@ -2729,7 +2767,7 @@ export default ({
     clocks.enter(tick, live.hz);
     try {
       const value = Object.freeze(watch.limit(() => step.alone(cache.inputs, null, null, draft), BRIEF, lists.settle));
-      return { step, cache: Object.freeze({ ...cache, value, report: draft.told instanceof Undrawn ? cache.report : draft.told }) };
+      return { step, cache: Object.freeze({ ...cache, value, report: draft.told }) };
     } catch (error) {
       foresees = error?.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT";
       lists.settle();
@@ -2799,7 +2837,7 @@ export default ({
         : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
-    for (const [id, [inputs, value, all, report, tracePoints, delayWindow, busy, item, error], numbers, plain] of rows) {
+    for (const [id, [inputs, value, all, report, preview, tracePoints, delayWindow, busy, item, error], numbers, plain] of rows) {
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
           : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
@@ -2809,7 +2847,7 @@ export default ({
       };
       const read = plain ? item => item : revive;
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), error}),
+        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:read(preview), error}),
         media: numbers,
       });
     }
@@ -2912,7 +2950,7 @@ export default ({
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(toldOf(step, cache)), error: reason(cache?.error ?? faultOf(step.id) ?? slipOf(toldOf(step, cache))),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)),
       windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
     const panel = opened === null ? undefined : { name: opened };
@@ -2989,6 +3027,7 @@ export default ({
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
+          get preview() { return told.preview = facts.preview; },
           get error() { return told.error = facts.error; },
           get windows() { return told.windows = facts.windows; },
           hold(view, fits) {

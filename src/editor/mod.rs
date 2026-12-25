@@ -921,7 +921,7 @@ impl Editor {
             && let Some((from, to)) = moved.take().map(|moved| *moved)
         {
             self.move_drafts(&from, &to, cx);
-            self.history.move_to(&from, &to);
+            self.history.move_to(&from, &to, &self.worker);
         }
         if let Reply::Edited(Edited { returned: true, .. }) = &reply {
             self.history.forget_undone();

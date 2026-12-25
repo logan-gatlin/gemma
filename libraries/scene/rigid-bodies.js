@@ -32,6 +32,7 @@ export default {
   stateful: true,
   pixels: [],
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   inputs: {
     objects: [thingsShape, "The objects that fall and bump."],
@@ -47,12 +48,11 @@ export default {
     objects: [array(union(objectShape, literal(null))), "The objects where they are now."],
     places: [points(places, "place"), "Where each object is now."],
   },
-  execute({ inputs, config: { view }, connected, previous, changed, saveState, simulationHz, report, rest }) {
+  execute({ inputs, connected, previous, changed, saveState, simulationHz, report, rest }) {
     const { objects, obstacles = nothing, forces, gravity, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;
     if (!connected.includes("objects")) {
       saveState(unborn);
       open();
-      if (floor !== null) report(() => ({ ...portrait([sample(floor)], view), floor }));
       rest();
       return null;
     }
@@ -71,15 +71,19 @@ export default {
     if (rests) drop(next.state.world);
     if (rests || reset) rest();
     saveState({ ...next.state, ...rests && { world: null }, frame });
-    report(() => ({ ...portrait([...moved.objects, ...unmoved(solid)].filter(Boolean), view, { box: frame }), floor, count: list.count, walls: walls.count, moving: list.count - still }));
+    report({ frame, count: list.count, walls: walls.count, moving: list.count - still });
     return moved;
+  },
+  preview({ inputs: { obstacles, floor }, outputs: { objects }, config: { view }, connected, report }) {
+    if (!connected.includes("objects")) return floor === null ? null : portrait([sample(floor)], view);
+    return report && portrait([...objects, ...unmoved(obstacles ?? nothing)].filter(Boolean), view, { box: report.frame });
   },
   actions: { look: lookAround, lift: lifted },
   display(context) {
-    const { ports: { objects, obstacles, forces, floor }, report, error } = context, preview = !objects.connected;
+    const { ports: { objects, obstacles, forces, floor }, preview, report, error } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const list = forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [];
-    const screen = solidScreen(report?.view ? report : null, { preview, error, floor: { level: report?.floor, locked: floor.connected } });
+    const screen = solidScreen(preview, { veiled: !objects.connected, error, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([
         told("objects", report?.count >= 0 && plural(report.count, "object")),

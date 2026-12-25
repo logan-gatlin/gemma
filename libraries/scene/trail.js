@@ -38,27 +38,30 @@ export default {
     width: input(number(), 5, "How thick the lines are."),
   },
   config: { view: home },
+  view: ["view"],
   validate: { view: angles },
   outputs: { lines: [linesShape, "The lines, for Render or Object."] },
-  execute({ inputs: { points, duration, width }, config: { view }, connected, previous, saveState, delta, simulationHz, report, rest }) {
+  execute({ inputs: { points, duration, width }, connected, previous, saveState, delta, simulationHz, rest }) {
     if (duration === null || width === null || !connected.includes("points")) {
       saveState(null);
-      if (duration !== null && width !== null) report(() => portrait([sample(duration, width)], view));
       rest();
       return null;
     }
     const span = max(0, min(longest, duration)) * simulationHz, state = previous?.state ?? bare;
     const { lines, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, width), ticks: Math.round(delta * simulationHz) });
     saveState(next);
-    report(() => portrait([lines], view));
     if (!points && !lines.points.length) rest();
     return { lines };
   },
+  preview({ inputs: { duration, width }, outputs, config: { view }, connected }) {
+    const lines = connected.includes("points") || duration === null || width === null ? outputs.lines : sample(duration, width);
+    return lines && portrait([lines], view);
+  },
   actions: { look: lookAround },
   display(context) {
-    const { ports: { points }, report, error } = context;
+    const { ports: { points }, preview, error } = context;
     return [ui.column([
-      ui.ports(solidScreen(report, { preview: !points.connected, error }), { input: "points", output: "lines" }),
+      ui.ports(solidScreen(preview, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
       ui.number("duration", { format: "duration", min: 0, max: longest }),
       ui.number("width", { min: 0, step: 0.1 }),
     ])];

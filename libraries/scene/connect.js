@@ -18,6 +18,7 @@ function chain(length) {
   return last;
 }
 
+const ready = ({ distance, width }, mode) => width !== null && (mode !== "Near" || distance !== null);
 export function connected(elements, { mode, distance, width }) {
   const places = usable(Array.isArray(elements) ? placesOf(elements) : onlyDots(elements)), { length } = places;
   const near = mode === "Near" && distance > 0 && length > 1;
@@ -42,22 +43,20 @@ export default {
   },
   when: { distance: { mode: "Near" } },
   config: { mode: "Near", view: home },
+  view: ["view"],
   validate: { mode: choice(...modes), view: angles },
   outputs: { lines: [linesShape, "The lines, for Render or Object."] },
   pixels: [],
-  execute({ inputs: { points, distance, width }, config: { mode, view }, connected: wired, report }) {
-    if (width === null || mode === "Near" && distance === null) return null;
-    const given = points ?? (wired.includes("points") ? null : sample);
-    if (!given) return null;
-    const lines = connected(given, { mode, distance, width });
-    report(() => portrait([lines], view));
-    return points ? { lines } : null;
+  execute: ({ inputs: { points, ...inputs }, config: { mode } }) => points && ready(inputs, mode) ? { lines: connected(points, { mode, ...inputs }) } : null,
+  preview({ inputs, outputs, config: { mode, view }, connected: wired }) {
+    const lines = wired.includes("points") || !ready(inputs, mode) ? outputs.lines : connected(sample, { mode, ...inputs });
+    return lines && portrait([lines], view);
   },
   actions: { look: lookAround },
   display(context) {
-    const { ports: { points }, report, error } = context;
+    const { ports: { points }, preview, error } = context;
     return [ui.column([
-      ui.ports(solidScreen(report, { preview: !points.connected, error }), { input: "points", output: "lines" }),
+      ui.ports(solidScreen(preview, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
       ui.select("mode", { options: modes }),
       ui.number("distance", { min: 0, step: 1 }),
       ui.number("width", { min: 0, step: 0.1 }),

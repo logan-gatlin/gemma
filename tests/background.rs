@@ -982,23 +982,29 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
 }
 
 #[test]
-fn a_late_report_is_made_when_someone_looks() {
+fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
     let lab = Lab::new();
     let node = "let made = 0;
-        export default { stateful: true, outputs: { n: number() }, pixels: [],
-            execute({ tick, report }) {
-                report(() => { if (tick === 3) throw 'no luck'; return 'made ' + ++made; });
-                return { n: tick };
+        export default { stateful: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, pixels: [],
+            execute({ tick, report }) { report(tick % 2 ? 'odd' : 'even'); return { n: tick }; },
+            preview({ outputs: { n }, config: { side }, report }) {
+                if (n === 3) throw 'no luck';
+                return `${++made} ${n} ${side} ${report}`;
             },
-            display: ({ report, error }) => [ui.field(gp.text(report + ':' + error))] }";
-    let mut live = lab.live(
-        &[("node", node)],
-        json!({"nodes":[{"id":"n","kind":"node"}]}),
-    );
-    for (steps, text) in [(3, "made 1:null"), (1, "null:no luck"), (2, "made 2:null")] {
+            display: ({ preview, error }) => [ui.field(gp.text(preview + ':' + error))] }";
+    let graph = |side: &str| json!({"nodes":[{"id":"n","kind":"node","config":{"side":side}}]});
+    let mut live = lab.live(&[("node", node)], graph("left"));
+    for (steps, side, text) in [
+        (3, "left", "1 2 left even:null"),
+        (0, "left", "1 2 left even:null"),
+        (1, "left", "null:no luck"),
+        (2, "left", "2 5 left odd:null"),
+        (0, "right", "3 5 right odd:null"),
+    ] {
         for _ in 0..steps {
             live.step();
         }
+        live.update(graph(side));
         let frame = look(&mut live.graph, &["n".into()], None);
         let card = frame.displays["n"].to_string();
         assert!(card.contains(text), "{text}: {card}");
