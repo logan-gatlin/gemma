@@ -21,6 +21,11 @@ fn alike(one: &Shape, other: &Shape) -> bool {
     plain(one) && plain(other) || one.accepts(other) && other.accepts(one)
 }
 
+fn letter(name: &str) -> bool {
+    let mut letters = name.chars();
+    letters.next().is_some() && letters.next().is_none()
+}
+
 fn shared<'a>(mut ends: Vec<End<'a>>, word: &str, node: &'a str) -> End<'a> {
     let differ = ends.iter().any(|end| end.word != ends[0].word);
     if ends.is_empty() || differ {
@@ -93,7 +98,7 @@ impl Snapshot {
         };
         let mut needed = spec.inputs.keys();
         let alone = needed.all(|port| (spec.role(port) == Role::Required) == (*port == to.port));
-        let sign = spec.label(true, &to.port).chars().nth(1).is_none();
+        let sign = letter(spec.label(true, &to.port));
         (alone || sign) && (self.output(from)).is_some_and(|given| alike(given, output))
     }
 }
@@ -111,12 +116,18 @@ impl Worker {
         let display = self.previews.displays.get(node);
         let part = display.and_then(|display| display.control(key));
         let own = part.and_then(|part| part.name.clone());
+        let names = display.iter().flat_map(|display| &display.parts);
+        let names = names.filter_map(|part| part.name.as_deref());
+        let sign =
+            own.as_deref().is_some_and(letter) && names.filter(|name| letter(name)).count() == 1;
+        let own = own.filter(|_| !sign);
         let spec = self.snapshot.interfaces.get(node);
         let source = || {
             let mut inputs = spec?.inputs.keys();
             let needs =
                 inputs.any(|port| spec.is_some_and(|spec| spec.role(port) == Role::Required));
-            let gives = own.is_none() && !needs && part.is_some_and(|part| !part.sets.is_empty());
+            let gives =
+                own.is_none() && (sign || !needs) && part.is_some_and(|part| !part.sets.is_empty());
             let end = gives.then(|| {
                 let mut wires = self.snapshot.wires(|from| from.node == *node);
                 wires.find_map(|wire| self.snapshot.end(wire, &mut vec![node]))

@@ -43,6 +43,7 @@ const HEAD: f32 = 28.;
 const STRIP_PAD: f32 = 7.;
 const LOOSE: f32 = 0.9;
 const GROWTH: f32 = 2.;
+const FULL: &str = "No room left";
 const LANDING: u32 = 0x6f777a;
 
 struct Coming {
@@ -63,6 +64,12 @@ struct Flow {
     plate: Plate,
 }
 
+struct Hold {
+    corner: Pos,
+    view: gpui::Size<Pixels>,
+    scale: f32,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::editor) struct Tow {
     at: Pixels,
@@ -76,6 +83,7 @@ pub(in crate::editor) struct Slab {
     open: Slide,
     corner: Pos,
     scale: f32,
+    hold: Option<Hold>,
     seen: f32,
     case: Option<Slot<Case>>,
     pieces: HashMap<Target, Slot<Piece>>,
@@ -116,6 +124,7 @@ impl Default for Slab {
             open: Slide::rest(0.),
             corner: Pos::default(),
             scale: 1.,
+            hold: None,
             seen: 0.,
             case: None,
             pieces: HashMap::new(),
@@ -671,6 +680,7 @@ impl Editor {
             control.cell.h = rows.unwrap_or(control.cell.h);
         }
         self.plate.tidy();
+        self.slab.hold = None;
         self.save_workspace(cx);
         cx.notify();
     }
@@ -697,13 +707,15 @@ impl Editor {
 
     fn landing(&self, at: Pos) -> Option<Landing> {
         let Target { node, key } = self.slab.lifted.as_ref()?;
-        self.plate.landing(node, key, self.on_plate(at))
+        let most = self.plate_most();
+        self.plate.landing(node, key, self.on_plate(at), most)
     }
 
     fn shown_plate(&self) -> &Plate {
         let entry = self.controls.entry.as_ref();
         let heads = entry.is_some_and(|entry| matches!(entry.target, Input::Heading(_)));
-        let draft = self.slab.draft.as_ref().filter(|_| heads);
+        let draft = self.slab.draft.as_ref();
+        let draft = draft.filter(|_| heads || self.slab.lifted.is_some());
         let flow = self.slab.flow.as_ref().map(|flow| &flow.plate);
         flow.or(draft).unwrap_or(&self.plate)
     }
@@ -719,7 +731,16 @@ impl Editor {
         Some(Fit::of(&layout).rows(wide))
     }
 
-    fn lay_plate(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, f32) {
+    fn plate_most(&self) -> [u16; 2] {
+        let view = self.viewport.size().filter(|_| self.slab.flow.is_none());
+        Plate::most(view.map_or([f32::INFINITY; 2], |view| {
+            let frame = Frame::of(view);
+            let scale = frame.scale(&self.plate);
+            [frame.across, frame.down].map(|v| v / scale)
+        }))
+    }
+
+    fn lay_plate(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, Pos) {
         let frame = Frame::of(view);
         let Frame {
             across,
@@ -746,6 +767,9 @@ impl Editor {
             }));
         } else {
             self.slab.flow = None;
+            if let Some(Target { node, key }) = &self.slab.lifted {
+                self.slab.draft = Some(self.plate.roomy(node, key, self.plate_most()));
+            }
         }
         let laid = self.shown_plate();
         let [width, height] = laid.size();
@@ -757,12 +781,23 @@ impl Editor {
         let most = (height * scale - down).max(0.);
         self.slab.scroll.turn(most, down + 2. * edge, now);
         self.slab.most = most;
-        let top = if most > 0. {
-            edge - self.slab.scroll.at(now)
+        let room = point(across - width * scale, down - height * scale);
+        let first = pos(edge, BAR + edge);
+        let same = |hold: &Hold| hold.view == view && hold.scale == scale && most <= 0.;
+        let hold = self.slab.hold.take().filter(same);
+        let corner = if most > 0. {
+            first + pos(room.x * 0.5, -self.slab.scroll.at(now))
         } else {
-            edge + (down - height * scale) * 0.5
+            let far = hold.map_or(pos(room.x, room.y) * 0.5, |hold| hold.corner - first);
+            let within = |v: Pixels, most: f32| px(f32::from(v).clamp(0., most.max(0.)));
+            first + point(within(far.x, room.x), within(far.y, room.y))
         };
-        (scale, BAR + top)
+        self.slab.hold = Some(Hold {
+            corner,
+            view,
+            scale,
+        });
+        (scale, corner)
     }
 
     fn take_metal(&mut self, at: Pos) {
@@ -793,7 +828,7 @@ impl Editor {
 
     fn set_piece(&mut self, at: Pos, cx: &mut Context<Self>) {
         let [x, y] = self.on_plate(at);
-        let [width, height] = self.plate.size();
+        let [width, height] = self.shown_plate().size();
         let inside = (0. ..width).contains(&x) && (0. ..height).contains(&y);
         if let Some(landing) = self.landing(at) {
             let target = self.slab.lifted.take().unwrap();
@@ -858,8 +893,13 @@ impl Editor {
             let size = [coming.wide, Fit::of(&layout).rows(coming.wide)];
             let (node, key) = (node.clone(), key.clone());
             if own.is_some() {
-                let resize = |plate: &mut Plate| plate.resize(&node, &key, size);
-                self.change_plate("resize", &coming.target, resize, cx);
+                match self.plate.resized(&node, &key, size, self.plate_most()) {
+                    Some(next) => {
+                        let resize = |plate: &mut Plate| *plate = next;
+                        self.change_plate("resize", &coming.target, resize, cx);
+                    }
+                    None => self.refuse(FULL),
+                }
             } else {
                 let put = |plate: &mut Plate| plate.put(&node, &key, size);
                 self.change_plate("add to panel", &coming.target, put, cx);
@@ -893,14 +933,13 @@ impl Editor {
         let shown = self.slab.open.at(now);
         if shown <= 0. {
             self.slab.seen = 0.;
+            self.slab.hold = None;
             self.slab.case = None;
             self.slab.pieces.clear();
             return None;
         }
-        let (scale, top) = self.lay_plate(view, now);
-        let [width, _] = self.shown_plate().size();
-        let left = (f32::from(view.width) - width * scale) * 0.5;
-        let corner = whole(pos(left, top), window);
+        let (scale, corner) = self.lay_plate(view, now);
+        let corner = whole(corner, window);
         if self.slab.scroll.moving(now) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
@@ -1273,14 +1312,12 @@ impl Editor {
         let Some((_, control)) = self.plate.get(node, key) else {
             return false;
         };
-        let (Some(high), Some(view)) = (self.piece_rows(control, wide), self.viewport.size())
-        else {
-            return false;
-        };
-        let mut plate = self.plate.clone();
-        plate.resize(node, key, [wide, high]);
-        let frame = Frame::of(view);
-        frame.scale(&plate) >= frame.scale(&self.plate)
+        let high = self.piece_rows(control, wide);
+        let next = high.and_then(|high| {
+            let most = self.plate_most();
+            self.plate.resized(node, key, [wide, high], most)
+        });
+        next.is_some()
     }
 
     fn piece_choices(&self, target: &Target, title: bool) -> Vec<Choice> {
@@ -1307,7 +1344,7 @@ impl Editor {
         };
         let less = wide == 4 && most == 4 || wide == 2 && face.is_some_and(slim);
         let sized = |wide, name| Choice::new(Item::Size(target.clone(), wide), name);
-        let full = |wide| (!self.has_room(target, wide)).then(|| "No room left".to_owned());
+        let full = |wide| (!self.has_room(target, wide)).then(|| FULL.to_owned());
         let mut list = vec![
             self.mount_choice(target),
             rename,

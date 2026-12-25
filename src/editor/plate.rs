@@ -10,18 +10,24 @@ const SIDE: f32 = 2.;
 const MARGIN: f32 = 22.;
 const FOOT: f32 = 22.;
 const BEND: f32 = 9.;
+const NEARLY: f32 = 0.001;
+const WIDEST: u16 = 8;
+const SHAPE: f32 = 1.6;
+const EVEN: u32 = 2;
+const TOGETHER: u16 = 4;
+const EMPTY: [u16; 2] = [2, 12];
 const SIZES: [[u16; 2]; 8] = [
-    [2, 12],
+    EMPTY,
     [3, 12],
     [4, 14],
     [4, 18],
     [5, 20],
     [6, 21],
     [7, 25],
-    [8, 30],
+    [WIDEST, 30],
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "[u16; 4]", into = "[u16; 4]")]
 pub(super) struct Cell {
     pub x: u16,
@@ -43,6 +49,10 @@ impl From<Cell> for [u16; 4] {
 }
 
 impl Cell {
+    fn span(self) -> u16 {
+        self.w.div_ceil(2)
+    }
+
     fn right(self) -> u32 {
         u32::from(self.x) + u32::from(self.w)
     }
@@ -132,28 +142,19 @@ enum Change {
     Join(usize),
 }
 
-fn orders(count: usize) -> Vec<Vec<usize>> {
-    let mut orders = vec![vec![]];
-    for next in 0..count {
-        let seats = |order: Vec<usize>| {
-            (0..=order.len()).map(move |at| {
-                let mut order = order.clone();
-                order.insert(at, next);
-                order
-            })
-        };
-        orders = orders.into_iter().flat_map(seats).collect();
-    }
-    orders
+struct Block {
+    zone: usize,
+    wide: u16,
+    high: u16,
+    cells: Vec<Cell>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub(super) struct Plate {
-    step: usize,
     pub zones: Vec<Zone>,
     #[serde(skip)]
-    flow: Option<[u16; 2]>,
+    spare: [u16; 2],
 }
 
 fn room(step: usize) -> [u16; 2] {
@@ -162,32 +163,102 @@ fn room(step: usize) -> [u16; 2] {
     [columns, rows.saturating_add(more.min(9999) as u16 * 4)]
 }
 
-impl Plate {
-    fn limit(&self) -> [u16; 2] {
-        self.flow.unwrap_or_else(|| room(self.step))
-    }
+fn extent(frame: [u16; 2]) -> [f32; 2] {
+    let [columns, rows] = frame.map(f32::from);
+    [columns * PITCH + 2. * SIDE, TOP + rows * UNIT - GAP + FOOT]
+}
 
-    pub fn grow(&mut self) {
-        let reach = |[right, end]: [u32; 2], (_, cell): (usize, Cell)| {
-            [right.max(cell.right()), end.max(cell.end())]
+fn highest(ends: &[u16]) -> u16 {
+    ends.iter().copied().max().unwrap_or(0)
+}
+
+fn shared(base: &[u16], blocks: &[Block]) -> Vec<Vec<usize>> {
+    let count = blocks.len();
+    let mut costs = vec![vec![u64::MAX; count + 1]; base.len() + 1];
+    let mut starts = vec![vec![0; count + 1]; base.len() + 1];
+    costs[0][0] = 0;
+    for (column, base) in base.iter().enumerate() {
+        for start in 0..=count {
+            let before = costs[column][start];
+            let mut high = u64::from(*base);
+            for end in start..=count {
+                let cost = before.saturating_add(high * high);
+                if cost < costs[column + 1][end] {
+                    costs[column + 1][end] = cost;
+                    starts[column + 1][end] = start;
+                }
+                high += blocks.get(end).map_or(0, |block| u64::from(block.high));
+            }
+        }
+    }
+    let mut end = count;
+    let mut shares: Vec<Vec<usize>> = (1..=base.len())
+        .rev()
+        .map(|column| {
+            let start = starts[column][end];
+            (start..std::mem::replace(&mut end, start)).collect()
+        })
+        .collect();
+    shares.reverse();
+    shares
+}
+
+fn evened(shares: &mut [Vec<usize>], base: &[u16], blocks: &[Block]) {
+    let high = |at: usize| i64::from(blocks[at].high);
+    let ends = shares.iter().zip(base).map(|(share, base)| {
+        let blocks = share.iter().map(|at| high(*at));
+        i64::from(*base) + blocks.sum::<i64>()
+    });
+    let mut ends: Vec<_> = ends.collect();
+    loop {
+        let (Some(most), Some(least)) = (ends.iter().max(), ends.iter().min()) else {
+            return;
         };
-        let [right, end] = self.blocks().fold([0, 0], reach);
-        let mut steps = self.step..self.step.saturating_add(9999);
-        let holds = |step: &usize| {
-            let [columns, rows] = room(*step).map(u32::from);
-            right <= 2 * columns && end <= rows
+        if most - least <= i64::from(EVEN) {
+            return;
+        }
+        let (mut most, mut best) = (0, None);
+        for (from, share) in shares.iter().enumerate() {
+            for (to, other) in shares.iter().enumerate().filter(|(to, _)| *to != from) {
+                let back = std::iter::once(None).chain((0..other.len()).map(Some));
+                for (at, back) in back.flat_map(|back| (0..share.len()).map(move |at| (at, back))) {
+                    let way = high(share[at]) - back.map_or(0, |back| high(other[back]));
+                    let gain = way * (ends[from] - ends[to] - way);
+                    if gain > most {
+                        (most, best) = (gain, Some((way, [from, to], at, back)));
+                    }
+                }
+            }
+        }
+        let Some((way, [from, to], at, back)) = best else {
+            return;
         };
-        self.step = steps.find(holds).unwrap_or(self.step);
+        let moved = shares[from].remove(at);
+        if let Some(back) = back {
+            let other = std::mem::replace(&mut shares[to][back], moved);
+            shares[from].push(other);
+        } else {
+            shares[to].push(moved);
+        }
+        ends[from] -= way;
+        ends[to] += way;
+    }
+}
+
+impl Plate {
+    fn reach(&self) -> [u16; 2] {
+        self.blocks().fold([0, 0], |[columns, rows], (_, cell)| {
+            let right = cell.right().div_ceil(2) as u16;
+            [columns.max(right), rows.max(cell.end() as u16)]
+        })
     }
 
     fn frame(&self) -> [u16; 2] {
-        if self.flow.is_none() {
-            return self.limit();
+        if self.is_empty() {
+            return EMPTY;
         }
-        let reach = |[columns, rows]: [u32; 2], (_, cell): (usize, Cell)| {
-            [columns.max(cell.right().div_ceil(2)), rows.max(cell.end())]
-        };
-        self.blocks().fold([1, 1], reach).map(|n| n as u16)
+        let ([columns, rows], [wide, high]) = (self.reach(), self.spare);
+        [columns.max(wide), rows.max(high)]
     }
 
     pub fn flowed(&self, columns: u16, tall: &[u16]) -> Self {
@@ -199,8 +270,7 @@ impl Plate {
                 (control.cell.w, control.cell.h) = (2, *tall);
             }
         }
-        let packed = plate.packed(&self.order(), 3., [columns, u16::MAX]);
-        packed.unwrap_or(plate)
+        plate.arranged(columns).unwrap_or(plate)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -245,7 +315,9 @@ impl Plate {
     pub fn validate(&self) -> Result<(), String> {
         let cells: Vec<_> = self.zones.iter().flat_map(Zone::cells).collect();
         let fits = |cell: &Cell| {
-            matches!((cell.w, cell.x % 2), (1, _) | (2 | 4, 0)) && cell.h > 0 && self.holds(*cell)
+            matches!((cell.w, cell.x % 2), (1, _) | (2 | 4, 0))
+                && cell.h > 0
+                && cell.right() <= 2 * u32::from(WIDEST)
         };
         let apart = |(i, cell): (usize, &Cell)| !cells[..i].iter().any(|other| other.hits(*cell));
         if !cells.iter().all(fits) || !cells.iter().enumerate().all(apart) {
@@ -278,19 +350,56 @@ impl Plate {
         self.settle();
     }
 
+    fn sorted(&mut self) -> Vec<&mut Cell> {
+        let cells = self.zones.iter_mut().flat_map(|zone| {
+            let controls = zone.controls.iter_mut().map(|control| &mut control.cell);
+            zone.titles.iter_mut().chain(controls)
+        });
+        let mut cells: Vec<_> = cells.collect();
+        cells.sort_by_key(|cell| cell.y);
+        cells
+    }
+
     fn push(&mut self, place: Cell) {
-        let mut next = vec![(None, place)];
-        while let Some((own, place)) = next.pop() {
-            let cells = self.zones.iter_mut().flat_map(|zone| {
-                let controls = zone.controls.iter_mut().map(|control| &mut control.cell);
-                zone.titles.iter_mut().chain(controls)
-            });
-            for (at, cell) in cells.enumerate() {
-                if own != Some(at) && cell.hits(place) {
-                    cell.y = place.y + place.h;
-                    next.push((Some(at), *cell));
-                }
+        let mut fixed = vec![place];
+        for cell in self.sorted() {
+            while let Some(hit) = fixed.iter().find(|fixed| fixed.hits(*cell)) {
+                cell.y = hit.y + hit.h;
             }
+            fixed.push(*cell);
+        }
+    }
+
+    fn pull(&mut self, mut hole: Cell) {
+        while hole.y > 0 {
+            let above = Cell {
+                y: hole.y - 1,
+                h: 1,
+                ..hole
+            };
+            if !self.free(above) {
+                break;
+            }
+            (hole.y, hole.h) = (above.y, hole.h + 1);
+        }
+        let mut cells = self.sorted();
+        for at in 0..cells.len() {
+            let mut cell = *cells[at];
+            if cell.y < hole.y + hole.h || !cell.over(hole) {
+                continue;
+            }
+            for _ in 0..hole.h {
+                let up = Cell {
+                    y: cell.y - 1,
+                    ..cell
+                };
+                let mut others = cells.iter().enumerate().filter(|(other, _)| *other != at);
+                if others.any(|(_, other)| other.hits(up)) {
+                    break;
+                }
+                cell = up;
+            }
+            *cells[at] = cell;
         }
     }
 
@@ -323,7 +432,6 @@ impl Plate {
                     self.zones[zone].titles.push(place);
                 }
             }
-            self.grow();
         }
         self.settle();
     }
@@ -339,7 +447,6 @@ impl Plate {
             ..cell
         });
         self.zones[zone].controls[at].cell.h = h;
-        self.grow();
     }
 
     pub fn clear(&mut self, zone: usize) {
@@ -368,9 +475,6 @@ impl Plate {
                 zone.titles.truncate(1);
             }
         }
-        if self.zones.is_empty() {
-            self.step = 0;
-        }
     }
 
     pub fn put(&mut self, node: &str, key: &str, [w, h]: [u16; 2]) {
@@ -379,7 +483,13 @@ impl Plate {
             self.zones.push(Zone::default());
             self.zones.len() - 1
         });
-        let cell = self.seat(zone, w, h);
+        let [columns, rows] = self.reach();
+        let sizes = (0..).map(room);
+        let mut sizes = sizes.skip_while(|size| size[0] < columns || size[1] < rows);
+        let cell = sizes.find_map(|size| self.place(zone, w, h, size, TOGETHER));
+        let Some(cell) = cell else {
+            return;
+        };
         self.zones[zone].controls.push(Control {
             node: node.into(),
             key: key.into(),
@@ -388,47 +498,95 @@ impl Plate {
         });
     }
 
-    fn seat(&mut self, zone: usize, w: u16, h: u16) -> Cell {
-        loop {
-            if let Some(cell) = self.place(zone, w, h, 1.) {
-                return cell;
-            }
-            self.step += 1;
-        }
-    }
-
-    fn place(&mut self, zone: usize, w: u16, h: u16, slack: f32) -> Option<Cell> {
+    fn place(&mut self, zone: usize, w: u16, h: u16, most: [u16; 2], more: u16) -> Option<Cell> {
         if let Some(cell) = self.pair(zone, w, h) {
             return Some(cell);
         }
-        let fit = self.fit(zone, w, h, slack)?;
+        let fit = self.fit(zone, w, h, most, more)?;
         self.zones[zone].titles.extend(fit.title);
         Some(fit.cell)
     }
 
-    pub fn resize(&mut self, node: &str, key: &str, [w, h]: [u16; 2]) {
-        let Some((zone, at)) = self.find(node, key) else {
-            return;
-        };
-        let mut control = self.zones[zone].controls.remove(at);
-        let Cell { x, y, .. } = control.cell;
-        let x = if w == 1 { x } else { x - x % 2 };
-        let cell = Cell { x, y, w, h };
-        let stays = self.holds(cell) && self.free(cell);
-        control.cell = if stays {
-            cell
+    pub fn resized(&self, node: &str, key: &str, [w, h]: [u16; 2], most: [u16; 2]) -> Option<Self> {
+        let (own, at) = self.find(node, key)?;
+        let mut plate = self.clone();
+        let mut control = plate.zones[own].controls.remove(at);
+        let old = control.cell;
+        let last = 2 * most[0].checked_sub(w.div_ceil(2))?;
+        let x = if w == 1 {
+            old.x
         } else {
-            let own = &mut self.zones[zone];
-            if own.controls.is_empty() {
-                own.titles.clear();
-            }
-            self.seat(zone, w, h)
+            last.min(old.x - old.x % 2)
         };
-        self.zones[zone].controls.insert(at, control);
-        self.settle();
+        control.cell = Cell { x, y: old.y, w, h };
+        plate.push(control.cell);
+        let mut fallen = vec![];
+        for (at, zone) in plate.zones.iter_mut().enumerate() {
+            let low = |cell: Cell| cell.end() > u32::from(most[1]);
+            if zone.controls.iter().any(|control| low(control.cell)) {
+                let falls = zone
+                    .controls
+                    .extract_if(.., |control| at != own || low(control.cell));
+                fallen.extend(falls.map(|control| (at, control)));
+                if at != own {
+                    zone.titles.clear();
+                }
+            }
+        }
+        plate.zones[own].controls.push(control);
+        let wide = w.max(2);
+        if old.w > wide {
+            plate.pull(Cell {
+                x: x + wide,
+                w: old.w - wide,
+                ..old
+            });
+        }
+        if old.h > h {
+            plate.pull(Cell {
+                x,
+                y: old.y + h,
+                w: wide,
+                h: old.h - h,
+            });
+        }
+        fallen.sort_by_key(|(_, Control { cell, .. })| (cell.x / 2, cell.y, cell.x));
+        for (zone, mut control) in fallen {
+            control.cell = plate.place(zone, control.cell.w, control.cell.h, most, 0)?;
+            plate.zones[zone].controls.push(control);
+        }
+        for (zone, old) in plate.zones.iter_mut().zip(&self.zones) {
+            zone.controls.sort_by_key(|control| {
+                let mut old = old.controls.iter();
+                old.position(|old| old.node == control.node && old.key == control.key)
+            });
+        }
+        plate.settle();
+        let [columns, rows] = plate.reach();
+        (columns <= most[0] && rows <= most[1]).then_some(plate)
     }
 
-    pub fn landing(&self, node: &str, key: &str, [x, y]: [f32; 2]) -> Option<Landing> {
+    fn berth(&self, cell: Cell, most: [u16; 2]) -> [u16; 2] {
+        let [columns, rows] = self.reach();
+        let wide = most[0].min(columns + cell.span()).max(columns);
+        [wide, most[1].min(rows + cell.h).max(rows)]
+    }
+
+    pub fn roomy(&self, node: &str, key: &str, most: [u16; 2]) -> Self {
+        let cell = self.get(node, key).map(|(_, control)| control.cell);
+        Self {
+            spare: cell.map_or([0; 2], |cell| self.berth(cell, most)),
+            ..self.clone()
+        }
+    }
+
+    pub fn landing(
+        &self,
+        node: &str,
+        key: &str,
+        [x, y]: [f32; 2],
+        most: [u16; 2],
+    ) -> Option<Landing> {
         let (zone, at) = self.find(node, key)?;
         let mut rest = self.clone();
         let Cell { w, h, .. } = rest.zones[zone].controls.remove(at).cell;
@@ -442,7 +600,7 @@ impl Plate {
         let wanted = (y - UNIT / 2. - TOP) / UNIT;
         let reach = f32::from(h.max(4)) / 2. + 0.5;
         let lone = rest.lowest(x - x % 2, w.max(2)).is_none();
-        let [_, rows] = self.limit();
+        let [columns, rows] = self.berth(own, most);
         let head = if rest.zones[zone].controls.is_empty() {
             rest.zones[zone].head()
         } else {
@@ -452,7 +610,7 @@ impl Plate {
         let places = (first..=rows.checked_sub(h)?).filter_map(|y| {
             let cell = Cell { x, y, ..own };
             let far = (f32::from(y) - wanted).abs();
-            if far > reach || !rest.holds(cell) {
+            if far > reach || cell.right() > 2 * u32::from(columns) {
                 return None;
             }
             let change = if lone {
@@ -526,96 +684,113 @@ impl Plate {
         order
     }
 
+    fn halves(&self) -> u32 {
+        let cells = self.blocks().map(|(_, cell)| cell);
+        cells
+            .map(|cell| u32::from(cell.w) * u32::from(cell.h))
+            .sum()
+    }
+
     pub fn tidy(&mut self) {
-        const TRIED: usize = 5;
-        let count = self.zones.len();
-        let orders = if count <= TRIED {
-            orders(count)
-        } else {
-            vec![(0..count).collect()]
+        let cost = |plate: &Self| {
+            let ([columns, rows], [width, height]) = (plate.frame(), plate.size());
+            let whole = 2 * u32::from(columns) * u32::from(rows);
+            let empty = 1. - plate.halves() as f32 / whole as f32;
+            (width / height / SHAPE).ln().abs() + empty
         };
-        let mut steps = 0..self.step + 9999;
-        let first = steps.find_map(|step| Some((step + 1, self.tidied(&orders, step)?)));
-        let Some((next, first)) = first else {
-            return;
-        };
-        let both = [Some(first), self.tidied(&orders, next)];
-        let best = both
-            .into_iter()
-            .flatten()
-            .min_by(|(a, _), (b, _)| a.total_cmp(b));
-        if let Some((_, plate)) = best {
+        let plates = (1..=WIDEST).filter_map(|columns| self.arranged(columns));
+        let plates = plates.map(|plate| (cost(&plate), plate));
+        if let Some((_, plate)) = plates.min_by(|(a, _), (b, _)| a.total_cmp(b)) {
             *self = plate;
         }
     }
 
-    fn tidied(&self, orders: &[Vec<usize>], step: usize) -> Option<(f32, Self)> {
-        let ([columns, most], seen) = (room(step), self.order());
-        let halves = |cell: Cell| u32::from(cell.w) * u32::from(cell.h);
-        let halves: u32 = self.controls().map(|control| halves(control.cell)).sum();
-        let least = halves.div_ceil(2 * u32::from(columns)).max(2) as u16;
-        let mut best: Option<(f32, Self)> = None;
-        for order in orders {
-            let far = order.iter().enumerate().map(|(i, zone)| i.abs_diff(*zone));
-            let far = far.sum::<usize>() as f32;
-            let order: Vec<_> = order.iter().map(|i| seen[*i]).collect();
-            for (slack, rows) in [0.4, 4., 30.]
-                .into_iter()
-                .flat_map(|slack| (least..=most).map(move |rows| (slack, rows)))
-            {
-                let Some(plate) = self.packed(&order, slack, [columns, rows]) else {
-                    continue;
-                };
-                let tops = (0..self.zones.len()).map(|zone| plate.tops(zone).len());
-                let tops = tops.sum::<usize>() as f32;
-                let cost = step as f32 + 0.3 * tops + 0.03 * far + 0.02 * f32::from(rows);
-                if best.as_ref().is_none_or(|(least, _)| cost < *least) {
-                    best = Some((cost, plate));
-                }
+    fn block(&self, zone: usize, wide: u16) -> Block {
+        let Zone { controls, .. } = &self.zones[zone];
+        let mut order: Vec<_> = (0..controls.len()).collect();
+        order.sort_by_key(|at| {
+            let Cell { x, y, .. } = controls[*at].cell;
+            (x / 2, y, x)
+        });
+        let mut ends = vec![self.zones[zone].head(); usize::from(wide)];
+        let mut cells = vec![Cell::default(); controls.len()];
+        let mut half: Option<Cell> = None;
+        for at in order {
+            let Cell { w, h, .. } = controls[at].cell;
+            if let Some(left) = half.take_if(|left| w == 1 && left.h >= h) {
+                let x = left.x + 1;
+                cells[at] = Cell { x, h, ..left };
+                continue;
+            }
+            let span = usize::from(controls[at].cell.span());
+            let low = |start: usize| highest(&ends[start..start + span]);
+            let start = (0..=usize::from(wide) - span).min_by_key(|start| low(*start));
+            let start = start.unwrap_or(0);
+            let (x, y) = (2 * start as u16, low(start));
+            ends[start..start + span].fill(y + h);
+            cells[at] = Cell { x, y, w, h };
+            if w == 1 {
+                half = Some(cells[at]);
             }
         }
-        let (cost, plate) = best?;
-        let flow = None;
-        Some((
-            cost,
-            Self {
-                step,
-                flow,
-                ..plate
-            },
-        ))
+        let high = highest(&ends);
+        Block {
+            zone,
+            wide,
+            high,
+            cells,
+        }
     }
 
-    fn packed(&self, order: &[usize], slack: f32, limit: [u16; 2]) -> Option<Self> {
+    fn arranged(&self, columns: u16) -> Option<Self> {
+        let even = self.halves().div_ceil(2 * u32::from(columns));
+        let blocks = self.order().into_iter().map(|zone| {
+            let controls = self.zones[zone].controls.iter();
+            let least = controls.map(|control| control.cell.span()).max()?;
+            let mut tries = (least..=columns).map(|wide| self.block(zone, wide));
+            let fits = |block: &Block| 2 * u32::from(block.high) <= 3 * even;
+            let last = || (least <= columns).then(|| self.block(zone, columns));
+            tries.find(fits).or_else(last)
+        });
+        let blocks: Vec<_> = blocks.collect::<Option<_>>()?;
+        let (wide, narrow): (Vec<_>, Vec<_>) = blocks.into_iter().partition(|block| block.wide > 1);
         let mut plate = self.clone();
-        plate.flow = Some(limit);
-        for zone in &mut plate.zones {
-            zone.titles.clear();
-            zone.controls.clear();
+        let mut ends = vec![0; usize::from(columns)];
+        for block in &wide {
+            let span = usize::from(block.wide);
+            let low = |start: usize| highest(&ends[start..start + span]);
+            let start = (0..=ends.len() - span).min_by_key(|start| low(*start));
+            let start = start.unwrap_or(0);
+            let y = low(start);
+            ends[start..start + span].fill(y + block.high);
+            plate.set(block, start as u16, y);
         }
-        for &zone in order {
-            let mut controls: Vec<_> = self.zones[zone].controls.iter().collect();
-            controls.sort_by_key(|Control { cell, .. }| (cell.x / 2, cell.y, cell.x));
-            for control in controls {
-                let cell = plate.place(zone, control.cell.w, control.cell.h, slack)?;
-                let control = Control {
-                    cell,
-                    ..control.clone()
-                };
-                plate.zones[zone].controls.push(control);
+        let mut shares = shared(&ends, &narrow);
+        evened(&mut shares, &ends, &narrow);
+        for (column, (mut share, end)) in shares.into_iter().zip(&mut ends).enumerate() {
+            share.sort_unstable();
+            for block in share.into_iter().map(|at| &narrow[at]) {
+                plate.set(block, column as u16, *end);
+                *end += block.high;
             }
-            let known = |control: &Control| {
-                let mut known = self.zones[zone].controls.iter();
-                known.position(|other| other.node == control.node && other.key == control.key)
-            };
-            plate.zones[zone].controls.sort_by_key(known);
         }
         Some(plate)
     }
 
-    fn holds(&self, cell: Cell) -> bool {
-        let [columns, rows] = self.limit().map(u32::from);
-        cell.right() <= 2 * columns && cell.end() <= rows
+    fn set(&mut self, block: &Block, column: u16, row: u16) {
+        let zone = &mut self.zones[block.zone];
+        for (control, cell) in zone.controls.iter_mut().zip(&block.cells) {
+            let (x, y) = (cell.x + 2 * column, cell.y + row);
+            control.cell = Cell { x, y, ..*cell };
+        }
+        let title = Cell {
+            x: 2 * column,
+            y: row,
+            w: 2 * block.wide.min(2),
+            h: 1,
+        };
+        zone.titles.clear();
+        zone.titles.extend(zone.name.is_some().then_some(title));
     }
 
     fn blocks(&self) -> impl Iterator<Item = (usize, Cell)> {
@@ -670,12 +845,17 @@ impl Plate {
         self.above(column, row).or_else(first)
     }
 
-    fn fit(&self, zone: usize, w: u16, h: u16, slack: f32) -> Option<Fit> {
-        let [columns, rows] = self.limit();
+    fn fit(
+        &self,
+        zone: usize,
+        w: u16,
+        h: u16,
+        [columns, rows]: [u16; 2],
+        more: u16,
+    ) -> Option<Fit> {
         let head = self.zones[zone].head();
         let begun = !self.zones[zone].controls.is_empty();
-        let used = self.blocks().map(|(_, cell)| cell.right()).max();
-        let used = used.unwrap_or(0).div_ceil(2) as u16;
+        let [used, _] = self.reach();
         let wide = w.div_ceil(2);
         let fits = (0..=columns.checked_sub(wide)?).filter_map(|column| {
             let low = self.lowest(2 * column, 2 * wide);
@@ -686,22 +866,18 @@ impl Plate {
             let mut sides = [left, right].into_iter().flatten();
             let beside = low.is_none() && sides.any(|side| self.owner(side, 0) == Some(zone));
             let y = if below { row } else { row + head };
+            let rows = if below { rows + more } else { rows };
             if u32::from(y) + u32::from(h) > u32::from(rows) {
                 return None;
             }
             let cost = match (below, beside, begun, low) {
                 (true, ..) => 0.,
                 (_, true, ..) => 0.5,
-                (_, _, true, _) => slack,
+                (_, _, true, _) => 1.,
                 (_, _, _, Some(_)) => 0.,
                 _ => 0.3,
             };
-            let deep = if rows == u16::MAX {
-                f32::from(y) / 12.
-            } else {
-                0.
-            };
-            let cost = cost + deep + 0.02 * f32::from(column);
+            let cost = cost + f32::from(y) / 12. + 0.02 * f32::from(column);
             let cost = cost + if column > used { 5. } else { 0. };
             let x = 2 * column;
             let title = Cell {
@@ -721,19 +897,17 @@ impl Plate {
     }
 
     pub fn sizes() -> impl Iterator<Item = [f32; 2]> {
-        let steps = 0..SIZES.len();
-        steps.map(|step| {
-            Self {
-                step,
-                ..Self::default()
-            }
-            .size()
-        })
+        SIZES.into_iter().map(extent)
+    }
+
+    pub fn most([width, height]: [f32; 2]) -> [u16; 2] {
+        let columns = (width - 2. * SIDE) / PITCH + NEARLY;
+        let rows = (height - TOP + GAP - FOOT) / UNIT + NEARLY;
+        [columns.min(f32::from(WIDEST)) as u16, rows as u16]
     }
 
     pub fn size(&self) -> [f32; 2] {
-        let [columns, rows] = self.frame().map(f32::from);
-        [columns * PITCH + 2. * SIDE, TOP + rows * UNIT - GAP + FOOT]
+        extent(self.frame())
     }
 
     pub fn lines(&self) -> Vec<Stroke> {
@@ -793,12 +967,13 @@ mod tests {
 
     #[test]
     fn moved_sized_and_tidied_controls_stay_whole() {
+        const MOST: [u16; 2] = [8, 40];
         let mut plate = Plate::default();
         for i in 0..14_u16 {
             let size = [[1, 3], [2, 1], [4, 5], [1, 3]][usize::from(i) % 4];
             plate.put(&format!("n{}", i / 3), &i.to_string(), size);
         }
-        let mut moved = 0;
+        let (mut moved, mut sized) = (0, 0);
         for i in 0..400_u16 {
             let (node, key) = (format!("n{}", i % 14 / 3), (i % 14).to_string());
             if i % 7 == 0 {
@@ -807,17 +982,25 @@ mod tests {
             }
             let titled = |zone: &Zone| zone.name.is_some() != zone.titles.is_empty();
             assert!(plate.zones.iter().all(titled));
+            let cell = plate.get(&node, &key).unwrap().1.cell;
             if i % 11 == 0 {
-                let high = plate.get(&node, &key).unwrap().1.cell.h;
-                plate.raise(&node, &key, high + 1 + i % 2);
+                plate.raise(&node, &key, cell.h + 1 + i % 2);
             }
             match i % 5 {
-                0 => plate.resize(&node, &key, [[1, 3], [2, 2], [4, 4]][usize::from(i) % 3]),
+                0 => {
+                    let size = [[1, 3], [2, 2], [4, 4]][usize::from(i) % 3];
+                    if let Some(next) = plate.resized(&node, &key, size, MOST) {
+                        let now = next.get(&node, &key).unwrap().1.cell;
+                        assert_eq!((now.x / 2, now.y), (cell.x.min(16 - size[0]) / 2, cell.y));
+                        plate = next;
+                        sized += 1;
+                    }
+                }
                 1 if i % 9 == 0 => plate.tidy(),
                 _ => {
                     let [width, height] = plate.size();
                     let at = [f32::from(i * 97) % width, f32::from(i * 61) % height];
-                    if let Some(landing) = plate.landing(&node, &key, at) {
+                    if let Some(landing) = plate.landing(&node, &key, at, MOST) {
                         plate.land(&node, &key, landing);
                         assert_eq!(plate.get(&node, &key).unwrap().1.cell, landing.cell);
                         moved += 1;
@@ -830,7 +1013,36 @@ mod tests {
             flowed.validate().unwrap();
             assert_eq!(flowed.controls().count(), 14);
         }
-        assert!(moved > 40, "{moved}");
+        assert!(moved > 40 && sized > 40, "{moved} {sized}");
+    }
+
+    #[test]
+    fn smaller_takes_back_what_bigger_did_and_tidy_ends_evenly() {
+        let mut plate = Plate::default();
+        for (node, high) in [8, 3, 3, 4, 3, 5, 3, 8, 4, 5].into_iter().enumerate() {
+            plate.put(&node.to_string(), "a", [2, high]);
+        }
+        for (key, high) in [("a", 2), ("b", 2), ("c", 2)] {
+            plate.put("n", key, [2, high]);
+        }
+        for node in ["0", "1", "4", "7"] {
+            let large = plate.resized(node, "a", [4, 9], [8, 40]).unwrap();
+            let high = plate.get(node, "a").unwrap().1.cell.h;
+            let small = large.resized(node, "a", [2, high], [8, 40]).unwrap();
+            assert_eq!(small, plate);
+        }
+        plate.tidy();
+        let [columns, rows] = plate.reach();
+        let ends = (0..columns).map(|column| plate.column(column).map(|(_, cell)| cell.end()));
+        let ends: Vec<_> = ends.map(|ends| ends.max().unwrap()).collect();
+        assert!(
+            ends.iter().all(|end| end + EVEN >= u32::from(rows)),
+            "{ends:?}"
+        );
+        assert_eq!(plate.tops(plate.find("n", "a").unwrap().0).len(), 1);
+        let again = plate.clone();
+        plate.tidy();
+        assert_eq!(again, plate);
     }
 
     #[test]
