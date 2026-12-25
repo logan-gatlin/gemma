@@ -21,6 +21,7 @@ mod program;
 mod starved;
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame, Rooms};
 pub use starved::Starved;
+use starved::this_thread;
 
 #[derive(Default)]
 struct State {
@@ -29,6 +30,7 @@ struct State {
     starved: Option<Starved>,
     limit: Duration,
     deadline: Option<Instant>,
+    asking: u32,
     expired: bool,
     job: bool,
     cancelled: bool,
@@ -162,8 +164,15 @@ impl Interrupt {
                         continue;
                     }
                     let process = state.child.as_ref().map_or(0, Child::id);
-                    let waited = state.starved.get_or_insert_default().since(process);
-                    let deadline = deadline + waited;
+                    let asking = state.asking;
+                    let first = state.starved.is_none();
+                    let starved = state.starved.get_or_insert_default();
+                    let waited = starved.turns_since(process, asking);
+                    let deadline = if first {
+                        deadline.max(Instant::now() + limit)
+                    } else {
+                        deadline + waited
+                    };
                     state.deadline = Some(deadline);
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
@@ -642,6 +651,7 @@ impl Bun {
                 let start = std::mem::take(&mut state.starting).then_some(START);
                 state.deadline = Some(Instant::now() + state.limit + start.unwrap_or_default());
                 state.starved = None;
+                state.asking = this_thread();
                 if state.unwatched {
                     wake.notify_one();
                 }

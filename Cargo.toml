@@ -1,5 +1,6 @@
 [workspace]
 members = ["film", "film/length", "live", "shared"]
+default-members = [".", "film", "film/length", "live", "shared"]
 exclude = ["forks"]
 
 [package]

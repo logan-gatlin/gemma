@@ -31,6 +31,7 @@ pub(super) struct Status {
     pub position: f64,
     pub slow: bool,
     pub fault: Option<String>,
+    pub fell: Option<(Instant, String)>,
     anchor: Instant,
     origin: f64,
 }
@@ -86,6 +87,7 @@ impl Status {
             && self.rate == other.rate
             && self.slow == other.slow
             && self.fault == other.fault
+            && self.fell == other.fell
             && (!self.slow || self.speed == other.speed)
             && (self.runs() || self.position == other.position)
     }
@@ -101,6 +103,7 @@ impl Default for Status {
             position: 0.,
             slow: false,
             fault: None,
+            fell: None,
             anchor: Instant::now(),
             origin: 0.,
         }
@@ -117,6 +120,7 @@ const SHORT: Duration = Duration::from_millis(60);
 const SUSTAINED: Duration = Duration::from_secs(3);
 const RESULTS: Duration = Duration::from_millis(16);
 const AGAIN: Duration = Duration::from_secs(1);
+const STEADY: Duration = Duration::from_secs(10);
 
 pub(super) struct Playback {
     pub status: Status,
@@ -124,6 +128,8 @@ pub(super) struct Playback {
     pub held: bool,
     opening: bool,
     pub alone: bool,
+    rises: bool,
+    began: Instant,
     seen: Instant,
     window: Duration,
     slice: Duration,
@@ -167,6 +173,8 @@ impl Playback {
             held: false,
             opening: false,
             alone: false,
+            rises: false,
+            began: now,
             seen: now,
             window: WINDOW,
             slice: WINDOW,
@@ -335,7 +343,7 @@ impl Playback {
     pub fn sleep_until_look(&self, now: Instant) -> Option<Duration> {
         if self.status.fault.is_some() {
             let since = now.saturating_duration_since(self.seen);
-            return self.alone.then(|| AGAIN.saturating_sub(since));
+            return (self.rises && !self.held).then(|| AGAIN.saturating_sub(since));
         }
         let paused = !self.status.running;
         if self.held || !paused && self.progress.next.is_some() {
@@ -412,7 +420,12 @@ impl Playback {
             eprintln!("gemma play: {error}");
         }
         self.seen = Instant::now();
-        self.status.fault = Some(trace::message(&error).to_owned());
+        let error = trace::message(&error).to_owned();
+        if self.status.fault.replace(error.clone()).is_none() {
+            let last = self.status.fell.replace((self.seen, error));
+            let steady = last.is_none_or(|(at, _)| self.seen.duration_since(at) >= STEADY);
+            self.rises = self.alone || steady;
+        }
         self.speaker.rest();
         if let Some(devices) = &self.devices {
             devices.play(false);
@@ -426,7 +439,21 @@ impl Playback {
         self.status.position = 0.;
         self.status.active = false;
         self.trust = Duration::ZERO;
+        self.began = now;
         self.anchor(now, 0.);
+    }
+
+    pub fn shows_in(&self, now: Instant) -> Option<Duration> {
+        let begun = self.progress.tick.is_some() && self.status.fault.is_none();
+        let since = now.saturating_duration_since(self.began);
+        let settled = self.progress.running == 0;
+        begun.then(|| {
+            if settled {
+                Duration::ZERO
+            } else {
+                AGAIN.saturating_sub(since)
+            }
+        })
     }
 
     pub fn command(
@@ -444,9 +471,10 @@ impl Playback {
         }
         match command {
             Command::Overflow => {
-                return Err("Too many changes came at once. Reset starts over.".into());
+                return Err("Too many changes came at once.".into());
             }
             Command::Reset => {
+                self.status.fell = None;
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
             }
@@ -512,7 +540,11 @@ impl Playback {
             if self.sleep_until_look(now) != Some(Duration::ZERO) {
                 return Ok(false);
             }
-            return self.command(live, Command::Reset, now).map(|()| true);
+            self.status.fault = None;
+            let fell = self.status.fell.take();
+            let result = self.command(live, Command::Reset, now);
+            self.status.fell = fell;
+            return result.map(|()| true);
         }
         self.touch(live)?;
         let dispatch = Instant::now();
@@ -599,28 +631,45 @@ mod tests {
     }
 
     #[test]
-    fn a_fault_stops_the_clock_until_a_reset_and_then_it_goes_on_as_before() {
+    fn the_clock_starts_over_after_a_fault_but_a_second_one_soon_stops_it() {
+        let start = Instant::now();
+        for running in [true, false] {
+            let mut clock = single(start);
+            clock.status.running = running;
+            for (first, alone) in [(true, false), (false, false), (false, true)] {
+                clock.alone = alone;
+                clock.observe(start, tick(0., 0.01));
+                clock.fault("Broken".into());
+                let later = Instant::now() + AGAIN;
+                assert!(!clock.due(later) && clock.target(later).is_zero());
+                assert_eq!(clock.shows_in(later), None);
+                let wait = (first || alone).then_some(Duration::ZERO);
+                assert_eq!(clock.sleep_until_look(later), wait);
+                assert_ne!(clock.sleep_until_look(start), Some(Duration::ZERO));
+                clock.restart(later);
+                clock.observe(later, tick(0., 0.01));
+                assert_eq!(clock.sleep_until_next(later).is_some(), running);
+                assert!(clock.status.fell.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_keeps_its_picture_until_all_is_loaded_or_a_second_has_passed() {
         let start = Instant::now();
         let mut clock = single(start);
-        for running in [true, false] {
-            clock.status.running = running;
-            clock.observe(start, tick(0., 0.01));
-            clock.fault("Broken".into());
-            let later = start + Duration::from_secs(1);
-            assert!(!clock.due(later) && clock.target(later).is_zero());
-            assert_eq!(clock.sleep_until_look(later), None);
-            clock.alone = true;
-            assert!(
-                clock
-                    .sleep_until_look(start)
-                    .is_some_and(|wait| wait > AGAIN / 2)
-            );
-            assert_eq!(clock.sleep_until_look(later + AGAIN), Some(Duration::ZERO));
-            clock.alone = false;
-            clock.restart(later);
-            clock.observe(later, tick(0., 0.01));
-            assert_eq!(clock.sleep_until_next(later).is_some(), running);
-        }
+        clock.restart(start);
+        assert_eq!(clock.shows_in(start), None);
+        let running = |running| Progress {
+            running,
+            tick: Some(0),
+            ..tick(0., 0.01)
+        };
+        clock.observe(start, running(1));
+        assert_eq!(clock.shows_in(start), Some(AGAIN));
+        assert_eq!(clock.shows_in(start + AGAIN), Some(Duration::ZERO));
+        clock.observe(start, running(0));
+        assert_eq!(clock.shows_in(start), Some(Duration::ZERO));
     }
 
     #[test]

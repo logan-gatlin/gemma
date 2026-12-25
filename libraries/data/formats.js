@@ -155,7 +155,7 @@ function separatorOf(text) {
   return best;
 }
 
-export function cellsOf(text, separator, { most = Infinity, blanks = false } = {}) {
+function cellsOf(text, separator, { most = Infinity, blanks = false } = {}) {
   const rows = [], end = text.length, stop = separator.charCodeAt(0);
   let row = [], at = 0;
   while (at < end && rows.length < most) {

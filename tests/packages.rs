@@ -292,16 +292,15 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         &root,
         "nodes/names.js",
         r#"
-        import { array, number, string } from "@gemma/core";
+        import { array, number, readBuffer, string } from "@gemma/core";
         import { arrange, element } from "@gemma/scene/layouts.js";
-        import { vectorsOf } from "@gemma/scene/places.js";
         const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
             inputs: { elements: array(element) },
             outputs: { names: array(string()), first: array(number()) },
             execute: ({ inputs }) => ({
                 names: inputs.elements.map(({ id }) => id),
-                first: vectorsOf(arrange(ring), "position")[0],
+                first: Array.from(readBuffer(arrange(ring), "position").slice(0, 3)),
             }),
         };"#,
     );

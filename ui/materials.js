@@ -56,13 +56,6 @@ function materials({ draw, path, line }) {
         holes += `M${Math.round(100 * (at - 2)) / 100} ${edge}a2 2 0 0 1 4 0a2 2 0 0 1-4 0Z`;
     draw.path(holes, { fill: locked ? "#070c0e" : "#1a2123" });
   }
-  function shutter(x, y, width, height, { slat = 8, shade = 6 } = {}) {
-    draw.rect(x, y, width, height, { fill: "#39454a", shadow: cast(1.4) });
-    for (let at = y; at < y + height - 0.8; at += slat)
-      draw.rect(x, at, width, Math.min(slat, y + height - at) - 0.8, { fill: linear("#f2f5f3", "#97a3a7") });
-    draw.rect(x, y, shade, height, { fill: linear("#060b0dc0", "#060b0d00", 90) });
-    draw.rect(x + width - shade, y, shade, height, { fill: linear("#060b0d00", "#060b0dc0", 90) });
-  }
   const still = { edge: "#0c1517", fill: "#17302f" };
   function driven(d) {
     draw.path(d, { stroke: still.edge, strokeWidth: 3.6, round: true });
@@ -84,5 +77,5 @@ function materials({ draw, path, line }) {
     if (locked && color) draw.circle(x, y, 0.32 * r, { fill: ink });
     return ink;
   }
-  return { cast, rod, wire, disc, screw, opening, lip, tape, shutter, driven, handle, bead };
+  return { cast, rod, wire, disc, screw, opening, lip, tape, driven, handle, bead };
 }

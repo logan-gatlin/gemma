@@ -2576,7 +2576,7 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
             config: { slow: true },
             outputs: () => ({ a: number() }),
             execute({ config: {slow} }) { while(slow) {} return {a:3}; },
-            display({ config: {slow} }) { while(slow) {} return []; }
+            display({ config: {slow} }) { while(slow) Bun.sleepSync(1); return []; }
         }"#,
         )
         .await

@@ -251,6 +251,7 @@ impl Editor {
             .overflow_hidden()
             .text_size(px(13.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(touchable())
             .child(
                 tree.root(&panel.root, "panel", cx)
                     .w(px(panel.width))

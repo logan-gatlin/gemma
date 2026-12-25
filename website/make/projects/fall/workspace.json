@@ -44,12 +44,7 @@
         "config": {
           "floor": -330,
           "bounce": 0.45,
-          "friction": 0.5,
-          "gravity": [
-            0,
-            -1500,
-            0
-          ]
+          "friction": 0.5
         }
       },
       {
@@ -546,6 +541,17 @@
         "kind": "@gemma/scene#ambient-light",
         "config": {
           "intensity": 0.6
+        }
+      },
+      {
+        "id": "force-62",
+        "kind": "@gemma/scene#force",
+        "config": {
+          "amount": [
+            0,
+            -1500,
+            0
+          ]
         }
       }
     ],
@@ -1219,6 +1225,16 @@
           "node": "render-1",
           "port": "lights"
         }
+      },
+      {
+        "from": {
+          "node": "force-62",
+          "port": "force"
+        },
+        "to": {
+          "node": "rigid-bodies-5",
+          "port": "forces"
+        }
       }
     ]
   },
@@ -1467,6 +1483,10 @@
       "transform-3d-58": [
         4906,
         2816
+      ],
+      "force-62": [
+        3388,
+        660
       ]
     }
   }

@@ -20,6 +20,7 @@ use std::{cell::Cell, ops::Range};
 pub const SEARCH: f32 = 460.;
 const BAR_INSET: f32 = 4.;
 const LINE: f32 = 36.;
+const GLIDE: u64 = 500;
 const RADIUS: f32 = 6.;
 const FRAME: f32 = 6.;
 
@@ -96,6 +97,12 @@ impl Scroll {
         } else {
             self.go(goal, most);
         }
+    }
+
+    pub fn glide(&mut self, speed: f32, most: f32) {
+        let span = motion::span(GLIDE);
+        let goal = self.end() + speed * span.as_secs_f32() / 3.;
+        self.travel.go(goal.clamp(0., most), span, Instant::now());
     }
 
     pub fn turn(&mut self, most: f32, room: f32, now: Instant) -> bool {

@@ -376,6 +376,7 @@ impl Editor {
                         this.shut_popup(window, cx);
                     }),
                 )
+                .child(touchable())
                 .child(flower)
                 .children(beside),
         )

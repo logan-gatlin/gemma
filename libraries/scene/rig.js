@@ -64,7 +64,7 @@ function turned(a, b, share) {
   return a.map((n, k) => u * n + v * side * b[k]);
 }
 
-export function valueAt({ times, values, width, mode, path }, at) {
+function valueAt({ times, values, width, mode, path }, at) {
   const cubic = modes[mode] === "CUBICSPLINE", step = cubic ? 3 * width : width;
   const read = (i, part = cubic ? 1 : 0) => Array.from(values.subarray(i * step + part * width, i * step + (part + 1) * width));
   let low = 0, high = times.length - 1;

@@ -6,7 +6,7 @@
       "config": {"op": "<"},
       "inputs": {
         "a": {"node": "math", "port": "result", "config": {"op": "Mod"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}},
-        "b": 2.95
+        "b": 0.1
       }
     }
   },
@@ -21,7 +21,7 @@
           "a": {
             "node": "alarm",
             "port": "remaining",
-            "config": {"duration": 2.2, "ringDuration": 0.7},
+            "config": {"duration": 2.2},
             "inputs": {"start": {"node": "@start"}}
           },
           "b": 2.2
@@ -34,7 +34,7 @@
           "index": {
             "node": "alarm",
             "port": "ringing",
-            "config": {"duration": 2.2, "ringDuration": 0.7},
+            "config": {"duration": 2.2},
             "inputs": {"start": {"node": "@start"}}
           },
           "case0": 0,

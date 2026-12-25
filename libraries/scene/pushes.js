@@ -28,7 +28,7 @@ struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
 });
 
 const settingsOf = settings => pack({ gemmaCount: 1, gemmaStep: 1, gemmaCells: 1, ...settings });
-export const meets = once(({ body }) => !!says(body, "meet"));
+const meets = once(({ body }) => !!says(body, "meet"));
 export const reachOf = (made, numbers) => meets(made) ? numbers[4 * made.settings.findIndex(({ name }) => name === "reach")] : null;
 const particle = (at, i) => `Particle(${at}, ${triple("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
 const meeting = `      let gemmaOne = meet(me, ${particle("row.xyz", "j")});

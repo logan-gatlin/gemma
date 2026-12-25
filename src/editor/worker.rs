@@ -1080,8 +1080,9 @@ fn serve(
     loop {
         loop {
             let wanted = doc.windows.wants();
-            let same = wanted == windows && starts == doc.live.starts();
-            if same && !doc.windows.left_out() {
+            let waits = starts == doc.live.starts()
+                || clock.shows_in(Instant::now()) != Some(Duration::ZERO);
+            if wanted == windows && waits && !doc.windows.left_out() {
                 break;
             }
             match doc.live.windows(&wanted) {
@@ -1155,7 +1156,9 @@ fn serve(
         };
         let look = clock.sleep_until_look(now);
         let developing = (checking.is_some() || !portraits.is_empty()).then_some(DEVELOPING);
-        let wait = [wait.or(look), developing].into_iter().flatten().min();
+        let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
+        let waits = [wait.or(look), developing, shows];
+        let wait = waits.into_iter().flatten().min();
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
             put_off.take().unwrap()
         } else if let Some(job) = later.pop_front() {
@@ -3530,17 +3533,11 @@ mod tests {
         worker.pending.drain(..MAX_PENDING);
         worker.receive(reply).unwrap();
         drain(&mut worker, &mut events, &ids).await;
-        assert!(
-            worker
-                .status
-                .fault
-                .as_deref()
-                .unwrap()
-                .contains("Too many changes")
-        );
+        let (_, why) = worker.status.fell.as_ref().unwrap();
+        assert!(why.contains("Too many changes"), "{why}");
         worker.queue(Edit::Transport(Command::Reset));
         drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.status.fault.is_none() && !worker.input_queue_full());
+        assert!(worker.status.fell.is_none() && !worker.input_queue_full());
         assert_eq!(
             worker.snapshot.interfaces["button-4"].config["pressed"],
             false

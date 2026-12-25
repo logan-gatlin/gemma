@@ -2,7 +2,8 @@ import { gp, instruments, ui } from "@gemma/core";
 import { data, markup, once, transform } from "./drawing.js";
 import { flatten } from "./knots.js";
 
-export const pitch = 22, scaleHeight = 25;
+export const pitch = 22;
+const scaleHeight = 25;
 const sizes = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
 export const squareRule = value => Number.isFinite(value) && value > 0;

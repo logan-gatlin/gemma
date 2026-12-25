@@ -39,6 +39,7 @@ mod writing;
 use super::{
     controls::{Input, Target},
     display::single_line,
+    finger::touchable,
     typing::Typing,
     wires::{Flow, Look, Trail},
     *,
@@ -65,7 +66,7 @@ pub(super) use library::Showroom;
 use marks::Dim;
 pub(super) use marks::Pen;
 pub(super) use nine::Flowers;
-pub(super) use plate::Slab;
+pub(super) use plate::{Slab, Tow};
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 use radio::Ask;
@@ -821,6 +822,7 @@ impl Editor {
             .flex_1()
             .h_full()
             .overflow_hidden()
+            .child(touchable())
             .child(backdrop)
             .child(self.lights(lights, window, cx))
             .children(cards)

@@ -1,6 +1,10 @@
-use super::{Options, file};
+use super::{
+    Options, file,
+    parts::{Parts, variants},
+};
 use crate::{
     editor::{OWN_NODES, own_kind},
+    saving::Failure,
     windows::Monitor,
 };
 use gemma::{Channel, Connection, Endpoint, Graph, Node, Project, Values};
@@ -98,6 +102,7 @@ struct Entry {
 
 pub struct Showcase {
     root: PathBuf,
+    pub variants: BTreeMap<String, PathBuf>,
     entries: Vec<Entry>,
 }
 
@@ -127,14 +132,23 @@ impl fmt::Display for Showcase {
 
 const DEFAULT: &str = "default";
 
-fn read_states(path: &Path) -> Result<IndexMap<String, States>, String> {
-    match fs::read_to_string(path) {
-        Ok(text) => {
-            serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(IndexMap::new()),
-        Err(error) => Err(format!("{}: {error}", path.display())),
-    }
+fn read_states(
+    root: &Path,
+    path: &Path,
+    variants: &BTreeMap<String, PathBuf>,
+) -> Result<IndexMap<String, States>, Failure> {
+    let text = match fs::read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(IndexMap::new()),
+        text => text?,
+    };
+    let mut states: Value = serde_json::from_slice(&text)?;
+    let own = states
+        .as_object_mut()
+        .and_then(|all| all.shift_remove("parts"));
+    let own = own.map(serde_json::from_value).transpose()?;
+    let folder = path.with_file_name("demos");
+    Parts::new(root, &folder, own.unwrap_or_default(), variants).fill(&mut states)?;
+    Ok(serde_json::from_value(states)?)
 }
 
 fn title(path: &Path) -> Option<String> {
@@ -146,9 +160,11 @@ fn title(path: &Path) -> Option<String> {
 impl Showcase {
     pub fn open(root: &Path) -> Result<Self, String> {
         let project = Project::open(root)?;
+        let variants = variants(&project.root);
         let mut entries: Vec<Entry> = vec![];
         let mut add = |nodes: &BTreeMap<String, PathBuf>, prefix: String, file: PathBuf| {
-            let mut states = read_states(&file)?;
+            let mut states = read_states(&project.root, &file, &variants)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
             for (stem, path) in nodes {
                 let own = states.shift_remove(stem).unwrap_or_default();
                 if let Some(bad) = own.keys().find(|name| {
@@ -215,6 +231,7 @@ impl Showcase {
         }
         Ok(Self {
             root: project.root.clone(),
+            variants,
             entries,
         })
     }

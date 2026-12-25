@@ -290,10 +290,11 @@ impl Editor {
 
     fn problems(&self) -> Vec<String> {
         let worker = &self.worker;
+        let fell = worker.status.fell.as_ref().map(|(_, why)| why.clone());
         let mut problems: Vec<_> = [
             ("Project", &worker.reload_error),
             ("Scene", &worker.workspace_error),
-            ("Simulation", &worker.status.fault),
+            ("Simulation", &fell),
         ]
         .into_iter()
         .filter_map(|(what, error)| Some(format!("{what}: {}", error.as_ref()?)))

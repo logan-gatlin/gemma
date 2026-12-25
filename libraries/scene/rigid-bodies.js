@@ -1,4 +1,4 @@
-import { array, boolean, input, instruments, literal, number, plural, points, role, ui, union, vector } from "@gemma/core";
+import { array, boolean, input, instruments, literal, number, plural, points, role, ui, union } from "@gemma/core";
 import { asleep, gathered, onCard, placed, places, unmoved, wide } from "./bodies.js";
 import { advance, drop, open, stood, unborn } from "./bodies-steps.js";
 import { copied, reachOf } from "./copies.js";
@@ -9,7 +9,7 @@ import { previewBox } from "./primitives.js";
 import { program } from "./pushes.js";
 import { forceShape, objectShape, thingsShape } from "./shapes.js";
 
-const { max, min } = Math, span = 254, deepest = 8, nothing = Object.freeze([]);
+const { max, min } = Math, span = 254, deepest = 8, nothing = Object.freeze([]), earth = [0, -980, 0], weightless = [0, 0, 0];
 
 function framed(things, floor, last, seconds) {
   const box = reachOf(things.filter(Boolean));
@@ -37,8 +37,7 @@ export default {
   inputs: {
     objects: [thingsShape, "The objects that fall and bump."],
     obstacles: [role("optional", thingsShape), "The objects they bump into, which don't move by themselves."],
-    forces: [role("optional", array(union(forceShape, literal(null)))), "What else pushes them, from Force."],
-    gravity: input(vector(3), [0, -980, 0], "How strongly and which way they are pulled."),
+    forces: [role("optional", array(union(forceShape, literal(null)))), "What pushes them, from Force; with nothing connected, they fall as on earth."],
     floor: input(number(), -200, "How high the floor lies."),
     bounce: input(number(), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number(), 0.5, "How much they grip when they slide, from 0 to 1."),
@@ -49,7 +48,7 @@ export default {
     places: [points(places, "place"), "Where each object is now."],
   },
   execute({ inputs, connected, previous, changed, saveState, simulationHz, report, rest }) {
-    const { objects, obstacles = nothing, forces, gravity, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;
+    const { objects, obstacles = nothing, forces, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;
     if (!connected.includes("objects")) {
       saveState(unborn);
       open();
@@ -57,11 +56,13 @@ export default {
       return null;
     }
     saveState(state);
-    if ([objects, gravity, floor, bounce, friction].includes(null) || connected.includes("obstacles") && !obstacles) return null;
+    if ([objects, floor, bounce, friction].includes(null) || connected.includes("obstacles") && !obstacles) return null;
     const [given, solid] = [["objects", objects], ["obstacles", obstacles ?? nothing]].map(([name, things]) => onCard(things) ? previous?.inputs[name] : things);
     if (!given || !solid) return { objects: unmoved(objects), places: null };
     const list = gathered(given), walls = gathered(solid), seconds = 1 / simulationHz;
-    const settings = { gravity, floor, bounce: max(0, bounce), friction: max(0, friction), forces: forces?.filter(Boolean) ?? [], seconds };
+    const settings = {
+      gravity: connected.includes("forces") ? weightless : earth, forces: forces?.filter(Boolean) ?? [], floor, bounce: max(0, bounce), friction: max(0, friction), seconds,
+    };
     if (reset) drop(state.world);
     const next = reset ? stood(list, state.serial) : advance(state, list, walls, settings), moved = placed(list, next.body, next.id);
     const frame = framed(moved.objects, floor, state.frame, seconds);
@@ -82,14 +83,13 @@ export default {
   display(context) {
     const { ports: { objects, obstacles, forces, floor }, preview, report, error } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
-    const list = forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [];
+    const list = forces.connected ? forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [] : ["Gravity"];
     const screen = solidScreen(preview, { veiled: !objects.connected, error, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([
         told("objects", report?.count >= 0 && plural(report.count, "object")),
         told("obstacles", obstacles.connected && report?.walls >= 0 && plural(report.walls, "obstacle")),
         told("forces", list.join(" · ")),
-        ui.vector("gravity", ["X", "Y", "Z"], { step: 1 }),
         ui.number("floor", { step: 1 }),
         ui.number("bounce", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
         ui.number("friction", { min: 0, max: 1, span: [0, 1], format: "percentage" }),

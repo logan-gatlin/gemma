@@ -24,7 +24,7 @@ const cells = {
 const names = Object.keys(cells);
 export const placeOf = item => Object.fromEntries(names.map(name => [name, cells[name](item[name])]));
 
-export function vectorsOf(places, name) {
+function vectorsOf(places, name) {
   if (!places) return [];
   const data = readBuffer(places, name), { items, length } = places.points[name];
   return items ? Array.from({ length: places.length }, (_, i) => Array.from(data.subarray(length * i, length * (i + 1)))) : Array.from(data);

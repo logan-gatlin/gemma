@@ -162,5 +162,5 @@ function goods() {
     }).overflowHidden();
   }
 
-  return { caption, legible, measure, chipWidth, heard, ripple, tray, on };
+  return { caption, legible, measure, chipWidth, ripple, tray, on };
 }

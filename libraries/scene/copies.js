@@ -42,7 +42,7 @@ export const reachOf = (things, tight = false) => things.map(thing => boxAt(thin
   all ? all.map(([low, high], axis) => [min(low, box[axis][0]), max(high, box[axis][1])]) : box, null);
 
 export const holds = ["Origin", "Middle", "Base"];
-export function anchorOf(things, held) {
+function anchorOf(things, held) {
   const box = held === "Origin" ? null : reachOf(things, true);
   if (!box) return [0, 0, 0];
   const middle = box.map(([low, high]) => (low + high) / 2);

@@ -74,7 +74,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
     let _turn = alone();
     let ids = ["a", "b", "c", "d", "e"].map(String::from);
     let work = "export default { config: { on: false }, outputs: { n: number() },
-        execute({ config }) { if (config.on) for (;;); return { n: 1 }; } };";
+        execute({ config }) { if (config.on) for (;;) Bun.sleepSync(1); return { n: 1 }; } };";
     let nodes = ids.each_ref().map(|id| {
         let on = ["b", "d"].contains(&id.as_str());
         json!({"id": id, "kind": "work", "config": {"on": on}})

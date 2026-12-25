@@ -19,7 +19,7 @@ editor:
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
     build='export CARGO_PROFILE_DEV_OPT_LEVEL=1
-      helper() { cargo build --locked -p "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
+      helper() { cargo build --locked --bin "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
       cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
     rm -f target/debug/gemma-film target/debug/gemma-live
     if command -v burst >/dev/null; then
@@ -49,7 +49,7 @@ profile *args: editor
 shot *args:
     #!/usr/bin/env bash
     set -e
-    shoot=(bash -c 'cargo b --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- shot "$@"' shot "$@")
+    shoot=(bash -c 'cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- shot "$@"' shot "$@")
     if [ -z "{{burst}}" ]; then exec "${shoot[@]}"; fi
     out=shots before=
     for arg; do
@@ -70,7 +70,7 @@ shot *args:
 demos *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; cargo b --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- demos "$@"'
+    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- demos "$@"'
     exec {{ if burst == "" { "" } else { "burst --remote --" } }} bash -c "$render" demos "$@" 2> >(grep -v ^Warning: >&2)
 
 test:
@@ -82,8 +82,8 @@ test:
       (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
       bunx --bun oxlint@1.99.0 src libraries release website
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
-      cargo clippy --locked --workspace --all-targets -- -D warnings
-      cargo test --locked --workspace --all-targets'
+      cargo clippy --locked --all-targets -- -D warnings
+      cargo test --locked --all-targets'
 
 export +args: editor
     #!/usr/bin/env bash

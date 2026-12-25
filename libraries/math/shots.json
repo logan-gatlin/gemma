@@ -1,18 +1,21 @@
 {
+  "parts": {
+    "beat": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}
+  },
   "math": {
     "mod": {"config": {"op": "Mod"}, "inputs": {"a": 13, "b": 12}},
     "sqrt": {"config": {"op": "Root"}, "inputs": {"a": 16}},
     "divide-by-zero": {"config": {"op": "Divide"}, "inputs": {"a": 5, "b": 0}, "error": "B must not be 0"},
     "typed": {"config": {"op": "Multiply", "b": 2.5}, "inputs": {"a": 5}},
     "typed-long": {"config": {"op": "Add", "b": -1234567.891}, "inputs": {"a": 5}},
-    "one-sound": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}},
+    "one-sound": {"inputs": {"a": {"node": "@beat"}}},
     "unused-b": {"config": {"op": "Round"}, "inputs": {"a": -12.75, "b": 4}},
     "long": {"config": {"op": "Multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
-    "quieter": {"config": {"op": "Multiply"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": 0.4}},
-    "mixed": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}},
-    "no-sound": {"config": {"op": "Round"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}, "error": "Round needs a number"},
+    "quieter": {"config": {"op": "Multiply"}, "inputs": {"a": {"node": "@beat"}, "b": 0.4}},
+    "mixed": {"inputs": {"a": {"node": "@beat"}, "b": {"node": "@beat"}}},
+    "no-sound": {"config": {"op": "Round"}, "inputs": {"a": {"node": "@beat"}}, "error": "Round needs a number"},
     "note": {"config": {"op": "Hertz"}, "inputs": {"a": 60}},
-    "sound-and-number": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": 2}, "error": "B must be a sound"}
+    "sound-and-number": {"inputs": {"a": {"node": "@beat"}, "b": 2}, "error": "B must be a sound"}
   },
   "trig": {
     "wired": {"inputs": {"angle": 126}},
@@ -35,9 +38,9 @@
     "constant": {"inputs": {"progress": 0.5}, "config": {"toLow": 1}},
     "wired-range": {"inputs": {"progress": 0.5, "toLow": -90, "toHigh": 360}},
     "long": {"inputs": {"progress": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
-    "crossfade": {"inputs": {"progress": 0.3, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "toHigh": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "fade-in": {"inputs": {"progress": 0.7, "toHigh": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}, "at": 0.5},
-    "sound-and-number": {"inputs": {"progress": 0.5, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}, "at": 0.5, "error": "At 1 must be a sound"}
+    "crossfade": {"inputs": {"progress": 0.3, "toLow": {"node": "@beat"}, "toHigh": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "fade-in": {"inputs": {"progress": 0.7, "toHigh": {"node": "@beat"}}, "at": 0.5},
+    "sound-and-number": {"inputs": {"progress": 0.5, "toLow": {"node": "@beat"}}, "at": 0.5, "error": "At 1 must be a sound"}
   },
   "compare": {
     "greater": {"inputs": {"a": 3, "b": 2}},

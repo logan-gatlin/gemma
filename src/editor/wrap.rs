@@ -8,12 +8,16 @@ const X11_STRETCH: f64 = 65536. / 65535.;
 
 #[derive(Default)]
 pub(super) struct Cursor {
+    pub touched: bool,
     #[cfg(target_os = "linux")]
     wayland: Option<std::rc::Rc<wayland::Session>>,
 }
 
 impl Cursor {
     pub fn begin(&mut self, window: &Window, cx: &App) -> Travel {
+        if self.touched {
+            return Travel::default();
+        }
         #[cfg(target_os = "linux")]
         if cx.compositor_name() == "Wayland" {
             if self.wayland.is_none() {

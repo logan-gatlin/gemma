@@ -147,15 +147,49 @@ fn orders(count: usize) -> Vec<Vec<usize>> {
 pub(super) struct Plate {
     step: usize,
     pub zones: Vec<Zone>,
-}
-
-fn frame(step: usize) -> [u16; 2] {
-    let [columns, rows] = SIZES[step.min(SIZES.len() - 1)];
-    let more = (step + 1).saturating_sub(SIZES.len());
-    [columns, rows.saturating_add(more.min(9999) as u16 * 4)]
+    #[serde(skip)]
+    flow: Option<u16>,
 }
 
 impl Plate {
+    fn limit(&self) -> [u16; 2] {
+        if let Some(columns) = self.flow {
+            return [columns, u16::MAX];
+        }
+        let [columns, rows] = SIZES[self.step.min(SIZES.len() - 1)];
+        let more = (self.step + 1).saturating_sub(SIZES.len());
+        [columns, rows.saturating_add(more.min(9999) as u16 * 4)]
+    }
+
+    fn frame(&self) -> [u16; 2] {
+        if self.flow.is_none() {
+            return self.limit();
+        }
+        let reach = |[columns, rows]: [u32; 2], (_, cell): (usize, Cell)| {
+            [columns.max(cell.right().div_ceil(2)), rows.max(cell.end())]
+        };
+        self.blocks().fold([1, 1], reach).map(|n| n as u16)
+    }
+
+    pub fn flowed(&self, columns: u16, tall: &[u16]) -> Self {
+        let mut plate = self.clone();
+        plate.flow = Some(columns);
+        if columns < 2 {
+            let controls = plate.zones.iter_mut().flat_map(|zone| &mut zone.controls);
+            let wide = controls.filter(|control| control.cell.w > 2);
+            for (control, tall) in wide.zip(tall) {
+                (control.cell.w, control.cell.h) = (2, *tall);
+            }
+        }
+        let first = |zone: &usize| {
+            let cells = self.zones[*zone].cells();
+            cells.map(|cell| (cell.x / 2, cell.y)).min()
+        };
+        let mut order: Vec<_> = (0..self.zones.len()).collect();
+        order.sort_by_key(first);
+        plate.packed(&order, 3.)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.zones.is_empty()
     }
@@ -329,7 +363,7 @@ impl Plate {
         let wanted = (y - UNIT / 2. - TOP) / UNIT;
         let reach = f32::from(h.max(4)) / 2. + 0.5;
         let lone = rest.lowest(x - x % 2, w.max(2)).is_none();
-        let [_, rows] = frame(self.step);
+        let [_, rows] = self.limit();
         let places = (1..=rows.checked_sub(h)?).filter_map(|y| {
             let cell = Cell { x, y, ..own };
             let far = (f32::from(y) - wanted).abs();
@@ -447,7 +481,7 @@ impl Plate {
     }
 
     fn holds(&self, cell: Cell) -> bool {
-        let [columns, rows] = frame(self.step).map(u32::from);
+        let [columns, rows] = self.limit().map(u32::from);
         cell.right() <= 2 * columns && cell.end() <= rows
     }
 
@@ -496,7 +530,7 @@ impl Plate {
     }
 
     fn fit(&self, zone: usize, w: u16, h: u16, slack: f32) -> Option<Fit> {
-        let [columns, rows] = frame(self.step);
+        let [columns, rows] = self.limit();
         let begun = !self.zones[zone].controls.is_empty();
         let used = self.blocks().map(|(_, cell)| cell.right()).max();
         let used = used.unwrap_or(0).div_ceil(2) as u16;
@@ -520,7 +554,9 @@ impl Plate {
                 (_, _, _, Some(_)) => 0.,
                 _ => 0.3,
             };
-            let cost = cost + 0.02 * f32::from(column) + if column > used { 5. } else { 0. };
+            let deep = self.flow.map_or(0., |_| f32::from(y) / 12.);
+            let cost = cost + deep + 0.02 * f32::from(column);
+            let cost = cost + if column > used { 5. } else { 0. };
             let x = 2 * column;
             let title = Cell {
                 x,
@@ -539,12 +575,12 @@ impl Plate {
     }
 
     pub fn size(&self) -> [f32; 2] {
-        let [columns, rows] = frame(self.step).map(f32::from);
+        let [columns, rows] = self.frame().map(f32::from);
         [columns * PITCH + 2. * SIDE, TOP + rows * UNIT - GAP + FOOT]
     }
 
     pub fn lines(&self) -> Vec<Stroke> {
-        let [columns, rows] = frame(self.step);
+        let [columns, rows] = self.frame();
         let [_, height] = self.size();
         let owners: Vec<Vec<_>> = (0..columns)
             .map(|c| (0..rows).map(|u| self.owner(c, u)).collect())
@@ -623,6 +659,9 @@ mod tests {
             }
             plate.validate().unwrap();
             assert_eq!(plate.controls().count(), 14);
+            let flowed = plate.flowed(1 + i % 3, &[3; 14]);
+            flowed.validate().unwrap();
+            assert_eq!(flowed.controls().count(), 14);
         }
         assert!(moved > 40, "{moved}");
     }

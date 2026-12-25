@@ -5,11 +5,13 @@ use super::{
 use crate::editor::{packages::Action, playback::Command, worker::Notice};
 
 const APART: f32 = 8.;
+const ANEW: &str = "Started over";
 
 #[derive(Default)]
 pub(in crate::editor) struct Strip {
     open: Option<&'static str>,
-    known: Vec<String>,
+    known: Vec<(&'static str, String)>,
+    read: Option<Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -153,6 +155,14 @@ impl Editor {
         })
     }
 
+    fn fall(&self) -> Option<Lasting> {
+        let status = &self.worker.status;
+        let (at, reason) = status.fell.as_ref().filter(|_| status.fault.is_none())?;
+        let title = "The simulation started over";
+        let fall = || Lasting::new(ANEW, title, reason, vec![]);
+        (self.strip.read != Some(*at)).then(fall)
+    }
+
     fn code_warning(&self) -> Option<Lasting> {
         let project = || {
             let reason = self.worker.project_warning.clone()?;
@@ -184,18 +194,18 @@ impl Editor {
         let told = file.as_ref().map(|file| file.reason.clone());
         let code = self.code_warning();
         let code = code.filter(|code| told.as_ref() != Some(&code.reason));
-        let all = [self.time_trouble(), file, code];
+        let all = [self.time_trouble(), self.fall(), file, code];
         all.into_iter().flatten().collect()
     }
 
     pub(super) fn settle_strip(&mut self, cx: &gpui::App) {
         let lasting = self.lasting(cx);
         let loud = || lasting.iter().filter(|it| !it.quiet);
-        let known = |it: &&Lasting| self.strip.known.contains(&it.reason);
+        let known = |it: &&Lasting| self.strip.known.contains(&(it.word, it.reason.clone()));
         if let Some(new) = loud().find(|it| !known(it)) {
             self.strip.open = Some(new.word);
         }
-        self.strip.known = loud().map(|it| it.reason.clone()).collect();
+        self.strip.known = loud().map(|it| (it.word, it.reason.clone())).collect();
         let open = self.strip.open;
         self.strip.open = open.filter(|open| lasting.iter().any(|it| it.word == *open));
     }
@@ -212,7 +222,11 @@ impl Editor {
     }
 
     pub(in crate::editor) fn fold_strip(&mut self) -> bool {
-        self.strip.open.take().is_some()
+        let open = self.strip.open.take();
+        if open == Some(ANEW) {
+            self.strip.read = self.worker.status.fell.as_ref().map(|(at, _)| *at);
+        }
+        open.is_some()
     }
 
     pub(super) fn words(&self, cx: &Context<Self>) -> Vec<Div> {

@@ -233,10 +233,10 @@ function alone(widget, { label, room }, narrow, context) {
 function partsOf(widgets, { config, labels, groups, words, several, out }) {
   const parts = [], known = new Map();
   const add = (widget, path, ends) => {
-    const found = { input: new Set(), binding: new Set(), action: new Set(), output: new Set() };
+    const found = { input: new Set(), binding: new Set(), output: new Set(), learn: new Set() };
     const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
     const end = ({ input, output }) => { mark("input", input); mark("output", output); };
-    const act = action => { if (action?.type === "learn") return mark("action", "learn"); mark("binding", action?.binding ?? action?.data?.binding); if (action?.type === "action") mark("action", action.name); };
+    const act = action => mark(action?.type === "learn" ? "learn" : "binding", action?.binding ?? action?.data?.binding);
     const element = ({ anchors = [], press, drag, edit, children = [] }) => {
       anchors.forEach(end);
       [press, drag, edit].forEach(act);
@@ -252,21 +252,20 @@ function partsOf(widgets, { config, labels, groups, words, several, out }) {
     };
     ends.forEach(end);
     walk(widget);
-    const [input, binding, action, output] = Object.values(found).map(([first]) => first), own = bare(widget), pane = panes.has(own.type);
+    const [input, binding, output, learn] = Object.values(found).map(([first]) => first), own = bare(widget), pane = panes.has(own.type);
     if (input !== undefined && Object.hasOwn(groups, input)) return;
     const settings = new Set([...[...found.input].filter(key => Object.hasOwn(config, key)), ...found.binding]), about = input ?? binding;
-    const key = input ?? (binding !== undefined ? binding + (own.path ?? "") : action !== undefined ? "!" + action : output !== undefined ? ">" + output : "screen");
+    const key = input ?? (binding !== undefined ? binding + (own.path ?? "") : output !== undefined ? ">" + output : "screen");
     const times = (known.get(key) ?? 0) + 1;
     known.set(key, times);
     const print = () => {
       if (settings.size > 1) return;
       if (own.label) return own.label;
-      if (found.action.has("learn")) return "";
+      if (learn !== undefined) return "";
       if (pane && input === undefined && binding !== undefined && !Object.hasOwn(labels, binding)) return "";
       if (output !== undefined && !(settings.size && (pane || input !== undefined))) return found.output.size === 1 && (pane || several) ? out(output) : undefined;
       if (!settings.size && found.input.size > 1) return;
       if (about !== undefined) return labels[about] ?? words(about);
-      return action === undefined ? undefined : "";
     };
     parts.push(given({ key: times > 1 ? key + "#" + times : key, path, name: print() }));
   };

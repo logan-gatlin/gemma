@@ -1,6 +1,8 @@
-import { boolean, input, number, ui } from "@gemma/core";
+import { boolean, input, instruments, number, ui } from "@gemma/core";
 import { countdown } from "./alarm-face.js";
 import { keys } from "./transport.js";
+
+const idle = { due: null, rang: null }, swing = 0.3;
 
 export default {
   accent: "#ffbc73",
@@ -10,36 +12,29 @@ export default {
   config: keys.config,
   inputs: {
     duration: input(number(), 1, "How long it counts down, in seconds."),
-    ringDuration: input(number(), 0.1, "How long it rings at the end, in seconds."),
     ...keys.inputs,
   },
   outputs: {
-    ringing: [boolean(), "On while it rings."],
+    ringing: [boolean(), "On from the end until it starts again or is reset."],
     remaining: [number(), "The seconds left until it rings."],
   },
   execute(context) {
-    const { inputs: { duration, ringDuration }, previous, tick, simulationHz, ticksFor, saveState, rest } = context;
-    const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? { due: null, until: 0 };
-    if (reset) {
-      if (previous?.state) saveState(null);
-      rest();
-      return { ringing: false, remaining: null };
-    }
-    let { due, until } = prior, ended = due !== null && due <= tick;
-    if (ended) due = null;
-    if (duration !== null && (pressed || held && due === null)) {
+    const { inputs: { duration }, previous, tick, simulationHz, ticksFor, saveState, report, rest } = context;
+    const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? idle;
+    let { due, rang } = reset ? idle : prior;
+    if (due !== null && due <= tick) [due, rang] = [null, tick];
+    if (!reset && duration !== null && (pressed || held && due === null)) {
       due = tick + ticksFor(duration);
-      if (due === tick) [due, ended] = [null, true];
+      if (due === tick) [due, rang] = [null, tick];
     }
-    if (ended && ringDuration !== null) until = Math.max(until, tick + Math.max(1, ticksFor(ringDuration)));
-    if (due !== prior.due || until !== prior.until) saveState({ due, until });
-    if (due === null && tick >= until) rest();
-    return { ringing: tick < until, remaining: due === null ? null : (due - tick) / simulationHz };
+    if (due !== prior.due || rang !== prior.rang) saveState({ due, rang });
+    if (due === null) rest();
+    report(rang !== null && (due === null || tick - rang < swing * simulationHz));
+    return { ringing: rang !== null && (due === null || rang === tick), remaining: due !== null ? (due - tick) / simulationHz : rang === null ? null : 0 };
   },
   display: context => [
-    ui.ports(countdown(context), { output: "remaining" }),
+    instruments.mount(countdown(context), {}, { remaining: 14, ringing: 14 + instruments.jack }),
     ui.number("duration", { format: "duration", min: 0 }),
-    ui.ports(ui.number("ringDuration", { format: "duration", min: 0.001 }), { input: "ringDuration", output: "ringing" }),
     keys.display(context, 248),
   ],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

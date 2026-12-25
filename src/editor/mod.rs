@@ -9,6 +9,7 @@ mod display;
 mod document;
 mod files;
 mod film;
+mod finger;
 mod groups;
 mod guests;
 mod held_key;
@@ -319,6 +320,7 @@ enum Drag {
         count: usize,
         press: Pixels,
     },
+    Tow(view::Tow),
 }
 
 #[derive(Clone, Copy)]
@@ -1695,6 +1697,9 @@ impl Editor {
                 self.ask(window, cx);
                 return;
             }
+            &Some(Drag::Tow(tow)) => {
+                self.drag = Some(Drag::Tow(self.tow_plate(tow, e.position)));
+            }
             _ => (),
         }
         self.redraw(cx);
@@ -1790,6 +1795,7 @@ impl Editor {
                         self.worker.queue(edit);
                     }
                 }
+                Drag::Tow(tow) => self.slab.let_go(&tow),
                 _ => (),
             }
         } else if self.laid.is_some() {

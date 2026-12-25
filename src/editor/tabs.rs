@@ -1,6 +1,7 @@
 use super::{
     Editor,
     disk::same_file,
+    finger::Finger,
     motion::{self, Slide, TRAVEL},
     projects::{self, home},
     sources::Paths,
@@ -74,7 +75,7 @@ pub struct Tabs {
     home: Option<Entity<Editor>>,
     pub(super) open: Vec<Tab>,
     pub(super) ghosts: Vec<Ghost>,
-    front: Entity<Editor>,
+    pub(super) front: Entity<Editor>,
     last: Option<Entity<Editor>>,
     agreed: Option<HashSet<EntityId>>,
     over: Option<(usize, Task<()>)>,
@@ -84,6 +85,7 @@ pub struct Tabs {
     kept: Option<projects::Bar>,
     pub(super) offer: Entity<Offer>,
     next: Option<Next>,
+    pub(super) finger: Finger,
 }
 
 const SLACK: Pixels = px(4.);
@@ -172,6 +174,7 @@ impl Tabs {
             kept: None,
             offer,
             next: None,
+            finger: Finger::default(),
         };
         for path in left.open {
             let shown = left.front.as_ref() == Some(&path);
@@ -180,6 +183,8 @@ impl Tabs {
         Self::hear(&front, window, cx);
         front.update(cx, |front, cx| front.come_back(cx));
         tabs.tell(cx);
+        #[cfg(target_os = "linux")]
+        tabs.feel(window, cx);
         tabs
     }
 
@@ -716,6 +721,7 @@ impl Render for Tabs {
             .relative()
             .size_full()
             .capture_key_down(cx.listener(Self::key))
+            .child(Self::fingers(cx))
             .child(self.front.clone())
             .map(|s| match self.bar(window, cx) {
                 Some(bar) => s.child(bar),

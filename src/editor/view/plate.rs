@@ -2,14 +2,16 @@ use super::{
     cards::{Slot, place, whole},
     marks::{Outline, Shape, stroke},
     menu::{Choice, Item, Page},
+    wall::Scroll,
     *,
 };
 use crate::editor::{
+    Drag,
     controls::{Entry, Input, Target},
     display::{Face as Alone, Widget},
     layout::{self, WidgetLayout},
     motion::{self, Slide},
-    plate::{Cell, Control, Landing, Plate, Stroke, UNIT, Zone},
+    plate::{Cell, Control, Landing, PITCH, Plate, Stroke, UNIT, Zone},
 };
 use gpui::{Hsla, LineCap, LineJoin, RenderImage, StrokeOptions, WeakEntity};
 use serde_json::json;
@@ -20,6 +22,12 @@ const FADE: u64 = 120;
 const WAIT: Duration = Duration::from_millis(150);
 const LARGEST: f32 = 1.3;
 const EDGE: f32 = 24.;
+const SLIM: f32 = 10.;
+const SMALL: f32 = 900.;
+const LEAST: f32 = 0.5;
+const LEAST_SMALL: f32 = 0.72;
+const DENSE: f32 = 0.8;
+const STILL: Duration = Duration::from_millis(60);
 const HALF: f32 = 130.;
 const FLAT: f32 = 34.;
 const LEGEND: f32 = 17.;
@@ -33,6 +41,20 @@ struct Coming {
     wide: u16,
 }
 
+struct Flow {
+    columns: u16,
+    tall: Vec<u16>,
+    source: Plate,
+    plate: Plate,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::editor) struct Tow {
+    at: Pixels,
+    since: Instant,
+    speed: f32,
+}
+
 pub(in crate::editor) struct Slab {
     up: bool,
     since: Instant,
@@ -44,7 +66,23 @@ pub(in crate::editor) struct Slab {
     pieces: HashMap<Target, Slot<Piece>>,
     coming: Vec<Coming>,
     lifted: Option<Target>,
+    pressed: bool,
     named: bool,
+    flow: Option<Flow>,
+    scroll: Scroll,
+    most: f32,
+}
+
+impl Slab {
+    pub(in crate::editor) fn carries(&self) -> bool {
+        self.lifted.is_some()
+    }
+
+    pub(in crate::editor) fn let_go(&mut self, tow: &Tow) {
+        if tow.since.elapsed() < STILL {
+            self.scroll.glide(tow.speed, self.most);
+        }
+    }
 }
 
 pub(in crate::editor) enum Spot {
@@ -66,7 +104,11 @@ impl Default for Slab {
             pieces: HashMap::new(),
             coming: vec![],
             lifted: None,
+            pressed: false,
             named: false,
+            flow: None,
+            scroll: Scroll::new(),
+            most: 0.,
         }
     }
 }
@@ -564,6 +606,7 @@ impl Editor {
 
     pub(super) fn lift(&mut self, target: Target, cx: &mut Context<Self>) {
         self.slab.lifted = Some(target);
+        self.slab.pressed = false;
         cx.notify();
     }
 
@@ -579,6 +622,95 @@ impl Editor {
     fn landing(&self, at: Pos) -> Option<Landing> {
         let Target { node, key } = self.slab.lifted.as_ref()?;
         self.plate.landing(node, key, self.on_plate(at))
+    }
+
+    fn shown_plate(&self) -> &Plate {
+        let flow = self.slab.flow.as_ref();
+        flow.map_or(&self.plate, |flow| &flow.plate)
+    }
+
+    fn tall(&self, control: &Control) -> Option<u16> {
+        let Control { node, key, .. } = control;
+        let display = self.worker.previews.displays.get(node)?;
+        let face = display.face(key, room(2))?;
+        let spec = self.worker.snapshot.interfaces.get(node)?;
+        let layout = layout::piece(spec, &face.widget, face.room - face.left);
+        Some(Fit::of(face, &layout).rows(2, self.told_above(node, key)))
+    }
+
+    fn lay_plate(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, f32) {
+        let small = view.width < px(SMALL);
+        let (edge, least) = if small {
+            (SLIM, LEAST_SMALL)
+        } else {
+            (EDGE, LEAST)
+        };
+        let [across, down] = [view.width, view.height - px(BAR)].map(|v| f32::from(v) - 2. * edge);
+        let fitting = |plate: &Plate| {
+            let [width, height] = plate.size();
+            LARGEST.min(across / width).min(down / height)
+        };
+        if fitting(&self.plate) < least {
+            let columns = (across / (PITCH * DENSE)).max(1.) as u16;
+            let wide = self.plate.controls().filter(|control| control.cell.w > 2);
+            let half = |control: &Control| control.cell.h.div_ceil(2);
+            let tall = wide.map(|control| self.tall(control).unwrap_or_else(|| half(control)));
+            let tall: Vec<_> = tall.take_while(|_| columns < 2).collect();
+            let flow = self.slab.flow.take().filter(|flow| {
+                (flow.columns, &flow.tall, &flow.source) == (columns, &tall, &self.plate)
+            });
+            self.slab.lifted = None;
+            self.slab.flow = Some(flow.unwrap_or_else(|| Flow {
+                columns,
+                source: self.plate.clone(),
+                plate: self.plate.flowed(columns, &tall),
+                tall,
+            }));
+        } else {
+            self.slab.flow = None;
+        }
+        let laid = self.shown_plate();
+        let [width, height] = laid.size();
+        let mut scale = fitting(laid);
+        if self.slab.flow.is_some() && scale < least {
+            scale = LARGEST.min(across / width);
+        }
+        let scale = scale.max(0.1);
+        let most = (height * scale - down).max(0.);
+        self.slab.scroll.turn(most, down + 2. * edge, now);
+        self.slab.most = most;
+        let top = if most > 0. {
+            edge - self.slab.scroll.at(now)
+        } else {
+            edge + (down - height * scale) * 0.5
+        };
+        (scale, BAR + top)
+    }
+
+    fn take_metal(&mut self, at: Pos) {
+        if self.slab.most > 0. && self.drag.is_none() {
+            let rest = self.slab.scroll.at(Instant::now());
+            self.slab.scroll.rest(rest);
+            self.drag = Some(Drag::Tow(Tow {
+                at: at.y,
+                since: Instant::now(),
+                speed: 0.,
+            }));
+        }
+    }
+
+    pub(in crate::editor) fn tow_plate(&mut self, tow: Tow, at: Pos) -> Tow {
+        let now = Instant::now();
+        let way = f32::from(tow.at - at.y);
+        let passed = now.saturating_duration_since(tow.since).as_secs_f32();
+        let Slab { scroll, most, .. } = &mut self.slab;
+        scroll.rest((scroll.end() + way).clamp(0., *most));
+        let speed = way / passed.max(0.004);
+        Tow {
+            at: at.y,
+            since: now,
+            speed: tow.speed + (speed - tow.speed) * 0.4,
+        }
     }
 
     fn set_piece(&mut self, at: Pos, cx: &mut Context<Self>) {
@@ -671,17 +803,16 @@ impl Editor {
             self.slab.pieces.clear();
             return None;
         }
-        let [width, height] = self.plate.size();
-        let [across, down] = [
-            f32::from(view.width) - 2. * EDGE,
-            f32::from(view.height) - BAR - 2. * EDGE,
-        ];
-        let scale = LARGEST.min(across / width).min(down / height).max(0.1);
-        let middle = point(view.width, view.height + px(BAR)) * 0.5;
-        let corner = whole(middle - pos(width, height) * (scale * 0.5), window);
+        let (scale, top) = self.lay_plate(view, now);
+        let [width, _] = self.shown_plate().size();
+        let left = (f32::from(view.width) - width * scale) * 0.5;
+        let corner = whole(pos(left, top), window);
+        if self.slab.scroll.moving(now) {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
         let steady = std::mem::replace(&mut self.slab.seen, shown) == shown;
         (self.slab.corner, self.slab.scale) = (corner, scale);
-        let titles = self.plate.zones.iter().flat_map(|zone| {
+        let titles = self.shown_plate().zones.iter().flat_map(|zone| {
             let first = &zone.controls[0].node;
             let name = self.plate_title(zone);
             let icon = self.node_definition(first).map(|kind| kind.icon.clone());
@@ -702,13 +833,14 @@ impl Editor {
             titles: titles.collect(),
         };
         let mut case = self.slab.case.take().unwrap_or_else(|| {
-            let (scene, plate) = (scene.clone(), self.plate.clone());
+            let (scene, plate) = (scene.clone(), self.shown_plate().clone());
             Slot::new(cx.new(|_| Case { scene, plate }))
         });
+        let laid = self.shown_plate();
         let same = case.view.update(cx, |case, _| {
-            let same = case.scene == scene && case.plate == self.plate;
+            let same = case.scene == scene && case.plate == *laid;
             if !same {
-                case.plate.clone_from(&self.plate);
+                case.plate.clone_from(laid);
                 case.scene = scene;
             }
             same
@@ -717,12 +849,17 @@ impl Editor {
         self.slab.case = Some(case);
         let mut old = std::mem::take(&mut self.slab.pieces);
         let mut pieces = Vec::with_capacity(old.len());
+        let mut slots = HashMap::with_capacity(old.len());
         let mut hanging = None;
         let landing = self.landing(self.pointer);
-        for control in self.plate.controls() {
+        let seen = Bounds::from_corners(pos(0., BAR), point(view.width, view.height));
+        for control in self.shown_plate().controls() {
             let Control {
                 node, key, cell, ..
             } = control;
+            if !self.piece_bounds(*cell).intersects(&seen) {
+                continue;
+            }
             let target = Target::new(node, key);
             let name = self.plate_name(node, key);
             let kept = old.remove(&target);
@@ -755,8 +892,9 @@ impl Editor {
             } else {
                 pieces.push(piece);
             }
-            self.slab.pieces.insert(target, slot);
+            slots.insert(target, slot);
         }
+        self.slab.pieces = slots;
         let held = hanging.map(|piece| {
             let outline = landing.map(|landing| {
                 let rounded = px(9. * scale);
@@ -779,9 +917,17 @@ impl Editor {
                 }))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        this.set_piece(e.position, cx);
+                        this.slab.pressed = true;
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseUpEvent, _, cx| {
+                        if std::mem::take(&mut this.slab.pressed) {
+                            this.set_piece(e.position, cx);
+                        }
                     }),
                 )
                 .on_mouse_down(
@@ -793,25 +939,40 @@ impl Editor {
                     }),
                 );
             let area = div().absolute().inset_0();
-            area.children(outline).child(piece).child(hand)
+            area.children(outline)
+                .child(piece)
+                .child(hand.child(touchable()))
         });
         let naming = self.name_strip(cx);
+        let bar = self.slab.scroll.bar(self.slab.most);
+        let bar = bar.map(|bar| place(div(), seen).child(bar));
         let layer = div()
             .absolute()
             .inset_0()
             .opacity(shown)
             .when(self.slab.up, |s| {
                 s.occlude()
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.take_metal(e.position);
+                        }),
+                    )
                     .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
                     .on_mouse_move(cx.listener(Self::hover))
-                    .on_scroll(cx.listener(|this, e: &ScrollEvent, _, _| {
-                        this.turn_wheel(e);
+                    .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
+                        if !this.turn_wheel(e) && this.popup.is_none() {
+                            this.slab.scroll.wheel(e, this.slab.most);
+                            cx.notify();
+                        }
                     }))
+                    .child(touchable())
             })
             .child(metal)
             .children(pieces)
             .children(naming)
+            .children(bar)
             .children(held);
         Some(layer)
     }
@@ -824,7 +985,7 @@ impl Editor {
         let (Input::Print(target) | Input::Heading(target)) = input else {
             return None;
         };
-        let (zone, control) = self.plate.get(&target.node, &target.key)?;
+        let (zone, control) = self.shown_plate().get(&target.node, &target.key)?;
         let bounds = if matches!(input, Input::Heading(_)) {
             let mut bounds = area(*zone.titles.first()?);
             bounds.origin.x += px(TILE);
@@ -918,7 +1079,7 @@ impl Editor {
         if let Some(control) = self.piece_at(at) {
             return Spot::Piece(Target::new(&control.node, &control.key));
         }
-        let mut zones = self.plate.zones.iter();
+        let mut zones = self.shown_plate().zones.iter();
         let titled = |zone: &&Zone| {
             let mut titles = zone.titles.iter();
             titles.any(|title| self.piece_bounds(*title).contains(&at))
@@ -930,7 +1091,7 @@ impl Editor {
     }
 
     fn piece_at(&self, at: Pos) -> Option<&Control> {
-        let mut controls = self.plate.controls();
+        let mut controls = self.shown_plate().controls();
         controls.find(|control| self.piece_bounds(control.cell).contains(&at))
     }
 
@@ -1034,15 +1195,21 @@ impl Editor {
         };
         let display = self.worker.previews.displays.get(&target.node);
         let face = display.and_then(|display| display.face(&target.key, room(wide)));
-        let less = wide == 4 || wide == 2 && face.is_some_and(slim);
+        let flow = self.slab.flow.as_ref();
+        let most = if flow.is_some_and(|flow| flow.columns < 2) {
+            2
+        } else {
+            4
+        };
+        let less = wide == 4 && most == 4 || wide == 2 && face.is_some_and(slim);
         let sized = |wide, name| Choice::new(Item::Size(target.clone(), wide), name);
         let mut list = vec![
             self.mount_choice(target),
             rename,
-            Choice::new(Item::Lift(target.clone()), "Move"),
             Choice::new(Item::Card(target.node.clone()), "Card"),
         ];
-        list.extend((wide < 4).then(|| {
+        list.extend((flow.is_none()).then(|| Choice::new(Item::Lift(target.clone()), "Move")));
+        list.extend((wide < most).then(|| {
             let bigger = sized(wide * 2, "Bigger");
             bigger.placed(art::Art::Bigger, palette::GREEN, 5)
         }));
@@ -1060,7 +1227,7 @@ impl Editor {
             Spot::Ground => {}
         }
         let mut list = self.way_choices();
-        let several = self.plate.controls().nth(1).is_some();
+        let several = self.slab.flow.is_none() && self.plate.controls().nth(1).is_some();
         list.extend(several.then(|| Choice::new(Item::Tidy, "Tidy")));
         list.extend([
             Choice::new(Item::Plate, "Canvas").placed(

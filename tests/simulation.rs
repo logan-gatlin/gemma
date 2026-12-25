@@ -310,9 +310,9 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
 }
 
 #[tokio::test]
-async fn an_alarm_rings_after_its_time_and_repeats_while_start_is_held() {
+async fn an_alarm_rings_until_it_starts_again_or_is_reset() {
     let engine = library(&["alarm"]).await;
-    let config = json!({"duration":0.005,"ringDuration":0.002,"startPressed":true});
+    let config = json!({"duration":0.005,"startPressed":true});
     let mut g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
     let mut live = engine.live(&g).unwrap();
     let mut rings = |g: &Graph, at| {
@@ -320,30 +320,40 @@ async fn an_alarm_rings_after_its_time_and_repeats_while_start_is_held() {
         live.refresh_at(&["a".into()], ms(at)).unwrap();
         live.results()["a"]["ringing"] == true
     };
-    let held = [0, 4, 5, 6, 7, 10].map(|at| rings(&g, at));
-    assert_eq!(held, [false, false, true, true, false, true]);
-    g.nodes[0]
-        .config
-        .insert("startPressed".into(), false.into());
+    let held = [0, 4, 5, 6, 10, 11].map(|at| rings(&g, at));
+    assert_eq!(held, [false, false, true, false, true, false]);
+    let mut press = |key: &str, down: bool, times: [u64; 3]| {
+        g.nodes[0].config.insert(key.into(), down.into());
+        times.map(|at| rings(&g, at))
+    };
     assert_eq!(
-        [12, 15, 17, 20].map(|at| rings(&g, at)),
-        [false, true, false, false]
+        press("startPressed", false, [12, 15, 20]),
+        [false, true, true]
     );
+    assert_eq!(
+        press("startPressed", true, [21, 25, 26]),
+        [false, false, true]
+    );
+    assert_eq!(
+        press("startPressed", false, [27, 31, 40]),
+        [false, true, true]
+    );
+    assert_eq!(press("resetPressed", true, [41, 42, 43]), [false; 3]);
 }
 
 #[tokio::test]
 async fn an_alarm_that_was_due_in_a_leap_rings_once() {
     let engine = library(&["alarm"]).await;
-    let config = json!({"duration":0.005,"ringDuration":0.002,"startPressed":true});
+    let config = json!({"duration":0.005,"startPressed":true});
     let g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(3), 10).unwrap();
     live.leap_to(ms(100)).unwrap();
-    let rings = [100, 101, 102, 104, 105].map(|at| {
+    let rings = [100, 101, 104, 105].map(|at| {
         live.refresh_at(&["a".into()], ms(at)).unwrap();
         live.results()["a"]["ringing"] == true
     });
-    assert_eq!(rings, [true, true, false, false, true]);
+    assert_eq!(rings, [true, false, false, true]);
 }
 
 #[tokio::test]
