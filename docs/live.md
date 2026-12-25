@@ -82,6 +82,8 @@ A control is written as a text.
 | Control | Value |
 | --- | --- |
 | `"Pointer"` | a list: x and y from the middle of the window, whether the button is held, the width and the height of the window |
+| `"Scroll"` | in a web page, a list in pixels: how far the page has scrolled and how far it can, the height of the window, the top and the height of the section, the top and the height of the scene, how far below the window's edge it sticks, and its height when it sticks |
+| `"Page area"` | in a web page, a list in pixels: the width and the height of the scene, x and y of its middle from the middle of the window, the width and the height of the window |
 | `"Knob 21 on Desk"` | a number from 0 to 1 |
 | `"Endless knob 21 on Desk"` | `{ by: 0.01 }`, how far it was turned |
 | `"Notes on Desk"` | a list of the notes that are held |

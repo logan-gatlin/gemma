@@ -143,6 +143,7 @@
     "live": {"inputs": {"value": {"node": "oscillator", "port": "value"}}},
     "take": {"config": {"file": "tests/images/hand.json"}, "at": 1.2},
     "trimmed": {"config": {"file": "tests/images/hand.json", "loop": false, "trim": {"start": 0.6, "end": 2.5, "of": 66}}, "inputs": {"time": 0.9}, "at": 1.2},
-    "wired": {"inputs": {"record": false, "time": 1.5, "file": "tests/images/hand.json"}}
+    "wired": {"inputs": {"record": false, "time": 1.5, "file": "tests/images/hand.json"}},
+    "led": {"config": {"file": "tests/images/hand.json"}, "inputs": {"progress": 1}, "at": 1.2}
   }
 }

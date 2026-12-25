@@ -210,6 +210,11 @@ export default (api) => {
     return wanted;
   }
 
+  function follow(id, whole, room) {
+    const { samples, previews = samples, observed = previews } = graph.live.state, step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, observed.get(id), wants);
+    if (sample) pictures.follow(id, wantedIn(id, wants, sample, [reportOf(step, sample), lookOf(step, sample)?.made ?? null], room), whole, room, () => follow(id, false, room));
+  }
+
   function drawPictures(visible, picks, whole, rooms, asked) {
     learn(asked);
     const { samples, previews = samples, observed = previews } = graph.live.state;
@@ -224,7 +229,7 @@ export default (api) => {
       const preview = lookOf(step, sample)?.made ?? null;
       const room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
       if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report && known.preview === preview) return;
-      pictures.follow(id, wantedIn(id, wants, sample, [report, preview], room), whole, room);
+      follow(id, whole, room);
       for (const [side, ports, before] of [["inputs.", sample.inputs, known?.inputs], ["outputs.", sample.value, known?.value]])
         for (const port in ports) if (ports[port] !== before?.[port] && wants.has(side + port)) pictures.find(ports[port], mold);
     });

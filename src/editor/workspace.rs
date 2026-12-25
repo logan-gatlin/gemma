@@ -1,6 +1,7 @@
 use super::{
-    Camera, Editor, GRID, LEAST_ZOOM, Pos,
+    Camera, Drag, Editor, GRID, LEAST_ZOOM, Pos, Socket,
     catalog::{Catalog, Library, NodeKind},
+    controls::{Input, Target},
     disk::{Seen, blank, pace, rights, same_file},
     display::{Display, Widget},
     document::{Batch, Document, Loose},
@@ -12,7 +13,7 @@ use super::{
     surface::Press,
     view::clear_area,
 };
-use gemma::{Graph, Node, NodeGroup, Values, project, words::misread};
+use gemma::{Endpoint, Graph, Node, NodeGroup, Values, project, words::misread};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -87,7 +88,7 @@ pub(super) struct Applied {
     pub graph_changed: bool,
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Layout {
     positions: BTreeMap<String, [f64; 2]>,
@@ -754,21 +755,91 @@ impl Editor {
         self.controls.closed.extend(layout.closed);
     }
 
-    pub(super) fn restore_layout(&mut self, mut layout: Layout) {
-        self.saving = None;
-        self.look.due = None;
+    pub(super) fn meet_view(&mut self, layout: &mut Layout) -> bool {
+        let graph = &self.worker.snapshot.graph;
+        layout.complete(graph);
+        let mut mine = self.layout_of(graph);
+        mine.film = self.lasting;
+        mine.panel.clone_from(&self.panel);
+        let mut theirs = layout.clone();
+        theirs.camera = None;
+        theirs.rebase();
+        if mine != theirs {
+            return false;
+        }
+        let origin = self.positions.iter().find_map(|(id, at)| {
+            let [x, y] = layout.positions.get(id)?;
+            Some([x - f64::from(at.x), y - f64::from(at.y)])
+        });
+        let (_, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
+        viewport.file_origin = origin.unwrap_or_default();
+        true
+    }
+
+    fn drop_work(&mut self) {
         self.drag = None;
         self.wire_source = None;
         self.laid = None;
-        self.cables = Default::default();
         self.selected.clear();
         self.selected_wire = None;
-        self.hovered_wire = None;
-        self.hovered_port = None;
         self.inspector = None;
         self.drop_remark();
         self.popup = None;
         self.controls = Default::default();
+    }
+
+    fn keep_work(&mut self, moved: Pos) {
+        let known = &self.worker.snapshot.interfaces;
+        let gone = |target: &Target| !known.contains_key(&target.node);
+        let lost = match &mut self.drag {
+            Some(Drag::Control(drag)) => gone(drag.gesture.target()),
+            Some(Drag::Jack { socket, .. }) => !socket.stands(&self.worker.snapshot),
+            Some(Drag::Move(carry)) => {
+                carry.shift(moved);
+                !carry.cards().all(|id| known.contains_key(id))
+            }
+            Some(Drag::Marquee { anchor: at, .. } | Drag::Create { initial: at, .. }) => {
+                *at -= moved;
+                false
+            }
+            _ => false,
+        };
+        if lost {
+            self.drag = None;
+        }
+        if let Some(laid) = &mut self.laid {
+            *laid -= moved;
+        }
+        let entry = self.controls.entry.as_ref().map(|entry| &entry.target);
+        let named = |target: &Target| {
+            let [input, output] = [true, false].map(|input| Socket {
+                endpoint: Endpoint {
+                    node: target.node.clone(),
+                    port: target.key.clone(),
+                },
+                input,
+            });
+            let snapshot = &self.worker.snapshot;
+            target.key.is_empty() || input.stands(snapshot) || output.stands(snapshot)
+        };
+        if entry.is_some_and(|entry| {
+            gone(entry.target()) || matches!(entry, Input::Name(target) if !named(target))
+        }) {
+            self.controls.entry = None;
+        }
+        self.inspector.take_if(|id| !known.contains_key(id));
+        self.keep_popup();
+    }
+
+    pub(super) fn restore_layout(&mut self, mut layout: Layout, kept: bool) {
+        self.saving = None;
+        self.look.due = None;
+        self.cables = Default::default();
+        self.hovered_wire = None;
+        self.hovered_port = None;
+        if !kept {
+            self.drop_work();
+        }
         layout.complete(&self.worker.snapshot.graph);
         self.settle_view();
         let mut views = self.levels.views(&mut self.camera, &mut self.viewport);
@@ -782,6 +853,9 @@ impl Editor {
             }
         }
         self.history.shift(moved);
+        if kept {
+            self.keep_work(moved);
+        }
         [*self.positions, self.placed] = layout.places();
         self.crowded = true;
         *self.order = layout.order;

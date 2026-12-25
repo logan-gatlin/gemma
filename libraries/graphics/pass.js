@@ -248,6 +248,7 @@ function forget({ recipe }) {
 const desk = Object.freeze({
   flush,
   get restless() { return restless; },
+  get leaving() { return [batch.uploads, batch.jobs, batch.reads].some(list => list.length > 0); },
   tend(alive, free) {
     resync();
     const posted = flush();
@@ -334,7 +335,7 @@ class Picture {
   }
   glance(width, height, wait, to) {
     start();
-    if (!wait && (!Atomics.load(signals, KIND) || sent - Atomics.load(signals, DONE) >= ahead)) return;
+    if (!wait && (!Atomics.load(signals, KIND) || !desk.leaving && sent - Atomics.load(signals, DONE) >= ahead)) return;
     const work = plan(this), format = to?.format ?? (holdsNumbers(this.shape.format) ? this.shape.format : "rgba8");
     commit(work);
     const view = { width, height, format }, slot = this.ask(work, view, weigh(view), to);
@@ -393,6 +394,13 @@ export function hang(handle, onto) {
     if (good) trust(work);
     return good;
   };
+}
+
+export function rest() {
+  resync();
+  flush();
+  for (const [id, item] of held) if (again(item.picture)) release(id, item); else if (item.size <= room) spill(id, item);
+  flush();
 }
 
 export const isThere = handle => !!find(pictureOf(handle).id);

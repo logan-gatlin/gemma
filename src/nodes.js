@@ -68,7 +68,7 @@ export default (given) => {
     const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
       .filter(value => value?.texture?.format.startsWith("rgba") && buffers.has(value));
     let view;
-    each([handles], handles => { view = pictures.portrait(handles, wait, telling); });
+    each([handles], handles => { view = pictures.portrait(ids.join(), handles, wait, telling); });
     pictures.flush();
     return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : JSON.stringify(view === undefined ? "late" : null);
   }
@@ -164,6 +164,19 @@ export default (given) => {
         if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0), warned: warned.splice(0) });
       }
     });
+  }
+
+  function recordings() {
+    const { plan, state: { samples, observed = samples } } = graph.compiled, seenOf = id => observed.get(id) ?? {};
+    return plan.values().filter(({ def, wired }) => def.ahead && wired.has(def.ahead)).map(({ id, def, wires }) => {
+      const behind = new Set(wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node));
+      for (const id of behind) for (const [, from] of plan.get(id).wires) behind.add(from.node);
+      const moves = [...behind].find(id => {
+        const { def, media } = plan.get(id);
+        return def.connect || def.everyTick || def.remembers || media.timed || seenOf(id).timed;
+      });
+      return [id, seenOf(id).recorded ? moves ?? null : id];
+    }).toArray();
   }
 
   function exportOnly(wanted, sound, shown) {
@@ -436,6 +449,8 @@ export default (given) => {
       case "picture": return picture(arg, config);
       case "photo": return photo(arg, config);
       case "hang": return hang(arg, config, values, extra);
+      case "rest": return graphics("pass.js").rest();
+      case "held": return graphics("pass.js").budget.taken;
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg);
       case "check": return JSON.stringify(checked(arg, config, values));
@@ -519,6 +534,7 @@ export default (given) => {
         exposed.clear();
         return;
       case "touch": return touch(arg);
+      case "listen": return io.listen().then(() => JSON.stringify(io.watched()?.controls ?? []));
       case "windows": return JSON.stringify(pages.arrange(arg));
       case "webcams": return JSON.stringify(cameras.lines());
       case "listens": return String(devices.listens);
@@ -556,6 +572,8 @@ export default (given) => {
         }
       }
       case "export": return exportOnly(arg, config, values);
+      case "recordings": return JSON.stringify(recordings());
+      case "recording": return graph.compiled.state.samples.get(arg).recorded();
       case "compile":
         exposed.clear();
         return compile(arg, config, values);

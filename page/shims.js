@@ -186,7 +186,7 @@ export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, fre
     return (kind?.encoding ?? kind) ? Buffer.from(bytes).toString("utf8") : Buffer.from(bytes);
   };
   const fs = hollow("files", {
-    constants: {}, existsSync: () => false,
+    constants: {}, existsSync: path => !!asset(file(path)),
     fstatSync: file => ({ ino: file, size: file?.bytes?.length ?? absent("files") }),
     readSync: (file, into) => file?.read ? file.read(into) : absent("files"),
     closeSync() {},
@@ -201,7 +201,11 @@ export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, fre
     },
     promises: hollow("files", { readFile: async (from, kind) => read(from, kind) }),
     readFileSync: read,
-    statSync: (path, { throwIfNoEntry = true } = {}) => throwIfNoEntry ? absent("files") : undefined,
+    statSync(path, { throwIfNoEntry = true } = {}) {
+      const bytes = asset(file(path));
+      if (bytes) return { size: bytes.byteLength, mtimeMs: 0, isFile: () => true, isDirectory: () => false };
+      return throwIfNoEntry ? absent("files") : undefined;
+    },
   });
   const known = {
     fs, "fs/promises": fs.promises, path, os: { homedir: () => "/home", ...memory, tmpdir: () => "/tmp", setPriority() {} },

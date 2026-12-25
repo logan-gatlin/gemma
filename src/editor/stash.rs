@@ -199,6 +199,10 @@ impl Fitted {
     pub fn arrival(&self) -> Option<(&str, Pos)> {
         self.at.map(|at| (&*self.main, at))
     }
+
+    pub fn cards(&self) -> Vec<&str> {
+        self.cards.iter().map(String::as_str).collect()
+    }
 }
 
 impl Fit {

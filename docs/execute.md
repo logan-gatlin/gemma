@@ -25,6 +25,7 @@ Some fields come only when the node asks for them in its definition.
 | nothing | `openFilm`, `openLive` | [Pictures](pictures.md) |
 | `remembers: true` | `previous`, `saveState`, `changed`, `rises` | [Memory](memory.md) |
 | `everyTick: true` | `tick`, `delta`, `simulationHz`, `ticksFor`, `rest`, `recordTrace` | [Memory](memory.md#run-on-every-tick) |
+| `ahead: "progress"` | `record`, `recorded` | [Memory](memory.md#go-forward-and-backward) |
 | `async execute` | `signal`, `again`, `exporting`, `watchFile`, `againIn`, `warn` | [Slow work](background.md) |
 | `connect` | `arrived` | [Live connections](live.md) |
 | `speaker: true` | `play` | [Sound](sound.md) |

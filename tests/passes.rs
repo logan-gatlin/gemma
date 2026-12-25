@@ -701,6 +701,31 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
 }
 
 #[tokio::test]
+async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let drift = "
+        import { pass } from 'ROOT/libraries/graphics/index.js';
+        export default {
+            everyTick: true, outputs: { image: texture() },
+            execute: ({ tick }) => ({ image: pass({ size: [64, 64], inputs: { tick }, code: 'fn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }' }) }),
+        };";
+    let drift = drift.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("drift", drift).await.unwrap();
+    let nodes = graph(json!([{"id": "drift", "kind": "drift"}]), &[]);
+    let mut live = engine.live(&nodes).unwrap();
+    let cover = until(|| {
+        live.step().unwrap();
+        match live.picture(&["drift".into()]).unwrap() {
+            Poll::Ready(cover) => Ok(cover.unwrap()),
+            Poll::Pending => Err("a cover"),
+        }
+    });
+    assert_eq!((cover.width, cover.height), (64, 64));
+}
+
+#[tokio::test]
 async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     let Some(engine) = library(&[]).await else {
         return;

@@ -20,14 +20,14 @@
           "color9": [0.247, 0.447, 0.706],
           "stops": {
             "color0": 0,
-            "color1": 0.45,
-            "color2": 0.45,
-            "color3": 0.58,
-            "color4": 0.58,
-            "color5": 0.7,
-            "color6": 0.7,
-            "color7": 0.82,
-            "color8": 0.82,
+            "color1": 0.17,
+            "color2": 0.17,
+            "color3": 0.296,
+            "color4": 0.296,
+            "color5": 0.448,
+            "color6": 0.448,
+            "color7": 0.638,
+            "color8": 0.638,
             "color9": 1
           }
         },
@@ -41,7 +41,7 @@
           "color1": [0.067, 0.161, 0.282],
           "color2": [1, 0.98, 0.95],
           "color3": [1, 0.98, 0.95],
-          "stops": {"color0": 0, "color1": 0.12, "color2": 0.16, "color3": 1}
+          "stops": {"color0": 0, "color1": 0.013, "color2": 0.022, "color3": 1}
         },
         "inputs": {"image": {"node": "@Cells", "port": "borders", "config": {"scale": 190, "size": [1020, 680]}}}
       }

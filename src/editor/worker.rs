@@ -662,7 +662,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         let added = edited.added.as_ref().map(|(id, _)| &**id);
         let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
         let card = added.or_else(fitted).filter(|_| result.is_ok());
-        let seated = card.and_then(|card| match doc.plug(&wire, card) {
+        let cards = edited.fitted.as_ref().map(|fitted| fitted.cards());
+        let cards = cards.unwrap_or_default();
+        let seated = card.and_then(|card| match doc.plug(&wire, card, &cards) {
             Ok(end) => {
                 if matches!(wire, WireSource::EmptyInput(_)) {
                     edited.fault = doc.keep_value(&end).err();

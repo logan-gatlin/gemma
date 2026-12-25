@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { any, boolean, clamp, input, instruments, number, output, string, ui, withGaps, wrapped } from "@gemma/core";
 import { between, filled, media } from "./past.js";
-import { blank, drawn, open } from "./take.js";
+import { blank, drawn, open, step } from "./take.js";
 import { deck, height } from "./tape-face.js";
 
 const longest = 600, largest = 64e6, patience = 0.5, near = 1e-6;
@@ -16,9 +16,15 @@ function hindrance({ inputs, connected, saver }) {
 }
 
 function recorded(reel, values, saver) {
-  const words = values.map(value => JSON.stringify(value)).join(",");
+  let { kept, size } = reel;
+  const words = values.map(value => {
+    const [next, text] = step(kept, value);
+    kept = next;
+    size += text.length + 8 * next.numbers.length;
+    return text;
+  });
   saver.text((reel.strip.count ? "," : "") + words, "]}");
-  return { ...reel, last: values.at(-1), size: reel.size + words.length + 1, strip: drawn(reel.strip, values) };
+  return { ...reel, kept, last: values.at(-1), size, strip: drawn(reel.strip, values) };
 }
 
 function either(a, b) {
@@ -28,19 +34,19 @@ function either(a, b) {
   return Object.fromEntries(Object.entries(a).map(([key, item]) => [key, either(item, b[key] ?? null)]));
 }
 
-function played({ hz, values, switches }, { start, end }, from, to, loop) {
+function played({ hz, at: valueAt, switches }, { start, end }, from, to, loop) {
   const last = Math.max(0, Math.ceil(end * hz - near) - 1);
   const spot = position => {
     const at = (start + clamp(wrapped(position, end - start, loop), 0, end - start)) * hz, whole = Math.round(at);
     return Math.min(last, Math.abs(at - whole) < near ? whole : at);
   };
-  const at = spot(to), first = Math.floor(at), value = between(values[first], values[Math.min(last, first + 1)], at - first);
+  const at = spot(to), first = Math.floor(at), value = between(valueAt(first), valueAt(Math.min(last, first + 1)), at - first);
   const steps = switches && from !== null ? Math.round(Math.abs(to - from) * hz) : 0;
   if (steps < 2 || steps > hz / 2) return value;
-  return Array.from({ length: steps - 1 }, (_, i) => values[Math.floor(spot(from + (to - from) * (i + 1) / steps))]).reduce(either, value);
+  return Array.from({ length: steps - 1 }, (_, i) => valueAt(Math.floor(spot(from + (to - from) * (i + 1) / steps)))).reduce(either, value);
 }
 
-const cutOf = ({ start, end, of }, { hz, values: { length } }) => of === length ? { start, end } : { start: 0, end: length / hz };
+const cutOf = ({ start, end, of }, { hz, count }) => of === count ? { start, end } : { start: 0, end: count / hz };
 
 export default {
   name: "Tape", accent: "#7bbcff",
@@ -52,11 +58,13 @@ export default {
   remembers: true,
   everyTick: true,
   saves: true,
+  instead: { file: ["value", "record"] },
   config: { recordPressed: false, trim: { start: 0, end: 0, of: 0 } },
   inputs: {
     value: input(any(), null, "The value to record.", { role: "optional" }),
     record: input(boolean(), null, "Records while this is on.", { role: "optional" }),
     time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
+    progress: input(number(), null, "Where to play, from 0 for the start to 1 for the end, instead of running by itself.", { role: "optional" }),
     loop: input(boolean(), true, "Whether it starts again after the end."),
     file: input(string(), "", "The path of the file that keeps the recording."),
   },
@@ -67,10 +75,14 @@ export default {
       duration: output(number(), "How long it lasts, in seconds."),
     };
   },
+  when: {
+    time: ({ connected }) => !connected.includes("progress"),
+    loop: ({ connected }) => !connected.includes("progress"),
+  },
   lasts: "duration",
   execute(context) {
     const { inputs, config, connected, previous, tick, delta, simulationHz, saver, saveState, report, rest } = context;
-    const { value, time, loop } = inputs, file = inputs.file?.trim() ?? "", ticks = Math.max(1, Math.round(delta * simulationHz));
+    const { value, time, progress } = inputs, file = inputs.file?.trim() ?? "", ticks = Math.max(1, Math.round(delta * simulationHz));
     const key = saver.turned("key", config.recordPressed), cable = saver.turned("record", inputs.record === true);
     const state = { ...previous?.state ?? fresh };
     if (file !== state.file) Object.assign(state, { file, began: tick, position: null, held: null, full: state.held && state.full });
@@ -92,7 +104,7 @@ export default {
       if (!trouble && (key || cable)) {
         mkdirSync("assets", { recursive: true });
         saver.start("assets/tape.json", "file");
-        saver.text(`{"hz":${simulationHz},"values":[`, "]}");
+        saver.text(`{"hz":${simulationHz},"steps":[`, "]}");
         Object.assign(state, { reel: recorded({ first: value, size: 0, strip: blank }, [value], saver), held: null, full: null });
       }
     }
@@ -107,12 +119,12 @@ export default {
       report({ recording: reel && reel.strip.count / simulationHz, strip: (reel ?? held)?.strip ?? null, full });
       return { value: held ? held.value : value, duration: null };
     }
-    const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, wired = connected.includes("time");
-    const position = wired ? time : (tick - state.began) / simulationHz;
+    const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, led = connected.includes("progress"), wired = led || connected.includes("time"), loop = !led && inputs.loop;
+    const position = led ? progress === null ? null : clamp(progress) * length : wired ? time : (tick - state.began) / simulationHz;
     const moment = wrapped(position, length, loop), result = moment === null ? null : played(take, cut, wired ? state.position : position && position - ticks / simulationHz, position, loop);
     saveState({ ...state, position });
     report({
-      strip: take.strip, seconds: take.values.length / take.hz, of: take.values.length, cut, full,
+      strip: take.strip, seconds: take.count / take.hz, of: take.count, cut, full,
       at: moment && clamp(moment, 0, length),
     });
     return { value: result, duration: length };
@@ -132,7 +144,8 @@ export default {
     });
     return [
       instruments.mount(face, { value: 25, record: 75, time: 125 }, { value: 50, duration: height - 25 }),
-      ui.textLine("file", { press: ui.file("file", kinds) }),
+      ui.readout({ input: "progress" }, { format: "percentage" }),
+      ui.ports(ui.textLine("file", { press: ui.file("file", kinds) }), { input: "file" }),
       ui.select("loop", { labels: ["Once", "Loop"] }),
     ];
   },

@@ -629,7 +629,8 @@ impl Browser {
         if self.wish.errand == Errand::Folder {
             return self.pick(self.folder.clone(), cx);
         }
-        let mut entries = self.listing.entries.iter();
+        let ends = matches!(self.wish.errand, Errand::Picture | Errand::Film);
+        let mut entries = self.listing.entries.iter().filter(|_| !ends);
         let folder = entries.any(|entry| entry.kind == Kind::Folder && entry.text == self.name);
         let path = self.folder.join(&self.name);
         if folder {

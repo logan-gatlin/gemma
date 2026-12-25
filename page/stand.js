@@ -1,6 +1,6 @@
 import { Atoms, channel, deserialize, placed, serialize } from "./shims.js";
 
-export function stand({ load, parts, core, clocks, telling: { explain, seconds, Refused, Retold }, wall, toolkit, toolkitText, graphics, programs, defaultHz, another, weaver = { weave: (names, text) => new Function(...names, text) } }) {
+export function stand({ load, parts, core, clocks, telling: { explain, seconds, Refused, Retold }, wall, toolkit, toolkitText, graphics, programs, defaultHz, another, recording, weaver = { weave: (names, text) => new Function(...names, text) } }) {
   const threads = [], leaves = [], limited = !!toolkitText;
   const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, awaited: null, starving: () => () => 0, beat() {}, again() {} };
   const probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
@@ -38,7 +38,7 @@ export function stand({ load, parts, core, clocks, telling: { explain, seconds, 
   const dispatch = load("nodes")({
     make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) },
     core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds,
-    resolve: path => path, disk: { stamp: () => "", look: async () => "" }, defaultHz, programs, spawn,
+    resolve: path => path, disk: { stamp: () => "", look: async () => "" }, defaultHz, programs, spawn, recording,
   });
   function ask(...request) {
     try { return dispatch(...request); } finally {

@@ -175,6 +175,7 @@ fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f, soft: f
   let diffuse = (1.0 - f) * color * (1.0 - t.metal);
   return diffuse * nl + distribution * geometry * f / (4.0 * nv);
 }
+var<private> gemmaFull = vec3f(0);
 fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: vec3f, at: vec2f, stage: u32) -> vec3f {
   var sum = vec3f(0);
   if (stage == ${stages.whole}u) {
@@ -188,6 +189,8 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
       var around = color * gemmaBounced(open, color);
       if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, open); }
       sum += lamp.color * lamp.power * around;
+      if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, 1.0); } else { around = color; }
+      gemmaFull += lamp.color * lamp.power * around;
       continue;
     }
     var toward = lamp.toward;
@@ -210,7 +213,9 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
     if (stage == ${stages.whole}u) { open = mix(open, gemmaSmoothed(open, at), gemmaEven); }
     if (i < 4u) { gemmaKept[i] = open; }
     if (!faces) { continue; }
-    sum += lamp.color * power * open * gemmaSheen(t, normal, toward, toEye, color, soft);
+    let own = lamp.color * power * gemmaSheen(t, normal, toward, toEye, color, soft);
+    sum += open * own;
+    gemmaFull += own;
   }
   return sum;
 }`;

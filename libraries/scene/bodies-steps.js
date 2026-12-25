@@ -81,7 +81,7 @@ const listed = ({ asked, forms }, more) => {
   const { stretch, form } = bodiesOf(asked);
   return { stretch: Float32Array.from(stretch), form: Int32Array.from(form), known: [...forms.values()], ...more };
 };
-const alike = (a, b) => a === b || a?.length === b.length && ["start", "stretch", "form"].every(name => {
+export const alike = (a, b) => a === b || a?.length === b.length && ["start", "stretch", "form"].every(name => {
   const [one, two] = [a, b].map(table => columnOf(table, name));
   return one.every((n, i) => n === two[i]);
 });

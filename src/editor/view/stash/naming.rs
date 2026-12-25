@@ -51,6 +51,16 @@ pub(in crate::editor::view) struct Naming {
     over: Option<Bounds<Pixels>>,
 }
 
+impl Naming {
+    pub fn stands(&self, snapshot: &Snapshot) -> bool {
+        match &self.goal {
+            Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
+            Goal::Channel(_, id) => snapshot.graph.channel(id).is_some(),
+            _ => true,
+        }
+    }
+}
+
 fn free(name: &str, end: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
     let mut names = (1..).map(|n| match n {
         1 => format!("{name}{end}"),

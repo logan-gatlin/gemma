@@ -26,6 +26,12 @@ pub(in crate::editor::view) struct Channels {
     press: Option<(String, Pos)>,
 }
 
+impl Channels {
+    pub fn card(&self) -> Option<&String> {
+        self.card.as_ref()
+    }
+}
+
 struct Line {
     id: String,
     name: String,

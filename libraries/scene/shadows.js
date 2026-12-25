@@ -12,7 +12,7 @@ const cache = new WeakMap(), radians = PI / 180;
 
 const samePlace = (a, b) => a === b || !!a && !!b && ["origin", "x", "y", "z"].every(key => sameList(a[key], b[key]));
 const sameThing = (a, b) => a === b || !!a && !!b && (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
-  ["image", "repeat"].every(key => a.material?.[key] === b.material?.[key]) && a.material?.tint[3] === b.material?.tint[3];
+  ["image", "repeat", "alpha"].every(key => a.material?.[key] === b.material?.[key]) && a.material?.tint[3] === b.material?.tint[3];
 
 const isRound = ({ cone }) => cone > 170;
 function roomOf(rooms, first, count) {
@@ -65,7 +65,9 @@ export const sceneView = (matrix, camera, count, { width, height, least = 0 }, f
 export const drawn = ({ vertex, columns, width, count, instances, first, spots, each, wires, args }) =>
   ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, wires, args, copied: !!(spots || each) });
 
-function cast({ parts, things }, views, eye) {
+const castersOf = ({ parts }) => parts.filter(({ bare }) => !bare);
+function cast(scene, views, eye) {
+  const { things } = scene, parts = castersOf(scene);
   const across = ceil(sqrt(views.length)), points = views[0].camera.frame[0];
   const sheet = { width: across * points, height: ceil(views.length / across) * points };
   return draw({
@@ -88,7 +90,7 @@ function castFor(objects, scene, views, eye) {
 }
 
 export function shadowsOf(objects, scene, lamps, camera) {
-  const casting = scene.parts.length ? lamps.filter(({ shadows }) => shadows) : [], { eye } = camera, firsts = new Map(), views = [];
+  const casting = castersOf(scene).length ? lamps.filter(({ shadows }) => shadows) : [], { eye } = camera, firsts = new Map(), views = [];
   const rooms = casting.some(({ position }) => !position) ? roomsOf(scene) : [], many = casting.reduce((sum, lamp) => sum + (lamp.position ? isRound(lamp) ? 6 : 1 : 4), 0);
   const points = min(many > 8 ? 1024 : 2048, 2 ** floor(log2(most / ceil(sqrt(many || 1)))));
   for (const lamp of casting) {

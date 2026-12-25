@@ -55,7 +55,7 @@ function orderOf(kit, { device, flags }, count) {
 }
 
 export async function drawMeshes(card, batch, { pictures }, job, targets) {
-  const { device, flags, known, surface, memory, numbers, filtered, look, face, group, blank, cut, full } = card, kit = kitOf(card);
+  const { device, flags, known, surface, memory, numbers, filtered, look, face, group, fit, blank, cut, full } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE } = flags.GPUBufferUsage;
   const goals = targets.map(({ thing }) => thing), colors = goals.filter(goal => goal.format !== format), early = parts.some(part => "ahead" in part);
   const stored = id => {
@@ -84,7 +84,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     });
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
     const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, biased, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
-    return made(key.join(), () => device.createRenderPipeline({
+    return made(key.join(), () => device.createRenderPipelineAsync({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(layered ? [kit.layers] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats } }),
@@ -163,14 +163,13 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
 
   async function darken(view) {
     const module = await moduleOf(job.corners), deep = face(await halved("deep", "r32float")), rough = face(await halved("rough", "rg32float")), steps = [];
-    async function plan(entryPoint, bound) {
-      const pipe = await made([entryPoint, serials.get(module)].join(), () => device.createComputePipeline({ layout: "auto", compute: { module, entryPoint } }));
-      const entries = Object.entries({ 0: view, ...bound }).map(([binding, resource]) => ({ binding: Number(binding), resource }));
-      steps.push({ pipe, group: device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries }) });
+    async function plan(entryPoint, ...bound) {
+      const pipe = await made([entryPoint, serials.get(module)].join(), () => device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint } }));
+      steps.push({ pipe, group: fit(pipe, [view, ...bound]) });
     }
-    await plan("deepen", { 1: face(depth), 3: deep });
-    await plan("darken", { 2: deep, 4: rough });
-    await plan("calm", { 2: rough, 4: face(dark) });
+    await plan("deepen", face(depth), null, deep);
+    await plan("darken", null, deep, null, rough);
+    await plan("calm", null, rough, null, face(dark));
     const pass = batch.encoder.beginComputePass();
     for (const { pipe, group } of steps) {
       pass.setPipeline(pipe);
@@ -193,7 +192,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: early ? "load" : "clear", depthStoreOp: "store" },
   }), solids);
   if (job.nearest) {
-    const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipeline({
+    const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipelineAsync({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.level] }), vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "nearest", targets: [] }, depthStencil: { format, depthWriteEnabled: true, depthCompare: "always" },
     }));
@@ -206,7 +205,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     }
   }
   const { format: tint } = goals[0];
-  const sheetOf = (module, entryPoint, layout, target, rest) => made([entryPoint, serials.get(module), tint].join(), () => device.createRenderPipeline({
+  const sheetOf = (module, entryPoint, layout, target, rest) => made([entryPoint, serials.get(module), tint].join(), () => device.createRenderPipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: "passCorner" },
     fragment: { module, entryPoint, targets: [{ format: tint, ...target }] }, ...rest,
   }));

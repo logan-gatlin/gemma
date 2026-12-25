@@ -413,6 +413,7 @@ pub struct Editor {
     canvas: view::Canvas,
     drag: Option<Drag>,
     wire_source: Option<WireSource>,
+    pulled: Option<u64>,
     laid: Option<Pos>,
     file_bar: gpui::Entity<view::FileBar>,
     gallery: gpui::Entity<view::Gallery>,
@@ -624,6 +625,7 @@ impl Editor {
             canvas: view::Canvas::new(cx),
             drag: None,
             wire_source: None,
+            pulled: None,
             laid: None,
             file_bar: Self::new_file_bar(window, cx),
             gallery: Self::new_gallery(window, cx),
@@ -803,6 +805,12 @@ impl Editor {
             }
             return change;
         }
+        if let Reply::Canvas(layout) = &mut reply
+            && self.meet_view(layout)
+        {
+            let _ = self.worker.receive(reply);
+            return Change::Bars;
+        }
         let mut change = self.effect(&reply);
         let sketched = self.worker.sketched();
         let first_run = matches!(
@@ -845,6 +853,8 @@ impl Editor {
                 let shut = edited.shut.as_deref();
                 let shut = shut.filter(|port| !self.controls.closed.contains(port));
                 self.controls.closed.extend(shut.cloned());
+                let open = |port: &Socket| !port.wired(&edited.snapshot);
+                self.controls.closed.retain(open);
             }
         }
         let early = matches!(reply, Reply::Ready { .. }) && std::mem::take(&mut self.look.early);
@@ -1021,6 +1031,12 @@ impl Editor {
             {
                 self.selected_wire = None;
             }
+            if let Some(WireSource::Move(wire)) = &self.wire_source
+                && self.laid.is_some()
+                && !snapshot.graph.connections.contains(wire)
+            {
+                self.wire_source = Some(WireSource::Output(wire.from.clone()));
+            }
             if let Some(source) = &self.wire_source
                 && match source {
                     WireSource::Output(_) => !source.socket().stands(snapshot),
@@ -1103,7 +1119,8 @@ impl Editor {
         }
         let refresh_ports = edited || restored.is_some() || sketched;
         if let Some(layout) = restored {
-            self.restore_layout(layout);
+            let kept = former.as_ref().is_some_and(|former| former.stands());
+            self.restore_layout(layout, kept);
             if let Some(former) = former {
                 self.record_file(former);
             }
@@ -1183,7 +1200,7 @@ impl Editor {
         if let Some(layout) = layout {
             self.look.early = false;
             let former = self.before_file();
-            self.restore_layout(layout);
+            self.restore_layout(layout, false);
             self.record_file(former);
         }
         self.check_levels();
@@ -1423,6 +1440,7 @@ impl Editor {
         self.cables.pick_up(&source, connections, self.pointer);
         self.wire_source = Some(source);
         self.laid = None;
+        self.pulled = None;
         self.drag = Some(Drag::Wire { again: false });
     }
 
@@ -1519,7 +1537,8 @@ impl Editor {
         let Some(start) = self.wire_source.as_ref() else {
             return;
         };
-        if self.shut(&end) {
+        if self.capped(&end) {
+            self.refuse("This port is not in use.");
             self.cancel_wire();
             return;
         }
@@ -1848,10 +1867,10 @@ impl Editor {
                     let under = self.node_at(self.camera.unproject(self.pointer));
                     let end = under.and_then(|(_, end)| end);
                     let back = end.as_ref().is_some_and(|end| self.grips(end));
-                    let shut = end.as_ref().is_some_and(|end| self.shut(end));
-                    if let Some(end) = self.target_port() {
+                    let capped = end.filter(|end| self.capped(end));
+                    if let Some(end) = self.target_port().or(capped) {
                         self.complete_wire(end, true);
-                    } else if again && back || shut {
+                    } else if again && back {
                         self.cancel_wire();
                     }
                 }
@@ -1886,6 +1905,14 @@ impl Editor {
         self.drag = None;
         self.pointer = e.position;
         self.laid = Some(at);
+        if let Some(WireSource::Move(wire)) = &self.wire_source {
+            let socket = Socket {
+                input: true,
+                endpoint: wire.to.clone(),
+            };
+            self.pulled = Some(self.worker.begin_step());
+            self.worker.queue(Edit::Disconnect(socket));
+        }
         self.offer_seats(e.position, window, cx);
     }
 
@@ -1940,7 +1967,13 @@ impl Editor {
             return self.worker.queue(edit);
         };
         self.swing_to(at + jack.unwrap_or_default());
-        self.worker.queue(Edit::Plug(Box::new(edit), vec![wire]));
+        let wire = match wire {
+            WireSource::Move(wire) => WireSource::Output(wire.from),
+            wire => wire,
+        };
+        let step = self.pulled.take().unwrap_or(self.worker.step());
+        let edit = Edit::Plug(Box::new(edit), vec![wire]);
+        self.worker.within(step, |worker| worker.queue(edit));
     }
 
     fn leave_picker(&mut self) {

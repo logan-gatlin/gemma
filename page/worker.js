@@ -2,8 +2,9 @@ import { woven } from "gemma:parts";
 import { hash } from "./shims.js";
 import { worlds } from "./world.js";
 
-const files = new Map(), loads = new Map(), scenes = new Map(), longest = 1 / 15, patience = 12;
+const files = new Map(), loads = new Map(), scenes = new Map(), longest = 1 / 15, patience = 12, away = 3000, [FAR, NEAR, SEEN] = [0, 1, 2];
 const wall = performance.now.bind(performance), open = worlds(path => files.get(path) ?? null, (_, text) => woven[hash(text)]);
+const spread = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 let looping = false;
 
 function load(url, kind) {
@@ -15,56 +16,108 @@ function load(url, kind) {
 }
 
 class Scene {
-  constructor(id, canvas, size) {
-    Object.assign(this, { id, size, seen: false, busy: false, still: false, last: null, frames: [] });
+  constructor(id, canvas) {
+    Object.assign(this, { id, near: FAR, busy: false, still: false, lit: false, last: null, frames: [], given: new Map() });
     this.onto = { context: canvas.getContext("webgpu"), format: navigator.gpu.getPreferredCanvasFormat() };
   }
 
   async open(url) {
-    const { assets, ...plan } = structuredClone(await load(url, "json"));
-    await Promise.all(Object.entries(assets).map(async ([path, file]) => files.set(path, await load(new URL(file, url).href, "arrayBuffer"))));
+    const { assets, recorded, ...plan } = structuredClone(await load(url, "json")), own = new Map(), get = file => load(new URL(file, url).href, "arrayBuffer");
+    await Promise.all([
+      ...Object.entries(assets).map(async ([path, file]) => (path.startsWith("/made/") ? files : own).set(path, await get(file))),
+      ...Object.entries(recorded).map(async ([id, file]) => { recorded[id] = await spread(await get(file)); }),
+    ]);
     if (this.closed) return;
-    this.world = open(plan, this.size);
-    this.time = this.first = 0.5 / this.world.hz;
+    const world = open(plan, { asset: path => own.get(path) ?? null, recorded });
+    for (const [control, value] of this.given) world.touch(control, value);
+    postMessage([this.id, "watches", await world.listen()]);
+    if (this.closed) return world.close();
+    this.world = world;
+    this.time = this.first = 0.5 / world.hz;
+    wake();
   }
 
-  resize(size) {
-    this.size = size;
+  touch(news) {
+    for (const [control, value] of Object.entries(news)) {
+      this.given.set(control, value);
+      this.world?.touch(control, value);
+    }
+    this.stir();
+  }
+
+  stir() {
+    this.touched = true;
     this.still = false;
-    this.world?.resize(size);
+    this.wait();
   }
 
   restart() {
-    this.still = false;
+    this.stir();
     this.last = null;
     this.time = this.first;
     this.world?.restart();
   }
 
-  look(seen) {
-    this.seen = seen;
+  look(near) {
+    this.near = near;
     this.last = null;
+    this.wait();
+  }
+
+  wait() {
+    clearTimeout(this.leaving);
+    if (this.near === FAR || this.still) this.leaving = setTimeout(() => this.rest(), away);
+  }
+
+  rest() {
+    if (this.busy) return this.wait();
+    if (!this.lit) return;
+    this.world.rest();
+    if (this.near !== FAR) return;
+    this.dark();
+    this.onto.context.unconfigure();
+    this.onto.context.canvas.width = this.onto.context.canvas.height = 1;
+    this.onto.device = undefined;
+  }
+
+  dark() {
+    this.world?.dim();
+    this.lit = this.still = false;
+  }
+
+  went(passed) {
+    const { hz } = this.world, ticks = passed * hz, whole = Math.round(ticks);
+    if (!whole || Math.abs(ticks - whole) > 0.1) return this.time + Math.min(longest, passed);
+    return (Math.floor(this.time * hz) + Math.min(whole, longest * hz)) / hz + this.first;
   }
 
   async frame(now) {
     const { world } = this, passed = this.last === null ? 0 : (now - this.last) / 1000, start = wall();
-    this.last = now;
+    this.last = this.near === SEEN ? now : null;
+    this.touched = false;
     if (!this.still) {
-      this.time += Math.min(longest, passed);
+      this.time = this.went(passed);
       const went = await world.advance(this.time, this.shown ? patience : undefined);
       if (this.closed) return;
       if (!went.reached) this.time = Math.min(this.time, went.time + this.first);
       this.rests = went.next === null && !went.running;
     }
-    if (world.hang(this.onto) && this.rests) this.still = true;
+    if (world.hang(this.onto) && this.rests && !this.touched) {
+      this.still = true;
+      this.last = null;
+      this.wait();
+    }
     if (this.frames.push([passed * 1000, wall() - start]) > 1200) this.frames.shift();
-    if (this.shown || !world.hung) return;
+    this.lit = world.lit;
+    if (this.shown || !this.lit) return;
     this.shown = true;
     postMessage([this.id, "live"]);
   }
 
+  get active() { return !this.busy && !!this.world && !this.still && (this.near === SEEN || this.near === NEAR && !this.lit); }
+
   async tend(now) {
-    if (this.busy || !this.world || !this.seen) return;
+    if (!this.active) return;
     this.busy = true;
     try {
       await this.frame(now);
@@ -80,6 +133,7 @@ class Scene {
 
   close() {
     this.closed = true;
+    clearTimeout(this.leaving);
     this.world?.close();
     this.onto.context.unconfigure();
     scenes.delete(this.id);
@@ -87,22 +141,32 @@ class Scene {
 }
 
 function loop(now) {
-  looping = scenes.size > 0;
+  looping = [...scenes.values()].some(scene => scene.busy || scene.active);
   if (looping) requestAnimationFrame(loop);
   for (const scene of scenes.values()) scene.tend(now);
 }
+function wake() {
+  if (!looping) requestAnimationFrame(loop);
+  looping = true;
+}
 
 const orders = {
-  open(id, url, canvas, size) {
-    const scene = new Scene(id, canvas, size);
+  open(id, url, canvas, given) {
+    const scene = new Scene(id, canvas);
     scenes.set(id, scene);
+    scene.touch(given);
     scene.open(url).catch(error => scene.fail(error));
-    if (!looping) requestAnimationFrame(loop);
-    looping = true;
   },
   state(id) {
-    const { frames, time, still, world } = scenes.get(id) ?? {};
-    postMessage([id, "state", { frames, time, still, faults: world?.faults }]);
+    const { frames, time, still, lit, world } = scenes.get(id) ?? {};
+    postMessage([id, "state", { frames, time, still, lit, faults: world?.faults, memory: world?.held }]);
   },
 };
-onmessage = ({ data: [name, id, ...given] }) => orders[name] ? orders[name](id, ...given) : scenes.get(id)?.[name](...given);
+addEventListener("lost", () => {
+  for (const scene of scenes.values()) scene.dark();
+  wake();
+});
+onmessage = ({ data: [name, id, ...given] }) => {
+  if (orders[name]) orders[name](id, ...given); else scenes.get(id)?.[name](...given);
+  wake();
+};

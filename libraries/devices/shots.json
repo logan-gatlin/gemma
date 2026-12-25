@@ -40,5 +40,11 @@
   },
   "pointer": {
     "corner": {"config": {"position": [760, 320]}}
+  },
+  "page-area": {
+    "phone": {"config": {"size": [390, 520], "position": [0, 60], "window": [390, 844]}}
+  },
+  "scroll": {
+    "middle": {"config": {"page": 0.42}}
   }
 }

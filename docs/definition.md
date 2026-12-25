@@ -82,6 +82,8 @@ The color of the sign, written as `"#ffb45f"`.
 | `camera` | that other programs see its picture as a camera | [Files and devices](files.md#camera) |
 | `channel` | whether it sends on a channel or listens to one | [Order on the canvas](order.md#channel) |
 | `lasts` | the port that says how long a film of it is | [Exported films](films.md) |
+| `instead` | the setting that takes the place of some cables in a film | [Exported films](films.md#instead) |
+| `ahead` | the input that goes through a run which is worked out first | [Memory](memory.md#ahead) |
 | `display` | the face | [The face of a node](faces.md#display) |
 | `preview` | what only the face needs | [The face of a node](faces.md#preview) |
 | `actions` | what happens when a hand does something | [Hands](hands.md) |

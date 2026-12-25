@@ -82,25 +82,29 @@ impl Deck {
         (first, file)
     }
 
-    fn at(&mut self, seconds: f64) -> Value {
+    fn led(&mut self, port: &str, at: f64) -> Value {
         self.live
-            .update(&graph(&self.config, Some(seconds)))
+            .update(&graph(&self.config, Some((port, at))))
             .unwrap();
         self.step()
     }
+
+    fn at(&mut self, seconds: f64) -> Value {
+        self.led("time", seconds)
+    }
 }
 
-fn graph(config: &Value, time: Option<f64>) -> Graph {
+fn graph(config: &Value, led: Option<(&str, f64)>) -> Graph {
     let mut graph = json!({"simulation_hz": HZ, "nodes": [
         {"id": "hand", "kind": "hand"}, {"id": "tape", "kind": "tape", "config": config},
     ], "connections": [{"from": {"node": "hand", "port": "value"}, "to": {"node": "tape", "port": "value"}}]});
-    if let Some(time) = time {
+    if let Some((port, at)) = led {
         graph["nodes"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": "time", "kind": "time", "config": {"at": time}}));
+            .push(json!({"id": "time", "kind": "time", "config": {"at": at}}));
         graph["connections"].as_array_mut().unwrap().push(
-            json!({"from": {"node": "time", "port": "at"}, "to": {"node": "tape", "port": "time"}}),
+            json!({"from": {"node": "time", "port": "at"}, "to": {"node": "tape", "port": port}}),
         );
     }
     serde_json::from_value(graph).unwrap()
@@ -117,6 +121,9 @@ fn a_take_comes_back_tick_for_tick_also_faster_and_backwards() {
     let second = 1. / f64::from(HZ);
     for i in (0..16).rev() {
         assert_eq!(deck.at(i as f64 * second), hand(first + i), "{i}");
+    }
+    for (at, i) in [(1., 15), (0.5, 8), (0., 0), (-1., 0), (2., 15)] {
+        assert_eq!(deck.led("progress", at)["place"], hand(first + i)["place"]);
     }
     let mut pressed = 0;
     for i in 0..4 {

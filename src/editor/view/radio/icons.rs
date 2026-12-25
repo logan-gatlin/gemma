@@ -20,6 +20,12 @@ pub(in crate::editor::view) struct Icons {
     scroll: ScrollHandle,
 }
 
+impl Icons {
+    pub fn channel(&self) -> &str {
+        &self.channel
+    }
+}
+
 impl Editor {
     pub(in crate::editor::view) fn channel_choices(&self, id: &str) -> Vec<Choice> {
         let graph = &self.worker.snapshot.graph;

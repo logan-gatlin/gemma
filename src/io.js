@@ -159,6 +159,11 @@ export default (api) => {
     return { controls: [...controls], fresh: news };
   }
 
+  function listen() {
+    for (const step of connected) if (!sessions.has(step.id)) open(step);
+    return Promise.all(sessions.values().map(({ ready }) => ready));
+  }
+
   function sent() {
     if (!gone.size) return undefined;
     const ids = [...gone];
@@ -192,12 +197,15 @@ export default (api) => {
     const last = new Map(), deliveries = [];
     const turns = new Map();
     function incoming(samples) {
+      const came = [];
       for (const session of sessions.values()) {
         const { waiting, newest } = turns.get(session) ?? session.turn;
         if (!waiting) continue;
         samples.set(session.id, { ...samples.get(session.id), ...session.step.def.answers ? { raw: undefined, came: waiting } : { value: waiting } });
         turns.set(session, { shown: waiting, waiting: sameValue(waiting, newest) ? undefined : newest, newest });
+        came.push(session.id);
       }
+      return came;
     }
     function committed(samples, at) {
       for (const step of connected) {
@@ -232,5 +240,5 @@ export default (api) => {
 
   const wrong = ({ error, complaint, trouble } = {}) => error ?? complaint ?? trouble;
 
-  return { sync, advance, holds, awake, touch, watched, sent, error: id => wrong(sessions.get(id)) };
+  return { sync, advance, holds, awake, touch, listen, watched, sent, error: id => wrong(sessions.get(id)) };
 };

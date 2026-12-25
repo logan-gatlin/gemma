@@ -1083,8 +1083,15 @@ impl Editor {
         aim: Pos,
         view: gpui::Size<Pixels>,
     ) -> Pos {
-        let Some(saved) = saved else {
+        if saved.is_none() {
             return self.initial_position(kind, aim, view);
+        }
+        self.block_near(self.block_of(kind, saved), aim, view)
+    }
+
+    pub(in crate::editor) fn block_of(&self, kind: &str, saved: Option<&Saved>) -> Bounds<Pixels> {
+        let Some(saved) = saved else {
+            return self.shape_of(kind, None).1;
         };
         let kinds = self.kinds();
         let extent = |card: &Card| {
@@ -1096,10 +1103,7 @@ impl Editor {
             let cards = saved.cards.iter().map(extent);
             cards.reduce(|a, b| a.union(&b))
         });
-        match block {
-            Some(block) => self.block_near(block, aim, view),
-            None => self.initial_position(kind, aim, view),
-        }
+        block.unwrap_or_else(|| self.shape_of(kind, None).1)
     }
 
     pub(super) fn photo_room(&self) -> Extent {

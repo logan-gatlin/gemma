@@ -264,7 +264,8 @@ export default (api) => {
           }
           return;
         }
-        const old = (state.observed ?? state.previews)?.get(step.id) ?? committed ?? state.before?.get(step.id);
+        const before = state.before?.get(step.id), taken = committed?.came && !committed.raw && before?.came === committed.came;
+        const old = (state.observed ?? state.previews)?.get(step.id) ?? (taken ? before : committed ?? before);
         if (changed(step, samples, clock.tick, old)) {
           samples.set(step.id, evaluate(step, read(step, samples), old, clock, strict, { edited }));
         } else if (old !== committed) {
@@ -312,6 +313,11 @@ export default (api) => {
         state.delays.gather(target);
       }
       if (!running.length && observe) state.tick = target;
+      const late = !steps && observe && state.tick === target ? incoming?.(state.samples) ?? [] : [];
+      if (late.length) for (const seen of ["observed", "previews"]) if (state[seen]) {
+        state[seen] = new Map(state[seen]);
+        for (const id of late) state[seen].delete(id);
+      }
       while (state.tick < target && steps < limit) {
         const clock = clockAt(++state.tick, hz, this.began, ticks);
         incoming?.(state.samples);

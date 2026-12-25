@@ -37,17 +37,17 @@ function bodyOf(geometry, last) {
 
 function groupOf(groups, geometry, last, material, usual, called, index) {
   if (!groups.has(geometry)) groups.set(geometry, []);
-  const known = groups.get(geometry), shader = material?.shader ?? usual, clear = (material?.tint[3] ?? 1) < 1;
-  const art = material?.image ?? null, soft = material?.alpha === "Blend";
-  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.soft === soft && g.clear === clear);
+  const known = groups.get(geometry), shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && (material?.tint[3] ?? 1) < 1;
+  const art = !bare && material?.image || null, soft = material?.alpha === "Blend";
+  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.soft === soft && g.clear === clear && g.bare === bare);
   if (!group) {
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box) return null;
     if (art && wires) throw called(index) + " is lines, and lines take no picture.";
     if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
-    const faint = clear || body.faint, blends = soft && (!!art || !flat);
+    const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
-      ...body, shader, art, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
+      ...body, shader, art, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
       cut: !!art || faint || flat, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
       flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });

@@ -20,7 +20,7 @@ export default (memory) => (api) => {
   const steps = 65535;
   const part = n => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: watch.budget ? 1500 : 90_000, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
-  const missing = [], asked = new Map();
+  const missing = [], asked = new Map(), wishes = new Map();
   let taken = 0, fresh = 0, round = 0, patience = "tick", shades;
 
   function shade(n) {
@@ -177,7 +177,15 @@ export default (memory) => (api) => {
     return alive;
   }
 
+  function join() {
+    if (!wishes.size || !desks.values().some(desk => desk.leaving)) return;
+    const now = [...wishes.values()];
+    wishes.clear();
+    for (const wish of now) wish();
+  }
+
   function tidy(sims, extra) {
+    join();
     if (fresh < SLACK && taken <= memory && !desks.values().some(desk => desk.restless)) return;
     const alive = living(sims, extra);
     taken = fresh = 0;
@@ -187,6 +195,7 @@ export default (memory) => (api) => {
 
   function flush() {
     round++;
+    join();
     desks.forEach(desk => desk.flush());
   }
 
@@ -373,9 +382,10 @@ export default (memory) => (api) => {
 
   const fits = (id, room) => rows.get(id)?.room === room.join();
 
-  function follow(id, wanted, wait, room) {
+  function follow(id, wanted, wait, room, again) {
     const old = rows.get(id), next = new Map();
     next.room = room.join();
+    wishes.delete(id);
     for (const [path, handle, room] of wanted) {
       const place = old?.get(path) ?? {};
       next.set(path, place);
@@ -386,6 +396,7 @@ export default (memory) => (api) => {
       const view = look(handle, room, wait, true);
       if (view) place.shown = view;
       else if (under({ handle, room })) place.asked = { handle, room };
+      else wishes.set(id, again);
     }
     for (const [path, { shown }] of old ?? []) if (shown?.data && !next.has(path)) {
       const handle = { texture: shown.handle.texture };
@@ -472,17 +483,31 @@ export default (memory) => (api) => {
     return data.error ?? null;
   }
 
-  function portrait(handles, wait, telling) {
-    for (const handle of handles) {
-      const view = look(handle, [960, 600], wait);
-      if (!view) return undefined;
-      if (view.data && telling(view.data)) return view;
+  let sitting = {};
+  function portrait(who, handles, wait, telling) {
+    const room = [960, 600];
+    if (sitting.who !== who) sitting = { who, at: 0 };
+    for (; sitting.at < handles.length; sitting.at++) {
+      const handle = sitting.handle ??= handles[sitting.at], view = look(handle, room, wait);
+      if (!view) {
+        wishes.set(portrait, () => look(handle, room));
+        return undefined;
+      }
+      sitting.handle = undefined;
+      if (view.data && telling(view.data)) {
+        sitting = {};
+        return view;
+      }
     }
+    sitting = {};
     return null;
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === "tick" && goOn(quietly), drawn }), patient(kind) { patience = kind; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
-    enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === "tick" && goOn(quietly), drawn, wall }), patient(kind) { patience = kind; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
+    enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave(id) {
+      rows.delete(id);
+      wishes.delete(id);
+    }, rows,
   };
 };

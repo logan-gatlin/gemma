@@ -2,8 +2,11 @@ use super::{
     WireSource,
     document::{Document, NODE_GONE, Refusal},
 };
-use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values, words::plural};
+use gemma::{
+    Connection, Endpoint, Graph, Interface, Interfaces, Role, Shape, Values, words::plural,
+};
 use serde_json::Value;
+use std::collections::HashMap;
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
@@ -12,6 +15,11 @@ pub struct Want {
     undecided: bool,
     onward: Option<Shape>,
     name: Option<String>,
+}
+
+pub struct Whole {
+    pub ends: Interface,
+    places: HashMap<(bool, String), Endpoint>,
 }
 
 enum Fit {
@@ -279,6 +287,95 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     } else {
         Fit::Bends
     })
+}
+
+impl Whole {
+    pub fn of(graph: &Graph, specs: &Interfaces, main: &str, cards: &[&str]) -> Self {
+        let nodes = graph.nodes.iter().map(|node| &*node.id);
+        let all = nodes.chain(graph.groups.iter().map(|group| &*group.id));
+        let others = all.filter(|id| *id != main && cards.contains(id));
+        let cards = [main].into_iter().chain(others);
+        let cards: Vec<_> = cards.filter_map(|id| Some((id, specs.get(id)?))).collect();
+        let wired = |input: bool, card: &str, port: &str| {
+            graph.connections.iter().any(|wire| {
+                let end = if input { &wire.to } else { &wire.from };
+                end.node == card && end.port == port
+            })
+        };
+        let mut whole = Self {
+            ends: Interface::default(),
+            places: HashMap::new(),
+        };
+        for (card, spec) in &cards {
+            let before = whole.ends.inputs.len();
+            let mut rows = vec![0];
+            for (port, shape) in &spec.inputs {
+                let free = !wired(true, card, port) && !spec.lacks(port);
+                if free {
+                    let key = whole.seat(true, card, port, spec);
+                    if spec.unused.contains(port) {
+                        whole.ends.unused.insert(key.clone());
+                    }
+                    whole.ends.roles.insert(key.clone(), spec.role(port));
+                    whole.ends.inputs.insert(key, shape.clone());
+                }
+                rows.push(rows[rows.len() - 1] + usize::from(free));
+            }
+            for (port, group) in &spec.variadic {
+                let fed = group.members.iter().any(|name| wired(true, card, name));
+                let key = whole.seat(true, card, port, spec);
+                let role = if fed { Role::Optional } else { spec.role(port) };
+                if spec.unused.contains(port) {
+                    whole.ends.unused.insert(key.clone());
+                }
+                whole.ends.roles.insert(key.clone(), role);
+                let mut group = group.clone();
+                group.row = before + rows[group.row.min(rows.len() - 1)];
+                whole.ends.variadic.insert(key, group);
+            }
+        }
+        for used in [false, true] {
+            for (card, spec) in &cards {
+                for (port, shape) in &spec.outputs {
+                    if spec.gone.contains(port) || wired(false, card, port) != used {
+                        continue;
+                    }
+                    let key = whole.seat(false, card, port, spec);
+                    if spec.undecided.contains(port) {
+                        whole.ends.undecided.insert(key.clone());
+                    }
+                    whole.ends.outputs.insert(key, shape.clone());
+                }
+            }
+        }
+        whole
+    }
+
+    fn seat(&mut self, input: bool, card: &str, port: &str, spec: &Interface) -> String {
+        let mut key = (input, port.to_owned());
+        if self.places.contains_key(&key) {
+            key.1 = format!("{card} {port}");
+        }
+        let labels = &mut self.ends.labels;
+        let labels = if input {
+            &mut labels.inputs
+        } else {
+            &mut labels.outputs
+        };
+        labels.insert(key.1.clone(), spec.name(input, port));
+        let place = Endpoint {
+            node: card.into(),
+            port: port.into(),
+        };
+        self.places.insert(key.clone(), place);
+        key.1
+    }
+
+    pub fn places(&self, want: &Want) -> Vec<&Endpoint> {
+        let seats = want.seats(&self.ends).into_iter();
+        let places = seats.map(|(_, port)| &self.places[&(!want.input, port.to_owned())]);
+        places.collect()
+    }
 }
 
 impl Want {
@@ -641,21 +738,27 @@ impl Document {
         set.or_else(|refusal| if told { Err(blame(refusal)) } else { Ok(()) })
     }
 
-    pub fn plug(&mut self, wire: &WireSource, card: &str) -> Result<Connection, Refusal> {
+    pub fn plug(
+        &mut self,
+        wire: &WireSource,
+        main: &str,
+        cards: &[&str],
+    ) -> Result<Connection, Refusal> {
         let specs = self.interfaces(&self.routes());
         let want = Want::of(wire, &specs).ok_or(NODE_GONE)?;
-        let spec = specs.get(card).ok_or(NODE_GONE)?;
+        specs.get(main).ok_or(NODE_GONE)?;
+        let whole = Whole::of(&self.graph, &specs, main, cards);
         let mut last = Refusal::from("It has no port for this cable.");
-        for (_, port) in want.seats(spec) {
-            let end = gemma::Endpoint {
-                node: card.into(),
-                port: port.into(),
-            };
-            match self.join(wire.clone(), end) {
+        let before = self.graph.connections.clone();
+        for end in whole.places(&want) {
+            match self.join_among(wire.clone(), end.clone(), main, cards) {
                 Ok(()) => {
                     let mut wires = self.graph.connections.iter();
-                    let end = |to: &Connection| if wire.from_input() { &to.from } else { &to.to }.node == card;
-                    return wires.find(|to| end(to)).cloned().ok_or(last);
+                    let new = |to: &Connection| {
+                        let own = if wire.from_input() { &to.from } else { &to.to };
+                        own.node == end.node && !before.contains(to)
+                    };
+                    return wires.find(|to| new(to)).cloned().ok_or(last);
                 }
                 Err(refusal) => last = refusal,
             }
@@ -663,15 +766,25 @@ impl Document {
         Err(last)
     }
 
-    pub fn join(&mut self, wire: WireSource, end: gemma::Endpoint) -> Result<(), Refusal> {
+    pub fn join(&mut self, wire: WireSource, end: Endpoint) -> Result<(), Refusal> {
+        let card = end.node.clone();
+        self.join_among(wire, end, &card, &[])
+    }
+
+    fn join_among(
+        &mut self,
+        wire: WireSource,
+        end: Endpoint,
+        main: &str,
+        cards: &[&str],
+    ) -> Result<(), Refusal> {
         match wire {
             WireSource::Output(from) => self.connect(from, end),
             WireSource::EmptyInput(to) => self.connect(end, to),
             WireSource::Move(wire) => self.rewire(wire, end),
             WireSource::Insert(wire) => {
-                let card = end.node.clone();
                 self.rewire(wire.clone(), end)?;
-                self.plug(&WireSource::EmptyInput(wire.to), &card)?;
+                self.plug(&WireSource::EmptyInput(wire.to), main, cards)?;
                 Ok(())
             }
         }
@@ -728,6 +841,31 @@ mod tests {
             let seats = want(json!("number"), false).seats(&node);
             assert_eq!(seats[0].1, "index");
         }
+    }
+
+    #[test]
+    fn a_cable_leaves_the_cables_of_a_ready_made_set_alone() {
+        let picture = json!({ "texture": { "width": "*", "height": "*" } });
+        let first = node(
+            json!({ "image": picture }),
+            json!({}),
+            json!({ "whole": picture }),
+        );
+        let last = node(
+            json!({ "image": picture }),
+            json!({}),
+            json!({ "image": picture }),
+        );
+        let graph = json!({
+            "nodes": [{ "id": "last", "kind": "a", "config": {} }, { "id": "first", "kind": "b", "config": {} }],
+            "connections": [{ "from": { "node": "first", "port": "whole" }, "to": { "node": "last", "port": "image" } }],
+        });
+        let graph = serde_json::from_value(graph).unwrap();
+        let specs = [("first", first), ("last", last)];
+        let specs = specs.map(|(id, spec)| (id.to_owned(), spec.into()));
+        let whole = Whole::of(&graph, &specs.into(), "last", &["first"]);
+        let best = |input| whole.places(&want(picture.clone(), input))[0].node.as_str();
+        assert_eq!([best(false), best(true)], ["first", "last"]);
     }
 
     #[test]

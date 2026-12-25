@@ -13,6 +13,12 @@ pub(in crate::editor) struct Landing {
 
 pub(in crate::editor) struct Former(Option<State>);
 
+impl Former {
+    pub fn stands(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 impl Editor {
     fn with_history<T>(&mut self, act: impl FnOnce(&mut History, &View) -> T) -> T {
         let mut history = std::mem::take(&mut self.history);

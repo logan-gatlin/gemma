@@ -480,7 +480,7 @@ mod tests {
         let (open, sink) = (doc.add("math").unwrap(), doc.add("alarm").unwrap());
         let open = group_of(&mut doc, [&open, &one]);
         let wire = WireSource::Output(port(&open, "Result"));
-        assert_eq!(doc.plug(&wire, &sink).unwrap().to.port, "duration");
+        assert_eq!(doc.plug(&wire, &sink, &[]).unwrap().to.port, "duration");
     }
 
     #[tokio::test]

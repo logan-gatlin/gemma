@@ -3,7 +3,7 @@ export default (api) => {
   const {
     core: { mustMatch }, weaver, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
-    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler,
+    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api;
   const { freezeTree } = lists;
   let now = 0;
@@ -190,6 +190,10 @@ export default (api) => {
     saves: {
       get saver() { return this[DRAFT].saver; },
     },
+    ahead: {
+      get recorded() { return recording(watch.node?.id); },
+      get record() { return make => { this[DRAFT].recorded = make; }; },
+    },
     answers: {
       get arrived() { return this[DRAFT].came ?? null; },
     },
@@ -259,7 +263,7 @@ export default (api) => {
 
   const wanting = {
     ...Object.fromEntries(["remembers", "everyTick", "speaker", "drives", "saves"].map(flag => [flag, `write ${flag}: true into the node to get it`])),
-    answers: "only a node with connect gets it", background: "only an async execute gets it",
+    ahead: "write ahead with the name of an input into the node to get it", answers: "only a node with connect gets it", background: "only an async execute gets it",
   };
   const lacks = new Map();
   function lacking(def) {
@@ -273,8 +277,8 @@ export default (api) => {
     return lacks.get(key);
   }
 
-  function able(base, { remembers, background, speaker, drives, saves, everyTick, answers }) {
-    const able = { every: true, background, speaker, drives, saves, everyTick, answers, remembers };
+  function able(base, { remembers, background, speaker, drives, saves, everyTick, answers, ahead }) {
+    const able = { every: true, background, speaker, drives, saves, everyTick, answers, ahead, remembers };
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(base, Object.getOwnPropertyDescriptors(members));
     return base;
@@ -538,7 +542,7 @@ export default (api) => {
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
         raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
+        tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,

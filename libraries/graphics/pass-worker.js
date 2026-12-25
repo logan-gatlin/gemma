@@ -23,10 +23,10 @@ const apart = format => `fn apart(c: vec4f) -> vec4f {
   return vec4f(c.rgb / max(c.a, 1e-5), c.a);
 }
 const bright = vec3f(0.2126, 0.7152, 0.0722);
+fn shown(l: vec3f) -> vec3f { return select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, 12.92 * l, l <= vec3f(0.0031308)); }
 fn paint(p: vec2u) -> vec3f {
   let c = apart(textureLoad(source, min(p, textureDimensions(source) - 1u), 0));
-  let l = saturate(c.rgb);
-  return saturate(c.a) * select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, 12.92 * l, l <= vec3f(0.0031308));
+  return saturate(c.a) * shown(saturate(c.rgb));
 }
 `;
 const tools = {
@@ -41,7 +41,10 @@ const tools = {
   var c = vec4f(0);
   for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
   return apart(c / f32((end.x - start.x) * (end.y - start.y))); }`,
-  hang: "return vec4f(paint(p), saturate(textureLoad(source, p, 0).a)); }",
+  hang: `let c = apart(textureLoad(source, p, 0));
+  let own = saturate(c.rgb);
+  let ends = shown(saturate(vec3f(1.0 - c.a, c.a, dot(own, bright))));
+  return mix(1.0 - ends.x, ends.y, ends.z) * vec4f(shown(own), 1); }`,
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
   film: `let tall = 2u * small.y / 3u;
   if (p.y < tall) { return vec4f((16.0 + 219.0 * dot(paint(p), bright)) / 255.0); }
@@ -71,12 +74,13 @@ const face = cached(faces, (thing, view) => thing.createView(view));
 const mark = thing => once(marks, thing, () => ++marked);
 
 function group(owner, resources, layout = owner) {
-  const key = [mark(owner), ...resources.map(resource => resource.buffer ? [mark(resource.buffer), resource.offset, resource.size] : mark(resource))].join();
-  const made = groups.get(key) ?? device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
+  const key = [mark(owner), ...resources.map(resource => !resource ? "" : resource.buffer ? [mark(resource.buffer), resource.offset, resource.size] : mark(resource))].join();
+  const made = groups.get(key) ?? device.createBindGroup({ layout, entries: resources.flatMap((resource, binding) => resource ? [{ binding, resource }] : []) });
   if (!groups.delete(key) && groups.size >= most) groups.delete(groups.keys().next().value);
   groups.set(key, made);
   return made;
 }
+const fit = (program, resources) => group(program, resources, once(layouts, program, () => program.getBindGroupLayout(0)));
 
 function tell(cell, value) {
   for (const { signals } of clients) {
@@ -220,7 +224,8 @@ async function checked(run) {
   } catch (error) {
     thrown = error;
   }
-  const error = await device.popErrorScope();
+  let error = await device.popErrorScope();
+  if (thrown?.name === "GPUPipelineError") [error, thrown] = [error ?? thrown];
   if (thrown || error) throw thrown ?? { message: brief(error.message), whole: error.message };
   return result;
 }
@@ -248,7 +253,7 @@ const tool = (name, format) => known(name + " " + format, () => {
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
   ] });
   const module = device.createShaderModule({ code: apart(format) + opening + tools[name] });
-  return device.createRenderPipeline({
+  return device.createRenderPipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "passPixel", targets: [{ format }] },
   });
@@ -283,8 +288,8 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
       binding, visibility: entry ? COMPUTE : spec.buffer ? VERTEX | FRAGMENT : FRAGMENT, ...spec,
     })) });
     const whole = device.createPipelineLayout({ bindGroupLayouts: [layout] });
-    if (entry) return device.createComputePipeline({ layout: whole, compute: { module, entryPoint: entry } });
-    return device.createRenderPipeline({
+    if (entry) return device.createComputePipelineAsync({ layout: whole, compute: { module, entryPoint: entry } });
+    return device.createRenderPipelineAsync({
       layout: whole,
       vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "passPixel", targets: targets.map(t => ({ format: storage[t.format] })) },
@@ -294,7 +299,7 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
 
 function bind(run, program, resources) {
   run.setPipeline(program);
-  run.setBindGroup(0, group(program, resources, once(layouts, program, () => program.getBindGroupLayout(0))));
+  run.setBindGroup(0, fit(program, resources));
 }
 
 const painting = (view, more) => ({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store", ...more }] });
@@ -360,7 +365,7 @@ async function draw(batch, client, job, targets) {
   const { width, height, inputs, parts, entry, groups, mipmaps, smooth } = job, { pictures } = client;
   if (parts) {
     for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { mips: job.nearest ? nearestLevels : 1 }));
-    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, group, cut };
+    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, group, fit, cut };
     return drawMeshes(card, batch, client, job, targets);
   }
   const { made, fault } = await pipeline(job);

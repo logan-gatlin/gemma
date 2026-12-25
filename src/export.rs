@@ -281,7 +281,12 @@ impl Export {
         if !nodes.iter().any(|node| node.id == self.from.node) {
             return Err(format!("There is no {}.", self.from.node).into());
         }
-        let mut needed = self.graph.feeding([&*self.from.node])?;
+        let own = self.graph.feeding([&*self.from.node])?;
+        for node in nodes.iter().filter(|node| own.contains(&node.id)) {
+            let _ = project.equip(engine, &node.kind);
+        }
+        let graph = engine.settled(self.graph.clone());
+        let mut needed = graph.feeding([&*self.from.node])?;
         if sound {
             let mut kinds: BTreeSet<_> = nodes.iter().map(|node| &*node.kind).collect();
             kinds.retain(|kind| {
@@ -289,9 +294,9 @@ impl Export {
                 engine.metadata(kind).is_some_and(|meta| meta.speaker)
             });
             let speakers = nodes.iter().filter(|node| kinds.contains(&*node.kind));
-            needed.extend(self.graph.feeding(speakers.map(|node| &*node.id))?);
+            needed.extend(graph.feeding(speakers.map(|node| &*node.id))?);
         }
-        let graph = self.graph.clone().only(&needed);
+        let graph = graph.only(&needed);
         for node in &graph.nodes {
             project.equip(engine, &node.kind)?;
         }

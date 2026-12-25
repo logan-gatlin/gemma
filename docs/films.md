@@ -91,6 +91,16 @@ When no node says anything, the length of the last film of this project stands t
 
 The nodes Video, Sound, Tape and Progress have such a port.
 
+### instead
+
+Names inputs that a film doesn't need as long as a setting has a text.
+
+```js
+instead: { file: ["value", "record"] },
+```
+
+This stands in the node Tape. With a take in `file` it plays the take, and what is connected to `value` waits for the next recording. So a film leaves these cables out, and everything that stands only behind them. The same goes for a web page.
+
 ## Record while it plays
 
 The node Save makes files from inside the project. It records what comes along its cables, from the press on its key to the next one. So it can also keep what comes live.

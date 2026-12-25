@@ -23,6 +23,11 @@ impl Carry {
         self.starts.keys()
     }
 
+    pub fn shift(&mut self, by: Pos) {
+        self.anchor -= by;
+        self.starts.values_mut().for_each(|start| *start -= by);
+    }
+
     pub fn holds(&self, id: &str) -> bool {
         self.starts.contains_key(id)
     }

@@ -502,7 +502,9 @@ impl Editor {
                 let lit = held.is_some() && self.hovers(data.id, name, input);
                 let marked = |s: &Socket| s.matches(data.id, name, input);
                 let idle = input && data.spec.unused.contains(name) && mount.open();
-                let closed = idle || held.is_some() && self.controls.closed.iter().any(marked);
+                let mut ports = self.controls.closed.iter();
+                let shut = ports.find(|port| held.is_some() && marked(port));
+                let closed = idle || shut.is_some_and(|port| !self.opens(port));
                 let ring = if closed {
                     Ring::add(lit)
                 } else if input {
@@ -523,6 +525,12 @@ impl Editor {
             }
         }
         jacks
+    }
+
+    fn opens(&self, port: &Socket) -> bool {
+        let mut coming = self.worker.pending_connections();
+        coming.any(|(from, to)| from.from_input() != port.input && *to == port.endpoint)
+            || self.target_port().as_ref() == Some(port)
     }
 
     fn spares(&self, data: CardData<'_>, held: Option<&Ports>) -> impl Iterator<Item = Jack> {

@@ -22,19 +22,20 @@ export function worlds(asset, weave) {
     return near;
   }
 
-  function instance(hz, kinds, requests) {
-    const outer = realmOf(), ports = [], { core, ui, ...parts } = engine(...given(outer, outer));
+  function instance(hz, kinds, requests, own) {
+    const files = sources({ asset: path => own.asset(path) ?? asset(path) }), outer = realmOf(), ports = [], { core, ui, ...parts } = engine(...given(outer, outer));
     outer[Symbol.for("gemma.core")] = core;
     outer[Symbol.for("gemma.connect")] = url => {
       ports.push(helped(url));
       return ports.at(-1);
     };
     let made;
-    const packed = () => made ??= nodes(...given(outer, outer, name => name === "@gemma/core" ? core : builtin(name)), ...words.map(name => core[name]));
+    const packed = () => made ??= nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const bench = stand({
       load: name => parts[name], parts: names, core, clocks, telling: told, wall, programs: {}, defaultHz: hz, weaver: weaver(weave), toolkit: ui,
       graphics: file => packed().graphics[file],
-      another: requests => instance(hz, kinds, requests),
+      another: requests => instance(hz, kinds, requests, own),
+      recording: id => own.recorded[id] ?? null,
     });
     function ask(request) {
       if (request[0] !== "register") return bench.ask(request);
@@ -51,34 +52,54 @@ export function worlds(asset, weave) {
     };
   }
 
-  return ({ kinds, live: [ids, entries, hz], shown, fit }, size) => {
-    const { ask, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, null, kind])), hung = { handle: null, ticket: null };
-    function resize(size) {
-      const own = face => ({ ...face, config: { ...face.config, size }, locals: { ...face.locals, size } });
-      ask(["live", ids, entries.map(entry => size && fit.includes(entry.id) ? { ...entry, interface: own(entry.interface) } : entry), hz]);
-    }
-    resize(size);
+  return ({ kinds, live: [ids, entries, hz], shown }, own) => {
+    const { ask, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, null, kind]), own), hung = { handle: null, ticket: null, lit: false }, given = new Map();
+    let ready = false;
+    const offer = (controls = []) => {
+      const news = controls.filter(control => given.has(control)).map(control => [control, given.get(control), null]);
+      if (news.length) ask(["touch", news]);
+    };
+    ask(["live", ids, entries, hz]);
     return {
-      hz, close, resize,
+      hz, close,
+      async listen() {
+        const controls = JSON.parse(await Promise.race([ask(["listen"]), new Promise(done => setTimeout(done, 100, "[]"))]));
+        offer(controls);
+        ready = true;
+        return controls;
+      },
+      touch(control, value) {
+        given.set(control, value);
+        if (ready) offer([control]);
+      },
       async advance(time, patience) {
         const until = wall() + (patience ?? Infinity);
         for (;;) {
           await settled(patience && 250);
-          const went = JSON.parse(ask(["advance", time, { limit: 1 }]));
+          if (!ready) await this.listen();
+          const went = JSON.parse(ask(["advance", time, { limit: 1, observe: true }]));
+          offer(went.watched?.fresh);
           if (went.reached || wall() >= until) return went;
         }
       },
-      restart: () => ask(["reset"]),
+      restart() {
+        ready = false;
+        ask(["reset"]);
+      },
       hang(onto) {
         const done = hung.ticket ? hung.ticket() : true;
         if (done === undefined) return false;
+        if (hung.ticket) hung.lit = done;
         if (!done) hung.handle = null;
         hung.ticket = null;
         const { handle, ticket } = ask(["hang", ...shown, onto, hung.handle]);
         if (ticket) Object.assign(hung, { handle, ticket });
-        return !handle || !!ticket;
+        return !handle;
       },
-      get hung() { return !!hung.handle; },
+      dim() { Object.assign(hung, { handle: null, ticket: null, lit: false }); },
+      rest() { ask(["rest"]); },
+      get lit() { return hung.lit; },
+      get held() { return ask(["held"]); },
       get faults() { return JSON.parse(ask(["faults"])); },
     };
   };

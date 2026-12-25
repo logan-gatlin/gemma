@@ -737,15 +737,15 @@ mod tests {
             ("pair", "place", json!({"in0": 3, "in1": 4})),
         ] {
             let wire = WireSource::EmptyInput(port("box", input));
-            let wire = doc.plug(&wire, card).unwrap();
+            let wire = doc.plug(&wire, card, &[]).unwrap();
             doc.keep_value(&wire).unwrap();
             let node = doc.graph.nodes.iter().find(|node| node.id == card);
             assert_eq!(json!(node.unwrap().config), config);
         }
         let wire = WireSource::Output(port("knob", "value"));
-        assert_eq!(doc.plug(&wire, "pair").unwrap().to.port, "in0");
+        assert_eq!(doc.plug(&wire, "pair", &[]).unwrap().to.port, "in0");
         let wire = WireSource::EmptyInput(port("box", "width"));
-        let wire = doc.plug(&wire, "small").unwrap();
+        let wire = doc.plug(&wire, "small", &[]).unwrap();
         let fault = doc.keep_value(&wire).unwrap_err();
         assert_eq!(
             (&*fault.text, &*fault.cards),

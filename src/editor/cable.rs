@@ -608,19 +608,19 @@ impl CardLayout {
     }
 }
 
+pub(super) fn row_of(spec: &gemma::Interface, port: &str, input: bool) -> Option<usize> {
+    let ports = if input { &spec.inputs } else { &spec.outputs };
+    ports.get_index_of(port).or_else(|| match port {
+        NEW_PORT => Some(ports.len()),
+        _ if input => Some(ports.len() + spec.variadic.get_index_of(port)?),
+        _ => None,
+    })
+}
+
 impl Editor {
     pub(super) fn try_socket_point(&self, end: &Endpoint, input: bool) -> Option<Pos> {
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
-        let ports = if input { &spec.inputs } else { &spec.outputs };
-        let row = ports.get_index_of(&end.port).or_else(|| {
-            if end.port == NEW_PORT {
-                return Some(ports.len());
-            }
-            if !input {
-                return None;
-            }
-            Some(spec.inputs.len() + spec.variadic.get_index_of(&end.port)?)
-        })?;
+        let row = row_of(spec, &end.port, input)?;
         Some(self.seen_at(&end.node)? + self.layouts.get(&end.node)?.ports.offset(input, row))
     }
 
@@ -632,7 +632,7 @@ impl Editor {
         let start = self.wire_source.as_ref().filter(|_| self.laid.is_none())?;
         let pointer = self.camera.unproject(self.pointer);
         let (_, other) = self.node_at(pointer)?;
-        other.filter(|end| end.input != start.from_input() && !self.shut(end))
+        other.filter(|end| end.input != start.from_input() && !self.capped(end))
     }
 
     pub(super) fn transfer(&self, wire: &Connection) -> Option<Transfer> {
@@ -744,13 +744,14 @@ impl Editor {
     pub(super) fn jack_of(&self, kind: &str, saved: Option<&Saved>) -> Option<Pos> {
         self.laid?;
         let want = self.wanted()?;
-        let spec = &self.worker.library.get(kind)?.interface;
-        let row = want.seats(spec).first()?.0.1;
-        let card = self.held_layout(kind, saved, false);
-        let ports = &card.or_else(|| self.library_layouts.get(kind))?.ports;
         let input = !self.wire_source.as_ref()?.from_input();
-        let count = if input { &ports.inputs } else { &ports.outputs }.len();
-        (row < count).then(|| ports.offset(input, row))
+        if let Some(cast) = saved.and_then(|saved| self.cast(saved)) {
+            return cast.jack(&want, input);
+        }
+        let spec = &self.worker.library.get(kind)?.interface;
+        let row = row_of(spec, want.seats(spec).first()?.1, input)?;
+        let card = self.library_layouts.get(kind)?;
+        Some(card.ports.offset(input, row))
     }
 
     pub(super) fn wanted(&self) -> Option<Want> {
@@ -1032,7 +1033,8 @@ impl Editor {
                 destinations.remove(&wire.to);
                 continue;
             }
-            if moved == Some(wire) {
+            let held = self.wire_source.as_ref().and_then(WireSource::original);
+            if moved == Some(wire) || held == Some(wire) {
                 continue;
             }
             let joint = self.cables.joint(&wire.to);

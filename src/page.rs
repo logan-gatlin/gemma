@@ -23,12 +23,15 @@ const BARE: &str = "There is no picture in this project.";
 #[derive(Serialize)]
 struct Scene {
     name: String,
+    root: PathBuf,
     kinds: IndexMap<String, usize>,
     live: Vec<Box<RawValue>>,
     shown: (String, String),
-    fit: Vec<String>,
+    recorded: BTreeMap<String, PathBuf>,
     #[serde(skip)]
     names: BTreeMap<String, String>,
+    #[serde(skip)]
+    notes: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -82,7 +85,56 @@ fn picture(
     Ok(best.map(|(_, from)| from))
 }
 
-fn scene(word: &str, files: &mut IndexSet<PathBuf>) -> Result<Scene, Failure> {
+type Recorded = BTreeMap<String, PathBuf>;
+
+fn record(
+    engine: &mut Engine,
+    graph: &Graph,
+    folder: &Path,
+) -> Result<(Recorded, Vec<String>), Failure> {
+    let ahead = graph.nodes.iter().filter(|node| {
+        let port = engine
+            .metadata(&node.kind)
+            .and_then(|kind| kind.ahead.as_ref());
+        let mut wires = graph.connections.iter();
+        port.is_some_and(|port| wires.any(|wire| wire.to.node == node.id && wire.to.port == *port))
+    });
+    let ahead: Vec<_> = ahead.map(|node| &*node.id).collect();
+    let (mut recorded, mut notes) = (Recorded::new(), vec![]);
+    if ahead.is_empty() {
+        return Ok((recorded, notes));
+    }
+    let apart = graph.clone().only(&graph.feeding(ahead)?);
+    let made = engine
+        .compile_loosely(&apart)
+        .and_then(|mut plan| plan.recordings());
+    let title = |id: &str| {
+        let node = graph.nodes.iter().find(|node| node.id == id);
+        let name = node.and_then(|node| engine.name(&node.kind));
+        name.unwrap_or(id).to_owned()
+    };
+    match made {
+        Err(error) => notes.push(format!("Nothing could be worked out beforehand. {error}")),
+        Ok(made) => {
+            for (id, taken) in made {
+                match taken {
+                    Ok(bytes) => {
+                        let file = folder.join(fs::read_dir(folder)?.count().to_string());
+                        fs::write(&file, bytes)?;
+                        recorded.insert(id, file);
+                    }
+                    Err(moves) => {
+                        let (own, other) = (title(&id), title(&moves));
+                        notes.push(format!("{own} is worked out in the page, forward only, because {other} keeps changing what goes in."));
+                    }
+                }
+            }
+        }
+    }
+    Ok((recorded, notes))
+}
+
+fn scene(word: &str, files: &mut IndexSet<PathBuf>, folder: &Path) -> Result<Scene, Failure> {
     let (path, asked) = match word.rsplit_once('#') {
         Some((path, asked)) if !Path::new(word).exists() => (path, Some(asked)),
         _ => (word, None),
@@ -103,6 +155,9 @@ fn scene(word: &str, files: &mut IndexSet<PathBuf>) -> Result<Scene, Failure> {
     let mut graph = editor::graph(&path)?;
     let project = Project::open(root)?;
     let mut engine = Engine::in_project(root, embedded_prelude(), None)?;
+    for node in &graph.nodes {
+        let _ = project.equip(&mut engine, &node.kind);
+    }
     let missing = |node: &str| format!("There is no {node} in {name}.");
     let from = match asked {
         Some(asked) => {
@@ -114,9 +169,6 @@ fn scene(word: &str, files: &mut IndexSet<PathBuf>) -> Result<Scene, Failure> {
             Some(Endpoint { node, port })
         }
         None => {
-            for node in &graph.nodes {
-                let _ = project.equip(&mut engine, &node.kind);
-            }
             let known = graph.nodes.iter();
             let known = known.filter(|node| engine.metadata(&node.kind).is_some());
             let known = known.map(|node| node.id.clone()).collect();
@@ -126,6 +178,7 @@ fn scene(word: &str, files: &mut IndexSet<PathBuf>) -> Result<Scene, Failure> {
         }
     };
     let mut from = from.ok_or(BARE)?;
+    graph = engine.settled(graph);
     let needed = graph.feeding([&*from.node])?;
     graph = graph.only(&needed);
     let mut kinds = IndexMap::new();
@@ -150,25 +203,16 @@ fn scene(word: &str, files: &mut IndexSet<PathBuf>) -> Result<Scene, Failure> {
     if asked.is_some() {
         name = format!("{name}-{}", from.node);
     }
-    let wired = |id: &str| {
-        let mut wires = graph.connections.iter();
-        wires.any(|wire| wire.to.node == id && wire.to.port == "size")
-    };
-    let lenses = graph
-        .nodes
-        .iter()
-        .filter(|node| node.kind == "@gemma/scene#lens");
-    let fit = lenses
-        .filter(|node| !wired(&node.id))
-        .map(|node| node.id.clone())
-        .collect();
+    let (recorded, notes) = record(&mut engine, &graph, folder)?;
     let title = |node: &gemma::Node| Some((node.id.clone(), engine.name(&node.kind)?.to_owned()));
     Ok(Scene {
         name,
+        root: root.to_owned(),
         kinds,
         live: serde_json::from_slice::<Vec<_>>(&plan)?.split_off(1),
         shown: (from.node, from.port),
-        fit,
+        recorded,
+        notes,
         names: graph.nodes.iter().filter_map(title).collect(),
     })
 }
@@ -198,9 +242,10 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
 
 fn make(projects: &[String], out: &Path, replace: bool) -> Result<(), Failure> {
     let mut files = IndexSet::new();
+    let folder = tempfile::tempdir()?;
     let scenes: Result<Vec<_>, _> = projects
         .iter()
-        .map(|word| scene(word, &mut files))
+        .map(|word| scene(word, &mut files, folder.path()))
         .collect();
     let scenes = scenes?;
     let mut names = IndexSet::new();
@@ -215,7 +260,6 @@ fn make(projects: &[String], out: &Path, replace: bool) -> Result<(), Failure> {
         return Err(taken(&file).into());
     }
     let kit = Kit::shipped();
-    let folder = tempfile::tempdir()?;
     let order = Order {
         sources: folder.path().join("src"),
         libraries: libraries().ok_or("The libraries of Gemma are missing.")?,
@@ -229,6 +273,9 @@ fn make(projects: &[String], out: &Path, replace: bool) -> Result<(), Failure> {
         println!("{:>10}  {file}", amount(*size));
     }
     for scene in &scenes {
+        for note in &scene.notes {
+            println!("{}: {note}", scene.name);
+        }
         for (node, said) in made.faults.get(&scene.name).into_iter().flatten() {
             let title = scene.names.get(node).unwrap_or(node);
             println!("{}: {title}: {said}", scene.name);

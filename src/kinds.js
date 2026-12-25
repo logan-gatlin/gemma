@@ -68,7 +68,7 @@ export default (api) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "ahead", "instead", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -203,6 +203,8 @@ export default (api) => {
       view = [],
       preview,
       lasts,
+      ahead,
+      instead = {},
       settingsFor,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
@@ -222,6 +224,8 @@ export default (api) => {
     if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
     if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
+    if (ahead !== undefined && typeof ahead !== "string") fail("ahead", "expected the name of an input");
+    if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
     if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
@@ -285,7 +289,7 @@ export default (api) => {
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, settingsFor, accent, delay, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, settingsFor, accent, delay, speaker, drives, saves, window, camera, lasts, ahead, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick, remembers,
     });
@@ -296,6 +300,8 @@ export default (api) => {
       connected: connect !== undefined,
       speaker,
       saves,
+      ahead,
+      instead,
       camera: camera !== undefined,
       downloads: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
       delay,

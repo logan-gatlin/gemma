@@ -376,7 +376,7 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) -> Pos {
         match (self.laid, self.jack_of(kind, saved)) {
-            (Some(laid), Some(jack)) => laid - jack + self.shape_of(kind, saved).1.center(),
+            (Some(laid), Some(jack)) => laid - jack + self.block_of(kind, saved).center(),
             _ => self.aim(aim, view),
         }
     }

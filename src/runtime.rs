@@ -87,6 +87,8 @@ pub struct Metadata {
     pub connected: bool,
     pub speaker: bool,
     pub saves: bool,
+    pub ahead: Option<String>,
+    pub instead: BTreeMap<String, Vec<String>>,
     pub camera: bool,
     pub downloads: Vec<Download>,
     pub view: Vec<String>,
@@ -381,6 +383,29 @@ impl Engine {
 
     pub fn name(&self, kind: &str) -> Option<&str> {
         self.metadata.get(kind).map(|m| m.name.as_str())
+    }
+
+    pub fn settled(&self, mut graph: Graph) -> Graph {
+        for node in &graph.nodes {
+            let Some(kind) = self.metadata(&node.kind) else {
+                continue;
+            };
+            for (key, spared) in &kind.instead {
+                let held = node.config.get(key).or_else(|| kind.config.get(key));
+                let full = held
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|text| !text.trim().is_empty());
+                let wires = &mut graph.connections;
+                if full
+                    && !wires
+                        .iter()
+                        .any(|wire| wire.to.node == node.id && wire.to.port == *key)
+                {
+                    wires.retain(|wire| wire.to.node != node.id || !spared.contains(&wire.to.port));
+                }
+            }
+        }
+        graph
     }
 
     pub fn resolve(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
@@ -1745,6 +1770,8 @@ impl LiveGraph {
     }
 }
 
+pub type Taken = Result<Vec<u8>, String>;
+
 pub struct CompiledGraph<'a> {
     engine: &'a mut Engine,
     interfaces: Interfaces,
@@ -1783,6 +1810,25 @@ impl CompiledGraph<'_> {
         let order = json!(["export", from, sound, shown]);
         let told = self.engine.request(order);
         told.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn recordings(&mut self) -> Result<Vec<(String, Taken)>, Error> {
+        self.run_at(Duration::ZERO)?;
+        let found = self.engine.request(json!(["recordings"]));
+        let found: Vec<(String, Option<String>)> = decode(found.map_err(Error::Execution)?)?;
+        let mut made = vec![];
+        for (id, moves) in found {
+            let taken = match moves {
+                Some(moves) => Err(moves),
+                None => match self.engine.request(json!(["recording", id])) {
+                    Ok(Response::Buffer { bytes, .. }) => Ok(bytes),
+                    Ok(_) => return Err(Error::Runtime("Expected a recording".into())),
+                    Err(error) => return Err(Error::Execution(error)),
+                },
+            };
+            made.push((id, taken));
+        }
+        Ok(made)
     }
 
     pub fn run(&mut self) -> Result<BTreeMap<String, Values>, Error> {

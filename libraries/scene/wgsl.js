@@ -253,6 +253,15 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
 @fragment fn gemmaPaint(p: GemmaPoint, @builtin(front_facing) front: bool) -> @location(0) vec4f {
   return vec4f(gemmaShade(gemmaFormOf(p, front), vec4f(1), ${stages.whole}u), 1);
 }
+@fragment fn gemmaPaintShadow(p: GemmaPoint, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let f = gemmaFormOf(p, front);
+  gemmaScatter(f.at);
+  gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
+  let lit = gemmaLit(gemmaThings[f.thing], f.position, f.normal, f.toEye, vec3f(0.18), f.at, ${stages.whole}u);
+  let open = select(vec3f(1), lit / max(gemmaFull, vec3f(1e-6)), gemmaFull > vec3f(0));
+  let least = min(open.r, min(open.g, open.b));
+  return vec4f(open - least, 1.0 - least) * p.color.a;
+}
 struct GemmaCut { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
 fn gemmaCovered(p: GemmaPoint, art: vec4f) -> u32 {
   let soft = gemmaIs(p, ${marks.soft}u);

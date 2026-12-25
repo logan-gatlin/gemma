@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 import { partsOf } from "./parts.js";
+import { deflateRawSync } from "node:zlib";
 import { hash } from "./shims.js";
 
 const { sources: home, libraries, out, prelude, files, scenes } = JSON.parse(await Bun.stdin.text());
 const here = import.meta.dirname, words = prelude.slice(prelude.indexOf("{") + 1, prelude.indexOf("}")).match(/\w+/g);
 const given = ["globalThis", "self", "SharedArrayBuffer", "Bun", "process", "Buffer", "Atomics", "require"];
-const names = partsOf(readFileSync(join(home, "bun.js"), "utf8")), helpers = new Map(), blobs = new Map();
+const names = partsOf(readFileSync(join(home, "bun.js"), "utf8")), helpers = new Map(), blobs = new Map(), links = new Map();
 const first = join(here, "first.js");
 const hashed = bytes => createHash("sha256").update(bytes).digest("hex").slice(0, 10);
 const quoted = JSON.stringify;
@@ -34,10 +35,6 @@ const readied = core => ({
       if (path === first) return;
       let text = readFileSync(path, "utf8");
       const place = placed(path);
-      if (text.includes('Symbol.for("gemma.connect")')) for (const [, file] of text.matchAll(/new URL\("(\.[^"]+\.js)", import\.meta\.url\)/g)) {
-        const helper = join(dirname(path), file);
-        helpers.set(placed(helper), helper);
-      }
       text = text.replaceAll("import.meta.url", quoted("file://" + place)).replace(/\w+\.toByteArray\("(AGFz[\w+/=]+)"\)/g, (_, code) => {
         const bytes = Buffer.from(code, "base64"), url = `/made/${hashed(bytes)}.wasm`;
         blobs.set(url, bytes);
@@ -47,6 +44,25 @@ const readied = core => ({
     });
   },
 });
+
+const reader = new Bun.Transpiler({ loader: "js" });
+function linked(path) {
+  if (!links.has(path)) {
+    const text = readFileSync(path, "utf8"), near = reader.scanImports(text).map(({ path }) => path).filter(name => !/^(node:|bun\b|webgpu$|@gemma\/core$)/.test(name));
+    links.set(path, {
+      files: near.flatMap(name => { try { return [Bun.resolveSync(name, dirname(path))]; } catch { return []; } }).filter(file => /\.m?js$/.test(file)),
+      helpers: text.includes('Symbol.for("gemma.connect")') ? [...text.matchAll(/new URL\("(\.[^"]+\.js)", import\.meta\.url\)/g)].map(([, file]) => join(dirname(path), file)) : [],
+    });
+  }
+  return links.get(path);
+}
+function helpersFor(files) {
+  const all = new Set(files);
+  for (const file of all) for (const next of linked(file).files) all.add(next);
+  return [...all].flatMap(file => linked(file).helpers);
+}
+const used = scenes.flatMap(({ kinds, live: [, entries], recorded }) => entries.filter(({ id }) => !recorded[id]).map(({ kind }) => files[kinds[kind]]));
+for (const file of helpersFor([...used, ...["pass", "resize", "develop"].map(name => join(libraries, "graphics", name + ".js"))])) helpers.set(placed(file), file);
 
 async function bundled(entry, plugins, options) {
   const { outputs } = await Bun.build({ entrypoints: [first], files: { [first]: entry }, plugins, target: "browser", minify: true, ...options });
@@ -76,10 +92,14 @@ const packed = { name: "parts", setup(build) {
   build.onLoad({ filter: /./, namespace: "made" }, () => ({ contents: made(), loader: "js" }));
 } };
 
-const asset = path => blobs.get(path) ?? (found(path) && existsSync(found(path)) ? readFileSync(found(path)) : null);
+function asset(path, root) {
+  if (blobs.has(path)) return blobs.get(path);
+  const file = [found(path), join(root, path), path].find(file => file && statSync(file, { throwIfNoEntry: false })?.isFile());
+  return file ? readFileSync(file) : null;
+}
 const rehearsal = `import { worlds } from ${quoted(join(here, "world.js"))};
-export const rehearse = async (asset, weave, scene) => {
-  const world = worlds(asset, weave)(scene);
+export const rehearse = async (asset, weave, scene, recorded) => {
+  const world = worlds(asset, weave)(scene, { asset, recorded });
   for (let tick = 0; tick < 3; tick++) await world.advance((tick + 0.5) / world.hz);
   const { faults } = world;
   world.close();
@@ -101,15 +121,16 @@ const weave = (names, text) => {
   seen.set(hash(text), [names, text]);
   return new Function(...names, text);
 };
-for (const { name, ...scene } of scenes) {
-  const assets = {}, look = path => {
-    const bytes = asset(path);
+for (const { name, root, recorded, ...scene } of scenes) {
+  const assets = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))])), look = path => {
+    const bytes = asset(path, root);
     if (bytes) assets[path] ??= kept(path.startsWith("/made/") ? "part.wasm" : basename(path), bytes);
     return bytes && bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   };
-  faults[name] = Object.entries(await rehearse(look, weave, structuredClone(scene))).filter(([, said]) => !said.includes(bare)).map(([node, said]) => [node, said.split("\n    at ")[0]]);
+  faults[name] = Object.entries(await rehearse(look, weave, structuredClone(scene), takes)).filter(([, said]) => !said.includes(bare)).map(([node, said]) => [node, said.split("\n    at ")[0]]);
   for (const path of blobs.keys()) look(path);
-  written.set(name + ".json", quoted({ ...scene, assets }));
+  const recordings = Object.fromEntries(Object.entries(takes).map(([id, bytes]) => [id, kept("recorded.bin", deflateRawSync(bytes, { level: 9 }))]));
+  written.set(name + ".json", quoted({ ...scene, assets, recorded: recordings }));
 }
 const engine = kept("engine.js", await bundled(`import ${quoted(join(here, "worker.js"))};`, [packed], { format: "esm" }));
 written.set("gemma.js", (await bundled(`import ${quoted(join(here, "gemma.js"))};`, [], { format: "esm" })).replace("$engine", engine));
@@ -117,8 +138,8 @@ written.set("gemma.js", (await bundled(`import ${quoted(join(here, "gemma.js"))}
 mkdirSync(out, { recursive: true });
 const old = readdirSync(out), text = file => readFileSync(join(out, file), "utf8");
 for (const file of old.filter(file => file.endsWith(".json"))) try {
-  const { assets, live } = JSON.parse(text(file));
-  if (assets && live) for (const gone of [file, ...Object.values(assets)]) rmSync(join(out, basename(gone)), { force: true });
+  const { assets, live, recorded = {} } = JSON.parse(text(file));
+  if (assets && live) for (const gone of [file, ...Object.values(assets), ...Object.values(recorded)]) rmSync(join(out, basename(gone)), { force: true });
 } catch {}
 if (old.includes("gemma.js")) for (const [gone] of text("gemma.js").matchAll(/engine-[0-9a-f]{10}\.js/g)) rmSync(join(out, gone), { force: true });
 for (const [file, bytes] of written) writeFileSync(join(out, file), bytes);

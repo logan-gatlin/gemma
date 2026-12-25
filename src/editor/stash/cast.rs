@@ -1,7 +1,9 @@
 use super::*;
 use crate::editor::{
+    cable::row_of,
     display::Display,
     plan::Tracked,
+    plugs::{Want, Whole},
     worker::{Previews, Snapshot},
 };
 use gemma::Graph;
@@ -34,9 +36,8 @@ fn set_apart(graph: &mut Graph) {
 }
 
 pub fn ends(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Option<gemma::Interface> {
-    if saved.is_group() {
-        let cast = Cast::of(saved, doc, catalog).ok()?;
-        return Some(cast.interface(false).clone());
+    if saved.is_group() || saved.cards.len() > 1 {
+        return Some(Cast::of(saved, doc, catalog).ok()?.whole().ends);
     }
     let (clip, main) = saved.open().ok()?;
     let mut nodes = clip.graph.nodes.into_iter();
@@ -92,6 +93,26 @@ impl Cast {
 
     pub fn interface(&self, alone: bool) -> &gemma::Interface {
         &self.snapshot.interfaces[self.id(alone)]
+    }
+
+    fn whole(&self) -> Whole {
+        let Snapshot {
+            graph,
+            interfaces,
+            routes,
+            ..
+        } = &self.snapshot;
+        let top = interfaces.keys().filter(|id| routes.home(id).is_none());
+        let top: Vec<_> = top.map(String::as_str).collect();
+        Whole::of(graph, interfaces, &self.card, &top)
+    }
+
+    pub fn jack(&self, want: &Want, input: bool) -> Option<Pos> {
+        let whole = self.whole();
+        let end = *whole.places(want).first()?;
+        let row = row_of(self.snapshot.interfaces.get(&end.node)?, &end.port, input)?;
+        let at = *self.positions.get(&end.node)? - *self.positions.get(&self.card)?;
+        Some(at + self.layouts.get(&end.node)?.ports.offset(input, row))
     }
 
     pub fn layout(&self, alone: bool) -> &CardLayout {

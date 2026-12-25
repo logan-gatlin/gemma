@@ -19,7 +19,11 @@ export function webgpu() {
     create: () => ({
       async requestAdapter(wish) {
         const adapter = await navigator.gpu.requestAdapter(wish);
-        return adapter && { info: adapter.info, requestDevice: async ({ requiredFeatures }) => plain(await adapter.requestDevice({ requiredFeatures: requiredFeatures.filter(name => adapter.features.has(name)) })) };
+        return adapter && { info: adapter.info, async requestDevice({ requiredFeatures }) {
+          const device = await adapter.requestDevice({ requiredFeatures: requiredFeatures.filter(name => adapter.features.has(name)) });
+          device.lost.then(() => setTimeout(() => dispatchEvent(new Event("lost"))));
+          return plain(device);
+        } };
       },
     }),
   };

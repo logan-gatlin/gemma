@@ -1,8 +1,10 @@
 use super::{
     menu::{Choices, Whose},
+    panel::Spot,
     radio::{Channels, Icons},
     stash::Naming,
     surface::Tree,
+    writing::Writing,
     *,
 };
 use crate::editor::{
@@ -58,6 +60,46 @@ impl Editor {
         self.inspector = None;
         self.drop_remark();
         self.popup = None;
+    }
+
+    fn stands(&self, face: &Face) -> bool {
+        let snapshot = &self.worker.snapshot;
+        let known = |id: &String| snapshot.interfaces.contains_key(id);
+        let channel = |id: &str| snapshot.graph.channel(id).is_some();
+        match face {
+            Face::Naming(naming) => naming.stands(snapshot),
+            Face::Question(..) => true,
+            Face::Opened(target, _) => known(&target.node),
+            Face::Channels(channels) => channels.card().is_none_or(known),
+            Face::Icons(icons) => channel(icons.channel()),
+            Face::Choices(choices) => match &choices.whose {
+                Whose::Cards(cards) => cards.iter().all(known),
+                Whose::Port(socket) => socket.stands(snapshot),
+                Whose::Cable(wire) => snapshot.graph.connections.contains(wire),
+                Whose::Between(wire, end, _) => {
+                    let end = Socket {
+                        endpoint: end.clone(),
+                        input: !wire.from_input(),
+                    };
+                    wire.socket().stands(snapshot) && end.stands(snapshot)
+                }
+                Whose::Device(target, ..) => known(&target.node),
+                Whose::Channel(id) => channel(id),
+                Whose::Panel(Spot::Piece(target) | Spot::Title(target)) => known(&target.node),
+                Whose::Text(Writing::Entry) => self.controls.entry.is_some(),
+                _ => true,
+            },
+        }
+    }
+
+    pub(in crate::editor) fn keep_popup(&mut self) {
+        while let Some(popup) = self.popup.take() {
+            if self.stands(&popup.face) {
+                self.popup = Some(popup);
+                break;
+            }
+            self.popup = popup.under.map(|under| *under);
+        }
     }
 
     pub(super) fn open_popup(&mut self, at: Pos, face: Face) {
