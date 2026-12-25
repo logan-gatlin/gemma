@@ -136,9 +136,12 @@ impl Bun {
         wait: bool,
     ) -> Result<Snapshot, String> {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
-        self.request(&json!(["draw", visible, self.picks, wait, self.rooms]))?;
+        let mut later = std::mem::take(&mut self.later);
+        later.retain(|id| !fresh && self.samples.rows.contains_key(id));
+        let now: Vec<_> = visible.iter().filter(|id| !later.contains(*id)).collect();
+        self.request(&json!(["draw", now, self.picks, wait, self.rooms]))?;
         let response = self.request(&json!(["snapshot", {
-            "visible": visible, "inspect": inspect, "layout": layout, "picks": self.picks,
+            "visible": visible, "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last,
         }]))?;
         let (mut report, blocks): (Report, _) = decode(response)?;
@@ -169,6 +172,7 @@ impl Bun {
                 self.samples.flowing.clone()
             },
             playhead: playhead.map(|t| t.as_secs_f64()),
+            later,
             rows,
             report,
         })
@@ -185,6 +189,7 @@ pub(crate) struct Snapshot {
     plan: Arc<Plan>,
     flowing: Arc<HashSet<Endpoint>>,
     playhead: Option<f64>,
+    later: HashSet<String>,
     rows: Vec<(String, Arc<Row>)>,
     report: Report,
 }
@@ -301,6 +306,7 @@ impl Basis {
             plan: origin.plan.clone(),
             flowing: Arc::default(),
             playhead: origin.playhead,
+            later: HashSet::new(),
             rows: self.rows.into_iter().collect(),
             report: Report {
                 rows: vec![],
@@ -448,6 +454,7 @@ impl Presenter {
                 samples: Samples::default(),
                 picks: Vec::new(),
                 rooms: None,
+                later: HashSet::new(),
                 disabled: Disabled::default(),
                 restarted: false,
                 starts: 0,
@@ -516,9 +523,10 @@ impl Presenter {
             .flat_map(|row| &row.media)
             .map(|medium| medium.number)
             .collect();
-        let changed: Vec<_> = snapshot
-            .rows
-            .iter()
+        let waits = |id: &str| snapshot.later.contains(id) && shown.displays.contains_key(id);
+        let now = snapshot.rows.iter().filter(|(id, _)| !waits(id));
+        let changed: Vec<_> = now
+            .clone()
             .filter(|(id, row)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row)))
             .collect();
         let report = &snapshot.report;
@@ -554,7 +562,7 @@ impl Presenter {
             held: self.held.as_deref(),
             panel: &self.panel,
             faces: &self.faces,
-            visible: snapshot.rows.iter().map(|(id, _)| id.as_str()).collect(),
+            visible: now.map(|(id, _)| id.as_str()).collect(),
             rows: changed
                 .iter()
                 .map(|(id, row)| {

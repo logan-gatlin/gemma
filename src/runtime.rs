@@ -1568,6 +1568,10 @@ impl LiveGraph {
         self.engine.runtime.rooms = rooms;
     }
 
+    pub fn leave(&mut self, later: impl IntoIterator<Item = String>) {
+        self.engine.runtime.later = later.into_iter().collect();
+    }
+
     pub fn prepare_preview(
         &mut self,
         ids: &[String],

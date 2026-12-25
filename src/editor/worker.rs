@@ -297,6 +297,7 @@ struct FrameRequest {
     inspect: Option<Endpoint>,
     faces: Arc<Value>,
     rooms: Rooms,
+    later: Vec<String>,
 }
 
 enum Job {
@@ -1311,6 +1312,7 @@ fn serve(
             let playhead = clock.presentation_time(Instant::now());
             doc.live.pick(request.picks);
             doc.live.show_in(request.rooms);
+            doc.live.leave(request.later);
             doc.faces = request.faces;
             let pending = preview(&mut doc, &request.visible, request.inspect, Some(playhead));
             let status = clock.status.clone();
@@ -1631,6 +1633,7 @@ pub struct Worker {
     pub picks: Vec<usize>,
     pub faces: Arc<Value>,
     pub rooms: Rooms,
+    pub later: Vec<String>,
     dirty: Option<Checks>,
     moved: Option<(PathBuf, PathBuf)>,
     fell: Option<(Instant, String)>,
@@ -1777,6 +1780,7 @@ impl Worker {
                 picks: Vec::new(),
                 faces: Arc::default(),
                 rooms: None,
+                later: vec![],
                 dirty: None,
                 moved: None,
                 fell: None,
@@ -2373,6 +2377,7 @@ impl Worker {
             let _ = self.jobs.send(Job::Hold(self.hand.clone()));
         }
         self.refresh.visible.clone_from(&visible);
+        let later = std::mem::take(&mut self.later);
         self.paint_due = hand.is_some() && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
@@ -2381,6 +2386,7 @@ impl Worker {
             inspect,
             faces: self.faces.clone(),
             rooms: self.rooms.clone(),
+            later,
         });
         !idle
             || matches!(
@@ -2396,6 +2402,7 @@ impl Worker {
             inspect,
             faces: self.faces.clone(),
             rooms: self.rooms.clone(),
+            later: vec![],
         });
     }
 
@@ -4981,6 +4988,48 @@ mod tests {
         assert_eq!(faces(&mut worker, "c", 4).await, ids);
         worker.refresh.cost = Duration::from_secs(600);
         assert_eq!(faces(&mut worker, "c", 3).await, ["c"]);
+    }
+
+    #[tokio::test]
+    async fn a_face_left_out_keeps_its_error_and_shows_its_last_value_later() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().to_owned();
+        std::fs::create_dir(root.join("nodes")).unwrap();
+        let source = r#"export default {
+            everyTick: true, config: { bad: false }, outputs: { tick: number() },
+            execute({ config, tick }) {
+                if (config.bad) throw Error("bad");
+                return { tick };
+            },
+            display: [ui.readout({ output: "tick" })],
+        }"#;
+        std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
+        let workspace = r#"{"graph":{"nodes":[
+            {"id":"a","kind":"ticks"}, {"id":"b","kind":"ticks"},
+            {"id":"c","kind":"ticks","config":{"bad":true}}]}}"#;
+        std::fs::write(root.join("workspace.json"), workspace).unwrap();
+        let ids = ["a", "b", "c"].map(str::to_owned);
+        let (mut worker, mut events) = Worker::start_at(Paths { root });
+        worker.receive(next(&mut events).await).unwrap();
+        worker.queue(Edit::Transport(Command::Pause));
+        worker.queue(Edit::Transport(Command::Step));
+        drain(&mut worker, &mut events, &ids).await;
+        let both = |worker: &Worker| ["a", "b"].map(|id| reading(worker, id));
+        let [first, _] = both(&worker);
+        worker.queue(Edit::Transport(Command::Step));
+        loop {
+            worker.later = vec!["a".into(), "c".into()];
+            worker.request_view(ids.to_vec(), None, None);
+            if worker.state == State::Idle {
+                break;
+            }
+            worker.receive(next(&mut events).await).unwrap();
+        }
+        let [kept, last] = both(&worker);
+        assert!(kept == first && last > first, "{first} {kept} {last}");
+        assert!(worker.previews.errors.keys().eq(["c"]));
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(both(&worker), [last; 2]);
     }
 
     #[tokio::test]

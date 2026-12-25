@@ -551,8 +551,15 @@ impl Editor {
             _ => None,
         };
         let panel = self.plain_popup().and_then(Popup::panel);
-        self.worker
-            .unfold(panel.or(self.near_panel.as_ref()).cloned());
+        let panel = panel.or(self.near_panel.as_ref()).cloned();
+        let seen = |id: &String| {
+            panel.as_ref().is_some_and(|panel| panel.node == *id)
+                || self.worker.faces.get(id).is_some()
+        };
+        let later = self.canvas.stale.keys().filter(|id| !seen(id));
+        self.worker.later = later.cloned().collect();
+        self.worker.later.sort();
+        self.worker.unfold(panel);
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
     }

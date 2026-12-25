@@ -217,7 +217,7 @@ export default (api) => {
     tidy(graph.live, graph.live.state);
   }
 
-  function previewSnapshot({visible, inspect, layout, picks, fresh, last}) {
+  function previewSnapshot({visible, now, inspect, layout, picks, fresh, last}) {
     items.pick(picks);
     if (fresh) {
       sent.rows.clear();
@@ -271,7 +271,7 @@ export default (api) => {
       return copy ?? item;
     };
     let late = false, ports = new Set();
-    for (const id of visible) {
+    for (const id of now) {
       const old = sent.rows.get(id), step = graph.live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
