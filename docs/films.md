@@ -13,7 +13,7 @@ A right click on a node that gives a picture opens its menu. "Export" has two en
 - "Save picture" saves the picture that the node gives right now.
 - "Save film" asks for a name and a length, and makes a film of the project.
 
-The node Paint gives a painted path, which is not a picture yet. For such a node Gemma puts a Cel beside it, and saves the picture that the Cel makes.
+The node Paint gives a [drawing](paths.md), which is not a picture yet. For such a node Gemma puts a Cel beside it, and saves the picture that the Cel makes.
 
 You can go on working while the film is made. The node shows how far it is. The same menu then has "Stop saving". A finished film or picture leaves a tick at the top of the node. Click it to see the file in its folder.
 

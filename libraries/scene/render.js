@@ -74,7 +74,7 @@ export default {
   },
   execute({ inputs, config, connected }) {
     const { object, light } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (!object.length || [...object, ...light, camera].includes(null) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
+    if (!camera || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
     const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
     const lamps = lit(light.length ? light.flat().filter(Boolean) : [sun]);

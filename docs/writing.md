@@ -188,6 +188,6 @@ $ just website-engine
 $ bun docs/check.js
 ```
 
-The first command builds the engine that the check works with. The second reads all pages and compares them with Gemma. It tells about a link that leads nowhere, an example that does not exist, and a name that Gemma has and no page explains.
+The first command builds the engine that the check works with. The second reads all pages and compares them with Gemma. It tells about a link that leads nowhere, an example that does not exist, and a name that Gemma has and no page explains. It also opens every example once and draws its face. A node that stops with an error is a fault.
 
-`just docs` does the same, and then draws every example with the real engine. A node that stops with an error is a fault.
+`just docs` does the same, and then makes a picture of every example with the program itself. Only this runs the code of the shaders.

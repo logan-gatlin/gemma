@@ -46,7 +46,7 @@ export default {
   },
   execute({ inputs, connected, changed, previous, saveState, rest }) {
     const { object, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (!object.length || ![camera, position, ...object].every(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
+    if (!camera || !position || !object.some(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
     const things = thingsOf(object), spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
     const asked = anew && isWithin(camera, spot) ? pick(camera, things, spot) : null;
@@ -56,7 +56,7 @@ export default {
   },
   preview({ inputs: { camera, object }, outputs, connected }) {
     const through = connected.includes("camera") ? camera : plain;
-    return through && object.length && object.every(Boolean) && shown(through, thingsOf(object), outputs.over && outputs);
+    return through && object.some(Boolean) && shown(through, thingsOf(object), outputs.over && outputs);
   },
   actions: {
     aim({ inputs, connected, x, y, settled }) {

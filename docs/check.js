@@ -1,9 +1,11 @@
 import { plugin } from "bun";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { called, families } from "../website/make/kinds.js";
 import { groupOf } from "../website/site/docs/engine/desk.js";
 import { cut } from "../website/site/docs/engine/script.js";
+import { running } from "../website/site/docs/runs.js";
+import { wrongIn } from "./faces.js";
 import { words as said } from "./markdown.js";
 import { aim, contents, fileOf, folder, keyOf, pages as gathered, projectAt } from "./pages.js";
 import { core, fields, read, root, text, toolkit } from "./source.js";
@@ -111,23 +113,42 @@ for (const file of sources) {
 const modules = new Map(), load = path => modules.get(path) ?? modules.set(path, import(path).then(module => module.default)).get(path);
 const nodeOf = words => {
   const path = join(examples, words + ".js"), found = called(words);
-  return existsSync(path) ? { kind: words.replace(/^nodes\//, ""), path, own: true } : found && { kind: found.kind, path: found.file };
+  return existsSync(path) ? { kind: basename(words), path, own: true } : found && { kind: found.kind, path: found.file };
 };
 
 const groups = specs => Object.fromEntries(Object.entries(specs).filter(([, spec]) => Object(spec).variadic));
 const grouped = inputs => Object.fromEntries(Object.keys(groups(inputs)).map(key => [key, [key + "0"]]));
 const has = (specs, key) => key in specs || !!groupOf(groups(specs), key);
 
+const scenes = new Map();
+function scene(page, line, more, error) {
+  const key = JSON.stringify(more);
+  if (!scenes.has(key)) scenes.set(key, { page, line, more, error });
+}
+function open(page, line, parts, more, error) {
+  const nodes = Object.entries(parts).map(([id, { kind, values }]) => ({ id, kind, values }));
+  const files = Object.fromEntries(Object.values(parts).filter(({ own }) => own).map(({ kind, path }) => [kind + ".js", readFileSync(path, "utf8")]));
+  scene(page, line, { nodes, files, ...more }, error);
+}
+function project(page, line, path, paneled) {
+  const home = projectAt(path), { graph, layout } = JSON.parse(readFileSync(join(home, "workspace.json"), "utf8"));
+  const files = Object.fromEntries(readdirSync(home, { recursive: true, withFileTypes: true }).filter(item => item.isFile())
+    .map(item => join(item.parentPath, item.name)).map(file => [file.slice(home.length + 1), readFileSync(file, "utf8")]));
+  const { nodes, connections: cables, groups, channels } = graph;
+  scene(page, line, { nodes: nodes.map(({ id, kind, config = {} }) => ({ id, kind, config })), cables, groups, channels, files: running(files), ...paneled && { panel: layout.panel }, at: 1.5 });
+}
+
 async function portsOf(page, line, words, options) {
   const node = nodeOf(words);
   if (!node) return void fault(page, line, "an unknown node: " + words);
   if (node.own) used.add(words + ".js");
-  const def = await load(node.path), settings = { ...def.config }, set = { config: {}, inputs: {} };
+  const def = await load(node.path), settings = { ...def.config }, set = { config: {}, inputs: {} }, values = {};
   for (const [key, value] of Object.entries(options)) {
     const file = fileOf(value);
     if (file && !existsSync(join(examples, file))) fault(page, line, "an unknown file: " + file);
     if (file) used.add(file);
-    if (key in settings) settings[key] = set.config[key] = file ? readFileSync(join(examples, file), "utf8").trimEnd() : value;
+    values[key] = file ? readFileSync(join(examples, file), "utf8").trimEnd() : value;
+    if (key in settings) settings[key] = set.config[key] = values[key];
   }
   const shapes = {}, make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
   const inputs = make(def.inputs);
@@ -143,7 +164,7 @@ async function portsOf(page, line, words, options) {
     if (has(inputs, key)) set.inputs[key] = value;
     else fault(page, line, `${words} has neither an input nor a setting ${key}`);
   }
-  return { ...node, ...set, port: def.config?.port, takes: key => has(inputs, key), gives: key => has(outputs, key), outputs: Object.keys(outputs) };
+  return { ...node, ...set, values, port: def.config?.port, takes: key => has(inputs, key), gives: key => has(outputs, key), outputs: Object.keys(outputs) };
 }
 
 const shots = {}, troubles = JSON.parse(readFileSync(join(examples, "faults.json"), "utf8")), met = new Set();
@@ -153,9 +174,8 @@ function states(kind, state, value) {
 }
 function trouble({ path, values }) {
   const key = [path, ...Object.entries(values).filter(([key]) => key !== "at").map(([key, value]) => `${key}=${value}`)].join(" ");
-  if (!(key in troubles)) return {};
-  met.add(key);
-  return { error: troubles[key] };
+  if (key in troubles) met.add(key);
+  return troubles[key];
 }
 const label = (page, { line }) => `${page.slug}-${line}`;
 const feed = value => value === null || value === undefined ? undefined
@@ -186,6 +206,7 @@ async function graph(page, block) {
     return { config, inputs: all };
   };
   if ([...parts.values()].includes(undefined)) return;
+  open(page, block.line, Object.fromEntries(parts), { cables: cables.map(([, from, out, to, into]) => ({ from: { node: from, port: out }, to: { node: to, port: into } })) });
   for (const [id, { kind }] of parts) {
     if (cables.some(([, from]) => from === id)) continue;
     const state = nested(id);
@@ -199,6 +220,7 @@ function shader(page, block) {
   if (!existsSync(join(examples, file))) return fault(page, block.line, "an unknown shader: " + block.path);
   used.add(file);
   const source = readFileSync(join(examples, file), "utf8").trimEnd();
+  open(page, block.line, { a: { kind: node, values: { ...options, source, ...block.values } } });
   states(node, label(page, block), { config: { ...options, source }, inputs: { ...inputs, ...fed(block.values) }, at: 0.5 });
 }
 
@@ -217,24 +239,36 @@ const counted = new Set();
 const kinds = {
   async step(page, block) {
     const { at = 0.5, ...options } = block.values, node = await portsOf(page, block.line, block.path, options);
-    if (node) states("given", label(page, block), { module: block.path + ".js", config: node.config, inputs: fed(node.inputs), at, ...trouble(block) });
+    if (!node) return;
+    const error = trouble(block);
+    open(page, block.line, { a: node }, { at }, error);
+    states("given", label(page, block), { module: block.path + ".js", config: node.config, inputs: fed(node.inputs), at, error });
   },
   async bench(page, block) {
     const { at = 0.5, ...options } = block.values, node = await portsOf(page, block.line, block.path, options);
-    if (!node || !Object.keys(block.values).length) return;
+    if (!node) return;
+    const error = trouble(block);
+    open(page, block.line, { a: node }, { at }, error);
+    if (!Object.keys(block.values).length) return;
     if (node.port) node.config.port = 4100 + block.line;
-    states(node.kind, label(page, block), { config: node.config, inputs: fed(node.inputs), at, ...trouble(block) });
+    states(node.kind, label(page, block), { config: node.config, inputs: fed(node.inputs), at, error });
   },
   async node(page, block) { for (const row of block.path ? [block] : block.rows) if (!row.wrong) await kinds.bench(page, row); },
   ticks: (page, block) => kinds.bench(page, { ...block, values: { ...block.values, ...Object.fromEntries(block.rows.filter(({ wrong }) => !wrong).map(({ port, values }) => [port, values[0]])) } }),
-  graph: (page, block) => block.path ? projectAt(block.path) || fault(page, block.line, "an unknown project: " + block.path) : graph(page, block),
+  graph(page, block) {
+    if (!block.path) return graph(page, block);
+    if (projectAt(block.path)) project(page, block.line, block.path);
+    else fault(page, block.line, "an unknown project: " + block.path);
+  },
   project(page, block) {
     if (!existsSync(join(examples, block.path, "workspace.json"))) return fault(page, block.line, "an unknown project: " + block.path);
     for (const file of files(block.path)) used.add(file);
+    project(page, block.line, block.path);
   },
   panel(page, block) {
     const file = join(examples, block.path, "workspace.json");
-    if (!existsSync(file) || !JSON.parse(readFileSync(file, "utf8")).layout?.panel) fault(page, block.line, "a project without a panel: " + block.path);
+    if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).layout?.panel) project(page, block.line, block.path, true);
+    else fault(page, block.line, "a project without a panel: " + block.path);
   },
   js(page, block) { if (block.path) return part(page, block); },
   shader, wgsl: (page, block) => block.path ? shader(page, block) : undefined,
@@ -242,8 +276,10 @@ const kinds = {
     const tries = join(examples, block.path, "tries.json");
     if (!existsSync(tries)) return fault(page, block.line, "an unknown repair: " + block.path);
     for (const name of ["broken.js", "fixed.js"]) used.add(`${block.path}/${name}`);
-    JSON.parse(readFileSync(tries, "utf8")).forEach((inputs, i) =>
-      states("given", `${label(page, block)}-${i}`, { module: block.path + "/fixed.js", inputs: fed(inputs) }));
+    JSON.parse(readFileSync(tries, "utf8")).forEach((inputs, i) => {
+      open(page, block.line, { a: { kind: basename(block.path), path: join(examples, block.path, "fixed.js"), own: true, values: inputs } });
+      states("given", `${label(page, block)}-${i}`, { module: block.path + "/fixed.js", inputs: fed(inputs) });
+    });
   },
   fit(page, block) {
     for (const { line, pair = [] } of block.rows) for (const kind of pair)
@@ -361,6 +397,11 @@ export default { name: "Given", config: { value: null }, outputs: { value: any()
   const others = readdirSync(join(examples, "nodes")).filter(name => name.endsWith(".js")).map(name => name.slice(0, -3));
   writeFileSync(join(stage, "names"), [...new Set([...names, ...others])].join("\n") + "\n");
 } else {
+  for (const { page, line, more, error } of scenes.values()) {
+    const wrong = await wrongIn(more).catch(({ message }) => [message]);
+    if (error && !wrong.length) fault(page, line, `has no fault, and examples/faults.json has “${error}”`);
+    for (const said of wrong) if (said !== error) fault(page, line, "has a fault: " + said);
+  }
   for (const line of faults) console.log(line);
   console.log(faults.size ? `${faults.size} faults` : `${pages.size} pages, ${sources.length} examples, no fault`);
   process.exit(faults.size ? 1 : 0);

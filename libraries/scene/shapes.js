@@ -30,4 +30,4 @@ export const objectShape = struct({
 
 export const thingsShape = union(spots, array(union(geometry, linesShape, objectShape, literal(null))));
 export const listOf = things => things.points ? [things] : things;
-export const thingsOf = rows => rows.length === 1 ? listOf(rows[0]) : rows.flatMap(listOf);
+export const thingsOf = rows => rows.length === 1 ? listOf(rows[0]) : rows.flatMap(row => row ? listOf(row) : [null]);

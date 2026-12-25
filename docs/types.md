@@ -6,7 +6,7 @@ after: ports
 
 After this page you can say what an input takes and what an output gives, for every kind of value there is.
 
-The kind of a port is written with a function, such as `number()`. All of them come from `@gemma/core`.
+The kind of a port is written with a function, such as `number()`. The kinds on this page come from `@gemma/core`.
 
 ```js
 import { array, number, string, struct } from "@gemma/core";
@@ -148,6 +148,8 @@ A sound, or a description of how to make one.
 A shape in space, made of triangles.
 
 `mesh({ position: vector(3) })` takes every mesh. `mesh({ position: vector(3), normal: vector(3) })` takes only those that have a `normal` for every corner.
+
+The kinds for lines and drawings, `path()` and `drawing()`, come from `@gemma/graphics`. [Paths and drawings](paths.md) explains them.
 
 ## Ask what came
 

@@ -37,6 +37,7 @@ This flower is a project of seven nodes, and it runs. The node Number says how m
 - [Live connections](live.md) How a node stays connected to a device or a server, and answers when news come.
 - [Sound](sound.md) How a node makes, changes and measures sound.
 - [Pictures](pictures.md) How a node makes a picture, reads it and changes it.
+- [Paths and drawings](paths.md) How a node makes lines and shapes, paints them and passes them on.
 - [Shaders](shaders.md) How a node draws with the graphics card.
 - [Shapes in space](scene.md) How meshes, lights, cameras and materials are described.
 - [Files and devices](files.md) How a node reads, writes and watches a file, and opens a window or a camera.

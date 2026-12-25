@@ -54,7 +54,7 @@ const side = 64, wheel = createTexture({ width: side, height: side, format: "rg3
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
 }));
-const known = ({ camera, object, depthMap, objectMap }) => !!(camera && depthMap && objectMap && object.length && object.every(Boolean));
+const known = ({ camera, object, depthMap, objectMap }) => !!(camera && depthMap && objectMap && object.some(Boolean));
 const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
 export default {

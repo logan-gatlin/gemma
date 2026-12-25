@@ -97,8 +97,10 @@ A screen is painted with these.
 
 ## From other packages
 
-Some packages of Gemma hand out functions too. These pages explain three of them: `createCamera` from `@gemma/scene`, and `pass` and `rgba` from `@gemma/graphics`.
+Some packages of Gemma hand out functions too. `createCamera` comes from `@gemma/scene`, and all others here come from `@gemma/graphics`.
 
 ```exports
 createCamera pass rgba
+polyline through knot rectangle ellipse polygon line
+markup bounds joined tape flatten outline dash
 ```
