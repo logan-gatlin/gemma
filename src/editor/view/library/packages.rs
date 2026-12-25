@@ -38,7 +38,7 @@ fn menu(row: Div, cx: &Context<Editor>, whose: impl Fn() -> Whose + 'static) -> 
         MouseButton::Right,
         cx.listener(move |this, e: &MouseDownEvent, window, cx| {
             cx.stop_propagation();
-            this.open_choices(whose(), e.position, window, cx);
+            this.raise_choices(whose(), e.position, window, cx);
         }),
     )
 }
@@ -128,7 +128,7 @@ impl Editor {
         let name = name.to_owned();
         let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let whose = Whose::Package(String::new(), name.clone());
-            this.open_choices(whose, this.pointer, window, cx);
+            this.raise_choices(whose, this.pointer, window, cx);
         };
         button("More", CREASE, cx, press)
     }

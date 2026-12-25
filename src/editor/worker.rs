@@ -5118,6 +5118,7 @@ mod tests {
         assert_eq!(reading(&worker, "e"), 10.);
         worker.refresh.visible = ids.to_vec();
         worker.hand = Some("a".into());
+        worker.pace.whole = true;
         worker.refresh.cost = Duration::ZERO;
         assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ids);
         worker.refresh.cost = Duration::from_secs(600);
@@ -5228,7 +5229,7 @@ mod tests {
         pull("n", &mut worker, 1);
         worker.queue(Edit::Delete(HashSet::from(["m".to_owned()])));
         let mut late = None;
-        while worker.snapshot.interfaces.contains_key("m") {
+        while late.is_none() || worker.snapshot.interfaces.contains_key("m") {
             let reply = next(&mut events).await;
             if matches!(reply, Reply::Layout { .. }) {
                 late = Some(reply);
@@ -5237,10 +5238,7 @@ mod tests {
                 worker.request(vec![], None);
             }
         }
-        let late = match late {
-            Some(reply) => reply,
-            None => next(&mut events).await,
-        };
+        let late = late.unwrap();
         assert!(worker.obsolete(&late));
         worker.receive(late).unwrap();
         assert!(!worker.previews.displays.contains_key("m"));

@@ -1331,7 +1331,7 @@ impl Editor {
                 None => Whose::Library,
             },
         };
-        self.open_choices(whose, e.position, window, cx);
+        self.raise_choices(whose, e.position, window, cx);
     }
 
     fn scroll_library(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
