@@ -37,7 +37,7 @@ struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, co
 @group(1) @binding(1) var gemmaAround: texture_2d<f32>;
 @group(1) @binding(2) var<storage, read> gemmaSpots: array<GemmaSpot>;
 struct GemmaPoint {
-  @builtin(position) at: vec4f,
+  @builtin(position) @invariant at: vec4f,
   @location(0) @interpolate(perspective, centroid) position: vec3f,
   @location(1) @interpolate(perspective, centroid) normal: vec3f,
   @location(2) @interpolate(perspective, centroid) uv: vec2f,

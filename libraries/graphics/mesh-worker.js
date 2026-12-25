@@ -57,7 +57,7 @@ function orderOf(kit, { device, flags }, count) {
 export async function drawMeshes(card, batch, { pictures }, job, targets) {
   const { device, flags, known, surface, memory, numbers, filtered, look, face, blank, cut, full } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE } = flags.GPUBufferUsage;
-  const goals = targets.map(({ thing }) => thing), colors = goals.filter(goal => goal.format !== format);
+  const goals = targets.map(({ thing }) => thing), colors = goals.filter(goal => goal.format !== format), early = parts.some(part => "ahead" in part);
   const group = (layout, resources) =>
     device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
   const stored = id => {
@@ -77,20 +77,21 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     return module;
   }
 
-  function pipeOf(part, module, entry, layered) {
-    const formats = layered ? [] : colors.map(({ format }) => ({ format }));
+  function pipeOf(part, module, stage) {
+    const entry = part[stage], layered = stage === "layer", biased = early && stage === "solid";
+    const formats = layered || !entry ? [] : colors.map(({ format }) => ({ format }));
     const buffers = columns.map(([format, arrayStride], shaderLocation) => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
-    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
+    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, biased, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format)];
     return made(key.join(), () => device.createRenderPipeline({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(layered ? [kit.layers] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats } }),
       multisample: { count: samples },
-      depthStencil: { format, depthWriteEnabled: !layered, depthCompare: layered ? "always" : "greater" },
+      depthStencil: { format, depthWriteEnabled: !layered, depthCompare: layered ? "always" : "greater", depthBias: Number(biased) },
     }));
   }
 
@@ -115,7 +116,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
       if (!(stage in part)) continue;
       const skin = [part.spots, ...part.images, ...part.wires ?? []].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, part.copied, ...part.columns.map(Boolean)].join();
       if (!skins.has(skin)) skins.set(skin, await skinOf(part));
-      if (!pipes.has(pipe)) pipes.set(pipe, await pipeOf(part, modules[part.code], part[stage], stage === "layer"));
+      if (!pipes.has(pipe)) pipes.set(pipe, await pipeOf(part, modules[part.code], stage));
       steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], args: part.args && stored(part.args), pipe: pipes.get(pipe),
         buffers: part.columns.map((id, i) => id ? stored(id) : i === tints || part.each ? kit.ones : kit.zeros) });
     }
@@ -161,9 +162,11 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     shared([format, width, height, sampleCount].join(), () => surface(width, height, format, { sampleCount }));
   const drawn = many ? [await own(colors[0].format, samples)] : colors;
   const depth = colors.length ? await own(format, samples) : goals[0], level = i => depth.createView({ baseMipLevel: i, mipLevelCount: 1 });
+  if (early) run(batch.encoder.beginRenderPass({ colorAttachments: [],
+    depthStencilAttachment: { view: face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" } }), await stepsOf("ahead"));
   run(batch.encoder.beginRenderPass({
     colorAttachments: drawn.map((thing, i) => ({ view: face(thing), loadOp: "clear", clearValue: [job.clear[i], 0, 0, 0], storeOp: "store" })),
-    depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" },
+    depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: early ? "load" : "clear", depthStoreOp: "store" },
   }), solids);
   if (job.nearest) {
     const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipeline({

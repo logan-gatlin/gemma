@@ -58,7 +58,7 @@ export function paint(camera, size, things, lamps, shader) {
     ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
       ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art, part.around]),
-      ...(!part.clear && { solid: stageOf(part, "gemmaPaint") }),
+      ...(!part.clear && { solid: stageOf(part, "gemmaPaint"), ...(sheet && !part.wires && !part.cut && { ahead: null }) }),
       ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),
     codes: codes.map(code => shaded(program(code))),
