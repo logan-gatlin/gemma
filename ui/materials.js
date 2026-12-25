@@ -72,7 +72,7 @@ function materials({ draw, path, line }) {
     }
     return locked ? mint : ivory;
   }
-  function bead([x, y], r, locked, color) {
+  function bead(x, y, r, locked, color) {
     const ink = handle(x - r, y - r, 2 * r, 2 * r, r, locked, color);
     if (locked && color) draw.circle(x, y, 0.32 * r, { fill: ink });
     return ink;

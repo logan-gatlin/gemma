@@ -42,7 +42,7 @@ const gate = ({ a, b, result, op }) => instruments.face(width, height, p => {
   }
   line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
   if (result != null) draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
-  p.text(x, y + 25.5, instruments.caption(result), color, 11);
+  p.text(instruments.caption(result), x, y + 25.5, color, 11);
 });
 
 export default {

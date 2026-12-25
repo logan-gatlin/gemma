@@ -59,7 +59,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
       before.forEach((v, i) => {
         if (kind === "Point" && after[i]) line(...px(v), ...px(after[i]), shade("#88b9ae", i), i < faint ? 1 : 1.3);
         if (kind !== "Point") vector(v, shade(instruments.amber, i), i < faint ? 1 : 1.5);
-        if (i >= faint && editable) p.bead(px(v), 6, false, instruments.amber);
+        if (i >= faint && editable) p.bead(...px(v), 6, false, instruments.amber);
         else draw.circle(...px(v), i < faint ? 3 : 5, { stroke: shade(instruments.amber, i), strokeWidth: i < faint ? 1.2 : 1.6, fill: instruments.glass });
       });
       after.forEach((v, i) => {
@@ -67,7 +67,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
         if (kind === "Point" || Math.hypot(...v) === 0) draw.circle(...px(v), i < faint ? 2.4 : 3.4, { fill: shade(instruments.mint, i) });
       });
     }
-    if (all.length) text(12, height - 11, instruments.markText(size) + " per square", instruments.low, 11, "start");
+    if (all.length) text(instruments.markText(size) + " per square", 12, height - 11, instruments.low, 11, "start");
     if (count) coordinates(p, window, result, count, { fault, note });
   });
   const board = gp.div().relative().sizeFull().child(screen.absolute().inset(0));

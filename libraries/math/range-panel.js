@@ -50,7 +50,7 @@ const rail = (context, { first, last, stops }, part, given) => instruments.face(
     if (i < 0 || i > 10) margin += tick;
     else ticks += tick;
   }
-  if (!stops) for (const share of [0, 1]) p.text(x + 27, at(share) + 5, String(share), mark, 14);
+  if (!stops) for (const share of [0, 1]) p.text(String(share), x + 27, at(share) + 5, mark, 14);
   line(x, stops ? start : 5, x, stops ? at(1) : total - 5, mark, 1.2);
   if (ticks) path(ticks, mark, 1);
   if (margin) path(margin, "#aca892", 1);

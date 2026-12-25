@@ -7,7 +7,7 @@ function pad(place, wired) {
     p.well(0, 0, size, size);
     p.graticule(...view.at([-1, 1]), ...view.at([1, -1]), 4, 4);
     if (!place) return p.note("—");
-    p.bead(view.at(place), 9, wired, instruments.amber);
+    p.bead(...view.at(place), 9, wired, instruments.amber);
   });
 }
 

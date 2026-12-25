@@ -136,7 +136,7 @@ function paintWeights({ text }, view, places, weights) {
     const [x, y] = view.screen(view.flatten(at));
     if (x < 14 || x > plot.w - 14 || y < 10 || y > plot.h - 4 || taken.some(([a, b]) => Math.abs(a - x) < 27 && Math.abs(b - y) < 24)) return;
     taken.push([x, y]);
-    text(x, y + (y < 26 ? 19 : -11), String(Math.round(weights[i] * 100) / 100), instruments.ivory, 11);
+    text(String(Math.round(weights[i] * 100) / 100), x, y + (y < 26 ? 19 : -11), instruments.ivory, 11);
   });
 }
 
@@ -147,14 +147,14 @@ export function radar({ field, places, weights, chosen, weightAt, free, hold }) 
 
   const glass = face(width, height, p => {
     p.well(0, 0, width, height);
-    p.text(10, height - 9, view.name, low, 11.5, "start", 30);
+    p.text(view.name, 10, height - 9, low, 11.5, "start", 30);
     const from = 75, long = 60, bars = 20;
     for (let i = 0; i < bars; i++) {
       p.draw.rect(from + i * long / bars, height - 18, long / bars, 9, { fill: gp.fade(instruments.amber, haze * (1 - i / (bars - 1))) });
     }
-    p.text(from - 6, height - 9, "1", low, 11.5, "end");
-    p.text(from + long + 6, height - 9, "0", low, 11.5, "start");
-    p.text(width - 10, height - 9, "Grid " + numberText(view.half / 2), low, 11.5, "end", 60, false);
+    p.text("1", from - 6, height - 9, low, 11.5, "end");
+    p.text("0", from + long + 6, height - 9, low, 11.5, "start");
+    p.text("Grid " + numberText(view.half / 2), width - 10, height - 9, low, 11.5, "end", 60, false);
   });
 
   const picture = face(plot.w, plot.h, p => {
@@ -204,8 +204,8 @@ function mountHandles(root, field, view, section, free) {
     if (square) p.handle(square[0] - 5.5, square[1] - 5.5, 11, 11, 2, !free.soft, lit("#d6ffff", rim, square));
     if (tip) p.line(...seat, ...tip, (front ? amber : mint) + "a0", 1.2);
     p.plus(...seat, free.center ? lit(amber, hub, seat) : mint, 9);
-    p.bead(seat, 6, !free.center, lit(amber, hub, seat));
-    if (tip) p.bead(tip, 6, !front, lit(amber, end, tip));
+    p.bead(...seat, 6, !free.center, lit(amber, hub, seat));
+    if (tip) p.bead(...tip, 6, !front, lit(amber, end, tip));
   })));
   const { right, up, through } = view;
   if (square) mount(square, free.soft && "soften", {

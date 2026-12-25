@@ -29,7 +29,7 @@ export default {
     const face = instruments.face(width, bar + 4 + tray, p => {
       slips(p, partsOf(list.slice(0, 200)), { mark: between, preview, count: list.length });
       p.well(0, tray + 4, width, bar);
-      p.text(10, tray + 23.5, text === null ? "—" : line(text.slice(0, 80)), preview || text === null ? dim : mint, 13, "start", width - 20);
+      p.text(text === null ? "—" : line(text.slice(0, 80)), 10, tray + 23.5, preview || text === null ? dim : mint, 13, "start", width - 20);
     });
     return [
       ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), ui.select("with", { options: [...Object.keys(marks), "Mark"], label: "With", width })], { gap: "normal" }),

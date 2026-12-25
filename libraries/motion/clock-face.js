@@ -22,8 +22,8 @@ function elapsed(p, seconds) {
   let left = (width - spacing - cells * pitch) / 2;
   for (const { digits, unit, width } of parts) {
     left += digits.length * pitch;
-    p.text(left, base, digits, instruments.mint, size, "end");
-    p.text(left + 3, base, unit, instruments.low, 14, "start");
+    p.text(digits, left, base, instruments.mint, size, "end");
+    p.text(unit, left + 3, base, instruments.low, 14, "start");
     left += width + gap;
   }
 }
@@ -46,7 +46,7 @@ const face = seconds => instruments.face(width, height, p => {
   const print = (radius, size, count, color) => {
     for (let i = 1; i <= 12; i++) {
       const [left, base] = at(i / 12, radius);
-      p.text(left, base + size * 0.35, String(i * count), color, size);
+      p.text(String(i * count), left, base + size * 0.35, color, size);
     }
   };
   print(63, 13, 5, ink);

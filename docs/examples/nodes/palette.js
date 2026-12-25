@@ -17,7 +17,7 @@ export default {
         const x = i < rows ? 2 : width / 2 + 2, y = (i % rows) * high + 3;
         const color = instruments[name];
         p.draw.rect(x, y, 44, 20, { radius: 4, fill: color, stroke: "#00000030" });
-        p.text(x + 54, y + 15, name, instruments.ink, 13, "start");
+        p.text(name, x + 54, y + 15, instruments.ink, 13, "start");
       });
     }))];
   },

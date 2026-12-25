@@ -33,9 +33,9 @@ export function shade(way) {
 export function scaleBar({ path, text, height }, scale, color = instruments.low) {
   const length = gp.roundUp(20 / scale), y = height - 16;
   path(`M12 ${y}v5h${gp.round(length * scale)}v-5`, color, 1.4);
-  text(12, y - 5, instruments.numberText(length), color, 11, "start");
+  text(instruments.numberText(length), 12, y - 5, color, 11, "start");
 }
 
 export function counts({ text, width, height }, { vertices, faces }) {
-  text(width - 12, height - 11, `${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, instruments.low, 11, "end");
+  text(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, width - 12, height - 11, instruments.low, 11, "end");
 }

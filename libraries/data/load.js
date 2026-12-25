@@ -65,14 +65,14 @@ export default {
       sheet(p, rows, text === "" || !from && text === null);
       if (failed && text === null) instruments.complain(p, trouble, width, glass);
       p.well(0, glass + 3, width, height - glass - 3);
-      if (from) p.lamp(16, middle, busy || failed || text !== null, 5, busy ? amber : failed ? red : mint);
-      if (old) p.text(30, middle + 4.5, trouble, red, 13, "start", width - 40);
-      else if (from && !web && !failed) p.text(30, middle + 4.5, "on change", low, 13, "start");
-      if (time) p.text(width - 10, old ? glass - 10 : middle + 4.5, time, failed ? red : mint, 13, "end");
+      if (from) p.lamp(busy || failed || text !== null, 16, middle, 5, busy ? amber : failed ? red : mint);
+      if (old) p.text(trouble, 30, middle + 4.5, red, 13, "start", width - 40);
+      else if (from && !web && !failed) p.text("on change", 30, middle + 4.5, low, 13, "start");
+      if (time) p.text(time, width - 10, old ? glass - 10 : middle + 4.5, failed ? red : mint, 13, "end");
     });
     const warning = instruments.face(width, 26, p => {
       p.well(0, 0, width, 26);
-      p.text(width / 2, 17.5, "This key gets saved with the project", amber, 12.5, "middle");
+      p.text("This key gets saved with the project", width / 2, 17.5, amber, 12.5, "middle");
     });
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
     return [

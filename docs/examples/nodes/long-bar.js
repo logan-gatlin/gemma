@@ -9,10 +9,10 @@ function bar(value, scale) {
     for (let i = 0; i <= 5; i++) {
       const x = left + (long * i) / 5;
       line(x, 32, x, 38, instruments.low);
-      text(x, 51, (scale * i) / 5, instruments.low, 11);
+      text((scale * i) / 5, x, 51, instruments.low, 11);
     }
     draw.rect(left, 16, end - left, 8, { radius: 2, fill: instruments.mint });
-    bead([end, 20], 8, false, instruments.amber);
+    bead(end, 20, 8, false, instruments.amber);
   });
 }
 

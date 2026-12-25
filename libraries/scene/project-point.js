@@ -110,8 +110,8 @@ function register(p, camera, seen, verdict) {
   const { mint, low, dim } = instruments, right = width - 12, left = 12;
   p.well(0, 0, width, 3 * line);
   p.path(`M${left} ${line}H${right}M${left} ${2 * line}H${right}`, instruments.grid, 1);
-  const y = row => (row + 0.5) * line, word = (row, text, color = text === "—" ? dim : low) => p.text(right, y(row) + 5, text, color, 14, "end", right - left);
-  if (!seen) return [0, 1].forEach(row => word(row, "—")), p.lamp(left + 8, y(2), null, 6), word(2, verdict ?? "—");
+  const y = row => (row + 0.5) * line, word = (row, text, color = text === "—" ? dim : low) => p.text(text, right, y(row) + 5, color, 14, "end", right - left);
+  if (!seen) return [0, 1].forEach(row => word(row, "—")), p.lamp(null, left + 8, y(2), 6), word(2, verdict ?? "—");
   const { position, depth, state } = seen;
   fromMiddle(camera, position).forEach((n, i, peers) => {
     const half = (right - left) / 2, inset = i ? 10 : 0;
@@ -119,7 +119,7 @@ function register(p, camera, seen, verdict) {
   });
   p.number(depth, { x: left, y: y(1), width: right - left, size: 15, digits: 8 });
   const on = state === "visible";
-  p.lamp(left + 8, y(2), verdict ? null : on, 6);
+  p.lamp(verdict ? null : on, left + 8, y(2), 6);
   word(2, verdict ?? states[state], on && !verdict ? mint : undefined);
 }
 

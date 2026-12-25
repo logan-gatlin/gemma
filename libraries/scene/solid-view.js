@@ -249,7 +249,7 @@ export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], 
     p.note(note);
     handles.forEach(({ at: [x, y], way, action }, i) => {
       if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
-      if (!way) return p.bead([x, y], 5.8, !action, amber);
+      if (!way) return p.bead(x, y, 5.8, !action, amber);
       const head = gp.trail([[8, 0], [-4.5, 6], [-2, 0], [-4.5, -6]]
         .map(([far, side]) => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
       if (!action) return p.driven(head);

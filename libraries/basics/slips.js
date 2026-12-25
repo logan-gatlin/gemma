@@ -27,9 +27,9 @@ export function slips(p, parts, { mark, preview, top = 0, count = parts.length }
   p.opening(0, top, width, tray, { fill: "#2a3439" });
   for (const { text, glue, x, y, w } of slips) {
     p.draw.rect(x, top + y, w, high, { radius: glue ? 1 : 2.5, fill: glue ? amber : gp.linear("#fdfbf0", "#e6e0cc"), ...(!glue && { shadow: p.cast(1.2) }) });
-    p.text(x + w / 2, top + y + 15.5, glue ?? text, glue ? "#4a2c08" : ink, glue ? 12 : size, "middle", w - 6);
+    p.text(glue ?? text, x + w / 2, top + y + 15.5, glue ? "#4a2c08" : ink, glue ? 12 : size, "middle", w - 6);
   }
   if (preview) p.veil({ y: top, height: tray, ground: "#2a3439" });
   p.lip(0, top, width, tray, { ends: 4 });
-  if (!preview && count > 1) p.text(width - 9, top + tray - 7, String(count), low, 11, "end");
+  if (!preview && count > 1) p.text(String(count), width - 9, top + tray - 7, low, 11, "end");
 }

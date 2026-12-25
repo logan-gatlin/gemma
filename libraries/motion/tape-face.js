@@ -38,24 +38,24 @@ export function deck({ report, error, file, ejects, live, down }) {
       if (strip) curves(strip, right).forEach((path, i) => p.path(path, i ? mint + "70" : mint, i ? 1.4 : 2.2));
       else if (live && !file) {
         p.trace(`M${left} ${middle}H${right - 6}`, mint, 2.2);
-        p.head([right - 8, middle], 0, mint);
+        p.head(right - 8, middle, 0, mint);
       } else p.line(glass / 2 - 7, middle, glass / 2 + 7, middle, dim, 2.4);
       if (on) {
         p.line(right, top - 4, right, bottom + 4, red, 1.6);
-        p.lamp(left + 5, foot - 5, true, 5, red);
-        p.text(left + 16, foot, instruments.clockText(recording, 1), ivory, 13, "start");
-        p.text(right, foot, "up to 10 min", low, 11, "end");
+        p.lamp(true, left + 5, foot - 5, 5, red);
+        p.text(instruments.clockText(recording, 1), left + 16, foot, ivory, 13, "start");
+        p.text("up to 10 min", right, foot, low, 11, "end");
       } else if (taken) {
         const [a, b] = [x(cut.start), x(cut.end)];
         for (const [from, to] of [[left, a], [b, right]]) if (to - from > 0.5) p.draw.rect(from, top - 4, to - from, bottom - top + 8, { fill: "#0d1518b0" });
         p.path(`M${a} ${bottom + 4}V${top - 5}H${b}V${bottom + 4}`, amber, 1.6);
-        for (const x of [a, b]) p.bead([x, bottom + 4], 6.5, false, amber);
+        for (const x of [a, b]) p.bead(x, bottom + 4, 6.5, false, amber);
         if (at !== null) p.line(x(cut.start + at), top - 4, x(cut.start + at), bottom + 4, ivory, 1.6);
         instruments.reelFoot(p, { width: glass - 4, base: foot, seconds: cut.end - cut.start, at });
-        if (full) p.text(left, foot, "Full: " + full, amber, 11, "start");
+        if (full) p.text("Full: " + full, left, foot, amber, 11, "start");
       } else if (live) {
-        p.lamp(left + 5, foot - 5, true, 5, mint);
-        p.text(left + 16, foot, "Live", mint, 13, "start");
+        p.lamp(true, left + 5, foot - 5, 5, mint);
+        p.text("Live", left + 16, foot, mint, 13, "start");
       }
     }
     instruments.recordKey(p, side, 48, on, down);

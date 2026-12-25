@@ -55,7 +55,7 @@ function face(lists, kind) {
       if (coupled) p.rod(x - coupled - 1, y + 6, x + 1, y + 6, 4, "brass");
       wagon(p, x, y, w, h, color);
     }
-    for (const [x, y, text, color, align = "middle"] of notes) p.text(x, y, text, color, 12, align);
+    for (const [x, y, text, color, align = "middle"] of notes) p.text(text, x, y, color, 12, align);
     lists.forEach((list, i) => p.note(!list && "—", { y: (i + 0.5) * pitch }));
     p.note(!total && "—", { y: lists.length ? end : pitch / 2 });
   }, p => p.lip(0, 0, width, height)), height, end];

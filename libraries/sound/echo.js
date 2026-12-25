@@ -22,7 +22,7 @@ function scope(time, feedback, free, sounding) {
     if (bars) p.draw.path(bars, { stroke: color, strokeWidth: Math.max(1, Math.min(5, 0.6 * step)) });
     const x = rim + step, y = foot - Math.max(2, tall * feedback), hand = free ? amber : mint;
     p.line(x, foot - 2, x, y, hand, Math.max(1.4, Math.min(5, 0.6 * step)));
-    p.bead([x, y], 6, !free, amber);
+    p.bead(x, y, 6, !free, amber);
   });
 }
 

@@ -79,12 +79,12 @@ export default {
       seen.forEach(([name, seconds], i) => {
         const y = 4 + i * pitch, on = name === chosen, [x, wide] = bar, long = longest > 0 ? max(2, wide * seconds / longest) : 2;
         if (on) p.draw.rect(4, y, right - 4, pitch, { radius: 4, fill: "#ffb45c26" });
-        if (seconds === undefined) return p.text(rim, y + 16, `There is no “${name}”`, amber, 13, "start", right - rim - 8);
-        p.text(rim, y + 16, name, on ? ivory : low, 13, "start", x - rim - 8);
+        if (seconds === undefined) return p.text(`There is no “${name}”`, rim, y + 16, amber, 13, "start", right - rim - 8);
+        p.text(name, rim, y + 16, on ? ivory : low, 13, "start", x - rim - 8);
         p.draw.rect(x, y + 9, long, 6, { radius: 2, fill: "#2c4a48" });
         const share = on && time !== null && seconds > 0 ? clamp(wrapped(time, seconds, loop) / seconds) : 0;
         if (share) p.draw.rect(x, y + 9, long * share, 6, { radius: 2, fill: loop ? amber : mint });
-        p.text(right - 8, y + 16, seconds.toFixed(2) + " s", on ? mint : low, 11, "end");
+        p.text(seconds.toFixed(2) + " s", right - 8, y + 16, on ? mint : low, 11, "end");
       });
       if (most) p.rail(width - lane - 2, 6, 8, glass - 12, rows / all.length, top / most);
     });

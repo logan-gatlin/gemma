@@ -193,7 +193,7 @@ export default (api) => {
       const arrived = countOf(step, ports, inputs), count = arrived ?? (lasts ? known : 0);
       if (!count && arrived === undefined) {
         draft.state = old && { ...old, by: null };
-        draft.rest = true;
+        draft.rest = draft.idle = true;
         return emptyOutputs(contract);
       }
       const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids);

@@ -9,12 +9,12 @@ function alphaSwitch(on) {
     draw.rect(0, 5, width, 29, { radius: 6, fill: gp.linear("#737c7e", "#ffffff") });
     draw.rect(1, 6, width - 2, 27, { radius: 5, fill: gp.linear("#101517", "#363e40") });
     draw.rect(3, 8, width - 6, 23, { radius: 3, fill: on ? "#17423c" : "#252c2f" });
-    text(3 + stroke / 2, 23, "ON", instruments.mint, 11);
-    text(3 + cap + stroke / 2, 23, "OFF", "#c2cbcc", 11);
+    text("ON", 3 + stroke / 2, 23, instruments.mint, 11);
+    text("OFF", 3 + cap + stroke / 2, 23, "#c2cbcc", 11);
 
     draw.rect(x, 8, cap, 23, { radius: 4, fill: "#888a84", shadow: { y: 1, blur: 2, color: "#00000099" } });
     draw.rect(x, 8, cap, 21, { radius: 4, fill: gp.linear("#fffef8", "#cdcdc5"), stroke: "#f6f5ee", strokeWidth: 0.7 });
-    text(x + cap / 2, 23, "Alpha", instruments.ink, 13);
+    text("Alpha", x + cap / 2, 23, instruments.ink, 13);
   });
   return panel.onPress(ui.flip("alpha"));
 }

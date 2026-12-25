@@ -38,8 +38,8 @@ export default {
       p.line(edge, at[1], width - edge, at[1], dim, 1);
       p.draw.circle(...at, pressed ? 9 : 5, { fill: mint });
       ["X", "Y"].forEach((name, i) => {
-        p.text(edge + 100 * i, height + 13, name, low, 12, "start");
-        p.text(edge + 100 * i + 18, height + 13, String(Math.round([x, y][i])), mint, 12, "start");
+        p.text(name, edge + 100 * i, height + 13, low, 12, "start");
+        p.text(String(Math.round([x, y][i])), edge + 100 * i + 18, height + 13, mint, 12, "start");
       });
     });
     const row = (output, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
@@ -47,9 +47,9 @@ export default {
       ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"), { follows: true })), { output: "position" }),
       row("windowSize", p => {
         p.well(0, 0, width, 26);
-        p.text(width / 2, 17.5, size.map(Math.round).join(" × "), low, 12, "middle");
+        p.text(size.map(Math.round).join(" × "), width / 2, 17.5, low, 12, "middle");
       }),
-      row("pressed", p => p.lamp(width - 10, 13, pressed, 7)),
+      row("pressed", p => p.lamp(pressed, width - 10, 13, 7)),
     ];
   },
 };

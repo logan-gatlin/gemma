@@ -41,7 +41,7 @@ const header = ({ connected, value }, position) => ui.fixed(window, pitch, instr
 
 const rail = (names, position, locked, latched) => instruments.face(track, (names.length + 1) * pitch, p => {
   const bottom = row(names.length - 1), tap = row((names.length - 1) / 2), paint = "#626c6f", auto = !locked && !latched;
-  (locked ? ["By", "Index"] : ["First", "filled"]).forEach((word, i) => p.text(rod, 9 + 11 * i, word, locked ? "#167863" : auto ? instruments.ink : paint, 11));
+  (locked ? ["By", "Index"] : ["First", "filled"]).forEach((word, i) => p.text(word, rod, 9 + 11 * i, locked ? "#167863" : auto ? instruments.ink : paint, 11));
   if (auto) p.line(rod - 13, 24, rod + 13, 24, instruments.amber, 2);
   p.line(rod, tap, track, tap, paint, 3);
   p.line(rod, pitch, rod, bottom, "#edf0ed", 8);

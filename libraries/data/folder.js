@@ -40,11 +40,11 @@ export default {
       if (error) instruments.complain(p, error, width, glass);
       else p.note(!names.length && !busy && "—", { y: glass / 2 });
       const more = known && files.length + folders.length > rows;
-      names.forEach(([name, ink], i) => p.text(12, 20 + i * pitch, name, more && i === rows - 1 ? gp.fade(ink, 0.4) : ink, 13, "start", width - 24));
-      if (path) p.lamp(16, middle, busy || !!error || known, 5, error ? red : busy ? amber : mint);
+      names.forEach(([name, ink], i) => p.text(name, 12, 20 + i * pitch, more && i === rows - 1 ? gp.fade(ink, 0.4) : ink, 13, "start", width - 24));
+      if (path) p.lamp(busy || !!error || known, 16, middle, 5, error ? red : busy ? amber : mint);
       if (!known) return;
-      p.text(30, middle + 4.5, [plural(files.length, "file"), ...folders.length ? [plural(folders.length, "folder")] : []].join(", "), files.length || folders.length ? mint : dim, 13, "start");
-      p.text(width - 10, middle + 4.5, "on change", low, 13, "end");
+      p.text([plural(files.length, "file"), ...folders.length ? [plural(folders.length, "folder")] : []].join(", "), 30, middle + 4.5, files.length || folders.length ? mint : dim, 13, "start");
+      p.text("on change", width - 10, middle + 4.5, low, 13, "end");
     });
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { files: glass / 2, folders: (glass + 3 + height) / 2 }),

@@ -16,8 +16,8 @@ function standing(mesh, spot, face, rotation) {
 function spotted(faces, spot, fault) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name;
   return instruments.screen(28, p => {
-    if (fault || !spot) return p.text(10, 18.6, fault ?? "—", fault ? instruments.red : instruments.dim, 13, "start", width - 20);
-    p.text(10, 18.6, name, instruments.mint, 13, "start", 66);
+    if (fault || !spot) return p.text(fault ?? "—", 10, 18.6, fault ? instruments.red : instruments.dim, 13, "start", width - 20);
+    p.text(name, 10, 18.6, instruments.mint, 13, "start", 66);
     [["Across", spot.u, 100], ["Up", spot.v, 200]].forEach(([letter, value, x]) => {
       p.number(value, { x, y: 14, width: 88, label: letter, format: "percentage", size: 15, digits: 4 });
     });

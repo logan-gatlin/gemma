@@ -24,7 +24,7 @@ const wrapped = kept((faces, face, u, v, rotation, unit, sheet, ...drawings) => 
 });
 
 const words = (text, color) => instruments.screen(28, p =>
-  p.text(10, 18.6, text ?? "—", text ? color : instruments.dim, 13, "start", width - 20), width);
+  p.text(text ?? "—", 10, 18.6, text ? color : instruments.dim, 13, "start", width - 20), width);
 function covered(faces, pieces) {
   if (!pieces) return words();
   const names = pieces.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);

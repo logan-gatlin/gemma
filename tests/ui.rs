@@ -1993,7 +1993,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let own = "createTexture({ width: 1, height: 1 }, () => { throw Error('own slip'); })";
     let cards = [
         ("body", "", "return [ui.field(gp.text(tell())), ui.number('gain')];".into()),
-        ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(0, 9, tell(), '#ffffff', 9); }))];".into()),
+        ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(tell(), 0, 9, '#ffffff', 9); }))];".into()),
         ("slip", "", "tell(); return [ui.field(gp.text(nothing))];".into()),
         ("own", "", format!("return [ui.field(gp.text(mediaError({own})))];")),
         ("unread", "shows: [],", "return [ui.field(gp.text(tell()))];".into()),

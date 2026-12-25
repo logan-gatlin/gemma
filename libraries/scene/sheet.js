@@ -117,12 +117,12 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       for (const [cx, cy] of edge) line(cx - outward[0] * 4, cy - outward[1] * 4, cx + outward[0] * 4, cy + outward[1] * 4, axisInk[i], 1.2);
       if (Math.hypot(center[0] - x, center[1] - y) > 16) tag(p, center, 30, uniform[i], { ink: axisInk[i], locked: locked.scale, size: 11, digits: 3 });
     }
-    p.bead([x - ux * wheel, y - uy * wheel], 6.6, locked.rotation, "#cdcdc5");
-    p.bead([x + ux * wheel, y + uy * wheel], 6.6, locked.rotation, axisGlow[0]);
+    p.bead(x - ux * wheel, y - uy * wheel, 6.6, locked.rotation, "#cdcdc5");
+    p.bead(x + ux * wheel, y + uy * wheel, 6.6, locked.rotation, axisGlow[0]);
     tag(p, angleTag, 38, rotation, { ink: axisInk[0], locked: locked.rotation, size: 11, unit: "°" });
     const [cx, cy] = card([1, 1]);
     p.handle(cx - 5.5, cy - 5.5, 11, 11, 2, locked.scale, "#cdcdc5");
-    if (locked.pivot) p.bead(hub, 7, true, mint);
+    if (locked.pivot) p.bead(...hub, 7, true, mint);
     else {
       p.disc(x, y, 7, "brass");
       draw.circle(x, y, 1.8, { fill: "#20272a" });
@@ -153,12 +153,12 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
       const x = origin[0] + i * square, y = origin[1] - i * square, even = i % 2 === 0;
       if (x > left + 6 && x < width - 6) {
         ticks += `M${x} ${top}v${even ? -4 : -3}`;
-        if (even && Math.abs(x - (hub?.[0] ?? 0)) > 18) text(x, 13, instruments.markText(i * size), instruments.ink, 11, "middle", 38);
+        if (even && Math.abs(x - (hub?.[0] ?? 0)) > 18) text(instruments.markText(i * size), x, 13, instruments.ink, 11, "middle", 38);
       }
       if (y > top + 6 && y < height - 6) {
         ticks += `M${left} ${y}h${even ? -4 : -3}`;
         const name = instruments.markText(i * size), room = left - 8;
-        if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(left - 6, y + 4, name, instruments.ink, Math.min(11, room / instruments.measure(name)), "end");
+        if (even && Math.abs(y - (hub?.[1] ?? 0)) > 14) text(name, left - 6, y + 4, instruments.ink, Math.min(11, room / instruments.measure(name)), "end");
       }
     }
     path(ticks, instruments.legend, 1);

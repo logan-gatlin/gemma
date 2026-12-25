@@ -87,7 +87,7 @@ The lit part of the moon has two edges. `A` draws an arc: the first one goes dow
 
 The fill of a path is a plain color. It can't be a `gp.linear`. Where a path crosses itself, a hole is left, and `nonzero: true` fills it.
 
-### draw.text(x, y, words, { color, size, align, bold, digits, maxWidth })
+### draw.text(words, x, y, { color, size, align, bold, digits, maxWidth })
 
 Writes words that stand on the line `y`.
 

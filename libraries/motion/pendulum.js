@@ -19,7 +19,7 @@ function paper(p, phase) {
   })), "#c62d18", 1.6);
   for (const value of [0, 1]) {
     const [left, base] = at(angle(value) * 1.24, scale - 5);
-    p.text(left, base + 6, String(value), instruments.ink, 18);
+    p.text(String(value), left, base + 6, instruments.ink, 18);
   }
   p.lip(0, 0, width, height);
 }

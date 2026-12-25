@@ -1773,18 +1773,26 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         assert_eq!(plan.results()["n"]["told"], told);
     }
 
-    let source = "export default {
-        config: { code: 'fine' },
-        validate: { async code(code) { if (code.includes('bad')) throw { message: 'Never say bad', place: [2, 3] }; } },
-    };";
-    plan.register("strict", source).await.unwrap();
-    let (mut g, ids) = (single("strict"), ["n".to_owned()]);
-    for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
-        g.nodes[0].config.insert("code".into(), code.into());
-        plan.update(&g).unwrap();
-        look(&mut plan, &ids, None);
-        let frame = look(&mut plan, &ids, None);
-        assert_eq!(frame.errors.get("n").map(String::as_str), error);
+    for (kind, key, fields) in [
+        ("strict", "code", "config: { code: 'fine' }"),
+        (
+            "codes",
+            "code1",
+            "inputs: { code: variadic(string(), 'fine') }",
+        ),
+    ] {
+        let source = format!(
+            "export default {{ {fields}, validate: {{ async code(code) {{ if (code.includes('bad')) throw {{ message: 'Never say bad', place: [2, 3] }}; }} }} }}"
+        );
+        plan.register(kind, &source).await.unwrap();
+        let (mut g, ids) = (single(kind), ["n".to_owned()]);
+        for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
+            g.nodes[0].config.insert(key.into(), code.into());
+            plan.update(&g).unwrap();
+            look(&mut plan, &ids, None);
+            let frame = look(&mut plan, &ids, None);
+            assert_eq!(frame.errors.get("n").map(String::as_str), error, "{kind}");
+        }
     }
 }
 
@@ -2740,6 +2748,35 @@ async fn declarative_checks_validate_defaults_and_overrides_before_ports() {
     let ports = engine.resolve("checked", &config).unwrap();
     assert_eq!(ports.config["cost0"], 5);
     assert_eq!(ports.config["cost1"], 9);
+}
+
+#[tokio::test]
+async fn a_rule_reaches_every_input_of_a_group_and_of_a_function() {
+    for (kind, key, own, inputs) in [
+        (
+            "group",
+            "cost",
+            "cost1",
+            "{ cost: variadic(number(), 5, '', { min: 2 }) }",
+        ),
+        (
+            "open",
+            "size",
+            "size",
+            "() => ({ size: input(number(), 5) })",
+        ),
+    ] {
+        let mut engine = Engine::new().unwrap();
+        let rule = format!("validate: {{ {key}: integer({{ min: 1 }}) }}");
+        let source = format!("export default {{ inputs: {inputs}, {rule} }}");
+        engine.register(kind, source).await.unwrap();
+        let given = |n: u32| Values::from([(own.into(), json!(n))]);
+        assert_eq!(engine.resolve(kind, &given(2)).unwrap().config[own], 2);
+        let error = engine.resolve(kind, &given(0)).unwrap_err().to_string();
+        assert!(error.contains("whole number"), "{error}");
+        let mut live = engine.live(&Graph::default()).unwrap();
+        assert_eq!(live.misfits(kind, &given(0)).unwrap(), [own]);
+    }
 }
 
 #[tokio::test]

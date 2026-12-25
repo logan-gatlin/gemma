@@ -37,7 +37,7 @@ function ruler(from, to, count, { locked, hold, fault }) {
     const every = Math.ceil((Math.max(...numbers.map(wide)) + 6) * (most - least) / room);
     numbers.forEach((text, i) => {
       const x = at((least + i) * step);
-      if (i % every === 0 && within(x, wide(text) / 2 + 5)) p.text(x, height - 11, text, mark, 12);
+      if (i % every === 0 && within(x, wide(text) / 2 + 5)) p.text(text, x, height - 11, mark, 12);
     });
     const n = whole(count), [first, last] = [from, to].map(at);
     p.line(first, row, last, row, dim, 2);
@@ -47,11 +47,11 @@ function ruler(from, to, count, { locked, hold, fault }) {
       const x = at(value), side = wide(texts[i]) / 2 + 8;
       p.line(x, row, x, rule - 1, mint + "70", 1);
       p.draw.circle(x, row, 3, { fill: mint });
-      if (roomy || !i || i === shown - 1 && Math.abs(last - first) > 2 * side) p.text(Math.max(side, Math.min(width - side, x)), 26, texts[i], mint, 12);
+      if (roomy || !i || i === shown - 1 && Math.abs(last - first) > 2 * side) p.text(texts[i], Math.max(side, Math.min(width - side, x)), 26, mint, 12);
     });
     [first, last].forEach((x, i) => {
-      p.bead([x, row], 6.5, locked[i], amber);
-      if (!locked[i]) p.ways([x, row], 6.5, amber);
+      p.bead(x, row, 6.5, locked[i], amber);
+      if (!locked[i]) p.ways(x, row, 6.5, amber);
     });
   });
   const board = gp.div().sizeFull().relative().child(face);

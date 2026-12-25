@@ -137,7 +137,7 @@ impl Editor {
             ));
         }
         if self.worker.input_queue_full() {
-            let reason = "Gemma is still working through them. Reset starts over.";
+            let reason = "Gemma is still working through them. \"To the start\" begins again.";
             return Some(Lasting::new(
                 "Overloaded",
                 "Too many changes at once",
@@ -268,7 +268,7 @@ impl Editor {
         let it = lasting.find(|it| self.strip.open == Some(it.word))?;
         let cures = it.cures.iter().enumerate().map(|(at, &cure)| {
             let name = match cure {
-                Cure::Reset => "Reset",
+                Cure::Reset => "To the start",
                 Cure::Restore => "Restore",
                 Cure::File(command) => command.name(),
             };

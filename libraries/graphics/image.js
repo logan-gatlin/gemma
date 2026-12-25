@@ -20,7 +20,7 @@ export default {
     return [
       instruments.mount(instruments.picturePanel(context.output("image"), {
         width: 212, height, sized: true,
-        paint: p => above && p.text(10, height - 7.5, `Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, instruments.amber, 11, "start"),
+        paint: p => above && p.text(`Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, 10, height - 7.5, instruments.amber, 11, "start"),
       }), {}, { image: height / 2 }),
       ui.textLine("file", { press: ui.file("file", kinds) }),
     ];

@@ -40,7 +40,8 @@ export function lensFault({ lens, angle, height, frame, clip }) {
   return height > 0 ? null : "The view height must be above 0";
 }
 
-export function createCamera(settings) {
+export function createCamera(given) {
+  const settings = { ...stand, up: [0, 1, 0], lens: lenses[0], ...optics, ...given };
   const { position, target, up, lens, frame, clip: [near, far] } = settings;
   const pose = aim(position, target, up), perspective = lens === "Perspective", fault = pose ? lensFault(settings) : "Position and Target are the same point";
   if (fault) throw fault;
@@ -50,7 +51,7 @@ export function createCamera(settings) {
   return { ...camera, matrix: matrixOf(camera) };
 }
 
-export const plain = createCamera({ ...stand, up: [0, 1, 0], lens: lenses[0], ...optics });
+export const plain = createCamera();
 
 function matrixOf({ eye, right, up, forward, angle, height, frame, near, far }) {
   const half = angle ? tangent(angle) : height / 2, aspect = frame[0] / frame[1];

@@ -200,7 +200,7 @@ const labelWidth = label => labelSize * instruments.measure(label);
 const labelRoom = width => Math.max(width / 2 - paneEdge, width - 2 * paneEdge - labelGap - leastValue);
 const paneFor = label => Math.min(2 * (labelWidth(label) + paneEdge), labelWidth(label) + 2 * paneEdge + labelGap + leastValue);
 function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, quiet = instruments.low, space } = {}) {
-  draw.text(x, baseline, label, { size: labelSize, color: axes["XYZ".indexOf(label)] ?? quiet, digits: true, ...(space && { maxWidth: space }) });
+  draw.text(label, x, baseline, { size: labelSize, color: axes["XYZ".indexOf(label)] ?? quiet, digits: true, ...(space && { maxWidth: space }) });
 }
 
 function paintNumber({ draw, width, height }, value, options = {}) {
@@ -212,6 +212,6 @@ function paintNumber({ draw, width, height }, value, options = {}) {
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);
   const right = x + tag + spare + wide - tail, baseline = y + 0.364 * type;
   if (label) paintLabel(draw, x, baseline, label);
-  draw.text(right, baseline, print.text, { size: type, color: Number.isFinite(value) ? color : instruments.dim, align: "end", digits: true });
-  if (print.unit) draw.text(right + unitGap, baseline, print.unit, { size: small, color: options.color ?? instruments.low, digits: true });
+  draw.text(print.text, right, baseline, { size: type, color: Number.isFinite(value) ? color : instruments.dim, align: "end", digits: true });
+  if (print.unit) draw.text(print.unit, right + unitGap, baseline, { size: small, color: options.color ?? instruments.low, digits: true });
 }

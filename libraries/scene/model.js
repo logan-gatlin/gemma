@@ -52,9 +52,9 @@ export default {
         gp.trail(line.map(([x, z]) => px([center[0] + x * reach, base, center[2] + z * reach])))).join(""), "#3a5a58", 0.8);
       p.picture(preview.picture, 0, 0, width, height);
       scaleBar(p, scale);
-      p.text(12, 20, half.map(n => instruments.numberText(2 * n, { digits: 4 })).join(" × "), mint, 11, "start");
-      p.text(width - 12, height - 11, [plural(parts, "part"), plural(triangles, "triangle"), ...(moves ? [plural(moves, "animation")] : [])].join(", "), low, 11, "end");
-      if (lacks.length) p.text(12, 36, lacks[0] + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), instruments.amber, 11, "start", width - 24);
+      p.text(half.map(n => instruments.numberText(2 * n, { digits: 4 })).join(" × "), 12, 20, mint, 11, "start");
+      p.text([plural(parts, "part"), plural(triangles, "triangle"), ...(moves ? [plural(moves, "animation")] : [])].join(", "), width - 12, height - 11, low, 11, "end");
+      if (lacks.length) p.text(lacks[0] + (lacks.length > 1 ? ` and ${lacks.length - 1} more` : ""), 12, 36, instruments.amber, 11, "start", width - 24);
     });
     if (seen) panel.onDrag(ui.action("look"), { follows: true });
     return [

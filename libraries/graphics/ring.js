@@ -20,7 +20,7 @@ export function polar(old, to) {
 
 export function heads(p, [x, y], out, along, across) {
   for (const angle of [...along ? [out] : [], ...across ? [out + PI / 2, out - PI / 2] : []])
-    p.head([x + 9 * cos(angle), y + 9 * sin(angle)], angle, instruments.amber);
+    p.head(x + 9 * cos(angle), y + 9 * sin(angle), angle, instruments.amber);
 }
 
 export function pull({ start: { radius }, inputs: { image }, dx, moved }) {
@@ -36,7 +36,7 @@ export function ring(ports, radii) {
     paint(p) {
       p.guide(gp.oval(middle, across, up) + `M${x + across} ${y}H${x}` + (radii[0] === radii[1] ? "" : `V${y - up}`), color, 1.8);
       hub(p, middle, color);
-      if (!locked) across < 26 ? p.head([x + across + 9, y], 0, color) : p.ways([x + across, y], 6.5, color);
+      if (!locked) across < 26 ? p.head(x + across + 9, y, 0, color) : p.ways(x + across, y, 6.5, color);
       pin(p, [x + across, y], { locked, dot: instruments.amber });
     },
     grips: [instruments.grip([x + across, y], !locked && "pull")],

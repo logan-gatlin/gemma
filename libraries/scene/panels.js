@@ -63,7 +63,7 @@ export function finder(p, camera, { x = 0, y = 0, width, height, margin = 12, un
     if (!seen) return;
     line(...seen[0], ...seen[1], axisGlow[i], 1.8);
     const beyond = sight(tip, times(tip, 1.3));
-    if (beyond) text(beyond[1][0], beyond[1][1] + 4, name, axisGlow[i], 11);
+    if (beyond) text(name, beyond[1][0], beyond[1][1] + 4, axisGlow[i], 11);
   });
   const tools = { ...view, sight, inner };
   scene?.(tools);

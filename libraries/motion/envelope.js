@@ -59,7 +59,7 @@ function screen(values, locked, state) {
       p.line(x, y, x, bottom, gp.fade(ivory, 0.5), 1.2);
       p.draw.circle(x, y, 4, { fill: ivory });
     }
-    for (const name of times) p.bead(at[name], 6.5, !free(name), amber);
+    for (const name of times) p.bead(...at[name], 6.5, !free(name), amber);
   });
   const grips = at ? times.map(name => instruments.grip(at[name], free(name) && "pull", name).cursor(name === "decay" ? "grab" : "ew-resize")) : [];
   return ui.fixed(width, height, gp.div().sizeFull().relative().child(face).children(grips));

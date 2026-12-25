@@ -58,7 +58,7 @@ function dial({ rotation, tilt, color, intensity }, fixed, round) {
     draw.circle(middle, middle, ball + 0.5, { stroke: "#12191b", strokeWidth: 1.8 });
     if (round) return;
     const at = seat(seen), lit = fixed ? mint : amber;
-    p.bead(at, knob, fixed);
+    p.bead(...at, knob, fixed);
     draw.circle(...at, 3.6, { fill: gp.linear(tint(lit, 0.6), lit), shadow: { color: lit + "a0", blur: 5 } });
   });
   return ui.fixed(dish, dish, face.cursor("crosshair").onDrag(!fixed && !round && seen && ui.action("aim")));

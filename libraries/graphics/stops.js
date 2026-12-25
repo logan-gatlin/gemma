@@ -61,6 +61,6 @@ export function grabbed(spots, stops, held, forward, aside) {
 }
 
 export function drop(p, at, [r, g, b], radius, locked) {
-  p.bead(at, radius, locked);
+  p.bead(...at, radius, locked);
   p.draw.circle(...at, radius - 2.5, { fill: gp.hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
 }

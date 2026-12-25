@@ -10,6 +10,6 @@ export function seconds(p, x, foot, width, view) {
   for (let i = 1; i <= 4; i++) {
     const at = x + width * i / 4;
     p.line(at, foot, at, foot + 3, low, 1);
-    if (i % 2 === 0) p.text(at, foot + 13.5, `${view * i / 4} s`, low, 10, i === 4 ? "end" : "middle");
+    if (i % 2 === 0) p.text(`${view * i / 4} s`, at, foot + 13.5, low, 10, i === 4 ? "end" : "middle");
   }
 }

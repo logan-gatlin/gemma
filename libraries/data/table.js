@@ -118,7 +118,7 @@ export default {
           if (i === lines.length) p.plus(11, middle, ink);
           else {
             p.cross(11, middle, legend);
-            p.text(gutter - 5, middle + 4, String(i), legend, 11, "end");
+            p.text(String(i), gutter - 5, middle + 4, legend, 11, "end");
           }
         }
         p.note(!lines.length && "Type or paste rows", { y: head + page / 2, color: legend });

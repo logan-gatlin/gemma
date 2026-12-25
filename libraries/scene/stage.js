@@ -144,10 +144,10 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         line(...tip, cx, cy, colors[axis] + "90", 1);
         tag(p, [cx, cy], 34, uniform[axis], { ink: colors[axis], locked: !sizes });
       }
-      beads.forEach((at, i) => p.bead(at, 7, !turns, axisGlow[i]));
-      p.bead(foot, 6, !slides, "#b7c1c3");
+      beads.forEach((at, i) => p.bead(...at, 7, !turns, axisGlow[i]));
+      p.bead(...foot, 6, !slides, "#b7c1c3");
       if (slides) p.disc(x, y, 6.5, "brass");
-      else p.bead([x, y], 6.5, true, mint);
+      else p.bead(x, y, 6.5, true, mint);
     };
     const grips = inside().child(gp.div().absolute().inset(0).onDrag(slides && ui.action("floor", size)));
     const handle = ([x, y], action, data, size) => grips.child(instruments.grip([x - 3, y - 3], action, data, size));

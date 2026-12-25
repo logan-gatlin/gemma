@@ -61,11 +61,11 @@ export async function map(all) {
 }
 
 const bar = (all, page, parts) => el("header", { class: "bar" },
-  el("a", { class: "tab open", href: "../" + (home === "./" ? "" : home) }, el("img", { src: "../icon.svg", alt: "", width: 18, height: 18 }), el("span", null, "Gemma")),
+  el("a", { class: "tab open", "aria-label": "Gemma", href: "../" + (home === "./" ? "" : home) }, el("img", { src: "../icon.svg", alt: "", width: 18, height: 18 }), el("span", null, "Gemma")),
   el("a", { class: "tab docs", href: home, "aria-current": page.slug === "index" ? "page" : undefined }, "Docs"),
   parts && el("button", { class: "tab section", type: "button", hidden: true, "aria-expanded": "false" }, el("span", null, "On this page"), raw(`<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>`)),
-  el("button", { class: "find", type: "button", hidden: true }, raw(`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>`), el("span", null, "Search"), el("kbd", null, "/")),
-  el("button", { class: "tab atlas", type: "button", hidden: true }, raw(`<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2" width="5.4" height="4.6" rx="1"/><rect x="11.1" y="11.4" width="5.4" height="4.6" rx="1"/><path d="M6.9 4.3h2.4c2.6 0-1 9.4 1.8 9.4"/></svg>`), el("span", null, "Map"), el("kbd", null, "M")));
+  el("button", { class: "find", type: "button", "aria-label": "Search", hidden: true }, raw(`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.4 10.4 14 14"/></svg>`), el("span", null, "Search"), el("kbd", null, "/")),
+  el("button", { class: "tab atlas", type: "button", "aria-label": "Map", hidden: true }, raw(`<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="2" width="5.4" height="4.6" rx="1"/><rect x="11.1" y="11.4" width="5.4" height="4.6" rx="1"/><path d="M6.9 4.3h2.4c2.6 0-1 9.4 1.8 9.4"/></svg>`), el("span", null, "Map"), el("kbd", null, "M")));
 
 export async function sheet(all, page) {
   const first = page.slug === "index", group = all.groups.find(({ pages }) => pages.some(({ slug }) => slug === page.slug));

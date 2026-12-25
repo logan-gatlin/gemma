@@ -34,7 +34,7 @@ function edge({ path }, { center, half }, at, { level, locked }) {
 }
 function knob(p, [x, y], { level, locked }) {
   const { amber, axisInk, mint } = instruments;
-  if (locked) p.bead([x, y], 6.5, true, mint);
+  if (locked) p.bead(x, y, 6.5, true, mint);
   else {
     for (const side of [-1, 1]) p.path(`M${x - 4} ${y + 10 * side}l4 ${4 * side}l4 ${-4 * side}`, amber, 1.6);
     p.disc(x, y, 6.5, "brass");

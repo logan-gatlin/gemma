@@ -33,7 +33,7 @@ export default {
     const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : output("parts") ?? [];
     const face = instruments.face(width, bar + 4 + tray, p => {
       p.well(0, 0, width, bar);
-      p.text(10, 19.5, words === null ? "—" : line(words.slice(0, 80)), preview || words === null ? dim : mint, 13, "start", width - 20);
+      p.text(words === null ? "—" : line(words.slice(0, 80)), 10, 19.5, preview || words === null ? dim : mint, 13, "start", width - 20);
       slips(p, parts.slice(0, 200), { top: bar + 4, preview, count: parts.length });
     });
     return [

@@ -77,7 +77,7 @@ export default {
       learn("keyboard", { wish }),
       ui.number("count", { format: "integer", ...bounds }),
       strip("pitch", pitch, (p, value, x, wide, i) => {
-        if (wide >= 24) p.text(x, 17.5, instruments.noteName(value), tone(i), 11, "middle", wide - 2);
+        if (wide >= 24) p.text(instruments.noteName(value), x, 17.5, tone(i), 11, "middle", wide - 2);
         else p.draw.rect(x - wide * 0.35, 20 - (value / 127) * 14, wide * 0.7, 2, { fill: tone(i) });
       }),
       strip("velocity", velocity, ({ draw }, value, x, wide, i) => {

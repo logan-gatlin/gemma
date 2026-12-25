@@ -112,7 +112,7 @@ const colors = (() => {
           draw.path(lane, { stroke: "#0b1012", strokeWidth: 1.6 });
           if (wired.hue) for (let i = 0; i <= 10; i++) for (const side of [1, -1])
             draw.path(`M${spot(end * i / 10, side * (slot + 3))}L${spot(end * i / 10, side * (slot + (i % 5 ? 6 : 9)))}`, { stroke: instruments.low, strokeWidth: 1.2 });
-          for (const side of [1, -1]) head(sight.map((n, axis) => n + side * 13 * (wired.hue ? way[axis] : [-s, c][axis])), angle + (side < 0 ? PI : 0) + (wired.hue ? 0 : PI / 2), ivory);
+          for (const side of [1, -1]) head(...sight.map((n, axis) => n + side * 13 * (wired.hue ? way[axis] : [-s, c][axis])), angle + (side < 0 ? PI : 0) + (wired.hue ? 0 : PI / 2), ivory);
         }
         const ring = (inset, fill, shadow) => draw.circle(...sight, knob - inset, { fill, ...shadow });
         ring(0, "#15191b", { shadow: { y: 2.6, blur: 2.4, color: "#030507d9" } });

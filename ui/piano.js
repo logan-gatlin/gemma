@@ -21,9 +21,9 @@ function pianos() {
           if (black) draw.rect(rim + (at - half) * key, 3, 2 * half * key, short - 3, { radius: 0.6, fill: on ? ink : "#1b2123" });
           else draw.rect(rim + at * key + 0.2, 3, key - 0.4, high - 6, { radius: 0.8, fill: on ? ink : "#f2efe2" });
         }
-      if (play) for (const { pitch, at, black } of keys) if (lit.has(pitch)) p.ways([rim + (at + (black ? 0 : 0.5)) * key, black ? 14 : 33], half * key, ink);
+      if (play) for (const { pitch, at, black } of keys) if (lit.has(pitch)) p.ways(rim + (at + (black ? 0 : 0.5)) * key, black ? 14 : 33, half * key, ink);
       const beyond = [[Math.min(...lit) < least, 9, Math.PI], [Math.max(...lit) > most, width - 9, 0]];
-      for (const [seen, x, way] of beyond) if (seen) p.head([x, 33], way, ink);
+      for (const [seen, x, way] of beyond) if (seen) p.head(x, 33, way, ink);
     });
     if (idle) face.opacity(0.4);
     return ui.fixed(width, high, play ? face.cursor("pointer").onDrag(play, { follows: true }) : face);

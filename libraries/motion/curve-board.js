@@ -69,9 +69,9 @@ const sheet = () => instruments.face(width, height, ({ draw, path, text }) => {
   path(`M${left} 1V${height - 1}M${edge} ${zero}H${width - edge}`, "#415948", 1.2);
   path(`M${left} ${zero - unit}H${right}V${zero}`, "#60735d88", 0.9);
   const label = rim + scale / 2;
-  text(label, zero - 6, "0", ink, 11);
-  text(label, zero - unit - 6, "1", ink, 11);
-  text(width - label, zero + 16, "1", ink, 11);
+  text("0", label, zero - 6, ink, 11);
+  text("1", label, zero - unit - 6, ink, 11);
+  text("1", width - label, zero + 16, ink, 11);
 });
 
 const wire = ({ pins, stretch, stretches, arms, progress }) => instruments.face(width, height, ({ path }) => {

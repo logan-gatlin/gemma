@@ -151,8 +151,10 @@ export default (api) => {
       get column() { return (input, field, type) => lists.lend(lists.columnOf(this[RAW][input], field, type)); },
       get listen() {
         return value => {
+          const { clock } = this[DRAFT];
+          if (!clock) fail("listen", "only execute can listen to a sound, and not in the background");
           clocks.note();
-          return sound.listen(value, this[DRAFT].clock.tick);
+          return sound.listen(value, clock.tick);
         };
       },
       get realTime() {
@@ -185,7 +187,7 @@ export default (api) => {
       },
     },
     saves: {
-      get saver() { return savers.here(); },
+      get saver() { return this[DRAFT].saver; },
     },
     answers: {
       get arrived() { return this[DRAFT].came ?? null; },
@@ -296,6 +298,7 @@ export default (api) => {
     let value;
     sound.begin();
     if (watch.node) watch.node.draft = draft;
+    if (def.saves) draft.saver = savers.here();
     try {
       value = def.execute(Object.freeze(new Context(inputs, clock, previous, draft)));
     } catch (error) {
@@ -491,6 +494,7 @@ export default (api) => {
         : Object.freeze(kept(step.run(inputs, clock, previous, draft), old?.value));
       if (strict && draft.passing?.trouble) throw draft.passing.trouble;
       if (strict && draft.fault) throw new Retold(draft.fault);
+      if (step.def.saves && !draft.idle) savers.ran(step.id, step.media.last.start);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
         const points = tracePoints ?? [];

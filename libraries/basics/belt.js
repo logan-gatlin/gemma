@@ -15,7 +15,7 @@ export function cover(p, top, seats, { count, pitch, place, color, taken = new S
   if (preview) p.veil({ y: top, height: tall });
   p.lip(0, top, width, tall, { ends: 16 });
   for (const { i, x } of seats) {
-    if (x > 12 && x < width - 12) p.text(x, top + 54, String(i), taken.has(i) ? color : instruments.low, 10);
+    if (x > 12 && x < width - 12) p.text(String(i), x, top + 54, taken.has(i) ? color : instruments.low, 10);
     if (taken.has(i) && i !== place) p.line(x - side + 6, top + 43, x + side - 6, top + 43, color, 2);
   }
   if (!count) p.note("—", { y });

@@ -13,7 +13,7 @@ const printer = ({ ports: { value, trigger }, output }) => instruments.face(widt
   p.well(0, 0, width, 2 * live);
   const figure = { x: from + 8, width: column - from - 8, size: 22, digits: 10, shape: value.shape };
   p.value(value.value, { ...figure, y: live });
-  p.lamp(12, slip, trigger.value, 6);
+  p.lamp(trigger.value, 12, slip, 6);
 
   p.opening(left, 48, width - left, 24);
   draw.rect(left + 3, 50, width - left - 6, 17, { radius: 4, fill: linear("#4a5559", "#0b1012") });

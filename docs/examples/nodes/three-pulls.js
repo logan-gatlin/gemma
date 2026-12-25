@@ -13,7 +13,7 @@ function bar(share) {
   });
 }
 
-const words = text => field(p => p.text(width / 2, 22, text, instruments.mint));
+const words = text => field(p => p.text(text, width / 2, 22, instruments.mint));
 
 export default {
   name: "Three Pulls",

@@ -19,8 +19,8 @@ export default {
   display({ error, output, config: { device } }) {
     const image = output("image");
     const panel = instruments.picturePanel(image, { width, height, foot, fault: device ? error : null, paint(p) {
-      if (device) p.lamp(16, base, true, 5, image ? mint : amber);
-      if (image) p.text(width - 10, base + 4, instruments.extent(image), low, 11, "end");
+      if (device) p.lamp(true, 16, base, 5, image ? mint : amber);
+      if (image) p.text(instruments.extent(image), width - 10, base + 4, low, 11, "end");
     } });
     return [
       ui.ports(panel, { output: "image", at: (height - foot) / 2 / height }),

@@ -67,7 +67,7 @@ function body(p, x, y, heading, driven) {
 }
 
 function puck(p, x, y, driven) {
-  const ink = p.bead([x, y], 9, driven);
+  const ink = p.bead(x, y, 9, driven);
   if (!driven) p.draw.circle(x, y, 5.6, { fill: "#fbf9ef", stroke: "#0c1012", strokeWidth: 0.8 });
   p.plus(x, y, driven ? ink : instruments.axisInk[0], 4);
 }
@@ -98,9 +98,9 @@ function table(settings, camera, config, connected) {
     line(2, half, plan - 2, half, x, 1.2);
     line(center[0], 2, center[0], board - 2, z, 1.2);
     line(heights + 2, half, width - 2, half, y, 1.2);
-    text(plan - 9, half - 5, "X", x, 12);
-    text(center[0] + 8, board - 6, "Z", z, 12);
-    text(heights + rail / 2, 15, "Y", y, 12);
+    text("X", plan - 9, half - 5, x, 12);
+    text("Z", center[0] + 8, board - 6, z, 12);
+    text("Y", heights + rail / 2, 15, y, 12);
     if (camera) {
       const { eye, right, forward, distance, height, frame, angle } = camera;
       const depth = settings.oriented ? Math.min(camera.far, 20 * square) : distance;
@@ -117,7 +117,7 @@ function table(settings, camera, config, connected) {
       line(width - 3, y, width - 3 - span, y, "#526763", 1);
     }
     path(`M${plan - 9 - pitch} ${board - 15}v6h${pitch}v-6`, instruments.legend, 1.5);
-    text(plan - 9, board - 19, instruments.markText(square), instruments.legend, 12, "end");
+    text(instruments.markText(square), plan - 9, board - 19, instruments.legend, 12, "end");
     for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
     for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
   });
@@ -149,8 +149,8 @@ function readout(settings) {
     const { low, mint } = instruments, flat = settings.lens !== "Perspective", size = lensFault(settings) ? null : flat ? settings.height : settings.angle;
     p.well(0, 0, width, 34);
     p.number(size, { x: 12, y: 17, width: 90, align: "start", size: 14, digits: 5, ...(size === null ? {} : flat ? { label: "Ortho" } : { unit: "°" }) });
-    if (settings.oriented) return p.text(width - 12, 22, "Free aim", mint, 14, "end", 82);
-    p.text(width - 158, 22, "To target", low, 12, "start");
+    if (settings.oriented) return p.text("Free aim", width - 12, 22, mint, 14, "end", 82);
+    p.text("To target", width - 158, 22, low, 12, "start");
     p.number(distance, { x: width - 94, y: 17, width: 82, size: 14, digits: 5 });
   });
   return ui.ports(ui.fixed(width, 34, display), { input: "lens" });

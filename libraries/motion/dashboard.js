@@ -21,7 +21,7 @@ export function dashboard(rate, sum) {
     path(major + rim, "#59584f", 1.6);
     for (const n of [0, ...marks]) {
       const [x, y] = dial(lean(n), reach + 10 + 6 * Math.abs(Math.sin(lean(n))));
-      text(x, y + 4, String(n).replace("-", "−"), ink, 11.5);
+      text(String(n).replace("-", "−"), x, y + 4, ink, 11.5);
     }
     const angle = travel("needle", rate === null ? -1.45 : lean(rate), 300, rate !== null);
     const [from, to] = [dial(angle, 15), dial(angle, reach - 3)];

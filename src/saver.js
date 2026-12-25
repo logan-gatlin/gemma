@@ -218,7 +218,11 @@ export default (api) => {
       const saver = { id: spot[0], takes: new Set(), seen: Object.create(null), saved: null, name: null, trouble: null, refused: false, complain };
       savers.set(key, Object.assign(saver, { face: face(saver) }));
     }
-    return savers.get(key).face;
+    return Object.assign(savers.get(key), { asked: wall(), gone: false }).face;
+  }
+
+  function ran(id, start) {
+    for (const saver of savers.values()) if (saver.id === id && saver.asked < start) saver.gone = true;
   }
 
   const holds = () => savers.values().flatMap(({ takes }) => [...takes].flatMap(({ wanted, flights }) => [wanted, ...flights].map(shot => shot?.handle ?? null)));
@@ -240,7 +244,7 @@ export default (api) => {
   function flush(ranAt) {
     let begun = false;
     for (const [key, saver] of savers) {
-      if (ranAt(saver.id) === undefined) {
+      if (saver.gone || ranAt(saver.id) === undefined) {
         saver.takes.forEach(finish);
         if (!saver.takes.size) savers.delete(key);
       }
@@ -257,7 +261,7 @@ export default (api) => {
   }
 
   return {
-    here, news, play, reset, flush, end, holds, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
+    here, ran, news, play, reset, flush, end, holds, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
     fault: id => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble, still() { quiet = true; },
   };
 };

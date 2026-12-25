@@ -21,7 +21,7 @@ function face(list, kind, value, position, preview) {
     if (found) p.path(`M${middle} ${slot - 15}V${tall - 4}`, preview ? dim : mint, 2);
     if (value === null) p.draw.rect(middle - 36, slot - 15, 72, 30, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
     p.well(width - 56, slot - 15, 56, 30);
-    p.text(width - 28, slot + 6, found ? String(position) : "—", found && !preview ? mint : dim, 16, "middle", 48);
+    p.text(found ? String(position) : "—", width - 28, slot + 6, found && !preview ? mint : dim, 16, "middle", 48);
   }, p => cover(p, 0, seats, { count, pitch, place: position, color: mint, preview }));
 }
 

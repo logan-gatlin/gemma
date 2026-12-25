@@ -59,7 +59,7 @@ function face({ list, kind, by, wired, order, way, preview }) {
     p.opening(0, 0, width, height, { fill: "#232d31" });
     if (!count) return p.note("—");
     p.note(!order && !wired && "Sort by what?", { y: 95.5 });
-    if (keyed && by) by.forEach((key, i) => p.text(place(i), rows.by + 4, caption(key, { bare: true, letters: 4 }), key === null ? low : mint, 11, "middle", pitch - 3));
+    if (keyed && by) by.forEach((key, i) => p.text(caption(key, { bare: true, letters: 4 }), place(i), rows.by + 4, key === null ? low : mint, 11, "middle", pitch - 3));
     if (!order) return;
     if (!chips) {
       const scale = scaleOf(by ?? list, order, way);
@@ -75,12 +75,12 @@ function face({ list, kind, by, wired, order, way, preview }) {
       p.path(cords.join(""), "#00000070", 5.4);
       cords.forEach((line, i) => p.path(line, cordColors[order[i] % cordColors.length], 3.4));
     } else p.path(cords.join(""), mint + "48", 1);
-    if (chips) order.forEach((at, i) => p.text(ends[i], rows.order + 4, String(at), cordColors[at % cordColors.length], 13));
+    if (chips) order.forEach((at, i) => p.text(String(at), ends[i], rows.order + 4, cordColors[at % cordColors.length], 13));
     else {
       const names = order.slice(0, 12).map(String);
       let line = names[0];
       for (const name of names.slice(1)) if ((line + name).length < 24) line += "  " + name;
-      p.text(edge + 2, rows.order + 4, line + "  …", low, 12, "start", width - 2 * edge);
+      p.text(line + "  …", edge + 2, rows.order + 4, low, 12, "start", width - 2 * edge);
     }
   }, p => {
     if (preview) p.veil();

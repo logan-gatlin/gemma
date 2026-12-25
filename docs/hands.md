@@ -46,7 +46,7 @@ At a number in `stops` the ball holds for a moment. Here it is easy to find the 
 ```step steps/pad-4
 ```
 
-With a cable in the input the hand can do nothing. `.onDrag(false)` turns the pull off, and the pointer becomes a sign for "not here". `bead` draws its ball open when the third thing it gets is `true`.
+With a cable in the input the hand can do nothing. `.onDrag(false)` turns the pull off, and the pointer becomes a sign for "not here". `bead` draws its ball open when the fourth thing it gets is `true`.
 
 ```bench nodes/pad
 ```

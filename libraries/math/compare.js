@@ -19,7 +19,7 @@ const meter = (a, b, result, op) => instruments.face(width, height, p => {
   for (const angle of [-split, split]) draw.path(`M${at(angle, 58)}L${at(angle, 77)}`, { stroke: "#20282b", strokeWidth: 2.4 });
   for (const [sign, from, to] of panes) {
     const middle = (from + to) / 2;
-    text(x + 67.5 * Math.sin(middle), y - 67.5 * Math.cos(middle) + 5.5, sign, lit(sign) ? "#3b2405" : "#3d4543", 16);
+    text(sign, x + 67.5 * Math.sin(middle), y - 67.5 * Math.cos(middle) + 5.5, lit(sign) ? "#3b2405" : "#3d4543", 16);
   }
   let minor = "", major = "";
   for (let i = -10; i <= 10; i++) {
@@ -45,7 +45,7 @@ const meter = (a, b, result, op) => instruments.face(width, height, p => {
   draw.path(edge + "V86.4a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3Z", { fill: "#1b2224" });
   draw.path(edge, { stroke: "#7f8c90", strokeWidth: 1 });
   p.screw(x, 83.5, 4.8);
-  p.lamp(191, 49, result, 11);
+  p.lamp(result, 191, 49, 11);
 });
 
 export default {

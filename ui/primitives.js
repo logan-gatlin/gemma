@@ -261,7 +261,7 @@ class Drawing {
   line(x1, y1, x2, y2, { color = "#ffffff", width = 1, ...options } = {}) {
     this.path("M" + x1 + " " + y1 + "L" + x2 + " " + y2, { stroke: color, strokeWidth: width, ...options });
   }
-  text(x, y, value, options = {}) {
+  text(value, x, y, options = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
   }
   checks(x, y, width, height, size, opacity = 1) {

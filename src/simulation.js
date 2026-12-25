@@ -82,24 +82,19 @@ export default (api) => {
         }
       }
       for (const [id, entries] of waiting) {
-        if (!(entries[0].value instanceof Map)) {
-          this.schedule(id, tick, outcome(newer(entries)));
-          continue;
-        }
         const lanes = new Map();
         for (const { value } of entries) for (const [token, lane] of value) lanes.set(token, [...lanes.get(token) ?? [], lane]);
         const ends = lanes.entries().map(([token, lane]) => outcome(newer(lane)).map(entry => [token, entry])).toArray();
         const turns = [0, 1].map(i => new Map(ends.flatMap(end => end[i] ? [end[i]] : []))).filter(({ size }) => size);
-        this.schedule(id, tick, turns.map(value => ({ value, serial: entries.at(-1).serial })));
+        this.schedule(id, tick, turns);
       }
     }
 
     schedule(id, tick, [now, then]) {
-      this.store(id, tick, now.value, now.serial);
+      this.store(id, tick, now);
       if (!then) return;
       const next = this.buckets[(tick + 1) % BUCKETS]?.get(tick + 1)?.get(id);
-      if (then.value instanceof Map) this.store(id, tick + 1, new Map([...then.value, ...next?.value ?? []]), next?.serial ?? then.serial);
-      else if (!next) this.store(id, tick + 1, then.value, then.serial);
+      this.store(id, tick + 1, new Map([...then, ...next?.value ?? []]));
     }
 
     each(visit) {

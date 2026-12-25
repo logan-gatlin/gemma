@@ -20,7 +20,7 @@ function face(list, kind, preview) {
     const cords = Array.from({ length: shown }, (_, i) => cord(place(i), i === count - 1 ? width + 20 : place(i + 1), 38, 74));
     p.path(cords.join(""), "#00000070", 5.4);
     cords.forEach((line, i) => p.path(line, cordColors[i % cordColors.length], 3.4));
-    if (!whole) for (const y of [rows.list, rows.previous]) p.text(place(shown) - pitch / 2 + 2, y + 3, "…", low, 13, "start");
+    if (!whole) for (const y of [rows.list, rows.previous]) p.text("…", place(shown) - pitch / 2 + 2, y + 3, low, 13, "start");
   }, p => {
     if (preview) p.veil();
     p.lip(0, 0, width, height);

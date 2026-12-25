@@ -42,7 +42,7 @@ function measured({ path, text }, { back, front, beside, ends }) {
   const { ivory, low } = instruments, line = points => "M" + points.map(at => at.map(n => n.toFixed(2)).join(" ")).join("L");
   path(line([beside(back, 5), beside(back, 13)]) + line([beside(front, 5), beside(front, 13)]) + line(ends), low, 1);
   const [x, y] = beside([(back[0] + front[0]) / 2, (back[1] + front[1]) / 2], 22);
-  text(x, y + 4, "D", ivory, 12);
+  text("D", x, y + 4, ivory, 12);
 }
 
 const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {

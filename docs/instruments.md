@@ -45,18 +45,18 @@ Lines, words and signs:
 | `trace(d, color, width)` | a path that shines |
 | `guide(d, color, width)` | a path with a dark edge, for drawing on top of a picture |
 | `graticule(x1, y1, x2, y2, columns, rows)` | a net of thin lines |
-| `span(from, to, color, hole)` | an arrow with two ends that shows a distance. `hole` leaves room for a number in the middle |
-| `text(x, y, words, color, size, align, room)` | words in bold letters. They are in the middle of `x` when you say nothing else |
+| `span(x1, y1, x2, y2, color, hole)` | an arrow with two ends that shows a distance. `hole` leaves room for a number in the middle |
+| `text(words, x, y, color, size, align, room)` | words in bold letters. They are in the middle of `x` when you say nothing else |
 | `note(words, { x, y, room, color })` | quiet words in the middle of the screen, such as "—" for nothing |
 | `number(value, { x, y, width, size, format, unit, color, align })` | a number, written like in a [field](parts.md#ui-number-name-options). It makes itself smaller when there is no room |
 | `value(value, { x, y, width, size, shape })` | any value: a number, a text, a color, a picture, a sound |
 | `swatch(color, x, y, width, height)` | a piece of color. One can see it when the color is transparent |
 | `picture(picture, x, y, width, height, { align })` | a picture, as large as it fits and never stretched |
 | `wave(level, x, y, width, height, color)` | bars like those of a sound. `level` is a function that gets 0 to 1 and gives back a height |
-| `lamp(x, y, on, radius, color)` | a lamp. It is lit for `true` and dark for `false`. For `null` it has a dash |
+| `lamp(on, x, y, radius, color)` | a lamp. It is lit for `true` and dark for `false`. For `null` it has a dash |
 | `cross(x, y, color, size)`, `plus(x, y, color, size)` | the two signs |
-| `head(place, angle, color)` | the head of an arrow |
-| `ways(place, radius, color)` | two heads that say: this can be pulled to the left and to the right |
+| `head(x, y, angle, color)` | the head of an arrow |
+| `ways(x, y, radius, color)` | two heads that say: this can be pulled to the left and to the right |
 | `rail(x, y, width, height, share, at)` | a bar for scrolling. `share` says how much one sees, `at` where one is |
 | `veil({ x, y, width, height })` | a dark veil over everything that was drawn before |
 
@@ -80,7 +80,7 @@ Lines, words and signs:
 | `disc(x, y, radius, metal)` | a round piece of metal |
 | `screw(x, y, radius)` | a screw |
 | `handle(x, y, width, height, radius, locked, color)` | something to pull on. `locked` is the look for a value that a cable sets |
-| `bead(place, radius, locked, color)` | the same as a small ball |
+| `bead(x, y, radius, locked, color)` | the same as a small ball |
 | `driven(d)` | a shape in the look for a value that a cable sets |
 | `cast(height)` | no drawing, but the `shadow` of something that lies this high above the metal |
 

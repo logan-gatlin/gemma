@@ -21,7 +21,7 @@ export default (api) => {
     const path = "validate." + key;
     if (typeof rule !== "function") {
       const kind = shape(rule, path);
-      return { kind, asks: value => { suited(kind, value, key); } };
+      return { kind, asks: (value, name = key) => { suited(kind, value, name); } };
     }
     if (isAsync(rule)) return { waits: true, asks: rule };
     return {
@@ -230,6 +230,11 @@ export default (api) => {
     if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
       fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
+    if (background) {
+      if (speaker) fail("speaker", "an async execute can't play a sound. Connect a Speaker node to an output instead");
+      if (drives) fail("drives", "an async execute can't move a control. Connect a node without async to an output, and let that one do it");
+      if (saves) fail("saves", "an async execute has no saver. Connect a Save node to an output instead");
+    }
     if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
     if (delay !== undefined && (typeof delay !== "string" || !delay))
       fail("delay", "expected the name of an input with seconds");
@@ -240,7 +245,7 @@ export default (api) => {
     if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
     if (heavy !== undefined) {
       if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || stateful || connect !== undefined || delay !== undefined) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+      if (background || stateful || connect !== undefined || delay !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
     }
     const uses = mapRecord(when, "when", (rule, path) => {
       if (typeof rule !== "function") fail(path, "expected a function that says whether it is in use, such as ({ config }) => config.shape === \"Line\"");
@@ -249,14 +254,12 @@ export default (api) => {
     const saved = mapRecord(defaults, "config", snapshot);
     const inputs = declaration(inputSpec, "inputs");
     const outputs = declaration(outputSpec, "outputs");
-    const locals = new Map();
-    if (typeof inputSpec !== "function") {
-      for (const [key, { kind, value, held, many }] of Object.entries(splitPorts(inputs(), "inputs").ports)) {
-        if (!held || many) continue;
-        if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
-        Object.defineProperty(saved, key, { value, enumerable: true });
-        locals.set(key, kind);
-      }
+    const locals = new Map(), declared = typeof inputSpec === "function" ? null : splitPorts(inputs(), "inputs").ports;
+    for (const [key, { kind, value, held, many }] of Object.entries(declared ?? {})) {
+      if (!held || many) continue;
+      if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
+      Object.defineProperty(saved, key, { value, enumerable: true });
+      locals.set(key, kind);
     }
     const taken = waves.find(wave => Object.hasOwn(saved, wave));
     if (taken) fail(taken, `only a node with channel: "${taken}" has this setting, and it gets it by itself`);
@@ -272,8 +275,9 @@ export default (api) => {
     if (!Array.isArray(view)) fail("view", "expected a list of settings");
     for (const key of view) if (!Object.hasOwn(saved, key) || locals.has(key)) fail("view", "unknown setting " + key);
     const rules = mapRecord(definition.validate ?? {}, "validate", (rule, path) => {
-      const key = path.slice("validate.".length);
-      if (!Object.hasOwn(saved, key)) fail(path, "unknown setting");
+      const key = path.slice("validate.".length), port = declared?.[key];
+      if (declared && !Object.hasOwn(saved, key) && !(port?.many && port.held))
+        fail(path, port ? "this input has no value of its own to check" : "unknown setting");
       return ruleOf(rule, key);
     });
     const hidden = unreadable(view), [plain, seen] = parted(saved, view), check = validator(plain, rules, locals), sees = validator(seen, rules, locals);
@@ -426,6 +430,12 @@ export default (api) => {
     }).map(([key]) => key);
   }
 
+  const ruleFor = ({ rules }, key, groups) => rules[key] ?? rules[Object.keys(groups).find(group => groups[group].members.includes(key))];
+  const obeyed = (rule, value, name) => {
+    if (rule && !rule.waits) rule.asks(freezeTree(value), name);
+    return value;
+  };
+
   function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
     const def = definitions.get(kind);
     if (!def) fail(kind, "unknown node kind");
@@ -437,14 +447,15 @@ export default (api) => {
     for (const name of Object.keys(others))
       if (!def.open && !many.some(key => declared[key].held && memberOf(key)(name))) fail(`config.${name}`, "unknown option");
     const ports = Object.create(null), groups = Object.create(null), locals = Object.create(null), settings = {};
-    function open(name, { kind, value, held }) {
+    function open(name, { kind, value, held }, rule = def.rules[name]) {
       ports[name] = kind;
       if (!held) return;
       if (!Object.hasOwn(fixed, name)) {
-        settings[name] = suited(kind, snapshot(value, name), name);
-        if (Object.hasOwn(others, name)) try { settings[name] = suited(kind, others[name], name); } catch (error) {
+        let own = suited(kind, snapshot(value, name), name);
+        if (Object.hasOwn(others, name)) try { own = suited(kind, others[name], name); } catch (error) {
           if (!def.open) throw error;
         }
+        settings[name] = obeyed(rule, own, name);
       }
       locals[name] = (Object.hasOwn(fixed, name) ? fixed : settings)[name];
     }
@@ -462,7 +473,7 @@ export default (api) => {
       if (saved && (members.length < min || new Set(members).size !== members.length || saved.next > 0x100000000 || saved.members.some(id => id >= saved.next)))
         fail(path, "invalid saved input identities");
       groups[key] = { shape: kind, members, ...stays && { stays, min } };
-      for (const name of members) open(name, { ...port, value: numbered(port, place(name)) });
+      for (const name of members) open(name, { ...port, value: numbered(port, place(name)) }, def.rules[key]);
     }
     const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);
@@ -476,7 +487,7 @@ export default (api) => {
   }
 
   function misfits(kind, overrides) {
-    const { config, validate, inputs, view, look, sees } = definitions.get(kind);
+    const { config, validate, inputs, view, look, sees, rules } = definitions.get(kind);
     const holds = (keys) => {
       const [plain, seen] = parted(Object.fromEntries(keys.map((key) => [key, overrides[key]])), view);
       try {
@@ -495,8 +506,8 @@ export default (api) => {
       const fixed = { ...config, ...Object.fromEntries(fit.map(key => [key, overrides[key]])) };
       const { ports } = splitPorts(inputs(Object.freeze({ config: fixed })), "inputs"), many = Object.keys(ports).filter(key => ports[key].many);
       fit = fit.concat(others.filter(key => {
-        const port = ports[key] ?? ports[many.find(name => memberOf(name)(key))];
-        try { return port?.held && suited(port.kind, overrides[key], key) !== undefined; } catch { return false; }
+        const of = ports[key] ? key : many.find(name => memberOf(name)(key)), port = ports[of];
+        try { return port?.held && obeyed(rules[of], suited(port.kind, overrides[key], key), key) !== undefined; } catch { return false; }
       }));
     } catch {}
     return keys.filter((key) => !fit.includes(key));
@@ -527,6 +538,6 @@ export default (api) => {
   }
 
   return {
-    definitions, clearDefinition, mediaShape, parted, shut, printLabels, register, recoverPorts, wanted, resolveInputs, misfits, resolveOutputs,
+    definitions, clearDefinition, mediaShape, parted, shut, printLabels, register, recoverPorts, wanted, ruleFor, resolveInputs, misfits, resolveOutputs,
   };
 };

@@ -24,7 +24,7 @@ function barrel(context, settings) {
       line(x, 32, x, tick % 5 ? 29 : 25, ink, 1);
       if (!(tick % 5) && Math.abs(a) < 1.05) {
         const label = instruments.numberText(n, { digits: 4 });
-        text(x, 21, label + (angle ? "°" : ""), ink, 11, "middle", 32);
+        text(label + (angle ? "°" : ""), x, 21, ink, 11, "middle", 32);
       }
     }
     draw.path(`M${mid - 5} 3h10l-5 7Z`, { fill: locked ? ink : "#ff6c4e" });

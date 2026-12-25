@@ -60,7 +60,7 @@ export default {
         const level = levelOf(key), locked = ports[key].connected, driven = ports[level].connected, held = instruments.sample(context, key);
         const shown = held && { ...instruments.splitColor(held.slice(0, 3)), value: 1 };
         const wheel = instruments.colorDial(shown, { hue: locked, saturation: locked }, dial);
-        const word = instruments.face(rail, field, p => p.text(8, 20, parts[key], instruments.ink, 14, "start")).size(rail, field).absolute().left(0).top(0);
+        const word = instruments.face(rail, field, p => p.text(parts[key], 8, 20, instruments.ink, 14, "start")).size(rail, field).absolute().left(0).top(0);
         const strip = slider(instruments.sample(context, level), driven).onDrag(!driven && ui.action("slide", { key: level })).size(rail, 40).absolute().left(0).top(board - 40);
         return ui.row([
           instruments.mount(ui.fixed(dial.side, dial.side, wheel.cursor("crosshair").onDrag(!locked && ui.action("turn", { key }))), { [key]: 30, [level]: dial.side - field / 2 }),

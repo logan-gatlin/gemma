@@ -1618,3 +1618,49 @@ fn threads_share_a_worker_that_outlives_them() {
     assert_eq!(lab.log().matches('+').count(), 1, "{:?}", lab.log());
     assert!(lab.log().matches("closed").count() >= 2, "{:?}", lab.log());
 }
+
+#[test]
+fn a_node_in_the_background_neither_makes_nor_takes_a_sound() {
+    let lab = Lab::new();
+    for (flag, words) in [
+        ("speaker", "can't play a sound"),
+        ("drives", "can't move a control"),
+        ("saves", "has no saver"),
+    ] {
+        let source = format!("export default {{ {flag}: true, async execute() {{}} }}");
+        let error = lab
+            .engine(&[])
+            .register_at("bad", &source, None)
+            .unwrap_err();
+        assert!(error.to_string().contains(words), "{error}");
+    }
+    let nodes = [
+        (
+            "tone",
+            "export default { outputs: { sound: sound() }, execute: () => ({
+                sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }",
+        ),
+        (
+            "takes",
+            "export default { inputs: { sound: sound() }, async execute() {} }",
+        ),
+        (
+            "hears",
+            "export default { async execute({ listen }) { listen(null); } }",
+        ),
+    ];
+    let graph = json!({
+        "nodes": nodes.map(|(kind, _)| json!({"id": kind, "kind": kind})),
+        "connections": [wire(["tone", "sound"], ["takes", "sound"])],
+    });
+    let mut live = lab.live(&nodes, graph);
+    live.step();
+    live.settle();
+    for (id, words) in [
+        ("takes", "cannot take a sound"),
+        ("hears", "not in the background"),
+    ] {
+        live.read(id);
+        assert!(live.error(id).contains(words), "{}", live.error(id));
+    }
+}

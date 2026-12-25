@@ -155,7 +155,7 @@ export default {
       for (const { x, y, r, id } of named) {
         const wide = 9 + 7 * `${id}`.length, left = max(rim, min(face.width - rim - wide, x + 0.7 * r)), top = max(rim, y - 0.7 * r - 14);
         draw.rect(left, top, wide, 15, { radius: 7.5, fill: amber });
-        text(left + wide / 2, top + 11.5, `${id}`, ink, 11.5);
+        text(`${id}`, left + wide / 2, top + 11.5, ink, 11.5);
       }
     } });
     return [

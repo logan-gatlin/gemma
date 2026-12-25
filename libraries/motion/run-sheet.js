@@ -54,8 +54,8 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     if (fault) instruments.complain(p, fault);
     else p.note(!count && "—", { y: (top + bottom) / 2, color: legend });
     if (total != null) {
-      text(left, scale + 2, "0", ink, 12, "start");
-      text(right, scale + 2, numberText(span, { format: "duration" }), ink, 12, "end", 175);
+      text("0", left, scale + 2, ink, 12, "start");
+      text(numberText(span, { format: "duration" }), right, scale + 2, ink, 12, "end", 175);
     }
     if (elapsed != null && count) {
       const cursor = gp.round(Math.max(left, Math.min(right, x(elapsed))));

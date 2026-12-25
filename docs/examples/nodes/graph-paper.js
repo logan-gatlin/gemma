@@ -17,7 +17,7 @@ export default {
       for (let x = cell; x < width; x += cell) draw.rect(x, 0, 1, height, { fill: "#00000018" });
       draw.rect(0, 20, (value / square) * cell, 24, { fill: "#d8412f" });
       for (const i of [2, 4, 6, 8]) {
-        text(i * cell, 58, instruments.markText(i * square), instruments.legend, 11);
+        text(instruments.markText(i * square), i * cell, 58, instruments.legend, 11);
       }
     });
     const keys = instruments.zoomBed(square, squares).left(width - 58).top(height - 32);

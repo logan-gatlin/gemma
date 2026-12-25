@@ -104,7 +104,7 @@ export default (api) => {
     session.rows = rows;
     const size = sizeOf(inputs);
     if (crowded(pending, writing + size)) {
-      error(session, "This node could not keep up with its inputs and was stopped. Send it less, then use Reset.");
+      error(session, "This node could not keep up with its inputs and was stopped. Send it less, then go \"To the start\".");
       return;
     }
     pending++;

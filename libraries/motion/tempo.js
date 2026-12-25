@@ -12,9 +12,9 @@ function measure(beat, bar, length, beats) {
     if (beats === null) return p.note("—");
     const cell = span / beats, current = bar === null ? null : Math.min(beats - 1, Math.floor(bar)), at = i => left + i * cell;
     const ramp = i => `M${at(i)} ${foot}L${at(i + 1)} ${crest}V${foot}`, wide = Math.max(cell, 20);
-    p.span([left, 17], [left + wide, 17], low);
+    p.span(left, 17, left + wide, 17, low);
     for (const x of [left, left + wide]) p.line(x, 12, x, 22, low, 1.2);
-    if (length === null) p.text(left + wide + 9, 21.5, "—", dim, 13, "start");
+    if (length === null) p.text("—", left + wide + 9, 21.5, dim, 13, "start");
     else p.number(length, { x: left + wide + 9, y: 17, width: 90, size: 14, unit: "s", digits: 4, align: "start" });
     let ramps = "", marks = "";
     for (let i = 0; i < beats; i++) if (i !== current) ramps += ramp(i);
@@ -22,7 +22,7 @@ function measure(beat, bar, length, beats) {
     p.path(ramps, grid, 1.6);
     p.path(marks, low, 1);
     p.draw.rect(left, shelf, span, 8, { radius: 2, fill: "#364d50" });
-    for (let i = 0; i <= beats; i += beats <= 8 ? 1 : beats <= 16 ? 2 : beats <= 32 ? 4 : 8) p.text(at(i), shelf + 25, String(i), low, 10);
+    for (let i = 0; i <= beats; i += beats <= 8 ? 1 : beats <= 16 ? 2 : beats <= 32 ? 4 : 8) p.text(String(i), at(i), shelf + 25, low, 10);
     if (current === null) return;
     const x = left + bar * cell, y = foot - (foot - crest) * beat;
     p.draw.rect(left, shelf, Math.max(1, x - left), 8, { radius: 2, fill: mint });
@@ -38,7 +38,7 @@ const pad = beat => ({ draw, text }, x, y, ink) => {
   const { blend } = gp, left = x - 21, light = beat === null ? 0 : (1 - beat) ** 2;
   for (const [r, share] of [[19, 0.3], [13.5, 0.6]]) draw.circle(left, y, r, { stroke: blend("#c9c6b8", "#da4137", light * share), strokeWidth: 1.8 });
   draw.circle(left, y, 8, { fill: blend("#6f716c", "#e8432f", light) });
-  text(x + 9, y + 5, "Tap", ink, 14, "start");
+  text("Tap", x + 9, y + 5, ink, 14, "start");
 };
 
 export default {

@@ -15,7 +15,7 @@ function bar(progress) {
       line(x, 27, x, i % 5 ? 29 : 32, "#89a4a4");
     }
     const label = progress == null ? "—" : Math.floor(progress * 100 + 1e-9) + "%";
-    text(width - 12, 27, label, progress == null ? "#89a4a4" : instruments.mint, 17, "end");
+    text(label, width - 12, 27, progress == null ? "#89a4a4" : instruments.mint, 17, "end");
   }, panelWidth);
   return ui.ports(screen, { output: "progress" });
 }

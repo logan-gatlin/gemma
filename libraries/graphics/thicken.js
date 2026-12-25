@@ -25,7 +25,7 @@ function edges(ports, amount) {
       if (amount) p.draw.path(`M${at(still, -open).join(" ")}A${arc(still, 1)}L${at(reach, open).join(" ")}A${arc(reach, 0)}Z`, { fill: color + "60" });
       p.guide(dashes, ivory);
       p.guide(`M${at(reach, -open).join(" ")}A${arc(reach, 1)}`, color, 1.8);
-      if (!locked) p.ways([x + reach, y], 6.5, color);
+      if (!locked) p.ways(x + reach, y, 6.5, color);
       pin(p, [x + reach, y], { locked, dot: amber });
     },
     grips: [instruments.grip([x + reach, y], !locked && "pull")],

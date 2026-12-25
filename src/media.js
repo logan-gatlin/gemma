@@ -341,12 +341,26 @@ export default (api) => {
     return Object.freeze(Array.isArray(item) ? lists.mark(settleAll(item, find)) : settleAll(item, find));
   }
 
+  function refuseSound(item) {
+    if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
+  }
+
+  function refuseSounds(item) {
+    if (item === null || typeof item !== "object") return;
+    refuseSound(item);
+    for (const part of Array.isArray(item) ? item : Object.values(item)) refuseSounds(part);
+  }
+
   function pack(root, { known = [], sends = false, cuts = false } = {}) {
     const places = new Map(known.map((item, place) => [item, BigInt(place)])), media = [];
+    if (!cuts && pictures.isPlain(root)) {
+      refuseSounds(root);
+      return { value: root, media, handles: known };
+    }
     const copy = item => {
       if (item === null || typeof item !== "object") return item;
       item = lists.solid(item);
-      if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
+      refuseSound(item);
       if (!places.has(item)) {
         const weight = cuts ? pictures.find(item) : NaN;
         if (weight < PIECE) return item;
@@ -365,7 +379,7 @@ export default (api) => {
       }
       return places.get(item);
     };
-    return { value: !cuts && pictures.isPlain(root) ? root : copy(root), media, handles: places.keys().toArray() };
+    return { value: copy(root), media, handles: places.keys().toArray() };
   }
 
   function* opening({ value, media }, known = [], before = []) {

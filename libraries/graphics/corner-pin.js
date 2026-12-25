@@ -111,7 +111,7 @@ export default {
         const { amber, ivory, mint, red } = instruments, ink = locked ? mint : amber;
         p.draw.rect(...frame.box, { stroke: ivory, strokeWidth: 1.4 });
         for (const line of clip([...spots, spots[0]], face)) p.guide(gp.trail(line), fault ? red : ink);
-        if (fault) p.text(face.width / 2, face.height - 8, fault, red, 12);
+        if (fault) p.text(fault, face.width / 2, face.height - 8, red, 12);
         pins.forEach((at, i) => hypot(at[0] - spots[i][0], at[1] - spots[i][1]) > 1 && p.path(gp.trail([spots[i], at]), ink + "90", 1));
         pins.forEach((at, i) => pin(p, at, { locked, dot: i === selected ? amber : ivory }));
         p.draw.circle(...pins[selected], 9.5, { stroke: ink, strokeWidth: 1.8 });

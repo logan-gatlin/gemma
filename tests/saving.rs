@@ -296,3 +296,47 @@ fn a_picture_and_a_table_need_no_playing_project() {
         ["rows.csv", "rows.json", "still.exr", "still.png"]
     );
 }
+
+#[test]
+fn a_file_ends_with_the_item_that_writes_it() {
+    const WRITER: &str =
+        "export default { saves: true, inputs: { name: string() }, outputs: { name: string() },
+        execute({ inputs: { name }, saver }) {
+            if (!saver.name) saver.start(name + '.txt');
+            saver.text('.');
+            return { name: saver.name };
+        } }";
+    const NAMES: &str =
+        "export default { config: { count: 2 }, outputs: { names: array(string()) },
+        execute: ({ config: { count } }) => ({ names: ['a', 'b'].slice(0, count) }) }";
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let prelude = include_str!("../src/prelude.js");
+    let budget = Some(Duration::from_secs(5));
+    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
+    engine.register_at("writer", WRITER, None).unwrap();
+    engine.register_at("names", NAMES, None).unwrap();
+    let graph = |count: u32| -> Graph {
+        let graph = json!({"nodes": [
+            {"id": "names", "kind": "names", "config": {"count": count}},
+            {"id": "writer", "kind": "writer"},
+        ], "connections": [
+            {"from": {"node": "names", "port": "names"}, "to": {"node": "writer", "port": "name"}},
+        ]});
+        serde_json::from_value(graph).unwrap()
+    };
+    let mut live = engine.live(&graph(2)).unwrap();
+    for (count, there) in [
+        (1, vec!["b.txt"]),
+        (2, vec!["b.txt"]),
+        (1, vec!["b 2.txt", "b.txt"]),
+    ] {
+        live.step().unwrap();
+        live.update(&graph(count)).unwrap();
+        until(|| {
+            live.step().unwrap();
+            let mut files = files(folder.path());
+            files.retain(|file| file.ends_with(".txt"));
+            (files == there).then_some(()).ok_or(files)
+        });
+    }
+}

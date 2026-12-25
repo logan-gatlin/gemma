@@ -74,10 +74,10 @@ export function viewer(context, { mesh, flat, effective }) {
     return p => {
       const { draw, text, path } = p;
       path([[beside(from, 4), beside(from, 10)], [beside(to, 4), beside(to, 10)], [beside(from, 7), beside(to, 7)]].map(gp.trail).join(""), low, 1);
-      for (const end of [from, to]) p.bead(beside(end, 7), 4.4, locked, amber);
+      for (const end of [from, to]) p.bead(...beside(end, 7), 4.4, locked, amber);
       if (long < 19) return;
       draw.rect(x - 27, y - 9, 54, 18, { radius: 3, fill: instruments.glass, stroke: color });
-      text(x - 22, y + 4, "WHD"[axis], color, 11, "start");
+      text("WHD"[axis], x - 22, y + 4, color, 11, "start");
       p.number(sizes[axis], { x: x - 10, y, width: 33, color: locked ? mint : ivory, size: 12, digits: 4 });
     };
   }

@@ -11,15 +11,15 @@ const screen = (across, paint) => instruments.face(across, name, p => {
 });
 
 const pair = (p, above, below, color, other) => {
-  if (above) p.text(p.width / 2, 22, above, color, 14, "middle", p.width - 20);
+  if (above) p.text(above, p.width / 2, 22, color, 14, "middle", p.width - 20);
   else p.note("—", { y: 17 });
-  p.text(p.width / 2, 39, below, other, 12, "middle", p.width - 20, false);
+  p.text(below, p.width / 2, 39, other, 12, "middle", p.width - 20, false);
 };
 
 export function plate([above, below], { asked, across = width } = {}) {
   const said = screen(across, p => {
     if (below) pair(p, above, below, mint, low);
-    else if (above) p.text(across / 2, name / 2 + 5, above, mint, 14, "middle", across - 20);
+    else if (above) p.text(above, across / 2, name / 2 + 5, mint, 14, "middle", across - 20);
     else p.note("—");
   });
   if (!asked) return ui.fixed(across, name, said);

@@ -104,7 +104,7 @@ export default {
         if (!locked) {
           const at = atan2(knob[1] - y, knob[0] - x), rim = by => [x + ring * cos(at + by), y + ring * sin(at + by)], sweep = `M${gp.point(rim(-0.7))}A${ring} ${ring} 0 0 1 ${gp.point(rim(0.7))}`;
           p.guide(sweep, red, 2.4);
-          for (const side of [1, -1]) p.head(rim(0.7 * side), at + side * (0.77 + PI / 2), red);
+          for (const side of [1, -1]) p.head(...rim(0.7 * side), at + side * (0.77 + PI / 2), red);
         }
         pin(p, knob, { locked, dot: red });
       }).absolute().inset(0))
@@ -121,7 +121,7 @@ export default {
         const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = n => instruments.numberText(n, { digits: 6 });
         const percent = n => say(round(1000 * n) / 10), sizes = percent(x) === percent(y) ? percent(x) : percent(x) + " × " + percent(y);
         const facts = [through.origin.map(n => say(round(n))).join(", ") + " px", say(round(10 * angleOf(through)) / 10) + "°", sizes + " %"];
-        facts.forEach((fact, i) => p.text([12, face.width / 2, face.width - 12][i], face.height - 9, fact, locked ? instruments.mint : instruments.amber, 12, ["start", "middle", "end"][i], 100));
+        facts.forEach((fact, i) => p.text(fact, [12, face.width / 2, face.width - 12][i], face.height - 9, locked ? instruments.mint : instruments.amber, 12, ["start", "middle", "end"][i], 100));
       },
       grips: over ? [over] : [],
     });

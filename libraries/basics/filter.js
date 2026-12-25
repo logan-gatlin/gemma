@@ -28,7 +28,7 @@ function face(list, kind, keep, wired, preview) {
           p.rod(x(i) + side * half, belt, x(i) + side * (half - reach * Math.cos(turn)), belt + reach * Math.sin(turn), 3.4);
         }
       }
-      if (wired) text(x(i), rows.keep + 4, keep[i] === null ? "—" : keep[i] ? "True" : "False", keep[i] ? mint : low, 11);
+      if (wired) text(keep[i] === null ? "—" : keep[i] ? "True" : "False", x(i), rows.keep + 4, keep[i] ? mint : low, 11);
     });
     else {
       const columns = Math.min(98, count), step = (width - 2 * edge) / columns;
@@ -44,7 +44,7 @@ function face(list, kind, keep, wired, preview) {
       }
       if (pass) draw.path(pass, { fill: mint });
       if (drop) draw.path(drop, { fill: "#75868a" });
-      text(width / 2, height - 9, `${total} of ${count}`, low, 12);
+      text(`${total} of ${count}`, width / 2, height - 9, low, 12);
     }
   }, p => {
     if (preview) p.veil();

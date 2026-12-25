@@ -24,8 +24,8 @@ export default {
         draw.rect(x, y, w, h, { stroke: instruments.ivory, strokeWidth: 1.4 });
         path(`M${x} ${bottom + 5}v11M${right} ${bottom + 5}v11M${x} ${bottom + 10.5}H${right}`, low, 1.2);
         path(`M${right + 5} ${y}h11M${right + 5} ${bottom}h11M${right + 10.5} ${y}V${bottom}`, low, 1.2);
-        text(middle, bottom + 28, String(size[0]), mint, 14, "middle");
-        text(right + 21, center + 5, String(size[1]), mint, 14, "start");
+        text(String(size[0]), middle, bottom + 28, mint, 14, "middle");
+        text(String(size[1]), right + 21, center + 5, mint, 14, "start");
       },
     }), { input: "image", output: "size" })];
   },

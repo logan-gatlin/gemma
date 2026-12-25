@@ -174,7 +174,7 @@ const upright = tip => hypot(tip[0], tip[1]) > 11;
 
 export function tag(p, [x, y], id, chosen, ink, size) {
   if (chosen) p.draw.circle(x, y, 8.5, { fill: instruments.amber, shadow: p.cast(1) });
-  p.text(x, y + 4, String(id), chosen ? "#1a2023" : ink, size);
+  p.text(String(id), x, y + 4, chosen ? "#1a2023" : ink, size);
 }
 
 export function solid({ mesh, view, height, chosen, pieces, placed, preview, held, fixed }) {
@@ -191,7 +191,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
     if (scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces)) {
-      if (id !== chosen) p.text(cx + x, cy - y + 5, String(id), "#0c1517b0", 12);
+      if (id !== chosen) p.text(String(id), cx + x, cy - y + 5, "#0c1517b0", 12);
       tag(p, [cx + x, cy - y], id, id === chosen, instruments.ivory, 12);
     }
     if (preview) p.veil();
@@ -201,7 +201,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
       if (stand.near) p.line(...spot, ...end(tip), "#0c1517c0", 4.6);
       p.line(...spot, ...end(tip), instruments.axisGlow[i] + dim, 2.4);
     }
-    if (upright(stand.tips[0])) p.bead(end(stand.tips[0]), 5.4, fixed, instruments.axisGlow[0]);
+    if (upright(stand.tips[0])) p.bead(...end(stand.tips[0]), 5.4, fixed, instruments.axisGlow[0]);
     peg(p, spot, { cross: true, locked: held });
   }));
   board.child(gp.div().absolute().inset(0).onDrag(ui.action("look"), { follows: true }));

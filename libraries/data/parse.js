@@ -55,10 +55,10 @@ export default {
       const { mint, low, dim, red } = instruments, middle = (glass + 3 + height) / 2, ink = color => preview || !filled ? dim : color;
       sheet(p, rows, !filled);
       p.well(0, glass + 3, width, height - glass - 3);
-      if (!preview) p.lamp(16, middle, wrong || data !== null, 5, wrong ? red : mint);
-      if (form || filled) p.text(preview ? 12 : 30, middle + 4.5, form ?? "—", wrong ? red : ink(low), 13, "start");
-      if (place) p.text(width - 10, middle + 4.5, "Line " + place.line, red, 13, "end");
-      else if (data !== null) p.text(width - 10, middle + 4.5, measure(data), ink(mint), 13, "end", width - 90);
+      if (!preview) p.lamp(wrong || data !== null, 16, middle, 5, wrong ? red : mint);
+      if (form || filled) p.text(form ?? "—", preview ? 12 : 30, middle + 4.5, wrong ? red : ink(low), 13, "start");
+      if (place) p.text("Line " + place.line, width - 10, middle + 4.5, red, 13, "end");
+      else if (data !== null) p.text(measure(data), width - 10, middle + 4.5, ink(mint), 13, "end", width - 90);
     });
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height, preview && glass));
     return [

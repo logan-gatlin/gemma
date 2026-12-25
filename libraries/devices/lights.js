@@ -73,9 +73,9 @@ export default {
       for (const level of [0, 1]) {
         const y = edge + tall * (1 - level);
         p.line(left - 6, y, left - 2, y, low, 1);
-        p.text(left - 9, y + 4, String(level), low, 11, "end");
+        p.text(String(level), left - 9, y + 4, low, 11, "end");
       }
-      p.text(left, height - 6, plural(levels.length, "channel"), low, 11, "start");
+      p.text(plural(levels.length, "channel"), left, height - 6, low, 11, "start");
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),

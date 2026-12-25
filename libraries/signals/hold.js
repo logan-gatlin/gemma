@@ -16,7 +16,7 @@ function pipe(context, open, driven) {
       path(`M${x - 5} 75l5 6l5 -6`, live ? mint : idle, 2);
     }
     p.rod(middle - across, valve + up, middle + across, valve - up, 8);
-    if (driven) p.bead([middle, valve], 6.5, true, mint);
+    if (driven) p.bead(middle, valve, 6.5, true, mint);
     else p.disc(middle, valve, 6.5, "brass");
     p.well(0, 0, width, 2 * feed);
     p.value(value.value, { x: 12, y: feed, width: width - 24, size: 18, shape: value.shape });

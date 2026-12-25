@@ -92,7 +92,7 @@ export function outline({ draw }, path, { matrix }, size, color, { trace = false
 }
 
 export function pin({ draw, line, bead }, [x, y], { r = 6.5, locked = false, cross = false, dot = instruments.ivory } = {}) {
-  const ink = bead([x, y], r, locked), color = locked ? ink : dot;
+  const ink = bead(x, y, r, locked), color = locked ? ink : dot;
   if (cross) {
     line(x - r * 0.5, y, x + r * 0.5, y, color, 1.5);
     line(x, y - r * 0.5, x, y + r * 0.5, color, 1.5);
@@ -128,7 +128,7 @@ export function board({ width, height, square, squares = instruments.squares, sh
     draw.rect(0, height + 1, width, scaleHeight - 1, { fill: linear("#101a1e", "#243537") });
     const marks = Math.floor((width / 2 - 38) / pitch);
     for (let i = -marks; i <= marks; i++) path(`M${width / 2 + i * pitch} ${height + 2}v${i % 2 ? 4 : 7}`, instruments.mint, 1);
-    for (const i of [-2, 0, 2]) text(width / 2 + i * pitch, height + 20, instruments.markText(i * square), instruments.mint, 11);
+    for (const i of [-2, 0, 2]) text(instruments.markText(i * square), width / 2 + i * pitch, height + 20, instruments.mint, 11);
   });
   const interior = gp.div().absolute().inset(1).overflowHidden().child(gp.div().absolute().inset(-1)
     .child(layer(p => sheet(p, { width, height }))).children(picture ? [picture] : []).child(front));

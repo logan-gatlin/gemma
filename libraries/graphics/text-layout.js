@@ -120,5 +120,5 @@ export default {
 function notice({ draw, text }, message) {
   const y = sheet.height - 19;
   draw.rect(4, y, sheet.width - 8, 16, { radius: 2, fill: "#f7f3e4e8" });
-  text(sheet.width / 2, y + 12, message, "#77796f", 12, "middle", sheet.width - 20, false);
+  text(message, sheet.width / 2, y + 12, "#77796f", 12, "middle", sheet.width - 20, false);
 }

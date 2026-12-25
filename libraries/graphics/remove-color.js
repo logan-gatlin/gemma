@@ -159,7 +159,7 @@ export default {
       const line = `M${x(0)} ${foot}H${x(start)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       draw.path(`M${x(0)} ${room.y}V${foot}H${x(start)}L${x(cut)} ${top}V${room.y}Z`, { fill: "#0b1013a0" });
       p.guide(line, fixed ? mint : amber);
-      for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]]) p.bead(at, 5.6, driven(key), amber);
+      for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]]) p.bead(...at, 5.6, driven(key), amber);
     });
     if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
     const field = key => ui.number(key, { format: "percentage", min: 0, max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {

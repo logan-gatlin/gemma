@@ -43,7 +43,7 @@ function scope(kind, hz) {
     const points = trail(kind, lengthOf(hz)).map(point => point.split(" ").map(Number)).map(([x, y]) => `${rim + x} ${middle + y}`);
     p.line(rim, middle, width - rim, middle, grid, 1);
     p.trace("M" + points.join("L"), mint, 1.6);
-    if (kind !== "Noise" && hz >= 16) p.text(width - rim, height - 10, instruments.noteName(noteOf(hz)), low, 12, "end");
+    if (kind !== "Noise" && hz >= 16) p.text(instruments.noteName(noteOf(hz)), width - rim, height - 10, low, 12, "end");
   });
 }
 

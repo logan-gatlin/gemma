@@ -108,7 +108,7 @@ function goods() {
 
     function wave(of, x, y, width, height, color, weight = 1.6) {
       const note = width > 60 && height > 12 ? 14 : 0;
-      if (note) p.text(x, y + 5, "♪", color, 14, "start");
+      if (note) p.text("♪", x, y + 5, color, 14, "start");
       x += note;
       width -= note;
       const count = Math.max(5, Math.round(width / (2.2 * weight))), pitch = width / count;
@@ -130,7 +130,7 @@ function goods() {
       const wide = isVector(value) ? numberWidth : measure, space = width - 1, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, whole: style.letters, letters: 48, shape }));
       if (value && typeof value === "object" && !isVector(value)) names.push(caption(value, { letters: 12, shape }));
       const name = names.find(name => least * wide(name) <= space) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, space / wide(name)));
-      draw.text(x + width, y + 0.364 * type, name, { color: ink, size: type, align: "end", maxWidth: width, digits: true });
+      draw.text(name, x + width, y + 0.364 * type, { color: ink, size: type, align: "end", maxWidth: width, digits: true });
     }
     return { picture, swatch, wave, value };
   }
@@ -149,7 +149,7 @@ function goods() {
         const box = [x - w / 2, y - h / 2, w, h], shadow = { y: lift, blur: 1 + lift, color: gp.fade(shade, 0.55 * opacity) };
         if (value == null) {
           p.draw.rect(...box, { radius: 3, stroke: pale("#a3b1b5"), strokeWidth: 1.2 });
-          p.text(x, y + 4, "—", pale("#a3b1b5"), 12);
+          p.text("—", x, y + 4, pale("#a3b1b5"), 12);
           continue;
         }
         if (isColor(value, shape)) {
@@ -161,7 +161,7 @@ function goods() {
         else if (heard(value)) p.wave(ripple(value), x - w / 2 + 4, y, w - 8, 0.8 * h, pale(print), 1.2);
         else {
           const [name, size] = written.get(item);
-          p.text(x, y + 0.36 * size, name, pale(print), size, "middle", w - 2);
+          p.text(name, x, y + 0.36 * size, pale(print), size, "middle", w - 2);
         }
       }
       front?.(p);

@@ -26,8 +26,8 @@ const tools = {
     p.handle(x + 6, y - 12, 24, 24, 4, true);
   },
   bead(p, x, y) {
-    p.bead([x - 16, y], 9, false, amber);
-    p.bead([x + 16, y], 9, true, amber);
+    p.bead(x - 16, y, 9, false, amber);
+    p.bead(x + 16, y, 9, true, amber);
   },
   driven: (p, x, y) => p.driven(leaf(x, y)),
   cast: (p, x, y) => p.draw.rect(...box(x, y), { radius: 4, fill: "#f4f1e6", shadow: p.cast(5) }),
@@ -45,7 +45,7 @@ export default {
       names.forEach((name, i) => {
         const x = (i % columns + 0.5) * wide, y = Math.floor(i / columns) * high + 20;
         tools[name](p, x, y);
-        p.text(x, y + 32, name, legend, 12);
+        p.text(name, x, y + 32, legend, 12);
       });
     }))];
   },

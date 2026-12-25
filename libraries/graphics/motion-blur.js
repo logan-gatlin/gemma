@@ -52,7 +52,7 @@ export default {
       paint(p) {
         p.guide(gp.trail([[x - away[0], y - away[1]], tip]), color, 2);
         hub(p, middle, color);
-        p.head([tip[0] + 8.5 * cos(angle), tip[1] + 8.5 * sin(angle)], angle, color);
+        p.head(tip[0] + 8.5 * cos(angle), tip[1] + 8.5 * sin(angle), angle, color);
         pin(p, tip, { locked, dot: instruments.amber });
       },
       grips: [instruments.grip(tip, !locked && "aim")],

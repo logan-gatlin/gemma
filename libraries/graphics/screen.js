@@ -29,8 +29,8 @@ function monitor(p, { name, x, y, w, h, width, height, gone }, { open, chosen, i
   }
   if (gone) path(dashes(x, y, w, h), amber, 1.4);
   else draw.rect(x, y, w, h, { radius: 3, fill: "#ffffff0c", stroke: chosen ? ivory : low, strokeWidth: 1.4 });
-  text(middle, center - 2, name, gone ? amber : chosen ? ivory : low, 12, "middle", w - 8);
-  text(middle, center + 13, gone ? "Not connected" : `${width} × ${height}`, gone ? amber : low, 11, "middle", w - 6);
+  text(name, middle, center - 2, gone ? amber : chosen ? ivory : low, 12, "middle", w - 8);
+  text(gone ? "Not connected" : `${width} × ${height}`, middle, center + 13, gone ? amber : low, 11, "middle", w - 6);
 }
 
 export default {

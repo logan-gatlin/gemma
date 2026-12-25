@@ -59,7 +59,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
     return share ? { shadow: { color: gp.fade(color, share), blur } } : {};
   }
 
-  function lamp(draw, x, y, value, radius = 6, color = mint) {
+  function lamp(draw, value, x, y, radius = 6, color = mint) {
     const on = value != null && value !== false;
     draw.circle(x, y, radius + 1.5, { fill: linear("#000000b0", "#ffffff94") });
     draw.circle(x, y, radius + 0.6, { fill: "#12191b" });
@@ -75,8 +75,8 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
 
   function tools({ draw, width, height }) {
-    const text = (x, y, value, color = ivory, size = 14, align = "middle", space, bold = true) => {
-      draw.text(x, y, value, { size, color, align, bold, ...(space && { maxWidth: space }) });
+    const text = (value, x, y, color = ivory, size = 14, align = "middle", space, bold = true) => {
+      draw.text(value, x, y, { size, color, align, bold, ...(space && { maxWidth: space }) });
     };
     const rail = (x, y, w, h, share, at, [groove, thumb] = ["#0b1416", "#8fa3a6"]) => {
       const long = Math.max(w, h), part = Math.max(18, long * share), start = (long - part) * at;
@@ -85,7 +85,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
     };
     const note = (words, { x = width / 2, y = height / 2, room = width - 16, color } = {}) => {
       if (!words || words === "—" && x === width / 2 && waits(p, y, room, color ?? low)) return;
-      text(x, y + 4.5, words, color ?? (words === "—" ? dim : low), 13, "middle", room);
+      text(words, x, y + 4.5, color ?? (words === "—" ? dim : low), 13, "middle", room);
     };
     const veil = ({ x = 0, y = 0, width: w = width, height: h = height, ground = glass } = {}) =>
       draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
@@ -109,20 +109,20 @@ const { instruments, pane, inkOf, portCap } = (() => {
       for (let i = 0; i <= rows; i++) lines += `M${x1} ${y1 + (y2 - y1) * i / rows}H${x2}`;
       path(lines, grid, 0.8);
     };
-    const span = ([x1, y1], [x2, y2], color, hole = 0) => {
+    const span = (x1, y1, x2, y2, color, hole = 0) => {
       const long = Math.hypot(x2 - x1, y2 - y1), half = (long - hole) / 2;
       if (long <= 14) return;
       const at = (along, out) => `${x1 + (along * (x2 - x1) - out * (y2 - y1)) / long} ${y1 + (along * (y2 - y1) + out * (x2 - x1)) / long}`;
       path([[[3, 0], [half, 0]], [[long - half, 0], [long - 3, 0]], ...[3, long - 3].map(tip => [-2.5, 0, 2.5].map(out => [out ? tip + (tip === 3 ? 3 : -3) : tip, out]))]
         .map(points => "M" + points.map(point => at(...point)).join("L")).join(""), color, 1.2);
     };
-    const head = ([x, y], angle, color) => {
+    const head = (x, y, angle, color) => {
       const [c, s] = [Math.cos(angle), Math.sin(angle)], at = (along, out) => `${(x + along * c - out * s).toFixed(2)} ${(y + along * s + out * c).toFixed(2)}`;
       const shape = `M${at(0, -3.6)}L${at(5, 0)}L${at(0, 3.6)}Z`;
       path(shape, "#0b1013b0", 2.4);
       draw.path(shape, { fill: color });
     };
-    const ways = ([x, y], r, color) => [1, -1].forEach(side => head([x + side * (r + 2.5), y], side > 0 ? 0 : Math.PI, color));
+    const ways = (x, y, r, color) => [1, -1].forEach(side => head(x + side * (r + 2.5), y, side > 0 ? 0 : Math.PI, color));
     const p = {
       draw, width, height, text, note, rail, veil, path, line, cross, plus, guide, trace, graticule, span, head, ways,
       number: (value, options) => paintNumber({ draw, width, height }, value, options),
@@ -135,7 +135,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
 
   function sendLamp(control) {
-    const size = 22, height = fieldSize.height, light = on => face(size, height, p => p.lamp(size / 2, height / 2, on, 7, amber));
+    const size = 22, height = fieldSize.height, light = on => face(size, height, p => p.lamp(on, size / 2, height / 2, 7, amber));
     return ui.fixed(size, height, gp.div().relative().size(size, height).child(light(false))
       .child(light(true).absolute().inset(0).opacity(0).sent(look => look.opacity(1), control)));
   }
@@ -253,7 +253,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       for (const t of [0, 0.25, 0.5, 1, ...(mark ? [mark] : [])]) line(x + w * t, y + 8, x + w * t, y + (t === mark ? 13 : 11), t === mark ? low : dim, t === mark ? 1.6 : 1);
       meter?.(p, track);
       if (at === undefined) return;
-      p.text(width - 13, height / 2 + 5, text, off ? low : color, 14, "end");
+      p.text(text, width - 13, height / 2 + 5, off ? low : color, 14, "end");
       const middle = x + w * at;
       if (live) return draw.rect(x - 2, y - 1.5, w * at + 2, 3, { radius: 1.5, fill: mint });
       draw.rect(middle - wide / 2, y - tall / 2, wide, tall, { radius: 3, fill: linear("#fbfaf3", "#a9afaa"), shadow: p.cast(2) });
@@ -317,7 +317,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       if (sign) draw.commands.push(...sign);
       if (ruled) ruler(draw, from, to, middle, Number.isFinite(value) ? clamp((value - span[0]) / (span[1] - span[0])) : null, ground);
       if (!words) return;
-      if (value == null && fault) p.text(right, middle + 5, fault, red, 13, "end", room);
+      if (value == null && fault) p.text(fault, right, middle + 5, red, 13, "end", room);
       else p.value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
     }).build(width, height);
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };

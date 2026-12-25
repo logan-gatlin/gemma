@@ -9,7 +9,7 @@ function glass(heat) {
     for (let mark = low; mark <= high; mark += 5) {
       const x = place(mark), long = mark % 20 === 0;
       draw.line(x, 48, x, long ? 58 : 53, { color: "#53605f" });
-      if (long) draw.text(x, 74, mark, { size: 13, color: "#53605f", align: "middle" });
+      if (long) draw.text(mark, x, 74, { size: 13, color: "#53605f", align: "middle" });
     }
     draw.rect(20, middle - 7, 184, 14, { radius: 7, fill: "#ffffff" });
     const end = heat === null ? 24 : Math.max(left, Math.min(right, place(heat)));

@@ -42,11 +42,11 @@ export const print = (lines, height, veiled) => instruments.face(width, height, 
   lines.forEach(({ number, words, colors, wrong }, i) => {
     const y = 6 + pitch * i;
     if (wrong) draw.rect(5, y, width - 10, pitch, { fill: gp.fade(red, 0.18) });
-    if (number) draw.text(gutter - 12, y + pitch - 5, number, { size: Math.min(10, 50 / String(number).length), color: wrong ? red : dim, align: "end" });
+    if (number) draw.text(number, gutter - 12, y + pitch - 5, { size: Math.min(10, 50 / String(number).length), color: wrong ? red : dim, align: "end" });
     for (let from = 0; from < words.length;) {
       let to = from + 1;
       while (to < words.length && colors[to] === colors[from]) to++;
-      if (words.slice(from, to).trim()) draw.text(gutter + step * from, y + pitch - 5, words.slice(from, to), { size: 12, color: wrong && colors[from] === dim ? low : colors[from], align: "start" });
+      if (words.slice(from, to).trim()) draw.text(words.slice(from, to), gutter + step * from, y + pitch - 5, { size: 12, color: wrong && colors[from] === dim ? low : colors[from], align: "start" });
       from = to;
     }
   });

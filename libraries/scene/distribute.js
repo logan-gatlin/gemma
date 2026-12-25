@@ -238,8 +238,8 @@ export default {
     const face = solid ? solidScreen(preview, { error }) : board({ ...paper, square, squares: scales, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
-      text(paper.width - 10, cy - 5, letters[0], axisInk[0], 12);
-      text(cx + 9, plane === "Floor" ? paper.height - 7 : 15, letters[1], axisInk[plane === "Floor" ? 2 : 1], 12);
+      text(letters[0], paper.width - 10, cy - 5, axisInk[0], 12);
+      text(letters[1], cx + 9, plane === "Floor" ? paper.height - 7 : 15, axisInk[plane === "Floor" ? 2 : 1], 12);
       if (guide) for (const path of scattered ? areasOf(guide) : [lineOf(guide)]) outline(p, path, at, paper, accent);
       const turns = made && readBuffer(made, "rotation"), ahead = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
       const r = studs(p, shown, i => {
@@ -266,7 +266,7 @@ export default {
           !pins.some(({ at }) => abs(at[0] - u) < wide + 8 && abs(at[1] - v) < 13) &&
           !(count < 400 && shown.x.some((x, i) => abs(x - u) < wide + r + 1 && abs(shown.y[i] - v) < r + 6));
         const free = spots.find(clear);
-        if (free) p.text(free[0], free[1] + 4.5, text, instruments.ink, 12);
+        if (free) p.text(text, free[0], free[1] + 4.5, instruments.ink, 12);
       };
       if (count) label(0);
       if (count > 1) label(count - 1);

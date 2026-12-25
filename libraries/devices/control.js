@@ -29,7 +29,7 @@ export default {
       ui.ports(instruments.encoder(context, "value", { value, min, max: 1, format: "percentage" }), { output: "value" }),
       ui.ports(ui.row([
         learn("control", { wide: config.control ? width - 44 : width }),
-        ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(24, tall / 2, output("pressed"), 7)))] : [],
+        ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(output("pressed"), 24, tall / 2, 7)))] : [],
       ]), { output: "pressed" }),
     ];
   },

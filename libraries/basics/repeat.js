@@ -36,8 +36,8 @@ function printer(list, kind, copies, preview) {
     p.note(!count && "—", { y: rows.list });
     if (brackets) p.path(brackets, mint + "90", 1.2);
     if (more) {
-      text(width - 10, rows.list + 3, "…", mint, 12, "end");
-      text(slit - 11, rows.tape + 4, "…", "#453924", 12, "end");
+      text("…", width - 10, rows.list + 3, mint, 12, "end");
+      text("…", slit - 11, rows.tape + 4, "#453924", 12, "end");
     }
   }, p => {
     const { draw, line } = p, top = rows.tape - 24, end = top + 48;

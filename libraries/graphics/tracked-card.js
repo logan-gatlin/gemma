@@ -25,7 +25,7 @@ export function picture(image, figures, chains, options) {
       }
       const [x, y] = at[0], left = max(rim, min(wide - rim - 16, x - 8)), top = max(rim, min(glass.height - rim - 15, y + 3));
       draw.rect(left, top, 16, 15, { radius: 7.5, fill: mint });
-      text(left + 8, top + 11.5, tag, ink, 11.5);
+      text(tag, left + 8, top + 11.5, ink, 11.5);
     }
   } });
 }
@@ -35,10 +35,10 @@ export function board(height, figures, chains) {
     p.well(0, 0, wide, height);
     for (const { at, names, title, seen, picked } of figures) {
       p.path(chains.map(chain => line(chain, at)).join(""), seen ? low : dim, 1.8);
-      at.forEach(([x, y], i) => picked.includes(names[i]) ? p.lamp(x, y, true, 4.5, amber) : p.draw.circle(x, y, 3.6, { fill: "#20343a", stroke: seen ? ivory : low, strokeWidth: 1.4 }));
+      at.forEach(([x, y], i) => picked.includes(names[i]) ? p.lamp(true, x, y, 4.5, amber) : p.draw.circle(x, y, 3.6, { fill: "#20343a", stroke: seen ? ivory : low, strokeWidth: 1.4 }));
       const whole = picked.includes(title.name);
       p.draw.rect(title.x - 28, title.y - 14.5, 56, 20, { radius: 10, ...whole ? { fill: amber } : { stroke: dim, strokeWidth: 1.2 } });
-      p.text(title.x, title.y, title.words, whole ? ink : seen ? ivory : low, 13);
+      p.text(title.words, title.x, title.y, whole ? ink : seen ? ivory : low, 13);
     }
   });
   const sheet = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
@@ -58,8 +58,8 @@ export const rack = (names, output) => names.map(name => {
   const value = output(name), plate = instruments.face(wide, strip - 3, p => {
     p.well(0, 0, wide, strip - 3);
     p.cross(16, strip / 2 - 1.5, low, 4);
-    p.text(32, 17, name, low, 12, "start", wide - 42);
-    p.text(32, 34.5, words(value), value === null ? dim : mint, 14, "start", wide - 42);
+    p.text(name, 32, 17, low, 12, "start", wide - 42);
+    p.text(words(value), 32, 34.5, value === null ? dim : mint, 14, "start", wide - 42);
   });
   const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
     .hover(look => look.bg("#ffffff17")).cursor("pointer").onPress(ui.action("toggle", name)));

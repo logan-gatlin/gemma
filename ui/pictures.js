@@ -19,7 +19,7 @@ function pictures() {
   }
 
   const write = (p, lines, width, height, x, color) =>
-    lines.forEach((line, i) => p.text(x + width / 2, height / 2 + 5 + leading * (i - (lines.length - 1) / 2), line, color, type, "middle", width - 16));
+    lines.forEach((line, i) => p.text(line, x + width / 2, height / 2 + 5 + leading * (i - (lines.length - 1) / 2), color, type, "middle", width - 16));
 
   function complain(p, text, width = p.width, height = p.height, x = 0) {
     const shown = wrapped(text, width, height);
@@ -62,7 +62,7 @@ function pictures() {
         else if (frame) p.draw.checks(...box, 8);
         else p.note(note, { y: room / 2 });
       }
-      if (sized && picture) p.text(width - 10, height - 7.5, extent(picture), instruments.low, 11, "end");
+      if (sized && picture) p.text(extent(picture), width - 10, height - 7.5, instruments.low, 11, "end");
       if (!fault) paint?.(p);
     }).children(fault ? [] : grips));
   }

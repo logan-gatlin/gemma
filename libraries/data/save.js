@@ -84,14 +84,14 @@ export default {
       p.well(0, 0, glass, height);
       if (trouble) instruments.complain(p, error, glass, height);
       else if (on) {
-        p.lamp(22, middle - 8, true, 5, red);
-        p.text(36, middle - 1, instruments.clockText(seconds), ivory, 22, "start", glass - 46);
-        p.text(16, middle + 22, name, mint, 13, "start", glass - 28);
+        p.lamp(true, 22, middle - 8, 5, red);
+        p.text(instruments.clockText(seconds), 36, middle - 1, ivory, 22, "start", glass - 46);
+        p.text(name, 16, middle + 22, mint, 13, "start", glass - 28);
       } else endings.forEach((ending, i) => {
         const y = rowAt(i), own = ending === chosen, done = own && endingOf(name) === ending && (busy || saved);
-        p.text(16, y, "." + ending, own ? mint : low, 13, "start");
-        if (done) p.text(60, y, busy ? "Saving" : name, busy ? amber : ivory, 13, "start", glass - 72);
-        else p.text(60, y, uses[ending].map(named).join(" + "), own ? error ? red : mint : low, 13, "start");
+        p.text("." + ending, 16, y, own ? mint : low, 13, "start");
+        if (done) p.text(busy ? "Saving" : name, 60, y, busy ? amber : ivory, 13, "start", glass - 72);
+        else p.text(uses[ending].map(named).join(" + "), 60, y, own ? error ? red : mint : low, 13, "start");
       });
       instruments.recordKey(p, at, middle, on, savePressed || ports.save.value === true && !on && busy);
     });

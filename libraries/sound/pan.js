@@ -27,7 +27,7 @@ function scene(position, free, sounding) {
     p.draw.circle(x, y, r, { fill: gp.linear("#8d979a", "#4a5458") });
     p.draw.path(`M${x - 5} ${y - r + 1.5}L${x} ${y - r - 6}L${x + 5} ${y - r + 1.5}Z`, { fill: "#8d979a" });
     for (const sign of [-1, 1]) p.draw.rect(x + sign * (r + 0.5) - 2.5, y - 6, 5, 12, { radius: 2.5, fill: "#b7c1c3" });
-    if (position !== null) p.bead(at, 7.5, !free, amber);
+    if (position !== null) p.bead(...at, 7.5, !free, amber);
   });
 }
 

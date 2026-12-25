@@ -34,7 +34,7 @@ function scope(pass, frequency, resonance, free, sounding) {
     p.draw.path(`M${rim} ${foot}L${points.join("L")}L${width - rim} ${foot}Z`, { fill: sounding ? "#78edcb30" : "#b1c4c41c" });
     p.trace(points.map((point, i) => silent(i) && silent(i - 1) && silent(i + 1) ? "" : (silent(i - 1) && silent(i) || !i ? "M" : "L") + point).join(""), sounding ? mint : low, 1.8);
     const x = rim + span * at, y = pass === "Notch" ? zero : heightOf(gain(pass, pitch(at), frequency, resonance));
-    p.bead([x, y], 6, !free, amber);
+    p.bead(x, y, 6, !free, amber);
   });
 }
 

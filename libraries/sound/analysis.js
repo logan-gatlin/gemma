@@ -76,6 +76,6 @@ export function axis(p, x, foot, width) {
   for (const [hz, name] of [[100, "100"], [1000, "1k"], [10000, "10k"]]) {
     const at = x + width * place(hz);
     p.line(at, foot, at, foot + 3, low, 1);
-    p.text(at, foot + 12.5, name, low, 9);
+    p.text(name, at, foot + 12.5, low, 9);
   }
 }

@@ -42,7 +42,7 @@ function register(results) {
     names.forEach((name, i) => {
       const y = (i + 0.5) * row, value = results[name];
       if (inks[name]) arrow(p, [12, y], [1, 0], 18, inks[name]);
-      if (value === null) return p.text(right, y + 5, "—", dim, 14, "end");
+      if (value === null) return p.text("—", right, y + 5, dim, 14, "end");
       if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
       if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].map(n => abs(n) < 1e-9 ? 0 : n).forEach((n, i, peers) =>
         p.number(n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, peers, unit: i < 2 ? "" : "°" }));

@@ -33,7 +33,7 @@ const strip = (sample, color, x, from, to) => instruments.face(width, height, ({
     if (!sample || Number.isFinite(sample(t))) ticks += `M${at} ${middle - 2.5}v5`;
     else for (let top = middle - amplitude - 2; top < middle + amplitude + 1; top += 6) poles += `M${at} ${top}v2.6`;
     const name = labels[wrapped(i, divisions)], room = Math.min(at - left, width - at) - 3 * name.length;
-    if (room > -6) text(at, 91, name, gp.fade(ink, 1 + room / 6), 10.5, "middle", 32, false);
+    if (room > -6) text(name, at, 91, gp.fade(ink, 1 + room / 6), 10.5, "middle", 32, false);
   }
   path(`M${left} ${middle}H${width}` + ticks, "#5c6f76", 1.1);
   if (poles) path(poles, "#8a7f6b", 1);

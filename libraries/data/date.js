@@ -32,16 +32,16 @@ const calendar = known => instruments.face(width, height, p => {
   draw.rect(2, 3, width - 4, band, { radius: 4, fill: gp.linear("#d5594b", "#b23f33") });
   draw.rect(2, band - 2, width - 4, 5, { fill: "#b23f33" });
   for (const x of [40, width - 40]) p.rod(x, -1, x, 11, 5);
-  p.text(middle, 0.5 * row + 8, known ? weekday : "—", "#fff6ee", 19, "middle", width - 24);
-  p.text(middle, 2 * row + (known ? 43 : 15), known ? String(day) : "—", known ? ink : "#a9a28e", known ? 112 : 42, "middle", width - 16);
+  p.text(known ? weekday : "—", middle, 0.5 * row + 8, "#fff6ee", 19, "middle", width - 24);
+  p.text(known ? String(day) : "—", middle, 2 * row + (known ? 43 : 15), known ? ink : "#a9a28e", known ? 112 : 42, "middle", width - 16);
   if (known) {
-    p.text(middle, 3.5 * row + 11, monthName, ink, 28, "middle", width - 24);
-    p.text(middle, 4.5 * row + 3, String(year), legend, 19, "middle", width - 24);
+    p.text(monthName, middle, 3.5 * row + 11, ink, 28, "middle", width - 24);
+    p.text(String(year), middle, 4.5 * row + 3, legend, 19, "middle", width - 24);
   }
   p.well(0, watch, width, height - watch);
-  if (!known) return p.text(middle, (watch + height) / 2 + 15, "—", dim, 42, "middle");
-  p.text(middle, 6.4 * row + 29, `${two(hour)}:${two(minute)}`, mint, 80, "middle", width - 16);
-  p.text(middle, 8.1 * row + 16, two(second), mint, 44, "middle");
+  if (!known) return p.text("—", middle, (watch + height) / 2 + 15, dim, 42, "middle");
+  p.text(`${two(hour)}:${two(minute)}`, middle, 6.4 * row + 29, mint, 80, "middle", width - 16);
+  p.text(two(second), middle, 8.1 * row + 16, mint, 44, "middle");
 });
 
 export default {

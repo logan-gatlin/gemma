@@ -32,7 +32,7 @@ function rangeOf(depth, far) {
 
 function gauge(p, depth, camera) {
   p.well(0, 0, pane, line);
-  const { mint, low, dim } = instruments, word = (text, color) => p.text(pane - 12, line / 2 + 5, text, color, 14, "end", pane - 24);
+  const { mint, low, dim } = instruments, word = (text, color) => p.text(text, pane - 12, line / 2 + 5, color, 14, "end", pane - 24);
   if (!depth || !camera) return word("—", dim);
   const range = rangeOf(depth, camera.far);
   if (!range) return;
@@ -86,7 +86,7 @@ export default {
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
         const things = context.output("objectMap") && ports.objects.value, count = things?.points ? things.length : things?.filter(Boolean).length;
-        p.text(pane - 12, line / 2 + 5, count ? plural(count, things.points ? "dot" : "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
+        p.text(count ? plural(count, things.points ? "dot" : "object") : "—", pane - 12, line / 2 + 5, count ? instruments.mint : instruments.dim, 14, "end");
       }), { output: "objectMap" }),
       ui.select("resolution", { options: Object.keys(resolutions), label: "Resolution" }),
     ];

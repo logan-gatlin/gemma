@@ -80,8 +80,8 @@ function register({ a, b, sign = "", alone, typed, result, fault }) {
     show(a, first);
     if (!alone && !typed) show(b, second);
     const caret = sign === "^";
-    p.text(12, (alone ? first : second) + (caret ? 11 : 6), sign, amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
-    if (fault) p.text(right, total + 5, fault, red, 14, "end", right - 12);
+    p.text(sign, 12, (alone ? first : second) + (caret ? 11 : 6), amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
+    if (fault) p.text(fault, right, total + 5, red, 14, "end", right - 12);
     else if (typeof result === "function") wave(result, total, 38, 2);
     else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, color: mint });
     const shut = instruments.travel("shutter", alone ? 32 : 0);

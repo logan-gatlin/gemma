@@ -127,9 +127,9 @@ export default {
       p.guide(lines(map, ([x, y], age) => back(age).map((n, i) => n + [x * w, y * h][i])), mint, 1.2);
       const color = locked ? mint : amber, far = part * hypot(...way), aside = (along, out) => corner(0).map((n, i) => n + ahead[i] * along + [-ahead[1], ahead[0]][i] * out);
       for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
-      p.span(aside(0, 8), aside(far, 8), color);
+      p.span(...aside(0, 8), ...aside(far, 8), color);
       pin(p, knob, { locked, dot: amber });
-      p.text(12, well.height - 9, `${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, every ${time(report.every)}`, low, 11, "start", well.width - 24);
+      p.text(`${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, every ${time(report.every)}`, 12, well.height - 9, low, 11, "start", well.width - 24);
     });
     return [
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })

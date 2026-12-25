@@ -6,7 +6,7 @@ function plot(angle, speed) {
   return instruments.screen(110, ({ graticule, trace, lamp, note, text, width, height }) => {
     const left = 8, right = width - 8, floor = height - 20, top = 8;
     graticule(left, top, right, floor, 10, 5);
-    text(right, height - 6, `${wide} m`, instruments.low, 11, "end");
+    text(`${wide} m`, right, height - 6, instruments.low, 11, "end");
     if (angle === null || speed === null) return note("—");
     const turn = (angle * Math.PI) / 180, time = (2 * speed * Math.sin(turn)) / gravity;
     const places = Array.from({ length: 41 }, (_, i) => {
@@ -15,7 +15,7 @@ function plot(angle, speed) {
       return [left + ((right - left) * x) / wide, floor - ((floor - top) * y) / high];
     });
     trace(gp.trail(places), instruments.mint);
-    lamp(...places.at(-1), true, 4, instruments.amber);
+    lamp(true, ...places.at(-1), 4, instruments.amber);
   });
 }
 

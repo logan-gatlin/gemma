@@ -39,7 +39,7 @@ function scope(history, input, output, mode) {
       if (marks) p.draw.path(marks, { fill: amber });
       p.path("M9 53h7v-11h7M12.5 48.5l3.5-3.5 3.5 3.5", amber, 1.7);
     }
-    const print = (at, label, align) => p.text(at, 106, label, low, 11, align, 38, false);
+    const print = (at, label, align) => p.text(label, at, 106, low, 11, align, 38, false);
     print(left, `−${span}s`, "start");
     print((left + right) / 2, `−${span / 2}s`, "middle");
     print(right, "Now", "end");

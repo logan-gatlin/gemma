@@ -4,10 +4,10 @@ function reels() {
   function reelFoot(p, { width, base, seconds, at }) {
     if (seconds === undefined) return;
     const { low } = instruments, length = clockText(seconds, 1), end = width - rim - 11 * instruments.measure("/" + length) - 6;
-    p.text(width - rim, base, length, low, 11, "end");
+    p.text(length, width - rim, base, low, 11, "end");
     if (at === null) return;
-    p.text(end, base, clockText(Math.max(0, Math.min(seconds, at)), 1), chalk, 11, "end");
-    p.text(end + 3, base, "/", low, 11, "start");
+    p.text(clockText(Math.max(0, Math.min(seconds, at)), 1), end, base, chalk, 11, "end");
+    p.text("/", end + 3, base, low, 11, "start");
   }
 
   function recordKey(p, x, y, on, down) {

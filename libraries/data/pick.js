@@ -44,7 +44,7 @@ function preview(data, path, tint) {
 function swatches(p, shades, x, y, room, way = -1) {
   const wide = 20, pitch = wide + 3, some = shades.slice(0, Math.max(1, Math.min(8, Math.floor((room + 3) / pitch))));
   if (way < 0) x -= some.length * pitch - 3;
-  some.forEach((shade, i) => shade ? p.swatch(shade, x + i * pitch, y - 6, wide, 12) : p.text(x + i * pitch + wide / 2, y + 4, "—", instruments.dim, 12, "middle"));
+  some.forEach((shade, i) => shade ? p.swatch(shade, x + i * pitch, y - 6, wide, 12) : p.text("—", x + i * pitch + wide / 2, y + 4, instruments.dim, 12, "middle"));
 }
 
 function share(name, words, room) {
@@ -106,17 +106,17 @@ export default {
       p.well(0, bar + 3, width, glass);
       if (deep) p.path("M17 9l-5 5 5 5", amber, 2.2);
       const size = data === null ? "" : measure(whole, seen.steps?.length), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - 48;
-      if (data !== null && !deep) p.lamp(16, bar / 2, everything, 4, amber);
-      if (data !== null) p.text(28, 18.5, deep ? route(seen.place, 13, room) : "Everything", everything && !deep ? "#ffffff" : low, 13, "start", room);
-      p.text(width - 12, 18.5, size, mint, 13, "end", taken);
+      if (data !== null && !deep) p.lamp(everything, 16, bar / 2, 4, amber);
+      if (data !== null) p.text(deep ? route(seen.place, 13, room) : "Everything", 28, 18.5, everything && !deep ? "#ffffff" : low, 13, "start", room);
+      p.text(size, width - 12, 18.5, mint, 13, "end", taken);
       p.note(!count && "—", { y: bar + 3 + glass / 2 });
       for (const { step, y, picked, words = "", number, inner, nested, shades } of shown) {
         const base = y + 15.5, end = right - (inner ? 16 : 2), name = String(step).slice(0, 80), part = share(name, words, end - 28);
-        p.lamp(16, y + 11, picked, 4, amber);
-        p.text(28, base, name, picked ? "#ffffff" : low, 13, "start", part - 8);
+        p.lamp(picked, 16, y + 11, 4, amber);
+        p.text(name, 28, base, picked ? "#ffffff" : low, 13, "start", part - 8);
         if (shades) swatches(p, shades, end, y + pitch / 2, end - 28 - Math.min(part, 0.45 * end));
         else if (number !== undefined) p.number(number, { x: 28 + part, y: y + pitch / 2, width: end - 28 - part, size: 12.5 });
-        else p.text(end, base, words, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
+        else p.text(words, end, base, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
         if (inner) p.path(`M${right - 9} ${y + 6.5}l4.5 4.5-4.5 4.5`, amber, 2);
       }
       if (most) p.rail(width - lane - 2, bar + 9, 8, glass - 12, rows / count, top / most);
@@ -137,10 +137,10 @@ export default {
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
         p.cross(16, strip / 2 - 1.5, low, 4);
-        p.text(32, 17, route(pick.path, 12, width - 48) || "Everything", low, 12, "start", width - 42);
+        p.text(route(pick.path, 12, width - 48) || "Everything", 32, 17, low, 12, "start", width - 42);
         if (!wrong && value && tint && !tint.lists) return swatches(p, gather(data, pick.path, 9), 32, 29.5, width - 42, 1);
         if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
-        p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
+        p.text(wrong ?? values(value), 32, 34.5, wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
       });
       const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
         .hover(look => look.bg("#ffffff17")).onPress(ui.action("remove", pick.port)));

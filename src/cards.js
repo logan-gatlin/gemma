@@ -3,7 +3,7 @@ export default (api) => {
   const {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, Retold, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
-    reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
+    reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
     pictures, items, Simulation, tidy, sameValue, bulk, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
@@ -128,17 +128,17 @@ export default (api) => {
 
   let asked;
   function checked(id, key, text) {
-    const rule = graph.live.plan.get(id)?.def.rules[key];
+    const step = graph.live.plan.get(id), rule = step && ruleFor(step.def, key, step.variadic);
     if (!rule) return null;
     if (asked?.rule !== rule || asked.value !== text) asked = ask(rule, text);
     return asked.verdict;
   }
 
-  function verdictsOf({ def: { slow }, settings, media }) {
+  function verdictsOf({ def: { slow }, settings, variadic, media }) {
     if (!slow.length) return slow;
     const known = [asked, ...media.verdicts ?? []];
-    return media.verdicts = slow.map(([key, rule]) =>
-      known.find(one => one?.rule === rule && sameValue(one.value, settings[key])) ?? ask(rule, settings[key]));
+    return media.verdicts = slow.flatMap(([key, rule]) => (variadic[key]?.members ?? [key]).filter(name => Object.hasOwn(settings, name)).map(name =>
+      known.find(one => one?.rule === rule && sameValue(one.value, settings[name])) ?? ask(rule, settings[name])));
   }
 
   function refusalOf(step) {
@@ -646,7 +646,7 @@ export default (api) => {
   function describe(step, cache, tick = Math.max(0, graph.live.state.tick), cursor = tick / graph.live.hz, frame, windows, pulled = false, opened = null, asked) {
     if (!step) fail("display", "unknown node");
     const { settings: config, shapes, outputs, bindings } = step;
-    const display = step.def.display ?? (context => toolkit.defaultDisplay(context, key => step.def.rules[key]?.kind ?? step.wants[key], sentence));
+    const display = step.def.display ?? (context => toolkit.defaultDisplay(context, key => ruleFor(step.def, key, step.variadic)?.kind ?? step.wants[key], sentence));
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
