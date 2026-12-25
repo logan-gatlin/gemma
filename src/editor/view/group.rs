@@ -312,9 +312,7 @@ impl Editor {
     }
 
     pub(super) fn chosen(&self, data: CardData<'_>) -> bool {
-        self.marks(data.id, || {
-            self.card_bounds_at(data, self.positions[data.id])
-        })
+        self.marks(data.id, || self.card_bounds(data.id))
     }
 
     pub(super) fn trail(&self, cx: &mut Context<Self>) -> Option<Div> {

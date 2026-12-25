@@ -1,4 +1,4 @@
-const scripts = { "/*": "", "/docs/*": " blob: 'wasm-unsafe-eval'", "/docs/engine/*": " 'unsafe-eval'" };
+const scripts = { "/*": " 'wasm-unsafe-eval'", "/docs/*": " blob: 'wasm-unsafe-eval'", "/docs/engine/*": " 'unsafe-eval'" };
 const policy = more => [
   "default-src 'none'", `script-src 'self'${more}`, "worker-src 'self'", "connect-src 'self'", "img-src 'self' data:", "media-src 'self'", "font-src 'self'",
   "style-src 'self' 'unsafe-inline'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",

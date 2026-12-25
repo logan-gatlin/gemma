@@ -1,5 +1,6 @@
 import { outside } from "./outside.js";
-import { AsyncLocalStorage, Atoms, Buffer, channel, deserialize, makeProcess, path, placed, serialize, sources, stirred } from "./shims.js";
+import { AsyncLocalStorage, Atoms, Buffer, channel, makeProcess, path, realmOf, scopeOf, sources, stirred } from "../../../../page/shims.js";
+import { stand } from "../../../../page/stand.js";
 import { compiled } from "./script.js";
 import { brief, tracer } from "./trace.js";
 
@@ -42,7 +43,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   const process = makeProcess(builtin);
 
   class World {
-    constructor(outer = Object.create(realm)) {
+    constructor(outer = realmOf()) {
       this.outer = outer;
       this.modules = new Map();
       this.words = [];
@@ -102,8 +103,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   const shared = new World(realm);
   const module = name => shared.require("./" + name + ".js", ENGINE + "src/nodes.js").default;
-  const clocks = module("clock")(AsyncLocalStorage);
-  const { Refused, Retold, explain, seconds } = shared.run(ENGINE + "src/telling.js", engine.telling);
+  const clocks = module("clock")(AsyncLocalStorage), telling = module("telling")({ budget: () => 2000, here: () => ENGINE });
 
   const stacked = error => {
     try {
@@ -111,7 +111,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     } catch {}
     return error;
   };
-  const tell = (error, locate) => explain(stacked(error), locate);
+  const tell = (error, locate) => telling.explain(stacked(error), locate);
 
   const homes = new Map();
 
@@ -192,8 +192,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   function helped(url) {
     const file = decodeURIComponent(String(url)).replace(/^file:\/\/\//, "");
     if (!helpers.has(file)) {
-      const world = new World(), [near, far] = channel();
-      world.self = far;
+      const [near, far] = channel(), world = new World(scopeOf(far));
+      world.self = world.outer;
       world.require("./" + path.basename(file), file);
       helpers.set(file, near);
     }
@@ -204,7 +204,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   let begun;
   function instance() {
-    const world = new World(), { outer, around } = world, facts = new Map(), notes = new Map(), ports = [], threads = [];
+    const world = new World(), { outer, around } = world, facts = new Map(), notes = new Map(), ports = [];
     const load = name => world.require("./" + name + ".js", ENGINE + "src/nodes.js").default;
     const api = world.require("@gemma/core", "");
     outer[Symbol.for("gemma.core")] = api;
@@ -212,79 +212,45 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       ports.push(helped(url));
       return ports.at(-1);
     };
-    function spawn(requests) {
-      const thread = instance(), [port, own] = channel(), flag = new Int32Array(1);
-      threads.push(thread);
-      const said = message => {
-        own.postMessage(message);
-        Atoms.store(flag, 0, 1);
-        Atoms.notify(flag, 0);
-      };
-      try {
-        for (const request of [begun, ...requests]) thread.handle(request);
-        thread.serve(own, said);
-      } catch (error) {
-        own.onmessage = () => said({ error: tell(error), fatal: true });
-      }
-      return {
-        port, flag, native: () => false, starved: () => () => 0, take() {},
-        stop() {
-          port.close();
-          thread.close();
-          threads.splice(threads.indexOf(thread), 1);
-        },
-      };
-    }
-    let dispatch;
-    const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: fn => fn(), starved: 0, awaited: null, starving: () => () => 0, beat() {}, again() {} };
-    const probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
-    const sheet = { put: block => block, take: placed, give() {} };
-    const leaves = [];
-    const sharing = {
-      hidden: () => 0, open: () => 0, makeSheet: () => sheet,
-      page: size => ({ file: { bytes: new Uint8Array(size) }, get path() { return leaves.push(this.file.bytes) - 1; } }),
-      read: ({ file, at, size }) => file ? file.bytes.slice(at, at + size) : null,
-      write: ({ file, at, size }, { buffer, byteOffset }) => file.bytes.set(new Uint8Array(buffer, byteOffset, size), at),
-    };
-    const run = fn => {
-      try { return fn(); } finally {
-        watch.node = null;
-        clocks.leave();
-      }
-    };
+    let bench;
     return {
-      facts, notes, threads, around, leaves, windows: new Map(),
-      serve: (port, said) => dispatch(["serve", port, said]),
+      facts, notes, around, windows: new Map(),
+      get threads() { return bench.threads; },
+      get leaves() { return bench.leaves; },
+      ask: request => bench.ask(request),
       close() {
         for (const port of ports) port.close();
-        for (const thread of threads) thread.close();
+        bench?.close();
       },
       handle(request) {
         const [op, arg, , extra] = request;
         if (op === "init") {
           begun = request;
           world.prelude(arg.prelude, api);
-          dispatch = load("nodes")({
-            make: { ...Object.fromEntries(engine.parts.map(([name, file]) => [name, load(file)])), pictures: load("pictures")(2 ** 28) },
-            core: api, lists: load("lists")(), toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
-            watch, serialize, deserialize, probe, clocks, sharing, sheet, explain: tell, graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"), Retold, Refused, seconds, resolve: path => path,
-            disk: { stamp: () => "", look: async () => "" }, defaultHz: arg.defaultHz, programs: around.programs, spawn,
+          bench = stand({
+            load, parts: engine.parts, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, defaultHz: arg.defaultHz,
+            toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
+            graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"),
+            another(requests) {
+              const thread = instance();
+              for (const request of [begun, ...requests]) thread.handle(request);
+              return thread;
+            },
           });
-          run(() => dispatch(["installUi", null, true]));
           return "null";
         }
         if (op === "register") {
-          dispatch(["clearDefinition"]);
+          bench.ask(["clearDefinition"]);
           const file = homes.get(arg) ?? extra ?? arg + ".js";
           world.modules.delete(file);
           const module = world.run(file, request[2]), { default: node } = module;
           const reaches = typeof node?.connect === "function" ? { ...node, connect: reaching({ notes, around }, arg, node) } : node, calls = typeof node?.execute === "function";
           const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted({ notes, around }, arg, file, api, reaches) : calls ? seen(notes, arg, reaches) : reaches };
-          const known = run(() => dispatch(request, watched));
+          const known = bench.ask(request, watched);
           facts.set(arg, JSON.parse(known));
           return known;
         }
-        return run(() => dispatch(request));
+        return bench.ask(request);
       },
     };
   }

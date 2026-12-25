@@ -376,7 +376,6 @@ struct View<'a> {
     closed: &'a Vec<Socket>,
     film: Option<f64>,
     panel: &'a Panel,
-    moving: Option<&'a GroupMove>,
 }
 
 struct Cards<'a> {
@@ -606,17 +605,11 @@ impl History {
                 like.map(|like| &like.parts),
             ),
         };
-        let mut positions = view.positions.clone();
-        for (id, at) in view.moving.iter().flat_map(|group| &group.origins) {
-            if let Some(place) = positions.get_mut(id) {
-                *place = *at;
-            }
-        }
         let still = like.filter(|like| like.origin == self.origin);
         State {
             parts,
             origin: self.origin,
-            positions: share(still.map(|like| &like.positions), &positions),
+            positions: share(still.map(|like| &like.positions), view.positions),
             placed: share(still.map(|like| &like.placed), view.placed),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
             closed: share(like.map(|like| &like.closed), view.closed),

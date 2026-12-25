@@ -593,9 +593,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> bool {
         self.remark = None;
-        if matches!(self.drag, Some(Drag::Move(_))) {
-            self.save_workspace(cx);
-        }
         self.may_close(exit, window, cx)
     }
 }

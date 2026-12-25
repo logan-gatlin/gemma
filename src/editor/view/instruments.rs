@@ -25,7 +25,7 @@ pub(super) fn shadow(scale: f32, depth: f32, blur: f32, color: u32) -> BoxShadow
     }
 }
 
-const CASE_RADIUS: f32 = 16.;
+pub(super) const CASE_RADIUS: f32 = 16.;
 
 pub(super) fn shape(el: Div, inset: f32, scale: f32) -> Div {
     el.rounded(px((CASE_RADIUS - inset) * scale))
@@ -59,6 +59,14 @@ fn cast(scale: f32) -> Vec<BoxShadow> {
     vec![
         shadow(scale, 3., 4., 0x0000009c),
         shadow(scale, 9., 15., 0x00000070),
+    ]
+}
+
+pub(super) fn lifted(scale: f32, height: f32) -> [BoxShadow; 2] {
+    let scale = scale * height;
+    [
+        shadow(scale, 14., 18., 0x00000060),
+        shadow(scale, 34., 56., 0x000000a4),
     ]
 }
 

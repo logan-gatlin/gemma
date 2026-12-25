@@ -60,7 +60,7 @@ impl Editor {
         (sights, beams): (Vec<Sight>, Vec<Beam>),
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> [Div; 2] {
         let pan = cards::whole(self.camera.pan, window);
         let scenery = Scenery {
             pan,
@@ -77,8 +77,9 @@ impl Editor {
         });
         let paper = backdrop.show(same, false);
         let mut old = std::mem::take(&mut self.canvas.cables);
-        let mut prints = vec![];
-        for Wire { to, path, look, .. } in wires.iter().filter(|wire| wire.seen) {
+        let mut decks = [vec![], vec![]];
+        for wire in wires.iter().filter(|wire| wire.seen) {
+            let Wire { to, path, look, .. } = wire;
             let kept = old.remove(to);
             let kept = kept.filter(|cable| Rc::ptr_eq(&cable.path, path) && cable.look == *look);
             let cable = kept.unwrap_or_else(|| {
@@ -89,24 +90,25 @@ impl Editor {
                     print: Rc::new(Print::of(sheet)),
                 }
             });
-            prints.push((cable.print.clone(), pan, Pose::STILL));
+            decks[usize::from(wire.afloat)].push((cable.print.clone(), pan, Pose::STILL));
             self.canvas.cables.insert(to.clone(), cable);
         }
-        let piles = self.canvas.piles.clone();
-        piles.borrow_mut().turn();
-        let cables = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                for (_, corner, _) in &mut prints {
-                    *corner += bounds.origin;
-                }
-                piles.borrow_mut().paint(&prints, window, cx);
-            },
-        );
-        div()
-            .absolute()
-            .size_full()
-            .when(self.film.is_none(), |s| s.child(paper))
-            .child(cables.absolute().size_full())
+        self.canvas.piles.borrow_mut().turn();
+        let [resting, floating] = decks.map(|mut prints| {
+            let piles = self.canvas.piles.clone();
+            let cables = canvas(
+                |_, _, _| (),
+                move |bounds, _, window, cx| {
+                    for (_, corner, _) in &mut prints {
+                        *corner += bounds.origin;
+                    }
+                    piles.borrow_mut().paint(&prints, window, cx);
+                },
+            );
+            cables.absolute().size_full()
+        });
+        let layer = || div().absolute().size_full();
+        let paper = layer().when(self.film.is_none(), |s| s.child(paper));
+        [paper.child(resting), layer().child(floating)]
     }
 }

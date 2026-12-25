@@ -464,7 +464,7 @@ impl Editor {
     }
 
     fn spot(&self, id: &str) -> String {
-        let at = self.positions.get(id).map(|at| self.camera.project(*at));
+        let at = self.seen_at(id).map(|at| self.camera.project(at));
         format!("{id}:{at:?}:{}", self.camera.log_zoom)
     }
 
@@ -845,10 +845,9 @@ impl Editor {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
         let left = editor.clone();
-        let pan = cards::whole(self.camera.pan, window);
-        canvas(
+        let ears = canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| {
+            move |_, _, window, _| {
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
                         let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
@@ -868,20 +867,26 @@ impl Editor {
                         });
                     }
                 });
-                Flow::paint(&lights, bounds.origin + pan, window);
             },
-        )
-        .absolute()
-        .size_full()
+        );
+        self.shine(lights, window)
+            .child(ears.absolute().size_full())
+    }
+
+    fn shine(&self, lights: Vec<Light>, window: &Window) -> gpui::Div {
+        let pan = cards::whole(self.camera.pan, window);
+        let lights = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| Flow::paint(&lights, bounds.origin + pan, window),
+        );
+        let layer = gpui::div().absolute().size_full();
+        layer.child(lights.absolute().size_full())
     }
 
     fn workspace(
         &self,
-        backdrop: Div,
-        lights: Vec<Light>,
-        cards: Vec<AnyElement>,
+        layers: Vec<AnyElement>,
         moving: cables::Moving,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
@@ -890,9 +895,8 @@ impl Editor {
             .h_full()
             .overflow_hidden()
             .child(touchable())
-            .child(backdrop)
-            .child(self.lights(lights, window, cx))
-            .children(cards)
+            .when(self.aloft(), |s| s.cursor(CursorStyle::ClosedHand))
+            .children(layers)
             .child(self.pulse())
             .child(self.held_layer(moving))
             .when_some(self.marquee(), |s, rect| {
@@ -921,7 +925,7 @@ impl Editor {
                 let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
                 this.camera.scroll(this.pointer, e.delta, held, least);
-                this.move_selection();
+                this.carry();
                 this.update_hover();
                 this.redraw(cx);
             }))
@@ -1024,6 +1028,10 @@ impl Render for Editor {
         }
         self.follow_look(opened || framed, cx);
         let viewport = Bounds::new(Pos::default(), view);
+        let flies = self.fly(now);
+        if flies && !self.aloft() {
+            self.update_hover();
+        }
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
         let world = self.camera.unproject_bounds(viewport);
@@ -1062,6 +1070,7 @@ impl Render for Editor {
             let seen = path.visible_in(viewport - self.camera.pan);
             let source = snapshot.routes.source(&wire.from);
             wires.push(Wire {
+                from: wire.from.clone(),
                 to: wire.to.clone(),
                 path,
                 look: Look {
@@ -1073,6 +1082,7 @@ impl Render for Editor {
                 },
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
                 seen,
+                afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
             });
             if seen
                 && !requested.contains(&wire.to.node)
@@ -1082,6 +1092,17 @@ impl Render for Editor {
                 visible.push(source.node.clone());
             }
         }
+        let mut tied = HashSet::new();
+        if plan
+            .cards
+            .iter()
+            .any(|card| self.floats(&self.order[card.card]))
+        {
+            wires.sort_by_key(|wire| wire.afloat);
+            let ends = wires.iter().filter(|wire| wire.afloat);
+            let ends = ends.flat_map(|wire| [wire.from.node.clone(), wire.to.node.clone()]);
+            tied.extend(ends);
+        }
         self.canvas
             .routes()
             .forget(snapshot.graph.connections.len());
@@ -1089,7 +1110,7 @@ impl Render for Editor {
         visible.extend(faced.filter(|id| requested.insert(id.clone())));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
-        if mechanical || guiding || diving {
+        if mechanical || guiding || diving || flies {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
@@ -1111,17 +1132,26 @@ impl Render for Editor {
             self.canvas.beams.wait(now),
         ];
         self.await_label(waits.into_iter().flatten().min(), cx);
-        let backdrop = self.backdrop(&wires, (sights, beams), window, cx);
-        let lights = self.painted(&wires);
+        let [backdrop, raised_cables] = self.backdrop(&wires, (sights, beams), window, cx);
+        let [lights, raised_lights] = self.painted(&wires);
         let layer = (!hidden).then(|| self.panel_layer(view, now, window, cx));
-        let cards = if panel >= 1. {
+        let mut layers = vec![
+            backdrop.into_any_element(),
+            self.lights(lights, window, cx).into_any_element(),
+        ];
+        if panel >= 1. {
             self.rest_cards();
-            vec![]
         } else {
-            self.cards(viewport, ports, window, cx)
-        };
+            let decks = self.cards(viewport, ports, &tied, window, cx);
+            layers.extend(decks.resting);
+            layers.push(raised_cables.into_any_element());
+            layers.push(self.shine(raised_lights, window).into_any_element());
+            layers.push(decks.plugs);
+            layers.push(self.casts(now, window).into_any_element());
+            layers.extend(decks.floating);
+        }
         let ghosts = self.ghosts(cx);
-        let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
+        let workspace = self.workspace(layers, moving, cx);
         let workspace = workspace
             .children(ghosts)
             .children(self.beam_tags(view, cx))

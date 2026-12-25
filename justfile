@@ -84,7 +84,7 @@ test:
       set -e
       cargo fmt --all --check
       bash ui/join.sh
-      bunx --bun oxlint@1.99.0 src libraries release website docs
+      bunx --bun oxlint@1.99.0 src page libraries release website docs
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --all-targets -- -D warnings
       cargo test --locked --all-targets'
@@ -105,6 +105,10 @@ docs: website-engine
 export +args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma export "$@"
+
+page +args: editor
+    #!/usr/bin/env bash
+    exec target/editor/gemma page "$@"
 
 play +args: editor
     #!/usr/bin/env bash

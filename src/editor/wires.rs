@@ -402,7 +402,7 @@ impl Editor {
     pub(super) fn wire_lane(&self, from: &Endpoint, to: &Endpoint) -> Option<Lane> {
         let source = self.try_socket_point(from, false)?;
         let target = self.try_socket_point(to, true)?;
-        let bounds = |id: &str| self.layouts[id].bounds + self.positions[id];
+        let bounds = |id: &str| self.layouts[id].bounds + self.seen_at(id).unwrap_or_default();
         Lane::between(source, target, bounds(&from.node), bounds(&to.node))
     }
 

@@ -82,12 +82,13 @@ pub(super) fn place_in_view(
     if last.x < first.x || last.y < first.y {
         return None;
     }
-    let whole = |at: Pos| at == at.clamp(&first, &last);
     let start = aim.clamp(&first, &last);
-    let reach = (last.x - first.x).max(last.y - first.y);
-    nearest(start, reach, |at| {
-        whole(at) && fits(&[footprint], fixed, at)
-    })
+    let cells = |from: Pixels, to: Pixels| ((to - from) / px(GRID)).round() as i32;
+    let limits = [
+        [cells(start.x, first.x), cells(start.x, last.x)],
+        [cells(start.y, first.y), cells(start.y, last.y)],
+    ];
+    nearest(&[footprint], fixed, start, limits)
 }
 
 fn fits(cards: &[Bounds<Pixels>], fixed: &[Bounds<Pixels>], delta: Pos) -> bool {
@@ -97,27 +98,81 @@ fn fits(cards: &[Bounds<Pixels>], fixed: &[Bounds<Pixels>], delta: Pos) -> bool 
     })
 }
 
-fn nearest(target: Pos, reach: Pixels, suits: impl Fn(Pos) -> bool) -> Option<Pos> {
-    let mut best: Option<(f64, Pos)> = None;
-    for ring in 0.. {
-        let r = ring as f32 * GRID;
-        if px(r) > reach || best.is_some_and(|(far, _)| far <= f64::from(r)) {
-            break;
-        }
-        for offset in 0..=ring {
-            let d = offset as f32 * GRID;
-            let far = f64::from(r).hypot(f64::from(d));
-            if best.is_some_and(|(best, _)| best <= far) {
-                break;
-            }
-            let found = [d, -d]
-                .into_iter()
-                .flat_map(|d| [pos(r, d), pos(-r, d), pos(d, r), pos(d, -r)])
-                .find(|way| suits(target + *way));
-            best = found.map(|way| (far, target + way)).or(best);
+type Cells = [[i32; 2]; 2];
+
+const ENDLESS: Cells = [[i32::MIN, i32::MAX]; 2];
+
+fn blocked(card: Bounds<Pixels>, other: &Bounds<Pixels>) -> Cells {
+    let hair = HAIR / GRID;
+    let span = |before: Pixels, after: Pixels| {
+        [
+            (before / px(GRID) + hair).floor() as i32 + 1,
+            (after / px(GRID) - hair).ceil() as i32 - 1,
+        ]
+    };
+    [
+        span(other.left() - card.right(), other.right() - card.left()),
+        span(other.top() - card.bottom(), other.bottom() - card.top()),
+    ]
+}
+
+fn nearest_within(reach: i32, blocks: &[Cells], limits: &Cells) -> Option<[i32; 2]> {
+    let row = 2 * reach as usize + 2;
+    let mut covers = vec![0_i32; row * row];
+    let index = |x: i32, y: i32| (y + reach) as usize * row + (x + reach) as usize;
+    for block in blocks {
+        let [[left, right], [top, bottom]] =
+            block.map(|[first, last]| [first.max(-reach), last.min(reach) + 1]);
+        if left < right && top < bottom {
+            covers[index(left, top)] += 1;
+            covers[index(right, top)] -= 1;
+            covers[index(left, bottom)] -= 1;
+            covers[index(right, bottom)] += 1;
         }
     }
-    best.map(|(_, at)| at)
+    let mut above = vec![0; row];
+    let mut best = None;
+    for y in -reach..=reach {
+        let mut sum = 0;
+        for x in -reach..=reach {
+            sum += covers[index(x, y)];
+            let covered = &mut above[(x + reach) as usize];
+            *covered += sum;
+            let allowed = |v: i32, [first, last]: [i32; 2]| first <= v && v <= last;
+            if *covered == 0 && allowed(x, limits[0]) && allowed(y, limits[1]) {
+                let far = (x * x + y * y, y.abs() > x.abs(), x < 0, y < 0);
+                if best.is_none_or(|(least, _)| far < least) {
+                    best = Some((far, [x, y]));
+                }
+            }
+        }
+    }
+    best.map(|(_, cell)| cell)
+}
+
+fn nearest(
+    cards: &[Bounds<Pixels>],
+    fixed: &[Bounds<Pixels>],
+    target: Pos,
+    limits: Cells,
+) -> Option<Pos> {
+    let cards = cards.iter().map(|card| *card + target);
+    let pairs = cards.flat_map(|card| fixed.iter().map(move |other| blocked(card, other)));
+    let blocks: Vec<_> = pairs.collect();
+    let whole = limits.as_flattened().iter().map(|edge| edge.unsigned_abs());
+    let whole = whole.max().unwrap_or_default();
+    let mut reach = 16;
+    loop {
+        let all = whole <= reach as u32;
+        let best = nearest_within(reach, &blocks, &limits);
+        if let Some([x, y]) = best.filter(|[x, y]| all || x * x + y * y <= reach * reach) {
+            return Some(target + pos(x as f32 * GRID, y as f32 * GRID));
+        }
+        if all {
+            return None;
+        }
+        reach *= 2;
+    }
 }
 
 pub(super) fn free_position(
@@ -125,40 +180,7 @@ pub(super) fn free_position(
     fixed: &[Bounds<Pixels>],
     target: Pos,
 ) -> Pos {
-    nearest(target, Pixels::MAX, |at| fits(cards, fixed, at)).expect("an endless canvas")
-}
-
-fn slide(cards: &[Bounds<Pixels>], fixed: &[Bounds<Pixels>], target: Pos) -> Pos {
-    if fits(cards, fixed, target) {
-        return target;
-    }
-    let mut moved = Pos::default();
-    for axis in [Axis::Horizontal, Axis::Vertical, Axis::Horizontal] {
-        let mut travel = target.along(axis) - moved.along(axis);
-        if travel == px(0.) {
-            continue;
-        }
-        let cross = axis.invert();
-        for card in cards {
-            let card = *card + moved;
-            for other in fixed {
-                if card.bottom_right().along(cross) <= other.origin.along(cross)
-                    || card.origin.along(cross) >= other.bottom_right().along(cross)
-                {
-                    continue;
-                }
-                let before = other.origin.along(axis) - card.bottom_right().along(axis);
-                let after = other.bottom_right().along(axis) - card.origin.along(axis);
-                if before >= px(0.) {
-                    travel = travel.min((before / GRID).floor() * GRID);
-                } else if after <= px(0.) {
-                    travel = travel.max((after / GRID).ceil() * GRID);
-                }
-            }
-        }
-        moved = moved.apply_along(axis, |v| v + travel);
-    }
-    free_position(cards, fixed, moved)
+    nearest(cards, fixed, target, ENDLESS).expect("an endless canvas")
 }
 
 pub(super) fn part(cards: &[Spot]) -> Vec<Pos> {
@@ -187,45 +209,6 @@ pub(super) fn part(cards: &[Spot]) -> Vec<Pos> {
         settled.push(card);
     }
     ways
-}
-
-pub(super) struct GroupMove {
-    pub anchor: Pos,
-    pub origins: HashMap<String, Pos>,
-}
-
-impl GroupMove {
-    pub fn apply(
-        &self,
-        pointer: Pos,
-        positions: &mut HashMap<String, Pos>,
-        footprint: impl Fn(&str) -> Bounds<Pixels>,
-        fixed: &[Bounds<Pixels>],
-    ) {
-        let target = snap_to_grid(pointer - self.anchor);
-        if target == Pos::default() {
-            for (id, origin) in &self.origins {
-                if let Some(at) = positions.get_mut(id) {
-                    *at = *origin;
-                }
-            }
-            return;
-        }
-        let mut cards = Vec::with_capacity(self.origins.len());
-        let mut current = Pos::default();
-        for (id, origin) in &self.origins {
-            if let Some(&at) = positions.get(id) {
-                current = at - *origin;
-                cards.push(footprint(id) + at);
-            }
-        }
-        let movement = slide(&cards, fixed, target - current);
-        for id in self.origins.keys() {
-            if let Some(at) = positions.get_mut(id) {
-                *at += movement;
-            }
-        }
-    }
 }
 
 impl Editor {
@@ -381,23 +364,6 @@ impl Editor {
         cards.iter().map(Spot::room).collect()
     }
 
-    pub(super) fn move_selection(&mut self) {
-        let Some(Drag::Move(group)) = &self.drag else {
-            return;
-        };
-        let origins = group.origins.iter();
-        let cards = origins.filter_map(|(id, at)| Some(Spot::of(self.layouts.get(id)?, *at)));
-        let cards: Vec<_> = cards.collect();
-        let others = self.others(self.open_group(), |id| group.origins.contains_key(id));
-        let fixed: Vec<_> = others.iter().map(|card| card.room_beside(&cards)).collect();
-        group.apply(
-            self.camera.unproject(self.pointer),
-            &mut self.positions,
-            |id| self.layouts[id].footprint(),
-            &fixed,
-        );
-    }
-
     pub(super) fn aim(&self, aim: Option<Pos>, view: gpui::Size<Pixels>) -> Pos {
         self.camera.unproject(aim.unwrap_or(view.center()))
     }
@@ -528,178 +494,6 @@ mod tests {
     }
 
     #[test]
-    fn drags_cross_obstacles_as_soon_as_the_destination_is_clear() {
-        let obstacle = card(0., 0., 244., 192.).dilate(px(CARD_GAP));
-        for (start, near, far) in [
-            (pos(-440., 44.), pos(-176., 44.), pos(264., 44.)),
-            (pos(440., 44.), pos(264., 44.), pos(-176., 44.)),
-            (pos(22., -440.), pos(22., -132.), pos(22., 220.)),
-            (pos(22., 440.), pos(22., 220.), pos(22., -132.)),
-        ] {
-            let mut positions = HashMap::from([("a".into(), start)]);
-            let group = GroupMove {
-                anchor: start + pos(30., 12.),
-                origins: positions.clone(),
-            };
-            let extent = |_: &str| card(0., 0., 152., 102.);
-            for (target, expected) in [
-                ((near + far) * 0.5, near),
-                (far, far),
-                (far + (near - start), far + (near - start)),
-                (start, start),
-            ] {
-                group.apply(
-                    group.anchor + (target - start),
-                    &mut positions,
-                    extent,
-                    &[obstacle],
-                );
-                assert_eq!(positions["a"], expected);
-                assert!(!obstacle.intersects(&(extent("a") + positions["a"])));
-            }
-        }
-    }
-
-    #[test]
-    fn dragging_past_a_corner_finishes_before_release_at_any_zoom() {
-        let fixed = [card(220., 0., 244., 192.).dilate(px(CARD_GAP))];
-        for log_zoom in [-2., -0.5, 0., 2.] {
-            let camera = Camera {
-                pan: pos(67., -82.),
-                log_zoom,
-            };
-            let mut positions = HashMap::from([("a".into(), Pos::default())]);
-            let group = GroupMove {
-                anchor: pos(32., 16.),
-                origins: positions.clone(),
-            };
-            let extent = |_: &str| card(0., 0., 152., 102.);
-            let pointer = |delta| camera.unproject(camera.project(group.anchor + delta));
-            group.apply(pointer(pos(352., 22.)), &mut positions, extent, &fixed);
-            assert_eq!(positions["a"], pos(44., 22.));
-            for _ in 0..2 {
-                group.apply(pointer(pos(352., 242.)), &mut positions, extent, &fixed);
-                assert_eq!(positions["a"], pos(352., 242.));
-            }
-        }
-    }
-
-    #[test]
-    fn a_group_slides_as_one_and_can_move_into_open_space_again() {
-        let mut positions = HashMap::from([("a".into(), pos(0., 0.)), ("b".into(), pos(0., 220.))]);
-        let group = GroupMove {
-            anchor: pos(30., 12.),
-            origins: positions.clone(),
-        };
-        let extent = |id: &str| {
-            if id == "a" {
-                card(0., 0., 152., 102.)
-            } else {
-                card(0., 0., 244., 180.)
-            }
-        };
-        let fixed = [card(352., 264., 148., 172.).dilate(px(CARD_GAP))];
-        for (target, expected) in [
-            (pos(352., 0.), pos(88., 0.)),
-            (pos(352., 44.), pos(88., 44.)),
-            (pos(352., 44.), pos(88., 44.)),
-            (pos(528., 44.), pos(528., 44.)),
-            (pos(88., -176.), pos(88., -176.)),
-            (pos(352., -176.), pos(352., -176.)),
-        ] {
-            group.apply(group.anchor + target, &mut positions, extent, &fixed);
-            assert_eq!(positions["a"], expected);
-            assert_eq!(positions["b"] - positions["a"], pos(0., 220.));
-            for (id, at) in &positions {
-                assert!(!fixed[0].intersects(&(extent(id) + *at)));
-            }
-        }
-    }
-
-    #[test]
-    fn empty_space_between_selected_cards_is_not_a_solid_obstacle() {
-        let moving = [card(0., 0., 152., 102.), card(0., 330., 152., 102.)];
-        let fixed = [card(198., 154., 244., 130.).dilate(px(CARD_GAP))];
-        assert_eq!(slide(&moving, &fixed, pos(242., 0.)), pos(242., 0.));
-    }
-
-    fn spot(x: f32, y: f32, width: f32, height: f32) -> Spot {
-        Spot {
-            face: card(x, y, width, height),
-            footprint: card(x - 12., y, width + 24., height),
-        }
-    }
-
-    fn drag(start: Spot, others: &[Spot], ways: &[(Pos, Pos)]) {
-        let at = start.face.origin;
-        let fixed: Vec<_> = others.iter().map(|o| o.room_beside(&[start])).collect();
-        let mut positions = HashMap::from([("a".into(), at)]);
-        let group = GroupMove {
-            anchor: at + pos(30., 12.),
-            origins: positions.clone(),
-        };
-        let footprint = |_: &str| start.footprint - at;
-        for (way, expected) in ways {
-            group.apply(group.anchor + *way, &mut positions, footprint, &fixed);
-            assert_eq!(positions["a"] - at, *expected, "{way:?}");
-        }
-    }
-
-    #[test]
-    fn a_click_moves_no_card_however_close_the_others_are() {
-        let start = spot(-40., -100., 344., 132.);
-        for other in [
-            spot(342., -100., 322., 328.),
-            spot(314., -100., 322., 328.),
-            spot(-40., 32., 300., 180.),
-            spot(100., -40., 322., 328.),
-        ] {
-            assert!(start.footprint.intersects(&other.room()));
-            let still = (Pos::default(), Pos::default());
-            let shaken = (pos(3., -2.), Pos::default());
-            drag(start, &[other], &[still, shaken]);
-            drag(start, &[other], &[(pos(0., -660.), pos(0., -660.)), still]);
-        }
-    }
-
-    #[test]
-    fn a_close_card_moves_freely_but_comes_no_closer() {
-        let start = spot(-40., -100., 344., 132.);
-        for x in [342., 314.] {
-            let other = spot(x, -100., 322., 328.);
-            drag(
-                start,
-                &[other],
-                &[
-                    (pos(0., 22.), pos(0., 22.)),
-                    (pos(-22., 0.), pos(-22., 0.)),
-                    (pos(22., 0.), Pos::default()),
-                    (pos(66., 44.), pos(0., 44.)),
-                    (pos(66., -176.), pos(66., -176.)),
-                ],
-            );
-            let (free, close) = (other.room(), other.room_beside(&[start]));
-            assert_eq!(close.top(), free.top());
-            assert_eq!(close.bottom_right(), free.bottom_right());
-        }
-    }
-
-    #[test]
-    fn a_card_that_covers_another_leaves_it_when_it_moves() {
-        let start = spot(0., 0., 244., 192.);
-        let other = spot(100., 60., 244., 192.);
-        assert_eq!(other.room_beside(&[start]), other.room());
-        let mut positions = HashMap::from([("a".into(), Pos::default())]);
-        let group = GroupMove {
-            anchor: Pos::default(),
-            origins: positions.clone(),
-        };
-        let fixed = [other.room_beside(&[start])];
-        group.apply(pos(22., 0.), &mut positions, |_| start.footprint, &fixed);
-        assert!(!other.room().intersects(&(start.footprint + positions["a"])));
-    }
-
-    #[test]
     fn a_new_card_goes_next_to_the_pointer_and_stays_in_the_window() {
         let camera = Camera::default();
         let view = size(px(1180.), px(760.));
@@ -738,8 +532,5 @@ mod tests {
         assert_eq!(at, snap_to_grid(at));
         assert!(fixed.iter().all(|other| !other.intersects(&(new + at))));
         assert_eq!(free_position(&[new], &fixed, at), at);
-        let enlarged = card(220., 66., 244., 260.);
-        let moved = enlarged + slide(&[enlarged], &fixed, pos(22., 0.));
-        assert!(fixed.iter().all(|other| !other.intersects(&moved)));
     }
 }

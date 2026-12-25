@@ -82,6 +82,19 @@ export default (given) => {
     return view ? { json: JSON.stringify([view.width, view.height]), blocks: [view.data] } : "null";
   }
 
+  function hang(id, port, onto, old) {
+    const { samples, observed = samples } = graph.live.state, handle = first(observed.get(id)?.value?.[port]) ?? null;
+    if (handle === old || !handle?.texture) return { handle: null };
+    const { hang, pictureOf } = graphics("pass.js");
+    pictures.enlist(pictureOf(handle).desk);
+    return { handle, ticket: hang(handle, onto) };
+  }
+
+  function faults() {
+    const { samples, observed = samples } = graph.live.state;
+    return Object.fromEntries([...graph.live.plan.keys()].map(id => [id, observed.get(id)?.error ?? faultOf(id)]).filter(([, fault]) => fault));
+  }
+
   function feeders({ plan, speakers }, id, sound) {
     const needed = new Set([id, ...sound ? speakers.map(step => step.id) : []]);
     for (const id of needed) for (const [, from] of plan.get(id)?.wires ?? []) needed.add(from.node);
@@ -422,6 +435,8 @@ export default (given) => {
       }
       case "picture": return picture(arg, config);
       case "photo": return photo(arg, config);
+      case "hang": return hang(arg, config, values, extra);
+      case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg);
       case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":

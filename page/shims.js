@@ -1,6 +1,15 @@
 globalThis.SharedArrayBuffer ??= class extends ArrayBuffer {};
 globalThis.setImmediate ??= (run, ...given) => setTimeout(run, 0, ...given);
 
+const surface = {};
+for (let owner = globalThis; owner && owner !== Object.prototype; owner = Object.getPrototypeOf(owner)) for (const [name, { get, value }] of Object.entries(Object.getOwnPropertyDescriptors(owner))) {
+  if (name === "globalThis" || Object.hasOwn(surface, name)) continue;
+  if (get) surface[name] = { configurable: true, enumerable: true, get: get.bind(globalThis), set(value) { Object.defineProperty(this, name, { value, writable: true, configurable: true, enumerable: true }); } };
+  else if (typeof value === "function" && /^[a-z]/.test(name)) surface[name] = { configurable: true, writable: true, enumerable: true, value: value.bind(globalThis) };
+}
+const ground = Object.create(globalThis, surface);
+export const realmOf = () => Object.create(ground);
+
 const asleep = new Map(), heard = new Set();
 export const Atoms = {
   ...Object.fromEntries(["load", "store", "add", "sub", "exchange", "compareExchange"].map(name => [name, Atomics[name].bind(Atomics)])),
@@ -20,6 +29,21 @@ export const stirred = ms => new Promise(done => {
   heard.add(tell);
 });
 
+const busy = new Set();
+let coming = 0;
+export async function settled(patience = Infinity) {
+  while (coming || busy.size) {
+    if (!busy.size) await null;
+    else if (patience === Infinity) await Promise.allSettled(busy);
+    else {
+      let late;
+      await Promise.race([Promise.allSettled(busy), new Promise(done => { late = setTimeout(done, patience); })]);
+      clearTimeout(late);
+      if (busy.size) busy.clear();
+    }
+  }
+}
+
 class Port {
   #left = [];
   #heard;
@@ -31,7 +55,15 @@ class Port {
   }
   take(data) {
     if (!this.#heard) return this.#left.push(data);
-    queueMicrotask(() => { if (!this.closed) this.#heard({ data }); });
+    coming++;
+    queueMicrotask(() => {
+      coming--;
+      const work = this.closed ? null : this.#heard({ data });
+      if (typeof work?.then !== "function") return;
+      const done = () => busy.delete(work);
+      busy.add(work);
+      work.then(done, done);
+    });
   }
   postMessage(data) { if (!this.closed) this.peer.take(data); }
   addEventListener(name, tell) { if (name === "close") this.closers.push(tell); else if (name === "message") this.onmessage = tell; }
@@ -50,6 +82,10 @@ export function channel() {
   two.peer = one;
   return [one, two];
 }
+export const scopeOf = port => Object.defineProperties(realmOf(), {
+  onmessage: { get: () => port.onmessage, set(heard) { port.onmessage = heard; } },
+  ...Object.fromEntries(["postMessage", "addEventListener", "close"].map(name => [name, { value: port[name].bind(port) }])),
+});
 export const placed = size => ({ file: { bytes: new Uint8Array(size) }, at: 0, size });
 
 export const absent = what => { throw Object.assign(new Error(`This page has no ${what}.`), { code: "ENOENT" }); };
@@ -122,7 +158,7 @@ export class Buffer extends Uint8Array {
   writeUInt32LE(value, at = 0) { new DataView(this.buffer, this.byteOffset).setUint32(at, value, true); }
 }
 
-function hash(bytes) {
+export function hash(bytes) {
   let whole = 0xcbf29ce484222325n;
   for (const byte of typeof bytes === "string" ? encoder.encode(bytes) : new Uint8Array(bytes.buffer ?? bytes, bytes.byteOffset, bytes.byteLength)) whole = BigInt.asUintN(64, (whole ^ BigInt(byte)) * 0x100000001b3n);
   return whole;

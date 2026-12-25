@@ -55,11 +55,9 @@ function orderOf(kit, { device, flags }, count) {
 }
 
 export async function drawMeshes(card, batch, { pictures }, job, targets) {
-  const { device, flags, known, surface, memory, numbers, filtered, look, face, blank, cut, full } = card, kit = kitOf(card);
+  const { device, flags, known, surface, memory, numbers, filtered, look, face, group, blank, cut, full } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE } = flags.GPUBufferUsage;
   const goals = targets.map(({ thing }) => thing), colors = goals.filter(goal => goal.format !== format), early = parts.some(part => "ahead" in part);
-  const group = (layout, resources) =>
-    device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
   const stored = id => {
     const { item, fault = full } = pictures.get(id);
     if (!item) throw fault;
@@ -162,7 +160,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   const own = (format, sampleCount) =>
     shared([format, width, height, sampleCount].join(), () => surface(width, height, format, { sampleCount }));
   const drawn = many ? [await own(colors[0].format, samples)] : colors;
-  const depth = colors.length ? await own(format, samples) : goals[0], level = i => depth.createView({ baseMipLevel: i, mipLevelCount: 1 });
+  const depth = colors.length ? await own(format, samples) : goals[0], level = i => face(depth, i);
   if (early) run(batch.encoder.beginRenderPass({ colorAttachments: [],
     depthStencilAttachment: { view: face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" } }), await stepsOf("ahead"));
   run(batch.encoder.beginRenderPass({

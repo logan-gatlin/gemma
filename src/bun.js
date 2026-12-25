@@ -21,6 +21,7 @@ import makeSharing from "./sharing.js";
 import simulation from "./simulation.js";
 import sound from "./sound.js";
 import steps from "./steps.js";
+import telling from "./telling.js";
 import toolkit from "./ui.js";
 import values from "./values.js";
 import { dlopen } from "bun:ffi";
@@ -181,7 +182,6 @@ const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: 
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
-const LATE = "ERR_SCRIPT_EXECUTION_TIMEOUT";
 function starvation() {
   if (process.platform !== "linux") return () => 0;
   const path = "/proc/thread-self/schedstat", text = Buffer.alloc(64);
@@ -358,7 +358,7 @@ async function handle(request) {
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, lists: lists(), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {
@@ -393,45 +393,16 @@ async function handle(request) {
   return run(() => dispatch(request), own);
 }
 
-class Retold extends Error {
-  constructor(text) {
-    super(text);
-    this.text = text;
-  }
-}
-
-class Refused extends TypeError {}
-
-const moves = [];
-const moved = (path, from, to) => path === from || path.startsWith(from) && /[\\/]/.test(path[from.length]) ? to + path.slice(from.length) : path;
-
-const clean = text => moves.reduce((text, [from, to]) => text.replaceAll(from + sep, to + sep), text).replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
-
-const seconds = ms => Number((ms / 1000).toPrecision(2)) + " s";
 const placeOf = path => resolve(/^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path.trim());
 
 let home;
 const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
+const weaver = { weave: (names, text) => new Function(...names, text) };
+const { LATE, moves, moved, seconds, explain, Retold, Refused } = telling({ budget: () => budget, here });
 
 function toolkitText() {
   const { sources, sourcesContent } = JSON.parse(readFileSync(setup[1].file + ".map", "utf8"));
   return sourcesContent[sources.findIndex(name => name.endsWith("/ui.js"))].split("\n").slice(2).join("\n");
-}
-
-function explain(error, locate = stack => stack) {
-  if (error instanceof Retold) return error.text;
-  if (error?.code === LATE) return `The code took longer than ${seconds(budget)} and was stopped.`;
-  try {
-    const [first] = error?.errors ?? [], place = (first ?? error)?.position;
-    if (place) return clean((first ?? error).message + `\n    at ${place.file}:${place.line}:${place.column}`);
-    const { message, name, stack } = Object(error);
-    const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
-    const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.js"), "ui.js")).split("\n").filter(line => line.startsWith("    at ")) : [];
-    const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
-    return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
-  } catch {
-    return "The code threw something that cannot be read";
-  }
 }
 
 async function* requests() {

@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { whole, isMarked } = api;
+  const { whole, isMarked, weaver } = api;
   const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars = ["number", "string", "boolean"], layouts = new WeakMap();
   const plain = x => {
     const prototype = Object.getPrototypeOf(x);
@@ -137,7 +137,8 @@ export default (api) => {
     }
 
     const row = part(spec);
-    return row && new Function("walk", "plain", `${code.join("\n")}
+    if (!row) return null;
+    const make = weaver.weave(["walk", "plain"], `${code.join("\n")}
       return {
         read(c, i) { const a = c[0][i]; return a === null ? null : ${row.clone("a")}; },
         same(c, i, d, j) { const a = c[0][i], b = d[0][j]; return a === null || b === null ? a === b : ${row.same("a", "b")}; },
@@ -160,7 +161,8 @@ export default (api) => {
           for (let i = from; i < to; i++) { const a = rows[i], b = list[i]; if (a === null || b === null ? a !== b : !(${row.same("a", "b")})) return false; }
           return true;
         },
-      };`)(walk, plain);
+      };`);
+    return make ? make(walk, plain) : weaver.rows({ spec, walk, plain, kindOf, SHORT });
   }
 
   function rowsOf(spec) {

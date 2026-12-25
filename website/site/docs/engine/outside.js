@@ -1,4 +1,4 @@
-import { absent, Bun } from "./shims.js";
+import { absent, Bun } from "../../../../page/shims.js";
 
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 const nowhere = () => Object.assign(new Error("wait"), { code: "EAGAIN" });

@@ -27,14 +27,9 @@ impl Sights {
         self.aim.as_ref().map(|(id, _)| id.as_str())
     }
 
-    fn turn(&mut self, aim: Option<String>, held: bool, now: Instant) {
+    fn turn(&mut self, aim: Option<String>, now: Instant) {
         if self.aim() != aim.as_deref() {
             self.aim = aim.map(|id| (id, now + SOON));
-        }
-        if let Some((_, due)) = &mut self.aim
-            && held
-        {
-            *due = now.min(*due);
         }
         let due = self.aim.as_ref().filter(|(_, due)| *due <= now);
         let due = due.map(|(id, _)| id);
@@ -78,7 +73,7 @@ impl Editor {
         }
         match &self.drag {
             Some(Drag::Control(_) | Drag::Item { .. }) => aim(),
-            Some(Drag::Move(group)) => aim().filter(|id| group.origins.contains_key(id)),
+            Some(Drag::Move(carry)) => aim().filter(|id| !carry.moved && carry.holds(id)),
             Some(Drag::Pan { .. }) | None if self.wire_source.is_none() => {
                 let at = self.camera.unproject(self.pointer);
                 self.node_at(at).map(|(id, _)| id.to_owned())
@@ -101,8 +96,7 @@ impl Editor {
     ) -> Vec<Sight> {
         let aim = self.sighted(window, cx);
         let scale = self.camera.scale();
-        let held = matches!(self.drag, Some(Drag::Move(_)));
-        self.canvas.sights.turn(aim, held, now);
+        self.canvas.sights.turn(aim, now);
         let plan = self.plan();
         let seen = plan
             .cards

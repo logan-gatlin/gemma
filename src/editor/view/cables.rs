@@ -334,9 +334,10 @@ impl Editor {
         let key = |input, e: &'a Endpoint| (input, e.node.as_str(), e.port.as_str());
         let returning = self.cables.returning.iter();
         for release in returning.filter(|release| self.here(&release.from.node)) {
-            let Some(root) = self.anchor_point(&release.from, release.input).or_else(|| {
-                Some(*self.positions.get(&release.from.node)? + release.retired_outlet?)
-            }) else {
+            let Some(root) = self
+                .anchor_point(&release.from, release.input)
+                .or_else(|| Some(self.seen_at(&release.from.node)? + release.retired_outlet?))
+            else {
                 continue;
             };
             if let Some(shoulder) = release.dock(now) {
@@ -359,12 +360,12 @@ impl Editor {
                 continue;
             }
             let (path, loose) = if let Some((unplug, joint)) = release.withdrawing(now)
-                && let Some(position) = self.positions.get(&unplug.target.node)
+                && let Some(position) = self.seen_at(&unplug.target.node)
             {
                 let to = &unplug.target;
                 let socket = self
                     .try_socket_point(to, true)
-                    .unwrap_or(*position + unplug.local);
+                    .unwrap_or(position + unplug.local);
                 let head = Head::straight(socket + pos(joint.shoulder, 0.));
                 let path = self.lead(root, head, release.lane);
                 let mount = Mount::joined(joint, path.plug);

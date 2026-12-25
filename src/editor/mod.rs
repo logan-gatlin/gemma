@@ -1,5 +1,6 @@
 mod buffer;
 mod cable;
+mod carry;
 mod catalog;
 mod clipboard;
 mod controls;
@@ -51,9 +52,10 @@ mod wires;
 mod worker;
 mod workspace;
 mod wrap;
+use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain, stage};
 use layout::CardLayout;
-use placement::GroupMove;
+pub use parcel::amount;
 use plan::{Plan, Tracked};
 use ports::*;
 use view::Change;
@@ -297,7 +299,7 @@ enum Drag {
         initial: Pos,
         press: Pos,
     },
-    Move(GroupMove),
+    Move(Carry),
     Marquee {
         anchor: Pos,
         kept: HashSet<String>,
@@ -387,6 +389,7 @@ pub struct Editor {
     crowded: bool,
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
+    afloat: Tracked<HashMap<String, Flight>>,
     placed: HashMap<String, Pos>,
     order: Tracked<Vec<String>>,
     selected: HashSet<String>,
@@ -606,6 +609,7 @@ impl Editor {
             crowded: false,
             typography: layout::Typography::new(window),
             positions: Default::default(),
+            afloat: Default::default(),
             placed: HashMap::new(),
             order: Default::default(),
             camera: Camera::default(),
@@ -1311,7 +1315,7 @@ impl Editor {
                 continue;
             }
             let id = &self.order[placed.card];
-            let local = p - self.positions[id];
+            let local = p - self.seen_at(id).expect("a card of the plan");
             let card = self.card_data(id);
             let spec = card.spec;
             let layout = &card.layout.ports;
@@ -1373,7 +1377,7 @@ impl Editor {
     }
 
     fn card_bounds(&self, id: &str) -> Bounds<Pixels> {
-        self.card_bounds_at(self.card_data(id), self.positions[id])
+        self.card_bounds_at(self.card_data(id), self.seen_at(id).expect("a card"))
     }
 
     fn card_bounds_at(&self, card: CardData<'_>, position: Pos) -> Bounds<Pixels> {
@@ -1502,10 +1506,10 @@ impl Editor {
     fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {
         let mut ports = self.controls.closed.iter();
         if let Some(at) = ports.position(|port| *port == socket) {
-            self.record_step("open port", None);
+            self.record_step("open port");
             self.controls.closed.remove(at);
         } else {
-            self.record_step("close port", None);
+            self.record_step("close port");
             self.controls.closed.push(socket);
         }
         self.save_workspace(cx);
@@ -1618,18 +1622,10 @@ impl Editor {
                     self.pick_up(source);
                 }
             } else if self.selected.contains(&id)
-                && self.layouts[&id]
-                    .header
-                    .contains(&(p - self.positions[&id]))
+                && let Some(at) = self.seen_at(&id)
+                && self.layouts[&id].header.contains(&(p - at))
             {
-                self.drag = Some(Drag::Move(GroupMove {
-                    anchor: p,
-                    origins: self
-                        .selected
-                        .iter()
-                        .map(|id| (id.clone(), self.positions[id]))
-                        .collect(),
-                }));
+                self.take_hold(id, p);
             }
         } else if let Some(wire) = self.wire_at(e.position).cloned() {
             self.selected.clear();
@@ -1745,7 +1741,7 @@ impl Editor {
                     return;
                 }
             }
-            Some(Drag::Move(_)) => self.move_selection(),
+            Some(Drag::Move(_)) => self.carry(),
             &Some(Drag::Pan { offset, still }) => {
                 let pan = self.pointer - offset * self.camera.scale();
                 if !still || (pan - self.camera.pan).magnitude() >= 4. {
@@ -1810,7 +1806,7 @@ impl Editor {
             let cards = cards.filter(|id| self.here(id) && self.marks(id, || self.card_bounds(id)));
             self.selected = cards.cloned().collect();
         }
-        self.move_selection();
+        self.carry();
         if self.carries() && e.position.y < px(BAR) {
             self.drop_on_bar();
             self.save_workspace(cx);
@@ -1821,8 +1817,8 @@ impl Editor {
             self.hand = None;
             return;
         };
-        if let Drag::Move(group) = &drag {
-            self.record_move(group);
+        if let Drag::Move(carry) = &drag {
+            self.land(carry);
         }
         if matches!(drag, Drag::Move(_) | Drag::Wire { .. }) {
             self.save_workspace(cx);
@@ -2079,45 +2075,6 @@ mod camera_tests {
                     [true, true, false]
                 );
             }
-        }
-    }
-
-    #[test]
-    fn moving_a_selection_preserves_spacing_and_leaves_other_nodes_in_place() {
-        let camera = Camera {
-            pan: pos(35., -62.),
-            log_zoom: -1.,
-        };
-        let mut positions = HashMap::from([
-            ("a".to_owned(), pos(88., 0.)),
-            ("b".to_owned(), pos(-22., 44.)),
-            ("c".to_owned(), pos(308., 110.)),
-        ]);
-        let before = positions.clone();
-        let press = pos(70., 10.);
-        let group = GroupMove {
-            anchor: camera.unproject(press),
-            origins: ["a", "b"].map(|id| (id.to_owned(), positions[id])).into(),
-        };
-        for (delta, snapped) in [
-            (pos(5., -5.), Pos::default()),
-            (pos(-25., 12.), pos(-22., 11.)),
-            (pos(90., -45.), pos(88., -44.)),
-            (Pos::default(), Pos::default()),
-        ] {
-            group.apply(
-                camera.unproject(press + delta),
-                &mut positions,
-                |_| Bounds::new(Pos::default(), size(px(152.), px(102.))),
-                &[],
-            );
-            for id in ["a", "b"] {
-                close(
-                    camera.project(positions[id]),
-                    camera.project(before[id]) + snapped,
-                );
-            }
-            assert_eq!(positions["c"], before["c"]);
         }
     }
 

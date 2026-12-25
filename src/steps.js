@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const {
-    core: { mustMatch }, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
+    core: { mustMatch }, weaver, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler,
   } = api;
@@ -480,7 +480,7 @@ export default (api) => {
 
   const TRACE_SECONDS = 4;
 
-  const items = make.items({ lists, rowsOf, empties, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
+  const items = make.items({ weaver, lists, rowsOf, empties, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
 
   function evaluate(step, raw, old, clock, strict, state) {
     const refused = [], inputs = resolveValues(step, raw, refused);

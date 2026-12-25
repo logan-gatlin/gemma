@@ -1,4 +1,4 @@
-import { webgpu } from "./gpu.js";
+import { webgpu } from "../../../../page/gpu.js";
 import { host } from "./host.js";
 import { width } from "./width.js";
 

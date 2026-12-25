@@ -604,7 +604,7 @@ impl Editor {
 
     pub(super) fn unmount(&mut self, target: &Target, cx: &mut Context<Self>) {
         self.commit_entry();
-        self.record_step("off panel", None);
+        self.record_step("off panel");
         self.panel.take(&target.node, &target.key);
         self.canvas.owe([target.node.clone()]);
         self.save_workspace(cx);
@@ -618,7 +618,7 @@ impl Editor {
         change: impl FnOnce(&mut Panel),
         cx: &mut Context<Self>,
     ) {
-        self.record_step(step, None);
+        self.record_step(step);
         change(&mut self.panel);
         self.canvas.owe([target.node.clone()]);
         self.save_workspace(cx);
@@ -635,7 +635,7 @@ impl Editor {
     }
 
     pub(super) fn tidy_panel(&mut self, cx: &mut Context<Self>) {
-        self.record_step("tidy panel", None);
+        self.record_step("tidy panel");
         let controls = self.panel.controls();
         let rows = controls.map(|control| self.piece_rows(control, control.cell.w));
         let rows: Vec<_> = rows.collect();
@@ -835,7 +835,7 @@ impl Editor {
             return;
         };
         let name = Some(text.trim().to_owned()).filter(|name| !name.is_empty());
-        self.record_step("rename", None);
+        self.record_step("rename");
         if heading {
             self.panel.entitle(zone, name);
         } else {

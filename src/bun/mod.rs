@@ -398,6 +398,10 @@ pub(crate) struct Bun {
     pub core: String,
 }
 
+pub(crate) fn recorded(steps: Vec<Arc<PlanStep>>, hz: u32) -> Vec<u8> {
+    Plan::new(steps, hz, None).request("live", None)
+}
+
 pub fn program(name: &str) -> PathBuf {
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let own = std::env::current_exe().unwrap_or_default();

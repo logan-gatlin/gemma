@@ -1,5 +1,5 @@
 use crate::bun_command;
-use crate::scripts::{Scripts, Texts, embedded_ui, wrapped};
+use crate::scripts::{Scripts, Texts, toolkit};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
@@ -17,14 +17,10 @@ fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
         "core" => "libraries/core/index.js".into(),
         name => format!("src/{name}.js").into(),
     };
-    let toolkit = format!(
-        "export default function (currentMotion\n) {{\n{}\n}}\n",
-        wrapped(embedded_ui())
-    );
     let scripts = engine
         .iter()
         .map(|(name, text)| (place(name), text.clone()));
-    scripts.chain([(place("ui"), toolkit)]).collect()
+    scripts.chain([(place("ui"), toolkit())]).collect()
 }
 
 fn hex(bytes: &[u8]) -> String {

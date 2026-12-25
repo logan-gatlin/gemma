@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { core: { inWords, literal, plural, struct, tuple }, lists, explain, Retold, Refused, make, isSound, locate } = api;
+  const { core: { inWords, literal, plural, struct, tuple }, lists, explain, Retold, Refused, make, isSound, locate, weaver } = api;
   const { LONG } = lists;
 
   function fail(path, message) {
@@ -401,7 +401,7 @@ export default (api) => {
     return numeric.get(spec);
   }
 
-  const { rowsOf, rowsLike } = make.rows({ whole: value => whole(value), isMarked: lists.isMarked });
+  const { rowsOf, rowsLike } = make.rows({ weaver, whole: value => whole(value), isMarked: lists.isMarked });
   function* rowsIn(spec, list) {
     if (spec === "any") yield* [rowsLike(list), rowsOf(spec)];
     for (const part of spec.union ?? (spec.optional ? [spec.optional] : [])) yield* rowsIn(part, list);

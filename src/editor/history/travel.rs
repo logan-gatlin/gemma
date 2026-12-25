@@ -14,16 +14,8 @@ pub(in crate::editor) struct Landing {
 pub(in crate::editor) struct Former(Option<State>);
 
 impl Editor {
-    fn with_history<T>(
-        &mut self,
-        moving: Option<&GroupMove>,
-        act: impl FnOnce(&mut History, &View) -> T,
-    ) -> T {
+    fn with_history<T>(&mut self, act: impl FnOnce(&mut History, &View) -> T) -> T {
         let mut history = std::mem::take(&mut self.history);
-        let held = match &self.drag {
-            Some(Drag::Move(group)) => Some(group),
-            _ => None,
-        };
         let view = View {
             worker: &self.worker,
             positions: &self.positions,
@@ -32,7 +24,6 @@ impl Editor {
             closed: &self.controls.closed,
             film: self.lasting,
             panel: &self.panel,
-            moving: moving.or(held),
         };
         let result = act(&mut history, &view);
         self.history = history;
@@ -45,32 +36,17 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn end_drag(&mut self) -> Option<Drag> {
-        let drag = self.drag.take()?;
-        match &drag {
-            Drag::Move(group) => self.record_move(group),
-            Drag::Control(_) => _ = self.worker.begin_step(),
+    pub(in crate::editor) fn end_drag(&mut self) {
+        match self.drag.take() {
+            Some(Drag::Move(carry)) => self.land(&carry),
+            Some(Drag::Control(_)) => _ = self.worker.begin_step(),
             _ => {}
         }
-        Some(drag)
     }
 
-    pub(in crate::editor) fn record_move(&mut self, group: &GroupMove) {
-        let mut cards = group.origins.iter();
-        if self.hand.take().is_none()
-            && cards.any(|(id, from)| self.positions.get(id).is_some_and(|at| at != from))
-        {
-            self.record_step("move", Some(group));
-        }
-    }
-
-    pub(in crate::editor) fn record_step(
-        &mut self,
-        name: &'static str,
-        moving: Option<&GroupMove>,
-    ) {
+    pub(in crate::editor) fn record_step(&mut self, name: &'static str) {
         let step = self.worker.begin_step();
-        self.with_history(moving, |history, view| {
+        self.with_history(|history, view| {
             let before = history.state(view);
             history.record(step, name, before);
         });
@@ -81,7 +57,7 @@ impl Editor {
         next: &worker::Snapshot,
         code: Option<&Rewrite>,
     ) {
-        self.with_history(None, |history, view| history.record_edit(next, code, view));
+        self.with_history(|history, view| history.record_edit(next, code, view));
     }
 
     pub(in crate::editor) fn record_title(&mut self, from: String, to: String) {
@@ -90,7 +66,7 @@ impl Editor {
             title: Some([to, from]),
             ..Aside::default()
         };
-        self.with_history(None, |history, view| {
+        self.with_history(|history, view| {
             let before = history.state(view);
             history.record_with(step, "rename project", before, aside);
         });
@@ -98,12 +74,12 @@ impl Editor {
 
     pub(in crate::editor) fn before_file(&mut self) -> Former {
         let kept = !self.worker.never_loaded() && self.film.is_none();
-        Former(kept.then(|| self.with_history(None, |history, view| history.state(view))))
+        Former(kept.then(|| self.with_history(|history, view| history.state(view))))
     }
 
     pub(in crate::editor) fn record_file(&mut self, before: Former) {
         let step = self.worker.begin_step();
-        self.with_history(None, |history, view| match before.0 {
+        self.with_history(|history, view| match before.0 {
             None => history.clear(),
             Some(before) if before.same(&history.state(view)) => {}
             Some(before) => history.record(step, "change of the file", before),
@@ -147,7 +123,7 @@ impl Editor {
     pub(in crate::editor) fn depart(&mut self, cx: &mut Context<Self>) {
         self.worker.holds = self.files.renaming();
         while let Some(way) = self.worker.departs() {
-            let goal = self.with_history(None, |history, view| {
+            let goal = self.with_history(|history, view| {
                 let now = history.state(view);
                 history.depart(way, now)
             });
@@ -210,7 +186,7 @@ impl Editor {
         let changed = |id: &String| changes.cards.contains(id) || !known.contains_key(id);
         let held = match &self.drag {
             Some(Drag::Control(drag)) => changed(&drag.gesture.target().node),
-            Some(Drag::Move(group)) => group.origins.keys().any(changed),
+            Some(Drag::Move(carry)) => carry.cards().any(changed),
             _ => false,
         };
         if held {

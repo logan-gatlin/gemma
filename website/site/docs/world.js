@@ -3,7 +3,7 @@ import { Cable, lead } from "./cables.js";
 import { ask, ready } from "./gemma.js";
 import { boundTo, html, make, painter, patch } from "./card.js";
 import { fresh } from "./code.js";
-import { arranged, cabled, frame, NARROW, nested, stacked } from "./floor.js";
+import { arranged, cabled, frame, landing, NARROW, nested, stacked } from "./floor.js";
 import { mapped } from "./json.js";
 import { groupOf } from "./engine/desk.js";
 import { call } from "./live.js";
@@ -28,7 +28,7 @@ const same = (a, b) => a.node === b.node && a.port === b.port;
 export class Floor extends Bench {
   stand() {
     const { root } = this;
-    Object.assign(this, { bed: root.querySelector(".canvas"), fit: root.querySelector(".world"), panes: new Map(), sets: { far: {}, close: {} }, rails: { far: {}, close: {} }, frames: new Map(), groups: [], over: false, wires: {}, spotOf: new Map(), camera: null });
+    Object.assign(this, { bed: root.querySelector(".canvas"), fit: root.querySelector(".world"), panes: new Map(), sets: { far: {}, close: {} }, rails: { far: {}, close: {} }, frames: new Map(), groups: [], over: false, wires: {}, spotOf: new Map(), homes: new Map(), camera: null });
     this.ropes = Object.fromEntries(["far", "close"].map(look => [look, this.fit.querySelector(".cables." + look)]));
     this.front = this.svg.cloneNode();
     this.front.setAttribute("class", "cables front");
@@ -105,7 +105,7 @@ export class Floor extends Bench {
   }
 
   placed() {
-    const { desk } = this, { ids, groups } = desk, asked = groups.length ? {} : this.asked ?? {}, known = ids.filter(id => asked[id]);
+    const { desk } = this, { ids, groups } = desk, asked = groups.length ? {} : this.asked ?? {}, known = ids.filter(id => asked[id] && !this.spotOf.get(id)?.classList.contains("afloat"));
     this.groups = groups;
     if (known.length) {
       const least = [0, 1].map(way => Math.min(...known.map(id => asked[id][way])));
@@ -285,15 +285,19 @@ export class Floor extends Bench {
       const { target, pointerId, clientX, clientY, pointerType } = event;
       if (event.button || event.defaultPrevented || !this.camera || !this.far && target.closest("textarea, input, .jack, .part[data-live], [data-field]")) return;
       const node = pointerType === "mouse" && this.look === "far" && !this.over && !this.groups.length && target.closest(".spot"), from = node ? [...this.places[node.dataset.id]] : [this.camera.x, this.camera.y], snaps = this.look === "close" && !this.near, stops = snaps && this.stops();
+      const home = node && (this.homes.get(node.dataset.id) ?? from);
+      if (node) this.homes.delete(node.dataset.id);
       let was = [event.timeStamp, clientX], speed = 0;
       if (pointerType === "mouse") event.preventDefault();
       const move = event => {
         if (event.pointerId !== pointerId || two) return;
         const way = [event.clientX - clientX, event.clientY - clientY];
+        if (node && !node.classList.contains("lifted") && Math.hypot(...way) < 4) return;
         this.fit.classList.remove("gliding");
         if (node) {
           bed.classList.add("held");
-          this.settled(node.dataset.id, from.map((n, i) => Math.round(n + way[i] / this.scale)));
+          node.classList.add("lifted", "afloat");
+          this.moved(node.dataset.id, from.map((n, i) => n + way[i] / this.scale));
         } else {
           const x = from[0] + way[0], spent = event.timeStamp - was[0];
           if (spent > 0) speed = 0.6 * speed + 0.4 * (event.clientX - was[1]) / spent;
@@ -304,23 +308,47 @@ export class Floor extends Bench {
         }
       };
       const over = event => {
-        if (event.pointerId !== pointerId) return;
+        if (event.type === "keydown" ? event.key !== "Escape" || !node : event.pointerId !== pointerId) return;
         bed.classList.remove("held");
-        for (const [name, tell] of [["pointermove", move], ["pointerup", over], ["pointercancel", over]]) removeEventListener(name, tell);
+        for (const [name, tell] of told) removeEventListener(name, tell);
+        const lifted = node && node.classList.contains("lifted");
+        if (lifted || node && home !== from) this.settled(node.dataset.id, home, lifted && event.type === "pointerup");
         if (snaps && this.camera.x !== from[0]) this.landed(event.timeStamp - was[0] > 80 ? 0 : speed);
       };
-      for (const [name, tell] of [["pointermove", move], ["pointerup", over], ["pointercancel", over]]) addEventListener(name, tell);
+      const told = [["pointermove", move], ["pointerup", over], ["pointercancel", over], ["keydown", over]];
+      for (const [name, tell] of told) addEventListener(name, tell);
     });
   }
 
-  settled(id, place) {
+  moved(id, place) {
     if (!this.desk) return;
     this.sets.far[id] = place;
     const spot = this.spotOf.get(id);
     for (const [i, name] of ["--x", "--y"].entries()) spot.style.setProperty(name, place[i] + "px");
     this.route();
     this.dirty = this.desk.whole = true;
-    this.rewrite(({ layout }) => { (layout.positions ??= {})[id] = place.map((n, way) => n + (this.origin?.[way] ?? 0)); }, ["layout", "positions", id]);
+  }
+
+  settled(id, home, dropped) {
+    if (!this.desk) return;
+    const { homes, places } = this, spot = this.spotOf.get(id), from = places[id], others = [...this.spotOf.keys()].filter(other => other !== id);
+    const place = dropped ? landing(home, this.sizeOf(id), from, others.map(other => [...homes.get(other) ?? places[other], ...this.sizeOf(other)])) : home;
+    const start = performance.now(), span = still.matches ? 0 : 300;
+    homes.set(id, place);
+    spot.classList.remove("lifted");
+    const glide = now => {
+      if (homes.get(id) !== place || !this.spotOf.has(id)) return;
+      const left = span ? (1 - clamp((now - start) / span, 0, 1)) ** 3 : 0;
+      this.moved(id, place.map((n, i) => n + (from[i] - n) * left));
+      if (left) return requestAnimationFrame(glide);
+      homes.delete(id);
+      spot.classList.remove("afloat");
+    };
+    glide(start);
+    if (place === home) return;
+    this.origin ??= [0, 0];
+    this.asked = { ...this.asked, [id]: place.map((n, way) => n + this.origin[way]) };
+    this.rewrite(({ layout }) => { (layout.positions ??= {})[id] = this.asked[id]; }, ["layout", "positions", id]);
   }
 
   rewrite(change, path) {

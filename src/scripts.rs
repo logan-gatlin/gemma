@@ -52,6 +52,7 @@ impl Scripts {
 pub struct Kit {
     pub engine: Texts,
     pub prelude: String,
+    pub page: Texts,
     toolkit: Texts,
     order: Vec<String>,
 }
@@ -103,6 +104,8 @@ impl Kit {
                 kit.prelude = read()?;
             } else if let Some(name) = stem(path, "src") {
                 kit.engine.insert(name, read()?);
+            } else if let Some(name) = stem(path, "page") {
+                kit.page.insert(name, read()?);
             } else if let Some(name) = stem(path, "ui") {
                 kit.toolkit.insert(format!("{name}.js"), read()?);
             }
@@ -152,6 +155,11 @@ pub fn embedded_ui() -> &'static str {
     &SHIPPED
 }
 
+pub fn toolkit() -> String {
+    let ui = wrapped(embedded_ui());
+    format!("export default function (currentMotion\n) {{\n{ui}\n}}\n")
+}
+
 pub fn wrapped(ui: &str) -> String {
     format!("\"use strict\";\n{ui}\nreturn {{ {TOOLKIT} }};")
 }
@@ -175,7 +183,7 @@ mod shipped {
         let root = folders.find(|dir| dir.join("src/bun.js").is_file());
         let root = root.expect("the scripts of the engine");
         let mut code = Code::new();
-        for folder in ["src", "ui", "libraries/core"] {
+        for folder in ["src", "ui", "page", "libraries/core"] {
             let entries = fs::read_dir(root.join(folder)).into_iter().flatten();
             for path in entries.flatten().map(|entry| entry.path()) {
                 if path
@@ -203,12 +211,18 @@ mod shipped {
     struct Engine;
 
     #[derive(RustEmbed)]
+    #[folder = "page/"]
+    #[prefix = "page/"]
+    struct Page;
+
+    #[derive(RustEmbed)]
     #[folder = "ui/"]
     #[prefix = "ui/"]
     struct Toolkit;
 
     pub fn code() -> Code {
         let files = (Engine::iter().map(|name| (Engine::get(&name), name)))
+            .chain(Page::iter().map(|name| (Page::get(&name), name)))
             .chain(Toolkit::iter().map(|name| (Toolkit::get(&name), name)));
         let files =
             files.filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())));

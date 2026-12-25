@@ -621,9 +621,7 @@ impl Editor {
             }
             Some(spec.inputs.len() + spec.variadic.get_index_of(&end.port)?)
         })?;
-        Some(
-            *self.positions.get(&end.node)? + self.layouts.get(&end.node)?.ports.offset(input, row),
-        )
+        Some(self.seen_at(&end.node)? + self.layouts.get(&end.node)?.ports.offset(input, row))
     }
 
     pub(super) fn outlet_point(&self, from: &Endpoint) -> Option<Pos> {
@@ -1061,12 +1059,12 @@ impl Editor {
             let socket = self.socket_point(&wire.to, true);
             let root = self.socket_point(&wire.from, false);
             let retired_outlet = (!source.outputs.contains_key(&wire.from.port))
-                .then(|| root - self.positions[&wire.from.node]);
+                .then(|| root - self.seen_at(&wire.from.node).unwrap_or_default());
             detached |= loose.is_none();
             let spec = next.interfaces.get(&wire.to.node);
             let unplug = spec.filter(|_| loose.is_none()).map(|spec| Unplug {
                 target: wire.to.clone(),
-                local: socket - self.positions[&wire.to.node],
+                local: socket - self.seen_at(&wire.to.node).unwrap_or_default(),
                 reserve: !spec.inputs.contains_key(&wire.to.port),
                 joint,
             });

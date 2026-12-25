@@ -11,6 +11,20 @@ function deepness(ids, cables) {
   };
 }
 
+const GRID = 22, GAP = 20;
+export function landing(from, size, aim, others) {
+  const way = aim.map((n, i) => Math.round((n - from[i]) / GRID));
+  if (!way[0] && !way[1]) return from;
+  const at = cell => cell.map((n, i) => from[i] + (way[i] + n) * GRID);
+  const free = place => others.every(([left, top, wide, high]) => place[0] >= left + wide + GAP || place[0] + size[0] + GAP <= left || place[1] >= top + high + GAP || place[1] + size[1] + GAP <= top);
+  let best, least = Infinity;
+  for (let ring = 0; ring * ring < least; ring++) for (let along = -ring; along <= ring; along++) for (const cell of [[ring, along], [-ring, along], [along, ring], [along, -ring]]) {
+    const far = cell[0] ** 2 + cell[1] ** 2;
+    if (far < least && free(at(cell))) [best, least] = [at(cell), far];
+  }
+  return best;
+}
+
 export function arranged(ids, cables, sizes, { across = 96, down = 44 } = {}) {
   const depth = deepness(ids, cables), feeds = id => feeding(cables, id), grown = [];
   for (const id of ids) (grown[depth(id)] ??= []).push(id);

@@ -33,7 +33,7 @@ impl<T> DerefMut for Tracked<T> {
 
 #[derive(Default, PartialEq)]
 struct Source {
-    edits: [u64; 4],
+    edits: [u64; 5],
     open: Option<String>,
 }
 
@@ -63,6 +63,7 @@ impl Editor {
     pub(super) fn plan(&self) -> Rc<Plan> {
         let edits = [
             self.positions.edits,
+            self.afloat.edits,
             self.layouts.edits,
             self.order.edits,
             self.worker.snapshot.edits,
@@ -79,7 +80,7 @@ impl Editor {
     fn survey(&self, source: Source) -> Plan {
         let cards = self.order.iter().enumerate();
         let cards = cards.filter(|(_, id)| self.here(id)).filter_map(|(i, id)| {
-            let (layout, at) = (self.layouts.get(id)?, *self.positions.get(id)?);
+            let (layout, at) = (self.layouts.get(id)?, self.seen_at(id)?);
             Some(Placed {
                 card: i,
                 extent: layout.bounds + at,
@@ -89,7 +90,10 @@ impl Editor {
         let cables = self.worker.snapshot.graph.connections.iter().enumerate();
         let cables = cables.filter(|(_, wire)| self.here(&wire.to.node));
         let cables = cables.filter_map(|(i, wire)| {
-            let [from, to] = [&wire.from, &wire.to].map(|end| self.card_extent(&end.node));
+            let extent = |end: &Endpoint| {
+                Some(self.layouts.get(&end.node)?.bounds + self.seen_at(&end.node)?)
+            };
+            let [from, to] = [&wire.from, &wire.to].map(extent);
             Some(Strung {
                 wire: i,
                 reach: from?.union(&to?),

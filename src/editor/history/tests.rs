@@ -93,7 +93,6 @@ impl Desk {
             closed: &self.closed,
             film: self.film,
             panel: &self.panel,
-            moving: None,
         };
         act(&mut self.history, &view)
     }

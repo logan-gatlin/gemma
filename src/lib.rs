@@ -12,7 +12,7 @@ mod meter;
 mod patience;
 pub use gemma_shared::profiler;
 pub mod project;
-pub use project::{Project, SHIPPED};
+pub use project::{Project, SHIPPED, libraries};
 mod runtime;
 mod scripts;
 mod shapes;
@@ -32,5 +32,5 @@ pub use runtime::{
     CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata,
     Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
-pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui};
+pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

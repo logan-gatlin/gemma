@@ -7,7 +7,7 @@
     "no-unused-vars": ["error", { "vars": "local", "ignoreRestSiblings": true }]
   },
   "overrides": [
-    { "files": ["website/site/**", "website/make/saved.js"], "env": { "browser": true } },
+    { "files": ["website/site/**", "website/make/saved.js", "page/**"], "env": { "browser": true } },
     { "files": ["target/ui.js"], "globals": { "currentMotion": "readonly", "host": "readonly" } }
   ]
 }

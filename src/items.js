@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks, weaver } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   const scalars = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks = [];
@@ -117,7 +117,7 @@ export default (api) => {
   const all = (list, text) => list.map((name, k) => text(k, JSON.stringify(name))).join("\n");
 
   function recallerOf(ports, shared, names) {
-    return new Function("lists", "shared", "outs", "config", "states", "stale", `
+    return weaver.weave(["lists", "shared", "outs", "config", "states", "stale"], `
       ${all(ports, k => `const { columns: c${k}, read: read${k} } = lists[${k}];`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
       ${all(names, k => `const { columns: o${k}, read: see${k} } = outs[${k}];`)}
@@ -134,7 +134,7 @@ export default (api) => {
   function sweeperOf(ports, shared, names, groups, keeps, turns) {
     const owned = new Set(Object.values(groups).flat()), own = name => `inputs[${JSON.stringify(name)}]`, row = (key, of) => `${JSON.stringify(key)}: ${of},`;
     const whole = !owned.size ? "inputs" : `{ ${[...ports, ...shared].filter(name => !owned.has(name)).map(name => row(name, own(name))).join(" ")} ${Object.entries(groups).map(([key, members]) => row(key, `[${members.map(own)}]`)).join(" ")} }`;
-    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "trail", "depth", "ids", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
+    return weaver.weave(["execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "trail", "depth", "ids", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested"], `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
       ${all(names, k => `const { columns: o${k}, layout: { write: write${k}, move: move${k} } } = outs[${k}], q${k} = past?.[${k}].columns;`)}
@@ -189,8 +189,9 @@ export default (api) => {
       if (!whole[k].has(list)) whole[k].set(list, again(list, wanted[k], true) ?? null);
       return whole[k].get(list);
     }
-    let sweeper, recaller;
     const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
+    const sweeperFor = () => sweeperOf(ports, shared, names, def.names, keeps, def.everyTick), recallerFor = () => recallerOf(ports, shared, names);
+    let [sweeper, recaller] = weaver.all ? [sweeperFor(), recallerFor()] : [];
     return (inputs, clock, previous, draft) => {
       draft.inputs = inputs;
       const old = previous?.state ?? null, known = old?.count ?? 0;
@@ -214,7 +215,7 @@ export default (api) => {
       let direct = plain && lists.every(isPacked), deep = false, since = 0, made, states = null, recall = () => null;
       if (keeps && old?.items) recall = place => place < 0 ? null : old.items[place];
       else if (keeps && old) {
-        recaller ??= recallerOf(ports, shared, names);
+        recaller ??= recallerFor();
         recall = recaller(before.map(readerOf), previous.inputs, past.map(readerOf), previous.config, readerOf(old.states), new Map(old.stale));
       }
 
@@ -331,7 +332,7 @@ export default (api) => {
           only.told = undefined;
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
-        sweeper ??= sweeperOf(ports, shared, names, def.names, keeps, def.everyTick);
+        sweeper ??= sweeperFor();
         const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, spot(depth, null), depth, ids, fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
         if (!settle(def)) spoiled();
         if (only.point) draft.point = only.point;

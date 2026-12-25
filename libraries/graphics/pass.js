@@ -379,6 +379,22 @@ export function pictureOf(handle) {
   return pictures.get(handle);
 }
 
+export function hang(handle, onto) {
+  start();
+  if (Atomics.load(signals, KIND) < 0) throw card.words(note);
+  if (!Atomics.load(signals, KIND) || sent - Atomics.load(signals, DONE) >= ahead) return null;
+  const picture = pictureOf(handle), work = plan(picture);
+  commit(work);
+  const slot = picture.ask(work, { ...picture.shape, onto }, 0);
+  flush();
+  return () => {
+    if (!isDone(slot)) return undefined;
+    const good = finish(slot);
+    if (good) trust(work);
+    return good;
+  };
+}
+
 export const isThere = handle => !!find(pictureOf(handle).id);
 
 export function onTheirWay(handles) {

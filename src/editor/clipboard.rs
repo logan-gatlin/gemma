@@ -2,7 +2,7 @@ use super::{
     catalog::Catalog,
     document::{Document, excerpt},
     guests::Luggage,
-    placement::{GroupMove, Spot, free_position},
+    placement::{Spot, free_position},
     workspace::{Layout, Workspace, with_graph},
     *,
 };
@@ -122,23 +122,10 @@ impl Editor {
         Some(clip)
     }
 
-    pub(super) const fn carries(&self) -> bool {
-        matches!(self.drag, Some(Drag::Move(_)))
-    }
-
     pub(super) fn hand_over(&mut self, cx: &mut Context<Self>) -> Option<Handful> {
-        let Some(Drag::Move(group)) = &self.drag else {
-            return None;
-        };
+        let (block, anchor) = self.held_block()?;
         let clip = self.parcel()?.text().ok()?;
-        let cards = self.groupable();
-        let origins = cards.iter().filter_map(|id| {
-            let at = *group.origins.get(id)?;
-            Some(Spot::of(self.layouts.get(id)?, at).footprint)
-        });
-        let block = origins.reduce(|a, b| a.union(&b))?;
-        let grip = group.anchor - block.origin;
-        self.positions.extend(group.origins.clone());
+        let grip = anchor - block.origin;
         self.drag = None;
         let held = self.empty_hand(cx);
         Some(held.unwrap_or(Handful {
@@ -254,9 +241,8 @@ impl Editor {
         if self.hand.take().is_some() {
             self.drag = None;
             self.settle_cards(self.groupable(), Aim::Hand(Pos::default()));
-        } else if let Some(Drag::Move(group)) = self.drag.take() {
-            self.positions.extend(group.origins);
         }
+        self.drag = None;
     }
 
     fn settle_cards(&mut self, cards: Vec<String>, aim: Aim) {
@@ -305,12 +291,8 @@ impl Editor {
             self.selected_wire = None;
             match aim {
                 Aim::Hand(grip) if held => {
-                    let cards = self.selected.iter();
-                    self.drag = Some(Drag::Move(GroupMove {
-                        anchor: block.origin + way + grip,
-                        origins: cards.map(|id| (id.clone(), self.positions[id])).collect(),
-                    }));
-                    self.move_selection();
+                    let cards = self.selected.clone();
+                    self.put_in_hand(&cards, block.origin + way, grip);
                 }
                 _ => self.reveal(block + way, view),
             }

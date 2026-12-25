@@ -1,4 +1,4 @@
-export default () => {
+export default (weaver) => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, TURNS = 16, GLANCE = 256, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
@@ -57,7 +57,7 @@ export default () => {
     const theirs = place => place.replace("c", "d").replace("[i", "[j");
     const same = ([, place, kind]) => kind === "number" ? `Object.is(${place}, ${theirs(place)})` : `${place} === ${theirs(place)}`;
     const own = name => `const ${fields.map((_, f) => `${name}${f} = ${name}[${f}]`)};`;
-    return new Function("plain", `return {
+    const make = weaver.weave(["plain"], `return {
       read(c, i) { ${own("c")} return ${there} ? ${read} : null; },
       same(c, i, d, j) { ${own("c")} ${own("d")} return ${cells.map(same).join(" && ")}; },
       move(c, i, d, j) { ${own("c")} ${own("d")} ${cells.map(([, place]) => `${place} = ${theirs(place)};`).join(" ")} return ${there}; },
@@ -66,7 +66,8 @@ export default () => {
       open(c, length) { ${own("c")} const list = new Array(length); for (let i = 0; i < length; i++) list[i] = ${there} ? ${read} : null; return list; },
       fill(c, list, skip) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x === null && skip(i)) continue; ${store} } return true; },
       holds(c, list, from = 0, to = list.length) { ${own("c")} for (let i = from; i < to; i++) { const x = list[i]; if (x === null) { if (${there}) return false; continue; } ${equal} } return true; },
-    }`)(plain);
+    }`);
+    return make ? make(plain) : weaver.cells({ fields, cols, loose, plain, sizeOf });
   }
 
   function layoutOf(fields, cols = 0, loose = false) {

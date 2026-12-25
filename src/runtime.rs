@@ -987,6 +987,12 @@ impl Engine {
         })
     }
 
+    pub fn recorded(&mut self, graph: &Graph) -> Result<(Interfaces, Vec<u8>), Error> {
+        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        let plan = crate::bun::recorded(plan, graph.simulation_hz);
+        Ok((resolved.interfaces, plan))
+    }
+
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
         let (resolved, plan) = self.resolve_graph(graph, None)?;
         let resolved = resolved.strict()?;

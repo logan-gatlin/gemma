@@ -4,7 +4,7 @@ import { drawMeshes, nearestLevels } from "./mesh-worker.js";
 import { put, release } from "./shared.js";
 
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
-const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536;
+const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024;
 const depths = { "rgba8unorm-srgb": 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
@@ -41,6 +41,7 @@ const tools = {
   var c = vec4f(0);
   for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
   return apart(c / f32((end.x - start.x) * (end.y - start.y))); }`,
+  hang: "return vec4f(paint(p), saturate(textureLoad(source, p, 0).a)); }",
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
   film: `let tall = 2u * small.y / 3u;
   if (p.y < tall) { return vec4f((16.0 + 219.0 * dot(paint(p), bright)) / 255.0); }
@@ -56,16 +57,26 @@ const tools = {
 
 const full = { message: "There is too little free memory." };
 const storage = { rgba8: "rgba8unorm-srgb", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
-const seen = (thing, view = {}) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view);
-const looks = new WeakMap(), faces = new WeakMap();
+const looks = new WeakMap(), faces = new WeakMap(), marks = new WeakMap(), layouts = new WeakMap(), groups = new Map();
+let marked = 0;
 
 function once(map, thing, make) {
   if (!map.has(thing)) map.set(thing, make());
   return map.get(thing);
 }
 
-const look = thing => once(looks, thing, () => seen(thing));
-const face = thing => once(faces, thing, () => thing.createView());
+const cached = (map, make) => (thing, level = -1) => once(once(map, thing, () => new Map()), level, () => make(thing, level < 0 ? {} : { baseMipLevel: level, mipLevelCount: 1 }));
+const look = cached(looks, (thing, view) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view));
+const face = cached(faces, (thing, view) => thing.createView(view));
+const mark = thing => once(marks, thing, () => ++marked);
+
+function group(owner, resources, layout = owner) {
+  const key = [mark(owner), ...resources.map(resource => resource.buffer ? [mark(resource.buffer), resource.offset, resource.size] : mark(resource))].join();
+  const made = groups.get(key) ?? device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
+  if (!groups.delete(key) && groups.size >= most) groups.delete(groups.keys().next().value);
+  groups.set(key, made);
+  return made;
+}
 
 function tell(cell, value) {
   for (const { signals } of clients) {
@@ -108,6 +119,7 @@ async function open() {
       if (device !== opened) return;
       device = undefined;
       programs.clear();
+      groups.clear();
       free.length = allocated = 0;
       for (const { pictures, signals } of clients) {
         pictures.clear();
@@ -282,17 +294,15 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
 
 function bind(run, program, resources) {
   run.setPipeline(program);
-  run.setBindGroup(0, device.createBindGroup({
-    layout: program.getBindGroupLayout(0), entries: resources.map((resource, binding) => ({ binding, resource })),
-  }));
+  run.setBindGroup(0, group(program, resources, once(layouts, program, () => program.getBindGroupLayout(0))));
 }
 
 const painting = (view, more) => ({ colorAttachments: [{ view, loadOp: "clear", storeOp: "store", ...more }] });
 
-async function convert(batch, name, from, to, views = {}) {
+async function convert(batch, name, from, to, level = 0) {
   const { made } = await tool(name, to.format), room = await numbers(batch, Float32Array.of(to.width, to.height));
-  const run = batch.encoder.beginRenderPass(painting(views.to ? to.createView(views.to) : face(to)));
-  bind(run, made, [views.from ? seen(from, views.from) : look(from), room]);
+  const run = batch.encoder.beginRenderPass(painting(level ? face(to, level) : face(to)));
+  bind(run, made, [level ? look(from, level - 1) : look(from), room]);
   run.draw(3);
   run.end();
 }
@@ -312,8 +322,7 @@ async function filtered(batch, picture) {
     picture.pyramid = await surface(width, height, format, { mips });
     const { thing } = picture.pyramid;
     batch.encoder.copyTextureToTexture({ texture: source }, { texture: thing }, [width, height]);
-    const level = baseMipLevel => ({ baseMipLevel, mipLevelCount: 1 });
-    for (let i = 1; i < mips; i++) await convert(batch, "halve", thing, thing, { from: level(i - 1), to: level(i) });
+    for (let i = 1; i < mips; i++) await convert(batch, "halve", thing, thing, i);
   }
   return picture.pyramid.thing;
 }
@@ -351,7 +360,7 @@ async function draw(batch, client, job, targets) {
   const { width, height, inputs, parts, entry, groups, mipmaps, smooth } = job, { pictures } = client;
   if (parts) {
     for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { mips: job.nearest ? nearestLevels : 1 }));
-    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, cut };
+    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, group, cut };
     return drawMeshes(card, batch, client, job, targets);
   }
   const { made, fault } = await pipeline(job);
@@ -436,10 +445,29 @@ async function copy(batch, { thing }, slot) {
   };
 }
 
-async function read(batch, { pictures }, { id, slot, width, height, format }) {
+async function hang(batch, { thing }, onto, slot) {
+  const { context, format } = onto, { width, height } = thing;
+  const { made } = await tool("hang", format), room = await numbers(batch, Float32Array.of(width, height));
+  return () => {
+    const { canvas } = context;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    if (onto.device !== device) context.configure({ device, format, alphaMode: "premultiplied" });
+    onto.device = device;
+    const encoder = device.createCommandEncoder(), run = encoder.beginRenderPass(painting(context.getCurrentTexture().createView()));
+    bind(run, made, [look(thing), room]);
+    run.draw(3);
+    run.end();
+    device.queue.submit([encoder.finish()]);
+    settle(slot, 1);
+  };
+}
+
+async function read(batch, { pictures }, { id, slot, width, height, format, onto }) {
   const picture = pictures.get(id);
   if (!picture) return () => settle(slot, -4);
   if (picture.fault) return () => settle(slot, -1, picture.fault);
+  if (onto) return hang(batch, picture.item, onto, slot);
   if (!slot.data.length && !slot.place) return () => settle(slot, 1);
   if (!width) return copy(batch, picture.item, slot);
   const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
@@ -474,7 +502,7 @@ function submit({ commands, pages }) {
 function send(batch) {
   submit(batch);
   give(...batch.spent);
-  for (const finish of batch.after) finish();
+  return batch.after.map(finish => finish());
 }
 
 function undo({ pictures }) {
@@ -553,7 +581,7 @@ async function perform(client, message) {
     batch = begin(true);
     await work(batch, client, message);
   }
-  send(batch);
+  return send(batch);
 }
 
 async function judge({ check: code, slot }) {
@@ -571,8 +599,9 @@ const count = () => tell(HELD, Math.round(allocated / MB));
 
 async function answer(client, message) {
   if (client.closed) return;
+  let reads;
   try {
-    await perform(client, message);
+    reads = await perform(client, message);
   } catch (error) {
     for (const { slot } of [...message.spills, ...message.reads])
       if (!Atomics.load(slot.cells, 0)) settle(slot, device ? -1 : -4, error);
@@ -588,10 +617,12 @@ async function answer(client, message) {
   count();
   clearTimeout(resting);
   resting = setTimeout(() => {
+    groups.clear();
     shed(Infinity);
     release(Infinity);
     count();
   }, pause);
+  return reads;
 }
 
 function listen(port) {
@@ -599,8 +630,8 @@ function listen(port) {
   port.onmessage = ({ data }) => {
     if (data.port) return listen(data.port);
     if (!data.signals) {
-      turn = turn.then(() => data.check ? judge(data) : answer(client, data));
-      return;
+      const work = turn = turn.then(() => data.check ? judge(data) : answer(client, data));
+      return work.then(reads => reads && Promise.all(reads));
     }
     Object.assign(client, data);
     ({ card } = data);

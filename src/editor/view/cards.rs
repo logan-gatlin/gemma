@@ -278,6 +278,25 @@ impl Render for Live {
 struct Spot {
     id: String,
     corner: Pos,
+    bare: bool,
+}
+
+#[derive(Default)]
+struct Layer {
+    cards: Vec<AnyElement>,
+    spots: Vec<Spot>,
+}
+
+pub(super) struct Decks {
+    pub resting: Vec<AnyElement>,
+    pub floating: Vec<AnyElement>,
+    pub plugs: AnyElement,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sheets {
+    Whole,
+    Plugs,
 }
 
 enum Drawn {
@@ -288,23 +307,36 @@ enum Drawn {
 fn set(
     editor: &WeakEntity<Editor>,
     spots: Vec<Spot>,
+    sheets: Sheets,
     origin: Pos,
     window: &mut Window,
     cx: &mut App,
 ) -> (Vec<Drawn>, Vec<Hitbox>) {
     let mut covers = vec![];
-    let cards = editor.update(cx, |editor, _| std::mem::take(&mut editor.canvas.cards));
-    let mut cards = cards.unwrap_or_default();
-    let drawn = spots.into_iter().filter_map(|Spot { id, corner }| {
+    let cards = editor.update(cx, |editor, _| {
+        (std::mem::take(&mut editor.canvas.cards), editor.aloft())
+    });
+    let (mut cards, aloft) = cards.unwrap_or_default();
+    let drawn = spots.into_iter().filter_map(|Spot { id, corner, bare }| {
         let shown = cards.get_mut(&id)?;
         let corner = origin + corner;
         let stand = shown.case.stand;
-        if let Some(prints) = shown.prints(editor, &id, window, cx) {
-            let behavior = HitboxBehavior::BlockMouseExceptScroll;
-            covers.push(window.insert_hitbox(Bounds::new(corner, stand.size()), behavior));
+        if let Some(mut prints) = shown.prints(editor, &id, window, cx) {
+            if sheets == Sheets::Plugs {
+                prints.drain(..prints.len() - 1);
+            } else if bare {
+                prints.pop();
+            }
+            if sheets == Sheets::Whole && !aloft {
+                let behavior = HitboxBehavior::BlockMouseExceptScroll;
+                covers.push(window.insert_hitbox(Bounds::new(corner, stand.size()), behavior));
+            }
             let prints = prints.into_iter();
             let prints = prints.map(|(print, pose)| (print, corner, pose));
             return Some(Drawn::Prints(prints.collect()));
+        }
+        if sheets == Sheets::Plugs {
+            return None;
         }
         let (editor, jacks) = (editor.clone(), shown.jacks.clone());
         let key = gpui::SharedString::from(id.clone());
@@ -486,11 +518,13 @@ pub(in crate::editor) enum Change {
 }
 
 pub(super) struct Wire {
+    pub from: Endpoint,
     pub to: Endpoint,
     pub path: Rc<WirePath>,
     pub look: Look,
     pub flow: Flow,
     pub seen: bool,
+    pub afloat: bool,
 }
 
 impl Wire {
@@ -643,15 +677,10 @@ impl Editor {
     }
 
     fn gripped(&self) -> Option<&String> {
-        let Some(Drag::Move(group)) = &self.drag else {
-            return None;
-        };
-        let mut origins = group.origins.iter();
-        let gripped = origins.find(|(id, at)| {
-            let layout = self.layouts.get(*id);
-            layout.is_some_and(|layout| layout.footprint().contains(&(group.anchor - **at)))
-        });
-        gripped.map(|(id, _)| id)
+        match &self.drag {
+            Some(Drag::Move(carry)) => Some(carry.grip()),
+            _ => None,
+        }
     }
 
     pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {
@@ -679,15 +708,18 @@ impl Editor {
         })
     }
 
-    pub(super) fn painted(&mut self, wires: &[Wire]) -> Vec<Light> {
+    pub(super) fn painted(&mut self, wires: &[Wire]) -> [Vec<Light>; 2] {
+        let mut decks = [vec![], vec![]];
         if !self.worker.status.active || !wires.iter().any(Wire::shines) {
-            return vec![];
+            return decks;
         }
         let routes = wires.iter().map(|w| (&w.path, w.look.live));
         self.canvas.lights.update(routes);
         let lit = wires.iter().enumerate().filter(|(_, wire)| wire.shines());
-        let lights = lit.map(|(i, wire)| (wire.flow, self.canvas.lights.along(i)));
-        lights.collect()
+        for (i, wire) in lit {
+            decks[usize::from(wire.afloat)].push((wire.flow, self.canvas.lights.along(i)));
+        }
+        decks
     }
 
     pub(super) fn animation_time(&self) -> f64 {
@@ -722,9 +754,10 @@ impl Editor {
         &mut self,
         viewport: Bounds<Pixels>,
         mut ports: HashMap<String, Ports>,
+        tied: &HashSet<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Decks {
         self.canvas.owed.extend(self.canvas.late.drain());
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
@@ -736,7 +769,8 @@ impl Editor {
         let turns = self.turns(&old, least, now, since + SHARP);
         let mut stale = std::mem::take(&mut self.canvas.stale);
         let mut strained = false;
-        let (mut cards, mut spots) = (vec![], vec![]);
+        let [mut resting, mut floating] = [Layer::default(), Layer::default()];
+        let mut plugs = vec![];
         let mut touched = vec![];
         let flying = self.in_flight().map(str::to_owned);
         let near = self.camera.unproject_bounds(viewport).dilate(Plan::MARGIN);
@@ -793,8 +827,11 @@ impl Editor {
             }
             shown.jacks = jacks;
             let corner = pan + whole(bounds.origin - self.camera.pan, window);
+            let afloat = self.floats(id);
+            let layer = if afloat { &mut floating } else { &mut resting };
             if live {
-                cards.push(self.printed(std::mem::take(&mut spots), cx));
+                let spots = std::mem::take(&mut layer.spots);
+                layer.cards.push(self.printed(spots, Sheets::Whole, cx));
                 let same = clean && !worn && same && before == stand && shown.live.is_some();
                 let slot = shown.live.get_or_insert_with(|| {
                     let editor = cx.weak_entity();
@@ -810,17 +847,21 @@ impl Editor {
                     view.jacks.clone_from(&shown.jacks);
                 });
                 let spot = place(div(), Bounds::new(corner, bounds.size));
-                cards.push(spot.child(slot.show(same, true)).into_any_element());
+                let card = spot.child(slot.show(same, true)).into_any_element();
+                layer.cards.push(card);
             } else {
                 shown.live = None;
-                spots.push(Spot {
+                let bare = !afloat && tied.contains(id);
+                let spot = |id: &String| Spot {
                     id: id.clone(),
                     corner,
-                });
+                    bare,
+                };
+                plugs.extend(bare.then(|| spot(id)));
+                layer.spots.push(spot(id));
             }
             self.canvas.cards.insert(id.clone(), shown);
         }
-        cards.push(self.printed(spots, cx));
         self.canvas.owed.clear();
         self.canvas.all = false;
         self.canvas.touched = touched;
@@ -830,7 +871,41 @@ impl Editor {
         if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        cards
+        let [resting, floating] = [resting, floating].map(|layer| {
+            let mut cards = layer.cards;
+            cards.push(self.printed(layer.spots, Sheets::Whole, cx));
+            cards
+        });
+        Decks {
+            resting,
+            floating,
+            plugs: self.printed(plugs, Sheets::Plugs, cx),
+        }
+    }
+
+    pub(super) fn casts(&self, now: Instant, window: &Window) -> impl IntoElement + use<> {
+        let scale = self.camera.scale();
+        let pan = whole(self.camera.pan, window);
+        let plan = self.plan();
+        let cards = plan.cards.iter().map(|card| &self.order[card.card]);
+        let casts = cards.filter(|id| self.floats(id)).map(|id| {
+            let bounds = self.card_bounds(id);
+            let corner = pan + whole(bounds.origin - self.camera.pan, window);
+            let shadows = instruments::lifted(scale, self.height_of(id, now));
+            (Bounds::new(corner, bounds.size), shadows)
+        });
+        let casts: Vec<_> = casts.collect();
+        canvas(
+            |_, _, _| (),
+            move |room, _, window, _| {
+                let corners = gpui::Corners::all(px(instruments::CASE_RADIUS * scale));
+                for (bounds, shadows) in casts {
+                    window.paint_drop_shadows(bounds + room.origin, corners, &shadows);
+                }
+            },
+        )
+        .absolute()
+        .size_full()
     }
 
     fn turns(
@@ -887,12 +962,13 @@ impl Editor {
     }
 
     pub(super) fn touches(&self, id: &str) -> bool {
-        let local = self.camera.unproject(self.pointer) - self.positions[id];
-        self.layouts[id].footprint().contains(&local)
+        let at = self.camera.unproject(self.pointer);
+        let seen = self.seen_at(id).filter(|_| !self.aloft());
+        seen.is_some_and(|seen| self.layouts[id].footprint().contains(&(at - seen)))
     }
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
-        if self.panel_up() {
+        if self.panel_up() || self.aloft() {
             return false;
         }
         let old = &self.canvas.touched;
@@ -904,11 +980,11 @@ impl Editor {
             .any(|(_, id)| !old.contains(id))
     }
 
-    fn printed(&self, spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
+    fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
         let piles = self.canvas.piles.clone();
         let prints = canvas(
-            move |bounds, window, cx| set(&editor, spots, bounds.origin, window, cx),
+            move |bounds, window, cx| set(&editor, spots, sheets, bounds.origin, window, cx),
             move |_, (drawn, covers), window, cx| {
                 let mut run = vec![];
                 for drawn in drawn {

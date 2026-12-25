@@ -5,6 +5,7 @@ mod icons;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
 mod meter;
+mod page;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;
@@ -112,6 +113,7 @@ fn main() {
             }
         },
         Some("pack") => exit(editor::pack(words)),
+        Some("page") => exit(page::command(words)),
         #[cfg(unix)]
         Some("save") => exit(saver::command()),
         Some("demos") => exit(shot::demos::command(words)),
@@ -123,7 +125,7 @@ fn main() {
         Some("shot") => Shown::Scenes(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [play | pack | profile | export | shot | demos | windows | kinds | version | install | remove]"
+                "Usage: gemma [play | pack | page | profile | export | shot | demos | windows | kinds | version | install | remove]"
             );
             exit(2)
         }
