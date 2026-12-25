@@ -1,13 +1,13 @@
-import { gp, instruments } from "@gemma/core";
+import { clamp, gp, instruments } from "@gemma/core";
 import { hub, pin } from "./board.js";
 
-const { abs, atan2, cos, hypot, max, min, PI, round, sin, sqrt } = Math;
+const { abs, atan2, cos, hypot, max, PI, round, sin, sqrt } = Math;
 const width = 266, height = 154;
 export const middle = [width / 2, height / 2];
 const largest = image => max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
 const armed = (least, most) => ({
-  armOf: (radius, image) => least + (most - least) * sqrt(max(0, min(1, radius / largest(image)))),
-  radiusOf: (long, image) => largest(image) * max(0, min(1, (long - least) / (most - least))) ** 2,
+  armOf: (radius, image) => least + (most - least) * sqrt(clamp(radius / largest(image))),
+  radiusOf: (long, image) => largest(image) * clamp((long - least) / (most - least)) ** 2,
 });
 const beam = armed(0, width / 2 - 14);
 export const lever = armed(16, height / 2 - 14);

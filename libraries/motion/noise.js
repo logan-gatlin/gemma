@@ -1,4 +1,4 @@
-import { input, instruments, literal, number, output, ui, union } from "@gemma/core";
+import { clamp, input, instruments, literal, number, output, ui, union } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { bent, draw } from "./follow.js";
 import { level, smallest, startOf, terrain } from "./terrain.js";
@@ -30,7 +30,7 @@ export default {
       terrain(context, { place: positionOf(place), start, size: size ?? start, detail, seed }),
       ui.number("size", { min: smallest, from: context.ports.size.connected ? undefined : size ?? start }),
       bent("detail", { min: 0, max: 1, format: "percentage" }, (p, plot) =>
-        draw(p, plot, t => perlin([4 + 3 * t], Math.max(0, Math.min(1, plot.value)), 1))),
+        draw(p, plot, t => perlin([4 + 3 * t], clamp(plot.value), 1))),
       ui.number("seed", { format: "integer" }),
     ];
   },

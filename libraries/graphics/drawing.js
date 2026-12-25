@@ -1,4 +1,4 @@
-import { array, choice, number, optional, struct, union, vector } from "@gemma/core";
+import { array, choice, clamp, memo, number, optional, struct, union, vector } from "@gemma/core";
 import { bounds as pathBounds, path, transform as moved } from "./knots.js";
 import { finer } from "./stops.js";
 import { dash, outline } from "./stroke.js";
@@ -19,14 +19,6 @@ const type = struct({
   })),
 }, "drawing");
 export const drawing = () => type;
-
-export const memo = build => {
-  const known = new WeakMap();
-  return key => {
-    if (!known.has(key)) known.set(key, build(key));
-    return known.get(key);
-  };
-};
 
 const { isFrozen } = Object, sure = new WeakSet(), spots = [0, 1, 2, 3, 4, 5];
 const held = (value, keys) => isFrozen(value) && keys.every(key => Object.getOwnPropertyDescriptor(value, key)?.writable === false);
@@ -201,7 +193,7 @@ export function recall(path) {
 }
 
 const svg = { Flat: "butt", Round: "round", Square: "square", Sharp: "miter", Cut: "bevel" };
-export const channel = n => round(255 * max(0, min(1, n)));
+export const channel = n => round(255 * clamp(n));
 const color = paint => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
 
 export function markup({ layers }, { width, height, scale = 1, center = [0, 0], id = "g" }) {

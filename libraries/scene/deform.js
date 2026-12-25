@@ -1,5 +1,4 @@
-import { input, light, output, plural, ui } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { input, light, memo, output, plural, ui } from "@gemma/core";
 import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
 import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
 import { grainOf, moved, originOf, outOf } from "./moved.js";

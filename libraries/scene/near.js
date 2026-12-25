@@ -1,4 +1,4 @@
-import { memo } from "@gemma/graphics/drawing.js";
+import { memo } from "@gemma/core";
 import { computeColumns } from "@gemma/graphics/pass.js";
 import { bindings, each, group, settings, threeOf } from "./on-card.js";
 

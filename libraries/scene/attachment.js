@@ -1,6 +1,6 @@
-import { array, number, struct, transforms, vector, vectors } from "@gemma/core";
+import { array, clamp, memo, number, struct, transforms, vector, vectors } from "@gemma/core";
 import { bounds, dash, drawing, joined, outline, transform } from "@gemma/graphics";
-import { chain, memo, still } from "@gemma/graphics/drawing.js";
+import { chain, still } from "@gemma/graphics/drawing.js";
 import { area, beside, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
@@ -128,7 +128,7 @@ export function nearest({ points, lines, links }, goal, slack = 0) {
     if (links[i]?.inside) return;
     const b = points[(i + 1) % points.length], length = distance(a, b);
     const t = length ? ((goal[0] - a[0]) * (b[0] - a[0]) + (goal[1] - a[1]) * (b[1] - a[1])) / length ** 2 : 0;
-    const point = mix(a, b, max(0, min(1, t))), away = distance(point, goal);
+    const point = mix(a, b, clamp(t)), away = distance(point, goal);
     if (away < best.away - slack) best = { point, away };
   });
   return best;
@@ -148,7 +148,7 @@ export function locate(faces, { face, u, v }) {
     spot = walk(surface, walk(surface, spot, [x, 0]), [0, y]);
   }
   const sheet = sheets[cells[spot.cell].face], [s, t] = spot.point.map((n, i) => n / sheet.size[i]);
-  const held = n => spot.lost ? n : max(0, min(1, n));
+  const held = n => spot.lost ? n : clamp(n);
   return { ...spot, lost: !!spot.lost, face: sheet.id, u: held(s), v: held(t) };
 }
 
@@ -222,7 +222,7 @@ function patches({ cells, own, largest, slack }, spot, reach) {
       if (!(high - low > 1e-9)) return;
       const window = [mix(from, to, low), mix(from, to, high)], [x, y] = minus(window[1], window[0]);
       const t = ((patch.eye[0] - window[0][0]) * x + (patch.eye[1] - window[0][1]) * y) / (x * x + y * y);
-      const away = distance(patch.eye, mix(...window, max(0, min(1, t))));
+      const away = distance(patch.eye, mix(...window, clamp(t)));
       if (away >= reach) return;
       const [a, b, sight] = [...window, patch.eye].map(p => at(link.map, p));
       waiting.push({

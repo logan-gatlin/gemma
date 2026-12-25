@@ -8,6 +8,7 @@ use super::{
     wires::{Lights, Routes},
     *,
 };
+use crate::editor::display::Display;
 use gemma::profiler;
 use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
@@ -16,6 +17,7 @@ use gpui::{
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -126,19 +128,72 @@ impl<V: Render> Slot<V> {
 }
 
 #[derive(Default)]
+pub(super) struct Runs {
+    rests: Vec<u8>,
+    runs: Vec<usize>,
+}
+
+impl Runs {
+    const REST: u8 = 8;
+
+    fn follow(&mut self, changed: &[bool]) -> bool {
+        self.rests.resize(changed.len(), Self::REST);
+        for (rests, changed) in self.rests.iter_mut().zip(changed) {
+            *rests = if *changed { 0 } else { rests.saturating_add(1) };
+        }
+        let runs = self.rests.iter().scan(0, |run, rests| {
+            *run += usize::from((*run % 2 == 1) != (*rests < Self::REST));
+            Some(*run)
+        });
+        let runs = runs.collect();
+        std::mem::replace(&mut self.runs, runs) == self.runs
+    }
+
+    pub(super) fn of(&self, part: usize) -> usize {
+        let run = self.runs.get(part).or(self.runs.last());
+        run.copied().unwrap_or_default()
+    }
+
+    pub(super) fn count(&self) -> usize {
+        self.of(usize::MAX) + 1
+    }
+}
+
+struct Source {
+    display: Arc<Display>,
+    sign: Option<Sign>,
+}
+
+#[derive(Default)]
 struct Shown {
     lit: [bool; 4],
     beam: Option<u32>,
     jacks: Vec<Jack>,
     case: Proof,
-    face: Proof,
+    faces: Vec<Proof>,
     plugs: Proof,
+    source: Option<Source>,
+    runs: Runs,
     live: Option<Slot<Live>>,
 }
 
 impl Shown {
-    fn proofs(&self) -> [&Proof; 3] {
-        [&self.case, &self.face, &self.plugs]
+    fn proofs(&self) -> impl Iterator<Item = &Proof> {
+        [&self.case, &self.plugs].into_iter().chain(&self.faces)
+    }
+
+    fn moving(&self) -> impl Iterator<Item = &Proof> {
+        let first = usize::from(self.faces.len() > 1);
+        self.faces.iter().skip(first).step_by(2)
+    }
+
+    fn keeps(&mut self, now: Option<Source>, spec: &gemma::Interface) -> bool {
+        let old = std::mem::replace(&mut self.source, now);
+        let Some((old, new)) = old.zip(self.source.as_ref()) else {
+            return false;
+        };
+        let same = old.sign == new.sign && old.display.parts == new.display.parts;
+        self.runs.follow(&old.display.changed(&new.display, spec)) && same
     }
 
     fn prints(
@@ -147,8 +202,8 @@ impl Shown {
         id: &str,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<[(Rc<Print>, Pose); 3]> {
-        let mut part = |proof: &mut Proof, cut| {
+    ) -> Option<Vec<(Rc<Print>, Pose)>> {
+        let mut part = |proof: &mut Proof, cut: Cut<'_>| {
             proof.show(window, |size, window| {
                 let _span = profiler::node_span("card: print", id);
                 Print::new(size, window, cx, |cx| {
@@ -157,13 +212,22 @@ impl Shown {
                 })
             })
         };
-        let case = part(&mut self.case, Cut::Case)?;
-        let face = part(&mut self.face, Cut::Face)?;
+        let mut prints = vec![part(&mut self.case, Cut::Case)?];
+        let old = self.faces[0].print.print().cloned();
+        for (run, face) in self.faces.iter_mut().enumerate() {
+            let (runs, seen) = (&self.runs, &Cell::new(0));
+            prints.push(part(face, Cut::Face(Pick { runs, run, seen }))?);
+        }
+        if old.is_none_or(|old| !Rc::ptr_eq(&old, &prints[1].0)) {
+            let source = editor.read_with(cx, |editor, _| editor.source(id));
+            self.source = source.ok().flatten();
+        }
         let (stand, jacks) = (self.plugs.stand, &self.jacks);
         let plugs = self.plugs.show(window, |size, window| {
             Print::new(size, window, cx, |_| Some(plugs(jacks, stand)))
         })?;
-        Some([case, face, plugs])
+        prints.push(plugs);
+        Some(prints)
     }
 }
 
@@ -217,7 +281,7 @@ struct Spot {
 }
 
 enum Drawn {
-    Print(Pos, [(Rc<Print>, Pose); 3]),
+    Print(Pos, Vec<(Rc<Print>, Pose)>),
     Element(AnyElement),
 }
 
@@ -691,11 +755,13 @@ impl Editor {
             let clean = std::mem::replace(&mut shown.lit, lit) == lit && same && !owed;
             let same = shown.jacks == jacks;
             let before = shown.case.stand;
-            for (proof, clean) in [
-                (&mut shown.case, clean),
-                (&mut shown.face, !worn),
-                (&mut shown.plugs, same),
-            ] {
+            let spec = &self.worker.snapshot.interfaces[id];
+            let kept = !worn || shown.keeps(self.source(id), spec) && !owed;
+            shown.faces.resize_with(shown.runs.count(), Proof::default);
+            let faces = shown.faces.iter_mut().enumerate();
+            let faces = faces.map(|(run, face)| (face, !worn || kept && run % 2 == 0));
+            let others = [(&mut shown.case, clean), (&mut shown.plugs, same)];
+            for (proof, clean) in faces.chain(others) {
                 proof.turn(clean, stand, renew);
                 strained |= proof.strained();
             }
@@ -749,18 +815,17 @@ impl Editor {
         sharp: Instant,
     ) -> HashSet<String> {
         let turn = |(id, shown): (&String, &Shown)| {
-            let proofs = shown.proofs();
             let fresh = self.canvas.stale.get(id).map(|since| *since + FRESH);
-            let strained = proofs
-                .iter()
+            let strained = shown
+                .proofs()
                 .any(|proof| proof.strain(self.canvas.scale) > least);
             let until = fresh.into_iter().chain(strained.then_some(sharp)).min()?;
             Some(Turn {
                 id: id.clone(),
                 until,
                 cost: match strained {
-                    true => proofs.iter().map(|proof| proof.cost()).sum(),
-                    false => proofs[1].cost(),
+                    true => shown.proofs().map(Proof::cost).sum(),
+                    false => shown.moving().map(Proof::cost).sum(),
                 },
             })
         };
@@ -787,6 +852,12 @@ impl Editor {
             goes
         });
         due.map(|turn| turn.id).collect()
+    }
+
+    fn source(&self, id: &str) -> Option<Source> {
+        let display = self.worker.previews.displays.get(id)?.clone();
+        let sign = self.sign(id, &self.worker.snapshot.interfaces[id]);
+        Some(Source { display, sign })
     }
 
     fn touches(&self, id: &str) -> bool {
@@ -891,6 +962,24 @@ pub(super) fn place(part: Div, bounds: Bounds<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_face_is_cut_anew_only_when_a_part_starts_to_move_or_has_come_to_rest() {
+        let mut runs = Runs::default();
+        let mut cut = |changed: [bool; 4], times: u8| {
+            let kept = (0..times).filter(|_| runs.follow(&changed)).count();
+            (kept, runs.runs.clone(), runs.count())
+        };
+        let once = cut([false, true, true, false], 1);
+        assert_eq!(once, (0, vec![0, 1, 1, 2], 3));
+        let settled = cut([false, false, true, false], 20);
+        assert_eq!(settled, (19, vec![0, 0, 1, 2], 3));
+        assert_eq!(
+            cut([true, false, false, false], 1),
+            (0, vec![1, 2, 3, 4], 5)
+        );
+        assert_eq!(cut([false; 4], 20), (18, vec![0; 4], 1));
+    }
 
     #[test]
     fn lights_move_only_while_the_simulation_runs() {

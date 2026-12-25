@@ -49,7 +49,7 @@ pub struct Display {
     pub media_error: Option<String>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Control {
     pub key: String,
@@ -94,6 +94,31 @@ impl Display {
 
     pub fn same_layout(&self, other: &Self) -> bool {
         same_layout(&self.widgets, &other.widgets)
+    }
+
+    pub fn changed(&self, next: &Self, spec: &gemma::Interface) -> Vec<bool> {
+        let mut changed = vec![];
+        self.compare(next, spec, (&self.widgets, &next.widgets), &mut changed);
+        changed
+    }
+
+    fn compare(
+        &self,
+        next: &Self,
+        spec: &gemma::Interface,
+        (old, new): (&[Widget], &[Widget]),
+        changed: &mut Vec<bool>,
+    ) {
+        for (a, b) in old.iter().zip(new) {
+            if let Some(parts) = a.parts().zip(b.parts())
+                && !b.unused(spec)
+            {
+                self.compare(next, spec, parts, changed);
+                continue;
+            }
+            let driven = |display: &Self| display.driven.get(b.binding()?).cloned();
+            changed.push(a != b || driven(self) != driven(next));
+        }
     }
 
     pub fn lamps(&self, node: &str) -> Vec<String> {
@@ -218,6 +243,27 @@ impl TryFrom<ImageSpec> for SvgImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_parts_that_look_different_count_as_changed() {
+        let display = |left: &str, right: &str, note: &str| -> Display {
+            let part =
+                |text: &str| json!({"type":"surface","width":9,"height":9,"root":{"text":text}});
+            let row = json!({"type":"row","children":[part(left), part(right)]});
+            let field = json!({"type":"textEditor","binding":"note"});
+            let shown = json!({"widgets":[row, part("same"), field],"driven":{"note":note}});
+            serde_json::from_value(shown).unwrap()
+        };
+        let old = display("1", "2", "a");
+        for (next, expected) in [
+            (display("1", "2", "a"), [false, false, false, false]),
+            (display("1", "3", "a"), [false, true, false, false]),
+            (display("1", "2", "b"), [false, false, false, true]),
+        ] {
+            assert_eq!(old.changed(&next, &gemma::Interface::default()), expected);
+        }
+    }
 
     #[test]
     fn a_picture_keeps_its_pixels_and_must_fill_its_size() {

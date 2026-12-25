@@ -331,6 +331,7 @@ struct CardData<'a> {
     layout: &'a CardLayout,
     scale: f32,
     sign: Option<&'a view::Sign>,
+    pick: Option<view::Pick<'a>>,
 }
 
 impl CardData<'_> {
@@ -1254,6 +1255,7 @@ impl Editor {
             layout: &self.layouts[id],
             scale: self.camera.scale(),
             sign: None,
+            pick: None,
         }
     }
 
@@ -1266,6 +1268,7 @@ impl Editor {
             layout: self.library_layouts.get(kind)?,
             scale: self.camera.scale(),
             sign: None,
+            pick: None,
         })
     }
 

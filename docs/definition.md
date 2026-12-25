@@ -52,8 +52,6 @@ The signs that come with Gemma are drawn on a square of 18 × 18. A line with th
 
 The color of the sign, written as `"#ffb45f"`.
 
-`display` gets it as [`accent`](faces.md) and can use it for its own lamps and lines.
-
 ## All fields
 
 | Field | What it is | Page |

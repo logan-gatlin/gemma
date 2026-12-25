@@ -1,5 +1,4 @@
-import { atMost, createPoints, number, vector } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { atMost, createPoints, memo, number, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { place, placesOf, whole } from "./places.js";
 import { boxAround } from "./moved.js";

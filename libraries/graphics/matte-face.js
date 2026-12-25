@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, ui } from "@gemma/core";
+import { clamp, gp, instruments, mediaError, ui } from "@gemma/core";
 import { absent, widest } from "./matte.js";
 import { offer, work, workHeight } from "./model-card.js";
 
@@ -17,7 +17,7 @@ function hair(from, y, bend, length, reach) {
 }
 
 const band = ui.number("edgeWidth", { format: "percentage", min: 0, max: widest, width: wide, height: 54, inset: 160, sign(p, { value, color }) {
-  const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 72 * Math.min(1, Math.max(0, value) / widest));
+  const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 72 * clamp(value / widest));
   p.draw.rect(left, 5, edge - left, high, { fill: gp.fade(color, 0.3) });
   if (reach) {
     p.path(strands.map(([y, bend, length]) => hair(edge, y, bend, length, reach)).join(""), gp.fade(color, 0.6), 1.5);

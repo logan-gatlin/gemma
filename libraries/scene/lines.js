@@ -1,5 +1,4 @@
-import { createPoints, number } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { createPoints, memo, number } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiedDots, enough, floats, padded, tableOf } from "./dots.js";
 import { linksOnCard, usedOnCard } from "./on-card.js";

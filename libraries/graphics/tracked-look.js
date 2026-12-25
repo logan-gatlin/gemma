@@ -1,9 +1,9 @@
-import { light } from "@gemma/core";
+import { clamp, light } from "@gemma/core";
 import { columnOf } from "./pass.js";
 
 const { ceil, cos, max, min, sin } = Math, slack = 0.2;
 const bytes = Uint8Array.from({ length: 256 }, (_, n) => n);
-const halves = Uint8Array.from(new Float16Array(Uint16Array.from({ length: 65536 }, (_, n) => n).buffer), n => 255 * light.display(max(0, min(1, n || 0))) + 0.5);
+const halves = Uint8Array.from(new Float16Array(Uint16Array.from({ length: 65536 }, (_, n) => n).buffer), n => 255 * light.display(clamp(n || 0)) + 0.5);
 
 export function look(image) {
   const { width, height, format } = image.texture;

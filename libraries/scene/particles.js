@@ -1,4 +1,4 @@
-import { array, atMost, createPoints, input, instruments, literal, number, optional, output, plural, points, transforms, ui, union, vector } from "@gemma/core";
+import { array, atMost, clamp, createPoints, input, instruments, literal, number, optional, output, plural, points, transforms, ui, union, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
@@ -23,7 +23,7 @@ function aim(velocity) {
 function births({ places, rate, duration, velocity, spread, variation, seed }, { serial, owed, time, first = 0 }) {
   const rows = [], at = [], own = { id: [], born: [], duration: [] };
   const position = numbersOf(places, "position"), rotation = numbersOf(places, "rotation"), axes = new Float64Array(9);
-  const { speed, way, side, up } = aim(velocity), least = cos(max(0, min(180, spread)) * PI / 180), varied = max(0, min(1, variation));
+  const { speed, way, side, up } = aim(velocity), least = cos(max(0, min(180, spread)) * PI / 180), varied = clamp(variation);
   for (let i = first; i < floor(owed); i++) {
     const id = serial + i, chance = k => luck(id, k, seed), age = (owed - i - 1) / rate, span = duration * (1 - varied * chance(4));
     if (!(age < span)) continue;

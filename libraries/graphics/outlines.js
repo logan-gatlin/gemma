@@ -3,7 +3,7 @@ import { polyline } from "./knots.js";
 const { PI, abs, atan2, cos, hypot, max, min, sin, tan } = Math;
 const arm = angle => 4 / 3 * tan(angle / 4);
 
-export function rounded(points, radius = 0) {
+function rounded(points, radius = 0) {
   if (!(radius > 0)) return polyline(points, true);
   const n = points.length, knots = [];
   points.forEach(([x, y], i) => {

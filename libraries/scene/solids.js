@@ -1,11 +1,10 @@
-import { vectors } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { memo, transforms, vectors } from "@gemma/core";
 import { createSurface } from "./surface.js";
 import { column, rail } from "./rail.js";
 import { section } from "./section.js";
 import { extent, largest, trace } from "./trace.js";
 
-const { cos, hypot, sin } = Math;
+const { hypot } = Math;
 const lastFace = 2 ** 24;
 const mostVertices = 1.5e6;
 
@@ -138,9 +137,7 @@ export function extrude(section, depth) {
 }
 
 export function rolled({ x, y }, degrees) {
-  const angle = degrees * Math.PI / 180, quarter = Number.isInteger(degrees / 90) ? ((degrees / 90 % 4) + 4) % 4 : null;
-  const c = quarter === null ? cos(angle) : [1, 0, -1, 0][quarter], s = quarter === null ? sin(angle) : [0, 1, 0, -1][quarter];
-  const turn = (x, y) => [c * x - s * y, s * x + c * y], points = Array.from(x, (x, i) => turn(x, y[i]));
+  const [c, s] = transforms.from({ rotation: degrees }).x, turn = (x, y) => [c * x - s * y, s * x + c * y], points = Array.from(x, (x, i) => turn(x, y[i]));
   return { turn, beside: points.map(point => point[0]), above: points.map(point => point[1]) };
 }
 

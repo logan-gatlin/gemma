@@ -1,9 +1,9 @@
-import { createMesh, light, readBuffer, vector } from "@gemma/core";
+import { clamp, createMesh, light, readBuffer, vector } from "@gemma/core";
 import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.js";
 import { standard } from "./shapes.js";
 import { metres, triangles } from "./triangles.js";
 
-const { max, min } = Math;
+const { max } = Math;
 const readers = {
   5120: ["getInt8", 1, 127], 5121: ["getUint8", 1, 255], 5122: ["getInt16", 2, 32767], 5123: ["getUint16", 2, 65535],
   5125: ["getUint32", 4, 1], 5126: ["getFloat32", 4, 1],
@@ -153,7 +153,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
       source === undefined ? null : picture(source + " " + solid, () => fileOf(source), solid),
       old || rough === undefined ? null : average(rough, () => fileOf(rough)),
     ]);
-    const tint = [...[r, g, b].map(n => light.display(max(0, min(1, n)))), solid ? 1 : a];
+    const tint = [...[r, g, b].map(n => light.display(clamp(n))), solid ? 1 : a];
     return {
       art, material: {
         tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image, repeat: true }),
@@ -178,7 +178,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
     const on = column => column && { ...column, index };
     return triangles(index ? index.length : POSITION.data.length / 3, {
       position: on(POSITION), normal: on(NORMAL), uv: uv && { data: turned, width: 2, index },
-      color: COLOR_0 && { data: COLOR_0.data.map((n, i) => i % COLOR_0.width === 3 ? n : light.display(max(0, min(1, n)))), width: COLOR_0.width, index }, point,
+      color: COLOR_0 && { data: COLOR_0.data.map((n, i) => i % COLOR_0.width === 3 ? n : light.display(clamp(n))), width: COLOR_0.width, index }, point,
     });
   };
 

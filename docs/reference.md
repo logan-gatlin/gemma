@@ -30,7 +30,7 @@ now momentOf wrapped
 ## Numbers and lists
 
 ```exports
-clamp rangeOf atMost equalValues withGaps
+clamp rangeOf atMost equalValues withGaps memo
 ```
 
 ## Sentences for faults

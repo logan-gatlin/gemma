@@ -41,7 +41,7 @@ const known = {
 const piece = (file, from, to) => text(file).split(from)[1].split(to)[0];
 const abilities = [...piece("src/steps.js", "const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
 const display = piece("src/cards.js", "const context = Object.freeze({", "cardError = ");
-const shown = ["config", "ports", "outputs", "allOutputs", "accent", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
+const shown = ["config", "ports", "outputs", "allOutputs", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
 
 const listed = contents(pages.get("index")).flatMap(({ pages }) => pages.map(({ slug }) => slug));
 const coming = listed.filter(name => !pages.has(name));

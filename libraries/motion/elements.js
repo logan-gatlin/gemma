@@ -1,7 +1,4 @@
-import { array, number, rangeOf, struct, union, vector } from "@gemma/core";
-
-const point = union(number(), array(number()));
-export const placed = array(union(point, struct({ position: point }, "place")));
+import { rangeOf, struct, union, vector } from "@gemma/core";
 
 const spot = union(vector(2), vector(3));
 export const place = union(spot, struct({ position: spot }, "place"));

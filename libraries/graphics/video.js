@@ -1,4 +1,4 @@
-import { boolean, endings, input, instruments, momentOf, number, output, string, texture, ui, wrapped } from "@gemma/core";
+import { boolean, clamp, endings, input, instruments, momentOf, number, output, string, texture, ui, wrapped } from "@gemma/core";
 
 const width = 266, height = 172, rim = 10, foot = 22;
 const kinds = { filters: [["Films", endings.Films]] };
@@ -36,7 +36,7 @@ export default {
     const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
       instruments.reelFoot(p, { width, base: height - 8, seconds, at });
       if (at === null || !(seconds > 0)) return;
-      const long = width - 2 * rim, part = Math.max(0, Math.min(1, at / seconds)), y = height - foot - 0.5;
+      const long = width - 2 * rim, part = clamp(at / seconds), y = height - foot - 0.5;
       p.line(rim, y, rim + long, y, "#3a4548", 2);
       if (part) p.line(rim, y, rim + long * part, y, instruments[loop ? "amber" : "mint"], 2);
     } });

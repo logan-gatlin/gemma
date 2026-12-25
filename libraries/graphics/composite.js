@@ -1,4 +1,4 @@
-import { choice, input, number, output, texture, ui } from "@gemma/core";
+import { choice, clamp, input, number, output, texture, ui } from "@gemma/core";
 import { monitors } from "./monitor.js";
 import { laid } from "./pixels.js";
 import { pass } from "./shading.js";
@@ -83,7 +83,7 @@ export default {
   execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
     if (opacity === null) return null;
-    return { image: pass({ size: background ?? foreground, inputs: { foreground, background, opacity: Math.max(0, Math.min(1, opacity)) }, code: code(mode) }) };
+    return { image: pass({ size: background ?? foreground, inputs: { foreground, background, opacity: clamp(opacity) }, code: code(mode) }) };
   },
   display(context) {
     const { foreground, background } = context.ports;

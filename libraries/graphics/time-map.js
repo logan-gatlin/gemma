@@ -1,4 +1,4 @@
-import { glance, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
+import { clamp, glance, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pin } from "./board.js";
 import { budget, paintedOf } from "./pass.js";
 import { layered } from "./resample.js";
@@ -101,7 +101,7 @@ export default {
   },
   actions: {
     stretch({ start: { duration }, dx, dy, moved }) {
-      const long = hypot(...way), part = pull => max(0, min(1, share(duration) + pull / long));
+      const long = hypot(...way), part = pull => clamp(share(duration) + pull / long);
       return { duration: moved(duration, (dx * way[0] + dy * way[1]) / long, pull => (201 ** part(pull) - 1) / 20) };
     },
   },

@@ -1,6 +1,5 @@
-import { choice, glance, gp, input, instruments, number, output, texture, ui, union, vector } from "@gemma/core";
+import { choice, glance, gp, input, instruments, memo, number, output, texture, ui, union, vector } from "@gemma/core";
 import { hub, pin } from "./board.js";
-import { memo } from "./drawing.js";
 import { edgeKinds, taps } from "./resample.js";
 import { pass } from "./shading.js";
 

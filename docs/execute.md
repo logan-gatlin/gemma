@@ -153,3 +153,7 @@ Gives the smallest and the largest number of a list, as `[low, high]`.
 ### equalValues(a, b)
 
 Tells whether two values are the same. Lists and objects are compared by what is in them.
+
+### memo(build)
+
+Gives a function that runs `build` once for each object and afterwards gives the same result again.

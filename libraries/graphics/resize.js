@@ -12,7 +12,7 @@ function placed([width, height], [w, h], mode, align) {
   return { size, room, start: room.map((n, i) => round(n * side[i])) };
 }
 
-export function resized(image, wanted, fit, align) {
+function resized(image, wanted, fit, align) {
   const old = pixels(image), { size: length, start } = placed(old, wanted, fit, align);
   return `${old}` === `${wanted}` && `${old}` === `${length}` ? image : resample(image, wanted, { start, length });
 }

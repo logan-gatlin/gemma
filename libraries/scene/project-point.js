@@ -1,5 +1,4 @@
-import { boolean, glance, gp, input, instruments, number, output, readBuffer, texture, ui, vector } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { boolean, glance, gp, input, instruments, memo, number, output, readBuffer, texture, ui, vector } from "@gemma/core";
 import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";

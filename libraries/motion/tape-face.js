@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, instruments, ui } from "@gemma/core";
 import { scaleOf } from "./follow.js";
 
 const glass = 218, side = 255;
@@ -28,7 +28,7 @@ const eject = ({ draw }, x, y, fill) =>
 
 export function deck({ report, error, file, ejects, live, down }) {
   const { mint, red, amber, ivory, low, dim } = instruments, { recording = null, strip = null, cut = null, at = null, seconds, of, full = null } = report ?? {};
-  const on = recording !== null, x = time => left + wide * Math.max(0, Math.min(1, time / seconds));
+  const on = recording !== null, x = time => left + wide * clamp(time / seconds);
   const taken = !error && !on && !!file && strip && cut;
   const panel = instruments.face(width, height, p => {
     p.well(0, 0, glass, height);

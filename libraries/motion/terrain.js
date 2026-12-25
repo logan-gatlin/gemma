@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, instruments, ui } from "@gemma/core";
 import { perlin } from "./perlin.js";
 
 const width = 212, height = 92, middle = width / 2, unit = 48, pitch = 2;
@@ -8,7 +8,7 @@ const y = level => gp.round(bottom - (bottom - top) * level);
 export const smallest = 0.001;
 export const startOf = place => place !== null && typeof place === "object" ? 200 : 1;
 export const level = (place, { size, detail, seed }) =>
-  perlin(place.map(n => n / Math.max(smallest, size)), Math.max(0, Math.min(1, detail)), Math.floor(seed));
+  perlin(place.map(n => n / Math.max(smallest, size)), clamp(detail), Math.floor(seed));
 
 export function terrain(context, { place, start, ...look }) {
   const { face, mint } = instruments, locked = context.ports.place.connected, value = context.outputs.value;

@@ -1,6 +1,5 @@
-import { transforms } from "@gemma/core";
+import { memo, transforms } from "@gemma/core";
 import { bounds, dash, joined, outline } from "@gemma/graphics";
-import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { numbersOf, originOf } from "./moved.js";

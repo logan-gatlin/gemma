@@ -67,7 +67,7 @@ fn disc(icon: Option<&str>, color: u32, size: f32) -> Div {
         .children(blank)
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(in crate::editor) struct Sign {
     name: String,
     icon: Option<String>,

@@ -1,5 +1,4 @@
-import { vectors } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { memo, vectors } from "@gemma/core";
 import { draw, drawn as looks, isThere, onTheirWay } from "@gemma/graphics/pass.js";
 import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";

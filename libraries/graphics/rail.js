@@ -45,11 +45,11 @@ function bar(lay, wide, locked) {
   lay("#66737a", wide * 0.32, -wide * 0.22);
   return ivory;
 }
-export function carriage({ path }, place, way, locked, length = 28, width = 13) {
-  const half = (length - width) / 2, at = spot(place, way);
-  return bar((color, wide, down) => path(`M${at(-half, 0, down)}L${at(half, 0, down)}`, color, wide), width, locked);
+export function carriage({ path }, place, way, locked) {
+  const at = spot(place, way);
+  return bar((color, wide, down) => path(`M${at(-7.5, 0, down)}L${at(7.5, 0, down)}`, color, wide), 13, locked);
 }
-export function clamp({ path }, place, way, locked) {
+export function bracket({ path }, place, way, locked) {
   const at = spot(place, way);
   bar((color, wide, down) => path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, color, wide), 6, locked);
 }

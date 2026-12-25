@@ -167,17 +167,11 @@ class Element {
   minWidth(n) {
     return this.style({ min_size: { width: length(n) } });
   }
-  maxWidth(n) {
-    return this.style({ max_size: { width: length(n) } });
-  }
   padding(x, y = x) {
     return this.style({ padding: edges(x, y) });
   }
   paddingX(n) {
     return this.style({ padding: { left: length(n), right: length(n) } });
-  }
-  margin(x, y = x) {
-    return this.style({ margin: edges(x, y) });
   }
   absolute() {
     return this.style({ position: "Absolute" });
@@ -371,12 +365,11 @@ const gp = Object.freeze({
       throw RangeError("SVG dimensions must be integers from 1 to 1024");
     return new Element({ image: { markup, width, height } }).size(width, height);
   },
-  image(picture, { width, height, density = 2 } = {}) {
+  image(picture, { width, height } = {}) {
     if (!picture?.texture) throw TypeError("Expected a picture");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
-    const fit = (size, room) => Math.max(1, Math.min(2048, size, Math.round(room * density)));
-    const small = shrink(picture, fit(picture.texture.width, width), fit(picture.texture.height, height));
+    const small = shrink(picture, Math.min(picture.texture.width, 2 * width), Math.min(picture.texture.height, 2 * height));
     return new Element(small ? { image: { width, height, ...small } } : {}).size(width, height);
   },
   canvas(paint, { width, height } = {}) {

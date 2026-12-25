@@ -290,7 +290,7 @@ export default (given) => {
   const doors = make.doors({ clocks, trace, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.js").whole) {
     const picture = fit(image, size);
     if (!picture?.texture) fail("fit", "expected a picture");
-    const remote = graphics("pass.js").remoteOf(picture);
+    const remote = graphics("pass.js").pictureOf(picture);
     pictures.enlist(remote.desk);
     return remote;
   }, flush() {

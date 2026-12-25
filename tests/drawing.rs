@@ -9,8 +9,14 @@ async fn library(code: &str) -> Value {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics");
     let source = format!(
         r#"
-        import * as d from "{folder}/index.js";
+        import * as index from "{folder}/index.js";
         import {{ clip }} from "{folder}/board.js";
+        import {{ data }} from "{folder}/drawing.js";
+        import {{ nearest }} from "{folder}/knots.js";
+        import {{ pixels }} from "{folder}/picture.js";
+        import {{ colorAt }} from "{folder}/stops.js";
+        import {{ rings }} from "{folder}/stroke.js";
+        const d = {{ ...index, colorAt, data, nearest, pixels, rings }};
         const {{ abs, hypot, max, min, round }} = Math;
         const area = path => d.flatten(path, 1e-4).reduce((sum, {{ points }}) =>
             sum + points.reduce((part, [x, y], i) => {{
@@ -70,8 +76,6 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
             first: d.segments(arch)[0],
             back: d.join(d.segments(drop), true),
             open: d.join(d.segments(arch)).knots,
-            twice: d.reverse(d.reverse(path)),
-            path,
             box: d.bounds(single(arch)),
             nothing: [d.bounds(d.path && { contours: [] }), d.bounds(single(d.polyline([]))), d.bounds(single(d.polyline([[5, 5]])))],
             halves: [d.pointAt(left, 0.5), d.pointAt(right, 0.5)],
@@ -91,7 +95,6 @@ async fn a_path_is_plain_data_with_handles_measured_from_the_knots() {
         result["open"],
         json!([[0, 0, 0, 0, 0, 100], [100, 0, 0, 100, 0, 0]])
     );
-    assert_eq!(result["twice"], result["path"]);
     close(&result["box"], &json!([0, 0, 100, 75]), 1e-9);
     assert_eq!(result["nothing"], json!([null, null, [5, 5, 5, 5]]));
     close(&result["halves"], &result["curve"], 1e-9);
@@ -221,7 +224,6 @@ async fn every_shape_has_its_measures_and_runs_counterclockwise() {
             hexagon: shape("polygon", { sides: 6 }),
             triangle: shape("polygon", { sides: 2.2 }),
             many: d.polygon({ width: 10, height: 10, sides: 1e12 }).knots.length,
-            hole: area(d.reverse(single(d.ellipse({ width: 20, height: 20 })))) < 0,
             through: area(single(d.through([[100, 0], [0, 100], [-100, 0], [0, -100]], true))),
         };"#,
     )
@@ -261,7 +263,6 @@ async fn every_shape_has_its_measures_and_runs_counterclockwise() {
     assert_eq!(result["line"]["first"], json!([-190, -130]));
     close(&result["hexagon"]["first"], &json!([10, 170]), 1e-9);
     assert_eq!(result["many"], 1000);
-    assert_eq!(result["hole"], true);
     let circle = result["through"].as_f64().unwrap() / (PI * 10_000.);
     assert!((circle - 1.).abs() < 6e-4, "{circle}");
 }
@@ -633,7 +634,7 @@ async fn pictures_agree_with_another_renderer_and_with_the_face_of_a_node() {
         const size = { width: 160, height: 120 };
         const curve = single({ closed: false, knots: [d.knot([-60, -30], [0, 0], [20, 90]), d.knot([0, 0], [-10, 40], [10, -40]), d.knot([60, 30], [-20, -90])] });
         const star = single(d.polyline([[0, 50], [30, -40], [-48, 16], [48, 16], [-30, -40]], true));
-        const donut = { contours: [d.ellipse({ width: 100, height: 100 }), ...d.reverse(single(d.ellipse({ width: 50, height: 60 }))).contours] };
+        const donut = { contours: [d.ellipse({ width: 100, height: 100 }), ...d.transform(single(d.ellipse({ width: 50, height: 60 })), [-1, 0, 0, 1, 0, 0]).contours] };
         const fade = { gradient: "Linear", from: [-50, -20], to: [40, 30], stops: [[0, 1, 0.5, 0, 1], [0.4, 0.2, 0.9, 0.4, 0.6], [1, 0.1, 0.2, 1, 0]] };
         const glow = { gradient: "Radial", from: [-10, 10], to: [40, 10], stops: [[0, 1, 1, 1, 1], [1, 0.3, 0, 0.5, 1]] };
         const drawings = {

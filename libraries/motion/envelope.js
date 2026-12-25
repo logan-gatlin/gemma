@@ -1,14 +1,13 @@
-import { boolean, gp, input, instruments, number, output, ui } from "@gemma/core";
+import { boolean, clamp, gp, input, instruments, number, output, ui } from "@gemma/core";
 import { key } from "./transport.js";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
 const middle = 0.2, farthest = 0.96, idle = { stage: "idle", level: 0 };
 const times = ["attack", "decay", "release"], held = ["attack", "decay", "sustain"];
 const stretch = seconds => Math.max(0, seconds) / (Math.max(0, seconds) + middle);
-const unit = n => Math.max(0, Math.min(1, n));
 
 function advance({ stage, level, from }, on, { attack, decay, sustain, release }, time) {
-  const low = unit(sustain), spent = need => {
+  const low = clamp(sustain), spent = need => {
     const enough = !(time < need - 1e-9);
     time -= need;
     return enough;
@@ -33,12 +32,12 @@ function advance({ stage, level, from }, on, { attack, decay, sustain, release }
 
 function corners(values) {
   const [a, d, r] = times.map(name => lane * stretch(values[name])), x = [left, left + a, left + a + d];
-  const y = n => bottom - tall * n, low = y(unit(values.sustain));
+  const y = n => bottom - tall * n, low = y(clamp(values.sustain));
   return { start: [x[0], bottom], attack: [x[1], top], decay: [x[2], low], sustain: [x[2] + plateau, low], release: [x[2] + plateau + r, bottom] };
 }
 
 function bead({ stage, level, from }, { start, attack, decay, sustain, release }) {
-  const y = bottom - tall * level, between = ([a], [b], share) => a + (b - a) * unit(share), low = (bottom - decay[1]) / tall;
+  const y = bottom - tall * level, between = ([a], [b], share) => a + (b - a) * clamp(share), low = (bottom - decay[1]) / tall;
   if (stage === "attack") return [between(start, attack, level), y];
   if (stage === "decay") return [between(attack, decay, (1 - level) / (1 - low)), y];
   return stage === "sustain" ? [(decay[0] + sustain[0]) / 2, y] : [between(sustain, release, 1 - level / from), y];

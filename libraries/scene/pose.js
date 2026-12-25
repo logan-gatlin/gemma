@@ -1,7 +1,7 @@
-import { array, color, createPoints, gp, input, instruments, itemOf, lengthOf, literal, members, mustMatch, number, output, plural, rangeOf, readBuffer, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { array, clamp, color, createPoints, gp, input, instruments, itemOf, lengthOf, literal, members, memo, mustMatch, number, output, plural, rangeOf, readBuffer, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.js";
-import { boxOf, frozen, memo } from "@gemma/graphics/drawing.js";
+import { boxOf, frozen } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
@@ -106,7 +106,7 @@ function flat({ from, by, drawing, fault }, strength, { veiled, locked, keep }) 
       const [x0, y0] = at.at([x + left, rows.get(y)]), long = ((right - left) * at.scale * share(i)).toFixed(2);
       return `M${x0.toFixed(2)} ${(y0 + 4).toFixed(2)}h${long}v2.6h${-long}Z`;
     }).join("");
-    if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, strength[i]))), { fill: "#3fae88" });
+    if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => clamp(strength[i])), { fill: "#3fae88" });
   };
   return board({ ...sheet, note, fault, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (veiled) p.veil({ ground: instruments.paper });

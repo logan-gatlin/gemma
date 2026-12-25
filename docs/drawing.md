@@ -219,11 +219,11 @@ The box is as large as `width` and `height` say, up to 1024. Both are whole numb
 gp.svg(arrow, { width: 18, height: 40 })
 ```
 
-### gp.image(picture, { width, height, density })
+### gp.image(picture, { width, height })
 
 A box with a picture from a cable.
 
-It has its size from `width` and `height` too. `density` says how many pixels of the picture are kept for each unit. It is 2, so that the picture stays sharp when somebody zooms in a little.
+It has its size from `width` and `height` too. Two pixels of the picture are kept for each unit, so that it stays sharp when somebody zooms in a little.
 
 ### .child(box)
 
@@ -243,9 +243,8 @@ A size is a number, a share such as `"50%"`, or `"auto"`.
 | --- | --- |
 | `.width(n)`, `.height(n)`, `.size(w, h)` | how large the box is. `size(20)` is a square |
 | `.sizeFull()` | as large as the box around it |
-| `.minWidth(n)`, `.maxWidth(n)` | the least and the largest width |
+| `.minWidth(n)` | the least width |
 | `.padding(x, y)`, `.paddingX(n)` | room between the edge and what is inside |
-| `.margin(x, y)` | room around the box |
 | `.gap(n)` | room between the things inside |
 | `.flex()` | puts the things inside side by side |
 | `.itemsCenter()`, `.justifyCenter()` | puts them in the middle, across the row or along it |

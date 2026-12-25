@@ -2,7 +2,7 @@ const types = { F32: 1, F16: 10, I64: 7 };
 const FLOAT = 1, INT32 = 6, INT64 = 7, HALF = 10;
 const budget = 67108864;
 
-export const range = (n, from = 0) => Array.from({ length: n }, (_, i) => from + i);
+export const range = n => Array.from({ length: n }, (_, i) => i);
 export const chunk = values => Math.max(1, Math.floor(budget / values));
 export const cuts = (size, step) => range(Math.ceil(size / step)).map(i => [i * step, Math.min(size, (i + 1) * step)]);
 
@@ -121,17 +121,16 @@ export class Graph {
     return name;
   }
 
-  op(kind, inputs, attributes = {}, outputs = 1) {
-    const names = Array.from({ length: outputs }, () => this.#name()), node = new Message();
+  op(kind, inputs, attributes = {}) {
+    const out = this.#name(), node = new Message();
     for (const name of inputs) node.string(1, name ? this.#use(name) : "");
-    for (const name of names) node.string(2, name);
     const [type, domain] = kind.split("@");
-    node.string(3, names[0]).string(4, type);
+    node.string(2, out).string(3, out).string(4, type);
     if (domain) node.string(7, domain);
     for (const [name, value] of Object.entries(attributes)) node.nested(5, attribute(name, value));
     this.#part.nodes.nested(1, node);
     this.#part.size++;
-    return outputs === 1 ? names[0] : names;
+    return out;
   }
 
   settle(x) {

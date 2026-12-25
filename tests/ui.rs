@@ -685,17 +685,20 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
 
 #[tokio::test]
 async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_get_colors() {
-    let source = r#"export default {
-        config: { read: false }, outputs: { color: texture(), gray: texture(), number: texture(), vector: texture() },
+    let source = r#"const color = [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255], gray = [0,7,128,255];
+    const fourTimes = (pixels, wide) => [0, 1, 0, 1].flatMap(row => [0, 1, 0, 1].flatMap(column => pixels.slice(wide * (2 * row + column)).slice(0, wide)));
+    export default {
+        config: { read: false }, outputs: Object.fromEntries(["color", "colors", "gray", "grays", "number", "vector"].map(name => [name, texture()])),
         execute: () => ({
-            color: createTexture({ width: 2, height: 2 }, [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255]),
-            gray: createTexture({ width: 2, height: 2, format: "r8" }, [0,7,128,255]),
+            color: createTexture({ width: 2, height: 2 }, color),
+            colors: createTexture({ width: 4, height: 4 }, fourTimes(color, 4)),
+            gray: createTexture({ width: 2, height: 2, format: "r8" }, gray),
+            grays: createTexture({ width: 4, height: 4, format: "r8" }, fourTimes(gray, 1)),
             number: createTexture({ width: 2, height: 1, format: "r32f" }, [-1, 0.5]),
             vector: createTexture({ width: 2, height: 1, format: "rg32f" }, [0, 0, -3, 0]),
         }),
         display({ config, outputs }) {
-            const looks = [["color", 2], ["color", 1], ["gray", 2], ["gray", 1], ["number", 2], ["vector", 2]];
-            const images = looks.map(([port, density]) => gp.image(outputs[port], { width: 1, height: 1, density }));
+            const images = Object.values(outputs).map(picture => gp.image(picture, { width: 1, height: 1 }));
             const literal = config.read && glance(outputs.color).data.join() + " " + glance(outputs.gray, "r8").data.join();
             return [ui.field(gp.div().children([...images, gp.text(literal)]))];
         },
@@ -730,7 +733,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
                 2,
                 vec![30, 20, 10, 255, 50, 100, 200, 128, 0, 0, 0, 0, 0, 0, 0, 255],
             ),
-            (1, 1, vec![28, 47, 96, 160]),
+            (2, 2, [28, 47, 96, 160].repeat(4)),
             (
                 2,
                 2,
@@ -738,7 +741,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
                     0, 0, 0, 255, 46, 46, 46, 255, 188, 188, 188, 255, 255, 255, 255, 255,
                 ],
             ),
-            (1, 1, vec![166, 166, 166, 255]),
+            (2, 2, [166, 166, 166, 255].repeat(4)),
             (2, 1, vec![255, 137, 63, 255, 188, 188, 188, 255]),
             (2, 1, vec![0, 0, 0, 255, 157, 157, 0, 255]),
         ];

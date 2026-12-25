@@ -1,7 +1,7 @@
 import { input, number, ui } from "@gemma/core";
 
-const max = 2;
-const strip = ({ ports, config, accent }) => {
+const max = 2, accent = "#61e3c2";
+const strip = ({ ports, config }) => {
   const gain = ports.gain.connected ? ports.gain.value : config.gain;
   const meter = gp.canvas(({ draw, width, height }) => {
     draw.rect(0, 0, width, height, { radius: 5, fill: "#171b22" });
@@ -21,7 +21,7 @@ const strip = ({ ports, config, accent }) => {
 
 export default {
   name: "Metered Gain",
-  accent: "#61e3c2",
+  accent,
   inputs: { signal: input(number(), 4), gain: input(number(), 1) },
   outputs: { result: number() },
   execute: ({ inputs }) => ({ result: inputs.signal * inputs.gain }),

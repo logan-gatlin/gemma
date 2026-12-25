@@ -90,8 +90,8 @@ const { instruments, pane, inkOf, portCap } = (() => {
       if (!words || words === "—" && x === width / 2 && waits(p, y, room, color ?? low)) return;
       text(words, x, y + 4.5, color ?? (words === "—" ? dim : low), 13, "middle", room);
     };
-    const veil = ({ x = 0, y = 0, width: w = width, height: h = height, ground = glass } = {}) =>
-      draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
+    const veil = ({ y = 0, height: h = height, ground = glass } = {}) =>
+      draw.rect(1, y + 1, width - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
     const path = (d, stroke, strokeWidth = 2, fill) => draw.path(d, {
       stroke, strokeWidth, round: true, ...(fill ? { fill } : {}),
     });

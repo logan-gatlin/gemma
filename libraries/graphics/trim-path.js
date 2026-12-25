@@ -1,7 +1,7 @@
-import { choice, input, instruments, number, output, ui } from "@gemma/core";
+import { choice, clamp, input, instruments, number, output, ui } from "@gemma/core";
 import { board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
-import { carriage, practice, chevron, clamp, inside, neat, pull, stand } from "./rail.js";
+import { bracket, carriage, chevron, inside, neat, practice, pull, stand } from "./rail.js";
 import { tape, trim } from "./tape.js";
 
 const { abs, max, min } = Math;
@@ -16,7 +16,7 @@ function railOf(path, contours) {
 }
 
 function standing({ ring }, { start, end, offset }) {
-  const held = n => ring ? n : max(0, min(1, n));
+  const held = n => ring ? n : clamp(n);
   return { start: held(start + offset), end: held(end + offset), offset: held((start + end) / 2 + offset) };
 }
 
@@ -76,7 +76,7 @@ export default {
       outline(p, kept, at, sheet, accent);
       if (path === practice) p.veil({ ground: instruments.paper });
       for (const { key, side, place, along: [ux, uy] } of shown) {
-        if (side) clamp(p, place, [side * ux, side * uy], locked(key));
+        if (side) bracket(p, place, [side * ux, side * uy], locked(key));
         else {
           const ink = carriage(p, place, [ux, uy], locked(key));
           for (const along of [-3, 3]) chevron(p, place, [ux, uy], along, ink);

@@ -1,16 +1,14 @@
-import { gp, instruments, plural, vectors } from "@gemma/core";
+import { gp, instruments, plural, transforms, vectors } from "@gemma/core";
 
-const { abs, cos, hypot, max, min, PI, round, sin } = Math, { dot } = vectors;
+const { abs, hypot, max, min, round } = Math, { dot } = vectors;
 
 export const home = [32, 24];
 export function angles(view) {
   if (!Array.isArray(view) || view.length !== 2 || !view.every(Number.isFinite) || abs(view[1]) > 90) throw "A view has two angles, the second from -90 to 90";
 }
 
-export function orbit(view) {
-  const [a, b] = view.map(n => n * PI / 180);
-  const right = [cos(a), 0, -sin(a)], up = [-sin(a) * sin(b), cos(b), -cos(a) * sin(b)];
-  const toward = [sin(a) * cos(b), sin(b), cos(a) * cos(b)];
+export function orbit([around, above]) {
+  const { x: right, y: up, z: toward } = transforms.from({ rotation: [-above, around, 0] });
   return { right, up, toward, look: v => [dot(v, right), dot(v, up), dot(v, toward)] };
 }
 

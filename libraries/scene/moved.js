@@ -1,5 +1,4 @@
-import { atMost } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { atMost, memo } from "@gemma/core";
 import { columnOf, computeColumns, lateMesh } from "@gemma/graphics/pass.js";
 
 const { ceil, log2, max } = Math, origins = new WeakMap(), shared = new WeakMap(), grains = new WeakMap(), span = 256;

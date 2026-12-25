@@ -741,7 +741,6 @@ export default (api) => {
             Object.freeze({
               name: key,
               connected: !!source,
-              required: !step.roles[key],
               label: step.labels[key],
               shape: shapes[key],
               get value() {
@@ -758,7 +757,7 @@ export default (api) => {
         let tracksDelay = false, animation, surface;
         const told = {};
         const context = Object.freeze({
-          config, ports: bundler(step.def.names)(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)), accent: step.def.accent,
+          config, ports: bundler(step.def.names)(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)),
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },

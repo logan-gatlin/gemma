@@ -1,4 +1,4 @@
-import { clamp } from "@gemma/core";
+import { clamp, memo } from "@gemma/core";
 
 export const low = -0.5, high = 1.5;
 export const gap = 0.001;
@@ -49,15 +49,11 @@ export function points(keys, i) {
   return [[a.at, a.value], [a.at + out[0], a.value + out[1]], [b.at + into[0], b.value + into[1]], [b.at, b.value]];
 }
 
-const known = new WeakMap();
-function bendsOf(keys) {
-  if (!known.has(keys)) known.set(keys, keys.slice(1).map((_, i) => {
-    const [a, b, c, d] = points(keys, i), length = d[0] - a[0];
-    const x1 = 3 * (b[0] - a[0]) / length, x2 = 3 * (c[0] - b[0]) / length - x1;
-    return { from: a[0], length, x1, x2, x3: 1 - x1 - x2, p: a[1], q: b[1], u: c[1], v: d[1] };
-  }));
-  return known.get(keys);
-}
+const bendsOf = memo(keys => keys.slice(1).map((_, i) => {
+  const [a, b, c, d] = points(keys, i), length = d[0] - a[0];
+  const x1 = 3 * (b[0] - a[0]) / length, x2 = 3 * (c[0] - b[0]) / length - x1;
+  return { from: a[0], length, x1, x2, x3: 1 - x1 - x2, p: a[1], q: b[1], u: c[1], v: d[1] };
+}));
 
 function solve({ from, length, x1, x2, x3 }, time) {
   const f = (time - from) / length;

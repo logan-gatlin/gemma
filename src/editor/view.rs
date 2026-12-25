@@ -80,6 +80,7 @@ pub(super) use radio::Sign;
 pub(super) use remark::Remark;
 pub(super) use stash::Stash;
 use std::{
+    cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -118,11 +119,28 @@ fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item =
     })
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Cut {
+#[derive(Clone, Copy)]
+pub(super) struct Pick<'a> {
+    runs: &'a cards::Runs,
+    run: usize,
+    seen: &'a Cell<usize>,
+}
+
+impl Pick<'_> {
+    fn takes(self) -> bool {
+        self.runs.of(self.seen.replace(self.seen.get() + 1)) == self.run
+    }
+
+    fn last(self) -> bool {
+        self.run + 1 == self.runs.count()
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Cut<'a> {
     Whole,
     Case,
-    Face,
+    Face(Pick<'a>),
 }
 
 #[derive(Clone, Copy)]
@@ -134,13 +152,16 @@ enum Guise {
 }
 
 impl Editor {
-    fn card(&self, id: &str, cut: Cut, cx: &mut Context<Self>) -> Div {
+    fn card(&self, id: &str, cut: Cut<'_>, cx: &mut Context<Self>) -> Div {
         let data = self.card_data(id);
         match (self.place_of(id).expect("a card of the graph"), cut) {
             (Place::Node(node), Cut::Whole) => self.render_card(data, &node.kind, Guise::Live, cx),
             (Place::Node(node), Cut::Case) => self.render_card(data, &node.kind, Guise::Case, cx),
-            (Place::Node(_), Cut::Face) => self.face(data, cx),
-            (_, Cut::Face) => div(),
+            (Place::Node(_), Cut::Face(pick)) => {
+                let pick = Some(pick);
+                self.face(CardData { pick, ..data }, cx)
+            }
+            (_, Cut::Face(_)) => div(),
             (Place::Group(group), _) => self.group_card(data, group, cx),
             (Place::Inlet(_) | Place::Outlet(_), _) => self.end_card(data, cx),
         }

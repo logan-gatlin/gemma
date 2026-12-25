@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, instruments, ui } from "@gemma/core";
 
 const width = 212, height = 178, x = width / 2, pivot = 18, scale = 114, tip = scale - 10, neck = tip - 13;
 const angle = value => 0.6 * (1 - 2 * value);
@@ -33,7 +33,7 @@ function bracket(p) {
 }
 
 export function pendulum(level, rate, phase) {
-  const a = Number.isFinite(level) ? angle(Math.max(0, Math.min(1, level))) : 0;
+  const a = Number.isFinite(level) ? angle(clamp(level)) : 0;
   const distance = 76 - 36 * (Number.isFinite(rate) ? Math.min(1, Math.abs(rate) / 2) : 0), [bx, by] = at(a, distance);
   const pointer = drop => gp.trail([[neck, -3], [neck, 3], [tip, 0]].map(([r, side]) => {
     const [px, py] = at(a, r, side);

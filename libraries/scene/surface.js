@@ -1,5 +1,4 @@
-import { createMesh, mesh, number, vector, vectors } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { createMesh, memo, mesh, number, vector, vectors } from "@gemma/core";
 import { columnOf, goOn } from "@gemma/graphics/pass.js";
 import { boxAround, numbersOf, originOf } from "./moved.js";
 

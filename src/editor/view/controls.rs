@@ -441,7 +441,8 @@ impl Editor {
         let Some(display) = card.display else {
             return div();
         };
-        let spot = self.spot(card.id);
+        let spot = card.pick.is_none().then(|| self.spot(card.id));
+        let spot = spot.unwrap_or_default();
         div()
             .absolute()
             .inset_0()
@@ -451,11 +452,13 @@ impl Editor {
                     .iter()
                     .zip(&card.layout.widgets)
                     .enumerate()
-                    .map(|(i, (widget, layout))| {
+                    .filter_map(|(i, (widget, layout))| {
                         self.widget(card, widget, layout, &format!("{spot}.{i}"), cx)
                     }),
             )
-            .children(self.chosen_marks(card))
+            .when(card.pick.is_none_or(Pick::last), |s| {
+                s.children(self.chosen_marks(card))
+            })
     }
 
     fn blank(&self, card: CardData<'_>, widget: &Widget, layout: &WidgetLayout) -> Div {
@@ -487,10 +490,15 @@ impl Editor {
         layout: &WidgetLayout,
         path: &str,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Option<Div> {
         use Widget::*;
-        if widget.unused(card.spec) {
-            return self.blank(card, widget.content(), layout);
+        let unused = widget.unused(card.spec);
+        let whole = unused || matches!(widget, Surface(_) | TextEditor { .. });
+        if whole && card.pick.is_some_and(|pick| !pick.takes()) {
+            return None;
+        }
+        if unused {
+            return Some(self.blank(card, widget.content(), layout));
         }
         let display = card.display.expect("widget has a display");
         let scale = card.scale;
@@ -519,15 +527,15 @@ impl Editor {
                 frame: Default::default(),
             }
             .root(&s.root, path, cx),
-            Row { children, .. } | Column { children, .. } => {
-                div()
-                    .relative()
-                    .children(children.iter().zip(&layout.children).enumerate().map(
-                        |(i, (child, rect))| {
-                            self.widget(card, child, rect, &format!("{path}.{i}"), cx)
-                        },
-                    ))
-            }
+            Row { children, .. } | Column { children, .. } => div().relative().children(
+                children
+                    .iter()
+                    .zip(&layout.children)
+                    .enumerate()
+                    .filter_map(|(i, (child, rect))| {
+                        self.widget(card, child, rect, &format!("{path}.{i}"), cx)
+                    }),
+            ),
             TextEditor { binding, .. } if display.driven.contains_key(binding) => {
                 let text = display.driven[binding].as_str().unwrap_or("—").to_owned();
                 let print = instruments::readout(scale).items_start().p(px(8. * scale));
@@ -555,10 +563,10 @@ impl Editor {
             _ => true,
         };
         if !interactive {
-            return element;
+            return Some(element);
         }
         let id = card.id.to_string();
-        element.on_mouse_down(
+        let element = element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -568,6 +576,7 @@ impl Editor {
                     cx.notify();
                 }
             }),
-        )
+        );
+        Some(element)
     }
 }

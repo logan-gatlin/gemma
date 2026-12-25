@@ -1,6 +1,5 @@
-import { array, atMost, clamp, color, createPoints, literal, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
+import { array, atMost, clamp, color, createPoints, literal, memo, number, optional, points, readBuffer, struct, transforms, union, vector } from "@gemma/core";
 import { transform } from "@gemma/graphics";
-import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { positionOf } from "@gemma/motion/elements.js";
 import { limit } from "./layouts.js";
@@ -32,7 +31,7 @@ function vectorsOf(places, name) {
 }
 
 const widthOf = type => type.items ? type.length : 1;
-const known = new WeakMap(), tidied = Object.fromEntries(names.map(name => [name, new WeakMap()])), blanks = {};
+const tidied = Object.fromEntries(names.map(name => [name, new WeakMap()])), blanks = {};
 function fits(name, data) {
   const width = widthOf(whole[name]), last = name === "color" ? 3 : name === "opacity" ? 0 : -1;
   for (let i = 0; i < data.length; i++) {
@@ -65,14 +64,11 @@ function emptied(places) {
   }
   return createPoints(places.points, { ...places.columns, ...columns }, places.length);
 }
-export function placesOf(elements) {
-  if (!known.has(elements)) {
-    const listed = Array.isArray(elements) && elements.map(element => element?.position === undefined ? { position: element } : element);
-    known.set(elements, emptied(listed ? createPoints(whole, Object.fromEntries(names.map(name => [name, laid(name, listed.map(item => item[name]))])))
-      : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements)));
-  }
-  return known.get(elements);
-}
+export const placesOf = memo(elements => {
+  const listed = Array.isArray(elements) && elements.map(element => element?.position === undefined ? { position: element } : element);
+  return emptied(listed ? createPoints(whole, Object.fromEntries(names.map(name => [name, laid(name, listed.map(item => item[name]))])))
+    : createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...Object.fromEntries(names.map(name => [name, tidyColumn(elements, name)])) }, elements.length, elements));
+});
 
 export const isFrames = elements => !elements.points && !!elements.find(item => item !== null)?.origin;
 
@@ -123,14 +119,18 @@ export const part = ({ position, rotation, scale, color: [r, g, b, a], opacity }
 });
 
 const still = ([a, b, c]) => !a && !b && !c;
-const way = new Float64Array(9), more = new Float64Array(9);
-const both = (row, n) => way[n] * more[row] + way[3 + n] * more[row + 1] + way[6 + n] * more[row + 2] + 0;
+export function anglesOf(way, to, at) {
+  const level = hypot(way[5], way[8]), free = level > 1e-9;
+  to[at] = (free ? atan2(way[5], way[8]) : atan2(-way[7], way[4])) * 180 / PI;
+  to[at + 1] = atan2(-way[2], level) * 180 / PI;
+  to[at + 2] = free ? atan2(way[1], way[0]) * 180 / PI : 0;
+}
+
+const way = new Float64Array(9), more = new Float64Array(9), both = new Float64Array(9);
 function turn(own, at) {
   transforms.axes(own[at], own[at + 1], own[at + 2], way);
-  const high = both(3, 2), level = hypot(high, both(6, 2)), free = level > 1e-9;
-  own[at] = (free ? atan2(high, both(6, 2)) : atan2(-both(6, 1), both(3, 1))) * 180 / PI;
-  own[at + 1] = atan2(-both(0, 2), level) * 180 / PI;
-  own[at + 2] = free ? atan2(both(0, 1), both(0, 0)) * 180 / PI : 0;
+  for (let row = 0; row < 9; row += 3) for (let n = 0; n < 3; n++) both[row + n] = way[n] * more[row] + way[3 + n] * more[row + 1] + way[6 + n] * more[row + 2] + 0;
+  anglesOf(both, own, at);
 }
 
 const changes = {

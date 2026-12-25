@@ -92,7 +92,6 @@ display({ config, ports, outputs, error }) {
 | `outputs` | the values of the outputs, see below |
 | `allOutputs` | the outputs for [a whole list](#the-face-of-a-node-that-goes-through-a-list) |
 | `error` | the sentence of the fault, or `null` |
-| `accent` | the [accent](definition.md#accent) of the node |
 | `busy` | `true` while the node still works on something, as an [`async`](background.md) node does |
 | `report` | what `execute` handed over with [`report`](execute.md#report-value) |
 | `preview` | what [`preview`](#preview) made |

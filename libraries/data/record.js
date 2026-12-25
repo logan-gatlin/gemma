@@ -1,4 +1,4 @@
-import { input, instruments, literal, one, output, struct, ui, union } from "@gemma/core";
+import { input, instruments, literal, memo, one, output, struct, ui, union } from "@gemma/core";
 import { blockOf, columnsOf, entryOf } from "./formats.js";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
@@ -11,18 +11,11 @@ function roomy(fields) {
   return fields;
 }
 const titlesOf = fields => columnsOf(fields.map(({ name }) => name), "Value");
-const known = new WeakMap(), joined = new WeakMap();
-function wiredTo(connected) {
-  if (!joined.has(connected)) joined.set(connected, new Set(connected));
-  return joined.get(connected);
-}
-function typed(fields) {
-  if (!known.has(fields)) {
-    const titles = titlesOf(fields);
-    known.set(fields, fields.map((field, i) => ({ port: key(field), title: titles[i], ...entryOf(field.text) })));
-  }
-  return known.get(fields);
-}
+const wiredTo = memo(connected => new Set(connected));
+const typed = memo(fields => {
+  const titles = titlesOf(fields);
+  return fields.map((field, i) => ({ port: key(field), title: titles[i], ...entryOf(field.text) }));
+});
 
 const formatOf = value => typeof value === "number" && (Number.isInteger(value) ? "integer" : "default");
 

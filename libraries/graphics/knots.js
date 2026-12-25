@@ -1,4 +1,4 @@
-import { array, boolean, struct, vector } from "@gemma/core";
+import { array, boolean, clamp, struct, vector } from "@gemma/core";
 
 const type = struct({ contours: array(struct({ closed: boolean(), knots: array(vector(6)) })) }, "path");
 export const path = () => type;
@@ -110,12 +110,6 @@ export function transform({ contours }, [a, b, c, d, e, f]) {
   };
 }
 
-export const reverse = ({ contours }) => ({
-  contours: contours.map(({ closed, knots }) => ({
-    closed, knots: knots.map(([x, y, ix, iy, ox, oy]) => [x, y, ox, oy, ix, iy]).reverse(),
-  })),
-});
-
 export function steps(s, tolerance) {
   if (straight(s)) return 1;
   const bend = max(hypot(s[0] - 2 * s[2] + s[4], s[1] - 2 * s[3] + s[5]), hypot(s[2] - 2 * s[4] + s[6], s[3] - 2 * s[5] + s[7]));
@@ -151,7 +145,7 @@ export function nearest(contour, [x, y]) {
     };
     if (n === 1) {
       const dx = s[6] - s[0], dy = s[7] - s[1], square = dx * dx + dy * dy;
-      return consider(square ? max(0, min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / square)) : 0);
+      return consider(square ? clamp(((x - s[0]) * dx + (y - s[1]) * dy) / square) : 0);
     }
     let start = 0;
     for (let i = 1; i <= n; i++) if (off(i / n) < off(start / n)) start = i;

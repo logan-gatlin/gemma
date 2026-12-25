@@ -1,4 +1,4 @@
-import { any, boolean, clamp, color, gp, instruments, members, number, output, ui, union, vector } from "@gemma/core";
+import { any, boolean, clamp, color, gp, instruments, members, memo, number, output, ui, union, vector } from "@gemma/core";
 
 export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color(3), color(4));
 
@@ -8,12 +8,8 @@ export function followedOf({ shapes, connected }) {
   return { result: output(kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number(), "The value on its way to the one it follows.") };
 }
 
-const colors = new WeakMap();
-function colored(shape) {
-  if (!shape || typeof shape !== "object") return false;
-  if (!colors.has(shape)) colors.set(shape, members(shape).some(({ name }) => name === "color"));
-  return colors.get(shape);
-}
+const hasColor = memo(shape => members(shape).some(({ name }) => name === "color"));
+const colored = shape => !!shape && typeof shape === "object" && hasColor(shape);
 
 const still = { gap: 0, speed: 0 };
 const thick = ([r, g, b, alpha = 1]) => [r * alpha, g * alpha, b * alpha, alpha];

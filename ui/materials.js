@@ -11,11 +11,11 @@ function materials({ draw, path, line }) {
     return ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nx < 0) ? [nx, ny] : [-nx, -ny];
   };
 
-  function rod(x1, y1, x2, y2, width, metal = "steel", { shadow = true } = {}) {
+  function rod(x1, y1, x2, y2, width, metal = "steel") {
     const m = metals[metal], [nx, ny] = lit(x1, y1, x2, y2);
     const lay = (offset, color, w) =>
       line(x1 + nx * offset, y1 + ny * offset, x2 + nx * offset, y2 + ny * offset, color, w);
-    if (shadow) line(x1 + 0.6, y1 + width * 0.3 + 1.4, x2 + 0.6, y2 + width * 0.3 + 1.4, "#0b101338", width);
+    line(x1 + 0.6, y1 + width * 0.3 + 1.4, x2 + 0.6, y2 + width * 0.3 + 1.4, "#0b101338", width);
     lay(0, m.edge, width);
     if (width > 4.5) lay(width * 0.06, m.dark, width * 0.8);
     lay(width * 0.13, m.mid, width * 0.56);

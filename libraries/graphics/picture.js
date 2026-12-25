@@ -1,11 +1,11 @@
-import { createTexture } from "@gemma/core";
+import { clamp, createTexture } from "@gemma/core";
 import { channel, joined } from "./drawing.js";
 import { flatten } from "./knots.js";
 import { Edges, scan } from "./raster.js";
 import { colorAt } from "./stops.js";
 import { dash, rings } from "./stroke.js";
 
-const { max, min, sqrt } = Math;
+const { sqrt } = Math;
 const tolerance = 0.05;
 const maxSide = 16384, maxPixels = 8192 ** 2;
 const tones = 1024, last = tones - 1;
@@ -32,7 +32,7 @@ function gradient({ gradient, from, to, stops }, { width, height, scale, center 
   const colors = new Float64Array(4 * tones), words = new Uint32Array(tones), bytes = new Uint8Array(words.buffer);
   for (let i = 0; i < tones; i++) {
     const color = colorAt(stops, square ? i / last : 1);
-    color.forEach((n, c) => { colors[4 * i + c] = c < 3 ? channel(n) : max(0, min(1, n)); });
+    color.forEach((n, c) => { colors[4 * i + c] = c < 3 ? channel(n) : clamp(n); });
     if (channel(color[3])) color.forEach((n, c) => { bytes[4 * i + c] = channel(n); });
   }
   return {
@@ -58,7 +58,7 @@ function cover(out, words, edges, view, paint) {
     const ink = gradient(paint, view);
     return scan(edges, width, height, (y, from, to, share) => shade(out, words, y * width + from, from, to, y, share, ink));
   }
-  const [r, g, b] = paint.map(channel), alpha = max(0, min(1, paint[3]));
+  const [r, g, b] = paint.map(channel), alpha = clamp(paint[3]);
   const word = new Uint32Array(new Uint8Array([r, g, b, 255]).buffer)[0];
   scan(edges, width, height, (y, from, to, share) => {
     const at = y * width;

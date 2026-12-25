@@ -1,6 +1,5 @@
-import { atMost, union } from "@gemma/core";
+import { atMost, memo, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
-import { memo } from "@gemma/graphics/drawing.js";
 import { lateMesh } from "@gemma/graphics/pass.js";
 import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";

@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, instruments, ui } from "@gemma/core";
 
 const width = 104, band = 28, total = 124, span = total - band, start = band / 2;
 const frame = "#30393c", paper = "#f4efdb", mark = "#47463c";
@@ -15,7 +15,7 @@ function graduations(a, b, margin, emit) {
     const offset = (n - phase) * pixels, multiple = [100, 50, 10, 5, 1].find(multiple => n % multiple === 0);
     const length = Math.min(34, 12 + 10 * Math.log2(Math.abs(pixels) * multiple / 4));
     const clearance = Math.min(Math.abs(offset), Math.abs(span - offset));
-    const visible = length * Math.min(1, Math.max(0, (clearance - 1.5) / 2));
+    const visible = length * clamp((clearance - 1.5) / 2);
     if (visible > 2) emit(offset, visible);
   }
 }

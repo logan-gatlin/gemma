@@ -1,4 +1,4 @@
-import { gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
+import { clamp, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
 import { pass } from "./shading.js";
 import { histogram, skyline } from "./tones.js";
 
@@ -42,12 +42,12 @@ export default {
       if (!dx || keys.some(key => values[key] === null)) return {};
       const places = placesOf(values), press = (from.x - room.x) / room.w;
       const away = key => {
-        const i = keys.indexOf(key), at = max(0, min(1, places[i]));
+        const i = keys.indexOf(key), at = clamp(places[i]);
         return abs(at - press) - (i === 1 ? 0 : 0.002) - 0.001 * sign(dx) * sign(i - 1);
       };
       const key = free.sort((a, b) => away(a) - away(b))[0];
       if (!key) return {};
-      const at = max(0, min(1, places[keys.indexOf(key)]));
+      const at = clamp(places[keys.indexOf(key)]);
       if (key !== "gamma") return { [key]: moved(at, dx, 1 / room.w, { min: 0, max: 1 }) };
       const part = way => (at + way / room.w - values.black) / spanOf(values.black, values.white);
       return { gamma: moved(values.gamma, dx, way => curved(-log2(max(1e-9, part(way))))) };
@@ -57,7 +57,7 @@ export default {
     const { ports, outputs } = context, image = ports.image.value;
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), known = !Object.values(values).includes(null);
     const counts = image && mediaError(image) === null ? histogram(image) : null, places = known ? placesOf(values) : [];
-    const x = part => room.x + room.w * max(0, min(1, part)), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
+    const x = part => room.x + room.w * clamp(part), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
     const scope = instruments.face(chart.width, chart.height, p => {
       const { draw } = p, { grid, amber, mint } = instruments;
       p.well(0, 0, chart.width, chart.height);
@@ -66,7 +66,7 @@ export default {
       if (known) {
         let line = "";
         for (let i = 0; i <= 60; i++) {
-          const part = max(0, min(1, (i / 60 - values.black) / spanOf(values.black, values.white)));
+          const part = clamp((i / 60 - values.black) / spanOf(values.black, values.white));
           line += `${i ? "L" : "M"}${x(i / 60).toFixed(1)} ${(foot - room.h * part ** (1 / curved(values.gamma))).toFixed(1)}`;
         }
         p.guide(line, fixed ? mint : amber);

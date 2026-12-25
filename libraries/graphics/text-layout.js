@@ -1,6 +1,6 @@
-import { choice, color, input, instruments, number, output, string, ui, vector } from "@gemma/core";
+import { choice, color, input, instruments, memo, number, output, string, ui, vector } from "@gemma/core";
 import { board, hairline, paper, picture, pin, pitch, squareRule, view } from "./board.js";
-import { drawing, memo } from "./drawing.js";
+import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./stops.js";
 import { path } from "./knots.js";

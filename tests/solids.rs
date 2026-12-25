@@ -290,11 +290,13 @@ async fn library(kind: &str, code: &str) -> Value {
     let source = format!(
         r#"
         import * as d from "{ROOT}/libraries/graphics/index.js";
+        import {{ pixels }} from "{ROOT}/libraries/graphics/picture.js";
         import {{ surfacePoints }} from "{ROOT}/libraries/scene/surface.js";
         import {{ region }} from "{ROOT}/libraries/scene/region.js";
         {node}
         const {{ abs, hypot, max, min, PI }} = Math;
-        const path = (...contours) => ({{ contours }}), hole = contour => d.reverse(path(contour)).contours[0];
+        const path = (...contours) => ({{ contours }}), hole = ({{ closed, knots }}) =>
+            ({{ closed, knots: knots.map(([x, y, ix, iy, ox, oy]) => [x, y, ox, oy, ix, iy]).reverse() }});
         const box = (width, height, more) => d.rectangle({{ width, height, ...more }});
         const disk = (width, more) => d.ellipse({{ width, height: width, ...more }});
         const outlines = {{
@@ -356,9 +358,9 @@ async fn library(kind: &str, code: &str) -> Value {
           return sum;
         }}
         const covered = layer => {{
-          const pixels = d.pixels([{{ layers: [layer] }}], {{ width: 420, height: 420 }});
+          const bytes = pixels([{{ layers: [layer] }}], {{ width: 420, height: 420 }});
           let sum = 0;
-          for (let i = 3; i < pixels.length; i += 4) sum += pixels[i];
+          for (let i = 3; i < bytes.length; i += 4) sum += bytes[i];
           return sum / 255;
         }};
         export default {{

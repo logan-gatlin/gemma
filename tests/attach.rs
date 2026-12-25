@@ -24,6 +24,7 @@ const TOOLS: &str = r#"
     import pinned from "PINNED";
     import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.js";
     import { chain, still } from "ROOT/libraries/graphics/drawing.js";
+    import { pixels } from "ROOT/libraries/graphics/picture.js";
     import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
     const { abs, floor, hypot, max, min } = Math;
     const solid = ({ shape = "Box", width = 1, height = 1, depth = 1, divisions = shape === "Sphere" ? 32 : 4 } = {}) => {
@@ -36,7 +37,7 @@ const TOOLS: &str = r#"
     const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     const fill = (contours, paint = [1, 0, 0, 1]) => ({ layers: [{ path: { contours }, fill: paint }] });
-    const disc = r => fill([d.ellipse({ width: 2 * r, height: 2 * r })]);
+    const disc = r => fill([d.ellipse({ width: 2 * r, height: 2 * r })]), mirrored = path => d.transform(path, [-1, 0, 0, 1, 0, 0]);
     const rings = ({ drawing }) => d.flatten(drawing.layers[0].path, 1e-6).map(({ points }) => points);
     const area = rings => rings.flatMap(points => points.map(([x, y], i) => {
         const [px, py] = points.at(i - 1);
@@ -142,7 +143,7 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
                     visit(joint.face, chain(joint.map, map), [...seen, joint.face]);
             };
             visit(spot.face, still, [spot.face]);
-            const way = round % 2 ? 1 : -1, art = way > 0 ? disc(r) : fill(d.reverse(disc(r).layers[0].path).contours);
+            const way = round % 2 ? 1 : -1, art = way > 0 ? disc(r) : fill(mirrored(disc(r).layers[0].path).contours);
             const parts = attach(faces, art, pin, { angle: random(0, 360) }), known = new Map(parts.map(piece => [piece.face, rings(piece)]));
             pieced = max(pieced, parts.length);
             for (let i = 0; i < 300; i++) {
@@ -164,7 +165,7 @@ async fn of_two_ways_around_a_corner_the_shorter_one_has_the_artwork() {
 async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
     let result = library(
         r#"
-        const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => d.reverse({ contours: [circle(r)] }).contours[0];
+        const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => mirrored({ contours: [circle(r)] }).contours[0];
         const gradient = { gradient: "Linear", from: [-40, 0], to: [40, 0], stops: [[0, 1, 0.4, 0.2, 1], [1, 0.1, 0.2, 0.9, 1]] };
         const art = [
             { layers: [{ path: { contours: [circle(40), hole(16)] }, fill: gradient }] },
@@ -175,7 +176,7 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
         ];
         const { faces } = solid(), unit = 100, size = { width: 400, height: 300, scale: 1 };
         const look = drawings => {
-            const tones = Float64Array.from(d.pixels(drawings, size));
+            const tones = Float64Array.from(pixels(drawings, size));
             for (let i = 0; i < tones.length; i++) if (i % 4 < 3) tones[i] *= tones[i - i % 4 + 3] / 255;
             return tones;
         };

@@ -1,7 +1,7 @@
 import { gp, input, instruments, number, output, transform, ui, vector, vectors } from "@gemma/core";
 import { arrow, board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
-import { carriage, practice, inside, neat, pull, stand } from "./rail.js";
+import { carriage, inside, neat, practice, pull, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
 const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments, { plus } = vectors;

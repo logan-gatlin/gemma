@@ -161,7 +161,6 @@ export default (api) => {
     return labels;
   }
 
-
   const barred = {
     everyTick: "an async execute runs when something changes and not in every tick",
     speaker: "an async execute can't play a sound. Connect a Speaker node to an output instead",

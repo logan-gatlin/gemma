@@ -374,7 +374,7 @@ class Column extends Picture {
   }
 }
 
-function pictureOf(handle) {
+export function pictureOf(handle) {
   if (!pictures.has(handle)) pictures.set(handle, Object.assign(new Picture(handle.texture), { handle, sampled: true }));
   return pictures.get(handle);
 }
@@ -408,8 +408,6 @@ export function onTheirWay(handles) {
   }
   return waits;
 }
-
-export const remoteOf = handle => pictureOf(handle);
 
 export const order = (handle, format = handle.texture.format) => pictureOf(handle).fetch(format);
 

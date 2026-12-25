@@ -1,15 +1,11 @@
-import { choice, input, instruments, number, output, ui, union, vector } from "@gemma/core";
+import { choice, input, instruments, memo, number, output, ui, union, vector } from "@gemma/core";
 import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
 const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"];
 const settings = ["position", "reach", "fadeWidth", "rotation", "tilt"];
 
-const places = new WeakMap();
-function placesOf(elements) {
-  if (!places.has(elements)) places.set(elements, elements.map(element => element && positionOf(element)));
-  return places.get(elements);
-}
+const placesOf = memo(elements => elements.map(element => element && positionOf(element)));
 
 function fieldOf(values, { shape, mode }) {
   const { position, reach, fadeWidth, rotation, tilt } = values, line = shape === "Line";

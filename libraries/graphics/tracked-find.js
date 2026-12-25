@@ -35,10 +35,10 @@ function overlap(a, b) {
   return width > 0 && height > 0 ? width * height / (area(a) + area(b) - width * height) : 0;
 }
 
-export function found([boxes, scores], grid, pixels, box, least = 0.5) {
+export function found([boxes, scores], grid, pixels, box) {
   const wide = boxes.length / grid.length, all = grid.flatMap(([x, y], i) => {
     const score = 1 / (1 + exp(-scores[i])), own = boxes.subarray(i * wide, (i + 1) * wide);
-    if (!(score >= least)) return [];
+    if (!(score >= 0.5)) return [];
     const at = k => [own[k] / pixels + x, own[k + 1] / pixels + y], [u, v] = at(0), [w, h] = [own[2] / pixels / 2, own[3] / pixels / 2];
     return { score, places: [[u - w, v - h], [u + w, v + h], ...Array.from({ length: wide / 2 - 2 }, (_, k) => at(4 + 2 * k))].map(place => inside(box, place)) };
   }).map(({ score, places }) => ({ score, places, left: places[0][0], top: places[0][1], right: places[1][0], bottom: places[1][1] })).sort((a, b) => b.score - a.score);

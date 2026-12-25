@@ -1,7 +1,6 @@
-import { gp, instruments, rangeOf, readBuffer, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, memo, rangeOf, readBuffer, ui, vectors } from "@gemma/core";
 import { bounds, flatten, markup, transform } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.js";
-import { memo } from "@gemma/graphics/drawing.js";
 import { along, distance, inverse, locate, plan, pose } from "./attachment.js";
 import { cut } from "./clipping.js";
 import { behind, lookAround, orbit, shade } from "./orbit.js";
@@ -15,7 +14,7 @@ export function mark(outline) {
   const corners = outline.map(p => p.slice(0, 2)), middle = times(corners.reduce((sum, p) => plus(sum, p)), 1 / corners.length);
   const clear = p => corners.every((from, i) => {
     const way = minus(corners.at(i - 1), from), long = dot(way, way), on = long ? dot(minus(p, from), way) / long : 0;
-    return distance(p, plus(from, way, max(0, min(1, on)))) >= 7.5;
+    return distance(p, plus(from, way, clamp(on))) >= 7.5;
   });
   return Array.from({ length: 41 }, (_, i) => mix(corners[0], middle, i / 40)).find(clear);
 }
@@ -245,7 +244,7 @@ function shares(corners, hand) {
   let best = { away: Infinity };
   for (const k of [0, 1, 2]) {
     const n = (k + 1) % 3, from = corners[k].at, way = minus(corners[n].at, from), long = way[0] ** 2 + way[1] ** 2;
-    const on = long ? max(0, min(1, ((hand[0] - from[0]) * way[0] + (hand[1] - from[1]) * way[1]) / long)) : 0;
+    const on = long ? clamp(((hand[0] - from[0]) * way[0] + (hand[1] - from[1]) * way[1]) / long) : 0;
     const away = distance(plus(from, way, on), hand);
     if (away < best.away) best = { away, parts: [0, 1, 2].map(i => i === k ? 1 - on : i === n ? on : 0) };
   }

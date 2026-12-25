@@ -1,8 +1,8 @@
-import { input, instruments, number } from "@gemma/core";
+import { clamp, input, instruments, number } from "@gemma/core";
 import { bent, chase, draw, follow, followed, followedOf, stretch } from "./follow.js";
 
 function dampingOf(bounce) {
-  const loss = -Math.log(Math.max(0, Math.min(1, bounce)));
+  const loss = -Math.log(clamp(bounce));
   return loss === Infinity ? 1 : loss / Math.hypot(Math.PI, loss);
 }
 
@@ -48,7 +48,7 @@ export default {
         p.line(x, middle, x + w, middle, instruments.dim);
         draw(p, plot, t => 0.5 - 0.5 * swing({ gap: 1, speed: 0 }, value, turns * t).gap);
         const peak = Math.min(1, 0.5 / Math.sqrt(1 - dampingOf(value) ** 2));
-        p.draw.circle(x + w * peak / turns, middle - h / 2 * Math.max(0, Math.min(1, value)), 3.6, { fill: color });
+        p.draw.circle(x + w * peak / turns, middle - h / 2 * clamp(value), 3.6, { fill: color });
       }),
     ];
   },

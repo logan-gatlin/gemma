@@ -1,5 +1,6 @@
+import { memo } from "@gemma/core";
 import { polyline } from "@gemma/graphics";
-import { chain, memo, still } from "@gemma/graphics/drawing.js";
+import { chain, still } from "@gemma/graphics/drawing.js";
 import { at, distance, gather, plan } from "./attachment.js";
 import { area, beside, crop, line } from "./clipping.js";
 

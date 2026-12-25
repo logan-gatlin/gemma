@@ -60,7 +60,7 @@ Lines, words and signs:
 | `head(x, y, angle, color)` | the head of an arrow |
 | `ways(x, y, radius, color)` | two heads that say: this can be pulled to the left and to the right |
 | `rail(x, y, width, height, share, at)` | a bar for scrolling. `share` says how much one sees, `at` where one is |
-| `veil({ x, y, width, height })` | a dark veil over everything that was drawn before |
+| `veil({ y, height })` | a dark veil over everything that was drawn before |
 
 ## Metal, paper and glass
 

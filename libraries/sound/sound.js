@@ -1,22 +1,18 @@
-import { boolean, createSound, endings, input, instruments, momentOf, number, output, sound, string, ui, wrapped } from "@gemma/core";
+import { boolean, clamp, createSound, endings, input, instruments, memo, momentOf, number, output, sound, string, ui, wrapped } from "@gemma/core";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 const kinds = {
   filters: [["Sounds", endings.Sounds]],
 };
 
-const outlines = new WeakMap();
-function outline(shape) {
-  if (!outlines.has(shape)) {
-    const step = (width - 2 * rim) / columns, place = (k, side) => `${(rim + k * step).toFixed(1)} ${(middle + side).toFixed(1)}`;
-    const peaks = Array.from({ length: columns + 1 }, (_, k) => {
-      const from = Math.floor(k * shape.length / (columns + 1)), to = Math.max(from + 1, Math.floor((k + 1) * shape.length / (columns + 1)));
-      return Math.max(0.6, reach * Math.min(1, Math.max(...shape.slice(from, to))));
-    });
-    outlines.set(shape, "M" + peaks.map((peak, k) => place(k, -peak)).join("L") + "L" + peaks.map((peak, k) => place(k, peak)).reverse().join("L") + "Z");
-  }
-  return outlines.get(shape);
-}
+const outline = memo(shape => {
+  const step = (width - 2 * rim) / columns, place = (k, side) => `${(rim + k * step).toFixed(1)} ${(middle + side).toFixed(1)}`;
+  const peaks = Array.from({ length: columns + 1 }, (_, k) => {
+    const from = Math.floor(k * shape.length / (columns + 1)), to = Math.max(from + 1, Math.floor((k + 1) * shape.length / (columns + 1)));
+    return Math.max(0.6, reach * Math.min(1, Math.max(...shape.slice(from, to))));
+  });
+  return "M" + peaks.map((peak, k) => place(k, -peak)).join("L") + "L" + peaks.map((peak, k) => place(k, peak)).reverse().join("L") + "Z";
+});
 
 function tape(fault, file, position, loop) {
   const { amber, low } = instruments, at = file && wrapped(position, file.seconds, loop);
@@ -31,7 +27,7 @@ function tape(fault, file, position, loop) {
       p.path(`M${rim - 3.4} 18.6L${rim} 23L${rim + 3.4} 18.6`, amber, 1.6);
     }
     if (at === null || !(file.seconds > 0)) return;
-    const part = at / file.seconds, x = rim + (width - 2 * rim) * Math.max(0, Math.min(1, part));
+    const part = at / file.seconds, x = rim + (width - 2 * rim) * clamp(part);
     if (part < 1) p.draw.rect(x, 4, width - 4 - x, height - foot - 8, { fill: "#14252899" });
     p.line(x, 26, x, height - foot - 12, part < 0 || part >= 1 ? low : "#f3f8ef", 1.6);
   });

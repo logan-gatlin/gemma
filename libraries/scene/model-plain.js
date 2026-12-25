@@ -1,3 +1,4 @@
+import { clamp } from "@gemma/core";
 import { triangles } from "./triangles.js";
 
 const damaged = "This file is damaged", empty = "This file holds no triangles";
@@ -77,7 +78,7 @@ export function readPly(bytes, name) {
   };
   const color = put(["red", "r", "diffuse_red"], ["green", "g", "diffuse_green"], ["blue", "b", "diffuse_blue"], ...columns.alpha ? [["alpha"]] : []);
   const whole = elements.find(({ name }) => name === "vertex").fields.find(({ name }) => /^(diffuse_)?r(ed)?$/.test(name))?.kind[1] === 1 ? 255 : 1;
-  if (color) color.data = color.data.map(n => Math.max(0, Math.min(1, n / whole)));
+  if (color) color.data = color.data.map(n => clamp(n / whole));
   return [{ name, geometry: triangles(index.length, {
     position: put(["x"], ["y"], ["z"]), normal: put(["nx"], ["ny"], ["nz"]), uv: put(["s", "u", "texture_u"], ["t", "v", "texture_v"]), color,
   }, { smooth: true }) }];
@@ -144,8 +145,8 @@ async function looksOf(libraries, { fetch, picture, lacks }) {
       const [word, ...rest] = line.trim().split(/\s+/), [n] = rest.map(Number);
       if (word === "newmtl") looks.set(rest.join(" "), look = { tint: [1, 1, 1, 1], alpha: "Cutout" });
       if (!look) continue;
-      if (word === "Kd") look.tint = [...rest.slice(0, 3).map(n => Math.max(0, Math.min(1, Number(n) || 0))), look.tint[3]];
-      if (word === "d" || word === "Tr") look.tint = look.tint.with(3, Math.max(0, Math.min(1, word === "d" ? Number(rest.at(-1)) : 1 - n)));
+      if (word === "Kd") look.tint = [...rest.slice(0, 3).map(n => clamp(Number(n) || 0)), look.tint[3]];
+      if (word === "d" || word === "Tr") look.tint = look.tint.with(3, clamp(word === "d" ? Number(rest.at(-1)) : 1 - n));
       if (word === "Pr") look.roughness = n;
       if (word === "Pm") look.metal = n;
       if (word === "map_Kd") {

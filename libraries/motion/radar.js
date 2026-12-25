@@ -1,15 +1,11 @@
-import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { boundsOf } from "./elements.js";
 
 const width = 234, height = 216;
 const plot = { x: 5, y: 5, w: width - 10, h: height - 32 };
 const levels = 24, haze = 0.54, { dot, minus, plus, times } = vectors;
 
-const exact = n => Math.round(n * 1e15) / 1e15;
-export function directionOf(angle, tilt) {
-  const a = angle * Math.PI / 180, t = tilt * Math.PI / 180;
-  return [exact(Math.cos(a) * Math.cos(t)), exact(Math.sin(a) * Math.cos(t)), exact(Math.sin(t))];
-}
+export const directionOf = (rotation, tilt) => transforms.from({ rotation: [0, -tilt, rotation] }).x;
 
 const near = n => Math.max(-1e5, Math.min(1e5, n)) || 0;
 

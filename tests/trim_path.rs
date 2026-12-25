@@ -6,7 +6,8 @@ async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
     let source = format!(
         r#"
-        import * as d from "{}/libraries/graphics/index.js";
+        import * as d from "{0}/libraries/graphics/index.js";
+        import {{ trim }} from "{0}/libraries/graphics/tape.js";
         const {{ abs, hypot, max, min }} = Math;
         const path = (...contours) => ({{ contours }});
         const box = options => d.rectangle({{ width: 100, height: 100, ...options }});
@@ -116,7 +117,7 @@ async fn a_section_keeps_what_lies_between_its_ends() {
         r#"
         const line = path(d.polyline([[0, 0], [100, 0]])), ring = path(box()), speck = d.polyline([[7, 8]]);
         const word = path(...line.contours, speck, ...ring.contours);
-        const cut = (path, start, end, offset, together) => d.trim(path, { start, end, offset, together });
+        const cut = (path, start, end, offset, together) => trim(path, { start, end, offset, together });
         const along = (...section) => ends(cut(line, ...section)).map(([a, b]) => [a[0], b[0]]);
         const round = cut(ring, 0, 0.5, 0.75).contours[0], part = cut(word, 0, 0.5);
         const keeps = (path, ...section) => cut(path, ...section) === path;
@@ -181,7 +182,7 @@ async fn a_drawn_end_and_the_place_at_the_same_fraction_never_part() {
             if (!tape.length) continue;
             const [start, end, offset] = [random(-0.3, 1.3), random(-0.3, 1.3), pick([0, 0, random(-1.5, 1.5)])];
             const low = min(start, end) + offset, high = max(start, end) + offset, held = n => tape.ring ? n : max(0, min(1, n));
-            const lines = d.trim(whole, { start, end, offset }).contours.filter(contour => d.measure(contour).length > 0);
+            const lines = trim(whole, { start, end, offset }).contours.filter(contour => d.measure(contour).length > 0);
             const kept = tape.ring ? min(1, high - low) : held(high) - held(low), drawn = lengths(path(...lines)).reduce((a, b) => a + b, 0);
             note("length", abs(drawn - kept * tape.length), 0.002 * tape.length, kept, drawn, tape.length);
             if (kept < 1e-6) continue;

@@ -1,4 +1,4 @@
-import { input, instruments, number, output, sound, ui } from "@gemma/core";
+import { clamp, input, instruments, number, output, sound, ui } from "@gemma/core";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.js";
 import { lamps } from "./meter.js";
 
@@ -7,7 +7,7 @@ const bars = 48, edges = scale(bars), rail = 100, row = instruments.jack, keys =
 const meter = { width: 280, height: 34, steps: 26, room: 206 }, chart = { width: 180, height: 2 * row };
 const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 
-const part = hz => max(0, min(1, hz > 0 ? place(hz) : 0));
+const part = hz => clamp(hz > 0 ? place(hz) : 0);
 
 function scope(band, free, shown) {
   const { mint, amber } = instruments, foot = room.y + room.h;

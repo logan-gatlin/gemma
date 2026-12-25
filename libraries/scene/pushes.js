@@ -1,5 +1,4 @@
-import { light } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { light, memo } from "@gemma/core";
 import { computeColumns, pack } from "@gemma/graphics/pass.js";
 import { language, startsOf } from "@gemma/graphics/program.js";
 import { lookup, sorted, visiting } from "./near.js";

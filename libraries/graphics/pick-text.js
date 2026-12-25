@@ -1,6 +1,6 @@
-import { gp, input, choice, instruments, number, output, ui } from "@gemma/core";
+import { gp, input, choice, instruments, memo, number, output, ui } from "@gemma/core";
 import { around, blank, board, hairline, picture } from "./board.js";
-import { boxOf, drawing, memo } from "./drawing.js";
+import { boxOf, drawing } from "./drawing.js";
 import { assemble, pieces, silhouette, specimen } from "./pieces.js";
 
 const { floor, max, min } = Math;

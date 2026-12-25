@@ -71,6 +71,14 @@ export function rangeOf(list) {
   return [low, high];
 }
 
+export function memo(build) {
+  const known = new WeakMap();
+  return key => {
+    if (!known.has(key)) known.set(key, build(key));
+    return known.get(key);
+  };
+}
+
 export function mustMatch(names, a, b) {
   if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}`;
 }

@@ -64,7 +64,7 @@ const rulesOf = (taken, results) => [
   [`${gapped("output")}[A-Za-z]`, null, "Write it like this: output glow: picture;"],
 ].map(([pattern, adds, fault]) => [new RegExp(pattern), adds, fault]);
 
-export function field(input) {
+function field(input) {
   const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
   const steps = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
     : one && type === "f32" ? { step: 0.01 } : {};

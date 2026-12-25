@@ -184,6 +184,13 @@ impl Widget {
             || self.binding().is_some_and(|key| spec.unused.contains(key))
     }
 
+    pub fn parts(&self) -> Option<&[Self]> {
+        match self.content() {
+            Self::Row { children, .. } | Self::Column { children, .. } => Some(children),
+            _ => None,
+        }
+    }
+
     pub fn binding(&self) -> Option<&str> {
         use Widget::*;
         match self {

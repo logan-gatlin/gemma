@@ -1,4 +1,4 @@
-import { input, integer, number, output, ui } from "@gemma/core";
+import { clamp, input, integer, number, output, ui } from "@gemma/core";
 import * as board from "./curve-board.js";
 import { keypad } from "./keypad.js";
 import * as curve from "./keys.js";
@@ -27,7 +27,7 @@ function grip(settings, press) {
   for (const { key, side, to } of arms(settings)) reach({ key, side }, to, 10);
   if (held) return held;
   const { distance, time } = board.nearest(stretches(keys), press);
-  return distance <= 9 ? { time: Math.max(0, Math.min(1, Math.round(time * 1000) / 1000)) } : null;
+  return distance <= 9 ? { time: clamp(Math.round(time * 1000) / 1000) } : null;
 }
 
 const without = ({ keys, selected }, index) => keys.length <= 2 ? {}

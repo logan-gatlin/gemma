@@ -1,4 +1,4 @@
-import { array, createSound, instruments, literal, output, sound, ui, union, variadic } from "@gemma/core";
+import { array, clamp, createSound, instruments, literal, output, sound, ui, union, variadic } from "@gemma/core";
 import { loudness } from "./analysis.js";
 import { lamps } from "./meter.js";
 
@@ -46,7 +46,7 @@ export default {
     fade({ start: { levels }, connected, data: name, dx, moved }) {
       if (!dx) return {};
       const held = levels[name] ?? 1, from = placeOf(held);
-      const level = moved(held, dx, way => levelAt(max(0, min(1, from + way / instruments.faderTravel))), { stops: [1] });
+      const level = moved(held, dx, way => levelAt(clamp(from + way / instruments.faderTravel)), { stops: [1] });
       return { levels: { ...Object.fromEntries(Object.entries(levels).filter(([key]) => connected.includes(key))), [name]: level } };
     },
   },

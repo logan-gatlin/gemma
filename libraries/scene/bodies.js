@@ -1,14 +1,13 @@
-import { atMost, color, createPoints, number, optional, transforms, vector } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { atMost, color, createPoints, memo, number, optional, transforms, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
 import { breadth, onlyDots } from "./dots.js";
 import { numbersOf } from "./moved.js";
-import { placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
+import { anglesOf, placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
 import { product, row, rowOf, rowsOf, still, transformAt } from "./recipe.js";
 import { listOf } from "./shapes.js";
 
-const { atan2, hypot, PI } = Math, most = 10_000, degrees = 180 / PI;
+const { hypot } = Math, most = 10_000;
 export const wide = 14, asleep = 13;
 
 export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: optional(color()), opacity: optional(number()) };
@@ -140,10 +139,7 @@ export function placed({ things, parts, count, seats, order, asked, looks }, bod
         position[3 * i + n] = all[to + 12 + n] = body[at + n];
         for (let k = 0; k < 3; k++) all[to + 4 * k + n] = way[n] * stretch[own + 3 * k] + way[3 + n] * stretch[own + 3 * k + 1] + way[6 + n] * stretch[own + 3 * k + 2];
       }
-      const level = hypot(way[5], way[8]), free = level > 1e-9;
-      rotation[3 * i] = (free ? atan2(way[5], way[8]) : atan2(-way[7], way[4])) * degrees;
-      rotation[3 * i + 1] = atan2(-way[2], level) * degrees;
-      rotation[3 * i + 2] = free ? atan2(way[1], way[0]) * degrees : 0;
+      anglesOf(way, rotation, 3 * i);
     }
   }
   const table = createPoints({ position: vector(3), rotation: vector(3), ...looks.points, id: number() }, { position, rotation, ...looks.columns, id }, count);

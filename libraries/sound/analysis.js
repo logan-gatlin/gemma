@@ -1,4 +1,4 @@
-import { instruments } from "@gemma/core";
+import { clamp, instruments, memo } from "@gemma/core";
 
 const { PI, cos, floor, log10, max, min, sin, sqrt } = Math;
 const size = 4096, half = size / 2, quarter = size / 4, rise = 3584;
@@ -13,7 +13,7 @@ const places = Uint16Array.from({ length: size }, (_, i) => {
   for (let left = i, k = 1; k < size; k *= 4, left >>= 2) place = 4 * place + (left & 3);
   return place;
 });
-const re = new Float64Array(size), im = new Float64Array(size), known = new WeakMap();
+const re = new Float64Array(size), im = new Float64Array(size);
 
 function transform() {
   for (let span = 1, step = quarter; span < size; span *= 4, step /= 4) {
@@ -34,8 +34,7 @@ function transform() {
   }
 }
 
-function analyse(heard) {
-  if (known.has(heard)) return known.get(heard);
+const analyse = memo(heard => {
   const { samples } = heard, from = samples.length - 2 * size, power = new Float64Array(half + 1), sums = new Float64Array(half + 1);
   for (let i = 0; i < size; i++) {
     const place = places[i], weight = shape[i];
@@ -48,17 +47,15 @@ function analyse(heard) {
     power[k] = share * (re[k] ** 2 + im[k] ** 2 + (k === twin ? 0 : re[twin] ** 2 + im[twin] ** 2));
     if (k) sums[k] = sums[k - 1] + (power[k - 1] + power[k]) / 2;
   }
-  const found = { power, sums };
-  known.set(heard, found);
-  return found;
-}
+  return { power, sums };
+});
 
 export const lowest = 20, highest = 20000;
 export const pitch = part => lowest * (highest / lowest) ** part;
 export const place = hz => Math.log(hz / lowest) / Math.log(highest / lowest);
 export const scale = count => Array.from({ length: count + 1 }, (_, i) => pitch(i / count));
 
-export const loudness = strength => strength > 0 ? max(0, min(1, 1 + 20 * log10(strength) / 60)) : 0;
+export const loudness = strength => strength > 0 ? clamp(1 + 20 * log10(strength) / 60) : 0;
 
 export function levels(heard, edges) {
   if (!heard.rate) return edges.slice(1).fill(0);

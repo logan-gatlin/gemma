@@ -1166,7 +1166,9 @@ impl Editor {
         let bounds = Bounds::new(corner, size(fit.whole, fit.high).map(|v| px(v * scale)));
         let sight = sight(&face.widget, scale * window.scale_factor());
         let own = CardData { scale, ..data };
-        let widget = self.widget(own, &face.widget, &layout, "0", cx);
+        let widget = self
+            .widget(own, &face.widget, &layout, "0", cx)
+            .unwrap_or_else(div);
         let whole = area.child(place(written(widget, scale), bounds));
         (Some(whole), sight, low)
     }

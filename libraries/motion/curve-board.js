@@ -1,4 +1,4 @@
-import { gp, instruments, ui } from "@gemma/core";
+import { clamp, gp, instruments, ui } from "@gemma/core";
 
 export const width = 364, height = 188;
 const rim = 6, scale = 12, edge = rim + scale, left = edge + 10, right = width - left, zero = 136;
@@ -31,7 +31,7 @@ export function nearest(stretches, [x, y]) {
   let best = { distance: Infinity };
   for (const run of runs(stretches)) for (let i = 1; i < run.length; i++) {
     const [a, b] = run[i - 1], [c, d] = run[i], length = (c - a) ** 2 + (d - b) ** 2;
-    const s = length && Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / length));
+    const s = length && clamp(((x - a) * (c - a) + (y - b) * (d - b)) / length);
     const point = [a + s * (c - a), b + s * (d - b)], distance = Math.hypot(point[0] - x, point[1] - y);
     if (distance < best.distance) best = { distance, time: (point[0] - left) / time };
   }

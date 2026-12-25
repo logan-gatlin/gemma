@@ -1,5 +1,4 @@
-import { array, atMost, createMesh, mesh, number, optional, string, struct, vector } from "@gemma/core";
-import { memo } from "@gemma/graphics/drawing.js";
+import { array, atMost, createMesh, memo, mesh, number, optional, string, struct, vector } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { moved, numbersOf as readOf } from "./moved.js";
 import { around, boundsOf, meshBox } from "./surface.js";

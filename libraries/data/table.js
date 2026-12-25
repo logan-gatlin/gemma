@@ -1,4 +1,4 @@
-import { any, array, clamp, gp, instruments, integer, output, struct, ui } from "@gemma/core";
+import { any, array, clamp, gp, instruments, integer, memo, output, struct, ui } from "@gemma/core";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf } from "./formats.js";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
@@ -21,11 +21,7 @@ function columnAt(rows, k) {
   return { kind, gaps, empty: !count, loose: found.size > 1 || !count, wanted: wanted === kind ? undefined : wanted };
 }
 
-const known = new WeakMap();
-function columnsIn(table) {
-  if (!known.has(table)) known.set(table, table.names.map((_, k) => columnAt(table.rows, k)));
-  return known.get(table);
-}
+const columnsIn = memo(table => table.names.map((_, k) => columnAt(table.rows, k)));
 
 const shadeAt = ({ rows }, i, k) => {
   const words = rows[i]?.[k];

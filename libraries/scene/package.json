@@ -5,8 +5,7 @@
   "exports": {
     ".": "./view.js",
     "./surface.js": "./surface.js",
-    "./layouts.js": "./layouts.js",
-    "./attachment.js": "./attachment.js"
+    "./layouts.js": "./layouts.js"
   },
   "dependencies": {
     "@dimforge/rapier3d-simd-compat": "0.21.0",
