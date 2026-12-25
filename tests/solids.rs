@@ -2,199 +2,18 @@ use crate::common::{graphics, library_node, node_file};
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, MediaBuffer, Values};
-use serde::Deserialize;
+use gemma_measure::{
+    Vec3, length, minus,
+    solid::{Edge, Face, Solid, bits},
+};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
     time::Duration,
 };
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-
-type Vec3 = [f64; 3];
-type Bits = [u32; 3];
-
-struct Vertex {
-    position: [f32; 3],
-    normal: Vec3,
-    uv: [f32; 2],
-    face: i64,
-}
-
-#[derive(Deserialize)]
-struct Face {
-    id: i64,
-    name: String,
-    size: [f64; 2],
-    corners: Vec<[f64; 2]>,
-    neighbors: Vec<Option<Edge>>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-struct Edge {
-    face: i64,
-    edge: usize,
-}
-
-struct Solid {
-    vertices: Vec<Vertex>,
-    faces: Vec<Face>,
-}
-
-fn minus(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn length(a: Vec3) -> f64 {
-    dot(a, a).sqrt()
-}
-fn bits<const N: usize>(numbers: [f32; N]) -> [u32; N] {
-    numbers.map(|n| (n + 0.).to_bits())
-}
-
-impl Vertex {
-    fn at(&self) -> Vec3 {
-        let [x, y, z] = self.position;
-        [x.into(), y.into(), z.into()]
-    }
-}
-
-#[derive(Default)]
-struct Places(HashMap<(i64, [u32; 2]), Vec<Vec3>>);
-
-impl Places {
-    fn corner(&self, face: &Face, k: usize) -> &[Vec3] {
-        let uv = bits(face.corners[k % face.corners.len()].map(|n| n as f32));
-        self.0.get(&(face.id, uv)).map_or(&[], Vec::as_slice)
-    }
-}
-
-impl Solid {
-    fn triangles(&self) -> impl Iterator<Item = &[Vertex]> {
-        self.vertices.chunks(3)
-    }
-
-    fn ids(&self) -> Vec<i64> {
-        self.faces.iter().map(|face| face.id).collect()
-    }
-
-    fn face(&self, id: i64) -> &Face {
-        self.faces.iter().find(|face| face.id == id).unwrap()
-    }
-
-    fn places(&self) -> Places {
-        let mut places = Places::default();
-        for v in &self.vertices {
-            places
-                .0
-                .entry((v.face, bits(v.uv)))
-                .or_default()
-                .push(v.at());
-        }
-        places
-    }
-
-    fn volume(&self) -> f64 {
-        self.triangles()
-            .map(|t| dot(t[0].at(), cross(t[1].at(), t[2].at())) / 6.)
-            .sum()
-    }
-
-    fn reach(&self) -> f64 {
-        let numbers = self.vertices.iter().flat_map(|v| v.at());
-        numbers.fold(0., |most, n| n.abs().max(most))
-    }
-
-    #[track_caller]
-    fn check(&self, name: &str, closed: bool, folded: bool) {
-        let size = self.reach();
-        let mut points: HashMap<Bits, u32> = HashMap::new();
-        let mut point = |place| {
-            let next = points.len() as u32;
-            *points.entry(place).or_insert(next)
-        };
-        let mut edges = Vec::new();
-        let mut sides = Vec::new();
-        let places = self.places();
-        for t in self.triangles() {
-            let [a, b, c] = [&t[0], &t[1], &t[2]];
-            assert!(t.iter().all(|v| v.face == a.face), "{name}: two faces");
-            let [i, j, k] = [a, b, c].map(|v| point(bits(v.position)));
-            for side in [(i, j), (j, k), (k, i)] {
-                edges.push(side);
-                sides.push((a.face, side));
-            }
-            let out = cross(minus(b.at(), a.at()), minus(c.at(), a.at()));
-            let area = length(out);
-            for v in t {
-                assert!((length(v.normal) - 1.).abs() < 1e-5, "{name}: {}", v.face);
-                let flat = area < 1e-5 * size * size;
-                let leans = dot(out, v.normal) < 0.9 * area;
-                assert!(
-                    folded || flat || !leans,
-                    "{name}: a normal of {} leans",
-                    v.face
-                );
-            }
-            let [p, q, r] = [a, b, c].map(|v| v.uv.map(f64::from));
-            let turn = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-            assert!(turn > -1e-7, "{name}: {} is mirrored", a.face);
-        }
-        let mut backs: Vec<_> = edges.iter().map(|(from, to)| (*to, *from)).collect();
-        edges.sort_unstable();
-        backs.sort_unstable();
-        sides.sort_unstable();
-        assert_eq!(edges == backs, closed, "{name}");
-
-        let own: BTreeSet<_> = self.vertices.iter().map(|v| v.face).collect();
-        let ids: BTreeSet<_> = self.ids().into_iter().collect();
-        let names: BTreeSet<_> = self.faces.iter().map(|face| &face.name).collect();
-        assert_eq!(own, ids, "{name}");
-        let count = self.faces.len();
-        assert_eq!([ids.len(), names.len()], [count, count], "{name}");
-
-        let at = |places: &[Vec3]| points[&bits(places[0].map(|n| n as f32))];
-        let near = |a: &[Vec3], b: &[Vec3]| {
-            (a.iter()).any(|a| b.iter().any(|b| length(minus(*a, *b)) <= 1e-6 * size))
-        };
-        for face in &self.faces {
-            let Face { id, neighbors, .. } = face;
-            assert_eq!(face.corners.len(), neighbors.len(), "{name}: {id}");
-            for (k, next) in neighbors.iter().enumerate() {
-                let start = places.corner(face, k);
-                assert!(!start.is_empty(), "{name}: corner {k} of {id} is no vertex");
-                let Some(next) = next else {
-                    assert!(!closed, "{name}: {id} ends at edge {k}");
-                    continue;
-                };
-                let other = self.face(next.face);
-                let back = Edge { face: *id, edge: k };
-                assert_eq!(other.neighbors[next.edge], Some(back), "{name}: {id}/{k}");
-                let end = places.corner(face, k + 1);
-                let [to, from] = [next.edge, next.edge + 1].map(|k| places.corner(other, k));
-                assert!(
-                    near(start, from) && near(end, to),
-                    "{name}: {id}/{k} and {next:?} have other ends"
-                );
-                assert!(
-                    *id >= 0 && next.face >= 0
-                        || sides.binary_search(&(*id, (at(start), at(end)))).is_ok(),
-                    "{name}: {id}/{k} is not one straight edge"
-                );
-            }
-        }
-    }
-}
 
 fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
     let mut nodes = vec![json!({"id":"n","kind":kind,"config":config})];
@@ -250,18 +69,9 @@ impl Bench {
             MediaBuffer::F32(data) => data,
             other => panic!("{other:?}"),
         };
-        let (position, normal) = (column("position"), column("normal"));
-        let (uv, face) = (column("uv"), column("face"));
-        let vertices = (0..face.len()).map(|i| Vertex {
-            position: [0, 1, 2].map(|k| position[3 * i + k]),
-            normal: [0, 1, 2].map(|k| normal[3 * i + k].into()),
-            uv: [0, 1].map(|k| uv[2 * i + k]),
-            face: face[i] as i64,
-        });
-        Solid {
-            vertices: vertices.collect(),
-            faces: serde_json::from_value(faces).unwrap(),
-        }
+        let columns = ["position", "normal", "uv", "face"].map(&mut column);
+        let faces = serde_json::from_value(faces).unwrap();
+        Solid::new(columns.each_ref().map(Vec::as_slice), faces)
     }
 
     fn result(&mut self, inputs: Value, config: Value) -> Result<Values, String> {
@@ -566,15 +376,22 @@ async fn every_point_of_a_tube_lies_where_measure_puts_it() {
           const { knots } = contour, whole = d.segments(contour).every(d.straight);
           return whole ? knots.map((knot, i) => d.measure({ closed: false, knots: [knot, knots[(i + 1) % knots.length]] })) : [d.measure(contour)];
         }
-        const found = [];
+        const found = [], kept = at => {
+          const known = new Map();
+          return s => {
+            if (!known.has(s)) known.set(s, at(s));
+            return known.get(s);
+          };
+        };
         for (const name of ["straight", "wave", "circle", "spiral"]) for (const kind of ["round", "bar"]) for (const roll of [0, 90, 37, -400]) {
           const [start, end] = found.length % 5 % 2 ? [0, 1] : [0.21, 0.64];
           const way = d.measure(ways[name].contours[0]), parts = sides(profiles[kind]), angle = roll * PI / 180;
+          const onWay = kept(way.at), onParts = parts.map(part => kept(part.at));
           const turn = ([x, y]) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
           let off = 0, lean = 0, low = 1, high = 0;
           for (const { position, normal, u, v, id } of columns(run(sweep, { path: ways[name], profile: profiles[kind], rotation: roll, start, end }))) {
             if (id < 0) continue;
-            const { position: [x, y], tangent: [tx, ty] } = way.at(v * way.length), part = parts[id], at = part.at(u * part.length);
+            const { position: [x, y], tangent: [tx, ty] } = onWay(v * way.length), at = onParts[id](u * parts[id].length);
             const place = ([side, up]) => [-ty * side, tx * side, up], [side, up] = turn(at.position), out = place(turn([at.tangent[1], -at.tangent[0]]));
             const expected = place([side, up]);
             off = max(off, hypot(position[0] - x - expected[0], position[1] - y - expected[1], position[2] - expected[2]));
@@ -604,12 +421,19 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
         const found = [], line = ({ id, u }) => id + " " + u, numbers = ({ position, normal, v }) => [...position, ...normal, 1000 * v];
         for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["Sharp"] : ["Sharp", "Round", "Cut"]) {
           const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft }, { join })), line), way = d.measure(path.contours[0]);
-          for (const [key, points] of whole) whole.set(key, points.map(numbers));
+          for (const [key, points] of whole) whole.set(key, points.map(numbers).sort((a, b) => a[6] - b[6]));
           for (const [start, end] of [[0, 0.07], [0, 0.312], [0, 0.65], [0, 0.999], [0.24, 0.8], [0.5, 1]]) {
             const solid = run(sweep, { path, profile: profiles.soft, start, end }, { join }), points = columns(solid);
             const known = point => {
-              const own = numbers(point);
-              return whole.get(line(point)).some(other => other.every((n, i) => abs(n - own[i]) < 1e-3));
+              const own = numbers(point), others = whole.get(line(point));
+              let low = 0, high = others.length;
+              while (low < high) {
+                const middle = low + high >> 1;
+                if (others[middle][6] > own[6] - 1e-3) high = middle;
+                else low = middle + 1;
+              }
+              for (; low < others.length && others[low][6] < own[6] + 1e-3; low++) if (others[low].every((n, i) => abs(n - own[i]) < 1e-3)) return true;
+              return false;
             };
             const rows = points.filter(({ id, v }) => id >= 0 && min(v - start, end - v) * way.length > (name in { wave: 0, circle: 0, spiral: 0 } ? 0.01 : 60));
             const lost = rows.filter(point => !known(point)).length;
@@ -761,17 +585,19 @@ async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
           const [contour] = path.contours, way = d.measure(contour), n = 600, line = Array.from({ length: n + 1 }, (_, i) => way.at(i / n * way.length));
           const points = columns(run(sweep, { path, profile: profiles.round }, { join: "Round" })).map(({ position }) => position);
           const low = [0, 1, 2].map(k => min(...points.map(at => at[k])) - 6), high = [0, 1, 2].map(k => max(...points.map(at => at[k])) + 6);
+          const triangles = Array.from({ length: points.length / 3 }, (_, k) => points.slice(3 * k, 3 * k + 3));
           let inside = 0, outside = 0, faults = 0;
           for (let i = 0; i < 160; i++) {
             const [x, y, z] = low.map((n, k) => n + (high[k] - n) * random());
             let far = Infinity, at = 0;
-            line.forEach(({ position }, k) => { const gap = hypot(position[0] - x, position[1] - y); if (gap < far) far = gap, at = k; });
-            const { position, tangent } = line[at], on = (x - position[0]) * tangent[0] + (y - position[1]) * tangent[1], deep = 30 - hypot(far, z);
+            line.forEach(({ position }, k) => { const gap = (position[0] - x) ** 2 + (position[1] - y) ** 2; if (gap < far) far = gap, at = k; });
+            const { position, tangent } = line[at], on = (x - position[0]) * tangent[0] + (y - position[1]) * tangent[1], deep = 30 - Math.sqrt(far + z * z);
             if (!contour.closed && (at === 0 && on < 0 || at === n && on > 0) || abs(deep) < 1.5) continue;
             let around = 0;
-            for (let k = 0; k < points.length; k += 3) {
-              const [a, b, c] = points.slice(k, k + 3), side = (p, q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
-              const [u, v, w] = [side(b, c), side(c, a), side(a, b)];
+            const side = (p, q) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+            for (const [a, b, c] of triangles) {
+              if (a[0] > x && b[0] > x && c[0] > x || a[0] < x && b[0] < x && c[0] < x) continue;
+              const u = side(b, c), v = side(c, a), w = side(a, b);
               if ((u > 0 && v > 0 && w > 0 || u < 0 && v < 0 && w < 0) && (u * a[2] + v * b[2] + w * c[2]) / (u + v + w) > z) around += u > 0 ? 1 : -1;
             }
             if (deep > 0) inside++;

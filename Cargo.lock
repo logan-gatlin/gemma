@@ -2102,13 +2102,13 @@ dependencies = [
  "ash",
  "ashpd 0.14.3",
  "core-graphics 0.25.0",
- "cpal",
  "dirs 7.0.0",
  "ed25519-dalek",
  "exr",
- "film-length",
  "futures",
+ "gemma-measure",
  "gemma-shared",
+ "gemma-sound",
  "gemma-start",
  "gilrs",
  "glob",
@@ -2127,8 +2127,6 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "resvg 0.51.0",
- "ropus",
- "rtrb",
  "rust-embed",
  "semver",
  "serde",
@@ -2138,7 +2136,6 @@ dependencies = [
  "sha2",
  "smithay-client-toolkit",
  "svgtypes",
- "symphonia",
  "tar",
  "tempfile",
  "thiserror 2.0.24",
@@ -2193,9 +2190,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "gemma-measure"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "gemma-page"
 version = "0.0.0"
 dependencies = [
+ "gemma-shared",
  "glob",
  "indexmap",
  "lyon_geom",
@@ -2211,6 +2216,24 @@ dependencies = [
 name = "gemma-shared"
 version = "0.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "gemma-sound"
+version = "0.0.0"
+dependencies = [
+ "cpal",
+ "film-length",
+ "gemma-shared",
+ "libc",
+ "ropus",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "symphonia",
  "tempfile",
 ]
 

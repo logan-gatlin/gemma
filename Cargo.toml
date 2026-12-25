@@ -1,6 +1,6 @@
 [workspace]
-members = ["film", "film/length", "live", "shared", "start", "website/engine"]
-default-members = [".", "film", "film/length", "live", "shared", "start"]
+members = ["film", "film/length", "live", "shared", "sound", "start", "tests/measure", "website/engine"]
+default-members = [".", "film", "film/length", "live", "shared", "sound", "start", "tests/measure"]
 exclude = ["forks"]
 
 [package]
@@ -14,13 +14,12 @@ autotests = false
 shipped = []
 
 [dependencies]
-cpal = { version = "0.18", features = ["pulseaudio"] }
 dirs = "7"
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 exr = "1.74"
-film-length = { path = "film/length" }
 futures = "0.3"
 gemma-shared = { path = "shared" }
+gemma-sound = { path = "sound" }
 gemma-start = { path = "start" }
 gilrs = "0.11.2"
 glob = "0.3"
@@ -36,8 +35,6 @@ midir = "0.11.2"
 pollster = "1"
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }
-ropus = "0.14"
-rtrb = "0.4"
 rust-embed = { version = "8", features = ["debug-embed", "include-exclude"] }
 semver = "1"
 sha2 = "0.11"
@@ -46,7 +43,6 @@ serialport = "4.10.1"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
 serde_ignored = "0.1"
 svgtypes = "0.16"
-symphonia = { version = "0.6", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
@@ -65,6 +61,7 @@ tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+gemma-measure = { path = "tests/measure" }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
 
 [[test]]
@@ -93,6 +90,15 @@ opt-level = 0
 
 [profile.dev.package.gpui]
 incremental = false
+
+[profile.dev.package.gemma-measure]
+opt-level = 3
+
+[profile.dev.package.gemma-shared]
+opt-level = 3
+
+[profile.dev.package.gemma-sound]
+opt-level = 3
 
 [profile.dev.package."nom@7"]
 opt-level = 0

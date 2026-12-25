@@ -1,14 +1,17 @@
 use crate::common::{graphics, library_node, needs_graphics};
 use crate::{patience::until, shown::look};
 use gemma::{CompiledGraph, Engine, Graph, LiveGraph, MediaBuffer, Values};
+use gemma_measure::{
+    Vec3, add, length,
+    sight::{BLUR, CORNERS, Hit, Picture, Seen, World, compare, display, linear, range},
+};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     f64::consts::PI,
+    ops::Deref,
     time::Duration,
 };
-
-type Vec3 = [f64; 3];
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const CAMERA: &str = "
@@ -210,26 +213,6 @@ fn checked(mut engine: Engine) -> Option<Engine> {
     }
 }
 
-fn add(a: Vec3, b: Vec3, times: f64) -> Vec3 {
-    [
-        a[0] + times * b[0],
-        a[1] + times * b[1],
-        a[2] + times * b[2],
-    ]
-}
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn length(a: Vec3) -> f64 {
-    dot(a, a).sqrt()
-}
 fn vec3(value: &Value) -> Vec3 {
     [0, 1, 2].map(|k| value[k].as_f64().unwrap())
 }
@@ -323,146 +306,17 @@ impl Scene {
     }
 }
 
-struct Triangle {
-    corners: [Vec3; 3],
-    normals: [Vec3; 3],
-    outward: Vec3,
-    middle: Vec3,
-    reach: f64,
-    thing: usize,
-    face: usize,
-}
-
-#[derive(Clone, Copy)]
-struct Hit {
-    depth: f64,
-    level: f64,
-    sheen: f64,
-    thing: usize,
-    face: usize,
-    back: bool,
-}
-
-impl Hit {
-    fn lit(&self, color: f64) -> f64 {
-        self.level * color + self.sheen
-    }
-}
-
-struct World {
-    axes: [Vec3; 4],
-    frame: [f64; 2],
-    perspective: bool,
-    half: f64,
-    clip: [f64; 2],
-    triangles: Vec<Triangle>,
-    light: Vec3,
-    fill: f64,
-}
-
-impl World {
-    fn ray(&self, [x, y]: [f64; 2]) -> (Vec3, Vec3) {
-        let [eye, right, up, forward] = self.axes;
-        let [w, h] = self.frame;
-        let across = add([0.; 3], right, (2. * x / w - 1.) * self.half * w / h);
-        let side = add(across, up, (1. - 2. * y / h) * self.half);
-        if self.perspective {
-            (eye, add(forward, side, 1.))
-        } else {
-            (add(eye, side, 1.), forward)
-        }
-    }
-
-    fn around(&self, place: [f64; 2], pixel: f64) -> Vec<&Triangle> {
-        let (from, way) = self.ray(place);
-        let spread = 2. * self.half * pixel / self.frame[1];
-        let near = |triangle: &&Triangle| {
-            let to = add(triangle.middle, from, -1.);
-            let deep = dot(to, self.axes[3]) + triangle.reach;
-            let aside = length(cross(to, way)) / length(way);
-            let spread = if self.perspective {
-                spread * deep
-            } else {
-                spread
-            };
-            deep > 0. && aside <= triangle.reach + spread
-        };
-        self.triangles.iter().filter(near).collect()
-    }
-
-    fn look(&self, place: [f64; 2]) -> Option<Hit> {
-        self.meet(place, &self.triangles.iter().collect::<Vec<_>>())
-    }
-
-    fn meet(&self, place: [f64; 2], triangles: &[&Triangle]) -> Option<Hit> {
-        let (from, way) = self.ray(place);
-        let [near, far] = self.clip;
-        let mut first: Option<Hit> = None;
-        for triangle in triangles {
-            let [a, b, c] = triangle.corners;
-            let facing = dot(way, triangle.outward);
-            let depth = dot(add(a, from, -1.), triangle.outward) / facing;
-            if !(near..=far).contains(&depth) || first.is_some_and(|hit| hit.depth <= depth) {
-                continue;
-            }
-            let at = add(from, way, depth);
-            let whole = dot(triangle.outward, triangle.outward);
-            let share = |side| dot(turn(at, side), triangle.outward) / whole;
-            let shares = [share([b, c]), share([c, a]), share([a, b])];
-            if shares.iter().any(|&share| share < 0.) {
-                continue;
-            }
-            let normal = (0..3).fold([0.; 3], |sum, k| add(sum, triangle.normals[k], shares[k]));
-            let side = if facing > 0. { -1. } else { 1. };
-            let normal = add([0.; 3], normal, side / length(normal));
-            let to_eye = add([0.; 3], way, -1. / length(way));
-            let half = add(to_eye, self.light, 1.);
-            let [facing, seen] = [self.light, to_eye].map(|to| dot(normal, to).max(0.));
-            let mirrored = 0.04 + 0.96 * (1. - dot(to_eye, half) / length(half)).powi(5);
-            let sun = (1. - self.fill) * facing;
-            first = Some(Hit {
-                depth,
-                level: self.fill + sun * (1. - mirrored),
-                sheen: sun * mirrored / (1. + facing) / (1. + seen),
-                thing: triangle.thing,
-                face: triangle.face,
-                back: side < 0.,
-            });
-        }
-        first
-    }
-}
-
-fn linear(n: f64) -> f64 {
-    let n = n.clamp(0., 1.);
-    if n <= 0.04045 {
-        n / 12.92
-    } else {
-        ((n + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn display(n: f64) -> f64 {
-    if n <= 0.0031308 {
-        255. * n * 12.92
-    } else {
-        255. * (1.055 * n.powf(1. / 2.4) - 0.055)
-    }
-}
-
-fn turn(at: Vec3, [b, c]: [Vec3; 2]) -> Vec3 {
-    cross(add(b, at, -1.), add(c, at, -1.))
-}
-
 struct Shot {
-    width: usize,
-    height: usize,
-    image: Vec<u8>,
-    light: Vec<f32>,
-    depth: Vec<f32>,
-    ids: Vec<f32>,
+    picture: Picture,
     results: BTreeMap<String, Values>,
-    world: World,
+}
+
+impl Deref for Shot {
+    type Target = Picture;
+
+    fn deref(&self) -> &Picture {
+        &self.picture
+    }
 }
 
 fn bytes(buffer: MediaBuffer) -> Vec<u8> {
@@ -480,48 +334,13 @@ fn floats(buffer: MediaBuffer) -> Vec<f32> {
 }
 
 fn world(plan: &mut CompiledGraph, results: &BTreeMap<String, Values>, scene: &Scene) -> World {
-    let mut triangles = Vec::new();
-    for thing in 0..scene.things.len() {
-        let mesh = format!("mesh{thing}");
-        let mut column = |key| floats(plan.read_buffer(&mesh, "mesh", Some(key)).unwrap());
-        let (position, normal, face) = (column("position"), column("normal"), column("face"));
-        let place = &results[&format!("place{thing}")]["transform"];
-        let [x, y, z, origin] = ["x", "y", "z", "origin"].map(|key| vec3(&place[key]));
-        let volume = dot(x, cross(y, z));
-        let dual = [cross(y, z), cross(z, x), cross(x, y)];
-        let read = |data: &[f32], i: usize| [0, 1, 2].map(|k| f64::from(data[3 * i + k]));
-        let carry = |axes: [Vec3; 3], start: Vec3, p: Vec3| {
-            (0..3).fold(start, |sum, k| add(sum, axes[k], p[k]))
-        };
-        for (i, face) in face.iter().enumerate().step_by(3) {
-            let order = if volume < 0. { [0, 2, 1] } else { [0, 1, 2] };
-            let corners = order.map(|k| carry([x, y, z], origin, read(&position, i + k)));
-            let normals = order.map(|k| {
-                let normal = carry(dual, [0.; 3], read(&normal, i + k));
-                add([0.; 3], normal, volume.signum() / length(normal))
-            });
-            let middle = corners
-                .iter()
-                .fold([0.; 3], |sum, &at| add(sum, at, 1. / 3.));
-            let reach = corners.map(|at| length(add(at, middle, -1.)));
-            triangles.push(Triangle {
-                corners,
-                normals,
-                outward: turn(corners[0], [corners[1], corners[2]]),
-                middle,
-                reach: reach.into_iter().fold(0., f64::max),
-                thing,
-                face: *face as usize,
-            });
-        }
-    }
     let number = |key: &str, default: f64| scene.light[key].as_f64().unwrap_or(default);
     let [rotation, tilt] =
         [("rotation", -20.), ("tilt", 50.)].map(|(k, n)| number(k, n) * PI / 180.);
     let camera = &results["camera"]["camera"];
     let lens = |key: &str| camera[key].as_f64().unwrap();
     let perspective = camera["lens"] == "Perspective";
-    World {
+    let mut world = World {
         axes: ["eye", "right", "up", "forward"].map(|key| vec3(&camera[key])),
         frame: [0, 1].map(|k| camera["frame"][k].as_f64().unwrap()),
         perspective,
@@ -531,14 +350,23 @@ fn world(plan: &mut CompiledGraph, results: &BTreeMap<String, Values>, scene: &S
             lens("height") / 2.
         },
         clip: ["near", "far"].map(lens),
-        triangles,
+        triangles: Vec::new(),
         light: [
             rotation.sin() * tilt.cos(),
             tilt.sin(),
             rotation.cos() * tilt.cos(),
         ],
         fill: number("fill", 0.15),
+    };
+    for thing in 0..scene.things.len() {
+        let mesh = format!("mesh{thing}");
+        let mut column = |key| floats(plan.read_buffer(&mesh, "mesh", Some(key)).unwrap());
+        let columns = ["position", "normal", "face"].map(&mut column);
+        let place = &results[&format!("place{thing}")]["transform"];
+        let place = ["x", "y", "z", "origin"].map(|key| vec3(&place[key]));
+        world.put(thing, columns.each_ref().map(Vec::as_slice), place);
     }
+    world
 }
 
 fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
@@ -547,7 +375,7 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
     let world = world(&mut plan, &results, scene);
     let image = &results["render"]["image"]["texture"];
     let [width, height] = ["width", "height"].map(|key| image[key].as_u64().unwrap() as usize);
-    let shot = Shot {
+    let picture = Picture {
         width,
         height,
         image: bytes(plan.read_buffer("render", "image", None).unwrap()),
@@ -563,197 +391,14 @@ fn shoot(engine: &mut Engine, scene: &Scene) -> Shot {
             plan.read_buffer("render", "objectMap", Some("r32f"))
                 .unwrap(),
         ),
-        results,
         world,
     };
-    assert_eq!(shot.image.len(), 4 * width * height);
-    assert_eq!([&shot.depth, &shot.ids].map(Vec::len), [width * height; 2]);
-    shot
-}
-
-const TAPS: [[f64; 2]; 5] = [
-    [0.5, 0.5],
-    [0.375, 0.125],
-    [0.875, 0.375],
-    [0.125, 0.625],
-    [0.625, 0.875],
-];
-const CORNERS: [[f64; 2]; 4] = [[0., 0.], [1., 0.], [0., 1.], [1., 1.]];
-const BLUR: f64 = 1. / 64.;
-
-type Tap = Option<[Hit; 4]>;
-
-impl Shot {
-    fn spot(&self, i: usize, [dx, dy]: [f64; 2]) -> [f64; 2] {
-        let [x, y] = [i % self.width, i / self.width].map(|n| n as f64);
-        self.place([x + dx, y + dy])
-    }
-
-    fn around(&self, i: usize) -> Vec<&Triangle> {
-        let [w, h] = self.world.frame;
-        let pixel = f64::max(w / self.width as f64, h / self.height as f64);
-        self.world.around(self.spot(i, [0.5; 2]), pixel)
-    }
-
-    fn taps(&self, i: usize, around: &[&Triangle]) -> Option<[Tap; 5]> {
-        let mut taps = [None; 5];
-        for (tap, [x, y]) in taps.iter_mut().zip(TAPS) {
-            let blur = |[dx, dy]: [f64; 2]| [x + (2. * dx - 1.) * BLUR, y + (2. * dy - 1.) * BLUR];
-            let hits = CORNERS.map(|corner| self.world.meet(self.spot(i, blur(corner)), around));
-            if hits.iter().any(|&hit| face(hit) != face(hits[0])) {
-                return None;
-            }
-            *tap = hits[0].map(|_| hits.map(Option::unwrap));
-        }
-        Some(taps)
-    }
-
-    fn pixel(&self, i: usize) -> [u8; 4] {
-        self.image[4 * i..4 * i + 4].try_into().unwrap()
-    }
-
-    fn place(&self, [x, y]: [f64; 2]) -> [f64; 2] {
-        let [w, h] = self.world.frame;
-        [x / self.width as f64 * w, y / self.height as f64 * h]
-    }
-}
-
-fn face(hit: Option<Hit>) -> Option<(usize, usize, bool)> {
-    hit.map(|hit| (hit.thing, hit.face, hit.back))
-}
-
-fn kind(tap: Tap) -> Option<(usize, usize, bool)> {
-    face(tap.map(|hits| hits[0]))
-}
-
-fn range(values: impl Iterator<Item = f64>) -> [f64; 2] {
-    values.fold([f64::INFINITY, -f64::INFINITY], |[low, high], n| {
-        [low.min(n), high.max(n)]
-    })
-}
-
-#[derive(Debug, Default)]
-struct Seen {
-    whole: usize,
-    edges: usize,
-    empty: usize,
-    unclear: usize,
-    backs: usize,
-    things: BTreeSet<usize>,
-}
-
-struct Spot {
-    taps: [Tap; 5],
-    near: Vec<Hit>,
-}
-
-impl Spot {
-    fn of(shot: &Shot, i: usize) -> Option<Self> {
-        let around = shot.around(i);
-        let taps = shot.taps(i, &around)?;
-        let near = CORNERS.map(|corner| shot.world.meet(shot.spot(i, corner), &around));
-        let near = near.into_iter().flatten();
-        let near = near.chain(taps.iter().flatten().flatten().copied());
-        Some(Self {
-            taps,
-            near: near.collect(),
-        })
-    }
-}
-
-fn parts(spots: &[Option<Spot>], width: usize, i: usize) -> Option<Vec<(f64, &Spot, &Tap)>> {
-    let [x, y, right, low] =
-        [i % width, i / width, width - 1, spots.len() / width - 1].map(|n| n as i32);
-    let mut parts = Vec::new();
-    for [dx, dy] in (0..9).map(|k| [k % 3 - 1, k / 3 - 1]) {
-        let [at, down] = [(x + dx).clamp(0, right), (y + dy).clamp(0, low)];
-        let spot = spots[down as usize * width + at as usize].as_ref()?;
-        for (tap, [a, b]) in spot.taps.iter().zip(TAPS).skip(1) {
-            let [a, b] = [(a, dx), (b, dy)].map(|(n, step)| (n - 0.5 + f64::from(step)).abs());
-            if a < 1. && b < 1. {
-                parts.push(((1. - a) * (1. - b) / 4., spot, tap));
-            }
-        }
-    }
-    Some(parts)
-}
-
-fn compare(shot: &Shot, colors: &[Vec3], name: &str) -> Seen {
-    let far = shot.world.clip[1];
-    let mut seen = Seen::default();
-    let spots: Vec<_> = (0..shot.width * shot.height)
-        .map(|i| Spot::of(shot, i))
-        .collect();
-    for (i, spot) in spots.iter().enumerate() {
-        let Some(spot) = spot else {
-            seen.unclear += 1;
-            continue;
-        };
-        let taps = &spot.taps;
-        let at = format!("{name} at {}, {}", i % shot.width, i / shot.width);
-        let depth = f64::from(shot.depth[i]);
-        let id = taps[0].map_or(0, |hits| hits[0].thing + 1);
-        assert_eq!(shot.ids[i], id as f32, "{at}");
-        match taps[0] {
-            Some(hits) => {
-                let [low, high] = range(hits.iter().map(|hit| hit.depth));
-                let slack = 1e-6 * high;
-                assert!(
-                    (low - slack..=high + slack).contains(&depth),
-                    "{at}: {depth}, not {low} to {high}"
-                );
-            }
-            None => assert_eq!(shot.depth[i], far as f32, "{at}"),
-        }
-        let met: Vec<_> = taps[1..].iter().flatten().collect();
-        match met.len() {
-            0 => seen.empty += 1,
-            4 => seen.whole += 1,
-            _ => seen.edges += 1,
-        }
-        seen.things.extend(met.iter().map(|hits| hits[0].thing));
-        seen.backs += usize::from(!met.is_empty() && met.iter().all(|hits| hits[0].back));
-        let Some(mut parts) = parts(&spots, shot.width, i) else {
-            continue;
-        };
-        let mixed = parts.iter().any(|part| kind(*part.2) != kind(taps[0]));
-        if !mixed {
-            parts = vec![(1., spot, &taps[0])];
-        }
-        parts.retain(|part| part.2.is_some());
-        let alpha: f64 = parts.iter().map(|part| part.0).sum();
-        assert!(
-            (f64::from(shot.light[4 * i + 3]) - alpha).abs() < 5e-3,
-            "{at}"
-        );
-        if alpha == 0. {
-            assert_eq!(shot.pixel(i), [0; 4], "{at}");
-            continue;
-        }
-        for channel in 0..3 {
-            let mut ends = [0.; 2];
-            for &(share, there, tap) in &parts {
-                let known = there.near.iter().chain(&spot.near);
-                let same = known.filter(|&&hit| face(Some(hit)) == kind(*tap));
-                let color = linear(colors[tap.unwrap()[0].thing][channel]);
-                let levels = range(same.map(|hit| hit.lit(color)));
-                ends = [0, 1].map(|k| ends[k] + levels[k] * share / alpha);
-            }
-            let give = if mixed { 0.05 } else { 0. };
-            let ends = [ends[0] - give, ends[1] + give].map(display);
-            let level = display(f64::from(shot.light[4 * i + channel]));
-            let slack = 0.5 + level / 1024.;
-            assert!(
-                (ends[0] - slack..=ends[1] + slack).contains(&level),
-                "{at}: {level}, not {ends:?}"
-            );
-        }
-    }
-    assert!(
-        seen.unclear < 40 + shot.width * shot.height / 20,
-        "{name}: {seen:?}"
+    assert_eq!(picture.image.len(), 4 * width * height);
+    assert_eq!(
+        [&picture.depth, &picture.ids].map(Vec::len),
+        [width * height; 2]
     );
-    seen
+    Shot { picture, results }
 }
 
 fn things() -> Vec<Thing> {

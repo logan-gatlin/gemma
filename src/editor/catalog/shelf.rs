@@ -75,6 +75,7 @@ struct Known {
     port_cap: Option<Arc<Drawing>>,
     book: Book,
     file: Option<PathBuf>,
+    turn: Arc<Mutex<()>>,
 }
 
 impl Known {
@@ -210,14 +211,22 @@ impl<'a> Shelf<'a> {
             return Ok(node);
         }
         let files = self.files;
+        let known = self.known.clone().filter(|_| files.ships(stem));
+        let turn = known.as_ref().map(|known| hold(known).turn.clone());
+        let _turn = turn.as_deref().map(hold);
+        if turn.is_some()
+            && let Some(node) = self.recall(stem, source)
+        {
+            return Ok(node);
+        }
         let (node, page) = NodeKind::stage_page(self.stage()?, files, stem, source)?;
         let node = node.with_file(stem, files);
         node.accepted(files)?;
         let node = Arc::new(node);
-        if let Some(known) = self.known.as_ref().filter(|_| files.ships(stem))
+        if let Some(known) = known
             && let Some(page) = page
         {
-            let mut known = hold(known);
+            let mut known = hold(&known);
             known.nodes.insert(stem.into(), node.clone());
             known.book.nodes.insert(stem.into(), page);
         }

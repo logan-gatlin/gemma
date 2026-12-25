@@ -135,6 +135,11 @@ struct Port {
     words: Option<String>,
 }
 
+fn role(interface: &Interface, name: &str) -> Role {
+    let group = interface.variadic.get(name);
+    group.map_or_else(|| interface.role(name), |group| group.role)
+}
+
 fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port> {
     let rows = interface.variadic.iter().filter(|_| input);
     let rows = rows.map(|(name, group)| (name, &group.shape));
@@ -148,7 +153,7 @@ fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port
     let port = |(name, shape): (&String, &Shape)| {
         let shape = sent.filter(|_| !input).unwrap_or(shape);
         let ring = match input {
-            true => Ring::input(interface.role(name), false),
+            true => Ring::input(role(interface, name), false),
             false => Ring::output(false),
         };
         let label = interface.label(input, name);
@@ -244,9 +249,9 @@ fn legend(interface: &Interface) -> Div {
         (Role::Optional, "can stay free"),
     ];
     let mut roles: Vec<_> = roles.into_iter().collect();
-    roles.retain(|(role, _)| {
+    roles.retain(|(known, _)| {
         let mut names = interface.inputs.keys().chain(interface.variadic.keys());
-        names.any(|name| interface.role(name) == *role)
+        names.any(|name| role(interface, name) == *known)
     });
     let entry = |(role, words): (Role, &str)| {
         let color = tone(Ring::input(role, false));

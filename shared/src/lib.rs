@@ -5,10 +5,15 @@ use std::{
 };
 use tempfile::{Builder, NamedTempFile};
 
+pub mod profiler;
 mod stage;
 mod stamp;
 pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
+
+pub fn json(value: &serde_json::Value) -> Vec<u8> {
+    serde_json::to_vec(value).expect("JSON has a text")
+}
 
 pub fn make() -> Result<NamedTempFile> {
     let memory = Path::new("/dev/shm");

@@ -2,6 +2,9 @@
   "name": "gemma-project",
   "private": true,
   "type": "module",
+  "scripts": {
+    "postinstall": "bun release/trim.js"
+  },
   "workspaces": [
     "libraries/*"
   ],

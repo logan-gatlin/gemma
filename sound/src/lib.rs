@@ -5,6 +5,9 @@ mod fit;
 mod kernel;
 mod live;
 mod matroska;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../../tests/meter.rs"]
+mod meter;
 mod mic;
 mod mixer;
 mod opus;

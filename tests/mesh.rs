@@ -1,9 +1,9 @@
 use crate::common::library_node;
 use gemma::{Engine, Graph, MediaBuffer, Values};
+use gemma_measure::{Vec3, cross, dot, length, minus};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-type Vec3 = [f64; 3];
 type Bits = [u32; 3];
 
 struct Vertex {
@@ -18,22 +18,6 @@ struct Surface {
     faces: Value,
 }
 
-fn minus(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: Vec3, b: Vec3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn length(a: Vec3) -> f64 {
-    dot(a, a).sqrt()
-}
 fn close(a: Vec3, b: Vec3, tolerance: f64) -> bool {
     length(minus(a, b)) <= tolerance
 }

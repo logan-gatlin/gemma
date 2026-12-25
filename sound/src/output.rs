@@ -7,11 +7,11 @@ use super::{
     mixer::{BLOCK, FADE, Mixer},
     warm::Grip,
 };
-use crate::profiler;
 use cpal::{
     Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, StreamTrait},
 };
+use gemma_shared::profiler;
 use rtrb::Consumer;
 use std::{
     cell::RefCell,

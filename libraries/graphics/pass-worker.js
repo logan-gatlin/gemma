@@ -79,6 +79,21 @@ function write(to, text) {
   new TextEncoder().encodeInto(text, to);
 }
 
+function nap() {
+  const soon = globalThis.setImmediate, cell = new Int32Array(new SharedArrayBuffer(4));
+  let turns = 0, more;
+  globalThis.setImmediate = (work, ...args) => {
+    more = true;
+    return soon(() => {
+      if (++turns > 8) Atomics.wait(cell, 0, 0, 0.2);
+      more = false;
+      work(...args);
+      if (!more) turns = 0;
+    });
+  };
+}
+nap();
+
 async function open() {
   try {
     const { create, globals } = await import("webgpu");

@@ -10,13 +10,13 @@ mod meter;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;
-pub mod profiler;
+pub use gemma_shared::profiler;
 pub mod project;
 pub use project::{Project, SHIPPED};
 mod runtime;
 mod scripts;
 mod shapes;
-pub mod sound;
+pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
     Ahead, Basis, Interrupt, Presenter, PreviewFrame, Rooms, SHIPPED_CORE, Starved, bun_command,

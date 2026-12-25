@@ -470,7 +470,8 @@ export default (api) => {
       const members = saved ? known : [...new Set(known)].sort((a, b) => place(a) - place(b));
       if (saved && (members.length < min || new Set(members).size !== members.length || saved.next > 0x100000000 || saved.members.some(id => id >= saved.next)))
         fail(path, "invalid saved input identities");
-      groups[key] = { shape: kind, members, ...stays && { stays, min } };
+      const role = stated[key] ?? (port.value === null ? "required" : "override");
+      groups[key] = { shape: kind, members, ...stays && { stays, min }, ...role !== "required" && { role } };
       for (const name of members) open(name, { ...port, value: numbered(port, place(name)) }, def.rules[key]);
     }
     const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;

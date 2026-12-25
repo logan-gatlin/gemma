@@ -489,7 +489,7 @@ impl Bun {
                 && let Some(origin) = request[3].as_str()
             {
                 request[3] = json!(moved(Path::new(origin), from, to));
-                let mut bytes = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
+                let mut bytes = gemma_shared::json(&request);
                 bytes.push(b'\n');
                 *command = Arc::new(bytes);
             }
@@ -622,7 +622,7 @@ impl Bun {
         blocks: &[Vec<u8>],
     ) -> Result<Response, String> {
         let op = request[0].as_str().unwrap();
-        let mut bytes = serde_json::to_vec(request).map_err(|e| e.to_string())?;
+        let mut bytes = gemma_shared::json(request);
         bytes.push(b'\n');
         let blocks: Vec<_> = blocks.iter().map(Vec::as_slice).collect();
         let result = self.call(&bytes, &blocks)?;
@@ -631,7 +631,7 @@ impl Bun {
             "installUi" => {
                 let mut init: Value = serde_json::from_slice(&self.setup[0]).unwrap();
                 init[1]["ui"] = request[1].clone();
-                let mut data = serde_json::to_vec(&init).unwrap();
+                let mut data = gemma_shared::json(&init);
                 data.push(b'\n');
                 Arc::make_mut(&mut self.setup)[0] = Arc::new(data);
             }

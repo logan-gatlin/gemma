@@ -338,14 +338,18 @@ a.stop:hover { background: linear-gradient(#fff, #ced3d3); }
   .find { height: 40px; }
   .home .find { margin-right: 6px; }
 }
+@media (max-width: 780px) {
+  main { margin-top: 0; }
+  .clip { top: 0; height: 44px; border-radius: 0 0 6px 6px; }
+  .clip::before, .clip::after { top: 18px; }
+}
 @media (max-width: 480px) {
   body:not(.home) .tab.docs { display: none; }
 }
 @media (max-width: 700px) {
   :root { --pad: 20px; }
   body { font-size: 17.5px; }
-  main { margin-top: 24px; }
-  h1 { font-size: 44px; padding-top: 58px; }
+  h1 { font-size: 44px; padding-top: 72px; }
   .lead { font-size: 20px; }
   .sheet h2 { font-size: 29px; }
   .home .sheet { display: block; }
@@ -363,7 +367,7 @@ a.stop:hover { background: linear-gradient(#fff, #ced3d3); }
   .shelf { padding-inline: 12px; }
 }
 @media (max-width: 1100px), (hover: none) {
-  .home main { padding: 0; }
+  .home main { margin-top: 0; padding: 0; }
   .maproom { padding: 0 0 60px; }
   .map { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; width: auto !important; height: auto !important; }
   .map .stop em { display: block; margin-top: 5px; font: 700 13px/1.4 "Noto Sans", sans-serif; color: #4d5559; }

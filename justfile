@@ -14,7 +14,7 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared start -type f \
+      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared sound start -type f \
         \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
@@ -71,6 +71,15 @@ demos *args:
 
 test:
     #!/usr/bin/env bash
+    set -e
+    bun -e '
+      const missing = new Set();
+      for (const file of new Bun.Glob("libraries/*/package.json").scanSync()) {
+        const { dependencies, optionalDependencies } = await Bun.file(file).json();
+        for (const name in { ...dependencies, ...optionalDependencies })
+          if (!await Bun.file(file.replace("package.json", `node_modules/${name}/package.json`)).exists()) missing.add(name);
+      }
+      if (missing.size) console.error(`Packages are missing here: ${[...missing].join(", ")}. Run "bun install --frozen-lockfile".`), process.exit(1);'
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check

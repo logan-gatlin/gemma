@@ -219,6 +219,8 @@ pub struct Variadic {
     pub stays: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub min: usize,
+    #[serde(default)]
+    pub role: Role,
 }
 
 fn is_zero(value: &usize) -> bool {

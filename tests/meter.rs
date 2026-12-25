@@ -64,6 +64,7 @@ fn current() -> Option<&'static Test> {
     unsafe { TEST.get().as_ref() }
 }
 
+#[allow(dead_code)]
 pub fn pause(ms: u64) {
     if let Some(test) = current() {
         test.pause.fetch_add(ms, Relaxed);

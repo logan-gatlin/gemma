@@ -1,0 +1,20 @@
+[package]
+name = "gemma-sound"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+film-length = { path = "../film/length" }
+gemma-shared = { path = "../shared" }
+ropus = "0.14"
+rtrb = "0.4"
+serde = { version = "1", features = ["derive", "rc"] }
+symphonia = { version = "0.6", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+tempfile = "3"

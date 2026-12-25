@@ -116,7 +116,7 @@ pub fn node_span(stage: &'static str, node: &str) -> Option<Span> {
     recording().and_then(|_| begin(stage.into(), node.to_owned()))
 }
 
-pub(crate) fn named_span(stage: impl FnOnce() -> String) -> Option<Span> {
+pub fn named_span(stage: impl FnOnce() -> String) -> Option<Span> {
     recording().and_then(|_| begin(stage().into(), String::new()))
 }
 
@@ -153,9 +153,9 @@ pub fn count(name: &'static str, n: u64) {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Script(String, f64, Vec<(String, String, u64, f64, f64)>);
+pub struct Script(String, f64, Vec<(String, String, u64, f64, f64)>);
 
-pub(crate) fn merge(script: Script, epoch: u64) {
+pub fn merge(script: Script, epoch: u64) {
     let mut state = state();
     if recording() != Some(epoch) {
         return;

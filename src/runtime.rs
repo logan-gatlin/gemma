@@ -179,7 +179,7 @@ impl<T: Clone> Memo<T> {
         request: &serde_json::Value,
         ask: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let key = serde_json::to_vec(request)?;
+        let key = gemma_shared::json(request);
         if let Some((used, answer)) = self.answers.get_mut(&key) {
             *used = self.round;
             return Ok(answer.clone());
@@ -725,7 +725,7 @@ impl Engine {
             let look = self.metadata[&step.node.kind].look(&step.node.config);
             let planned = Arc::new(PlanStep {
                 id: step.node.id.clone(),
-                json: serde_json::to_vec(&json)?.into(),
+                json: gemma_shared::json(&json).into(),
                 look: serde_json::to_vec(&look)?,
             });
             self.finish(&step, &mut spec, &inputs);

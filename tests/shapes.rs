@@ -282,6 +282,9 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
         assert!(interface.inputs.contains_key(name), "{name}");
         assert_eq!(interface.role(name), role, "{name}");
     }
+    for (name, role) in [("in", Required), ("cost", Override), ("extra", Optional)] {
+        assert_eq!(interface.variadic[name].role, role, "{name}");
+    }
     assert_eq!(interface.locals["trigger"], json!(false));
 
     let error = engine

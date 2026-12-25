@@ -8,6 +8,8 @@ use std::{
 };
 use tempfile::TempDir;
 
+const LINKED: [&str; 3] = ["node_modules", "demos", "variants"];
+
 #[derive(Default)]
 struct Held {
     good: Option<Arc<Code>>,
@@ -163,8 +165,10 @@ fn library(base: &Path, folder: &Path, code: &mut Code, used: &mut BTreeSet<Path
     for entry in entries(&base.join(folder)) {
         let file = folder.join(entry.file_name());
         match entry.file_type() {
-            Ok(kind) if kind.is_dir() && entry.file_name() != "node_modules" => {
-                library(base, &file, code, used);
+            Ok(kind) if kind.is_dir() => {
+                if !LINKED.iter().any(|name| entry.file_name() == *name) {
+                    library(base, &file, code, used);
+                }
             }
             Ok(kind) if kind.is_file() => add(base, file, code, used),
             _ => {}
@@ -201,17 +205,17 @@ fn written(base: &Path, code: &Code) -> io::Result<TempDir> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, bytes)?;
     }
+    #[cfg(unix)]
+    let link = std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    let link = std::os::windows::fs::symlink_dir;
     for entry in entries(&folder.path().join("libraries")) {
-        let modules = base
-            .join("libraries")
-            .join(entry.file_name())
-            .join("node_modules");
-        if modules.is_dir() {
-            #[cfg(unix)]
-            let link = std::os::unix::fs::symlink;
-            #[cfg(windows)]
-            let link = std::os::windows::fs::symlink_dir;
-            let _ = link(modules, entry.path().join("node_modules"));
+        let library = base.join("libraries").join(entry.file_name());
+        for name in LINKED {
+            let linked = library.join(name);
+            if linked.is_dir() {
+                let _ = link(linked, entry.path().join(name));
+            }
         }
     }
     Ok(folder)

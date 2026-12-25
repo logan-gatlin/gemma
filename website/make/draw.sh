@@ -8,7 +8,7 @@ gemma=$PWD/target/debug/gemma
 export TMPDIR=/var/tmp
 house=$(mktemp -d -t gemma-website-XXXXXX)
 mkdir -p "$house"/{run,cache,Documents/Gemma/Projects}; chmod 700 "$house/run"
-trap 'jobs -p | xargs -r kill 2>/dev/null; until rm -rf "$house" 2>/dev/null; do sleep 0.2; done' EXIT
+trap 'jobs -p | xargs -r kill 2>/dev/null || true; until rm -rf "$house" 2>/dev/null; do sleep 0.2; done' EXIT
 trap 'exit 1' HUP INT TERM
 home() { env -i PATH="$PATH" HOME="$house" TMPDIR="$house" XDG_RUNTIME_DIR="$house/run" XDG_CACHE_HOME="$house/cache" LANG=C.UTF-8 ALSA_CONFIG_PATH=/dev/null ${DISPLAY:+DISPLAY="$DISPLAY"} "$@"; }
 
@@ -25,11 +25,11 @@ fall() {
   film fall 210 -1
   still "$house/fall/$(ls "$house/fall" | head -n 1)" fall-first 1600x 60
   magick "$(ls "$house"/fall/*.png | tail -n 1)" -resize 1200x -gravity south -crop 1200x630+0+0 +repage -quality 86 "$out/share.jpg"
-  whole fall 45 3450 2363 250 37 0.522 2949 1464 3120x908+3780+1460 1859 3
+  whole fall 45 3450 2363 250 37 0.522 2949 1464 3120x908+3780+1460 1859 3 84 326
 }
 tide() {
   film tide 240 120
-  whole tide 15 3260 2363 360 37 0.697 -2158 1558 5920x1520+160+980 1904 12
+  whole tide 15 3260 2363 360 37 0.697 -2158 1558 5920x1520+160+980 1904 12 736 762
 }
 film() {
   mkdir -p "$house/$1"
@@ -50,7 +50,7 @@ window() {
   cp -r "$make/projects/$1" "$house/Documents/Gemma/Projects/$1"
   size=$2
   bun -e 'const [at, by] = process.argv.slice(-2), file = Bun.file(at), kept = await file.json(); await Bun.write(at, JSON.stringify({ ...kept, layout: { ...kept.layout, ...JSON.parse(by) } }))' "$house/Documents/Gemma/Projects/$1/workspace.json" "${4:-{\}}"
-  Xvfb -displayfd 3 -crtcs 1 -nolisten tcp -dpi 96 -screen 0 "${2%x*}x$((${2#*x} + 20))x24" 3> "$house/display" 2> /dev/null &
+  Xvfb -displayfd 3 -nolisten tcp -dpi 96 -screen 0 "${2%x*}x$((${2#*x} + 20))x24" 3> "$house/display" 2> /dev/null &
   until [ -s "$house/display" ]; do sleep 0.1; done
   DISPLAY=:$(cat "$house/display"); export DISPLAY
   home GPUI_X11_SCALE_FACTOR="$3" "$gemma" > "$house/$1.log" 2>&1 &
@@ -62,11 +62,11 @@ hand() { printf '%s\n' "$@" | python3 "$make/hand.py" "$DISPLAY" > /dev/null; }
 shut() { jobs -p | xargs -r kill 2> /dev/null || true; wait || true; rm -f "$house/display"; unset DISPLAY; }
 
 whole() {
-  local name=$1 rest=$2 wide=$3 high=$4 left=$5 top=$6 zoom=$7 x=$8 y=$9 near=${10} seam=${11} soft=${12}
+  local name=$1 rest=$2 wide=$3 high=$4 left=$5 top=$6 zoom=$7 x=$8 y=$9 near=${10} seam=${11} soft=${12} free=${13} by=${14}
   for column in 0 1; do for row in 0 1 2; do
     local tops=(600 1150 1800) sides=($((left + 960)) $((left + wide - 960)))
     window "$name" 3840x2400 2 "$(bun -p "JSON.stringify({ camera: { zoom: $zoom, center: [$x + (${sides[column]} - 1920) / $zoom, $y + (${tops[row]} - 1200) / $zoom] } })")"
-    enter 500 340 "$rest"
+    hand "to 500 340 0" down up "to $free $by 0" "wait $rest" "to $((free + 6)) $by 0.2" "wait 3"
     import -window root -crop "$size+0+0" +repage "$house/$name-$column-$row.png"; shut
   done; done
   python3 "$make/join.py" "$house" "$name" "$wide" "$high" "$left" "$top" "$seam" "$soft"
@@ -80,11 +80,11 @@ whole() {
 }
 run() {
   window petals 1440x900 1; enter 200 170 8
-  record run 25 "" "to 560 860 0.4" "wait 0.6" "to 177 189 1.6" "wait 0.3" down "to 300 80 4.2" "wait 0.5" "to 140 266 4.4" "wait 0.3" "to 177 189 2.2" "wait 0.2" up "wait 0.4" "to 958 520 1.9" "wait 0.2" "down 3" "up 3" "wait 1.2" "to 1055 559 0.5" "wait 0.5" "to 999 617 0.5" "wait 0.5" "to 919 617 0.5" "wait 0.5" "to 861 559 0.5" "wait 2.5"
+  record run 25 "" "to 560 860 0.4" "wait 0.6" "to 155 189 1.6" "wait 0.3" down "to 278 80 4.2" "wait 0.5" "to 118 266 4.4" "wait 0.3" "to 155 189 2.2" "wait 0.2" up "wait 0.4" "to 958 740 1.9" "wait 0.2" "down 3" "up 3" "wait 1.2" "to 1055 779 0.5" "wait 0.5" "to 999 837 0.5" "wait 0.5" "to 919 837 0.5" "wait 0.5" "to 861 779 0.5" "wait 2.5"
 }
 tall() {
   window petals 1080x1950 1.5 "$(cat "$make/tall.json")"; enter 250 255 8
-  record tall 26 "crop=1080:1890:0:60," "to 900 1750 0.4" "wait 0.6" "to 147 219 1.6" "wait 0.3" down "to 332 40 4" "wait 0.5" "to 92 470 4.8" "wait 0.3" "to 147 219 2.2" "wait 0.2" up "wait 0.4" "to 810 200 1.9" "wait 0.2" "down 3" "up 3" "wait 1.2" "to 900 300 0.5" "wait 0.5" "to 760 300 0.5" "wait 0.5" "to 720 240 0.5" "wait 2.5"
+  record tall 26 "crop=1080:1890:0:60," "to 900 1750 0.4" "wait 0.6" "to 147 232 1.6" "wait 0.3" down "to 332 53 4" "wait 0.5" "to 92 483 4.8" "wait 0.3" "to 147 232 2.2" "wait 0.2" up "wait 0.4" "to 810 200 1.9" "wait 0.2" "down 3" "up 3" "wait 1.2" "to 900 300 0.5" "wait 0.5" "to 760 300 0.5" "wait 0.5" "to 720 240 0.5" "wait 2.5"
 }
 record() {
   local name=$1 crf=$2 cut=$3; shift 3

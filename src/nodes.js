@@ -54,6 +54,15 @@ export default (given) => {
     return result;
   }
 
+  function patiently(work) {
+    pictures.patient("export");
+    try {
+      return work();
+    } finally {
+      if (!graph.compiled) pictures.patient("tick");
+    }
+  }
+
   function picture(ids, wait) {
     const { samples, observed = samples } = graph.live.state;
     const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
@@ -406,7 +415,7 @@ export default (given) => {
         return;
       case "buffer": {
         let buffer;
-        each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); });
+        patiently(() => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); }));
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "picture": return picture(arg, config);
@@ -428,7 +437,7 @@ export default (given) => {
         return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports), words]);
       }
       case "execute":
-        return withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values)))));
+        return patiently(() => withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values))))));
       case "look":
         regard(graph.live.plan.get(arg) ?? fail(arg, "unknown node"), config);
         return;
