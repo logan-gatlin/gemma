@@ -232,11 +232,21 @@ impl Noun {
     }
 
     fn either(words: Vec<Self>) -> Self {
+        let truth = Self::of(&Shape::Boolean);
         let join = |form: fn(&Self) -> &String| {
             let mut seen = HashSet::new();
             let words = words.iter().map(form).cloned();
-            let words = words.filter(|word| seen.insert(word.clone()));
-            joined(words.collect(), "or", CHOICES).unwrap_or_default()
+            let mut words: Vec<_> = words.filter(|word| seen.insert(word.clone())).collect();
+            let mut most = CHOICES;
+            if let Some(place) = words.iter().position(|word| word == form(&truth)) {
+                if words.len() > CHOICES {
+                    words[place..].rotate_left(1);
+                } else {
+                    words.splice(place..=place, ["true".into(), "false".into()]);
+                    most += 1;
+                }
+            }
+            joined(words, "or", most).unwrap_or_default()
         };
         Self {
             bare: join(|word| &word.bare),
@@ -310,12 +320,7 @@ impl Noun {
             shapes.retain(|shape| open(shape).is_none());
             words.push(Self::list(&Self::any_of(&lists).many));
         }
-        for shape in shapes {
-            match shape {
-                Shape::Boolean => words.extend([Self::mass("true"), Self::mass("false")]),
-                _ => words.push(Self::of(shape)),
-            }
-        }
+        words.extend(shapes.into_iter().map(Self::of));
         Self::either(words)
     }
 }
@@ -734,6 +739,16 @@ mod tests {
                 json!({"union": ["number", "boolean", {"literal": null}]}),
                 "number, true, false or nothing",
                 "a number, true, false or nothing",
+            ),
+            (
+                json!({"union": ["number", picture, "string", "boolean"]}),
+                "number, image, text, true or false",
+                "a number, an image, text, true or false",
+            ),
+            (
+                list(json!({"union": ["number", "boolean", "string", picture, "sound"]})),
+                "list of numbers, texts, images or 2 more",
+                "a list of numbers, texts, images or 2 more",
             ),
             (
                 json!({"union": [place, list(place.clone())]}),
