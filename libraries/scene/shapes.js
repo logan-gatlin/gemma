@@ -5,7 +5,7 @@ import { cameraShape } from "./view.js";
 
 export const lightShape = struct({
   color: vector(3), intensity: number(), toward: optional(vector(3)),
-  position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()), image: optional(texture()),
+  position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()), corners: optional(boolean()), image: optional(texture()),
 }, "light");
 export const isAmbient = light => !light.toward;
 export const lightFrom = (rotation, tilt) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;

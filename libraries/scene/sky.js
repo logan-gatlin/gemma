@@ -49,6 +49,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
 export const hazeOf = memo(picture => compute({ ...size, code: hazing, images: [picture], targets: { haze: "rgba16f" }, mipmaps: true }).haze);
 
+const clearing = `@group(0) @binding(0) var sky: texture_storage_2d<rgba16float, write>;
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= textureDimensions(sky))) { return; }
+  let y = 1.0 - (2.0 * f32(id.y) + 1.0) / f32(textureDimensions(sky).y);
+  let up = mix(vec3f(1.0, 0.97, 0.92), vec3f(0.78, 0.98, 1.3), smoothstep(0.0, 0.9, y));
+  let down = mix(vec3f(0.62, 0.56, 0.5), vec3f(0.42, 0.37, 0.33), smoothstep(0.0, 0.9, -y));
+  textureStore(sky, id.xy, vec4f(mix(down, up, smoothstep(-0.06, 0.06, y)), 1));
+}`;
+let clear;
+export const clearSky = () => clear ??= compute({ width: 256, height: 128, code: clearing, targets: { sky: "rgba16f" } }).sky;
+
 export const mirroring = `
 @group(0) @binding(8) var gemmaSky: texture_2d<f32>;
 @group(0) @binding(9) var gemmaHaze: texture_2d<f32>;
@@ -72,10 +84,10 @@ fn gemmaMirrored(rough: f32, way: vec3f) -> vec3f {
   while (low < ${count - 2} && rough > steps[low + 1]) { low++; }
   return mix(gemmaHazy(f32(low), way), gemmaHazy(f32(low + 1), way), saturate((rough - steps[low]) / (steps[low + 1] - steps[low])));
 }
-fn gemmaSurrounded(t: GemmaThing, n: vec3f, v: vec3f, color: vec3f) -> vec3f {
+fn gemmaSurrounded(t: GemmaThing, n: vec3f, v: vec3f, color: vec3f, open: f32) -> vec3f {
   let nv = clamp(dot(n, v), 1e-3, 1.0);
   let r = vec4f(-1, -0.0275, -0.572, 0.022) * t.roughness + vec4f(1, 0.0425, 1.04, -0.04);
   let part = vec2f(-1.04, 1.04) * (min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y) + r.zw;
   let shine = mix(vec3f(0.04), color, t.metal) * part.x + part.y;
-  return color * (1.0 - t.metal) * (1.0 - shine) * gemmaHazy(${count}.0, n) + shine * gemmaMirrored(t.roughness, reflect(-v, n));
+  return color * (1.0 - t.metal) * (1.0 - shine) * gemmaBounced(open, color) * gemmaHazy(${count}.0, n) + shine * mix(1.0, open, t.roughness) * gemmaMirrored(t.roughness, reflect(-v, n));
 }`;

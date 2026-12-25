@@ -29,8 +29,8 @@ use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
 pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, sync::Arc};
-use stock::{Item, Rack, Row, Shelf, Sign, Ware, Wish};
-pub(super) use stock::{OWN, shelved};
+use stock::{Item, Rack, Row, Shelf, Sign, Wish};
+pub(super) use stock::{OWN, Ware, shelved};
 use wall::{Escape, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
@@ -443,7 +443,7 @@ impl Editor {
         })
     }
 
-    fn rack(&self) -> Rack {
+    pub(super) fn rack(&self) -> Rack {
         let kinds = self.kinds();
         let mut rack = Rack::default();
         for saved in self.all_saved() {
@@ -1035,10 +1035,7 @@ impl Editor {
         match self.picker.take() {
             Some(Picker::Add { aim }) => {
                 let aim = self.aim_new(kind, saved.as_deref(), aim, view);
-                let initial = match &saved {
-                    Some(saved) => self.block_position(saved, kind, aim, view),
-                    None => self.initial_position(kind, aim, view),
-                };
+                let initial = self.block_position(saved.as_deref(), kind, aim, view);
                 if let Some(press) = press {
                     self.drag = Some(Drag::Create {
                         kind: kind.into(),
@@ -1078,7 +1075,16 @@ impl Editor {
         item.ware.is_none() && swap.map(|kind| self.kinds().tile(kind)) == Some(&*item.kind)
     }
 
-    fn block_position(&self, saved: &Saved, kind: &str, aim: Pos, view: gpui::Size<Pixels>) -> Pos {
+    pub(in crate::editor) fn block_position(
+        &self,
+        saved: Option<&Saved>,
+        kind: &str,
+        aim: Pos,
+        view: gpui::Size<Pixels>,
+    ) -> Pos {
+        let Some(saved) = saved else {
+            return self.initial_position(kind, aim, view);
+        };
         let kinds = self.kinds();
         let extent = |card: &Card| {
             let own = card.kind.as_deref().and_then(|stem| kinds.key(stem));
@@ -1122,7 +1128,7 @@ impl Editor {
         self.leave_panel();
         self.focus.focus(window, cx);
         let view = window.viewport_size();
-        let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);
+        let initial = self.block_position(Some(&saved), &kind, self.aim(Some(press), view), view);
         let from = Bounds::centered_at(press, size(px(190.), px(120.)));
         self.take_out(&kind, Some(saved.clone()), Some(from), None);
         self.drag = Some(Drag::Create {

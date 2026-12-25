@@ -93,10 +93,10 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0 }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill, size } }) => ({ lights: [
+        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, corners: false }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { rotation, tilt, fill, size, corners } }) => ({ lights: [
             { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0 },
-            { color: [1, 1, 1], intensity: fill },
+            { color: [1, 1, 1], intensity: fill, corners },
         ] }),
     };";
 const SPOTS: &str = "
@@ -472,7 +472,7 @@ async fn light_above_white_stays_and_light_from_all_around_reaches_every_face() 
         Scene::new(camera, light, &[thing(plane.clone(), json!({}), color)])
     };
     for level in [4., 0.15] {
-        let scene = scene(json!({"rotation":180,"tilt":0,"fill":level}));
+        let scene = scene(json!({"rotation":180,"tilt":0,"fill":level,"corners":true}));
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = floats(
@@ -484,6 +484,36 @@ async fn light_above_white_stays_and_light_from_all_around_reaches_every_face() 
             assert!((f64::from(*shown) - n).abs() < 2e-3, "{:?}", &image[..4]);
         }
     }
+}
+
+#[tokio::test]
+async fn less_light_from_all_around_gets_into_a_corner() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":128,"frame":[128,128]});
+    let wall = |side: f64| {
+        thing(
+            json!({"shape":"Plane","width":400,"height":400,"divisions":1}),
+            json!({"position":[side * 141.4214,0,141.4214],"rotation":[0,-45. * side,0]}),
+            [0.3; 3],
+        )
+    };
+    let mut row = |corners: bool| {
+        let light = json!({"rotation":180,"tilt":0,"fill":1,"corners":corners});
+        let scene = Scene::new(camera.clone(), light, &[wall(-1.), wall(1.)]);
+        let shot = shoot(&mut engine, &scene);
+        let level = |x: usize| f64::from(shot.light[4 * (128 * 64 + x)]) / linear(0.3);
+        (0..128).map(level).collect::<Vec<_>>()
+    };
+    assert!(row(false).iter().all(|n| (n - 1.).abs() < 2e-3));
+    let dark = row(true);
+    for x in 0..64 {
+        assert!((dark[x] - dark[127 - x]).abs() < 0.08, "{x}: {dark:?}");
+        assert!(x == 0 || dark[x] < dark[x - 1] + 0.02, "{x}: {dark:?}");
+        assert!(x > 40 || (dark[x] - 1.).abs() < 2e-3, "{x}: {dark:?}");
+    }
+    assert!((0.6..0.85).contains(&dark[63]), "{dark:?}");
 }
 
 #[tokio::test]
@@ -510,6 +540,23 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
         let close = pairs.all(|(&n, m)| (n - m).abs() < 0.03 * m + 1e-4);
         assert!(close, "{x}: {shown:?}");
     }
+}
+
+#[tokio::test]
+async fn without_a_light_from_all_around_the_sky_is_blue_above_and_brown_below() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let ball = thing(json!({"shape":"Sphere"}), json!({}), [1.; 3]);
+    let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[16,16]});
+    let scene = Scene::new(camera, json!({}), &[ball]).without("render:light0");
+    let shot = shoot(&mut engine, &scene);
+    let [above, below] = [1, 14].map(|y| &shot.light[4 * (16 * y + 8)..][..3]);
+    assert!(
+        above[2] > 1.05 * above[0] && above[0] > below[0],
+        "{above:?}"
+    );
+    assert!(below[0] > 1.1 * below[2] && below[2] > 0.05, "{below:?}");
 }
 
 #[tokio::test]

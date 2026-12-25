@@ -403,11 +403,11 @@ impl Want {
         })
     }
 
-    pub fn between<'a>(
+    pub fn between<'a, K>(
         &self,
         other: &Self,
-        nodes: impl Iterator<Item = (&'a str, &'a Interface)>,
-    ) -> Vec<&'a str> {
+        nodes: impl Iterator<Item = (K, &'a Interface)>,
+    ) -> Vec<K> {
         let steps = self.steps(other, nodes).into_iter().take(MOST);
         steps.map(|(_, kind, _)| kind).collect()
     }
@@ -448,11 +448,11 @@ impl Want {
         (made && first).then_some(kind)
     }
 
-    fn steps<'a>(
+    fn steps<'a, K>(
         &self,
         other: &Self,
-        nodes: impl Iterator<Item = (&'a str, &'a Interface)>,
-    ) -> Vec<(Step, &'a str, &'a Interface)> {
+        nodes: impl Iterator<Item = (K, &'a Interface)>,
+    ) -> Vec<(Step, K, &'a Interface)> {
         let (given, wanted) = if self.input {
             (other, self)
         } else {

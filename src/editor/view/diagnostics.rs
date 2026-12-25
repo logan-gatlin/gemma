@@ -147,6 +147,7 @@ impl Editor {
             this.inspector = None;
             this.put_between(
                 kind.clone(),
+                None,
                 from.clone(),
                 to.clone(),
                 window.viewport_size(),

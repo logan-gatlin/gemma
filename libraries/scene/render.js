@@ -2,6 +2,7 @@ import { array, choice, glance, gp, input, instruments, literal, mediaError, out
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { calledIn, isAmbient, lightFrom, lightShape, sceneShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
+import { clearSky } from "./sky.js";
 import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
@@ -10,9 +11,9 @@ const resolutions = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const white = [1, 1, 1];
 const sun = { toward: lightFrom(-20, 50), color: white, intensity: 0.85, size: 3, shadows: true };
-const sky = { color: white, intensity: 0.15 };
 
-const lit = lights => lights.some(isAmbient) ? lights : [...lights, sky];
+const sky = intensity => ({ color: white, intensity, image: clearSky() });
+const lit = lights => lights.some(isAmbient) ? lights : [...lights, sky(0.2)];
 
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
@@ -78,7 +79,7 @@ export default {
     if (!camera || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
     const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
-    const lamps = lit(light.length ? light.flat().filter(Boolean) : [sun]);
+    const lamps = light.length ? lit(light.flat().filter(Boolean)) : [sun, sky(0.35)];
     const objects = thingsOf(object), { image, maps } = paint(camera, size, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps();
     return { image, ...made, scene: { camera, objects, ...made } };
   },

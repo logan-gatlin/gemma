@@ -761,6 +761,7 @@ impl Editor {
     pub(super) fn put_between(
         &mut self,
         kind: String,
+        saved: Option<Arc<Saved>>,
         wire: WireSource,
         end: Endpoint,
         view: gpui::Size<Pixels>,
@@ -772,11 +773,10 @@ impl Editor {
         let Some((from, to)) = ends else {
             return;
         };
-        let at = self.initial_position(&kind, (from + to) * 0.5, view);
-        self.reveal_new(&kind, None, at, view);
-        let canvas = self.open_group().map(str::to_owned);
+        let at = self.block_position(saved.as_deref(), &kind, (from + to) * 0.5, view);
+        self.reveal_new(&kind, saved.as_deref(), at, view);
         let back = wire.answer(end);
-        let edit = Edit::adding(canvas, kind, at);
+        let edit = self.adding(kind, saved, at);
         self.worker
             .queue(Edit::Plug(Box::new(edit), vec![wire, back]));
     }

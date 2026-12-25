@@ -49,7 +49,7 @@ struct GemmaPoint {
   @location(9) @interpolate(flat) copy: u32,${shifts ? "\n  @location(10) shift: vec4f," : ""}
 }
 struct GemmaForm {
-  position: vec3f, normal: vec3f, toEye: vec3f, core: vec3f, radius: f32, small: f32, depth: f32, ways: mat4x3f, color: vec4f, uv: vec2f, at: vec2f, face: u32, thing: u32,
+  position: vec3f, normal: vec3f, toEye: vec3f, core: vec3f, radius: f32, small: f32, depth: f32, flat: f32, ways: mat4x3f, color: vec4f, uv: vec2f, at: vec2f, face: u32, thing: u32,
 }
 ${shifts ? past : ""}
 fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) != 0u; }
@@ -226,6 +226,7 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
   form.toEye = toEye;
   form.radius = p.radius;
   form.depth = gemmaDepth(p);
+  form.flat = dot(p.position, gemmaView.forward);
   form.color = p.color;
   form.uv = p.uv;
   form.at = p.at.xy;
@@ -236,6 +237,7 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
 fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   size = gemmaView.size;
   gemmaScatter(f.at);
+  gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
   ${initialize}
   let t = gemmaThings[f.thing];
   let color = f.color.rgb * art.rgb / max(art.a, 1e-5);
@@ -252,11 +254,16 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   return vec4f(gemmaShade(gemmaFormOf(p, front), vec4f(1), ${stages.whole}u), 1);
 }
 struct GemmaCut { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
-@fragment fn gemmaPaintCut(p: GemmaPoint, @builtin(front_facing) front: bool) -> GemmaCut {
-  let art = gemmaLook(p);
+fn gemmaCovered(p: GemmaPoint, art: vec4f) -> u32 {
   let soft = gemmaIs(p, ${marks.soft}u);
   let mask = select(gemmaHoles(p), 15u, soft);
-  if (p.color.a < ${whole} || p.hidden == ${tiny}u || mask == 0u || (soft && art.a < ${whole})) { discard; }
+  return select(mask, 0u, p.color.a < ${whole} || p.hidden == ${tiny}u || (soft && art.a < ${whole}));
+}
+@fragment fn gemmaAheadCut(p: GemmaPoint) -> @builtin(sample_mask) u32 { return gemmaCovered(p, gemmaLook(p)); }
+@fragment fn gemmaPaintCut(p: GemmaPoint, @builtin(front_facing) front: bool) -> GemmaCut {
+  let art = gemmaLook(p);
+  let mask = gemmaCovered(p, art);
+  if (mask == 0u) { discard; }
   return GemmaCut(vec4f(gemmaShade(gemmaFormOf(p, front), art, ${stages.whole}u), 1), mask);
 }
 fn gemmaTaps(l: GemmaLine, whole: bool) -> u32 {

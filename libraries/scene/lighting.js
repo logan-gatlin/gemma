@@ -1,3 +1,4 @@
+import { cornered } from "./corners.js";
 import { mirroring } from "./sky.js";
 
 export const stages = { whole: 0, apart: 1, dots: 2, again: 3 };
@@ -152,6 +153,7 @@ fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: 
 }`;
 
 export const lighting = `${mirroring}
+${cornered}
 struct GemmaLamp {
   toward: vec3f, ambient: f32, color: vec3f, power: f32, origin: vec3f, local: f32, cone: f32, first: f32, count: f32, soft: f32,
 }
@@ -182,8 +184,9 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
   for (var i = 0u; i < u32(gemmaView.count); i++) {
     let lamp = gemmaLamps[i];
     if (lamp.ambient > 0.0) {
-      var around = color;
-      if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color); }
+      let open = mix(1.0, gemmaOpen, lamp.cone);
+      var around = color * gemmaBounced(open, color);
+      if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, open); }
       sum += lamp.color * lamp.power * around;
       continue;
     }

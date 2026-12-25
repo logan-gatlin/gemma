@@ -3,7 +3,8 @@ use crate::{
     saving::{self, Failure, FilmFormat, Paint, Recorder, Taken, folder},
 };
 use gemma::{
-    Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, sound::FILM,
+    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
+    sound::FILM,
 };
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
 use indexmap::IndexSet;
@@ -163,7 +164,14 @@ fn close(said: &mut String) {
 fn when(error: &gemma::Error, at: f64) -> String {
     let said = error.to_string();
     let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
+    let said = said.trim_end_matches('.');
     format!("{said} (at {at:.2} s){trace}")
+}
+
+fn with(error: Failure, kept: &str) -> Failure {
+    let said = plainly(error).text;
+    let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
+    format!("{}. {kept}{trace}", said.trim_end_matches('.')).into()
 }
 
 fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
@@ -314,10 +322,7 @@ impl Export {
     ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, stage.is_some(), &self.shown)?;
-        let time = |frame: u32| {
-            Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
-        };
-        let start = time(self.frames.start);
+        let start = self.time(self.frames.start);
         let mut recorder = stage.map(|stage| {
             let film = FilmFormat {
                 paint: Paint::Rgba8,
@@ -335,43 +340,70 @@ impl Export {
                 tell(share);
                 told = share;
             }
-            let Endpoint { node, port } = &self.from;
-            let at = f64::from(frame) / f64::from(self.fps);
-            let values = plan.run_at(time(frame)).map_err(|error| when(&error, at))?;
-            let given = values.get(node).and_then(|given| given.get(port));
-            let size = given.map(|given| &given["texture"]);
-            let size = size.filter(|size| size.is_object());
-            let size = size.map(|size| {
-                let side = |side| size[side].as_u64().unwrap_or(0) as u32;
-                (side("width"), side("height"))
-            });
-            let taken = match size {
-                Some((width, height)) => match plan.read_buffer(node, port, None)? {
-                    MediaBuffer::Bytes(pixels) => Some(Picture {
-                        width,
-                        height,
-                        pixels,
-                    }),
-                    MediaBuffer::F32(_) => None,
-                },
-                None => None,
+            let Err(error) = self.take(&mut plan, recorder.as_mut(), frame) else {
+                continue;
             };
-            if let Some(recorder) = &mut recorder {
-                recorder.record(&plan.sound())?;
-                recorder.expose(taken, at)?;
-            } else {
-                let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
-                self.still(taken, frame)?;
+            if done == 0 || stop.ended() {
+                return Err(error);
             }
+            let kept = match recorder {
+                Some(recorder) => match recorder.develop(&self.file, Taken::Next) {
+                    Ok((file, _)) => format!("The film up to there is saved as {}.", name(&file)),
+                    Err(_) => return Err(error),
+                },
+                None => "The pictures up to there are saved.".into(),
+            };
+            return Err(with(error, &kept));
         }
         let Some(mut recorder) = recorder else {
             return Ok((false, plan.warned()));
         };
         tell(1.);
-        recorder.record(&plan.sound_until(time(self.frames.end))?)?;
+        recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
         let warned = plan.warned();
         let (_, sound) = recorder.develop(&self.file, Taken::replaced(self.replace))?;
         Ok((sound, warned))
+    }
+
+    fn take(
+        &self,
+        plan: &mut CompiledGraph<'_>,
+        recorder: Option<&mut Recorder>,
+        frame: u32,
+    ) -> Result<(), Failure> {
+        let Endpoint { node, port } = &self.from;
+        let at = f64::from(frame) / f64::from(self.fps);
+        let values = plan.run_at(self.time(frame));
+        let values = values.map_err(|error| when(&error, at))?;
+        let given = values.get(node).and_then(|given| given.get(port));
+        let size = given.map(|given| &given["texture"]);
+        let size = size.filter(|size| size.is_object());
+        let size = size.map(|size| {
+            let side = |side| size[side].as_u64().unwrap_or(0) as u32;
+            (side("width"), side("height"))
+        });
+        let taken = match size {
+            Some((width, height)) => match plan.read_buffer(node, port, None) {
+                Ok(MediaBuffer::Bytes(pixels)) => Some(Picture {
+                    width,
+                    height,
+                    pixels,
+                }),
+                Ok(MediaBuffer::F32(_)) => None,
+                Err(error) => return Err(when(&error, at).into()),
+            },
+            None => None,
+        };
+        let Some(recorder) = recorder else {
+            let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
+            return self.still(taken, frame);
+        };
+        recorder.record(&plan.sound())?;
+        recorder.expose(taken, at)
+    }
+
+    fn time(&self, frame: u32) -> Duration {
+        Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
     }
 
     fn shot(&self, frame: u32) -> PathBuf {
@@ -455,6 +487,25 @@ mod tests {
     }
 
     #[test]
+    fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
+        let paint = "{ name: 'Paint', everyTick: true, outputs: { image: texture(2, 2) }, execute({ tick }) {
+            if (tick > 30) throw Error('No paint left');
+            return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
+        let (folder, mut job) = job(&[("paint", paint)]);
+        (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
+        fs::write(&job.file, "older").unwrap();
+        job.replace = true;
+        let said = job.write(&Interrupt::default(), |_| {}).unwrap_err();
+        let said = said.to_string();
+        assert!(
+            said.contains("No paint left (at 0.30 s). The film up to there is saved as a 2.mp4."),
+            "{said}"
+        );
+        assert_eq!(fs::read(folder.path().join("a.mp4")).unwrap(), b"older");
+        assert!(fs::metadata(folder.path().join("a 2.mp4")).unwrap().len() > 0);
+    }
+
+    #[test]
     fn a_stopped_export_ends_an_engine_that_waits_without_end() {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let there = server.local_addr().unwrap();
@@ -470,7 +521,7 @@ mod tests {
         ends.end();
         engine.set_nonblocking(true).unwrap();
         until(|| engine.read(&mut [0; 4096]).is_ok_and(|count| count == 0));
-        assert!(made.join().unwrap().starts_with("This was stopped."));
+        assert!(made.join().unwrap().starts_with("This was stopped"));
         let left = fs::read_dir(folder.path()).unwrap().count();
         assert_eq!(left, 1);
     }

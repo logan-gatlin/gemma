@@ -3,6 +3,7 @@ use super::{
     authoring::packages::Want,
     files::{Command as File, Errand, TOP},
     flower::{Bloom, HUB, Nine},
+    library::Ware,
     palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     panel::Spot,
     plant::Level,
@@ -29,6 +30,7 @@ use crate::release;
 use gpui::Keystroke;
 use std::{path::PathBuf, sync::Arc};
 
+const PETALS: usize = 8;
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 const RATES: [(u32, u8, u32, usize); 4] = [
     (60, 3, SKY, 1),
@@ -36,6 +38,8 @@ const RATES: [(u32, u8, u32, usize); 4] = [
     (240, 8, YELLOW, 5),
     (1000, 13, CREAM, 7),
 ];
+
+pub(super) type Between = (String, Option<Arc<Saved>>);
 
 pub(super) enum Whose {
     Start,
@@ -48,7 +52,7 @@ pub(super) enum Whose {
     Device(Target, Outlet, Vec<String>),
     Port(Socket),
     Cable(Connection),
-    Between(WireSource, Endpoint, Vec<String>),
+    Between(WireSource, Endpoint, Vec<Between>),
     Text(Writing),
     Channel(String),
     Panel(Spot),
@@ -168,7 +172,7 @@ pub(super) enum Item {
     Device(Target, String),
     Click(Socket),
     Unplug(Socket),
-    Between(String, WireSource, Endpoint),
+    Between(Between, WireSource, Endpoint),
     See(String),
     Strike(Writing, &'static str),
     Line(LineEdit),
@@ -370,7 +374,7 @@ impl Choice {
 
     pub fn photo(&self) -> Option<&Arc<Saved>> {
         match &self.item {
-            Item::Wear(_, saved) => Some(saved),
+            Item::Wear(_, saved) | Item::Between((_, Some(saved)), ..) => Some(saved),
             _ => None,
         }
     }
@@ -666,6 +670,9 @@ impl Editor {
         if steps.is_empty() || busy || !self.canvas_focused(cx) {
             return false;
         }
+        for saved in steps.iter().filter_map(|(_, saved)| saved.as_ref()) {
+            self.ask_cast(saved, cx);
+        }
         self.drop_all();
         let choices = Choices::new(Whose::Between(wire, end, steps), at);
         self.open_popup(at, Face::Choices(Box::new(choices)));
@@ -685,11 +692,33 @@ impl Editor {
         nodes.map(|(kind, node)| (kind, &node.interface))
     }
 
-    fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
-        let wants = self.wants(wire, end);
-        let steps = wants.map(|[from, to]| from.between(&to, self.steps()));
-        let steps = steps.unwrap_or_default().into_iter();
-        steps.map(str::to_owned).collect()
+    fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<Between> {
+        let Some([from, to]) = self.wants(wire, end) else {
+            return vec![];
+        };
+        let rack = self.rack();
+        let made = |kind, wares: &[Ware]| {
+            let wares = wares.iter().filter(|ware| ware.trouble.is_none());
+            let wares = wares.filter_map(|ware| Some((ware.saved.clone(), ware.ends.clone()?)));
+            wares
+                .map(move |(saved, ends)| ((kind, Some(saved)), ends))
+                .collect::<Vec<_>>()
+        };
+        let groups = made("", &rack.groups);
+        let nodes = self.steps().map(|(kind, spec)| ((kind, None), spec));
+        let nodes = nodes.chain(groups.iter().map(|(key, ends)| (key.clone(), &**ends)));
+        let mut steps = from.between(&to, nodes);
+        let kinds = steps
+            .iter()
+            .filter_map(|(kind, _)| Some((*kind, rack.kinds.get(*kind)?)));
+        let kinds: Vec<_> = kinds.flat_map(|(kind, wares)| made(kind, wares)).collect();
+        let kinds = kinds.iter().map(|(key, ends)| (key.clone(), &**ends));
+        steps.extend(from.between(&to, kinds));
+        steps.truncate(PETALS);
+        let steps = steps.into_iter();
+        steps
+            .map(|(kind, saved)| (kind.to_owned(), saved))
+            .collect()
     }
 
     pub(in crate::editor) fn step_between(
@@ -703,10 +732,13 @@ impl Editor {
         Some((kind.to_owned(), format!("Put {name} between them")))
     }
 
-    fn step_choices(&self, wire: &WireSource, end: &Endpoint, steps: &[String]) -> Vec<Choice> {
-        let steps = steps.iter().filter_map(|kind| {
-            let node = self.worker.library.get(kind)?;
-            let item = Item::Between(kind.clone(), wire.clone(), end.clone());
+    fn step_choices(&self, wire: &WireSource, end: &Endpoint, steps: &[Between]) -> Vec<Choice> {
+        let steps = steps.iter().filter_map(|step| {
+            let item = Item::Between(step.clone(), wire.clone(), end.clone());
+            if let Some(saved) = &step.1 {
+                return Some(Choice::new(item, saved.name.clone()));
+            }
+            let node = self.worker.library.get(&step.0)?;
             let choice = Choice::new(item, node.metadata.name.clone());
             Some(choice.icon(node.icon.clone()))
         });
@@ -1015,7 +1047,9 @@ impl Editor {
                 None => {}
             },
             Item::Unplug(socket) => self.worker.queue(Edit::Disconnect(socket)),
-            Item::Between(kind, wire, end) => self.put_between(kind, wire, end, view),
+            Item::Between((kind, saved), wire, end) => {
+                self.put_between(kind, saved, wire, end, view);
+            }
             Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
             Item::Line(edit) => self.edit_line(edit, window, cx),
             Item::Letters(delta) => self.change_letters(delta, window, cx),

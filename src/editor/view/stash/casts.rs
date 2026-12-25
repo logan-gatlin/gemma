@@ -56,8 +56,8 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn foresee_ends(&mut self, cx: &mut Context<Self>) {
-        let near = self.hovered_port.is_some() || self.wire_source.is_some();
-        let idle = !near && self.picker.is_none();
+        let near = self.hovered_port.is_some() || self.hovered_wire.is_some();
+        let idle = !near && self.wire_source.is_none() && self.picker.is_none();
         if self.stash.seeing.is_some() || idle || self.worker.stopped() {
             return;
         }

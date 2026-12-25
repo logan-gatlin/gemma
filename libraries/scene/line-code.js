@@ -190,6 +190,7 @@ fn gemmaTube(l: GemmaLine, whole: bool) -> GemmaForm {
   form.core = core.xyz;
   form.radius = core.w;
   form.depth = clamp(dot(position, gemmaView.forward), gemmaView.near, gemmaView.far);
+  form.flat = form.depth;
   form.ways = mat4x3f(-0.75 * side + 0.6614 * top, -0.25 * side + 0.9682 * top, 0.25 * side + 0.9682 * top, 0.75 * side + 0.6614 * top);
   form.color = mix(l.first, l.last, real);
   form.uv = vec2f(mix(l.span.x, l.span.y, real), 0.5 + 0.5 * across);

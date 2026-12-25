@@ -19,7 +19,7 @@ function kitOf({ device, flags, smoothly }) {
   const read = { buffer: { type: "read-only-storage" } }, write = { buffer: { type: "storage" } }, visibility = VERTEX | FRAGMENT;
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
-      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }, { texture: {} }, { texture: {} }),
+      { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }, { texture: {} }, { texture: {} }, { texture: { sampleType: "unfilterable-float" } }),
     skin: layout({ texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     level: layout({ texture: { sampleType: "depth" } }),
@@ -77,7 +77,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
 
   function pipeOf(part, module, stage) {
     const entry = part[stage], layered = stage === "layer", biased = early && stage === "solid";
-    const formats = layered || !entry ? [] : colors.map(({ format }) => ({ format }));
+    const formats = stage === "solid" ? colors.map(({ format }) => ({ format })) : [];
     const buffers = columns.map(([format, arrayStride], shaderLocation) => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
@@ -121,10 +121,23 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     return steps;
   }
 
+  const shared = async (key, make) => {
+    if (!batch.shared.has(key)) {
+      const item = await make();
+      batch.spent.push(item);
+      batch.shared.set(key, item.thing);
+    }
+    return batch.shared.get(key);
+  };
+  const half = [ceil(width / 2), ceil(height / 2)], halved = (name, format) => shared([name, half].join(), () => surface(...half, format, { computed: true }));
+  const dark = job.corners ? await halved("dark", "rg32float") : blank;
   const tables = job.tables.map(id => ({ buffer: stored(id) })), cast = pictures.get(inputs[job.sheet])?.item;
   const [sky, haze] = job.around ?? [null, null], around = [...await viewsOf([sky]), ...await viewsOf([haze], true)];
   const order = orderOf(kit, card, parts.reduce((end, { first, instances, copied }) => max(end, first + (copied ? 1 : instances)), 0)), scenes = [];
-  for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled, ...around]) });
+  for (const { values, area } of views) {
+    const view = await numbers(batch, values);
+    scenes.push({ area, view, scene: group(kit.view, [view, ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled, ...around, face(dark)]) });
+  }
   function within([x, y, w, h]) {
     const left = max(0, floor(x)), top = max(0, floor(y));
     return [left, top, min(width, ceil(x + w)) - left, min(height, ceil(y + h)) - top];
@@ -148,21 +161,33 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     pass.end();
   }
 
-  const solids = await stepsOf("solid"), veils = await stepsOf("layer"), hazy = veils.length > 0, many = samples > 1;
-  const shared = async (key, make) => {
-    if (!batch.shared.has(key)) {
-      const item = await make();
-      batch.spent.push(item);
-      batch.shared.set(key, item.thing);
+  async function darken(view) {
+    const module = await moduleOf(job.corners), deep = face(await halved("deep", "r32float")), rough = face(await halved("rough", "rg32float")), steps = [];
+    async function plan(entryPoint, bound) {
+      const pipe = await made([entryPoint, serials.get(module)].join(), () => device.createComputePipeline({ layout: "auto", compute: { module, entryPoint } }));
+      const entries = Object.entries({ 0: view, ...bound }).map(([binding, resource]) => ({ binding: Number(binding), resource }));
+      steps.push({ pipe, group: device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries }) });
     }
-    return batch.shared.get(key);
-  };
+    await plan("deepen", { 1: face(depth), 3: deep });
+    await plan("darken", { 2: deep, 4: rough });
+    await plan("calm", { 2: rough, 4: face(dark) });
+    const pass = batch.encoder.beginComputePass();
+    for (const { pipe, group } of steps) {
+      pass.setPipeline(pipe);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(...half.map(n => ceil(n / 8)));
+    }
+    pass.end();
+  }
+
+  const solids = await stepsOf("solid"), veils = await stepsOf("layer"), hazy = veils.length > 0, many = samples > 1;
   const own = (format, sampleCount) =>
     shared([format, width, height, sampleCount].join(), () => surface(width, height, format, { sampleCount }));
   const drawn = many ? [await own(colors[0].format, samples)] : colors;
   const depth = colors.length ? await own(format, samples) : goals[0], level = i => face(depth, i);
   if (early) run(batch.encoder.beginRenderPass({ colorAttachments: [],
     depthStencilAttachment: { view: face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" } }), await stepsOf("ahead"));
+  if (job.corners) await darken(scenes[0].view);
   run(batch.encoder.beginRenderPass({
     colorAttachments: drawn.map((thing, i) => ({ view: face(thing), loadOp: "clear", clearValue: [job.clear[i], 0, 0, 0], storeOp: "store" })),
     depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: early ? "load" : "clear", depthStoreOp: "store" },

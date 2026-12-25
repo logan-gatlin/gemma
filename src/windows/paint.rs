@@ -35,6 +35,7 @@ impl Gpu {
         }))?;
         let wanted = wgpu::DeviceDescriptor {
             required_limits: adapter.limits(),
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         };
         let (device, queue) = match direct::open(&adapter, &wanted) {

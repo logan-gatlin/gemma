@@ -1,5 +1,6 @@
 import { memo, vectors } from "@gemma/core";
 import { draw, drawn as looks, isThere, onTheirWay } from "@gemma/graphics/pass.js";
+import { cornering } from "./corners.js";
 import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";
 import { isAmbient } from "./shapes.js";
@@ -16,10 +17,10 @@ const nearest = 1e-12, brightness = 400 ** 2;
 function lampsOf(lamps, firsts, eye) {
   const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));
   lamps.forEach((lamp, i) => {
-    const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0 } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
+    const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0, corners = true } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
       ...toward, isAmbient(lamp) && 1 + !!lamp.image, ...color.map(lit), position ? intensity * brightness : intensity,
-      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
+      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), isAmbient(lamp) ? Number(corners) : cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
     ], 16 * i);
   });
   return data;
@@ -57,11 +58,12 @@ export function paint(camera, size, things, lamps, shader, called) {
   const placed = pictures => pictures.map(picture => picture && at(images, picture));
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(Boolean);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
+  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners !== false && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
   const { image } = draw({
-    ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
+    ...shared, images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
       ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art]),
-      ...(!part.clear && { solid: stageOf(part, "gemmaPaint"), ...(sheet && !part.wires && !part.cut && { ahead: null }) }),
+      ...(!part.clear && { solid: stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),
     codes: codes.map(code => shaded(program(code))),

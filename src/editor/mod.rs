@@ -1921,17 +1921,21 @@ impl Editor {
         cx.notify();
     }
 
-    fn add_node(&mut self, kind: String, saved: Option<Arc<Saved>>, at: Pos) {
+    fn adding(&self, kind: String, saved: Option<Arc<Saved>>, at: Pos) -> Edit {
         let canvas = self.open_group().map(str::to_owned);
-        let jack = self.jack_of(&kind, saved.as_deref());
-        let wire = self.wire_source.clone().filter(|_| self.laid.is_some());
-        let edit = match saved {
+        match saved {
             Some(saved) => {
                 let goal = Goal::Add { canvas, kind, at };
                 Edit::Fit(Box::new(Fit { saved, goal }))
             }
             None => Edit::adding(canvas, kind, at),
-        };
+        }
+    }
+
+    fn add_node(&mut self, kind: String, saved: Option<Arc<Saved>>, at: Pos) {
+        let jack = self.jack_of(&kind, saved.as_deref());
+        let wire = self.wire_source.clone().filter(|_| self.laid.is_some());
+        let edit = self.adding(kind, saved, at);
         let Some(wire) = wire else {
             return self.worker.queue(edit);
         };

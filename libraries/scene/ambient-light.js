@@ -1,4 +1,4 @@
-import { color, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
+import { boolean, color, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
 import { glass } from "./rows.js";
 import { lightShape } from "./shapes.js";
 
@@ -28,14 +28,17 @@ export default {
     intensity: input(number(), 0.3, "How bright the light is, where 1 is normal."),
     color: input(color(), [1, 1, 1], "The color of the light."),
     image: input(texture(), null, "The surroundings that shine and are mirrored, as a picture all around.", { role: "optional" }),
+    corners: input(boolean(), true, "Whether less of this light gets into corners and gaps."),
   },
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute({ inputs: { intensity, color, image }, connected }) {
-    return intensity === null || !color || connected.includes("image") && !image ? null : { light: { color: color.slice(0, 3), intensity: Math.max(0, intensity), ...(image && { image }) } };
+  execute({ inputs: { intensity, color, image, corners }, connected }) {
+    return intensity === null || !color || corners === null || connected.includes("image") && !image ? null
+      : { light: { color: color.slice(0, 3), intensity: Math.max(0, intensity), corners, ...(image && { image }) } };
   },
   display: context => [
     ui.ports(ui.number("intensity", { format: "percentage", min: 0 }), { input: "intensity", output: "light" }),
     ui.ports(instruments.colorField(context, "color", { alpha: false }), { input: "color" }),
     ui.ports(surroundings(context.ports.image.value), { input: "image" }),
+    ui.select("corners", { labels: ["Even", "Dark corners"] }),
   ],
 };
