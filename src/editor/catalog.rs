@@ -318,6 +318,16 @@ impl Search {
         self.words.is_empty()
     }
 
+    pub fn names(&self, name: &str) -> bool {
+        search_key(name, true) == self.joined
+    }
+
+    pub fn opens(&self, name: &str) -> bool {
+        let rest = search_key(name, false);
+        let rest = rest.strip_prefix(&self.phrase);
+        rest.is_some_and(|rest| rest.starts_with(' '))
+    }
+
     pub fn rank_saved(&self, saved: &Saved, node: &str, by_node: bool) -> Option<SearchRank> {
         let name = search_key(&saved.name, true);
         let inside = self.inside(|word, has| {

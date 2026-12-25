@@ -161,12 +161,15 @@ impl Wish<'_> {
         }
     }
 
-    fn takes_aside(&self, ends: &Interface) -> bool {
+    fn is_met(&self, ends: &Interface) -> Option<bool> {
         let Self::Seat(want) = self else {
-            return false;
+            return None;
         };
-        let near = want.near(ends);
-        near.is_none_or(|(_, near)| near.strange || near.place > 0)
+        let Some((grade, near)) = want.near(ends) else {
+            return Some(false);
+        };
+        let named = !matches!(grade, Grade::Any | Grade::Form);
+        named.then_some(!near.strange && near.place == 0)
     }
 
     fn likely(
@@ -288,6 +291,13 @@ pub fn stock(
         true => wish.likely(library, labels, rack, listed),
         false => vec![],
     };
+    let better = !query.blank()
+        && library.iter().any(|(key, node)| {
+            query.opens(&node.metadata.name)
+                && listed(key)
+                && wish.seat(&node.interface).is_some()
+                && wish.is_met(&node.interface) == Some(true)
+        });
     let plain = query.blank() && matches!(wish, Wish::Any);
     let heap = |package: &str| Heap {
         sign: Sign::new(package, labels),
@@ -321,8 +331,9 @@ pub fn stock(
         let (row, at) = first.map_or_else(|| seat_in(groups, id), |at| (0, at));
         let place = |rank, i| (rank, row, at, name.clone(), node.stem.clone(), i);
         let mut rank = query.rank(node, &heap.sign.name).filter(|_| listed(key));
-        let aside = || !query.blank() && wish.takes_aside(&node.interface);
-        if let Some(rank) = rank.as_mut().filter(|_| aside()) {
+        let yields =
+            || query.names(&node.metadata.name) && wish.is_met(&node.interface) == Some(false);
+        if let Some(rank) = rank.as_mut().filter(|_| better && yields()) {
             [rank[2], rank[4]] = [true, true];
         }
         if let Some(rank) = rank.filter(|_| fits) {
@@ -677,9 +688,11 @@ mod tests {
             let odd: Vec<_> = unwanted.split(", ").filter(named).collect();
             assert!(missing.is_empty() && odd.is_empty(), "{place}: {found:?}");
         }
-        assert_eq!(
-            shelves("before scene#object.transform", "transform")[0],
-            "Transform 3D"
-        );
+        for (place, query, first) in [
+            ("before scene#object.transform", "transform", "Transform 3D"),
+            ("after graphics#cel.image", "previous", "Previous"),
+        ] {
+            assert_eq!(shelves(place, query)[0], first);
+        }
     }
 }
