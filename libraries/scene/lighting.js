@@ -11,6 +11,9 @@ struct GemmaSight {
 const gemmaLeast = 1.25;
 var<private> gemmaTurn = 0.0;
 var<private> gemmaEven = 0.0;
+var<private> gemmaRamp = vec2f(0);
+var<private> gemmaAcross = vec3f(0);
+var<private> gemmaDown = vec3f(0);
 var<private> gemmaKept: array<f32, 4>;
 fn gemmaScatter(at: vec2f) {
   let q = floor(at) % 2.0;
@@ -18,8 +21,10 @@ fn gemmaScatter(at: vec2f) {
 }
 fn gemmaSmoothed(value: f32, at: vec2f) -> f32 {
   let q = 0.5 - floor(at) % 2.0;
-  let row = value + q.x * dpdxFine(value);
-  return row + q.y * dpdyFine(row);
+  let own = vec3f(value, gemmaRamp);
+  let row = own + q.x * dpdxFine(own);
+  let all = row + q.y * dpdyFine(row);
+  return saturate(all.x - dot(all.yz, q));
 }
 fn gemmaDisc(i: i32, count: i32) -> vec2f {
   let angle = 2.3999632 * f32(i) + 6.2831853 * gemmaTurn;
@@ -45,17 +50,25 @@ fn gemmaNearest(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, radius: f32)
 }
 fn gemmaSharp(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32) -> f32 {
   var open = 0.0;
+  var middle = vec2f(0);
+  gemmaRamp = vec2f(0);
   for (var i = 0; i < 16; i++) {
     let way = wide * gemmaDisc(i, 16);
     let spot = clamp(at + way, sight.corner + 0.5, sight.corner + sight.size - 0.5) / vec2f(textureDimensions(gemmaSheet));
-    open += textureSampleCompareLevel(gemmaSheet, gemmaCompare, spot, z + max(0.0, dot(slope, way)));
+    let lit = textureSampleCompareLevel(gemmaSheet, gemmaCompare, spot, z + max(0.0, dot(slope, way)));
+    open += lit;
+    middle += way;
+    gemmaRamp += lit * way;
   }
+  gemmaRamp = 3.0 / (16.0 * wide * wide) * (gemmaRamp - open / 16.0 * middle);
   return open / 16.0;
 }
 const gemmaRims = array<f32, 9>(0.0, 0.06, 0.12, 0.22, 0.35, 0.52, 0.7, 0.86, 1.0);
 fn gemmaSoft(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32, spread: f32) -> f32 {
   var rims = gemmaRims;
   var covered = 0u;
+  var lean = vec2f(0);
+  gemmaRamp = vec2f(0);
   for (var i = 0; i < 12; i++) {
     if (i == 6 && covered == 192u) { return 0.0; }
     let angle = 0.5235988 * (f32((i * 7) % 12) + gemmaTurn);
@@ -80,7 +93,9 @@ fn gemmaSoft(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32, spre
       last = span.y;
     }
     covered += countOneBits(bits);
+    lean += f32(countOneBits(bits >> 16u)) * way;
   }
+  gemmaRamp = -2.3 / (192.0 * wide) * lean;
   return 1.0 - f32(covered) / 384.0;
 }
 fn gemmaVisibleFrom(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
@@ -97,8 +112,10 @@ fn gemmaVisibleFrom(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
   let soft = smoothstep(3.0, 5.0, radius);
   gemmaEven = radius;
   var open = vec2f(0);
-  if (soft < 1.0) { open.x = gemmaSharp(sight, at, z, slope, max(radius, gemmaLeast)); }
+  var ramp = vec2f(0);
+  if (soft < 1.0) { open.x = gemmaSharp(sight, at, z, slope, max(radius, gemmaLeast)); ramp = gemmaRamp; }
   if (soft > 0.0) { open.y = gemmaSoft(sight, at, z, slope, radius, min(sight.spread, radius / (front - z))); }
+  gemmaRamp = mix(ramp, gemmaRamp, soft);
   return mix(open.x, open.y, soft);
 }
 fn gemmaSlope(sight: GemmaSight, q: vec4f, normal: vec3f, step: f32) -> vec2f {
@@ -111,6 +128,10 @@ fn gemmaSlope(sight: GemmaSight, q: vec4f, normal: vec3f, step: f32) -> vec2f {
   let slope = vec2f(u.z * v.y - v.z * u.y, u.z * v.x - v.z * u.x) * 2.0 / sight.size;
   return slope / max(abs(area), sight.spread * length(slope)) * sign(area);
 }
+fn gemmaMoved(sight: GemmaSight, q: vec4f, way: vec3f) -> vec2f {
+  let to = q + sight.matrix * vec4f(way, 0);
+  return sight.size * (to.xy / to.w - q.xy / q.w) * vec2f(0.5, -0.5);
+}
 fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: vec3f) -> f32 {
   let out = select(-normal, normal, dot(normal, toward) >= 0.0);
   for (var i = first; i < first + count; i++) {
@@ -120,7 +141,11 @@ fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: 
     if (q.w <= 0.0 || max(abs(q.x), abs(q.y)) > q.w * (1.0 - (2.0 + 2.0 * gemmaTurn) * sight.margin / sight.size)) { continue; }
     let at = sight.corner + sight.size * (q.xy / q.w * vec2f(0.5, -0.5) + 0.5);
     let open = gemmaVisibleFrom(sight, at, q.z / q.w, gemmaSlope(sight, q, normal, point));
-    gemmaEven = smoothstep(4.0, 10.0, gemmaEven * point / gemmaPixel(position));
+    let blur = gemmaEven * point / gemmaPixel(position);
+    let steps = vec2f(dot(gemmaRamp, gemmaMoved(sight, q, gemmaAcross)), dot(gemmaRamp, gemmaMoved(sight, q, gemmaDown)));
+    let most = vec2f(0.8 / max(blur, 1.0));
+    gemmaRamp = clamp(steps, -most, most);
+    gemmaEven = smoothstep(4.0, 10.0, blur);
     return open;
   }
   return 1.0;
@@ -150,6 +175,10 @@ fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f, soft: f
 }
 fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: vec3f, at: vec2f, stage: u32) -> vec3f {
   var sum = vec3f(0);
+  if (stage == ${stages.whole}u) {
+    gemmaAcross = dpdxFine(position);
+    gemmaDown = dpdyFine(position);
+  }
   for (var i = 0u; i < u32(gemmaView.count); i++) {
     let lamp = gemmaLamps[i];
     if (lamp.ambient > 0.0) {
@@ -172,6 +201,7 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
     let faces = dot(normal, toward) > 0.0;
     var open = 1.0;
     gemmaEven = 0.0;
+    gemmaRamp = vec2f(0);
     if (stage == ${stages.again}u && i < 4u) { open = gemmaKept[i]; }
     else if (power > 0.0 && (faces || stage == ${stages.dots}u)) { open = gemmaVisible(u32(lamp.first), u32(lamp.count), position, normal, toward); }
     if (stage == ${stages.whole}u) { open = mix(open, gemmaSmoothed(open, at), gemmaEven); }

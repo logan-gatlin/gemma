@@ -513,7 +513,7 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
 }
 
 #[tokio::test]
-async fn a_shadow_has_an_edge_as_wide_as_its_distance() {
+async fn a_shadow_has_a_smooth_edge_as_wide_as_its_distance() {
     let Some(mut engine) = library().await else {
         return;
     };
@@ -529,12 +529,20 @@ async fn a_shadow_has_an_edge_as_wide_as_its_distance() {
         let things = [flat(4000., [0.; 3]), flat(300., [height, height, 0.])];
         let light = json!({"rotation":90,"tilt":45,"fill":0,"size":6});
         let shot = shoot(&mut engine, &Scene::new(camera, light, &things));
+        let row: Vec<_> = (0..240)
+            .map(|x| shot.light[4 * (512 * 8 + x)] / shot.light[4 * 512 * 8])
+            .collect();
         let levels = [0, 1, 2].map(|part| {
-            let row = (0..240).map(|x| shot.light[4 * (512 * 8 + x)] / shot.light[4 * 512 * 8]);
-            row.filter(|&level| (level > 0.1) as usize + (level > 0.9) as usize == part)
+            row.iter()
+                .filter(|&&level| (level > 0.1) as usize + (level > 0.9) as usize == part)
                 .count()
         });
         assert!(levels[0] > 50, "{levels:?}");
+        let [even, odd] = [0, 1].map(|from| {
+            let (pairs, _) = row[from..].as_chunks();
+            pairs.iter().map(|[a, b]| a - b).sum::<f32>()
+        });
+        assert!((0.7..1.4).contains(&(even / odd)), "{even} and {odd}");
         levels[1]
     };
     let [near, far] = [150., 450.].map(&mut edge);
