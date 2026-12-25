@@ -7,11 +7,11 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const CUT: &str = "
-    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
     export default {
         inputs: { image: texture(), mask: texture() }, outputs: { image: texture() },
-        execute: ({ inputs: { image, mask } }) => ({ image: pass({ ...image.texture, images: [image, mask], code: `fn draw(at: vec2f) -> vec4f {
-            return textureLoad(image0, vec2i(at), 0) * select(0, textureLoad(image1, vec2i(0), 0).a, i32(at.x) == 1); }` }) }),
+        execute: ({ inputs: { image, mask } }) => ({ image: pass({ size: image, inputs: { image, mask }, code: `fn draw(at: vec2f) -> vec4f {
+            return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }` }) }),
     };";
 const WAIT: &str = "export default {
     delay: 'delay', inputs: { value: texture(), delay: input(number(), 0.001) }, outputs: { value: texture() },

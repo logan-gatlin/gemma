@@ -83,6 +83,7 @@ const isShade = value => isColor(value) && value.every(part => part >= 0 && part
 export function tintAt(shape, path, data) {
   let lists = -path.filter(step => step === true).length, at = shapeAt(shape, path);
   if (!at) {
+    if (!path.length) return;
     const found = gather(data, path, 9).filter(known);
     return found.length && found.every(isShade) ? { type: "color", lists: 0 } : undefined;
   }

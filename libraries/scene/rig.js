@@ -215,7 +215,7 @@ export function stood(still, pose) {
   const { geometry, ...rest } = posed(still, pose);
   if (geometry === still.geometry) return { geometry, ...rest };
   const columns = Object.fromEntries(Object.keys(geometry.mesh).map(name => [name, readOf(geometry, name)]));
-  return { geometry: createMesh(geometry.mesh, columns, geometry.vertices, geometry.faces, { box: boundsOf(columns.position), closed: geometry.closed }), ...rest };
+  return { geometry: createMesh(geometry.mesh, columns, geometry.vertices, { faces: geometry.faces, box: boundsOf(columns.position), closed: geometry.closed }), ...rest };
 }
 
 const steps = 24;

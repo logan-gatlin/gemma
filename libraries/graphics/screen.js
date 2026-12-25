@@ -1,5 +1,4 @@
 import { gp, input, instruments, mediaError, texture, ui } from "@gemma/core";
-import { shownWhole } from "./resize.js";
 
 const width = 252, height = 124, { min, max } = Math;
 
@@ -44,7 +43,7 @@ export default {
   </svg>`,
   config: { monitor: "" },
   view: ["monitor"],
-  window: { monitor: "monitor", fit: shownWhole },
+  window: { monitor: "monitor" },
   inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {

@@ -1,12 +1,12 @@
 import { createTexture, light } from "@gemma/core";
 
-const { card, columnOf } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
+const { card, columnOf, lateMesh } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
-export { columnOf };
+export { columnOf, lateMesh };
 const pictures = new WeakMap(), columns = new WeakMap(), programs = new Map(), held = new Map();
 let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
 
@@ -16,17 +16,14 @@ const bytesOf = handle => {
   const { buffer, byteOffset, byteLength } = columnOf(handle, handle.texture.format);
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
-const listOf = value => typeof value === "number" ? [value] : Array.from(value);
 
 export function pack(settings) {
   const fields = [], numbers = [];
   for (const [name, value] of Object.entries(settings)) {
-    const rows = Array.isArray(value?.[0]) ? value : null, slots = (rows ?? [value]).map(listOf);
-    for (const slot of slots) {
-      if (!kinds[slot.length] || !slot.every(Number.isFinite)) throw TypeError(`Expected one to four finite numbers in ${name}`);
-      numbers.push(...slot, ...Array(4 - slot.length).fill(0));
-    }
-    fields.push(rows ? `${name}: array<vec4f, ${rows.length}>` : `@size(16) ${name}: ${kinds[slots[0].length]}`);
+    const slot = typeof value === "number" ? [value] : Array.from(value);
+    if (!kinds[slot.length] || !slot.every(Number.isFinite)) throw TypeError(`Expected one to four finite numbers in ${name}`);
+    numbers.push(...slot, ...Array(4 - slot.length).fill(0));
+    fields.push(`@size(16) ${name}: ${kinds[slot.length]}`);
   }
   if (!fields.length) return { fields: "none: vec4f", numbers: new Float32Array(4) };
   return { fields: fields.join(", "), numbers: Float32Array.from(numbers) };
@@ -38,14 +35,13 @@ const full = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(p
 
 export const whole = value => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
 
-function program(code, fields, count, initialize = "", more = {}, net = null) {
+function program(code, fields, initialize, more, net) {
   const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];
   return `${code}
 ${light.wgsl}
 struct PassSettings { ${fields} }
 @group(0) @binding(0) var<uniform> settings: PassSettings;
 @group(0) @binding(1) var smoothly: sampler;
-${Array.from({ length: count }, (_, i) => `@group(0) @binding(${i + 2}) var image${i}: texture_2d<f32>;`).join("\n")}
 ${net ?? full}
 struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
 @fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
@@ -492,14 +488,14 @@ function leveled(colored) {
 export const levelsOf = leveled("brightnessOf(c)");
 export const paintedOf = leveled("paintedOf(c)");
 
-export function shaderOf({ code, settings = {}, images = [], initialize = "", implicitImages = images.length, also = {}, net }) {
+export function shaderOf({ code, settings, initialize, also = {}, net }) {
   const { fields, numbers } = pack(settings);
-  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, initialize, also, net), numbers };
+  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, initialize, also, net), numbers };
 }
 
-export function passes({ width, height, lists = [], corners = 3, ...options }) {
-  const { images = [], also = {} } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
-  return outputs(width, height, { ...shaderOf(options), corners, buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
+export function passes({ width, height, images, blocks = [], lists, corners = 3, ...options }) {
+  const { also = {} } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
+  return outputs(width, height, { ...shaderOf(options), corners, blocks, buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
 }
 
 export async function check(code, text, hint) {
@@ -517,5 +513,3 @@ export async function check(code, text, hint) {
   if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
   throw { message, place: [lines.length, new TextEncoder().encode(lines.at(-1)).length + 1] };
 }
-
-export const pass = options => passes(options).image;

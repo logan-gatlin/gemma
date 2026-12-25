@@ -1,12 +1,12 @@
 import { glance, gp, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
-import { alike, compute, pass, toneOf } from "./pass.js";
+import { alike, compute, toneOf } from "./pass.js";
+import { pass } from "./shading.js";
 
 const shrink = level => `fn level(at: vec2f) -> f32 {
-  let c = textureSampleLevel(image0, smoothly, at / vec2f(textureDimensions(image0)), 0.0);
+  let c = textureSampleLevel(image, smoothly, at / vec2f(textureDimensions(image)), 0.0);
   return ${level};
 }
 fn draw(at: vec2f) -> vec4f {
-  let far = settings.step;
   let to = at * far;
   let a = level(to - far);
   let b = level(to + vec2f(0, -far.y));
@@ -21,10 +21,10 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 const follow = (first, last) => `fn now(at: vec2i) -> vec3f {
-  return textureLoad(image0, clamp(at, vec2i(0), vec2i(textureDimensions(image0)) - 1), 0).rgb;
+  return textureLoad(newer, clamp(at, vec2i(0), vec2i(size) - 1), 0).rgb;
 }
 fn before(at: vec2f) -> f32 {
-  return textureSampleLevel(image1, smoothly, at / vec2f(textureDimensions(image1)), 0.0).r;
+  return textureSampleLevel(older, smoothly, at / vec2f(textureDimensions(older)), 0.0).r;
 }
 fn differs(at: vec2f, way: vec2f) -> f32 {
   var sum = 0.0;
@@ -42,11 +42,11 @@ fn differs(at: vec2f, way: vec2f) -> f32 {
 fn draw(at: vec2f) -> vec4f {
   var way = vec2f(0);
 ${first ? "" : `  var least = differs(at, way);
-  let size = vec2f(textureDimensions(image2));
-  let ratio = vec2f(textureDimensions(image0)) / size;
+  let small = vec2f(textureDimensions(coarse));
+  let ratio = size / small;
   for (var i = 0; i < 5; i++) {
     let off = array(vec2f(0), vec2f(-1), vec2f(1, -1), vec2f(-1, 1), vec2f(1))[i];
-    let guess = ratio * textureSampleLevel(image2, smoothly, (at / ratio + 0.75 * off) / size, 0.0).xy;
+    let guess = ratio * textureSampleLevel(coarse, smoothly, (at / ratio + 0.75 * off) / small, 0.0).xy;
     let cost = differs(at, guess);
     if (cost < least) {
       least = cost;
@@ -97,9 +97,9 @@ ${last ? `  var means = vec2f(0);
 const steps = new Map([true, false].flatMap(first => [true, false].map(last => [`${first} ${last}`, follow(first, last)])));
 
 const agree = `fn draw(at: vec2f) -> vec4f {
-  let way = textureLoad(image0, vec2i(at), 0).xy;
+  let way = textureLoad(found, vec2i(at), 0).xy;
   let far = length(way);
-  let last = vec2i(textureDimensions(image0)) - 1;
+  let last = vec2i(size) - 1;
   var sum = vec2f(0);
   var count = 0.0;
   if (far == 0.0) { return vec4f(0, 0, 0, 1); }
@@ -107,7 +107,7 @@ const agree = `fn draw(at: vec2f) -> vec4f {
     for (var x = -3; x < 4; x++) {
       let there = vec2i(at) + 3 * vec2i(x, y);
       if (any(there < vec2i(0)) || any(there > last)) { continue; }
-      let other = textureLoad(image0, there, 0).xy;
+      let other = textureLoad(found, there, 0).xy;
       let near = smoothstep(0.7, 0.35, length(other - way) / far);
       sum += near * other;
       count += near;
@@ -143,7 +143,7 @@ function levelsOf(image) {
   let from = image, { width, height } = image.texture;
   for (let first = true; first || min(width, height) > least; first = false) {
     const size = first && max(width, height) <= most / 2 ? [width, height] : [ceil(width / 2), ceil(height / 2)];
-    from = pass({ width: size[0], height: size[1], images: [from], code: shrink(first ? toneOf(image) : "c.r"), settings: { step: [width / size[0], height / size[1]] } });
+    from = pass({ size, inputs: { image: from, far: [width / size[0], height / size[1]] }, code: shrink(first ? toneOf(image) : "c.r") });
     [width, height] = size;
     if (max(width, height) <= most) levels.push(from);
   }
@@ -155,8 +155,8 @@ function motionOf(now, before, { width, height }) {
   if (!before) return compute({ width, height, code: nothing, targets });
   let found = null;
   for (let i = now.length - 1; i >= 0; i--)
-    found = pass({ width: now[i].texture.width, height: now[i].texture.height, images: [now[i], before[i], ...found ? [found] : []], code: steps.get(`${!found} ${!i}`) });
-  const calm = pass({ width: found.texture.width, height: found.texture.height, images: [found], code: agree });
+    found = pass({ size: now[i], inputs: { newer: now[i], older: before[i], ...found && { coarse: found } }, code: steps.get(`${!found} ${!i}`) });
+  const calm = pass({ size: found, inputs: { found }, code: agree });
   return compute({ width, height, code: spread, images: [calm], targets });
 }
 

@@ -589,9 +589,9 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
     }"#;
     engine.register("source", source).await.unwrap();
     let hint = "gets the size only";
-    for (kind, pixels) in [("reads", ""), ("declines", "pixels: false,")] {
+    for (kind, shows) in [("reads", ""), ("declines", "shows: [],")] {
         let card = format!(
-            r#"export default {{ {pixels}
+            r#"export default {{ {shows}
                 inputs: {{ list: array(texture(), 3) }},
                 display({{ ports }}) {{
                     const look = image => {{
@@ -739,7 +739,7 @@ async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
         return [ui.field(gp.text(image.texture.width + " × " + image.texture.height)),
             ui.field(gp.text(config.read ? glance(image).data.join() : "unread"))];
     },"#;
-    let declines = format!("pixels: false, {display}");
+    let declines = format!("shows: [], {display}");
     for (kind, card) in [("card", display), ("declines", &declines), ("plain", "")] {
         let source = format!(
             r#"globalThis.drawn = 0;
@@ -772,22 +772,22 @@ async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
         assert!(shown.to_string().contains(text), "{id}: {shown}");
     }
     let reads = show("reads");
-    let hint = "this node has pixels: false, so its display gets the size only";
+    let hint = "shows of this node leaves out this port, so its display gets the size only";
     assert!(reads["error"].to_string().contains(hint), "{reads}");
 
-    let source = "export default { pixels: 1 }";
+    let source = "export default { shows: true }";
     let error = editor()
         .register("odd", source)
         .await
         .unwrap_err()
         .to_string();
-    assert!(error.contains("pixels: expected a boolean"), "{error}");
+    assert!(error.contains("shows: expected a list of ports"), "{error}");
 }
 
 #[tokio::test]
 async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
     let source = r#"globalThis.built = 0;
-        globalThis.late = n => createMesh({ x: number() }, () => { built++; return { x: [n] }; }, 1);
+        globalThis.late = n => globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => { built++; return { x: [n] }; }, 1);
         export default {
             outputs: { mesh: mesh({ x: number() }), pair: array(mesh({ x: number() }), 2) },
             execute: () => ({ mesh: late(1), pair: [late(2), late(3)] }),
@@ -803,18 +803,18 @@ async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
         .unwrap()
     };
     let (one, pair) = ("x(ports.mesh.value)", "...ports.pair.value.map(x)");
-    let unlisted = "pixels of this node leaves out this port, so its display gets the size only";
-    for (pixels, reads, shown, built) in [
-        ("pixels: [],", "", "X:", 0),
-        (r#"pixels: ["mesh"],"#, one, "X:1", 2),
-        (r#"pixels: ["pair"],"#, pair, "X:2,3", 2),
+    let unlisted = "shows of this node leaves out this port, so its display gets the size only";
+    for (shows, reads, shown, built) in [
+        ("shows: [],", "", "X:", 0),
+        (r#"shows: ["mesh"],"#, one, "X:1", 2),
+        (r#"shows: ["pair"],"#, pair, "X:2,3", 2),
         ("", pair, "X:2,3", 4),
-        (r#"pixels: ["pair"],"#, one, unlisted, 2),
+        (r#"shows: ["pair"],"#, one, unlisted, 2),
     ] {
         let mut engine = editor();
         engine.register("source", source).await.unwrap();
         let card = format!(
-            r#"export default {{ {pixels}
+            r#"export default {{ {shows}
                 config: {{ later: false }},
                 inputs: {{ mesh: mesh({{ x: number() }}), pair: array(mesh({{ x: number() }}), 2) }},
                 outputs: {{ mesh: mesh({{ x: number() }}), built: number() }},
@@ -832,11 +832,11 @@ async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
         let preview =
             live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let display = preview.displays["n"].to_string();
-        assert!(display.contains(shown), "{pixels} {reads}: {display}");
+        assert!(display.contains(shown), "{shows} {reads}: {display}");
         assert_eq!(shown == unlisted, !preview.displays["n"]["error"].is_null());
         live.update(&graph(true)).unwrap();
         live.refresh(&["n".into()]).unwrap();
-        assert_eq!(live.results()["n"]["built"], built, "{pixels}");
+        assert_eq!(live.results()["n"]["built"], built, "{shows}");
     }
 }
 
@@ -1954,7 +1954,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
         ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(0, 9, tell(), '#ffffff', 9); }))];".into()),
         ("slip", "", "tell(); return [ui.field(gp.text(nothing))];".into()),
         ("own", "", format!("return [ui.field(gp.text(mediaError({own})))];")),
-        ("unread", "pixels: false,", "return [ui.field(gp.text(tell()))];".into()),
+        ("unread", "shows: [],", "return [ui.field(gp.text(tell()))];".into()),
     ];
     let mut engine = editor();
     engine.register("ink", ink).await.unwrap();
@@ -2007,7 +2007,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
             for (id, error) in [
                 ("slip", "nothing"),
                 ("own", "own slip"),
-                ("unread", "this node has pixels: false"),
+                ("unread", "shows of this node leaves out this port"),
             ] {
                 let found = shown[id]["error"].as_str().unwrap_or_default();
                 assert!(found.contains(error), "{id}: {}", shown[id]);

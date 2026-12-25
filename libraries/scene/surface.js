@@ -7,7 +7,7 @@ const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face
 
 export const Surface = mesh(attributes);
 
-export const createSurface = (columns, faces) => createMesh(attributes, columns, columns.face.length, faces);
+export const createSurface = (columns, faces) => createMesh(attributes, columns, columns.face.length, { faces });
 
 export const colorWidth = ({ mesh }) => [3, 4].includes(mesh.color?.length) ? mesh.color.length : 0;
 

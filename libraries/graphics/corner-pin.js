@@ -1,16 +1,16 @@
 import { array, gp, input, instruments, integer, output, texture, ui, vector } from "@gemma/core";
 import { clip, pin } from "./board.js";
-import { pass } from "./pass.js";
-import { copies, scaled } from "./resample.js";
+import { copies, layered, scaled } from "./resample.js";
+import { pass } from "./shading.js";
 
 const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
-  let p = vec3f(at - settings.middle, 1);
+  let p = vec3f(at - 0.5 * size, 1);
   var cover = 1.0;
-  for (var i = 0; i < 4; i++) { cover *= saturate(dot(settings.edges[i].xyz, p) + 0.5); }
-  let q = vec3f(dot(settings.across, p), dot(settings.down, p), dot(settings.depth, p));
+  for (var i = 0; i < 4; i++) { cover *= saturate(dot(edges[i], p) + 0.5); }
+  let q = vec3f(dot(across, p), dot(down, p), dot(depth, p));
   if (cover <= 0.0 || q.z <= 0.0) { return vec4f(0); }
   let part = q.xy / q.z;
-  let slopes = vec2f(length(settings.across.xy - part.x * settings.depth.xy), length(settings.down.xy - part.y * settings.depth.xy)) / q.z;
+  let slopes = vec2f(length(across.xy - part.x * depth.xy), length(down.xy - part.y * depth.xy)) / q.z;
   return cover * scaled(saturate(part), slopes);
 }`;
 const { abs, hypot, max } = Math;
@@ -42,18 +42,18 @@ function through([a, b, c, d]) {
 
 function pinned(image, points) {
   const { width, height } = image.texture, way = sideOf(points);
-  if (!way) return pass({ width, height, images: [image], code: "fn draw(at: vec2f) -> vec4f { return vec4f(0); }" });
+  if (!way) return pass({ size: image, code: "fn draw(at: vec2f) -> vec4f { return vec4f(0); }" });
   const corners = points.map(([x, y]) => [x, -y]), [across, down, depth] = through(corners);
   const edges = corners.map((p, i) => {
     const q = corners[(i + 1) % 4], length = way * hypot(q[0] - p[0], q[1] - p[1]), [x, y] = [(q[1] - p[1]) / length, (p[0] - q[0]) / length];
-    return [x, y, -x * p[0] - y * p[1], 0];
+    return [x, y, -x * p[0] - y * p[1]];
   });
   const steepest = max(...corners.map(([x, y], i) => {
     const w = depth[0] * x + depth[1] * y + depth[2], [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][i];
     return max(hypot(across[0] - u * depth[0], across[1] - u * depth[1]) * width, hypot(down[0] - v * depth[0], down[1] - v * depth[1]) * height) / w;
   }));
   const images = copies(image, steepest);
-  return pass({ width, height, images, code: code(images.length), settings: { middle: [width / 2, height / 2], across, down, depth, edges } });
+  return pass({ size: image, inputs: { ...layered(images), across, down, depth, edges }, code: code(images.length) });
 }
 
 const face = { width: 266, height: 182 }, near = 26, frameOf = ({ texture }) => gp.fit(texture, face, 26);

@@ -607,7 +607,7 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
 fn a_run_reads_the_time_of_the_tick_that_started_it() {
     let lab = Lab::new();
     let late = "const port = { late: mesh({ ms: number() }) },
-        late = () => createMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
+        late = () => globalThis[Symbol.for('gemma.media')].lateMesh({ ms: number() }, () => ({ ms: [performance.now()] }), 1);";
     let job = format!(
         "{late} export default {{ config: {{ run: 0 }}, outputs: {{ ...port, times: vector() }},
             async execute({{ config }}) {{
@@ -798,7 +798,7 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
             construct(target, [size]) {{ if (size > 4) log(size); return new target(size); }},
         }});
         export default {{ outputs: ports, execute: () => ({{
-            mesh: createMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
+            mesh: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
             picture: createTexture({{ width: 2, height: 2 }}, () => {{ log('picture'); return new Uint8Array(16); }}),
         }}) }}"
     );
@@ -807,7 +807,7 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
             async execute({{ inputs, config }}) {{
                 if (!inputs.mesh) return null;
                 const columns = () => ({{ x: readBuffer(inputs.mesh, 'x').map(x => x * config.scale) }});
-                return {{ ...inputs, scaled: createMesh({{ x: vector(3) }}, columns, 1) }};
+                return {{ ...inputs, scaled: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, columns, 1) }};
             }} }}"
     );
     let graph = |scale: f32| {
@@ -853,7 +853,7 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
 fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
     let lab = Lab::new();
     let big = "const port = { mesh: mesh({ x: number() }) },
-        big = () => ({ mesh: createMesh({ x: number() }, () => ({ x: new Float32Array(1e6) }), 1e6) });
+        big = () => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: new Float32Array(1e6) }), 1e6) });
         export default";
     let nodes = [
         ("source", "{ outputs: port, execute: big }"),
@@ -887,10 +887,10 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
 #[test]
 fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
     let port = "const port = { mesh: mesh({ x: number() }) },
-        late = n => ({ mesh: createMesh({ x: number() }, () => ({ x: [n] }), 1) });";
+        late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";
     let source = format!("{port} export default {{ outputs: port, execute: () => late(5) }}");
-    let unlisted = "pixels of this node leaves out this port, so its display gets the size only";
-    for (pixels, reads, shown) in [
+    let unlisted = "shows of this node leaves out this port, so its display gets the size only";
+    for (shows, reads, shown) in [
         ("['given']", "x(ports.given.value)", ["true:5", "false:5"]),
         ("['mesh']", "x(output('mesh'))", ["true:none", "false:6"]),
         ("['given']", "x(output('mesh'))", ["true:none", unlisted]),
@@ -902,7 +902,7 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
     ] {
         let lab = Lab::new();
         let job = format!(
-            "{port} export default {{ pixels: {pixels}, inputs: {{ given: port.mesh }}, outputs: port,
+            "{port} export default {{ shows: {shows}, inputs: {{ given: port.mesh }}, outputs: port,
                 async execute() {{ await file('go'); return late(6); }},
                 display({{ ports, output, busy }}) {{
                     const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
@@ -922,7 +922,7 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
             let display = &draw(&mut presenter).unwrap().displays["job"];
             assert!(
                 display.to_string().contains(text),
-                "{pixels} {reads}: {display}"
+                "{shows} {reads}: {display}"
             );
             assert_eq!(display.get("busy").is_some(), live.busy("job"));
         };
@@ -985,7 +985,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
 fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
     let lab = Lab::new();
     let node = "let made = 0;
-        export default { stateful: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, pixels: [],
+        export default { stateful: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, shows: [],
             execute({ tick, report }) { report(tick % 2 ? 'odd' : 'even'); return { n: tick }; },
             preview({ outputs: { n }, config: { side }, report }) {
                 if (n === 3) throw 'no luck';
@@ -1052,7 +1052,7 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
         "export default { config: { fail: false }, outputs: { mesh: mesh({ x: number() }) },
         execute({ config }) {
             const columns = () => { if (config.fail) throw Error('no mesh'); return { x: [1] }; };
-            return { mesh: createMesh({ x: number() }, columns, 1) };
+            return { mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, 1) };
         } }";
     let job = "export default { stateful: true, inputs: { mesh: mesh({ x: number() }) }, outputs: { runs: number() },
         async execute({ previous, saveState }) {

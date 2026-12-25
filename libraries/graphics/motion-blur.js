@@ -6,7 +6,7 @@ import { stream } from "./stream.js";
 import { pushOf, reachOf } from "./warp.js";
 
 const { atan2, cos, hypot, sin } = Math, full = 100;
-const line = smearer("fn moved(at: vec2f, t: f32) -> vec2f { return at + t * settings.motion; }\n");
+const line = smearer("fn moved(at: vec2f, t: f32) -> vec2f { return at + t * motion; }\n");
 const tipOf = ([x, y], image) => {
   const length = hypot(x, y), long = lever.armOf(length, image), way = length ? [x / length, -y / length] : [1, 0];
   return way.map(n => n * long);
@@ -27,7 +27,7 @@ export default {
   },
   validate: { motion: vector(2) },
   outputs: { image: output(texture(), "The smeared picture.") },
-  pixels: ["image"],
+  shows: ["image"],
   execute({ inputs: { image, motion, amount } }) {
     if ([image, motion, amount].includes(null)) return null;
     if (motion.texture) {

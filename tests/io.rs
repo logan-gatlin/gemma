@@ -502,11 +502,11 @@ fn an_export_refuses_only_the_live_input_it_needs() {
     for (kind, source) in [
         (
             "knob",
-            "{config:{device:''},outputs:{n:number()},connect() {},execute:()=>({n:1})}",
+            "{config:{device:''},outputs:{n:number()},connect() {},inFilm:({config})=>!config.device,execute:()=>({n:1})}",
         ),
         (
             "dial",
-            "{config:{device:'',n:3},outputs:{n:number()},connect() {},execute:({config:{n},arrived})=>arrived??{n}}",
+            "{config:{device:'',n:3},outputs:{n:number()},connect() {},inFilm:true,execute:({config:{n},arrived})=>arrived??{n}}",
         ),
         (
             "ear",

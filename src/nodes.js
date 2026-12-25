@@ -1,6 +1,6 @@
 export default ({
   rows: makeRows, simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, saver: makeSaver, doors: makeDoors, pages: makePages, cameras: makeCameras, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, saver: makeSaver, doors: makeDoors, pages: makePages, cameras: makeCameras, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
   const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui } = api;
   const { LONG, freezeTree } = lists;
@@ -199,7 +199,7 @@ export default ({
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } });
-  const reels = { fail, freezeTree, resolve, useDevice, wall: clocks.wall, place: sound.place, makeReaders };
+  const reels = { fail, freezeTree, graphics, resolve, useDevice, wall: clocks.wall, place: sound.place, makeReaders };
   const viewer = {
     name: "live", program: programs.live,
     missing: "PipeWire was not found on this computer",
@@ -326,7 +326,8 @@ export default ({
     return values;
   }
 
-  function createMesh(attributes, columns, vertices, faces = [], { outlives, box, closed } = {}) {
+  function shapeMesh(attributes, vertices, { faces = [], box, closed, ...rest } = {}) {
+    exactKeys(rest, [], "mesh");
     const spec = mediaShape(mesh(attributes), "mesh");
     const build = columns => {
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");
@@ -340,10 +341,20 @@ export default ({
         }),
       );
     };
-    if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
+    if (vertices !== undefined) extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
+    const finish = data => resource(spec, data, { vertices, faces, ...(box && { box }), ...(closed !== undefined && { closed }) });
+    return { spec, build, finish };
+  }
+
+  function createMesh(attributes, columns, vertices, options) {
+    const { build, finish } = shapeMesh(attributes, vertices, options);
+    return finish(build(columns));
+  }
+
+  function lateMesh(attributes, columns, vertices, { outlives, ...options } = {}) {
+    const { spec, build, finish } = shapeMesh(attributes, extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER), options);
     const size = Object.values(spec.mesh).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
-    const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size, null, null, outlives) : build(columns);
-    return resource(spec, data, { vertices, faces, ...(box && { box }), ...(closed !== undefined && { closed }) });
+    return finish(new Undrawn(() => build(columns()), vertices * size, null, null, outlives));
   }
 
   function createPoints(attributes, columns, length, { box } = {}) {
@@ -399,7 +410,7 @@ export default ({
     return needed;
   }
 
-  const rests = ({ def, config, outputs }) => def.answers && Object.keys(outputs).some(name => Object.hasOwn(config, name));
+  const inFilm = ({ def, config }) => typeof def.inFilm === "function" ? def.inFilm({ config }) : def.inFilm;
 
   function feeds(id) {
     const { samples, observed = samples } = live.state;
@@ -411,7 +422,7 @@ export default ({
       const span = def.lasts && (value?.[def.lasts] ?? inputs?.[def.lasts]);
       if (span > 0 && span < Infinity) seconds = Math.max(seconds, span);
     }
-    const resting = [...needed].filter(id => rests(live.plan.get(id)) && samples.get(id)?.came);
+    const resting = [...needed].filter(id => samples.get(id)?.came && inFilm(live.plan.get(id)));
     return JSON.stringify({ seconds, sound: live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id).came])) });
   }
 
@@ -641,7 +652,7 @@ export default ({
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError, nodeError,
+      createTexture, createMesh, lateMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError, nodeError,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);
@@ -823,9 +834,9 @@ export default ({
     return copy;
   }
 
-  const sentenceOf = (label, kind, value) => {
+  const sentenceOf = (label, kind, value, way = "") => {
     const words = misfit(label, kind, value);
-    return new Refused(words[0].toUpperCase() + words.slice(1));
+    return new Refused(words[0].toUpperCase() + words.slice(1) + way);
   };
 
   function suited(kind, value, key) {
@@ -887,7 +898,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -1008,11 +1019,12 @@ export default ({
       outputs: outputSpec = {},
       execute = () => null,
       connect,
+      inFilm,
       display: layout,
       stateful = false,
       delay,
       labels = {},
-      pixels = Array.isArray(layout) ? layout.flatMap(portsTold) : typeof layout === "function",
+      shows,
       all = [],
       speaker = false,
       drives = false,
@@ -1037,14 +1049,13 @@ export default ({
       fail("accent", "expected #RRGGBB");
     if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
       fail("tags", "expected a list of non-empty strings");
-    if (typeof pixels !== "boolean" && !(Array.isArray(pixels) && pixels.every(port => typeof port === "string")))
-      fail("pixels", "expected a boolean or a list of ports");
+    if (shows !== undefined && !(Array.isArray(shows) && shows.every(port => typeof port === "string"))) fail("shows", "expected a list of ports");
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (typeof drives !== "boolean") fail("drives", "expected a boolean");
     if (typeof saves !== "boolean") fail("saves", "expected a boolean");
-    if (window !== undefined && (typeof window?.monitor !== "string" || typeof window.fit !== "function")) fail("window", "expected the name of the setting with the monitor and a function that fits the picture");
-    if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || typeof camera.fit !== "function")) fail("camera", "expected the ports with the name and the switch and a function that fits the picture");
+    if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
+    if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -1053,6 +1064,8 @@ export default ({
       if (typeof connect !== "function") fail("connect", "expected a function");
       if (stateful || delay !== undefined) fail("connect", "a node with a live connection can't be stateful or have a delay");
     }
+    if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
+      fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
     if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
     if (delay !== undefined && (typeof delay !== "string" || !delay))
@@ -1100,7 +1113,7 @@ export default ({
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, display, actions, accent, delay, pixels, all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
     });
@@ -1836,6 +1849,13 @@ export default ({
     throw refused;
   }
 
+  function spreads(spec, value, name) {
+    if (!Array.isArray(value) && !lists.isPacked(value)) return false;
+    const [item] = Array.from({ length: Math.min(value.length, 100) }, (_, i) => lists.at(value, i)).filter(item => item !== null);
+    if (item === undefined) return false;
+    try { return fitted(spec, item, name) !== undefined; } catch { return spreads(spec, item, name); }
+  }
+
   function admit(step, name, value) {
     if (value === null || !step.unsure.has(name)) return value;
     const seen = typeof value === "object" ? step.seen[name] ??= new WeakMap() : null;
@@ -1845,7 +1865,8 @@ export default ({
         result = { value: fitted(step.wants[name], value, name) };
       } catch (error) {
         if (!(error instanceof TypeError)) throw error;
-        result = { error: sentenceOf(step.labels[name], step.wants[name], value) };
+        const way = spreads(step.wants[name], value, name) ? " A Pick in between gives it one at a time." : "";
+        result = { error: sentenceOf(step.labels[name], step.wants[name], value, way) };
       }
       seen?.set(value, result);
     }
@@ -2143,14 +2164,9 @@ export default ({
     });
   }
 
-  function follows({ def, config, outputs }) {
-    const texts = Object.values(config).filter(value => typeof value === "string");
-    return def.connect && Object.keys(outputs).length > 0 && (!texts.length || texts.some(Boolean));
-  }
-
   function exportOnly(wanted, sound, shown) {
     const needed = feeders(compiled, wanted.node, sound), plan = new Map([...compiled.plan].filter(([id]) => needed.has(id)));
-    for (const step of plan.values()) if (follows(step) && !rests(step)) throw strictly(step, LIVE + "fixed value instead");
+    for (const step of plan.values()) if (step.def.connect && Object.keys(step.outputs).length && !inFilm(step)) throw strictly(step, LIVE + "fixed value instead");
     const { hz, began } = compiled;
     exporting = true;
     compiled = Object.assign(new Simulation(plan, hz, undefined, true), { began, wanted });
@@ -2311,7 +2327,13 @@ export default ({
   }
 
   const noticed = () => { learned = true; };
-  const doors = makeDoors({ clocks, trace, ready: workedOut, news: noticed, enlist: pictures.enlist, flush() {
+  const doors = makeDoors({ clocks, trace, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.js").whole) {
+    const picture = fit(image, size);
+    if (!picture?.texture) fail("fit", "expected a picture");
+    const remote = graphics("pass.js").remoteOf(picture);
+    pictures.enlist(remote.desk);
+    return remote;
+  }, flush() {
     pictures.flush();
     tidy(live, live.state);
   } });
@@ -2428,14 +2450,13 @@ export default ({
   const inPieces = item => written.has(item) || item !== null && typeof item === "object" && !(item.length > 1024) &&
     pictures.find(item) >= PIECE && Object.values(item).some(inPieces);
 
-  const reads = (pixels, port) => Array.isArray(pixels) ? pixels.includes(port) : pixels;
-  const unread = pixels => (pixels ? "pixels of this node leaves out this port" : "this node has pixels: false") +
-    ", so its display gets the size only";
+  const reads = (shows, port) => shows === true || shows.includes(port);
+  const UNREAD = "shows of this node leaves out this port, so its display gets the size only";
 
-  function mediaData(value, read, pixels, bytes) {
-    if (value === null) return [null, pixels ? null : bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read))), pixels ? read : undefined];
+  function mediaData(bytes, value, read, words) {
+    if (value === null) return [null, words ? null : bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read))), words ? read : undefined];
     if (value === false) try {
-      return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read)), Array.isArray(read)] : [false, null, unread(pixels)];
+      return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read)), Array.isArray(read)] : [false, null, UNREAD];
     } catch (error) {
       return [false, null, trace(error)];
     }
@@ -2446,7 +2467,7 @@ export default ({
     const samples = data => Object.fromEntries(Object.entries(columnsOf(data)).map(([k,v]) => [k,bytes(v)]));
     const data = buffers.get(value);
     if (data instanceof Undrawn) {
-      if (!read) return [value, null, unread(pixels)];
+      if (!read) return [value, null, UNREAD];
       try {
         return [value, samples(data.read())];
       } catch (error) {
@@ -2491,15 +2512,15 @@ export default ({
   }
 
   function wantedIn(id, step, { inputs, value, all }, facts, room) {
-    const wanted = [], seen = new Set(), { pixels } = step.def;
+    const wanted = [], seen = new Set(), { shows } = step.def;
     const add = (path, room) => handle => {
       if (!handle.texture || seen.has(handle)) return;
       seen.add(handle);
       wanted.push([path + wanted.length, handle, room]);
     };
-    for (const ports of [inputs, value]) for (const port in ports) if (reads(pixels, port))
+    for (const ports of [inputs, value]) for (const port in ports) if (reads(shows, port))
       pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", room));
-    for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(pixels, port))
+    for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(shows, port))
       pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length, room)));
     let count = 0;
     pictures.find(facts, ({ texture }) => { if (texture) count++; });
@@ -2513,17 +2534,17 @@ export default ({
     pictures.sweep();
     const count = visible.filter(id => live.plan.get(id)?.def.preview).length;
     each(visible, id => {
-      const step = live.plan.get(id), pixels = step?.def.pixels, looks = !!step?.def.preview;
+      const step = live.plan.get(id), shows = step?.def.shows, looks = !!step?.def.preview;
       const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
-      if (!sample || !pixels && !looks) return;
-      const known = old?.pixels === pixels ? old : null, report = reportOf(step, sample);
+      if (!sample || !shows?.length && shows !== true && !looks) return;
+      const known = old?.shows === shows ? old : null, report = reportOf(step, sample);
       if (looks && (!sample.error || step.spread.length)) lookAt(step, sample, report, { wait, count });
       const preview = lookOf(step, sample)?.made ?? null;
       const room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
       if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report && known.preview === preview) return;
       pictures.follow(id, wantedIn(id, step, sample, [report, preview], room), wait, room);
       for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
-        for (const port in ports) if (ports[port] !== before?.[port] && reads(pixels, port)) pictures.find(ports[port], mold);
+        for (const port in ports) if (ports[port] !== before?.[port] && reads(shows, port)) pictures.find(ports[port], mold);
     });
     pictures.flush();
     tidy(live, live.state);
@@ -2596,11 +2617,11 @@ export default ({
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const pixels = step?.def.pixels, looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
+      const shows = step?.def.shows, looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
       const error = sample?.error ?? faultOf(id) ?? look?.fault ?? null;
       late ||= pictures.late(id) || !!look?.late || busy && !step.storage && !step.def.background && !sample.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
-          old.delayWindow === delayWindow && old.points === points && old.pixels === pixels && old.busy === busy &&
+          old.delayWindow === delayWindow && old.points === points && old.shows === shows && old.busy === busy &&
           old.report === report && old.preview === preview && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
         Object.assign(old, { inputs, value, all });
@@ -2610,9 +2631,9 @@ export default ({
       ports = new Set(groups.flatMap(group => Object.values(group ?? {})));
       const plain = pictures.isLight(report) && pictures.isLight(preview) && ports.values().every(pictures.isLight);
       const lent = (part, ...how) => lend(part, numbers, () => how);
-      let read = pixels;
+      let read = shows;
       const text = JSON.stringify(parts, plain ? undefined : function (key, item) {
-        if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(pixels, key);
+        if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(shows, key);
         else if (this === parts) read = item === report || item === preview;
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
@@ -2621,9 +2642,9 @@ export default ({
         if (list) {
           const before = this === inputs ? old?.inputs : this === value ? old?.value : null, ago = posted(before?.[key] ?? null)?.columns ?? [];
           return "\0{" + JSON.stringify({ ...list, columns: list.columns.map((column, i) => {
-            if (column.desk && !read) return lent(lists.tokenOf(column), false, null, pixels);
+            if (column.desk && !read) return lent(lists.tokenOf(column), false, null);
             if (ago[i] && lists.same(column, ago[i]) && sent.numbers.has(ago[i])) sent.numbers.set(column, sent.numbers.get(ago[i]));
-            return lend(column, numbers, parts => [false, Array.isArray(column) && !spelled.has(column) ? thinned(column, parts) : column, pixels]);
+            return lend(column, numbers, parts => [false, Array.isArray(column) && !spelled.has(column) ? thinned(column, parts) : column]);
           }) }).slice(1);
         }
         if (key !== "" && item !== all && !groups.includes(item) && pictures.isHeavy(item)) {
@@ -2632,17 +2653,17 @@ export default ({
           if (!inPieces(item)) return "\0" + lendWhole(item, numbers);
         }
         if (!bulk(item)) return item;
-        const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, unread(pixels))
+        const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, UNREAD)
           : data instanceof Undrawn && !read ? data : item;
-        return "\0" + lent(part, item.texture ? part : item, read, pixels);
+        return "\0" + lent(part, item.texture ? part : item, read);
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, pixels, busy, item, all, report, preview, error, plain, text, media: [...numbers], looks: looks.list });
+      next.set(id, { inputs, value, points, delayWindow, shows, busy, item, all, report, preview, error, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
     const contents = [];
     each([...media], ([number, item]) => {
       const first = blocks.length;
-      const data = mediaData(...item, a => blocks.push(a) - 1 - first);
+      const data = mediaData(a => blocks.push(a) - 1 - first, ...item);
       counts.push([blocks.length - first, !!data[0]?.texture]);
       contents.push([number, data]);
     });
@@ -3242,7 +3263,7 @@ export default ({
       const data = { driven, counts };
       const read = ({ kind, key }) => {
         const value = kind === "input" ? input(key) : result(key);
-        if (value?.texture && !reads(step.def.pixels, key)) return wireValue(value);
+        if (value?.texture && !reads(step.def.shows, key)) return wireValue(value);
         return lists.isPacked(value) && value.length > 12 ? plural(value.length, "item") : lists.open(value);
       };
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];

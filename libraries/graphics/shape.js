@@ -47,7 +47,7 @@ export default {
   config: { shape: "Rectangle", square: 100 },
   view: ["square"],
   validate: { shape: choice(...names), square: squareRule },
-  pixels: false,
+  shows: [],
   execute({ inputs, config: { shape } }) {
     const path = draw(shape, inputs);
     return path && { path };

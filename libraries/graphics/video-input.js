@@ -1,5 +1,4 @@
 import { instruments, output, texture, ui } from "@gemma/core";
-import { develop } from "./develop.js";
 
 const width = 266, height = 172, foot = 22, base = height - foot / 2;
 const { amber, low, mint } = instruments;
@@ -15,7 +14,7 @@ export default {
   outputs: { image: output(texture(), "The live picture.") },
   execute({ config: { device }, openLive }) {
     const live = device && openLive(device);
-    return live ? { image: develop(live, live.picture) } : null;
+    return live ? { image: live.picture } : null;
   },
   display({ error, output, config: { device } }) {
     const image = output("image");

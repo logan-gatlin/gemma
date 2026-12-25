@@ -40,7 +40,7 @@ export default {
   config: { contours: "In turn", square: 100 },
   view: ["square"],
   validate: { contours: choice(...orders), square: squareRule },
-  pixels: false,
+  shows: [],
   execute({ inputs, config }) {
     if (Object.values(inputs).includes(null)) return null;
     return { path: cut(inputs.path, inputs, config.contours) };

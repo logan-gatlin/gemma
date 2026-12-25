@@ -1,5 +1,6 @@
 import { array, boolean, color, createTexture, gp, input, instruments, light, number, texture, ui, vector } from "@gemma/core";
 import { check, levelsOf, pack, paintedOf } from "./pass.js";
+import { common, paints } from "./shading.js";
 
 const gap = "[ \\t]*", word = "([A-Za-z][A-Za-z0-9_]*)", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+";
 const levels = { gray: levelsOf, map: paintedOf }, isPicture = ({ type }) => type === "picture" || type in levels;
@@ -40,18 +41,16 @@ const types = {
   ...Object.fromEntries(Object.keys(levels).map(type =>
     [type, { start: numeral, example: type + " = 1", adds: "var NAME: texture_2d<f32>;", port: texture(), read: Number }])),
   ...Object.fromEntries(Object.entries(lists).map(([type, [item]]) => [type, {
-    example: type, adds: `var<storage, read> NAME: ${type.replace("color", "vec4f")}; var<private> NAMECount: i32;`, port: array(item),
+    example: type, adds: `var<storage> NAME: ${type.replace("color", "vec4f")}; var<private> NAMECount: i32;`, port: array(item),
   }])),
 };
 const gapped = kind => `^${gap}${kind}[ \\t]+`, wanted = Object.keys(types).filter(type => !type.startsWith("array")).join(", ");
-const letter = "[^\\t -/:-@\\[-`{-~]", common = `source settings look toScreen toLight linearRGB displayRGB brightnessOf paintedOf abs acos all any asin atan atan2 ceil clamp cos cosh cross
-  degrees determinant distance dot dpdx dpdy exp exp2 floor fract fwidth length log log2 max min mix modf normalize pow radians reflect refract round saturate select
-  sign sin sinh smoothstep sqrt step tan tanh transpose trunc`.split(/\s+/);
+const letter = "[^\\t -/:-@\\[-`{-~]";
 const rulesOf = (taken, results) => [
   [`${gapped("name")}(${letter}[^;]*?)${gap};`, null, null],
   [`${gapped("name")}${letter}[^;]*$`, null, "This line needs a ; at its end."],
   ...results ? [] : [[`${gapped("output")}[A-Za-z]`, null, "This program can't have more outputs. Remove this line."]],
-  [`${gapped("(?:input|output)")}(${[...common, ...taken].join("|")})${gap}:`, null, "The name NAME is taken. Choose another one."],
+  [`${gapped("(?:input|output)")}(${["source", ...common, ...taken].join("|")})${gap}:`, null, "The name NAME is taken. Choose another one."],
   [`${gapped("output")}(image)${gap}:`, null, "The name NAME is taken by what draw returns. Choose another one."],
   [`${gapped("(?:input|output)")}${word}[^;]*$`, null, "This line needs a ; at its end."],
   ...Object.entries(types).map(([type, { start: value, range: rest = "", adds }]) =>
@@ -128,8 +127,6 @@ const heads = [["name Ripples;", "The name of this node"], ["input gain: f32 = 1
 const kinds = [["f32 i32 bool vec2f vec3f vec4f color picture gray map array<f32>", "Types of ports"], ["gray", "How bright a picture is, as light"],
   ["map", "The numbers of a picture, as painted or stored"]];
 const colors = [["toScreen(color)", "Its screen colors, from 0 to 1"], ["toLight(color)", "Back again, for maps too"]];
-const paints = `fn toScreen(color: vec4f) -> vec4f { return vec4f(displayRGB(color.rgb / max(color.a, 1e-5)), color.a); }
-fn toLight(color: vec4f) -> vec4f { return vec4f(linearRGB(color.rgb) * color.a, color.a); }`;
 
 export function language({ taken, tools, results, hint, words, place, most = { pictures: 16, lists: 8 }, lacks }) {
   const known = new Map(), setup = { rules: rulesOf(taken, results), tools: tools + "\n" + paints, results, place, most, lacks };

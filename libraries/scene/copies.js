@@ -1,5 +1,6 @@
-import { atMost, createMesh, union } from "@gemma/core";
+import { atMost, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
+import { lateMesh } from "@gemma/graphics/pass.js";
 import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
@@ -56,12 +57,12 @@ function flatCopies(original, places, held) {
 }
 
 function meshFrom(attributes, recipe, made = {}) {
-  const copies = createMesh({ ...attributes, ...added }, () => {
+  const copies = lateMesh({ ...attributes, ...added }, () => {
     made.broken = true;
     const columns = merged(recipe);
     made.broken = false;
     return columns;
-  }, recipe.base.vertices * recipe.count, [], { outlives: () => recipe.rows && [recipe.base] });
+  }, recipe.base.vertices * recipe.count, { outlives: () => recipe.rows && [recipe.base] });
   recipes.set(copies, recipe);
   return copies;
 }

@@ -63,6 +63,7 @@ export default {
     if (config.keyboard) watch(config.keyboard, play);
     return ({ inputs: { count } }) => resize(countOf(count));
   },
+  inFilm: ({ config }) => !config.keyboard,
   execute({ inputs: { count }, arrived }) {
     if (count === null) return null;
     return arrived ?? lists(Array.from({ length: countOf(count) }, still));

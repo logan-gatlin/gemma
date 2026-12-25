@@ -93,19 +93,21 @@ export default {
   },
   display({ config: { picks, place, top: wanted }, ports, output }) {
     const { mint, amber, low, dim, red, ink } = instruments, { value: data, shape } = ports.data;
+    const isPicked = path => picks.some(pick => equalValues(pick.path, path)), toggled = (path, tint) => ui.action("toggle", { path, ...tint && { tint } });
     const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(wanted, most);
     const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
       const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
       const tint = tintAt(shape, path, data);
-      return { step, path, tint, y: bar + 7 + i * pitch, picked: picks.some(pick => equalValues(pick.path, path)), ...preview(data, path, tint) };
+      return { step, path, tint, y: bar + 7 + i * pitch, picked: isPicked(path), ...preview(data, path, tint) };
     });
-    const right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
+    const everything = isPicked([]), right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
     const paper = instruments.face(width, bed, p => {
       p.well(0, 0, width, bar);
       p.well(0, bar + 3, width, glass);
       if (deep) p.path("M17 9l-5 5 5 5", amber, 2.2);
-      const size = data === null ? "" : measure(whole, seen.steps?.length), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - (deep ? 48 : 32);
-      if (data !== null) p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : "Everything", low, 13, "start", room);
+      const size = data === null ? "" : measure(whole, seen.steps?.length), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - 48;
+      if (data !== null && !deep) p.lamp(16, bar / 2, everything, 4, amber);
+      if (data !== null) p.text(28, 18.5, deep ? route(seen.place, 13, room) : "Everything", everything && !deep ? "#ffffff" : low, 13, "start", room);
       p.text(width - 12, 18.5, size, mint, 13, "end", taken);
       p.note(!count && "—", { y: bar + 3 + glass / 2 });
       for (const { step, y, picked, words = "", number, inner, nested, shades } of shown) {
@@ -123,8 +125,9 @@ export default {
     const key = (x, y, w, h, action) => face.child(gp.div().absolute().left(x).top(y).size(w, h).rounded(3)
       .hover({ bg: "#ffffff17" }).onPress(action));
     if (deep) key(4, 3, width - 100, bar - 6, ui.action("leave"));
+    else if (data !== null) key(5, 3, width - 10, bar - 6, toggled([], tintAt(shape, [], data)));
     for (const { path, tint, y, inner, nested } of shown) {
-      const toggle = ui.action("toggle", { path, ...tint && { tint } }), enter = ui.action("enter", path), split = nested ? 26 : inner ? right - 22 : right;
+      const toggle = toggled(path, tint), enter = ui.action("enter", path), split = nested ? 26 : inner ? right - 22 : right;
       key(5, y, split - 5, pitch, toggle);
       if (split < right) key(split, y, right - split, pitch, enter);
     }
@@ -134,7 +137,7 @@ export default {
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
         p.cross(16, strip / 2 - 1.5, low, 4);
-        p.text(32, 17, route(pick.path, 12, width - 48), low, 12, "start", width - 42);
+        p.text(32, 17, route(pick.path, 12, width - 48) || "Everything", low, 12, "start", width - 42);
         if (!wrong && value && tint && !tint.lists) return swatches(p, gather(data, pick.path, 9), 32, 29.5, width - 42, 1);
         if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
         p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
@@ -145,7 +148,7 @@ export default {
     });
     return [ui.column([
       instruments.mount(ui.fixed(width, bed, face), { data: bar + 3 + glass / 2 }),
-      ...picks.length ? rack : [ui.fixed(width, 24, gp.row().sizeFull().justifyCenter().child(gp.text(count ? "Click a value to give it a port" : "").fontSize(13).color(ink)))],
+      ...picks.length ? rack : [ui.fixed(width, 24, gp.row().sizeFull().justifyCenter().child(gp.text(data !== null ? "Click a value to give it a port" : "").fontSize(13).color(ink)))],
     ], { gap: "tight" })];
   },
 

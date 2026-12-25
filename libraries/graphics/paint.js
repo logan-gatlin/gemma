@@ -59,7 +59,7 @@ export default {
     stops: stopsRule,
     cap: choice(...caps), join: choice(...joins), square: squareRule,
   },
-  pixels: false,
+  shows: [],
   execute({ inputs, config }) {
     const { path } = inputs;
     return path && { drawing: painted(path, config, inputs) };

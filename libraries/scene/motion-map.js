@@ -68,7 +68,7 @@ export default {
     <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
   </svg>`,
   stateful: true,
-  pixels: ["motionMap"],
+  shows: ["motionMap"],
   inputs: {
     camera: input(cameraShape, null, "The camera to look through."),
     objects: input(thingsShape, null, "The objects in the picture."),

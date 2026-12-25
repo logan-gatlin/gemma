@@ -256,7 +256,7 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
 async fn a_remembered_mesh_that_can_be_built_later_holds_only_what_it_needs() {
     let mut engine = Engine::new().unwrap();
     let late = "const shape = mesh({ x: number() });
-        const late = (name, more) => createMesh({ x: number() }, () => { (globalThis.built ??= []).push(name); return { x: [1] }; }, 1, [], more);";
+        const late = (name, more) => globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => { (globalThis.built ??= []).push(name); return { x: [1] }; }, 1, more);";
     let base =
         "export default { outputs: { mesh: shape }, execute: () => ({ mesh: late('base') }) }";
     let keeper = "export default {
@@ -298,7 +298,7 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
             "waiting",
             r#"
             globalThis.built = [];
-            const late = (name, columns) => createMesh({ x: number(), at: vector(2) }, () => { built.push(name); return columns(); }, 2);
+            const late = (name, columns) => globalThis[Symbol.for('gemma.media')].lateMesh({ x: number(), at: vector(2) }, () => { built.push(name); return columns(); }, 2);
             export default {
                 outputs: { fine: mesh({ x: number() }), either: union(texture(), mesh({ x: number() })), short: mesh({ x: number() }), missing: mesh({ x: number() }), invalid: mesh({ x: number() }) },
                 execute() {
@@ -370,7 +370,7 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
     let error = &live.errors()["r"];
     assert!(error.contains("inconsistent vertex count"), "{error}");
 
-    let source = "export default { outputs: { m: mesh({ x: number() }) }, execute: () => ({ m: createMesh({ x: number() }, () => ({ x: [1] })) }) }";
+    let source = "export default { outputs: { m: mesh({ x: number() }) }, execute: () => ({ m: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [1] })) }) }";
     let mut engine = Engine::new().unwrap();
     engine.register("unknown", source).await.unwrap();
     let none = Values::default();
@@ -388,7 +388,7 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_del
             execute({ inputs: { mesh }, config: { vertices } }) {
                 const tick = performance.now();
                 const columns = () => { built++; return { x: mesh ? readBuffer(mesh, 'x').map(x => x + 1) : Array(vertices).fill(tick) }; };
-                return { built, mesh: createMesh({ x: number() }, columns, mesh?.vertices ?? vertices) };
+                return { built, mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, mesh?.vertices ?? vertices) };
             },
         }";
     let wait = "export default {

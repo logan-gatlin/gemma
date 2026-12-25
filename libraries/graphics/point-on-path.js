@@ -77,7 +77,7 @@ export default {
   config: { square: 100 },
   view: ["square"],
   validate: { square: squareRule },
-  pixels: false,
+  shows: [],
   all: ["transform"],
   execute({ inputs: { path, progress } }) {
     if (path === null) return null;

@@ -1,5 +1,5 @@
-import { atMost, createMesh } from "@gemma/core";
-import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
+import { atMost } from "@gemma/core";
+import { columnOf, computeColumns, lateMesh } from "@gemma/graphics/pass.js";
 
 const { ceil, log2, max } = Math, origins = new WeakMap(), shared = new WeakMap(), grains = new WeakMap(), span = 256;
 const most = 3_600_000;
@@ -12,10 +12,10 @@ export const originOf = mesh => origins.get(mesh) ?? mesh;
 
 export function moved(mesh, move, options) {
   atMost(mesh.vertices / 3, most, "triangles");
-  const result = createMesh(mesh.mesh, () => {
+  const result = lateMesh(mesh.mesh, () => {
     const columns = move();
     return Object.fromEntries(Object.keys(mesh.mesh).map(name => [name, columns[name] ?? columnOf(mesh, name)]));
-  }, mesh.vertices, mesh.faces, options);
+  }, mesh.vertices, { faces: mesh.faces, ...options });
   origins.set(result, originOf(mesh));
   return result;
 }

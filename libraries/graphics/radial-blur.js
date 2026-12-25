@@ -5,9 +5,9 @@ import { smearer } from "./smear.js";
 
 const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
 const swirl = smearer(`fn moved(at: vec2f, t: f32) -> vec2f {
-  let angle = t * settings.spin;
-  let p = (at - settings.center) * exp(t * settings.zoom);
-  return settings.center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));
+  let angle = t * spin;
+  let p = (at - center) * exp(t * zoom);
+  return center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));
 }
 `);
 const face = { width: 266, height: 166 }, rest = 44, frameOf = ({ texture }) => gp.fit(texture, face, 5);
@@ -34,7 +34,7 @@ export default {
     zoom: input(number(), 0, "How far it grows while it smears."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
-  pixels: ["image"],
+  shows: ["image"],
   execute({ inputs: { image, position, spin, zoom } }) {
     if ([image, position, spin, zoom].includes(null)) return null;
     const { width, height } = image.texture, angle = spin / degrees, grown = log(1 + max(0, zoom));

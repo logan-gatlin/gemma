@@ -130,7 +130,7 @@ export default {
     <circle cx="8.3" cy="4.6" r="1.1"/><circle cx="14.6" cy="4.2" r="1.1"/><circle cx="6" cy="1.8" r=".7"/><circle cx="12" cy="1.6" r=".7"/>
   </svg>`,
   stateful: true,
-  pixels: [],
+  shows: [],
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

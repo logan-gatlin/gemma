@@ -733,7 +733,7 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
         "", r#"
         let read = 0;
         const { vector } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
-        const original = createMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
+        const original = globalThis[Symbol.for('gemma.media')].lateMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
         const elements = make({ count: 100, rows: 100 }), wave = tick => elements.map(place => ({ ...place, scale: [1, 1 + 3 * place.index * tick / 50, 1] }));
         const ticks = Array.from({ length: 10 }, (_, tick) => spread({ original, elements: wave(tick), held: "Middle" }));
         expect(read === 0 && ticks.every(copies => copies.vertices === 30_000), read);

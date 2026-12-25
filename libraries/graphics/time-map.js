@@ -1,6 +1,8 @@
 import { glance, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pin } from "./board.js";
-import { budget, paintedOf, pass } from "./pass.js";
+import { budget, paintedOf } from "./pass.js";
+import { layered } from "./resample.js";
+import { pass } from "./shading.js";
 
 const { ceil, floor, hypot, log, max, min } = Math;
 const most = 120, group = 14;
@@ -10,15 +12,14 @@ const codes = new Map();
 function codeOf(count, first, last) {
   const key = [count, first, last].join();
   if (!codes.has(key)) {
-    const seen = i => `textureSampleLevel(image${i + 2}, smoothly, uv, 0.0)`;
+    const seen = i => `look(image${i}, at)`;
     const steps = Array.from({ length: count - 1 }, (_, i) => `
-  if (ago <= settings.ages[${i}].y) { return ${seen(i)}; }
-  if (ago < settings.ages[${i + 1}].x) { return mix(${seen(i)}, ${seen(i + 1)}, (ago - settings.ages[${i}].y) / (settings.ages[${i + 1}].x - settings.ages[${i}].y)); }`);
+  if (ago <= ages[${i}].y) { return ${seen(i)}; }
+  if (ago < ages[${i + 1}].x) { return mix(${seen(i)}, ${seen(i + 1)}, (ago - ages[${i}].y) / (ages[${i + 1}].x - ages[${i}].y)); }`);
     codes.set(key, `fn draw(at: vec2f) -> vec4f {
-  let uv = at / settings.size;
-  let ago = settings.span * saturate(textureSampleLevel(image1, smoothly, uv, 0.0).r);
-  ${first ? "" : "if (ago <= settings.ages[0].y) { return textureLoad(image0, vec2i(at), 0); }"}
-  ${last ? "" : `if (ago > settings.ages[${count - 1}].y) { return vec4f(0); }`}${steps.join("")}
+  let ago = span * saturate(look(map, at).r);
+  ${first ? "" : "if (ago <= ages[0].y) { return textureLoad(before, vec2i(at), 0); }"}
+  ${last ? "" : `if (ago > ages[${count - 1}].y) { return vec4f(0); }`}${steps.join("")}
   return ${seen(count - 1)};
 }`);
   }
@@ -26,12 +27,12 @@ function codeOf(count, first, last) {
 }
 
 function cut(shelf, map, span, tick) {
-  const { width, height } = shelf[0].image.texture, ages = shelf.map(({ from, until }) => [tick - (until ?? tick), tick - from]);
+  const ages = shelf.map(({ from, until }) => [tick - (until ?? tick), tick - from]);
   let image = null;
   for (let i = 0; i === 0 || i < shelf.length - 1; i += group - 1) {
     const part = shelf.slice(i, i + group), last = i + group >= shelf.length;
-    image = pass({ width, height, images: [image, paintedOf(map), ...part.map(({ image }) => image)], code: codeOf(part.length, i === 0, last),
-      settings: { size: [width, height], span, ages: ages.slice(i, i + group) } });
+    image = pass({ size: shelf[0].image, inputs: { before: image, map: paintedOf(map), ...layered(part.map(({ image }) => image)), span, ages: ages.slice(i, i + group) },
+      code: codeOf(part.length, i === 0, last) });
   }
   return image;
 }

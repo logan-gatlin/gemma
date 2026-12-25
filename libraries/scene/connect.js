@@ -58,7 +58,7 @@ export default {
   view: ["view"],
   validate: { mode: choice(...modes), view: angles },
   outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
-  pixels: [],
+  shows: [],
   execute: ({ inputs: { points, ...inputs }, config: { mode } }) => points && ready(inputs, mode) ? { lines: connected(points, { mode, ...inputs }) } : null,
   preview({ inputs, outputs, config: { mode, view }, connected: wired }) {
     const lines = wired.includes("points") || !ready(inputs, mode) ? outputs.lines : connected(sample, { mode, ...inputs });

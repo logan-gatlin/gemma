@@ -24,11 +24,11 @@ export function ramp(values, stops, options) {
 export const inked = colors => colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]);
 export const ink = "fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }\n";
 export const ramped = count => ink + `fn ramp(t: f32, soft: f32) -> vec4f {
-  var color = settings.colors[0];
+  var color = colors[0];
   for (var i = 1; i < ${count}; i++) {
-    let ends = vec2f(settings.stops[i - 1].x, settings.stops[i].x);
+    let ends = vec2f(stops[i - 1], stops[i]);
     let gap = max(ends.y - ends.x, soft);
-    color = mix(color, settings.colors[i], select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));
+    color = mix(color, colors[i], select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));
   }
   return color;
 }

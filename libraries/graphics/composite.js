@@ -1,7 +1,7 @@
 import { choice, input, number, output, texture, ui } from "@gemma/core";
 import { monitors } from "./monitor.js";
-import { pass } from "./pass.js";
 import { laid } from "./pixels.js";
+import { pass } from "./shading.js";
 
 const painted = name => `front.a * back.a * ${name}(front.rgb / max(front.a, 1e-5), back.rgb / max(back.a, 1e-5))`;
 const blends = {
@@ -55,8 +55,8 @@ fn hue(f: vec3f, b: vec3f) -> vec3f { let d = displayRGB(b); return linearRGB(li
 fn tint(f: vec3f, b: vec3f) -> vec3f { return linearRGB(lit(displayRGB(f), light(displayRGB(b)))); }
 fn luminosity(f: vec3f, b: vec3f) -> vec3f { return linearRGB(lit(displayRGB(b), light(displayRGB(f)))); }
 fn draw(at: vec2f) -> vec4f {
-  let front = laid(image0, at) * settings.opacity;
-  let back = laid(image1, at);
+  let front = laid(foreground, at) * opacity;
+  let back = laid(background, at);
   let f = front.rgb * back.a;
   let b = back.rgb * front.a;
   let mixed = ${blends[mode]};
@@ -83,9 +83,7 @@ export default {
   execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
     if (opacity === null) return null;
-    const { width, height } = (background ?? foreground).texture;
-    return { image: pass({ width, height, images: [foreground, background], code: code(mode),
-      settings: { size: [width, height], opacity: Math.max(0, Math.min(1, opacity)) } }) };
+    return { image: pass({ size: background ?? foreground, inputs: { foreground, background, opacity: Math.max(0, Math.min(1, opacity)) }, code: code(mode) }) };
   },
   display(context) {
     const { foreground, background } = context.ports;

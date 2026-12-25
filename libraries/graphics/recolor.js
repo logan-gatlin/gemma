@@ -1,10 +1,11 @@
 import { color, gp, input, instruments, mediaError, output, texture, ui, variadic } from "@gemma/core";
 import { colorAt, drop, inked, ramp, ramped, stopsRule, finer } from "./stops.js";
-import { pass, toneOf } from "./pass.js";
+import { toneOf } from "./pass.js";
+import { pass } from "./shading.js";
 import { bars, histogram } from "./tones.js";
 
 const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
+  let c = textureLoad(image, vec2i(at), 0);
   return c.a * ink(ramp(${level}, 0.0));
 }`;
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
@@ -30,9 +31,8 @@ export default {
   execute({ inputs, config }) {
     const { image } = inputs, shade = shaded(inputs, config.stops);
     if (!image || !shade) return null;
-    const { width, height } = image.texture, { colors, stops } = shade;
-    return { image: pass({ width, height, images: [image], code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), colors.length),
-      settings: { colors: inked(colors), stops: stops.map(stop => [stop]) } }) };
+    return { image: pass({ size: image, inputs: { image, colors: inked(shade.colors), stops: Float32Array.from(shade.stops) },
+      code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
   },
   actions: {
     slide({ start, inputs, data: { i }, dx, moved }) {

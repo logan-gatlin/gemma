@@ -19,6 +19,14 @@ const NODES: &[(&str, &str)] = &[
             ({ sound: createSound('filter', { pass: 'low', from: sound, frequency: hz, resonance: 0.7 }) })",
     ),
     (
+        "gaps",
+        "outputs: { levels: array(number()) },
+        execute() {
+            const [low, high] = [220, 880].map(frequency => createSound('tone', { tone: 'sine', frequency }));
+            return { levels: describeSound(createSound('mix', { from: [low, null, high], levels: [1, 0.5, 0.25] })).levels };
+        }",
+    ),
+    (
         "speaker",
         "inputs: { sounds: union(sound(), array(sound())) }, speaker: true,
         execute({ inputs: { sounds }, play }) {
@@ -253,6 +261,14 @@ fn a_sound_made_again_under_a_name_keeps_its_voice() {
     assert_eq!(mixed(&beat)[0], first[1]);
     assert!(beat.drop.contains(&first[0]));
     assert_eq!((ids(&beat).len(), beat.drop.len()), (1, 2));
+}
+
+#[test]
+fn a_missing_sound_takes_no_level_from_the_others() {
+    let mut lab = Lab::new(json!({"gaps": ["gaps"]}), &[]);
+    lab.step();
+    lab.look("gaps");
+    assert_eq!(lab.live.results()["gaps"]["levels"], json!([1, 0.25]));
 }
 
 #[test]

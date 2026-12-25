@@ -9,8 +9,8 @@ const TELLER: &str = "export default {
         const film = openFilm(path), time = times[Math.floor(performance.now() / 1000 + 1e-6)];
         const picture = film?.show(time);
         if (!picture) return null;
-        const bytes = readBuffer(picture, 'r8'), { start, row, step } = film.parts[0];
-        return { number: Array.from({ length: 16 }, (_, i) => bytes[start + 8 * row + (8 * i + 4) * step] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
+        const bytes = readBuffer(picture, 'rgba8'), row = 8 * film.width;
+        return { number: Array.from({ length: 16 }, (_, i) => bytes[4 * (row + 16 * i + 8)] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
 const TIMES: [f64; 6] = [0., 2.5, 0.31, 2.95, 2.9, 1.2];
@@ -18,6 +18,14 @@ const NUMBERS: [u32; 6] = [0, 75, 9, 88, 87, 36];
 
 fn graph(nodes: &Value) -> Graph {
     serde_json::from_value(json!({ "nodes": nodes, "connections": [] })).unwrap()
+}
+
+fn graphics() -> bool {
+    let wanted = std::env::var_os("GEMMA_NO_GRAPHICS").is_none();
+    if !wanted {
+        eprintln!("NOT CHECKED, because GEMMA_NO_GRAPHICS is set");
+    }
+    wanted
 }
 
 fn teller() -> (Engine, Graph) {
@@ -30,6 +38,9 @@ fn teller() -> (Engine, Graph) {
 
 #[test]
 fn an_export_waits_for_every_picture() {
+    if !graphics() {
+        return;
+    }
     let (mut engine, graph) = teller();
     let mut plan = engine.compile(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
@@ -40,6 +51,9 @@ fn an_export_waits_for_every_picture() {
 
 #[test]
 fn a_waiting_project_comes_to_the_right_picture() {
+    if !graphics() {
+        return;
+    }
     let (engine, graph) = teller();
     let mut live = engine.live(&graph).unwrap();
     for (second, number) in (0..).zip(NUMBERS) {
@@ -56,8 +70,8 @@ fn a_waiting_project_comes_to_the_right_picture() {
 
 #[test]
 fn every_film_shows_its_own_colors() {
-    if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
-        return eprintln!("NOT CHECKED, because GEMMA_NO_GRAPHICS is set");
+    if !graphics() {
+        return;
     }
     let mut engine = Engine::new().unwrap();
     let library = concat!(
@@ -99,6 +113,9 @@ fn reader(film: &Path) -> Option<String> {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
+    if !graphics() {
+        return;
+    }
     let folder = tempfile::tempdir().unwrap();
     let films = ["bad", "good"].map(|name| folder.path().join(name));
     for copy in &films {

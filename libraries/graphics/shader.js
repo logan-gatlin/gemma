@@ -1,6 +1,7 @@
 import { instruments, output, texture, ui } from "@gemma/core";
 import { passes, shaderOf, whole } from "./pass.js";
 import { feed, language, row, startsOf } from "./program.js";
+import { places, tools } from "./shading.js";
 import { pixels, sizeField, sizePort } from "./size.js";
 
 const results = {
@@ -9,12 +10,8 @@ const results = {
   vec2f: { adds: "var<private> NAME: vec2f;", format: "rg32f", value: name => `vec4f(${name}, 0, 1)` },
 };
 const { program, judge, page } = language({
-  results, taken: ["at", "size", "resize", "smoothly", "toPixel", "fromMiddle", "draw"], hint: "Expected fn draw(at: vec2f) -> vec4f",
+  results, tools, taken: ["resize", ...places], hint: "Expected fn draw(at: vec2f) -> vec4f",
   place: i => `@group(0) @binding(${i + 2})`,
-  tools: `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }
-fn toPixel(position: vec2f) -> vec2f { return 0.5 * size + vec2f(position.x, -position.y); }
-fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y); }
-var<private> size: vec2f;`,
   words: [["at", "This pixel, from the top left"], ["size", "Width and height in pixels"], ["look(image, at)", "The color of a picture there"],
     ["toPixel(position)", "From the middle to a pixel"], ["fromMiddle(at)", "The other way around"]],
 });
@@ -24,7 +21,7 @@ fn draw(at: vec2f) -> vec4f {
   return look(image, at);
 }`;
 function recipe({ code, initialize, also }, given, size) {
-  return { ...given, code, settings: { ...given.settings, size }, implicitImages: 0, initialize: "size = settings.size; " + initialize, also };
+  return { ...given, code, settings: { ...given.settings, size }, initialize: "size = settings.size; " + initialize, also };
 }
 
 export default {
@@ -45,7 +42,7 @@ export default {
     ...Object.fromEntries(program(config.source).outputs.map(({ name, words }) => [name, output(texture(), words)])),
   }),
   labels: ({ config }) => ({ title: program(config.source).title }),
-  pixels: ["image"],
+  shows: ["image"],
   validate: { source: async text => judge(text, made => shaderOf(recipe(made, startsOf(made), [1, 1])).code) },
   execute({ config, inputs, connected }) {
     const made = program(config.source), { pictures, fault } = made;

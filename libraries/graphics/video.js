@@ -1,5 +1,4 @@
 import { boolean, endings, input, instruments, momentOf, number, output, string, texture, ui, wrapped } from "@gemma/core";
-import { develop } from "./develop.js";
 
 const width = 266, height = 172, rim = 10, foot = 22;
 const kinds = { filters: [["Films", endings.Films]] };
@@ -28,8 +27,7 @@ export default {
     if (!film) return null;
     const { seconds } = film, at = wrapped(momentOf(context), seconds, loop);
     report({ seconds });
-    const picture = at === null ? null : film.show(at);
-    return { image: picture && develop(film, picture), duration: seconds };
+    return { image: at === null ? null : film.show(at), duration: seconds };
   },
   display(context) {
     const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;

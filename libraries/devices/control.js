@@ -19,6 +19,7 @@ export default {
   connect({ config, watch, emit }) {
     watch(config.control, (value, shown) => emit(answer(Number.isFinite(value.by) ? clamp(shown.value + value.by) : value)));
   },
+  inFilm: true,
   execute: ({ config, arrived }) => arrived ?? answer(config.value),
   display(context) {
     const { config, output } = context;

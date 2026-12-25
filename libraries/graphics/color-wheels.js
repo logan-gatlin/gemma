@@ -1,5 +1,5 @@
 import { color, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
-import { pass } from "./pass.js";
+import { pass } from "./shading.js";
 
 const code = `const light = vec3f(0.2126, 0.7152, 0.0722);
 fn tint(color: vec3f) -> vec3f {
@@ -7,11 +7,11 @@ fn tint(color: vec3f) -> vec3f {
   return select(vec3f(0), pure - dot(pure, light), max(color.r, max(color.g, color.b)) > 0.0);
 }
 fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
+  let c = textureLoad(image, vec2i(at), 0);
   let seen = displayRGB(c.rgb / max(c.a, 1e-5));
-  let lifted = seen + (0.35 * tint(settings.shadows) + 0.5 * settings.levels.x) * saturate(1.0 - seen);
-  let bright = max(vec3f(0), lifted * exp2(settings.levels.z) * (1.0 + 0.6 * tint(settings.highlights)));
-  let mapped = pow(bright, exp2(-tint(settings.middle) - 1.5 * settings.levels.y));
+  let lifted = seen + (0.35 * tint(shadows) + 0.5 * levels.x) * saturate(1.0 - seen);
+  let bright = max(vec3f(0), lifted * exp2(levels.z) * (1.0 + 0.6 * tint(highlights)));
+  let mapped = pow(bright, exp2(-tint(middle) - 1.5 * levels.y));
   return vec4f(linearRGB(mapped) * c.a, c.a);
 }`;
 
@@ -41,10 +41,9 @@ export default {
   labels: { inputs: Object.fromEntries(levels.map(key => [key, "Brightness"])) },
   execute({ inputs: { image, ...given } }) {
     if (!image || Object.values(given).includes(null)) return null;
-    const { width, height } = image.texture;
-    return { image: pass({ width, height, images: [image], code, settings: {
-      ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => bright(given[key])),
-    } }) };
+    return { image: pass({ size: image, inputs: {
+      image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => bright(given[key])),
+    }, code }) };
   },
   actions: {
     turn(event) {

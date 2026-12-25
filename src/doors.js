@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { clocks, trace, ready, news, enlist, flush } = api;
+  const { clocks, trace, ready, news, fitted, flush } = api;
   const { closeSync } = process.getBuiltinModule("node:fs");
   const SOON = 2, LONG = 64;
   const houses = [], left = new Map();
@@ -36,10 +36,7 @@ export default (api) => {
     }
     const { width, height } = door;
     attempt(door, image, () => {
-      if (door.made?.image !== image) {
-        door.made = { image, remote: fit(image, [width, height]) };
-        enlist(door.made.remote.desk);
-      }
+      if (door.made?.image !== image) door.made = { image, remote: fitted(image, [width, height], fit) };
       const ticket = door.made.remote.glance(width, height, false, { format: "rgbx8", place: () => spot.place });
       if (ticket) door.flight = { image, ticket, done: spot.done };
     });

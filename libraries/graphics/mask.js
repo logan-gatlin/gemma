@@ -1,13 +1,14 @@
 import { boolean, choice, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
 import { levels, monitors } from "./monitor.js";
-import { pass, toneOf } from "./pass.js";
+import { toneOf } from "./pass.js";
 import { channels, laid } from "./pixels.js";
+import { pass } from "./shading.js";
 
 const code = (level, invert) => `${laid}
 fn draw(at: vec2f) -> vec4f {
-  let c = laid(image1, at);
+  let c = laid(mask, at);
   let level = saturate(${level});
-  return textureLoad(image0, vec2i(at), 0) * ${invert ? "(1 - level)" : "level"};
+  return textureLoad(image, vec2i(at), 0) * ${invert ? "(1 - level)" : "level"};
 }`;
 
 export default {
@@ -29,8 +30,8 @@ export default {
   execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
     if (image === null || !connected.includes("mask")) return { image };
     if (mask === null || invert === null) return null;
-    const { width, height } = image.texture, level = toneOf(mask, channel === "Alpha" ? "c.a" : undefined);
-    return { image: pass({ width, height, images: [image, mask], code: code(level, invert), settings: { size: [width, height] } }) };
+    const level = toneOf(mask, channel === "Alpha" ? "c.a" : undefined);
+    return { image: pass({ size: image, inputs: { image, mask }, code: code(level, invert) }) };
   },
   display(context) {
     const { image, mask } = context.ports, invert = instruments.sample(context, "invert") ?? false;

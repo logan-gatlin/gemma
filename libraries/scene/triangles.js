@@ -76,5 +76,5 @@ export function triangles(count, given, { smooth, groups, unit = metre } = {}) {
   if (color?.length === 4 * count && color.every((n, i) => i % 4 < 3 || n >= 1)) columns.color = color.filter((_, i) => i % 4 < 3);
   columns.normal = finish(normal ?? (smooth && given.position.index ? smoothed(sides, given.position.index, groups) : sides.slice()), sides);
   const attributes = Object.fromEntries(Object.keys(columns).map(name => [name, types[name] ?? vector(columns[name].length / count)]));
-  return createMesh(attributes, columns, count, [], { box: boundsOf(position), closed: sealed(position) });
+  return createMesh(attributes, columns, count, { box: boundsOf(position), closed: sealed(position) });
 }

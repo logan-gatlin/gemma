@@ -31,6 +31,7 @@ export default {
       stop = next ? watch(next, value => emit({ value })) : undefined;
     };
   },
+  inFilm: ({ config }) => !config.device,
   execute({ inputs: { value = null, speed }, config: { device }, arrived, drive }) {
     if (device && speed !== null && value !== null) drive(towards(line(speed), device), spelled(value).replace(/[\r\n]+/g, " "));
     return arrived ?? { value: null };

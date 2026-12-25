@@ -92,7 +92,7 @@ export default {
   }),
   outputs: ({ shapes }) => ({ result: output(shapes.mesh, "The bent mesh.") }),
   labels: ({ config }) => ({ title: program(config.source).title }),
-  pixels: false,
+  shows: [],
   validate: { source: async text => judge(text, moving) },
   execute({ config, inputs }) {
     const made = program(config.source), { mesh } = inputs;

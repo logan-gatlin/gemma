@@ -65,7 +65,7 @@ export default {
     depthMap: output(texture(), "How far each pixel is from the camera."),
     objectMap: output(texture(), "Which object each pixel shows."),
   },
-  pixels: ["image", "depthMap"],
+  shows: ["image", "depthMap"],
   execute({ inputs, config, connected }) {
     const { objects } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
     if (!objects || connected.some(key => inputs[key] === null)) return null;

@@ -23,7 +23,7 @@ export default {
   labels: { inputs: {
     drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i,
   } },
-  pixels: false,
+  shows: [],
   execute({ inputs }) {
     const size = pixels(inputs.size);
     if (!size) return null;

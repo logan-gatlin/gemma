@@ -36,9 +36,7 @@ export default (api) => {
 
   function listOf(value, path) {
     if (value === undefined) fail(path, "expected a sound");
-    const list = (Array.isArray(value) ? value : [value]).filter(sound => sound !== null);
-    for (const sound of list) if (!isSound(sound)) fail(path, "expected a sound");
-    return list.map(sound => inside.get(sound));
+    return (Array.isArray(value) ? value : [value]).map(sound => sound === null ? null : inside.get(sound) ?? fail(path, "expected a sound"));
   }
 
   function numberOf(value, path) {
@@ -108,6 +106,7 @@ export default (api) => {
     if (kind === "input") useDevice();
     const path = "sound." + kind, fixed = { kind };
     if (loop !== undefined && (kind !== "clip" || typeof loop !== "boolean")) fail(path + ".loop", "expected a boolean, and only for a clip");
+    if (levels !== undefined && (kind !== "mix" || !Array.isArray(levels))) fail(path + ".levels", "expected a list, and only for a mix");
     if (name !== undefined && typeof name !== "string") fail(path + ".key", "expected a string");
     for (const [name, rule] of Object.entries(rules.fixed ?? {})) {
       const value = rest[name];
@@ -119,10 +118,10 @@ export default (api) => {
       fixed.file = resolve(fixed.file);
       fixed.turn = files.get(fixed.file)?.turn ?? 0;
     }
-    const sources = rules.one || rules.many ? listOf(from, path + ".from") : [];
+    const given = rules.one || rules.many ? listOf(from, path + ".from") : [], sources = given.filter(Boolean);
     if (rules.one && sources.length !== 1) return null;
     const numbers = rules.numbers?.map(name => numberOf(rest[name], path + "." + name)) ??
-      sources.map((_, i) => numberOf(levels?.[i] ?? 1, path + ".levels"));
+      given.flatMap((source, i) => source ? [numberOf(levels?.[i] ?? 1, path + ".levels")] : []);
     for (const name of Object.keys(rest))
       if (!(name in fixed) && !rules.numbers?.includes(name)) fail(path, "unexpected " + name);
 

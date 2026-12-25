@@ -1,7 +1,7 @@
 import { array, choice, gp, input, instruments, integer, output, struct, texture, ui, union, vector } from "@gemma/core";
 import { pin } from "./board.js";
-import { pass } from "./pass.js";
-import { copies, edgeKinds, scaled } from "./resample.js";
+import { copies, edgeKinds, layered, scaled } from "./resample.js";
+import { shaded } from "./shading.js";
 
 const { abs, ceil, floor, hypot, max, min, round } = Math;
 const most = 32, across = 8;
@@ -16,7 +16,7 @@ fn slope(t: f32) -> vec4f {
 fn mixed(cell: vec2i, x: vec4f, y: vec4f) -> vec2f {
   var sum = vec2f(0);
   for (var j = 0; j < 4; j++) {
-    for (var i = 0; i < 4; i++) { sum += x[i] * y[j] * settings.knots[(cell.y + j) * i32(settings.cells.x + 3.0) + cell.x + i].xy; }
+    for (var i = 0; i < 4; i++) { sum += x[i] * y[j] * knots[(cell.y + j) * i32(settings.cells.x + 3.0) + cell.x + i]; }
   }
   return sum;
 }
@@ -104,10 +104,10 @@ function warped(image, points, grid, edges) {
   const { width, height } = image.texture, cells = grid.map(n => n - 1), knots = knotsOf(points, grid);
   const steps = [width, height].map((n, i) => min(64, ceil(n / cells[i] / across))), inner = cells.map((n, i) => n * steps[i]);
   const images = copies(image, steepest(knots, image.texture));
-  return pass({
-    width, height, images, net, code: code(edges, images.length), corners: 6 * (inner[0] + 2) * (inner[1] + 2),
-    settings: { size: [width, height], cells, steps, far: edges === "Clear" ? 2 : 2 * (width + height), knots: knots.flat().map(([x, y]) => [width / 2 + x, height / 2 - y, 0, 0]) },
-  });
+  return shaded({
+    size: image, net, code: code(edges, images.length), corners: 6 * (inner[0] + 2) * (inner[1] + 2),
+    inputs: { ...layered(images), cells, steps, far: edges === "Clear" ? 2 : 2 * (width + height), knots: knots.flat().map(([x, y]) => [width / 2 + x, height / 2 - y]) },
+  }).image;
 }
 
 const face = { width: 266, height: 182 }, frameOf = ({ texture }) => gp.fit(texture, face, 26);

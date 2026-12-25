@@ -24,7 +24,7 @@ export default {
   validate: { view: angles },
   inputs: { file: input(string(), "", "The path of the 3D file.") },
   outputs: { objects: output(array(part), "The parts of the file, each with its place and material.") },
-  pixels: [],
+  shows: [],
   async execute({ inputs: { file }, previous, again, changed, signal, watchFile, saveState, report }) {
     if (!file?.trim()) return null;
     let { files, lacks } = previous?.state ?? {}, objects = previous?.outputs.objects;

@@ -1,15 +1,15 @@
 import { choice, gp, input, instruments, output, texture, transform, transforms, ui, vectors } from "@gemma/core";
 import { clip, pin } from "./board.js";
-import { pass } from "./pass.js";
 import { edgeKinds, resample, taps } from "./resample.js";
+import { pass } from "./shading.js";
 
 const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
-  let size = vec2i(textureDimensions(image0));
-  let place = vec2f(dot(settings.across, vec3f(at, 1)), dot(settings.down, vec3f(at, 1)));
-  let slope = vec2f(length(settings.across.xy), length(settings.down.xy));
+  let size = vec2i(textureDimensions(image));
+  let place = vec2f(dot(across, vec3f(at, 1)), dot(down, vec3f(at, 1)));
+  let slope = vec2f(length(across.xy), length(down.xy));
   let cover = ${edges === "Clear" ? "saturate(place / slope + 0.5) - saturate((place - vec2f(size)) / slope + 0.5)" : "vec2f(1)"};
   if (cover.x * cover.y <= 0.0) { return vec4f(0); }
-  return cover.x * cover.y * taps(place, settings.reach);
+  return cover.x * cover.y * taps(place, reach);
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 const still = transforms.identity(2);
@@ -17,7 +17,7 @@ const { atan2, cos, floor, hypot, log2, max, PI, round, sin } = Math, { minus, p
 
 function place(image, through, edges) {
   const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
-  if (!back || ![back.x, back.y, back.origin].flat().every(Number.isFinite)) return pass({ width, height, images: [image], code: nothing });
+  if (!back || ![back.x, back.y, back.origin].flat().every(Number.isFinite)) return pass({ size: image, code: nothing });
   const halved = [through.x, through.y].map(axis => max(0, -log2(hypot(...axis))));
   const small = size.map((n, i) => max(1, round(n / 2 ** floor(halved[i]))));
   const [across, down] = small.map((length, i) => {
@@ -26,7 +26,7 @@ function place(image, through, edges) {
     return [...line, edges === "Repeated" || edges === "Mirrored" ? start % (2 * length) : start];
   });
   const copy = small.some((length, i) => length < size[i]) ? resample(image, small, { filter: "tent" }) : image;
-  return pass({ width, height, images: [copy], code: code(edges), settings: { across, down, reach: halved.map(n => 2 ** (n % 1)) } });
+  return pass({ size: image, inputs: { image: copy, across, down, reach: halved.map(n => 2 ** (n % 1)) }, code: code(edges) });
 }
 
 const face = { width: 266, height: 182, foot: 16 }, ring = 34, near = ring + 13, room = { width: face.width, height: face.height - face.foot };

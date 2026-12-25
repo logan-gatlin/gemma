@@ -1,15 +1,15 @@
 import { choice, glance, gp, input, instruments, number, output, texture, ui, union, vector } from "@gemma/core";
 import { hub, pin } from "./board.js";
-import { pass } from "./pass.js";
 import { edgeKinds, taps } from "./resample.js";
+import { pass } from "./shading.js";
 
 const push = seen => `fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
+  let c = textureLoad(map, vec2i(at), 0);
   let far = 2.0 * ${seen} - 1.0;
   return vec4f(c.a * sign(far) * max(vec2f(0), abs(far) - 0.006) / 0.994, 0, 1);
 }`;
 const place = `fn place(at: vec2f) -> vec2f {
-  return at - settings.amount * textureSampleLevel(image1, smoothly, at / vec2f(textureDimensions(image0)), 0.0).rg;
+  return at - amount * look(push, at).rg;
 }
 `;
 const folds = {
@@ -18,13 +18,11 @@ const folds = {
   Mirrored: "size * (1.0 - abs(1.0 - 2.0 * fract(0.5 * place / size)))",
 };
 const code = edges => place + taps(edges) + `fn cover(place: vec2f) -> f32 {
-  let size = vec2f(textureDimensions(image0));
   let both = ${edges === "Clear" ? "saturate(place + 0.5) * saturate(size - place + 0.5)" : "vec2f(1)"};
   return both.x * both.y;
 }
 fn soft(place: vec2f) -> vec4f {
-  let size = vec2f(textureDimensions(image0));
-  return cover(place) * textureSampleLevel(image0, smoothly, ${folds[edges]} / size, 0.0);
+  return cover(place) * textureSampleLevel(image, smoothly, ${folds[edges]} / size, 0.0);
 }
 fn draw(at: vec2f) -> vec4f {
   let half = vec2f(0.5, -0.5);
@@ -46,7 +44,7 @@ const { abs, ceil, floor, max, min, round, sign } = Math;
 const pushed = far => sign(far) * max(0, abs(far) - 0.006) / 0.994;
 const kinds = {
   rg32f: {
-    code: "fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(image0, vec2i(at), 0).rg, 0, 1); }",
+    code: "fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(map, vec2i(at), 0).rg, 0, 1); }",
     read: (data, at, axis) => (axis ? 1 : -1) * data[2 * at + axis],
   },
   r32f: { code: push("c.rg"), read: (data, at) => pushed(2 * data[at] - 1) },
@@ -59,8 +57,7 @@ export const measured = map => map.texture.format === "rg32f";
 export const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
 const pushes = new WeakMap();
 export function pushOf(map) {
-  const { width, height } = map.texture;
-  if (!pushes.has(map)) pushes.set(map, pass({ width, height, images: [map], code: kinds[kindOf(map)].code }));
+  if (!pushes.has(map)) pushes.set(map, pass({ size: map, inputs: { map }, code: kinds[kindOf(map)].code }));
   return pushes.get(map);
 }
 
@@ -134,9 +131,9 @@ export default {
   outputs: { image: output(texture(), "The pushed picture.") },
   execute({ inputs: { image, map, amount }, config: { edges } }) {
     if ([image, map, amount].includes(null)) return null;
-    const [across, up] = reachOf(map, image.texture, both(amount)), { width, height } = image.texture;
+    const [across, up] = reachOf(map, image.texture, both(amount));
     if (!across && !up) return { image };
-    return { image: pass({ width, height, images: [image, pushOf(map)], code: code(edges), settings: { amount: [across, -up] } }) };
+    return { image: pass({ size: image, inputs: { image, push: pushOf(map), amount: [across, -up] }, code: code(edges) }) };
   },
   actions: {
     push({ start, inputs: { image }, dx, dy, moved }) {

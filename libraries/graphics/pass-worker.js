@@ -229,20 +229,20 @@ const tool = (name, format) => known(name + " " + format, () => {
   });
 });
 
-function pipeline({ code, entry, groups, buffers = [], tables = [], mipmaps, smooth, inputs, targets }) {
+function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [], mipmaps, smooth, inputs, targets }) {
   return known([entry, buffers.length, groups && tables.length, mipmaps, smooth, inputs.length, ...targets.map(t => t.format ?? "column"), code].join(), () => {
     const module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
-    const list = () => ({ buffer: { type: "read-only-storage" } }), lists = buffers.map(list);
+    const uniform = { buffer: { type: "uniform" } }, list = () => ({ buffer: { type: "read-only-storage" } }), lists = buffers.map(list);
     const bindings = groups ? [
-      { buffer: { type: "uniform" } }, ...(smooth ? [{ sampler: {} }] : []), ...pictures, ...tables.map(list), ...targets.map(() => ({ buffer: { type: "storage" } })),
+      uniform, ...(smooth ? [{ sampler: {} }] : []), ...pictures, ...tables.map(list), ...targets.map(() => ({ buffer: { type: "storage" } })),
     ] : entry ? [
       ...lists,
       ...targets.map(t => ({ storageTexture: { format: storage[t.format] } })),
       ...(mipmaps || smooth ? [{ sampler: {} }] : []), ...pictures,
-    ] : [{ buffer: { type: "uniform" } }, { sampler: {} }, ...pictures, ...lists];
+    ] : [uniform, { sampler: {} }, ...pictures, ...blocks.map(() => uniform), ...lists];
     const layout = device.createBindGroupLayout({ entries: bindings.map((spec, binding) => ({
-      binding, visibility: entry ? COMPUTE : binding === 0 ? VERTEX | FRAGMENT : FRAGMENT, ...spec,
+      binding, visibility: entry ? COMPUTE : spec.buffer ? VERTEX | FRAGMENT : FRAGMENT, ...spec,
     })) });
     const whole = device.createPipelineLayout({ bindGroupLayouts: [layout] });
     if (entry) return device.createComputePipeline({ layout: whole, compute: { module, entryPoint: entry } });
@@ -361,9 +361,10 @@ async function draw(batch, client, job, targets) {
     run.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
     return run.end();
   }
-  const values = await numbers(batch, job.numbers);
+  const values = await numbers(batch, job.numbers), blocks = [];
+  for (const data of job.blocks) blocks.push(await numbers(batch, data));
   const run = encoder.beginRenderPass({ colorAttachments: targets.flatMap(({ thing }) => painting(face(thing)).colorAttachments) });
-  bind(run, made, [values, smoothly, ...views, ...lists]);
+  bind(run, made, [values, smoothly, ...views, ...blocks, ...lists]);
   run.draw(job.corners);
   run.end();
 }

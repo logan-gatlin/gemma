@@ -16,16 +16,16 @@ const TELLER: &str = "export default {
     execute({ config: { device }, openLive }) {
         const live = openLive(device);
         if (!live) return null;
-        const bytes = readBuffer(live.picture, 'r8'), { start, row, step } = live.parts[0];
-        return { number: Array.from({ length: 16 }, (_, i) => bytes[start + 8 * row + (4 * i + 2) * step] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
+        const bytes = readBuffer(live.picture, 'rgba8'), row = 8 * live.width;
+        return { number: Array.from({ length: 16 }, (_, i) => bytes[4 * (row + 4 * i + 2)] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
 
-const PAPER: &str = "import { pass } from 'ROOT/graphics/pass.js';
+const PAPER: &str = "import { pass } from 'ROOT/graphics/index.js';
 export default {
     config: { number: 0 }, outputs: { image: texture() },
-    execute: ({ config: { number } }) => ({ image: pass({ width: 64, height: 16, settings: { number }, code: `fn draw(at: vec2f) -> vec4f {
-        return vec4f(vec3f(f32((u32(settings.number) >> (u32(at.x) / 4)) & 1)), 1); }` }) }),
+    execute: ({ config: { number } }) => ({ image: pass({ size: [64, 16], inputs: { number }, code: `fn draw(at: vec2f) -> vec4f {
+        return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }` }) }),
 };";
 
 struct Show {
@@ -68,6 +68,9 @@ impl Show {
 
 #[test]
 fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
+    if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
+        return eprintln!("NOT CHECKED, because GEMMA_NO_GRAPHICS is set");
+    }
     let _stage = Stage::new();
     let mut engine = Engine::new().unwrap();
     let libraries = concat!(env!("CARGO_MANIFEST_DIR"), "/../libraries");
@@ -116,9 +119,6 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
     show.past(0);
     drop(again);
 
-    if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
-        return;
-    }
     let mut send = |number: u64, on: bool| {
         let graph = json!({
             "nodes": [

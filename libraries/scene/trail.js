@@ -31,7 +31,7 @@ export default {
     <path d="M9.9 8.5c.8-1.3 1.7-2.4 3-3.2" stroke-width="2.6"/><circle cx="13.6" cy="4.8" r="2.4" fill="currentColor" stroke="none"/>
   </svg>`,
   stateful: true,
-  pixels: [],
+  shows: [],
   inputs: {
     points: input(union(spots, array(spot)), null, "The moving points to follow."),
     duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),

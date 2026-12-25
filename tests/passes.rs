@@ -7,31 +7,45 @@ use serde_json::{Value, json};
 use std::{fs::File, os::unix::fs::FileExt, path::Path, task::Poll, time::Duration};
 
 const FLAT: &str = "
-    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
     export default {
         config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
-        execute: ({ config: { color, size: [width, height] } }) => color && ({ image: pass({ width, height,
-            settings: { color }, code: 'fn draw(at: vec2f) -> vec4f { return settings.color; }' }) }),
+        execute: ({ config: { color, size } }) => color && ({ image: pass({ size, inputs: { color }, code: 'fn draw(at: vec2f) -> vec4f { return color; }' }) }),
     };";
 const SUM: &str = "
-    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
     export default {
         inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
         execute({ inputs: { a, b } }) {
-            const { width, height } = (a ?? b).texture;
-            return { image: pass({ width, height, images: [a, b], code: `fn draw(at: vec2f) -> vec4f {
-                return textureLoad(image0, vec2i(at), 0) + textureLoad(image1, vec2i(at), 0); }` }) };
+            return { image: pass({ size: a ?? b, inputs: { a, b }, code: `fn draw(at: vec2f) -> vec4f {
+                return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }` }) };
         },
     };";
 const SCALE: &str = "
-    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
     export default {
         config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
         execute({ config: { factor }, inputs: { image } }) {
-            const { width, height } = image.texture;
-            return { image: pass({ width, height, images: [image], settings: { factor }, code: `fn draw(at: vec2f) -> vec4f {
-                let c = textureSampleLevel(image0, smoothly, at / vec2f(textureDimensions(image0)), 0.0);
-                return vec4f(c.rgb * settings.factor, c.a); }` }) };
+            return { image: pass({ size: image, inputs: { image, factor }, code: `fn draw(at: vec2f) -> vec4f {
+                let c = look(image, at);
+                return vec4f(c.rgb * factor, c.a); }` }) };
+        },
+    };";
+const KINDS: &str = "
+    import { pass } from 'ROOT/libraries/graphics/index.js';
+    const code = `fn draw(at: vec2f) -> vec4f {
+        let seen = array(factor, select(0.0, 1.0, on), way.y, row[rowCount - 1], spots[1].z, look(none, at).a, fromMiddle(at).x, look(white, at).a);
+        return vec4f(seen[i32(at.x)], 0, 0, 1); }`;
+    export default {
+        outputs: { seen: array(number()), faults: array(string()) },
+        execute() {
+            const white = createTexture({ width: 1, height: 1 }, new Uint8Array(4).fill(255));
+            const inputs = { factor: 3, on: true, way: [4, 5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], none: null, white };
+            const seen = [...readBuffer(pass({ size: [8, 1], inputs, code }), 'rgba16f')].filter((_, i) => i % 4 === 0);
+            const faults = [{ inputs: { size: 1 } }, { inputs: { row: [1, 2, 3, 4, 5, 6, 7] } }, { width: 8 }].map(odd => {
+                try { pass({ size: [8, 1], code, ...odd }); } catch ({ message }) { return message; }
+            });
+            return { seen, faults };
         },
     };";
 const GRAY: &str = "
@@ -60,13 +74,14 @@ const ANSWERS: &str = "export default {
     },
 };";
 const TRAIL: &str = "
-    import { budget, pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { budget } from 'ROOT/libraries/graphics/pass.js';
     budget.card = 16 * 1024 * 1024;
     export default {
         stateful: true, outputs: { image: texture(), taken: number() },
         execute({ previous }) {
-            const image = pass({ width: 256, height: 256, images: [previous?.outputs.image ?? null],
-                code: `fn draw(at: vec2f) -> vec4f { return textureLoad(image0, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }` });
+            const image = pass({ size: [256, 256], inputs: { image: previous?.outputs.image ?? null },
+                code: `fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }` });
             return { image, taken: Math.max(budget.taken, previous?.outputs.taken ?? 0) };
         },
     };";
@@ -114,10 +129,10 @@ const POINTS: &str = "export default {
     async execute({ inputs: { mesh, dots } }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
 };";
 const TORN: &str = "
-    import { pass } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
     export default {
         outputs: { image: texture() },
-        execute: () => ({ image: pass({ width: 4, height: 2, code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),
+        execute: () => ({ image: pass({ size: [4, 2], code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),
     };";
 const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
@@ -296,6 +311,25 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
     };
     assert!(message.starts_with("Expected fn draw"), "{message}");
     assert_eq!(place, None);
+}
+
+#[tokio::test]
+async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let source = KINDS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("kinds", source).await.unwrap();
+    let nodes = graph(json!([{"id": "kinds", "kind": "kinds"}]), &[]);
+    let values = engine.compile(&nodes).unwrap().run().unwrap();
+    let results = &values["kinds"];
+    assert_eq!(results["seen"], json!([3, 1, 5, 7, 6, 0, 2.5, 1]));
+    let wanted = [
+        "The name size is taken. Choose another one",
+        "row holds 7 numbers. A vector has 2 to 4 of them, and a list goes in as Float32Array.from(row)",
+        "pass takes size, inputs and code, but not width",
+    ];
+    assert_eq!(results["faults"], json!(wanted));
 }
 
 #[tokio::test]

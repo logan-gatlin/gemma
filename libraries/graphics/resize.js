@@ -1,5 +1,4 @@
 import { choice, gp, input, instruments, output, texture, ui, vector } from "@gemma/core";
-import { remoteOf } from "./pass.js";
 import { resample } from "./resample.js";
 import { pixels, sizeField, sizePort } from "./size.js";
 
@@ -18,7 +17,7 @@ export function resized(image, wanted, fit, align) {
   return `${old}` === `${wanted}` && `${old}` === `${length}` ? image : resample(image, wanted, { start, length });
 }
 
-export const shownWhole = (image, size) => remoteOf(resized(image, size, "Whole", [0, 0]));
+export const whole = (image, size) => resized(image, size, "Whole", [0, 0]);
 
 const width = 266, height = 154;
 function stage(old, size, mode, align) {

@@ -1,17 +1,17 @@
 import { array, choice, clamp, gp, input, instruments, integer, mediaError, output, texture, ui, vector } from "@gemma/core";
 import { pin } from "./board.js";
-import { pass } from "./pass.js";
+import { pass } from "./shading.js";
 import { histogram, skyline } from "./tones.js";
 
 const { abs, hypot, max, min } = Math;
 const names = ["All", "Red", "Green", "Blue", "Alpha"], keys = names.map(name => name.toLowerCase());
 const code = `fn bent(value: f32, line: i32) -> f32 {
-  let part = settings.lines[line];
+  let part = lines[line];
   let at = saturate(value);
-  var a = settings.knots[i32(part.x)];
+  var a = knots[i32(part.x)];
   var level = a.y;
   for (var i = i32(part.x) + 1; i < i32(part.y); i++) {
-    let b = settings.knots[i];
+    let b = knots[i];
     level = b.y;
     if (at < b.x) {
       let long = b.x - a.x;
@@ -25,7 +25,7 @@ const code = `fn bent(value: f32, line: i32) -> f32 {
   return level * max(value, 1.0);
 }
 fn draw(at: vec2f) -> vec4f {
-  let c = textureLoad(image0, vec2i(at), 0);
+  let c = textureLoad(image, vec2i(at), 0);
   let seen = displayRGB(c.rgb / max(c.a, 1e-5));
   let alpha = bent(c.a, 4);
   return vec4f(linearRGB(vec3f(bent(bent(seen.r, 1), 0), bent(bent(seen.g, 2), 0), bent(bent(seen.b, 3), 0))) * alpha, alpha);
@@ -99,18 +99,17 @@ export default {
   config: { channel: "All", selected: 1 },
   view: ["channel", "selected"],
   validate: { channel: choice(...names), selected: integer({ min: 0 }) },
-  execute({ inputs: { image, ...lines } }) {
-    if (!image || keys.some(key => !lines[key])) return null;
-    const curves = keys.map(key => pointsOf(lines[key]));
+  execute({ inputs: { image, ...given } }) {
+    if (!image || keys.some(key => !given[key])) return null;
+    const curves = keys.map(key => pointsOf(given[key]));
     if (curves.every(plain)) return { image };
-    const { width, height } = image.texture, knots = [], places = [];
+    const knots = [], lines = [];
     for (const points of curves) {
       const ways = slopes(points);
-      places.push([knots.length, knots.length + points.length]);
-      points.forEach(([x, y], i) => knots.push([x, y, ways[i], 0]));
+      lines.push([knots.length, knots.length + points.length]);
+      points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
     }
-    while (knots.length % 16) knots.push([0, 0, 0, 0]);
-    return { image: pass({ width, height, images: [image], code, settings: { lines: places, knots } }) };
+    return { image: pass({ size: image, inputs: { image, lines, knots }, code }) };
   },
   actions: {
     pull({ start, data: { i }, ...hand }) {

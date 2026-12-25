@@ -1,4 +1,4 @@
-import { pass } from "./pass.js";
+import { pass } from "./shading.js";
 
 const weights = {
   bt709: [0.2126, 0.0722], smpte170m: [0.299, 0.114], bt470bg: [0.299, 0.114], fcc: [0.3, 0.11],
@@ -35,30 +35,30 @@ function gamut(name) {
 }
 
 const code = `fn byteAt(i: u32) -> u32 {
-  return u32(textureLoad(image0, vec2u(i % 8192u, i / 8192u), 0).r * 255.0 + 0.5);
+  return u32(textureLoad(stored, vec2u(i % 8192u, i / 8192u), 0).r * 255.0 + 0.5);
 }
-fn stored(k: u32, x: i32, y: i32) -> f32 {
-  let place = vec4u(settings.places[k]);
-  let kind = vec4u(settings.kinds[k]);
+fn read(k: u32, x: i32, y: i32) -> f32 {
+  let place = vec4u(places[k]);
+  let kind = vec4u(kinds[k]);
   let i = place.x * 8192u + place.y + u32(y) * place.z + u32(x) * place.w;
   var bits = byteAt(i);
   if (kind.x + kind.y > 8u) { bits |= byteAt(i + 1u) << 8u; }
   return f32((bits >> kind.x) & ((1u << kind.y) - 1u));
 }
 fn part(k: u32, spot: vec2f) -> f32 {
-  let step = exp2(settings.kinds[k].zw);
-  let most = vec2i(ceil(settings.film / step)) - 1;
-  let at = (spot - 0.5 - settings.siting * (step - 1.0)) / step;
+  let step = exp2(kinds[k].zw);
+  let most = vec2i(ceil(film / step)) - 1;
+  let at = (spot - 0.5 - siting * (step - 1.0)) / step;
   let near = vec2i(floor(at + 0.001));
   let rest = max(at - vec2f(near), vec2f(0.0));
   let a = clamp(near, vec2i(0), most);
-  let first = stored(k, a.x, a.y);
+  let first = read(k, a.x, a.y);
   if (all(rest < vec2f(0.01))) { return first; }
   let b = clamp(near + 1, vec2i(0), most);
-  return mix(mix(first, stored(k, b.x, a.y), rest.x), mix(stored(k, a.x, b.y), stored(k, b.x, b.y), rest.x), rest.y);
+  return mix(mix(first, read(k, b.x, a.y), rest.x), mix(read(k, a.x, b.y), read(k, b.x, b.y), rest.x), rest.y);
 }
 fn whole(k: u32, spot: vec2f) -> f32 {
-  return part(k, spot) / (exp2(settings.kinds[k].y) - 1.0);
+  return part(k, spot) / (exp2(kinds[k].y) - 1.0);
 }
 fn perceived(c: vec3f) -> vec3f {
   let p = pow(max(c, vec3f(0.0)), vec3f(1.0 / 78.84375));
@@ -69,55 +69,54 @@ fn broadcast(c: vec3f) -> vec3f {
   return scene * pow(max(dot(scene, vec3f(0.2627, 0.678, 0.0593)), 1e-6), 0.2) * 1000.0 / 203.0;
 }
 fn draw(at: vec2f) -> vec4f {
-  let uv = at / settings.size;
+  let uv = at / size;
   let turned = array(uv, vec2f(uv.y, 1.0 - uv.x), 1.0 - uv, vec2f(1.0 - uv.y, uv.x));
-  let spot = turned[u32(settings.turn)] * settings.film;
-  let count = u32(settings.colors);
+  let spot = turned[u32(turn)] * film;
+  let count = u32(colors);
   var c = vec3f(whole(0u, spot));
-  if (settings.mixed > 0.0) {
-    let unit = exp2(settings.kinds[0].y - 8.0);
-    let most = exp2(settings.kinds[0].y) - 1.0;
-    let scale = select(vec4f(16.0, 219.0, 128.0, 224.0) * unit, vec4f(0.0, most, 128.0 * unit, most), settings.full > 0.0);
+  if (mixed) {
+    let unit = exp2(kinds[0].y - 8.0);
+    let most = exp2(kinds[0].y) - 1.0;
+    let scale = select(vec4f(16.0, 219.0, 128.0, 224.0) * unit, vec4f(0.0, most, 128.0 * unit, most), full);
     let light = (part(0u, spot) - scale.x) / scale.y;
     let tint = select(vec2f(0.0), (vec2f(part(1u, spot), part(2u, spot)) - scale.z) / scale.w, count == 3u);
-    let red = light + 2.0 * (1.0 - settings.weights.x) * tint.y;
-    let blue = light + 2.0 * (1.0 - settings.weights.y) * tint.x;
-    c = vec3f(red, (light - settings.weights.x * red - settings.weights.y * blue) / (1.0 - settings.weights.x - settings.weights.y), blue);
+    let red = light + 2.0 * (1.0 - weights.x) * tint.y;
+    let blue = light + 2.0 * (1.0 - weights.y) * tint.x;
+    c = vec3f(red, (light - weights.x * red - weights.y * blue) / (1.0 - weights.x - weights.y), blue);
   } else if (count == 3u) {
     c = vec3f(c.r, whole(1u, spot), whole(2u, spot));
   }
   var shine = linearRGB(c);
-  switch u32(settings.curve) {
+  switch u32(curve) {
     case 1u: { shine = c; }
     case 2u: { shine = perceived(c); }
     case 3u: { shine = broadcast(c); }
     default: {}
   }
-  shine = max(vec3f(dot(shine, settings.gamut[0].xyz), dot(shine, settings.gamut[1].xyz), dot(shine, settings.gamut[2].xyz)), vec3f(0.0));
-  let alpha = select(1.0, whole(count, spot), settings.alpha > 0.0);
-  return vec4f(shine * alpha, alpha);
+  shine = max(vec3f(dot(shine, gamut[0]), dot(shine, gamut[1]), dot(shine, gamut[2])), vec3f(0.0));
+  let a = select(1.0, whole(count, spot), alpha);
+  return vec4f(shine * a, a);
 }`;
 
-const developed = new WeakMap();
+export function sizeOf({ width, height, aspect, turn }) {
+  const size = [Math.max(1, Math.round(width * aspect)), height];
+  return turn % 2 ? size.reverse() : size;
+}
 
-function settingsOf(film) {
-  const { width, height, aspect, turn, parts, alpha, full, matrix, primaries, curve, siting } = film, none = [0, 0, 0, 0];
-  const size = [Math.max(1, Math.round(width * aspect)), height], mixed = matrix !== "gbr";
+function factsOf(film) {
+  const { width, height, turn, parts, alpha, full, matrix, primaries, curve, siting } = film, none = [0, 0, 0, 0];
+  const mixed = matrix !== "gbr";
   const four = row => [0, 1, 2, 3].map(i => parts[i] ? row(parts[i]) : none);
   return {
-    size: turn % 2 ? size.reverse() : size, film: [width, height], siting, turn, colors: parts.length - alpha,
-    alpha: Number(alpha), full: Number(full), mixed: Number(mixed), curve: curves[curve] ?? 0,
+    film: [width, height], siting, turn, colors: parts.length - alpha,
+    alpha: !!alpha, full: !!full, mixed, curve: curves[curve] ?? 0,
     weights: weights[matrix] ?? weights[height < 720 ? "smpte170m" : "bt709"],
     places: four(({ start, row, step }) => [Math.floor(start / 8192), start % 8192, row, step]),
     kinds: four(({ shift, depth, across, down }) => [shift, depth, across, down]),
-    gamut: gamut(corners[primaries] ? primaries : "bt709").map(row => [...row, 0]),
+    gamut: gamut(corners[primaries] ? primaries : "bt709"),
   };
 }
 
 export function develop(film, picture) {
-  if (!developed.has(picture)) {
-    const settings = settingsOf(film), [width, height] = settings.size;
-    developed.set(picture, pass({ width, height, images: [picture], code, settings }));
-  }
-  return developed.get(picture);
+  return pass({ size: sizeOf(film), inputs: { stored: picture, ...factsOf(film) }, code });
 }

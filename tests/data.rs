@@ -92,6 +92,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
 async fn pick_gives_a_list_for_each_list_on_the_way() {
     let pick = |port: &str, path: Value, kind: &str, lists: u8| json!({"port": port, "path": path, "type": kind, "lists": lists});
     let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3], "ink": "red"}, {"t": "x", "ink": [1, 0, 0.5]}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
+    let whole = data.clone();
     let picks = json!([
         pick("name", json!(["name"]), "string", 0),
         pick("t", json!(["rows", true, "t"]), "number", 0),
@@ -100,6 +101,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("n", json!(["rows", true, "in", true, "n"]), "number", 0),
         pick("gone", json!(["old", "name"]), "any", 0),
         pick("ink", json!(["rows", true, "ink"]), "color", 0),
+        pick("everything", json!([]), "any", 0),
     ]);
     let values = read(
         &mut reader("pick").await,
@@ -117,6 +119,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         ("n", json!([null, null, [1, 2]])),
         ("gone", json!(null)),
         ("ink", json!([null, [1, 0, 0.5], null])),
+        ("everything", whole),
     ] {
         assert_eq!(values[port], value, "{port}");
     }

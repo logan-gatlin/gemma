@@ -27,7 +27,7 @@ export default {
   config: { blades: 6 },
   validate: { blades: number() },
   outputs: { image: output(texture(), "The blurred picture.") },
-  pixels: ["image"],
+  shows: ["image"],
   execute({ inputs: { image, radiusMap, radius, rotation, highlights }, config: { blades }, connected }) {
     if ([image, radius, rotation, highlights].includes(null) || radiusMap === null && connected.includes("radiusMap")) return null;
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };

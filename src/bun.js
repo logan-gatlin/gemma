@@ -86,6 +86,7 @@ function builtIn(path) {
   const target = typeof exports === "string" ? { ".": exports }[key] : exports?.[key];
   return Bun.resolveSync(typeof target === "string" ? target : file ? key : "./index.js", dir);
 }
+const graphics = file => require(builtIn("@gemma/graphics/" + file));
 
 Bun.plugin({
   name: "gemma",
@@ -351,7 +352,7 @@ async function handle(request) {
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
         simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, lists: lists(), rows, toolkit, toolkitText, pictures: pictures(totalmem() / 4),
-        watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {

@@ -54,7 +54,7 @@ export default {
     objects: output(shapes.objects, "The objects as they stand at this moment."),
     duration: output(number(), "How long it lasts, in seconds."),
   }),
-  pixels: [],
+  shows: [],
   execute(context) {
     const { objects, animation, loop } = context.inputs, at = momentOf(context);
     if (!objects || [animation, at, loop].includes(null)) return null;

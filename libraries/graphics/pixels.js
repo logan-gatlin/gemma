@@ -1,9 +1,9 @@
 export const centered = (frame, size) => Math.trunc((frame - size) / 2);
 
 export const laid = `fn laid(picture: texture_2d<f32>, at: vec2f) -> vec4f {
-  let size = vec2f(textureDimensions(picture));
-  let p = floor(at) - trunc((settings.size - size) / 2.0);
-  if (any(p < vec2f(0)) || any(p >= size)) { return vec4f(0); }
+  let own = vec2f(textureDimensions(picture));
+  let p = floor(at) - trunc((size - own) / 2.0);
+  if (any(p < vec2f(0)) || any(p >= own)) { return vec4f(0); }
   return textureLoad(picture, vec2i(p), 0);
 }`;
 

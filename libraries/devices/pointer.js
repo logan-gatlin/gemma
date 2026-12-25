@@ -20,6 +20,7 @@ export default {
   connect({ watch, emit }) {
     watch("Pointer", ([x, y, pressed, ...windowSize]) => emit({ position: [x, y], windowSize, pressed }));
   },
+  inFilm: true,
   execute: ({ config, arrived }) => arrived ?? { position: config.position, windowSize: screen, pressed: false },
   actions: {
     move: ({ x, y }) => ({

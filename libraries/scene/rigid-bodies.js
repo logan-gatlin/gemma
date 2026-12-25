@@ -30,7 +30,7 @@ export default {
     <path d="M1.5 16.2h15"/><path d="M2.6 10.4h5.8v5.8H2.6Z" fill="currentColor"/><path d="m9.5 5.6 4.9-2.5 2.5 4.9-4.9 2.5Z"/><path d="M4.2 2.4v3.4M7 1.6v2.6"/>
   </svg>`,
   stateful: true,
-  pixels: [],
+  shows: [],
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

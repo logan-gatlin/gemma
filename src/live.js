@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, place, viewer, makeReaders, useDevice } = api;
+  const { fail, freezeTree, graphics, place, viewer, makeReaders, useDevice } = api;
   let playing = false;
   const { readers, close, tell, hear, load, use, flush, reset } = makeReaders({
     ...viewer, awake: () => playing, blank: () => ({ fresh: false }),
@@ -31,7 +31,8 @@ export default (api) => {
     const reader = use(device, id, device);
     if (reader.error) throw reader.error;
     if (reader.fresh) {
-      reader.shown = Object.freeze({ ...reader.facts, picture: load(reader) });
+      const { develop, sizeOf } = graphics("develop.js"), [width, height] = sizeOf(reader.facts);
+      reader.shown = Object.freeze({ width, height, picture: develop(reader.facts, load(reader)) });
       reader.fresh = false;
       tell(reader, { next: null });
     }

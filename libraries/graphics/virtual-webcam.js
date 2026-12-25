@@ -1,5 +1,4 @@
 import { boolean, input, instruments, string, texture, ui } from "@gemma/core";
-import { shownWhole } from "./resize.js";
 
 export default {
   name: "Virtual Webcam",
@@ -15,7 +14,7 @@ export default {
     on: input(boolean(), false, "Shows the picture to other programs while this is on."),
   },
   outputs: {},
-  camera: { name: "name", on: "on", fit: shownWhole },
+  camera: { name: "name", on: "on" },
   display({ ports: { image }, error }) {
     return [
       ui.ports(instruments.picturePanel(image.value, { sized: true, fault: image.value ? error || instruments.faultOf(image.value) : null }), { input: "image" }),

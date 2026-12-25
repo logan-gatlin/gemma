@@ -866,7 +866,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     let read = "const show = image => ['rgba8', 'rgba16f', 'r8', 'r32f', 'rg32f']
         .map(format => Array.from(readBuffer(image, format), n => Math.round(1000 * n) / 1000).join()).join(' ');
     export default {
-        pixels: true, inputs: { image: texture() }, outputs: { text: string() },
+        inputs: { image: texture() }, outputs: { text: string() },
         execute: ({ inputs: { image } }) => ({ text: show(image) }),
         display: ({ ports: { image } }) => [ui.field(gp.text(['rgba8', 'r8'].map(format => glance(image.value, format).data.join()).join(' ')))],
     }";
@@ -2907,10 +2907,12 @@ async fn a_value_of_unknown_type_is_checked_where_it_arrives() {
     engine.register("double", DOUBLE).await.unwrap();
     let mut live = engine.live(&Graph::default()).unwrap();
     let wrong = "N needs a number, but text arrived.";
+    let listed = "N needs a number, but a list of 2 numbers arrived. A Pick in between gives it one at a time.";
     let (one, many) = ("any()", "array(any())");
     for (i, (shape, value, expected, error)) in [
         (one, json!(3), json!(6), None),
         (one, json!("x"), json!(null), Some(wrong)),
+        (one, json!([1, 2]), json!(null), Some(listed)),
         (one, json!(null), json!(null), None),
         (many, json!([1, "x", 3]), json!([2, null, 6]), Some(wrong)),
         (many, json!([1, 2]), json!([2, 4]), None),
