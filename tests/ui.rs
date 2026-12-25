@@ -55,7 +55,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 21: field.onDrag(ui.scrub("bad",{step:0})); break;
               case 22: gp.linear("red","green",Infinity); break;
               case 23: return [ui.row([], {gap:"tiny"})];
-              case 24: return [ui.legend("  ")];
+              case 24: return [ui.row("gone")];
               case 25: return [ui.field(field, {label:1})];
               case 26: return [ui.select("bad", {options:[]})];
               case 27: return [ui.number("bad", {format:"gone"})];
@@ -97,7 +97,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "positive step",
         "gradient angle",
         "gap must be",
-        "nonempty legend",
+        "array of widgets",
         "slot label",
         "list of choices",
         "Unknown number format",

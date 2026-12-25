@@ -1,5 +1,7 @@
 import { createMesh, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
+import { copiedDots, dotsOf, enough } from "./dots.js";
+import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
 import { crowd, drawnAt, faultOf, isFrames, placesOf, withoutGaps } from "./places.js";
 import { added, merged, product, Recipe, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
@@ -12,7 +14,7 @@ export const geometryOf = thing => thing.geometry ?? thing;
 
 export function copiesOf(shape) {
   if (shape.union) return union(...shape.union.map(copiesOf));
-  return isMesh(shape) ? withCopies(shape.mesh) : shape.items || shape.fields?.geometry ? shape : drawing();
+  return isMesh(shape) ? withCopies(shape.mesh) : shape.items || shape.fields?.geometry || shape.fields?.links ? shape : drawing();
 }
 
 const recipes = new WeakMap();
@@ -25,7 +27,7 @@ const flatBox = once(drawing => {
 const spanned = once(recipe => spanOf(boxOf(recipe.base), recipe.rows));
 const snug = once(recipe => spanOf(boxOf(recipe.base), recipe.rows, numbersOf(recipe.base, "position")));
 export function boxOf(original) {
-  if (!isMesh(original)) return flatBox(original);
+  if (!isMesh(original)) return original.layers ? flatBox(original) : (original.links ? linesOf : dotsOf)(original).box;
   const recipe = recipeOf(original);
   return recipe ? spanned(recipe) : original.vertices ? meshBox(original) : null;
 }
@@ -66,16 +68,26 @@ function meshCopies(thing, places, anchor, made) {
   return copies;
 }
 
+function tableCopies(thing, places, anchor) {
+  const geometry = geometryOf(thing), { placement } = thing;
+  const { drawn, count, rows } = new Recipe(geometry, null, places, anchor, placement);
+  return (geometry.links ? copiedLines : copiedDots)(geometry, drawn, rows, count);
+}
+
 function solidCopies(original, places, held) {
-  const things = (Array.isArray(original) ? original : [original]).filter(Boolean), made = {};
-  if (things.some(thing => !isMesh(geometryOf(thing)))) throw "Dots cannot be copied.";
-  const count = things.reduce((sum, thing) => sum + places.length * (recipeOf(geometryOf(thing))?.count ?? 1), 0);
+  const things = (Array.isArray(original) ? original : [original]).filter(Boolean), made = {}, times = places.length;
+  const [meshes, tables] = [true, false].map(solid => things.map(geometryOf).filter(geometry => isMesh(geometry) === solid));
+  const count = times * meshes.reduce((sum, mesh) => sum + (recipeOf(mesh)?.count ?? 1), 0);
   if (count > most) throw `This makes ${count.toLocaleString("en")} copies. At most ${most.toLocaleString("en")} work.`;
+  for (const { length, points, links } of tables) {
+    enough(times * (links ? points.length : length), links ? "points" : "dots");
+    if (links) enough(times * links.length, "lines");
+  }
   let hold;
   const anchor = () => hold ??= anchorOf(things, held);
   const copy = thing => {
-    const { placement, rig, ...rest } = thing, geometry = meshCopies(thing, places, anchor, made);
-    return isMesh(thing) ? geometry : { ...rest, geometry };
+    const { placement, rig, ...rest } = thing, geometry = (isMesh(geometryOf(thing)) ? meshCopies : tableCopies)(thing, places, anchor, made);
+    return thing.geometry ? { ...rest, geometry } : geometry;
   };
   return Object.assign(made, { copies: Array.isArray(original) ? original.map(thing => thing && copy(thing)) : copy(original) });
 }

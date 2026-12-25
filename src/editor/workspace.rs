@@ -36,6 +36,7 @@ pub(super) const UNLOADED: &str =
     "This file did not load, so Gemma does not write over it. Save under another name.";
 
 const LOOK: Duration = pace(Duration::from_millis(125));
+const LATEST: Duration = pace(Duration::from_secs(1));
 const RETRY: [Duration; 2] = [
     pace(Duration::from_millis(500)),
     pace(Duration::from_secs(8)),
@@ -46,6 +47,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub(super) struct Look {
     seen: Option<View>,
     moves: bool,
+    due: Option<Instant>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -581,18 +583,24 @@ impl Editor {
         self.look.seen = seen;
         self.look.moves = !opened && self.worker.can_save();
         if self.look.moves {
-            self.save_workspace(cx);
+            self.save_soon(cx);
         }
     }
 
     pub(super) fn save_workspace(&mut self, cx: &mut Context<Self>) {
+        self.look.due.get_or_insert_with(|| Instant::now() + LATEST);
+        self.save_soon(cx);
+    }
+
+    fn save_soon(&mut self, cx: &mut Context<Self>) {
         self.worker.changed();
         if self.saving.is_none() {
             self.saving = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(LOOK).await;
                     let moves = this.update(cx, |this, _| {
-                        let moves = std::mem::take(&mut this.look.moves);
+                        let late = this.look.due.is_some_and(|due| due <= Instant::now());
+                        let moves = std::mem::take(&mut this.look.moves) && !late;
                         if !moves {
                             this.store_workspace();
                         }
@@ -607,6 +615,7 @@ impl Editor {
     }
 
     pub(super) fn store_workspace(&mut self) {
+        self.look.due = None;
         if self.saving.take().is_none() || !self.worker.can_save() {
             return;
         }
@@ -647,6 +656,7 @@ impl Editor {
 
     pub(super) fn restore_layout(&mut self, mut layout: Layout) {
         self.saving = None;
+        self.look.due = None;
         self.drag = None;
         self.wire_source = None;
         self.cables = Default::default();

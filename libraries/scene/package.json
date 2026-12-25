@@ -48,6 +48,7 @@
       "attach-to-surface": "./attach-to-surface.js",
       "wrap-drawing": "./wrap-drawing.js",
       "distribute": "./distribute.js",
+      "connect": "./connect.js",
       "particles": "./particles.js",
       "force": "./force.js",
       "pose": "./pose.js",

@@ -8,6 +8,7 @@ use crate::editor::{
     clipboard::Transfer,
     controls::{Field, Target},
     history::Way,
+    packages::Action,
     surface::{Press, Primitive, Surface},
 };
 use gpui_component::input;
@@ -23,6 +24,7 @@ pub(in crate::editor) struct Popup {
 pub(super) enum Face {
     Choices(Choices),
     Naming(Naming),
+    Question(Action, usize),
     Panel(Target, Bounds<Pixels>),
 }
 
@@ -50,7 +52,7 @@ impl Editor {
         } else if self.file_bar.read(cx).browsing() {
             self.gallery
                 .update(cx, |gallery, cx| gallery.focus(window, cx));
-        } else if self.picker.is_some() {
+        } else if self.picker.is_some() && !self.authoring.packages_open() {
             self.focus_search(window, cx);
         } else {
             self.focus.focus(window, cx);
@@ -68,8 +70,24 @@ impl Editor {
             None => false,
             Some(Face::Choices(_)) => self.choices_key(&e.keystroke, window, cx),
             Some(Face::Naming(_)) => self.naming_key(&e.keystroke.key, window, cx),
+            Some(Face::Question(..)) => self.question_key(&e.keystroke.key, window, cx),
             Some(Face::Panel(..)) => self.panel_key(&e.keystroke, window, cx),
         }
+    }
+
+    fn question_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Face::Question(action, _)) = self.popup.as_ref().map(|popup| &popup.face) else {
+            return false;
+        };
+        let count = self.package_answers(action);
+        let Some(Face::Question(_, at)) = self.popup.as_mut().map(|popup| &mut popup.face) else {
+            return false;
+        };
+        let chosen = answered(key, at, count).filter(|_| !self.held_key.repeats);
+        if let Some(chosen) = chosen {
+            self.answer_package(chosen, window, cx);
+        }
+        true
     }
 
     pub(super) fn popup_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
@@ -96,10 +114,11 @@ impl Editor {
             Some(Face::Choices(_)) => {
                 let key = gpui::Keystroke::parse(key).expect("a key");
                 if !self.choices_key(&key, window, cx) {
-                    self.move_mark(way, window, cx);
+                    self.move_mark(way, cx);
                 }
             }
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),
+            Some(Face::Question(..)) => _ = self.question_key(way, window, cx),
             Some(Face::Panel(..)) => self.commit_entry(),
             _ => {}
         }
@@ -231,6 +250,10 @@ impl Editor {
             }
             Face::Choices(_) => (None, self.choices_panel(most, window, cx)),
             Face::Naming(naming) => (self.ring(naming), Some(self.naming_panel(naming, cx))),
+            Face::Question(action, at) => {
+                let question = self.package_question(action, *at, cx);
+                (None, Some(question.into_any_element()))
+            }
             Face::Panel(target, _) => (None, self.panel(target, cx)),
         };
         let Some(panel) = panel else {

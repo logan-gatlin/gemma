@@ -1,5 +1,5 @@
 use super::{files::TOP, *};
-use crate::editor::{playback::Command, worker::Notice};
+use crate::editor::{packages::Action, playback::Command, worker::Notice};
 
 const STRIP: f32 = ADD_SIZE - 2.;
 
@@ -254,7 +254,9 @@ impl Editor {
             word(format!("{}{}", it.word, it.side), AMBER)
                 .on_mouse_down(MouseButton::Left, cx.listener(press))
         });
-        words.collect()
+        let busy = self.worker.managing();
+        let busy = busy.then(|| word("Working on packages".into(), MUTED).cursor_default());
+        busy.into_iter().chain(words).collect()
     }
 
     fn trouble_panel(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -270,7 +272,7 @@ impl Editor {
                 this.commit_entry();
                 match cure {
                     Cure::Reset => this.worker.queue(Edit::Transport(Command::Reset)),
-                    Cure::Restore => this.restore_packages(window, cx),
+                    Cure::Restore => this.manage(Action::Restore),
                     Cure::File(command) => this
                         .file_bar
                         .update(cx, |bar, cx| bar.command(command, window, cx)),

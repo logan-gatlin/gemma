@@ -1,4 +1,4 @@
-import { array, boolean, choice, literal, mesh, number, optional, string, struct, texture, transform, union, vector } from "@gemma/core";
+import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, union, vector } from "@gemma/core";
 import { spots } from "./places.js";
 
 export const modes = ["Directional", "Ambient", "Point", "Spot"];
@@ -20,7 +20,8 @@ export const standard = Object.freeze({
 }`, numbers: [0, 0, 0, 0], images: [], lists: [],
 });
 
-export const geometry = mesh({ position: vector(3), normal: vector(3) }), solid = union(geometry, spots);
+export const linesShape = struct({ points: spots, links: points({ from: number(), to: number(), opacity: optional(number()) }, "link"), width: number() }, "lines");
+export const geometry = mesh({ position: vector(3), normal: vector(3) }), solid = union(geometry, spots, linesShape);
 export const placement = union(transform(2), transform(3));
 export const materialShape = struct({
   tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
@@ -30,5 +31,5 @@ export const objectShape = struct({
   geometry: solid, placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const thingsShape = union(spots, array(union(geometry, objectShape, literal(null))));
+export const thingsShape = union(spots, array(union(geometry, linesShape, objectShape, literal(null))));
 export const listOf = things => things.points ? [things] : things;

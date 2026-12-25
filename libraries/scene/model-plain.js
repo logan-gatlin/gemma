@@ -10,13 +10,13 @@ export function readStl(bytes, name) {
   if (count < 0 || 84 + 50 * count > bytes.length) throw damaged;
   const position = new Float32Array(9 * count);
   for (let i = 0, to = 0; i < count; i++) for (let k = 0; k < 9; k++) position[to++] = view.getFloat32(96 + 50 * i + 4 * k, true);
-  return [{ name, geometry: triangles(3 * count, { position: { data: position, width: 3 } }) }];
+  return [{ name, geometry: triangles(3 * count, { position: { data: position, width: 3 } }, { unit: 1 }) }];
 }
 
 function written(all, name) {
   return all.split(/^\s*endsolid.*$/m).flatMap(solid => {
     const data = Float32Array.from([...solid.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(([, ...point]) => point.map(Number)));
-    return data.length ? [{ name: /^\s*solid[ \t]+(\S.*)$/m.exec(solid)?.[1].trim() ?? name, geometry: triangles(data.length / 3, { position: { data, width: 3 } }) }] : [];
+    return data.length ? [{ name: /^\s*solid[ \t]+(\S.*)$/m.exec(solid)?.[1].trim() ?? name, geometry: triangles(data.length / 3, { position: { data, width: 3 } }, { unit: 1 }) }] : [];
   });
 }
 

@@ -10,38 +10,67 @@ use crate::editor::{
 
 impl Editor {
     pub(in crate::editor::view) fn thing_lines(&self, thing: &Thing, cx: &gpui::App) -> Vec<Line> {
-        let Some((_, path)) = self.named_thing(thing) else {
-            return vec![];
+        let place = match &self.picker {
+            Some(Picker::Swap(_)) => "Replace",
+            _ => "Place",
         };
-        let rename = Choice::new(Item::Rename(thing.clone()), "Rename…").keys("F2");
-        let folder = Choice::new(Item::Folder(path), "Show its folder");
-        let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
-        let (mut own, mut copy, mut kept, mut fixed) = (vec![], vec![], None, None);
+        let place = Choice::new(Item::Place(thing.clone()), place);
+        let (mut use_it, mut more, mut kept, mut fixed) = (vec![], vec![], None, None);
         match thing {
             Thing::Node(kind) => {
-                own.push(Choice::new(Item::Edit(kind.clone()), "Edit code").into());
-                own.extend(self.bond_lines(kind).into_iter().skip(1));
+                use_it.push(place.into());
+                use_it.push(self.code_choice(kind).into());
+                if self.has_variants(kind) {
+                    use_it.push(Choice::new(Item::Browse(kind.clone()), "Show variants").into());
+                }
+                if let Some(own) = self.worker.library.get(kind).filter(|_| self.owns(kind)) {
+                    more.extend(self.bond_lines(kind).into_iter().skip(1));
+                    more.extend(self.move_lines(kind, &own.stem));
+                }
                 kept = self.used_here(kind).then_some(IN_USE);
             }
-            Thing::Saved(_) => {}
+            Thing::Saved(saved) => {
+                let trouble = self.kinds().trouble(saved);
+                use_it.push(place.unless(trouble).into());
+            }
             Thing::Project(project) => {
-                if home::own(project).is_none() {
-                    return vec![folder.into()];
-                }
-                copy.push(Choice::new(Item::Copy(project.clone()), "Duplicate").into());
+                more.push(Choice::new(Item::Copy(project.clone()), "Duplicate").into());
                 fixed = self.project_lock(project, false, cx);
                 kept = self.project_lock(project, true, cx);
             }
         }
+        let path = self.named_thing(thing).map(|(_, path)| path);
+        let folder = path.map(|path| Choice::new(Item::Folder(path), "Show its folder"));
+        let folder: Vec<Line> = folder.map(Line::from).into_iter().collect();
+        if !self.owns_thing(thing) {
+            let own = !matches!(thing, Thing::Project(_));
+            return if own { use_it } else { folder };
+        }
+        let rename = Choice::new(Item::Rename(thing.clone()), "Rename…").keys("F2");
+        let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         let remove = match thing {
             Thing::Project(_) => remove,
             _ => remove.keys("Del"),
         };
-        let mut all = vec![rename.unless(fixed.map(str::to_owned)).into()];
-        all.append(&mut copy);
-        all.push(folder.into());
-        all.push(remove.unless(kept.map(str::to_owned)).into());
-        paragraphs([own, all])
+        let mut own = vec![rename.unless(fixed.map(str::to_owned)).into()];
+        own.extend(folder);
+        own.push(remove.unless(kept.map(str::to_owned)).into());
+        paragraphs([use_it, more, own])
+    }
+
+    fn code_choice(&self, kind: &str) -> Choice {
+        let text = match self.owns(kind) {
+            true => "Edit code",
+            false => "Show code",
+        };
+        Choice::new(Item::Edit(kind.to_owned()), text)
+    }
+
+    fn has_variants(&self, kind: &str) -> bool {
+        let kinds = self.kinds();
+        let tile = kinds.tile(kind);
+        let home = |saved: &Arc<Saved>| kinds.home(saved).map(|key| kinds.tile(key)) == Some(tile);
+        self.stash.list.iter().any(home)
     }
 
     fn bond_lines(&self, kind: &str) -> Vec<Line> {
@@ -101,7 +130,7 @@ impl Editor {
         if let Some((_, kind)) = node {
             let kept = self.worker.library.get(kind);
             if kept.is_some_and(|kept| kept.listed) {
-                own.push(Choice::new(Item::Edit(kind.to_owned()), "Edit code").into());
+                own.push(self.code_choice(kind).into());
             }
             let replace = Choice::new(Item::Replace, "Replace…");
             own.push(replace.keys("Shift+Tab").into());

@@ -1,10 +1,12 @@
-import { createPoints } from "@gemma/core";
+import { createPoints, number, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { place, placesOf, whole } from "./places.js";
 import { boxAround } from "./moved.js";
 import { boundsOf, once, sixOf } from "./surface.js";
+import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.js";
+import { row, spanOf as spanning } from "./recipe.js";
 
-const { abs, max, min, sqrt } = Math;
+const { abs, hypot, max, min, sqrt } = Math;
 const most = 4_000_000;
 export const breadth = 5;
 
@@ -13,35 +15,50 @@ export function onlyDots(places) {
   return createPoints(pick(places.points), pick(places.columns), places.length, places);
 }
 
+export function enough(count, word) {
+  if (count > most) throw `At most ${most.toLocaleString("en")} ${word} work.`;
+}
+
 const alike = (a, b) => a === b || a !== "any" && a.items === b.items && a.length === b.length && !!a.items;
 function columnIn(elements, name) {
   const type = elements.points?.[name];
-  if (elements.points && (!type || alike(type, whole[name]))) return type ? columnOf(elements, name) : null;
+  if (elements.points && (!type || alike(type, whole[name]) || name === "scale" && type === "number")) return type ? columnOf(elements, name) : null;
   return columnOf(placesOf(elements), name);
 }
 
 const room = count => new Float32Array(new SharedArrayBuffer(4 * count));
-const pointsOf = once(position => {
-  if (position.desk) return { points: position, get box() { return sixOf(boxAround(position).read()); } };
-  const points = room(position.length);
-  points.set(position);
-  return { points, box: boundsOf(points) };
+export const floats = once(column => {
+  if (column.desk) return column;
+  const copy = room(column.length);
+  copy.set(column);
+  return copy;
 });
+const spanOf = once(position => position.desk ? { get box() { return sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position)) });
 
-const sizesOf = once(scale => {
-  const sizes = room(scale.length / 3);
+const known = new WeakMap();
+export const told = (column, about) => (known.set(column, about), column);
+
+const sizes = new WeakMap();
+function sizesOf(scale, wide) {
+  if (!sizes.has(scale)) sizes.set(scale, scale.desk ? { sizes: wide === 1 ? scale : sizesOnCard(scale), least: 0, widest: 1, ...known.get(scale) } : sized(scale, wide));
+  return sizes.get(scale);
+}
+function sized(scale, wide) {
+  const sizes = room(scale.length / wide);
   let least = Infinity, widest = 0;
-  for (let i = 0, k = 0; i < sizes.length; i++, k += 3) {
-    const size = sqrt(abs(scale[k] * scale[k + 1]));
+  for (let i = 0, k = 0; i < sizes.length; i++, k += wide) {
+    const size = wide === 1 ? abs(scale[k]) : sqrt(abs(scale[k] * scale[k + 1]));
     sizes[i] = size === size ? size : 1;
     if (sizes[i] > widest) widest = sizes[i];
     if (sizes[i] > 0 && sizes[i] < least) least = sizes[i];
   }
   return { sizes, least, widest };
-});
+}
 
 function paintsOf(color, opacity, count) {
   if (!color && !opacity) return { paints: null, faint: false, clear: false };
+  if (color?.desk || opacity?.desk)
+    return { paints: paintsOnCard(color && floats(color), opacity && floats(opacity), count), faint: !!opacity, clear: false, ...known.get(opacity) };
   const paints = room(4 * count).fill(1);
   let faint = false, clear = !!opacity;
   if (color) for (let at = 0; at < color.length; at += 4) {
@@ -67,14 +84,38 @@ function paintIn(color, opacity, count) {
   return made;
 }
 
-export const dotsOf = once(elements => {
+export const tableOf = once(elements => {
   const { length: count } = elements;
-  if (count > most) throw `At most ${most.toLocaleString("en")} dots work.`;
+  enough(count, "dots");
   const [position, scale, color, opacity] = ["position", "scale", "color", "opacity"].map(name => columnIn(elements, name));
-  const spots = pointsOf(position), { sizes = null, least = 1, widest = 1 } = scale ? sizesOf(scale) : {}, { paints, faint, clear } = paintIn(color, opacity, count);
-  const box = widest ? elements.box ?? spots.box : null, half = breadth * widest / 2;
+  const look = scale ? sizesOf(scale, scale.length / count) : { sizes: null, least: 1, widest: 1 }, { paints, faint, clear } = paintIn(color, opacity, count);
+  return { count, position: floats(position), ...look, paints, faint, clear, get box() { return elements.box ?? spanOf(position).box; } };
+});
+
+export const padded = (box, half) => half > 0 && box?.every(([low]) => low < Infinity) ? box.map(([low, high]) => [low - half, high + half]) : null;
+
+export const dotsOf = once(elements => {
+  const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements);
   return {
-    count, faint, clear, least: breadth * least, columns: { position: spots.points, normal: null, uv: null, face: sizes, color: paints },
-    box: box?.every(([low]) => low < Infinity) ? box.map(([low, high]) => [low - half, high + half]) : null,
+    count, faint: faint || !least, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
+    box: widest ? padded(tableOf(elements).box, breadth * widest / 2) : null,
   };
 });
+
+const spreadOf = (rows, at) => {
+  const [a, b, c, , d, e, f] = rows.subarray(at, at + 7);
+  return sqrt(hypot(b * f - c * e, c * d - a * f, a * e - b * d));
+};
+const copy = { position: vector(3), scale: number(), color: vector(4), opacity: number() };
+export function copiedDots(elements, { spots, faint, clear }, rows, count) {
+  if (!elements.length || !count) return createPoints(copy, Object.fromEntries(Object.keys(copy).map(name => [name, []])), 0);
+  const table = tableOf(elements), made = pointsOnCard(table, spots, count * elements.length);
+  let [least, widest] = [Infinity, 0];
+  for (let at = 0; at < rows.length; at += row) {
+    const size = spreadOf(rows, at);
+    least = min(least, size), widest = max(widest, size);
+  }
+  told(made.scale, { least: least * table.least, widest: widest * table.widest });
+  told(made.opacity, { faint: faint || table.faint, clear: clear || table.clear });
+  return createPoints(copy, made, count * elements.length, { box: spanning(table.box, rows) });
+}

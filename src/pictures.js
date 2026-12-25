@@ -1,6 +1,6 @@
 export default (memory) => (api) => {
   "use strict";
-  const { lists, light, buffers, sheet, Undrawn, Retold, trace, fail, goOn, drawn } = api;
+  const { lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn } = api;
   const ROOM = [512, 300], LEAST = 128, SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -19,7 +19,7 @@ export default (memory) => (api) => {
   const holdsNumbers = format => formats[format].Type === Float32Array;
   const lights = Float32Array.from({ length: 256 }, (_, n) => light.linear(n / 255)), steps = 65535;
   const part = n => n > 0 ? n < 1 ? n : 1 : 0;
-  const patiences = { tick: 1500, thread: 10_000, export: 90_000 };
+  const patiences = { tick: 1500, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
   const missing = [];
   let taken = 0, fresh = 0, round = 0, patience = patiences.tick, shades;
 
@@ -32,7 +32,14 @@ export default (memory) => (api) => {
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
   function wait(cells, cell, old) {
-    if (Atomics.wait(cells, cell, old, patience) === "timed-out") throw trouble("late");
+    const late = ms => Atomics.wait(cells, cell, old, ms) === "timed-out";
+    if (late(SOON)) try {
+      const starved = watch.starving();
+      watch.awaited = watch.starving();
+      for (let ms = patience - SOON; late(ms);) if ((ms = starved()) < TRIFLE) throw trouble("late");
+    } finally {
+      watch.awaited = null;
+    }
     return Atomics.load(cells, cell);
   }
 

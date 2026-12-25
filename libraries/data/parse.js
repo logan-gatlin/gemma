@@ -64,7 +64,7 @@ export default {
     return [
       instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
       instruments.bank("form", ["Auto", ...forms]),
-      ...csv ? [ui.row([ui.legend("Names in the first row"), instruments.bank(ui.action("title"), [false, true], { value: titled, width: 88 })], { justify: "between" })] : [],
+      ...csv ? [instruments.bank(ui.action("title"), [false, true], { label: "First row", labels: ["Values", "Names"], value: titled })] : [],
     ];
   },
 

@@ -1,4 +1,5 @@
 use super::{
+    authoring::packages::Want,
     files::{Command as File, Errand, TOP},
     popup::Face,
     stash::Thing,
@@ -9,13 +10,13 @@ use crate::editor::{
     clipboard::Transfer,
     controls::Target,
     history::Way,
+    packages::Action,
     playback::Command,
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
 };
-use gpui::{Entity, Focusable as _, Keystroke, ScrollHandle};
-use gpui_component::input::InputState;
+use gpui::{Keystroke, ScrollHandle};
 use std::{path::PathBuf, sync::Arc};
 
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
@@ -33,6 +34,8 @@ pub(super) enum Whose {
     Canvas,
     Cards(Vec<String>),
     Thing(Thing),
+    Package(String, String),
+    Module(PathBuf),
     Device(Target, Outlet, Vec<String>),
 }
 
@@ -40,8 +43,8 @@ pub(super) struct Choices {
     pub whose: Whose,
     mark: Option<usize>,
     reveal: bool,
-    rate: Option<Entity<InputState>>,
     own: bool,
+    pastes: bool,
     scroll: ScrollHandle,
 }
 
@@ -51,13 +54,14 @@ pub(super) enum Item {
     Play,
     Step,
     Speed(f64),
-    Rate,
     Hertz(u32),
-    Field,
     Travel(Way),
     File(File),
-    NewNode,
+    NewNode(Destination),
     Packages,
+    Package(Action),
+    Sure(Action),
+    Ask(Want, String),
     AddNode,
     Transfer(Transfer),
     SelectAll,
@@ -75,7 +79,9 @@ pub(super) enum Item {
     Order(Errand, Endpoint),
     StopFilm,
     Browse(String),
+    Place(Thing),
     Edit(String),
+    Code(PathBuf),
     Put(String),
     Take(String),
     Rename(Thing),
@@ -94,9 +100,7 @@ impl Item {
                 | Self::Play
                 | Self::Step
                 | Self::Speed(_)
-                | Self::Rate
                 | Self::Hertz(_)
-                | Self::Field
                 | Self::Travel(_)
         )
     }
@@ -158,14 +162,13 @@ pub(super) enum Line {
     Note(Div),
     Choice(Choice),
     Keys(Div, Vec<Choice>),
-    Field(Choice),
 }
 
 impl Line {
     fn choices(self) -> Vec<Choice> {
         match self {
             Self::Rule | Self::Note(_) => vec![],
-            Self::Choice(choice) | Self::Field(choice) => vec![choice],
+            Self::Choice(choice) => vec![choice],
             Self::Keys(_, choices) => choices,
         }
     }
@@ -314,12 +317,14 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
+        let canvas = matches!(whose, Whose::Canvas);
+        let pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
         let choices = Choices {
             whose,
             mark: None,
             reveal: false,
-            rate: None,
             own: self.file().and_then(home::own).is_some(),
+            pastes,
             scroll: ScrollHandle::new(),
         };
         self.open_popup(at, Face::Choices(choices));
@@ -346,15 +351,20 @@ impl Editor {
         match &choices.whose {
             Whose::Main => self.main_lines(choices, cx),
             Whose::Library => vec![
-                Choice::new(Item::NewNode, "New node").into(),
+                Choice::new(Item::NewNode(Destination::New), "New node").into(),
                 Choice::new(Item::Packages, "Packages").into(),
             ],
-            Whose::Canvas => self.canvas_lines(cx),
+            Whose::Canvas => self.canvas_lines(choices.pastes),
             Whose::Cards(cards) => {
                 let at = self.popup.as_ref().map(|popup| popup.at);
                 self.card_lines(cards, at.unwrap_or_default())
             }
             Whose::Thing(thing) => self.thing_lines(thing, cx),
+            Whose::Package(owner, name) => self.package_lines(owner, name),
+            Whose::Module(path) => vec![
+                Choice::new(Item::Code(path.clone()), "Edit code").into(),
+                Choice::new(Item::Folder(path.clone()), "Show its folder").into(),
+            ],
             Whose::Device(target, of, found) => self.device_lines(target, *of, found),
         }
     }
@@ -386,25 +396,12 @@ impl Editor {
             ..Choice::new(Item::Speed(rate), format!("{rate}×")).able(sound)
         });
         let hz = self.worker.snapshot.graph.simulation_hz;
-        let arrow = match choices.rate {
-            Some(_) => "expanded.svg",
-            None => "collapsed.svg",
-        };
+        let rates = RATES.map(|rate| Choice {
+            chosen: hz == rate,
+            ..Choice::new(Item::Hertz(rate), rate.to_string())
+        });
         clock.push(Line::Keys(word("Speed".into()), speeds.into()));
-        let rate = Choice::new(Item::Rate, "Simulation rate").icon(arrow);
-        clock.push(rate.side(Some(format!("{hz} Hz"))).into());
-        if choices.rate.is_some() {
-            let own = RATES.map(|rate| Choice {
-                chosen: hz == rate,
-                ..Choice::new(Item::Hertz(rate), rate.to_string())
-            });
-            let note = muted("Changing the rate restarts at 0 s.");
-            clock.extend([
-                Line::Keys(div().flex_1(), own.into()),
-                Line::Field(Choice::new(Item::Field, "Apply")),
-                Line::Note(note.px(px(9.)).py(px(4.))),
-            ]);
-        }
+        clock.push(Line::Keys(word("Simulation Hz".into()), rates.into()));
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
             let text = step.map_or(way.name().into(), |step| format!("{} {step}", way.name()));
@@ -440,9 +437,9 @@ impl Editor {
         paragraphs([clock, ways.into(), project])
     }
 
-    fn canvas_lines(&self, cx: &gpui::App) -> Vec<Line> {
+    fn canvas_lines(&self, pastes: bool) -> Vec<Line> {
         let mut lines = vec![Choice::new(Item::AddNode, "Add node").keys("Tab").into()];
-        if self.clipped(cx).is_some() || self.clipped_files(cx).is_some() {
+        if pastes {
             let paste = Choice::new(Item::Transfer(Transfer::Paste), "Paste");
             lines.push(paste.keys("Ctrl+V").into());
         }
@@ -464,16 +461,12 @@ impl Editor {
         let Some(choices) = self.choices() else {
             return false;
         };
-        let rate = choices.rate.as_ref();
-        let types = rate.is_some_and(|rate| rate.focus_handle(cx).is_focused(window));
         let mark = choices.mark;
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
             "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
-            key @ ("up" | "down") if plain => self.move_mark(key, window, cx),
-            "enter" | "return" if first && types => self.submit_rate(window, cx),
-            _ if types => return false,
-            key @ ("left" | "right") if plain && mark.is_some() => self.move_mark(key, window, cx),
+            key @ ("up" | "down") if plain => self.move_mark(key, cx),
+            key @ ("left" | "right") if plain && mark.is_some() => self.move_mark(key, cx),
             key => {
                 let marked = matches!(key, "enter" | "return" | "space") && plain;
                 let mark = mark.filter(|_| marked);
@@ -494,7 +487,7 @@ impl Editor {
         true
     }
 
-    pub(super) fn move_mark(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn move_mark(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(choices) = self.choices() else {
             return;
         };
@@ -508,15 +501,9 @@ impl Editor {
         }
         let likely = |at: usize| all[at].chosen || matches!(all[at].item, Item::Play);
         let mark = next(&rows, choices.mark, key, |at| all[at].able, likely);
-        let types = mark.is_some_and(|at| matches!(all[at].item, Item::Field));
-        let Some(choices) = self.choices_mut() else {
-            return;
-        };
-        choices.mark = mark;
-        choices.reveal = true;
-        match &choices.rate {
-            Some(rate) if types => rate.update(cx, |rate, cx| rate.focus(window, cx)),
-            _ => self.focus.focus(window, cx),
+        if let Some(choices) = self.choices_mut() {
+            choices.mark = mark;
+            choices.reveal = true;
         }
     }
 
@@ -533,15 +520,17 @@ impl Editor {
             Item::Play => self.worker.play_or_pause(),
             Item::Step => self.worker.queue(Edit::Transport(Command::Step)),
             Item::Speed(rate) => self.worker.queue(Edit::Transport(Command::Rate(rate))),
-            Item::Hertz(hz) => self.set_simulation_hz(hz, window, cx),
-            Item::Field => self.submit_rate(window, cx),
-            Item::Rate => self.toggle_rates(window, cx),
+            Item::Hertz(hz) if hz == self.worker.snapshot.graph.simulation_hz => {}
+            Item::Hertz(hz) => self.worker.queue(Edit::SimulationHz(hz)),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
                 .file_bar
                 .update(cx, |bar, cx| bar.command(command, window, cx)),
-            Item::NewNode => self.new_node(Destination::New, window, cx),
+            Item::NewNode(home) => self.new_node(home, window, cx),
             Item::Packages => self.open_packages(window, cx),
+            Item::Package(action) => self.manage(action),
+            Item::Sure(action) => self.ask_package(action, at),
+            Item::Ask(want, owner) => self.name_package(want, owner, at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
             Item::SelectAll => self.select_all_cards(),
@@ -562,7 +551,9 @@ impl Editor {
             Item::Order(errand, from) => self.begin_order(errand, from, window, cx),
             Item::StopFilm => self.stop_film(cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
+            Item::Place(thing) => self.place_thing(&thing, window, cx),
             Item::Edit(kind) => self.edit_node(&kind, window, cx),
+            Item::Code(path) => self.edit_file(path, window, cx),
             Item::Put(kind) => self.put_in_library(&kind, at, cx),
             Item::Take(kind) => self.take_from_library(&kind, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
@@ -574,42 +565,6 @@ impl Editor {
                     .set_field(&target.node, &target.key, name.into());
             }
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
-        }
-        cx.notify();
-    }
-
-    fn toggle_rates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| {
-            let most = gemma::MAX_SIMULATION_HZ;
-            InputState::new(window, cx).placeholder(format!("Other, 1 to {most}"))
-        });
-        if let Some(choices) = self.choices_mut() {
-            choices.rate = choices.rate.is_none().then_some(input);
-        }
-        self.focus.focus(window, cx);
-    }
-
-    fn set_simulation_hz(&mut self, hz: u32, window: &mut Window, cx: &mut Context<Self>) {
-        if self.worker.snapshot.graph.simulation_hz != hz {
-            self.worker.queue(Edit::SimulationHz(hz));
-        }
-        if let Some(choices) = self.choices_mut() {
-            choices.rate = None;
-            choices.mark = None;
-        }
-        self.focus.focus(window, cx);
-    }
-
-    fn submit_rate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rate = self.choices().and_then(|choices| choices.rate.clone());
-        let Some(rate) = rate else { return };
-        match rate.read(cx).value().trim().parse() {
-            Ok(hz @ 1..=gemma::MAX_SIMULATION_HZ) => self.set_simulation_hz(hz, window, cx),
-            _ => {
-                rate.update(cx, |rate, cx| rate.focus(window, cx));
-                let most = gemma::MAX_SIMULATION_HZ;
-                self.refuse(format!("Use a whole number from 1 to {most}."));
-            }
         }
         cx.notify();
     }
@@ -694,14 +649,6 @@ impl Editor {
                         let keys = keys.map(|(key, at)| self.key(key, at, choices.mark, cx));
                         let line = super::row().h(px(LINE)).pl(px(9.)).pr(px(2.));
                         line.child(label).children(keys)
-                    }
-                    Line::Field(choice) => {
-                        at += 1;
-                        let apply = button(&choice.text, false, cx, Self::submit_rate);
-                        let rate = choices.rate.as_ref();
-                        div()
-                            .px(px(9.))
-                            .children(rate.map(|rate| field(rate, apply)))
                     }
                 }
                 .flex_none(),

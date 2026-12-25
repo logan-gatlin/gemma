@@ -1,0 +1,62 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Let a 3D picture fade into fog with distance. Start and End are distances from the camera",
+  "tags": [
+    "mist",
+    "haze",
+    "atmosphere",
+    "distance",
+    "depth",
+    "depth cue",
+    "depth fade",
+    "aerial perspective",
+    "3d"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Fog;\ninput image: picture;\ninput depth: map = 0;\ninput start: f32 = 800, 0 to 5000 px;\ninput end: f32 = 2000, 0 to 10000 px;\ninput fog: color = #c3cfd9;\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depth, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
+          }
+        },
+        {
+          "id": "render",
+          "kind": "@gemma/scene#render",
+          "config": {}
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "render",
+            "port": "image"
+          },
+          "to": {
+            "node": "shader",
+            "port": "image"
+          }
+        },
+        {
+          "from": {
+            "node": "render",
+            "port": "depth"
+          },
+          "to": {
+            "node": "shader",
+            "port": "depth"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "shader": [0, 0],
+        "render": [-528, 0]
+      }
+    }
+  }
+}

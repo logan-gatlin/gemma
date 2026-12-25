@@ -2461,6 +2461,17 @@ mod tests {
             worker.receive(next(events).await).unwrap();
         }
     }
+    async fn refused(
+        worker: &mut Worker,
+        events: &mut asynchronous::UnboundedReceiver<Reply>,
+    ) -> Refusal {
+        loop {
+            if let Err(error) = worker.receive(next(events).await) {
+                return error;
+            }
+        }
+    }
+
     async fn until_edited(
         worker: &mut Worker,
         events: &mut asynchronous::UnboundedReceiver<Reply>,
@@ -3752,10 +3763,7 @@ mod tests {
             (original.replace("first ", "fixed "), "fixed", true),
         ] {
             fs::write(&component, source).unwrap();
-            let signal = next(&mut events).await;
-            assert!(matches!(signal, Reply::SourcesChanged(_)));
-            worker.receive(signal).unwrap();
-            drain(&mut worker, &mut events, &ids).await;
+            reload(&mut worker, &mut events, &ids).await;
             assert_eq!(
                 worker.reload_error.is_none(),
                 valid,
@@ -3782,10 +3790,10 @@ mod tests {
                 "gesture":"type","begin":true,"text":"bad"
             }),
         );
-        let error = worker.receive(next(&mut events).await).unwrap_err();
+        let error = refused(&mut worker, &mut events).await;
         assert_eq!(error.text, "Enter a time, for example 1.5s or 1:30.");
         worker.action("n", "invalid", serde_json::json!({}));
-        let error = worker.receive(next(&mut events).await).unwrap_err();
+        let error = refused(&mut worker, &mut events).await;
         assert!(error.text.contains("count"), "{error:?}");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.interfaces["n"].config["count"], 3);
@@ -3796,9 +3804,14 @@ mod tests {
         events: &mut asynchronous::UnboundedReceiver<Reply>,
         ids: &[String],
     ) {
-        let signal = next(events).await;
-        assert!(matches!(signal, Reply::SourcesChanged(_)));
-        worker.receive(signal).unwrap();
+        loop {
+            let reply = next(events).await;
+            let saved = matches!(reply, Reply::SourcesChanged(_));
+            worker.receive(reply).unwrap();
+            if saved {
+                break;
+            }
+        }
         drain(worker, events, ids).await;
     }
 
@@ -4696,7 +4709,7 @@ mod tests {
         worker.set_field("mix-3", "weights", serde_json::json!({"in0":-1}));
         worker.request(vec![], None);
         worker.set_field("color-1", "brightness", serde_json::json!(0.95));
-        let error = worker.receive(next(&mut events).await).unwrap_err();
+        let error = refused(&mut worker, &mut events).await;
         assert!(error.text.contains("config.weights"), "{error:?}");
         assert_eq!(
             worker.snapshot.interfaces["mix-3"].config["weights"],

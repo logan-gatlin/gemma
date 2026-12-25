@@ -17,7 +17,7 @@ import toolkit from "./ui.js";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { constants, existsSync, openSync, promises, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
+import { constants, existsSync, openSync, promises, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
 import { setPriority, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -167,7 +167,7 @@ const disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch = { node: null, budget: 0, limited: false, limit, starved: 0, awaited: null, beat: heartbeat(), again: () => {} };
+const watch = { node: null, budget: 0, limited: false, limit, starved: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
@@ -194,6 +194,30 @@ function timesOf(thread) {
   } catch {
     return { ran: 0, late: 0, ready: false };
   }
+}
+
+function others() {
+  try {
+    const own = readlinkSync("/proc/thread-self").split("/").at(-1);
+    return readdirSync("/proc/self/task").filter(id => id !== own);
+  } catch {
+    return [];
+  }
+}
+
+function starving(threads) {
+  const look = () => new Map(threads().map(id => [id, timesOf(id)]));
+  let old = look(), then = wall();
+  return () => {
+    const times = look(), now = wall();
+    const starved = times.entries().map(([id, { ran, late, ready }]) => {
+      const last = old.get(id) ?? { ran: 0, late: 0 };
+      return ready ? now - then - (ran - last.ran) : late - last.late;
+    });
+    const most = Math.max(0, ...starved);
+    [old, then] = [times, now];
+    return most;
+  };
 }
 
 function limit(fn, timeout = budget, again = watch.again) {
@@ -266,15 +290,7 @@ function spawn(requests, closed) {
   return {
     port, flag, connect,
     native: () => Atomics.load(code, 0) === NATIVE,
-    starved() {
-      let old = timesOf(Atomics.load(id, 0)), then = wall();
-      return () => {
-        const times = timesOf(Atomics.load(id, 0)), now = wall();
-        const starved = times.ready ? now - then - (times.ran - old.ran) : times.late - old.late;
-        [old, then] = [times, now];
-        return starved;
-      };
-    },
+    starved: () => starving(() => [Atomics.load(id, 0)]),
     take() {
       for (let next; (next = receiveMessageOnPort(port));) {
         if (!next.message.connect) return next.message;

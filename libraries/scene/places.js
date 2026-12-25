@@ -49,7 +49,7 @@ function tidyColumn(places, name) {
     return blanks[name].column;
   }
   if (!tidied[name].has(own))
-    tidied[name].set(own, columnOf(places, name).desk || type.items === whole[name].items && type.length === whole[name].length && fits(name, readBuffer(places, name))
+    tidied[name].set(own, type.items === whole[name].items && type.length === whole[name].length && (columnOf(places, name).desk || fits(name, readBuffer(places, name)))
       ? own : made(name, vectorsOf(places, name)));
   return tidied[name].get(own);
 }

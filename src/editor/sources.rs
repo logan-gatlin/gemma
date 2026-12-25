@@ -177,9 +177,7 @@ impl Sources {
         source: Option<&str>,
     ) -> io::Result<Option<Trashed>> {
         if !self.writable(stem) {
-            return Err(io::Error::other(
-                "Fork the installed package before editing it.",
-            ));
+            return Err(io::Error::other("Make a copy of this package to edit it."));
         }
         let path = self.path(stem);
         let trashed;

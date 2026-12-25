@@ -6,7 +6,7 @@ use crate::editor::stash::{
 };
 use crate::editor::view::popup::Face;
 use gpui::Entity;
-use gpui_component::input::InputState;
+use gpui_component::input::{InputEvent, InputState};
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
@@ -20,6 +20,7 @@ enum Goal {
     },
     Rename(Thing),
     Folder(PathBuf),
+    Package(Want, String),
 }
 
 enum Made {
@@ -33,6 +34,8 @@ pub(in crate::editor::view) struct Naming {
     hover: Option<usize>,
     field: Entity<InputState>,
     tried: String,
+    notes: Vec<String>,
+    old: Option<String>,
     work: Option<Task<()>>,
     scroll: ScrollHandle,
 }
@@ -108,6 +111,17 @@ impl Editor {
         self.open_naming(Goal::Folder(above), String::new(), at, window, cx);
     }
 
+    pub(in crate::editor::view) fn name_package(
+        &mut self,
+        want: Want,
+        owner: String,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_naming(Goal::Package(want, owner), String::new(), at, window, cx);
+    }
+
     fn open_naming(
         &mut self,
         goal: Goal,
@@ -116,9 +130,13 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let hint = match &goal {
+            Goal::Package(want, _) => want.hint(),
+            _ => "Name",
+        };
         let field = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Name")
+                .placeholder(hint)
                 .default_value(name.clone())
         });
         field.update(cx, |field, cx| {
@@ -126,16 +144,48 @@ impl Editor {
             field.select_all(window, cx);
         });
         cx.observe(&field, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&field, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.foresee(false, cx);
+            }
+        })
+        .detach();
+        let notes = match &goal {
+            Goal::Package(Want::Dependency, _) => {
+                vec!["Its code runs on this computer. Add only what you trust.".into()]
+            }
+            _ => vec![],
+        };
         let naming = Naming {
             goal,
             hover: None,
             field,
             tried: name,
+            notes,
+            old: None,
             work: None,
             scroll: ScrollHandle::new(),
         };
         self.open_popup(at, Face::Naming(naming));
+        self.foresee(true, cx);
         cx.notify();
+    }
+
+    pub(super) fn foresee(&mut self, all: bool, cx: &gpui::App) {
+        let Some(Face::Naming(naming)) = self.popup.as_ref().map(|popup| &popup.face) else {
+            return;
+        };
+        let Goal::Save { cards, mains, at } = &naming.goal else {
+            return;
+        };
+        let name = title(&naming.field.read(cx).value());
+        let twin = name.ok().and_then(|name| self.twin(&mains[*at], &name));
+        let old = twin.map(|twin| twin.name.clone());
+        let notes = all.then(|| self.notes(cards, &mains[*at]));
+        if let Some(naming) = self.naming() {
+            naming.old = old;
+            naming.notes = notes.unwrap_or_else(|| std::mem::take(&mut naming.notes));
+        }
     }
 
     fn naming(&mut self) -> Option<&mut Naming> {
@@ -178,6 +228,7 @@ impl Editor {
                     *at = (*at + if key == "up" { n - 1 } else { 1 }) % n;
                     naming.hover = None;
                     naming.scroll.scroll_to_item(*at);
+                    self.foresee(true, cx);
                 }
             }
             _ => return false,
@@ -250,7 +301,8 @@ impl Editor {
         let naming = self.naming();
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
-            !name.trim().is_empty() && *name != *naming.tried
+            let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, _));
+            !foreign && !name.trim().is_empty() && *name != *naming.tried
         });
         if new {
             self.submit_name(window, cx);
@@ -262,6 +314,14 @@ impl Editor {
         let open = self.file().map(Path::to_owned);
         let Some(naming) = self.naming() else { return };
         naming.tried = naming.field.read(cx).value().to_string();
+        if let Goal::Package(want, owner) = &naming.goal {
+            let (want, owner) = (*want, owner.clone());
+            let name = naming.tried.trim().to_owned();
+            if !name.is_empty() {
+                self.package_named(want, owner, name, window, cx);
+            }
+            return;
+        }
         let name = match title(&naming.tried) {
             Ok(name) => name,
             Err(trouble) => {
@@ -276,6 +336,7 @@ impl Editor {
             return self.retitle(name, window, cx);
         }
         let work: gpui::Task<Result<Made, Refusal>> = match &naming.goal {
+            Goal::Package(..) => return,
             Goal::Rename(thing) => {
                 let thing = thing.clone();
                 let Some((old, path)) = self.named_thing(&thing) else {
@@ -306,12 +367,12 @@ impl Editor {
             }
             Goal::Save { cards, mains, at } => {
                 let (cards, main) = (cards.clone(), mains[*at].clone());
+                let replace = naming.old.is_some();
                 let folder = folder(&self.worker.snapshot.project.root);
                 let Some((draft, folder)) = self.draft(&cards, &main, name.clone()).zip(folder)
                 else {
                     return self.shut_popup(window, cx);
                 };
-                let replace = self.twin(&main, &name).is_some();
                 let text = if replace {
                     format!("Replaced {name}.")
                 } else {
@@ -444,16 +505,11 @@ impl Editor {
             let kind = self.definition(id);
             kind.map_or(String::new(), |kind| kind.metadata.name.clone())
         };
-        let mut notes = vec![];
-        let mut old = None;
         let (heading, choice) = match &naming.goal {
             Goal::Rename(_) => (None, None),
             Goal::Folder(_) => (Some("New folder".into()), None),
-            Goal::Save { cards, mains, at } => {
-                notes = self.notes(cards, &mains[*at]);
-                let text = naming.field.read(cx).value();
-                let twin = self.twin(&mains[*at], text.trim());
-                old = twin.map(|twin| twin.name.clone());
+            Goal::Package(want, owner) => (Some(want.title(owner)), None),
+            Goal::Save { mains, at, .. } => {
                 let group = mains.first().filter(|id| self.group_name(id).is_some());
                 if let [main] = &mains[..] {
                     let heading = match group {
@@ -496,13 +552,13 @@ impl Editor {
                 }
             }
         };
-        let replaces = old.is_some();
-        let warning = old.map(|old| Refusal::Taken(old).text());
+        let warning = naming.old.clone().map(|old| Refusal::Taken(old).text());
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
             Goal::Folder(_) => "Make",
-            Goal::Save { .. } if replaces => "Replace",
+            Goal::Package(want, _) => want.verb(),
+            Goal::Save { .. } if naming.old.is_some() => "Replace",
             Goal::Save { .. } => "Save",
         };
         let submit = button(verb, true, cx, |this: &mut Self, window, cx| {
@@ -514,7 +570,7 @@ impl Editor {
             .children(heading.map(|heading: String| label(heading)))
             .children(choice)
             .child(field(&naming.field, submit))
-            .children(notes.into_iter().map(muted))
+            .children(naming.notes.iter().cloned().map(muted))
             .children(warning.map(|text| muted(text).text_color(rgb(AMBER))))
             .id("naming")
             .into_any_element()
@@ -573,6 +629,7 @@ impl Editor {
                         && let Goal::Save { at: old, .. } = &mut naming.goal
                     {
                         *old = at;
+                        this.foresee(true, cx);
                     }
                     cx.notify();
                 }),

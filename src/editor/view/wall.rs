@@ -134,6 +134,22 @@ impl Scroll {
     }
 }
 
+pub enum Escape {
+    Stay,
+    Clear,
+    Close,
+}
+
+impl Escape {
+    pub fn of(search: &Entity<InputState>, held: bool, cx: &App) -> Self {
+        match search.read(cx).value().is_empty() {
+            _ if held => Self::Stay,
+            false => Self::Clear,
+            true => Self::Close,
+        }
+    }
+}
+
 pub struct Wall {
     shape: Shape,
     pub grid: Grid,

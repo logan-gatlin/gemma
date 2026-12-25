@@ -130,7 +130,6 @@ pub(super) struct WidgetLayout {
     pub label_width: Option<Pixels>,
     min_value: Pixels,
     pub clipped_label: bool,
-    pub short_label: Option<String>,
     pub caption: Option<String>,
     pub key_rows: Option<Box<KeyRows>>,
     axis: Option<Pixels>,
@@ -155,7 +154,6 @@ impl WidgetLayout {
             min_value: px(0.),
             caption: None,
             clipped_label: false,
-            short_label: None,
             children: vec![],
             sockets: Sockets::default(),
         }
@@ -227,15 +225,6 @@ impl Measure<'_> {
                 display(style.width.unwrap_or(FIELD), page)
             }
             TextEditor { .. } => display(FIELD, 56.),
-            Legend { text } => {
-                let width = (self.width)(text, Type::Legend);
-                leaf(
-                    f32::from(width).clamp(12., MAX_CAPTION),
-                    CONTROL_HEIGHT,
-                    false,
-                    Role::Legend,
-                )
-            }
         };
         item.sockets = Sockets::collect(self.spec, widget, &item);
         item
@@ -304,7 +293,7 @@ impl CardLayout {
         let body_width = group.bounds.size.width.max(px(MIN_BODY)).max(title_width);
         group.stretch = true;
         group.assign(body_width, Align::Center);
-        measure.align_columns(widgets, &mut group.children);
+        labels::align_columns(widgets, &mut group.children);
         group.place(&measure);
         let short_title = measure.shortened(title, body_width, Type::Title);
         let mut card = Self {

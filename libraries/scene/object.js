@@ -4,7 +4,7 @@ import { materialShape, objectShape, placement, solid } from "./shapes.js";
 
 export default {
   name: "Object",
-  description: "Keep a mesh or dots, their transform and their material together in a scene",
+  description: "Keep a mesh, dots or lines, their transform and their material together in a scene",
   tags: ["geometry", "transform", "render", "scene", "3d", "material"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
@@ -12,17 +12,17 @@ export default {
   </svg>`,
   inputs: { mesh: solid, transform: role("optional", placement), material: role("optional", materialShape) },
   outputs: { object: objectShape },
-  labels: { inputs: { mesh: "Mesh or places" } },
+  labels: { inputs: { mesh: "Geometry" } },
   pixels: false,
   execute({ inputs, connected }) {
     const { mesh, transform, material } = inputs;
     if (!mesh || connected.some(key => inputs[key] == null)) return null;
-    return { object: { geometry: mesh.mesh ? mesh : onlyDots(mesh), ...(transform && { placement: transform }), ...(material && { material }) } };
+    return { object: { geometry: mesh.points && !mesh.links ? onlyDots(mesh) : mesh, ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {
     const row = (key, print, output) => ui.ports(ui.readout(ports[key].value && print(ports[key].value)), { input: key, ...output });
     return [
-      row("mesh", ({ vertices, length }) => vertices === undefined ? plural(length, "dot") : plural(vertices / 3, "triangle")),
+      row("mesh", ({ vertices, length, links }) => links ? "Lines" : vertices === undefined ? plural(length, "dot") : plural(vertices / 3, "triangle")),
       row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), { output: "object" }),
       row("material", ({ image }) => image ? "Textured" : "Tinted"),
     ];

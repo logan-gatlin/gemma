@@ -1,5 +1,5 @@
 use super::{
-    wall::{self, Shape, Wall, Way, arriving, dots},
+    wall::{self, Escape, Shape, Wall, Way, arriving, dots},
     *,
 };
 use crate::editor::{
@@ -615,7 +615,11 @@ impl Gallery {
             )
     }
 
-    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn escape(&self, held: bool, cx: &gpui::App) -> Escape {
+        Escape::of(&self.search, held, cx)
+    }
+
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |input, cx| {
             input.set_value("", window, cx);
             input.focus(window, cx);

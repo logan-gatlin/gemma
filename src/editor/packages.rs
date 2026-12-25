@@ -53,7 +53,7 @@ pub(super) fn owner_dir<'a>(project: &'a Project, owner: &str) -> Result<&'a Pat
         .get(owner)
         .filter(|p| p.editable)
         .map(|p| p.dir.as_path())
-        .ok_or_else(|| format!("Fork {owner} to edit it."))
+        .ok_or_else(|| format!("Make a copy of {owner} to edit it."))
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -254,7 +254,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
         }
         return Err(e);
     }
-    Ok(format!("Created {name} in {}", library.display()))
+    Ok(format!("Made {name} in {}.", library.display()))
 }
 
 pub(super) fn node_file(
@@ -505,7 +505,7 @@ impl Catalog {
             return Err(e);
         }
         Arc::make_mut(self.entries.get_mut(kind).unwrap()).stem = stem.clone();
-        Ok(format!("Moved to {stem}"))
+        Ok(format!("Moved to {target}."))
     }
 
     pub fn manage(&mut self, action: &Action) -> Result<String, String> {
@@ -553,21 +553,22 @@ impl Catalog {
                         "isolated",
                         spec,
                     ],
-                )
+                )?;
+                Ok(format!("Added {}.", spec.trim_end_matches("@workspace:*")))
             }
             Action::Update { owner, dependency } | Action::Remove { owner, dependency } => {
                 if !package_name(dependency) {
                     return Err("Invalid package name".into());
                 }
-                let command = if matches!(action, Action::Remove { .. }) {
-                    "remove"
-                } else {
-                    "update"
+                let (command, done) = match action {
+                    Action::Remove { .. } => ("remove", "Removed"),
+                    _ => ("update", "Updated"),
                 };
                 run(
                     owner_dir(project, owner)?,
                     &[command, "--ignore-scripts", "--no-progress", dependency],
-                )
+                )?;
+                Ok(format!("{done} {dependency}."))
             }
             Action::Why(name) => {
                 if !package_name(name) {
@@ -587,10 +588,12 @@ impl Catalog {
                 }
                 Ok("All packages are installed.".into())
             }
-            Action::Review(name) => run(
-                owner_dir(project, name)?,
-                &["pm", "pack", "--ignore-scripts", "--dry-run"],
-            ),
+            Action::Review(name) => {
+                let args = ["pm", "pack", "--ignore-scripts", "--dry-run"];
+                let text = run(owner_dir(project, name)?, &args)?;
+                let files = text.lines().filter_map(|line| line.strip_prefix("packed "));
+                Ok(files.collect::<Vec<_>>().join("\n"))
+            }
             Action::Version { owner, version } => {
                 let next = semver::Version::parse(version)
                     .map_err(|e| format!("Invalid package version. {e}"))?;
@@ -603,7 +606,7 @@ impl Catalog {
                     let _ = write(&manifest, Some(&current), Some(&previous));
                     return Err(error);
                 }
-                Ok(format!("{owner} is now at version {next}"))
+                Ok(format!("{owner} is at version {next} now."))
             }
             Action::Pack(name) => {
                 let dir = owner_dir(project, name)?;
@@ -636,7 +639,7 @@ impl Catalog {
                         format!("{file}-{n}.tgz")
                     });
                     match fs::hard_link(&archive, &target) {
-                        Ok(()) => return Ok(format!("Exported {}", target.display())),
+                        Ok(()) => return Ok(format!("Exported to {}.", target.display())),
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                         Err(e) => return Err(e.to_string()),
                     }
@@ -644,7 +647,8 @@ impl Catalog {
                 unreachable!()
             }
             Action::Publish(name) => {
-                run(owner_dir(project, name)?, &["publish", "--ignore-scripts"])
+                run(owner_dir(project, name)?, &["publish", "--ignore-scripts"])?;
+                Ok(format!("Published {name}."))
             }
             Action::Move { kind, target } => self.move_node(kind, target),
         }

@@ -46,7 +46,7 @@ const panel = (height, paint) => ui.fixed(pane, height, instruments.face(pane, h
 
 export default {
   name: "Render",
-  description: "Draw meshes through a camera, with light and shade, as a picture with a depth map and an object map",
+  description: "Draw meshes, dots and lines through a camera, with light and shade, as a picture with a depth map and an object map",
   tags: ["3d", "draw", "picture", "image", "mesh", "surface", "shade", "shading", "light", "lighting", "lamp", "depth",
     "depth map", "occlusion", "antialiasing", "anti-aliasing", "aa", "camera", "scene", "view", "raster"],
   accent: "#8fd0c0",

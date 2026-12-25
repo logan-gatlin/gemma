@@ -43,6 +43,7 @@ function arrived(objects) {
   });
 }
 
+const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
 export function paint(camera, size, things, lamps, shader) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth));
@@ -56,8 +57,8 @@ export function paint(camera, size, things, lamps, shader) {
     ...shared, images, targets: { image: "rgba16f" }, gather, sheet: 0, samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
       ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art, part.around]),
-      ...(!part.clear && { solid: part.cut ? "gemmaPaintCut" : "gemmaPaint" }),
-      ...((part.faint || part.soft && part.art) && { layer: "gemmaLay" }),
+      ...(!part.clear && { solid: stageOf(part, "gemmaPaint") }),
+      ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),
     codes: codes.map(code => shaded(program(code))),
     own: shaders.map(({ numbers, images, lists }) =>
@@ -67,7 +68,7 @@ export function paint(camera, size, things, lamps, shader) {
   const maps = () => draw({
     ...shared, images: solids.map(({ art }) => art), targets: { depth: "r32f", ids: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
-    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.cut ? "gemmaMeasureCut" : "gemmaMeasure" })),
+    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: stageOf(part, "gemmaMeasure") })),
   });
   return { image, maps };
 }

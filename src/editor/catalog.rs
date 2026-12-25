@@ -239,7 +239,7 @@ impl NodeKind {
     }
 }
 
-pub(super) type SearchRank = [bool; 8];
+pub(super) type SearchRank = [bool; 9];
 
 pub(super) struct Search {
     words: Vec<String>,
@@ -258,6 +258,19 @@ fn search_key(text: &str, joined: bool) -> String {
     } else {
         key
     }
+}
+
+fn begins(text: &str, word: &str) -> bool {
+    let mut last = ' ';
+    text.char_indices().any(|(at, c)| {
+        let first = !last.is_alphanumeric() || last.is_lowercase() && c.is_uppercase();
+        last = c;
+        first && search_key(&text[at..], true).starts_with(word)
+    })
+}
+
+fn holds(text: &str, word: &str) -> bool {
+    search_key(text, true).contains(word)
 }
 
 impl Search {
@@ -279,58 +292,69 @@ impl Search {
     }
 
     pub fn rank_saved(&self, saved: &Saved, node: &str, by_node: bool) -> Option<SearchRank> {
-        let [name, node] = [&saved.name, node].map(|text| search_key(text, true));
-        let about = search_key(&saved.about, false);
-        let tags = saved.tags.iter().map(|tag| search_key(tag, true));
-        let tags: Vec<_> = tags.collect();
-        let named = |word: &String| name.contains(word);
-        let tagged = |word: &String| tags.iter().any(|tag| tag.contains(word));
-        let own = |word: &String| named(word) || about.contains(word) || tagged(word);
-        let words = || self.words.iter();
-        let whole = words().all(|word| own(word) || node.contains(word));
-        (whole && (by_node || words().any(own))).then(|| {
+        let name = search_key(&saved.name, true);
+        let inside = self.inside(|word, has| {
+            let mut fields = [&*saved.name, &saved.about].into_iter();
+            let mut tags = saved.tags.iter();
+            let own = fields.any(|text| has(text, word)) || tags.any(|tag| has(tag, word));
+            (own || has(node, word)).then_some(own)
+        });
+        let inside = inside.filter(|(_, own)| by_node || *own);
+        let mut tags = saved.tags.iter().map(|tag| search_key(tag, true));
+        inside.map(|(inside, _)| {
             [
+                inside,
                 name != self.joined,
                 true,
                 true,
-                !words().all(named),
+                !self.words.iter().all(|word| name.contains(word)),
                 !name.starts_with(&self.joined),
                 !name.contains(&self.joined),
-                !tags.contains(&self.joined),
+                !tags.any(|tag| tag == self.joined),
                 true,
             ]
         })
     }
 
+    fn inside(
+        &self,
+        hit: impl Fn(&str, fn(&str, &str) -> bool) -> Option<bool>,
+    ) -> Option<(bool, bool)> {
+        [begins, holds]
+            .into_iter()
+            .enumerate()
+            .find_map(|(at, has)| {
+                let mut hits = self.words.iter().map(|word| hit(word, has));
+                let own = hits.try_fold(false, |own, hit| Some(own | hit?));
+                own.map(|own| (at > 0, own))
+            })
+    }
+
     pub fn rank(&self, kind: &NodeKind, shelf: &str) -> Option<SearchRank> {
         if self.words.is_empty() {
-            return Some([false; 8]);
+            return Some([false; 9]);
         }
         let meta = &kind.metadata;
         let name = search_key(&meta.name, true);
         let origin = search_key(&kind.stem, true);
+        let (inside, _) = self.inside(|word, has| {
+            let fields = [&*meta.name, &kind.stem, shelf, &meta.description];
+            let mut fields = fields.into_iter().chain(meta.tags.iter().map(|tag| &**tag));
+            fields.any(|field| has(field, word)).then_some(true)
+        })?;
         let shelf = search_key(shelf, true);
         let description = search_key(&meta.description, false);
-        let tags = meta.tags.iter().map(|tag| search_key(tag, true));
-        let tags: Vec<_> = tags.collect();
-        let matches = self.words.iter().all(|word| {
-            [&name, &origin, &shelf, &description]
-                .into_iter()
-                .chain(&tags)
-                .any(|field| field.contains(word))
-        });
-        if !matches {
-            return None;
-        }
+        let mut tags = meta.tags.iter().map(|tag| search_key(tag, true));
         let (package, id) = split(&origin);
         Some([
+            inside,
             name != self.joined,
             shelf != self.joined && package != self.joined,
             id != self.joined,
             !self.words.iter().all(|word| name.contains(word)),
             !name.starts_with(&self.joined),
             !name.contains(&self.joined),
-            !tags.contains(&self.joined),
+            !tags.any(|tag| tag == self.joined),
             !description.contains(&self.phrase),
         ])
     }
@@ -941,7 +965,7 @@ impl Catalog {
                     return Ok(Some(rewrite(path.clone(), dest)));
                 };
                 if !self.sources.writable(&entry.stem) {
-                    return Err("Fork this package to edit it.".into());
+                    return Err("Make a copy of this package to edit it.".into());
                 }
                 (Some(kind.clone()), expected)
             }

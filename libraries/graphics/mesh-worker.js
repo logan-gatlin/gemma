@@ -1,4 +1,4 @@
-const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float32", 4], ["float32x3", 12]], tints = 4;
+const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float32", 4], ["float32x3", 12]], tints = 4, wires = 6;
 const [node, least, most] = [16, 2 ** 18, 2 ** 23], format = "depth32float";
 const { ceil, log2, max, min } = Math, kits = new WeakMap(), serials = new WeakMap();
 let serial = 0, room = least;
@@ -11,14 +11,14 @@ function kitOf({ device, flags, smoothly }) {
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
       { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }),
-    skin: layout({ texture: {} }, { texture: {} }, { visibility: VERTEX, ...read }),
+    skin: layout({ texture: {} }, { texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     gather: layout(read, read, { texture: { sampleType: "unfilterable-float", multisampled: true } }),
     samplers: [smoothly, device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
     tiled: device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" }),
     open: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView(),
     zeros: device.createBuffer({ size: 16, usage: usage.VERTEX }),
-    ones: device.createBuffer({ size: 16, usage: usage.VERTEX | usage.COPY_DST }),
+    ones: device.createBuffer({ size: 16, usage: usage.VERTEX | usage.STORAGE | usage.COPY_DST }),
     still: device.createBuffer({ size: 80, usage: usage.STORAGE | usage.COPY_DST }),
     order: null,
     owns: new Map(),
@@ -93,7 +93,8 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     }
     return views;
   }
-  const skinOf = async (places, spots) => group(kit.skin, [...await viewsOf(places), { buffer: spots ? stored(spots) : kit.still }]);
+  const skinOf = async ({ images, spots, wires: given = Array(wires).fill(null) }) =>
+    group(kit.skin, [...await viewsOf(images), { buffer: spots ? stored(spots) : kit.still }, ...given.map(id => ({ buffer: id ? stored(id) : kit.ones }))]);
   const owns = [];
   for (const own of job.own)
     owns.push(group(kit.ownOf(own), [await numbers(batch, own.numbers), ...await viewsOf(own.images), ...own.lists.map(id => ({ buffer: stored(id) }))]));
@@ -101,10 +102,10 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     const steps = [];
     for (const part of parts) {
       if (!(stage in part)) continue;
-      const skin = [part.spots, ...part.images].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, part.copied, ...part.columns.map(Boolean)].join();
-      if (!skins.has(skin)) skins.set(skin, await skinOf(part.images, part.spots));
+      const skin = [part.spots, ...part.images, ...part.wires ?? []].join(), pipe = [part.code, stage, part.vertex, part[stage], part.wide, part.copied, ...part.columns.map(Boolean)].join();
+      if (!skins.has(skin)) skins.set(skin, await skinOf(part));
       if (!pipes.has(pipe)) pipes.set(pipe, await pipeOf(part, modules[part.code], part[stage], stage === "layer"));
-      steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], pipe: pipes.get(pipe),
+      steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], args: part.args && stored(part.args), pipe: pipes.get(pipe),
         buffers: part.columns.map((id, i) => id ? stored(id) : i === tints || part.each ? kit.ones : kit.zeros) });
     }
     return steps;
@@ -119,13 +120,14 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
       if (area) pass.setViewport(...area, 0, 1);
       pass.setScissorRect(...(area ?? [x, y, w, h]));
       let last;
-      for (const { pipe, skin, own, buffers, count, instances, first, copied } of steps) {
+      for (const { pipe, skin, own, args, buffers, count, instances, first, copied } of steps) {
         if (pipe !== last) pass.setPipeline(last = pipe);
         pass.setBindGroup(1, skin);
         if (own) pass.setBindGroup(2, own);
         buffers.forEach((buffer, i) => pass.setVertexBuffer(i, buffer));
         pass.setVertexBuffer(columns.length, order, copied ? 4 * first : 0);
-        pass.draw(count, instances, 0, copied ? 0 : first);
+        if (args) pass.drawIndirect(args, 0);
+        else pass.draw(count, instances, 0, copied ? 0 : first);
       }
     }
     pass.end();

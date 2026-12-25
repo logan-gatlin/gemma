@@ -1,5 +1,6 @@
 use super::*;
 
+const HINT: &str = "New node and packages";
 const END: f32 = ADD_INSET + ADD_SIZE + 16.;
 
 impl Editor {
@@ -21,7 +22,7 @@ impl Editor {
                     .gap(px(14.))
                     .children(self.words(cx)),
             )
-            .child(self.menu_button(cx))
+            .child(self.more_button("library-menu", HINT, || Whose::Library, cx))
     }
 
     fn tray_search(&self, live: bool, cx: &Context<Self>) -> Div {
@@ -37,7 +38,13 @@ impl Editor {
         cx.notify();
     }
 
-    fn menu_button(&self, cx: &Context<Self>) -> Div {
+    pub(in crate::editor::view) fn more_button(
+        &self,
+        id: &'static str,
+        hint: &'static str,
+        whose: impl Fn() -> Whose + 'static,
+        cx: &Context<Self>,
+    ) -> Div {
         row()
             .absolute()
             .right(px(ADD_INSET))
@@ -50,16 +57,15 @@ impl Editor {
             .child(symbol("more.svg", px(18.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
-                let hint = "New node and packages";
-                s.child(controls::full_label(area, "library-menu".into(), hint))
+                s.child(controls::full_label(area, id.into(), hint))
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
+                cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     let right = this.tray.space.width - FRONT - ADD_INSET;
                     let at = pos(right - menu::WIDTH, ADD_INSET + ADD_SIZE + 7.);
-                    this.open_choices(Whose::Library, at, window, cx);
+                    this.open_choices(whose(), at, window, cx);
                 }),
             )
     }

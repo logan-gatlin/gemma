@@ -4,6 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const STUCK: &str = "It could not come back from the trash.";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trashed {
     from: PathBuf,
@@ -52,7 +54,7 @@ impl Trashed {
             heir,
             manifest,
         } = self;
-        fs::symlink_metadata(&to)?;
+        fs::symlink_metadata(&to).map_err(plain("It is no longer in the trash."))?;
         if let Some(heir) = heir {
             discard(&heir)?;
         }
@@ -60,8 +62,9 @@ impl Trashed {
             let reason = "Something else has its place now. It stays in the trash.";
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, reason));
         }
-        fs::create_dir_all(from.parent().unwrap_or(&from))?;
-        fs::rename(&to, &from)?;
+        fs::create_dir_all(from.parent().unwrap_or(&from))
+            .and_then(|()| fs::rename(&to, &from))
+            .map_err(plain(STUCK))?;
         if let Some(Manifest {
             path,
             before,
@@ -69,8 +72,8 @@ impl Trashed {
         }) = manifest
             && let Err(error) = packages::write(&path, Some(&after), Some(&before))
         {
-            fs::rename(&from, &to)?;
-            return Err(error);
+            fs::rename(&from, &to).map_err(plain(STUCK))?;
+            return Err(plain(STUCK)(error));
         }
         #[cfg(target_os = "linux")]
         if let (Some(bin), Some(name)) = (to.parent().and_then(Path::parent), to.file_name()) {
@@ -79,6 +82,13 @@ impl Trashed {
             let _ = fs::remove_file(bin.join("info").join(name));
         }
         Ok(())
+    }
+}
+
+fn plain(text: &'static str) -> impl Fn(io::Error) -> io::Error {
+    move |error| {
+        eprintln!("Gemma: {text} {error}");
+        io::Error::new(error.kind(), text)
     }
 }
 
@@ -91,8 +101,7 @@ pub fn discard(path: &Path) -> io::Result<Option<Trashed>> {
     } else {
         trash(path)
     };
-    let place = place
-        .map_err(|error| io::Error::other(format!("It could not go to the trash. {error}")))?;
+    let place = place.map_err(plain("It could not go to the trash."))?;
     Ok(place.filter(|to| to != path && to.exists()).map(|to| {
         let from = path.to_owned();
         Trashed {

@@ -419,14 +419,7 @@ impl Editor {
         )
     }
 
-    fn blank(
-        &self,
-        card: CardData<'_>,
-        widget: &Widget,
-        layout: &WidgetLayout,
-        path: &str,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn blank(&self, card: CardData<'_>, widget: &Widget, layout: &WidgetLayout) -> Div {
         use Widget::*;
         let scale = self.camera.scale();
         let bounds = Bounds::new(
@@ -436,14 +429,9 @@ impl Editor {
         let area = super::cards::place(div(), bounds);
         match widget {
             Row { children, .. } | Column { children, .. } => {
-                area.children(children.iter().zip(&layout.children).enumerate().map(
-                    |(i, (child, rect))| {
-                        let path = format!("{path}.{i}");
-                        self.blank(card, child.content(), rect, &path, cx)
-                    },
-                ))
+                let parts = children.iter().zip(&layout.children);
+                area.children(parts.map(|(child, rect)| self.blank(card, child.content(), rect)))
             }
-            Legend { .. } => self.widget(card, widget, layout, path, cx),
             Surface(s) if s.root.empty() => area,
             _ => {
                 let key = widget.binding();
@@ -463,7 +451,7 @@ impl Editor {
     ) -> Div {
         use Widget::*;
         if widget.unused(card.spec) {
-            return self.blank(card, widget.content(), layout, path, cx);
+            return self.blank(card, widget.content(), layout);
         }
         let display = card.display.expect("widget has a display");
         let scale = self.camera.scale();
@@ -514,11 +502,6 @@ impl Editor {
                 page,
                 cx,
             ),
-            Legend { text } => row().justify_center().child(
-                field_name(layout.short_label.as_deref().unwrap_or(text), scale)
-                    .min_w_0()
-                    .truncate(),
-            ),
         };
         let label = field_label(widget);
         let content = if let Some(label) = label {
@@ -537,7 +520,7 @@ impl Editor {
             content
         };
         let interactive = !matches!(widget,Surface(s) if !s.root.interactive())
-            && !matches!(widget, Row { .. } | Column { .. } | Legend { .. });
+            && !matches!(widget, Row { .. } | Column { .. });
         let id = card.id.to_string();
         let mut element = column()
             .absolute()
@@ -549,10 +532,7 @@ impl Editor {
         if layout.clipped_label
             && self.drag.is_none()
             && self.wire_source.is_none()
-            && let Some(text) = (match widget {
-                Legend { text } => Some(text.as_str()),
-                _ => field_label(widget),
-            })
+            && let Some(text) = field_label(widget)
         {
             let width = layout.label_width.unwrap_or(bounds.size.width);
             let area =

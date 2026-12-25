@@ -76,27 +76,25 @@ impl Editor {
         self.tray.lead = Some(kind.clone());
         self.tray.unfolded = Some(kind);
         self.tray.outdate();
-        self.picker = Some(Picker::Add {
-            aim: Some(self.pointer),
-        });
+        let aim = Some(self.pointer);
+        self.picker.get_or_insert(Picker::Add { aim });
         self.focus_picker(window, cx);
         self.rescan_stash(cx);
     }
 
-    pub(super) fn thing(&self, spot: &Spot) -> Option<Thing> {
+    pub(super) fn thing(spot: &Spot) -> Thing {
         match &spot.ware {
-            Some(ware) => (!ware.saved.shipped).then(|| Thing::Saved(ware.saved.clone())),
-            None => self
-                .owns(&spot.kind)
-                .then(|| Thing::Node(spot.kind.clone())),
+            Some(ware) => Thing::Saved(ware.saved.clone()),
+            None => Thing::Node(spot.kind.clone()),
         }
     }
 
-    pub(super) fn lifted_thing(&self) -> Option<(Thing, Pos)> {
+    pub(super) fn lifted_own(&self) -> Option<(Thing, Pos)> {
         let spot = self.tray.spot()?;
+        let thing = Some(Self::thing(spot)).filter(|thing| self.owns_thing(thing))?;
         let bounds = self.tray.drawn.get(&spot.key);
         let at = bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.));
-        Some((self.thing(spot)?, at))
+        Some((thing, at))
     }
 
     pub(in crate::editor::view) fn photo_room(&self, window: &Window) -> (u32, u32) {

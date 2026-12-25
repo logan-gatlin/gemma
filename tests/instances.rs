@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{graphics, library_node};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -44,6 +44,7 @@ async fn probe(code: &str) -> Value {
         import distribute from "{ROOT}/libraries/scene/distribute.js";
         import instance from "{ROOT}/libraries/scene/instance.js";
         import pose from "{ROOT}/libraries/scene/pose.js";
+        import {{ connected }} from "{ROOT}/libraries/scene/connect.js";
         import mesh from "{ROOT}/libraries/scene/mesh.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
@@ -387,6 +388,31 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 }
 
 #[tokio::test]
+async fn near_points_are_joined_once_and_only_within_the_distance() {
+    probe(
+        r#"
+        const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;
+        const { links } = connected(points, { mode: "Near", distance, width: 1 }).lines, [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
+        const found = new Map();
+        for (let i = 0; i < links.length; i++) if (one[i] !== two[i]) {
+            const key = min(one[i], two[i]) + "," + max(one[i], two[i]);
+            expect(!found.has(key), key);
+            found.set(key, opacity[i]);
+        }
+        let count = 0;
+        for (let i = 0; i < 900; i++) for (let j = i + 1; j < 900; j++) {
+            const far = hypot(...minus(points[i], points[j]));
+            if (abs(far - distance) < 1e-3) continue;
+            expect((far < distance) === found.has(i + "," + j), i, j, far);
+            if (far < distance) count++, expect(abs(found.get(i + "," + j) - (1 - far / distance)) < 1e-4, i, j);
+        }
+        expect(count > 500, count);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
     probe(
         r#"
@@ -623,6 +649,30 @@ async fn objects_are_copied_and_moved_as_one_thing() {
             });
             expect(copies[0].name === "post" && copies[0].material === material && !copies[0].placement, copies[0]);
         }
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn copied_dots_and_lines_keep_their_size_and_mix_their_color() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        r#"
+        const { createPoints, number, vector } = types, type = { position: vector(3), scale: vector(3), color: vector(4), opacity: number() };
+        const geometry = createPoints(type, { position: [1, 0, 0, 0, 2, 0], scale: [4, 1, 1, 1, 1, 1], color: [1, 0, 0, 1, 0, 0, 0, 0], opacity: [0.5, 1] });
+        const elements = [{ position: [10, 0, 0], rotation: [0, 0, 90], scale: 2, color: [0, 0, 1, 0.5] }, { position: [0, 0, 5], opacity: 0.5 }];
+        const copies = spread({ original: { geometry }, elements }).geometry, read = name => [...readBuffer(copies, name)];
+        expect(near(read("position"), [10, 2, 0, 6, 0, 0, 1, 0, 5, 0, 2, 5], 1e-5), read("position"));
+        expect(near(read("scale"), [4, 2, 2, 1], 1e-5), read("scale"));
+        expect(near(read("color"), [0.5, 0, 0.5, 1, 0.5, 0.5, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1], 1e-5), read("color"));
+        expect(near(read("opacity"), [0.5, 1, 0.25, 0.5], 1e-5), read("opacity"));
+        const links = createPoints({ from: number(), to: number() }, { from: [0, 1, 0], to: [1, 1, 7] });
+        const lines = spread({ original: { points: geometry, links, width: 3 }, elements }), ends = name => [...readBuffer(lines.links, name)];
+        expect(lines.width === 3 && near(readBuffer(lines.points, "scale"), read("scale")), lines.width);
+        expect(near(ends("from"), [0, 1, -1, 2, 3, -1]) && near(ends("to"), [1, 1, -1, 3, 3, -1]), ends("from"), ends("to"));
         "#,
     )
     .await;

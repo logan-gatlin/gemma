@@ -2,7 +2,7 @@ use super::*;
 use crate::editor::{
     files::{Operation, Outcome},
     projects::{self, home},
-    view::{menu::Whose, stash::Thing},
+    view::{menu::Whose, stash::Thing, wall::Escape},
 };
 
 impl Editor {
@@ -361,10 +361,17 @@ impl Editor {
         if !self.file_bar.read(cx).browsing() {
             return true;
         }
-        if !matches!(key, "enter" | "return" | "f2" | "f10" | "menu") {
+        if !matches!(key, "escape" | "enter" | "return" | "f2" | "f10" | "menu") {
             return false;
         }
-        if self.held_key.repeats {
+        if key == "escape" {
+            let gallery = self.gallery.clone();
+            match gallery.read(cx).escape(self.held_key.repeats, cx) {
+                Escape::Stay => {}
+                Escape::Clear => gallery.update(cx, |gallery, cx| gallery.clear(window, cx)),
+                Escape::Close => self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx)),
+            }
+        } else if self.held_key.repeats {
         } else if matches!(key, "enter" | "return") {
             self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
         } else if let Some((path, at)) = self.gallery.read(cx).chosen() {

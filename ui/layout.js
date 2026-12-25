@@ -41,11 +41,6 @@ function ports(widget, ends) {
   return { ...ends, type: "ports", widget };
 }
 
-function legend(label) {
-  if (typeof label !== "string" || !label.trim()) throw TypeError("Expected a nonempty legend");
-  return { type: "legend", text: label };
-}
-
 const given = options => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 function named(key) {
   if (typeof key !== "string" || !key) throw TypeError("Expected a binding name");
@@ -130,7 +125,7 @@ const ui = (() => {
     },
     textEditor: bind("textEditor"),
     textLine: (key, { press, hint = press ? "From the project folder" : "", ...look } = {}) => ({ ...look, type: "textLine", binding: named(key), hint, ...(press && { press }) }),
-    ports, legend,
+    ports,
     vector: (key, labels, { path = [], from = [], used = labels.length, ...look } = {}) =>
       ports(group("row", labels.map((label, i) => ui.number(key, { ...look, path: [...path, i], from: from[i], label, unused: i >= used })), { gap: "joined" }), { input: key }),
     row: (children, options) => group("row", children, options),

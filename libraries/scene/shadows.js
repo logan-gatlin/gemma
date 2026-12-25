@@ -27,8 +27,8 @@ function viewsOf(lamp, center, radius, size) {
 export const sceneView = (matrix, camera, count, { width, height }, far = camera.far) => Float32Array.of(
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far);
 
-export const drawn = ({ vertex, columns, width, count, instances, first, spots, each }) =>
-  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, copied: !!spots || each });
+export const drawn = ({ vertex, columns, width, count, instances, first, spots, each, wires, args }) =>
+  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, wires, args, copied: !!(spots || each) });
 
 function cast(objects, { parts, things, low, high }, lamps, eye) {
   const center = plus(eye, mix(low, high, 0.5)), radius = max(0.1, hypot(...minus(high, low)) / 2);
@@ -40,14 +40,14 @@ function cast(objects, { parts, things, low, high }, lamps, eye) {
   const { shadows } = draw({
     ...sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [],
     images: parts.map(part => part.art), views: views.map(({ camera, near, far, area }) =>
-      ({ area, values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, sheet) })),
-    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.cut ? "gemmaCast" : null })),
+      ({ area, values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, { width: size, height: size }) })),
+    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
   });
   return { objects, lamps, views, shadows };
 }
 
 function castFor(objects, scene, lamps, eye) {
-  const key = scene.parts[0].columns.position, known = cache.get(key) ?? [], told = JSON.stringify(lamps);
+  const [{ columns, wires }] = scene.parts, key = columns.position ?? wires[0], known = cache.get(key) ?? [], told = JSON.stringify(lamps);
   let found = known.find(entry => entry.told === told && entry.guessed === scene.guessed && entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i])));
   if (!found) cache.set(key, [found = { told, guessed: scene.guessed, ...cast(objects, scene, lamps, eye) }, ...known.slice(0, 3)]);
   return found;

@@ -220,9 +220,6 @@ pub enum Widget {
         #[serde(default)]
         help: Vec<(String, String)>,
     },
-    Legend {
-        text: String,
-    },
     Ports {
         widget: Box<Widget>,
         input: Option<String>,

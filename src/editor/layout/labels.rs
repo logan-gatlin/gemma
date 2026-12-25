@@ -253,61 +253,52 @@ impl WidgetLayout {
     }
 }
 
-impl Measure<'_> {
-    pub(super) fn align_columns(&self, widgets: &[Widget], cells: &mut [WidgetLayout]) {
-        type Columns<'a> = HashMap<Pixels, Vec<(Option<&'a str>, &'a mut WidgetLayout)>>;
-        fn collect<'a>(
-            measure: &Measure<'_>,
-            widgets: &'a [Widget],
-            cells: &'a mut [WidgetLayout],
-            left: Pixels,
-            columns: &mut Columns<'a>,
-        ) {
-            for (widget, cell) in widgets.iter().zip(cells) {
-                let x = left + cell.bounds.left();
-                let width = cell.bounds.size.width;
-                cell.short_label = match widget.content() {
-                    Widget::Legend { text } => measure.shortened(text, width, Type::Legend),
-                    _ => None,
-                };
-                cell.clipped_label = cell.short_label.is_some();
-                match widget.content() {
-                    Widget::Column { children, .. } | Widget::Row { children, .. } => {
-                        collect(measure, children, &mut cell.children, x, columns);
-                    }
-                    field if cell.label_width.is_some_and(|w| w <= px(MAX_INLINE)) => {
-                        columns
-                            .entry(x)
-                            .or_default()
-                            .push((field_label(field), cell));
-                    }
-                    _ => {}
+pub(super) fn align_columns(widgets: &[Widget], cells: &mut [WidgetLayout]) {
+    type Columns<'a> = HashMap<Pixels, Vec<(Option<&'a str>, &'a mut WidgetLayout)>>;
+    fn collect<'a>(
+        widgets: &'a [Widget],
+        cells: &'a mut [WidgetLayout],
+        left: Pixels,
+        columns: &mut Columns<'a>,
+    ) {
+        for (widget, cell) in widgets.iter().zip(cells) {
+            let x = left + cell.bounds.left();
+            match widget.content() {
+                Widget::Column { children, .. } | Widget::Row { children, .. } => {
+                    collect(children, &mut cell.children, x, columns);
                 }
+                field if cell.label_width.is_some_and(|w| w <= px(MAX_INLINE)) => {
+                    columns
+                        .entry(x)
+                        .or_default()
+                        .push((field_label(field), cell));
+                }
+                _ => {}
             }
         }
-        let mut columns = Columns::new();
-        collect(self, widgets, cells, px(0.), &mut columns);
-        for mut column in columns.into_values() {
-            let room = column.iter().fold(px(MAX_INLINE), |room, (_, cell)| {
-                room.min(cell.bounds.size.width - cell.min_value - px(TIGHT_GAP))
-            });
-            for (label, cell) in &mut column {
-                if let Some(text) = label
-                    && cell.label_width.is_some_and(|w| w > room)
-                {
-                    cell.caption = Some(single_line(text).into_owned());
-                    cell.label_width = None;
-                }
+    }
+    let mut columns = Columns::new();
+    collect(widgets, cells, px(0.), &mut columns);
+    for mut column in columns.into_values() {
+        let room = column.iter().fold(px(MAX_INLINE), |room, (_, cell)| {
+            room.min(cell.bounds.size.width - cell.min_value - px(TIGHT_GAP))
+        });
+        for (label, cell) in &mut column {
+            if let Some(text) = label
+                && cell.label_width.is_some_and(|w| w > room)
+            {
+                cell.caption = Some(single_line(text).into_owned());
+                cell.label_width = None;
             }
-            let fits = |w: &Pixels| *w <= room;
-            let width = column
-                .iter()
-                .filter_map(|(_, cell)| cell.label_width.filter(fits))
-                .max();
-            for (_, cell) in column {
-                if cell.label_width.as_ref().is_some_and(fits) {
-                    cell.label_width = width;
-                }
+        }
+        let fits = |w: &Pixels| *w <= room;
+        let width = column
+            .iter()
+            .filter_map(|(_, cell)| cell.label_width.filter(fits))
+            .max();
+        for (_, cell) in column {
+            if cell.label_width.as_ref().is_some_and(fits) {
+                cell.label_width = width;
             }
         }
     }

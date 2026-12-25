@@ -1,0 +1,32 @@
+{
+  "main": "shader",
+  "node": "Shader",
+  "about": "Draw a list of numbers as bars. Low and High are the numbers at the bottom and the top",
+  "tags": [
+    "chart",
+    "graph",
+    "plot",
+    "diagram",
+    "bars",
+    "columns",
+    "data",
+    "statistics",
+    "histogram",
+    "equalizer",
+    "list"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Bar Chart;\ninput values: array<f32>;\ninput low: f32 = 0;\ninput high: f32 = 100;\ninput gap: f32 = 0.2, 0 to 0.95 %;\ninput ink: color = #61e3c2;\n\nfn draw(at: vec2f) -> vec4f {\n  let count = f32(valuesCount);\n  let wide = size.x / max(count, 1);\n  let i = floor(at.x / wide);\n  if (i >= count || high == low) { return vec4f(0); }\n  let ends = saturate((vec2f(0, values[i32(i)]) - low) / (high - low)) * size.y;\n  let y = size.y - at.y;\n  let across = saturate(0.5 * wide * (1 - gap) - abs(at.x - (i + 0.5) * wide) + 0.5);\n  let up = saturate(y - min(ends.x, ends.y) + 0.5) * saturate(max(ends.x, ends.y) - y + 0.5);\n  return ink * across * up;\n}"
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

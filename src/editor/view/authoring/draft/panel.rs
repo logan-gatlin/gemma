@@ -121,9 +121,10 @@ impl Draft {
             Destination::Text(_) => (self.title.field.clone().unwrap_or_default(), "Apply"),
         };
         let (caption, color) = match &self.disk {
-            _ if !self.writable() && !["", SHELF].contains(&owner) => {
-                ("Read only · Fork in Packages to edit".into(), MUTED)
-            }
+            _ if !self.writable() && !["", SHELF].contains(&owner) => (
+                "Read only · To edit it, copy its package in Packages".into(),
+                MUTED,
+            ),
             _ if !self.writable() => ("Read only".into(), MUTED),
             Disk::Same => (caption, MUTED),
             Disk::Changed(_) => ("Changed on disk".into(), AMBER),

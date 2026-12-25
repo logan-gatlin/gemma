@@ -227,8 +227,6 @@ fn changing_a_sample_or_a_key_color_keeps_the_card_but_changing_a_caption_remeas
     current["label"] = json!("Mode");
     current["keys"]["labels"][0] = json!("Different");
     assert!(!original.same_layout(&widget(current)));
-    let legend = |name: &str| widget(json!({"type":"legend","text":name}));
-    assert!(!legend("A").same_layout(&legend("BBBB")));
 }
 
 #[tokio::test]
@@ -307,22 +305,12 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
         "Filter output…"
     );
     let long = "W".repeat(120);
-    let form = card(
-        &long,
-        json!([
-            {"type":"legend","text":long},
-            field(&long)
-        ]),
-    );
-    for short in [
-        form.short_title.as_ref(),
-        form.widgets[0].short_label.as_ref(),
-        form.widgets[1].caption.as_ref(),
-    ] {
+    let form = card(&long, json!([field(&long)]));
+    for short in [form.short_title.as_ref(), form.widgets[0].caption.as_ref()] {
         assert!(short.unwrap().ends_with('…'));
     }
-    assert_eq!(form.widgets[1].caption.as_ref().unwrap().lines().count(), 3);
-    assert!(form.widgets.iter().all(|item| item.clipped_label));
+    assert_eq!(form.widgets[0].caption.as_ref().unwrap().lines().count(), 3);
+    assert!(form.widgets[0].clipped_label);
 }
 
 #[test]

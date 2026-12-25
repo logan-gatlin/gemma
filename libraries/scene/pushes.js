@@ -1,6 +1,7 @@
 import { light } from "@gemma/core";
 import { computeColumns, pack } from "@gemma/graphics/pass.js";
 import { language, startsOf } from "@gemma/graphics/program.js";
+import { bindings } from "./on-card.js";
 import { once } from "./surface.js";
 
 const { ceil, max, min } = Math, group = 256, wide = 5;
@@ -50,8 +51,6 @@ export function pushed(position, motion, forces, count, seconds) {
   }).motion, motion);
 }
 
-const bindings = (tables, columns) => [...tables.map(name => `var<storage, read> ${name}`), ...columns.map(name => `var<storage, read_write> ${name}`)]
-  .map((text, i) => `@group(0) @binding(${i + 1}) ${text}: array<f32>;`).join("\n");
 const moving = `struct Settings { count: f32, kept: f32, gone: f32, step: f32 }
 @group(0) @binding(0) var<uniform> settings: Settings;
 ${bindings(["places", "motions", "shifts", "births"], ["position", "motion"])}

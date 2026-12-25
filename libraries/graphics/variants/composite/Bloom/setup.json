@@ -1,0 +1,80 @@
+{
+  "main": "composite",
+  "node": "Composite",
+  "about": "Let bright parts glow. Wire a picture to Bright Parts",
+  "tags": [
+    "glow",
+    "halation",
+    "light",
+    "neon",
+    "highlights",
+    "lens",
+    "shine"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "composite",
+          "kind": "@gemma/graphics#composite",
+          "config": {
+            "mode": "Add"
+          }
+        },
+        {
+          "id": "blur",
+          "kind": "@gemma/graphics#blur",
+          "config": {
+            "radius": 40
+          }
+        },
+        {
+          "id": "shader",
+          "kind": "@gemma/graphics#shader",
+          "config": {
+            "source": "name Bright Parts;\ninput image: picture;\ninput threshold: f32 = 0.6, 0 to 1 %;\ninput strength: f32 = 2, 0 to 10;\noutput original: picture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  original = c;\n  let bright = toScreen(vec4f(vec3f(brightnessOf(c)), c.a)).r;\n  return c * strength * smoothstep(threshold - 0.1, threshold + 0.1, bright);\n}"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "shader",
+            "port": "original"
+          },
+          "to": {
+            "node": "composite",
+            "port": "background"
+          }
+        },
+        {
+          "from": {
+            "node": "shader",
+            "port": "image"
+          },
+          "to": {
+            "node": "blur",
+            "port": "image"
+          }
+        },
+        {
+          "from": {
+            "node": "blur",
+            "port": "image"
+          },
+          "to": {
+            "node": "composite",
+            "port": "foreground"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "composite": [0, 0],
+        "blur": [-506, -132],
+        "shader": [-1012, 0]
+      }
+    }
+  }
+}

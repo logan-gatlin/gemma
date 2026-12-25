@@ -461,9 +461,9 @@ export function compute({ width, height, code, buffers = [], targets, images = [
 }
 
 export function draw({ width, height, targets, images = [], tables, parts, own = [], previews, ...job }) {
-  const columns = [...parts.flatMap(part => [...part.columns, part.spots]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
+  const columns = [...parts.flatMap(part => [...part.columns, part.spots, part.args, ...part.wires ?? []]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
   return outputs(width, height, {
-    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), spots: idOf(part.spots) })),
+    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), spots: idOf(part.spots), args: idOf(part.args), ...(part.wires && { wires: part.wires.map(idOf) }) })),
     own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
   }, images, [...new Set([...tables, ...columns])], targets, previews);
 }

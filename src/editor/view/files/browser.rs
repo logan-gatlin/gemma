@@ -2,7 +2,7 @@ mod folder;
 mod places;
 
 use super::{
-    wall::{self, Shape, Wall, Way, arriving},
+    wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
 use crate::editor::{
@@ -554,7 +554,11 @@ impl Browser {
         match stroke.key.as_str() {
             "enter" | "return" if held => {}
             "enter" | "return" => self.submit(window, cx),
-            "escape" if !self.saves() && !self.text.is_empty() => self.clear(window, cx),
+            "escape" if !self.saves() => match Escape::of(&self.input, held, cx) {
+                Escape::Stay => {}
+                Escape::Clear => self.clear(window, cx),
+                Escape::Close => return false,
+            },
             "backspace" if self.text.is_empty() && !held && !length => self.up(window, cx),
             "up" if stroke.modifiers.alt => self.up(window, cx),
             "h" if command => self.sift(|sieve| sieve.hidden = !sieve.hidden, cx),

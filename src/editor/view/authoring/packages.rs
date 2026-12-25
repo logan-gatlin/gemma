@@ -2,70 +2,91 @@ use super::*;
 use crate::editor::{
     packages::{Action, module_path},
     sources::{editable, split},
+    view::{
+        menu::{Choice, Item, Line, Whose, paragraphs},
+        popup::Face,
+        stash::Thing,
+    },
 };
-
-#[derive(Clone)]
-enum Prompt {
-    Create,
-    Version,
-    Install,
-    Fork,
-    File,
-    Move(String),
-    Confirm(Action),
-}
 
 const LIST: f32 = 224.;
 const LIST_PAD: f32 = 10.;
 const ROW_PAD: f32 = 11.;
+const REVIEW: f32 = 180.;
 
-pub(super) struct Panel {
-    pub open: bool,
-    owner: String,
-    field: Entity<InputState>,
-    prompt: Option<Prompt>,
-    answer: usize,
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::editor::view) enum Want {
+    Package,
+    Copy,
+    Dependency,
+    Version,
+    File,
 }
 
-impl Panel {
-    pub fn new(window: &mut Window, cx: &mut Context<Editor>) -> Self {
-        Self {
-            open: false,
-            owner: String::new(),
-            field: cx.new(|cx| InputState::new(window, cx)),
-            prompt: None,
-            answer: 0,
+impl Want {
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::Package => "@studio/filters",
+            Self::Copy => "Name of your copy",
+            Self::Dependency => "npm name, folder or .tgz",
+            Self::Version => "1.0.0",
+            Self::File => "trig.ts",
+        }
+    }
+
+    pub fn title(self, owner: &str) -> String {
+        match self {
+            Self::Package => "New package".into(),
+            Self::Copy => format!("Copy {owner}"),
+            Self::Dependency if owner.is_empty() => "Add a package".into(),
+            Self::Dependency => format!("Add a package to {owner}"),
+            Self::Version => format!("Version of {owner}"),
+            Self::File => "New file".into(),
+        }
+    }
+
+    pub fn verb(self) -> &'static str {
+        match self {
+            Self::Package | Self::File => "Make",
+            Self::Copy => "Copy",
+            Self::Dependency => "Add",
+            Self::Version => "Set",
         }
     }
 }
 
-fn prompt(text: &str, action: Prompt, cx: &Context<Editor>) -> Div {
-    button(text, false, cx, move |this, window, cx| {
-        this.prompt_package(action.clone(), window, cx)
-    })
-}
-
-fn run(text: &str, action: Action, cx: &Context<Editor>) -> Div {
-    button(text, false, cx, move |this, window, cx| {
-        this.manage(action.clone(), window, cx)
-    })
+#[derive(Default)]
+pub(super) struct Panel {
+    pub open: bool,
+    owner: String,
+    running: Option<Action>,
+    review: Option<String>,
+    report: Option<String>,
 }
 
 fn section(title: &str) -> Div {
-    label(title)
-        .mt(px(10.))
-        .mb(px(3.))
-        .text_size(px(12.))
-        .text_color(rgb(MUTED))
+    muted(title).mt(px(12.)).px(px(ROW_PAD)).text_size(px(12.))
 }
 
 fn item() -> Div {
     row()
         .flex_none()
+        .h(px(32.))
+        .px(px(ROW_PAD))
         .gap(px(9.))
-        .py(px(4.))
-        .border_b_1()
-        .border_color(rgb(EDGE))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .hover(|s| s.bg(rgb(LIT)))
+}
+
+fn menu(row: Div, cx: &Context<Editor>, whose: impl Fn() -> Whose + 'static) -> Div {
+    row.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            this.open_choices(whose(), e.position, window, cx);
+        }),
+    )
 }
 
 impl Editor {
@@ -74,69 +95,98 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.authoring.packages.open = true;
+        self.show_package(String::new(), window, cx);
+    }
+
+    fn show_package(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         let state = &mut self.authoring.packages;
-        state.open = true;
-        state.prompt = None;
-        let project = &self.worker.snapshot.project;
-        if !project.dependencies.contains_key(&state.owner)
-            && !project.packages.contains_key(&state.owner)
-        {
-            state.owner.clear();
-        }
+        state.owner = name;
+        state.report = None;
         self.focus.focus(window, cx);
         cx.notify();
     }
 
-    pub(in crate::editor::view) fn restore_packages(
+    pub(in crate::editor::view) fn manage(&mut self, action: Action) {
+        if !self.worker.managing() {
+            self.authoring.packages.running = Some(action.clone());
+            self.worker.queue(Edit::Package(action));
+        }
+    }
+
+    pub(in crate::editor::view) fn ask_package(&mut self, action: Action, at: Pos) {
+        self.authoring.packages.review = None;
+        if let Action::Publish(name) = &action {
+            self.manage(Action::Review(name.clone()));
+        }
+        self.open_popup(at, Face::Question(action, 0));
+    }
+
+    pub(in crate::editor::view) fn package_answers(&self, action: &Action) -> usize {
+        let ready = self.authoring.packages.review.is_some();
+        if ready || !matches!(action, Action::Publish(_)) {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub(in crate::editor::view) fn answer_package(
         &mut self,
+        answer: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.picker.is_none() {
-            self.toggle_library(false, None, window, cx);
-        }
-        self.open_packages(window, cx);
-        self.manage(Action::Restore, window, cx);
-    }
-
-    fn prompt_package(&mut self, prompt: Prompt, window: &mut Window, cx: &mut Context<Self>) {
-        if self.worker.managing() {
-            return;
-        }
-        let state = &mut self.authoring.packages;
-        self.worker.package_message = None;
-        if let Prompt::Confirm(Action::Publish(name)) = &prompt {
-            self.worker
-                .queue(Edit::Package(Action::Review(name.clone())));
-        }
-        if matches!(prompt, Prompt::Confirm(_) | Prompt::Move(_)) {
-            self.focus.focus(window, cx);
-        } else {
-            state.field.update(cx, |field, cx| {
-                field.set_value("", window, cx);
-                field.focus(window, cx);
-            });
-        }
-        state.prompt = Some(prompt);
-        state.answer = 0;
-    }
-
-    fn manage(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        if self.worker.managing() {
-            return;
-        }
-        let state = &mut self.authoring.packages;
-        if let Action::Remove { owner, dependency } = &action
-            && owner.is_empty()
-            && state.owner == *dependency
+        if let Some(Face::Question(action, _)) = self.popup.as_ref().map(|popup| &popup.face)
+            && answer == 1
         {
-            state.owner.clear();
+            self.manage(action.clone());
         }
-        state.prompt = None;
-        self.worker.package_message = None;
-        self.worker.queue(Edit::Package(action));
-        self.focus.focus(window, cx);
-        cx.notify();
+        self.shut_popup(window, cx);
+    }
+
+    pub(in crate::editor::view) fn package_question(
+        &self,
+        action: &Action,
+        at: usize,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (title, note, verb) = match action {
+            Action::Publish(name) => (
+                format!("Publish {name}?"),
+                "Everyone who can read the npm registry gets these files.",
+                "Publish",
+            ),
+            Action::Remove { dependency, .. } => (
+                format!("Remove {dependency}?"),
+                "Its nodes stay on the canvas and work again when it is back.",
+                "Remove",
+            ),
+            _ => return div(),
+        };
+        let ready = self.package_answers(action) > 1;
+        let press = |answer| {
+            move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.answer_package(answer, window, cx);
+            }
+        };
+        let cancel = answer(button("Cancel", false, cx, press(0)), at == 0, false);
+        let agree = answer(button(verb, false, cx, press(1)), at == 1, true);
+        let review = match &self.authoring.packages.review {
+            Some(text) if matches!(action, Action::Publish(_)) => Some(text.clone()),
+            _ => (!ready).then(|| "Collecting the files".into()),
+        };
+        let answers = std::iter::once(cancel).chain(ready.then_some(agree));
+        panel(340.)
+            .child(label(title))
+            .child(muted(note))
+            .children(review.map(|text| {
+                muted(text)
+                    .id("review")
+                    .max_h(px(REVIEW))
+                    .overflow_y_scroll()
+            }))
+            .child(buttons().children(answers))
     }
 
     pub(super) fn package_key(
@@ -145,208 +195,137 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let state = &mut self.authoring.packages;
-        if let Some(prompt @ Prompt::Confirm(_)) = state.prompt.clone() {
-            let count = if self.reviewed(&prompt) { 2 } else { 1 };
-            match answered(key, &mut self.authoring.packages.answer, count) {
-                Some(0) => self.leave_prompt(window, cx),
-                Some(_) if !self.held_key.repeats => self.submit_package(window, cx),
-                _ => {}
-            }
-            return true;
+        if key != "escape" {
+            return false;
         }
-        match key {
-            "escape" => self.leave_prompt(window, cx),
-            "enter" | "return" => self.submit_package(window, cx),
-            _ => return false,
+        if self.authoring.packages.report.take().is_none() {
+            self.focus_picker(window, cx);
         }
         true
     }
 
-    fn leave_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.authoring.packages.prompt.take().is_none() {
-            self.focus_picker(window, cx);
-        } else {
-            self.focus.focus(window, cx);
-        }
-    }
-
-    fn reviewed(&self, prompt: &Prompt) -> bool {
-        !matches!(prompt, Prompt::Confirm(Action::Publish(_)))
-            || matches!(self.worker.package_message, Some(Ok(_)))
-    }
-
-    fn submit_package(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = &self.authoring.packages;
-        let owner = state.owner.clone();
-        let name = state.field.read(cx).text().to_string().trim().to_owned();
-        let action = match state.prompt.clone() {
-            None | Some(Prompt::Move(_)) => return,
-            Some(prompt) if !self.reviewed(&prompt) => return,
-            Some(Prompt::Confirm(action)) => action,
-            _ if name.is_empty() => return,
-            Some(Prompt::Create) => Action::Create(name),
-            Some(Prompt::Version) => Action::Version {
+    pub(in crate::editor::view) fn package_named(
+        &mut self,
+        want: Want,
+        owner: String,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let action = match want {
+            Want::Package => Action::Create(name),
+            Want::Version => Action::Version {
                 owner,
                 version: name,
             },
-            Some(Prompt::Install) => Action::Install { owner, spec: name },
-            Some(Prompt::Fork) => Action::Fork {
+            Want::Dependency => Action::Install { owner, spec: name },
+            Want::Copy => Action::Fork {
                 package: owner,
                 name,
             },
-            Some(Prompt::File) => {
+            Want::File => {
                 match module_path(&self.worker.snapshot.project, &owner, &name) {
                     Ok(path) if !path.exists() => {
-                        self.authoring.packages.prompt = None;
+                        self.shut_popup(window, cx);
                         self.edit_file(path, window, cx);
                     }
-                    Ok(_) => {
-                        self.worker.package_message = Some(Err("That file already exists".into()))
-                    }
-                    Err(e) => self.worker.package_message = Some(Err(e)),
+                    Ok(_) => self.refuse(format!("There is already a file {name}.")),
+                    Err(error) => self.refuse(error),
                 }
-                return;
+                return cx.notify();
             }
         };
-        self.manage(action, window, cx);
+        self.shut_popup(window, cx);
+        self.manage(action);
+        cx.notify();
     }
 
-    fn package_form(&self, action: &Prompt, cx: &Context<Self>) -> Div {
-        let state = &self.authoring.packages;
-        let owner = if state.owner.is_empty() {
-            "project"
-        } else {
-            &state.owner
+    pub(in crate::editor::view) fn package_lines(&self, owner: &str, name: &str) -> Vec<Line> {
+        let project = &self.worker.snapshot.project;
+        let package = project.packages.get(name);
+        let (root, own) = (name.is_empty(), editable(project, name));
+        let free = !self.worker.managing();
+        let ask = |want, text: &str| {
+            Choice::new(Item::Ask(want, name.to_owned()), text).able(free || want == Want::File)
         };
-        let (title, submit) = match action {
-            Prompt::Move(kind) => {
-                let mut targets = row().gap(px(7.)).flex_wrap().child(label("Move to"));
-                let mut count = 0;
-                for (key, package) in &self.worker.snapshot.project.packages {
-                    if package.editable && key != owner {
-                        targets = targets.child(run(
-                            key,
-                            Action::Move {
-                                kind: kind.clone(),
-                                target: key.clone(),
-                            },
-                            cx,
-                        ));
-                        count += 1;
-                    }
-                }
-                if count == 0 {
-                    targets = targets.child(muted("Create a package first"));
-                }
-                return targets.child(button("Cancel", false, cx, Self::leave_prompt));
-            }
-            Prompt::Version => (
-                format!("Set the version of {owner}, e.g. 1.0.0"),
-                "Set version",
-            ),
-            Prompt::Create => ("Package name, e.g. @studio/filters".into(), "Create"),
-            Prompt::Fork => (format!("Local name for your copy of {owner}"), "Fork"),
-            Prompt::Install => (
-                format!("Add to {owner} · npm name, directory or .tgz · Only install trusted code"),
-                "Install",
-            ),
-            Prompt::File => ("Shared filename, e.g. trig.ts".into(), "New file"),
-            Prompt::Confirm(Action::Publish(name)) => (
-                format!(
-                    "Publish {name} to the configured npm registry? This shares its files externally."
-                ),
-                "Publish",
-            ),
-            Prompt::Confirm(Action::Remove { dependency, .. }) => (
-                format!("Remove {dependency}? Placed nodes will keep their wires until restored."),
-                "Remove",
-            ),
-            Prompt::Confirm(_) => ("Apply changes?".into(), "Continue"),
-        };
-        let cancel = button("Cancel", false, cx, Self::leave_prompt);
-        let agree = button(submit, true, cx, Self::submit_package);
-        if matches!(action, Prompt::Confirm(_)) {
-            let agree = button(submit, false, cx, Self::submit_package);
-            let agree = self
-                .reviewed(action)
-                .then(|| answer(agree, state.answer == 1, true));
-            let answers = [Some(answer(cancel, state.answer == 0, false)), agree];
-            return question(title, [], answers.into_iter().flatten());
+        let run = |action, text: &str| Choice::new(Item::Package(action), text).able(free);
+        let sure = |action, text: &str| Choice::new(Item::Sure(action), text).able(free);
+        let (mut new, mut ways, mut last) = (vec![], vec![], vec![]);
+        if own {
+            let home = match root {
+                true => Destination::New,
+                false => Destination::NewIn(name.to_owned()),
+            };
+            new.push(Choice::new(Item::NewNode(home), "New node"));
+            new.push(ask(Want::File, "New file…"));
+            new.push(ask(Want::Dependency, "Add package…"));
         }
-        column().gap(px(8.)).child(label(title)).child(
-            row()
-                .gap(px(8.))
-                .child(div().flex_1().min_w_0().child(Input::new(&state.field)))
-                .child(agree)
-                .child(cancel),
-        )
+        if root {
+            new.push(ask(Want::Package, "New package…"));
+            ways.push(run(Action::Tree, "Show what uses what"));
+            ways.push(run(Action::Restore, "Restore packages"));
+        } else if let Some(package) = package {
+            if own {
+                let version = ask(Want::Version, "Version…").side(Some(package.version.clone()));
+                ways.push(version);
+                ways.push(run(Action::Pack(name.to_owned()), "Export"));
+                ways.push(sure(Action::Publish(name.to_owned()), "Publish…"));
+            } else {
+                ways.push(ask(Want::Copy, "Make a copy to edit…"));
+            }
+            ways.push(run(Action::Why(name.to_owned()), "Show what uses it"));
+        } else {
+            ways.push(run(Action::Restore, "Restore"));
+        }
+        let needs = match owner {
+            "" => Some(&project.dependencies),
+            owner => project.packages.get(owner).map(|owner| &owner.dependencies),
+        };
+        let version = needs.and_then(|needs| needs.get(name));
+        if let Some(version) = version.filter(|_| editable(project, owner)) {
+            let (owner, dependency) = (owner.to_owned(), name.to_owned());
+            let update = Action::Update {
+                owner: owner.clone(),
+                dependency: dependency.clone(),
+            };
+            if !version.starts_with("workspace:") {
+                last.push(run(update, "Update"));
+            }
+            last.push(sure(Action::Remove { owner, dependency }, "Remove…"));
+        } else if owner.is_empty() && project.workspaces.contains_key(name) {
+            let add = Action::Install {
+                owner: String::new(),
+                spec: name.to_owned(),
+            };
+            last.push(run(add, "Add to project"));
+        }
+        let lines = |part: Vec<Choice>| part.into_iter().map(Line::from).collect();
+        paragraphs([new, ways, last].map(lines))
     }
 
-    fn dependency_row(
-        &self,
-        owner: &str,
-        key: &str,
-        version: &str,
-        editable: bool,
-        cx: &Context<Self>,
-    ) -> Div {
-        let dependency = key.to_owned();
-        item()
-            .child(label(key).flex_1().min_w_0())
-            .child(muted(version).max_w(px(145.)).truncate())
-            .child(run("Why", Action::Why(dependency.clone()), cx))
-            .when(editable, |s| {
-                s.when(!version.starts_with("workspace:"), |s| {
-                    s.child(run(
-                        "Update",
-                        Action::Update {
-                            owner: owner.into(),
-                            dependency: dependency.clone(),
-                        },
-                        cx,
-                    ))
-                })
-                .child(prompt(
-                    "Remove",
-                    Prompt::Confirm(Action::Remove {
-                        owner: owner.into(),
-                        dependency,
-                    }),
-                    cx,
-                ))
-            })
+    pub(in crate::editor::view) fn move_lines(&self, kind: &str, stem: &str) -> Vec<Line> {
+        let packages = self.worker.snapshot.project.packages.iter();
+        let others = packages.filter(|(name, package)| package.editable && **name != split(stem).0);
+        let lines = others.map(|(name, _)| {
+            let action = Action::Move {
+                kind: kind.to_owned(),
+                target: name.clone(),
+            };
+            let choice = Choice::new(Item::Package(action), format!("Move to {name}"));
+            choice.able(!self.worker.managing()).into()
+        });
+        lines.collect()
     }
 
     fn package_contents(&self, owner: &str, cx: &Context<Self>) -> Div {
         let project = &self.worker.snapshot.project;
         let package = project.packages.get(owner);
         let root = owner.is_empty();
-        let editable = editable(project, owner);
-        let title = if root { "Project" } else { owner };
-        let mut body = column().gap(px(5.)).px(px(20.)).py(px(15.)).child(
-            row()
-                .gap(px(9.))
-                .child(label(title).text_size(px(18.)).truncate())
-                .when_some(package, |s, p| {
-                    let source = if p.editable { "Local" } else { "Installed" };
-                    let name = if p.name != owner {
-                        format!("{}  ·  ", p.name)
-                    } else {
-                        String::new()
-                    };
-                    s.child(
-                        muted(format!("{name}{}  ·  {source}", p.version))
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .when(p.editable, |s| {
-                        s.child(prompt("Set version", Prompt::Version, cx))
-                    })
-                }),
-        );
+        let mut body = column().gap(px(2.)).px(px(10.)).py(px(12.));
         if !root && package.is_none() {
-            return body.child(muted("This package is not installed. Restore installs it."));
+            let missing = project.dependencies.contains_key(owner);
+            let text = if missing { "Missing." } else { "Not in use." };
+            return body.child(muted(text).px(px(ROW_PAD)));
         }
         let shelf = project.labels.get(owner).map(|shelf| {
             let lines = [&shelf.name, &shelf.description].into_iter();
@@ -354,141 +333,82 @@ impl Editor {
             lines.cloned().collect::<Vec<_>>().join("  ·  ")
         });
         if let Some(shelf) = shelf.filter(|shelf| !shelf.is_empty()) {
-            body = body.child(muted(shelf).text_size(px(13.)));
+            body = body.child(muted(shelf).px(px(ROW_PAD)).text_size(px(13.)));
         }
-        let target = if root {
-            Destination::New
-        } else {
-            Destination::NewIn(owner.into())
-        };
-        let actions = row()
-            .flex_wrap()
-            .gap(px(7.))
-            .my(px(6.))
-            .when(editable, |s| {
-                s.child(button("New node", true, cx, move |this, window, cx| {
-                    this.new_node(target.clone(), window, cx)
-                }))
-                .child(prompt("New file", Prompt::File, cx))
-                .child(prompt("Add package", Prompt::Install, cx))
-            })
-            .when(!root && editable, |s| {
-                s.child(run("Export", Action::Pack(owner.into()), cx))
-                    .child(prompt(
-                        "Publish",
-                        Prompt::Confirm(Action::Publish(owner.into())),
-                        cx,
-                    ))
-            })
-            .when(!editable, |s| s.child(prompt("Fork", Prompt::Fork, cx)))
-            .when(!root, |s| {
-                s.child(run("Why", Action::Why(owner.into()), cx))
-            });
-        body = body.child(actions);
-        let mut count = 0;
-        for (key, entry) in &self.worker.library {
-            if !entry.listed || split(&entry.stem).0 != owner {
-                continue;
-            }
-            if count == 0 {
-                body = body.child(section("Nodes"));
-            }
-            count += 1;
-            let uses = self
-                .worker
-                .snapshot
-                .graph
-                .nodes
-                .iter()
-                .filter(|n| n.kind == *key)
-                .count();
-            let kind = key.clone();
-            let edited = kind.clone();
-            let placement = kind.clone();
-            body = body.child(
-                item()
-                    .child(gpui::img(entry.icon.clone()).size(px(16.)).flex_none())
-                    .child(label(entry.metadata.name.clone()).flex_1().truncate())
-                    .child(muted(format!("{uses} placed")))
-                    .child(button(
-                        if matches!(self.picker, Some(Picker::Swap(_))) {
-                            "Replace"
-                        } else {
-                            "Place"
-                        },
-                        false,
-                        cx,
-                        move |this, window, cx| this.place(&placement, None, window, cx),
-                    ))
-                    .when(editable, |s| {
-                        s.child(prompt("Move", Prompt::Move(kind), cx))
-                    })
-                    .child(button(
-                        if editable { "Edit" } else { "View" },
-                        false,
-                        cx,
-                        move |this, window, cx| this.edit_node(&edited, window, cx),
-                    )),
-            );
-        }
-        let modules = package.map_or(&project.modules, |p| &p.modules);
-        let mut visible = modules
-            .iter()
-            .filter(|_| editable)
-            .filter(|f| !root || f.starts_with(project.root.join("modules")))
+        let library = self.worker.library.iter();
+        let mut nodes = library
+            .filter(|(_, entry)| entry.listed && split(&entry.stem).0 == owner)
             .peekable();
-        if visible.peek().is_some() {
-            body = body.child(section("Shared files"));
-            let dir = package.map_or(&project.root, |p| &p.dir);
-            for file in visible {
-                let path = file.clone();
-                body = body.child(
-                    item()
-                        .child(
-                            label(file.strip_prefix(dir).unwrap_or(file).display().to_string())
-                                .flex_1()
-                                .truncate(),
-                        )
-                        .child(button("Edit", false, cx, move |this, window, cx| {
-                            this.edit_file(path.clone(), window, cx)
-                        })),
+        if nodes.peek().is_some() {
+            body = body.child(section("Nodes"));
+        }
+        for (kind, entry) in nodes {
+            let placed = &self.worker.snapshot.graph.nodes;
+            let placed = placed.iter().filter(|node| node.kind == *kind).count();
+            let (place, thing) = (kind.clone(), kind.clone());
+            let line = item()
+                .child(gpui::img(entry.icon.clone()).size(px(16.)).flex_none())
+                .child(label(entry.metadata.name.clone()).flex_1().truncate())
+                .when(placed > 0, |s| s.child(muted(format!("{placed} placed"))))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.place(&place, None, window, cx);
+                    }),
                 );
-            }
+            let whose = move || Whose::Thing(Thing::Node(thing.clone()));
+            body = body.child(menu(line, cx, whose));
         }
-        let dependencies = package.map_or(&project.dependencies, |p| &p.dependencies);
-        if !dependencies.is_empty() {
-            body = body.child(section("Dependencies"));
-            for (key, version) in dependencies {
-                body = body.child(self.dependency_row(owner, key, version, editable, cx));
-            }
+        let modules = package.map_or(&project.modules, |package| &package.modules);
+        let mut files = modules
+            .iter()
+            .filter(|_| editable(project, owner))
+            .filter(|file| !root || file.starts_with(project.root.join("modules")))
+            .peekable();
+        if files.peek().is_some() {
+            body = body.child(section("Shared files"));
         }
-        if root {
-            let mut first = true;
-            for name in project
-                .workspaces
-                .keys()
-                .filter(|name| !project.dependencies.contains_key(*name))
-            {
-                if first {
-                    body = body.child(section("Other packages of this project"));
-                    first = false;
-                }
-                body = body.child(item().child(label(name).flex_1().min_w_0()).child(run(
-                    "Add to project",
-                    Action::Install {
-                        owner: String::new(),
-                        spec: name.clone(),
-                    },
-                    cx,
-                )));
-            }
+        let home = package.map_or(&project.root, |package| &package.dir);
+        for file in files {
+            let (path, target) = (file.clone(), file.clone());
+            let name = file.strip_prefix(home).unwrap_or(file).display();
+            let line = item()
+                .child(label(name.to_string()).flex_1().truncate())
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.edit_file(path.clone(), window, cx);
+                    }),
+                );
+            body = body.child(menu(line, cx, move || Whose::Module(target.clone())));
         }
-        if let Some(version) = project.dependencies.get(owner) {
-            body = body
-                .child(section("Project dependency"))
-                .child(self.dependency_row("", owner, version, true, cx));
+        let needs = package.filter(|package| !package.dependencies.is_empty());
+        if let Some(package) = needs {
+            body = body.child(section("Uses"));
+            for (name, version) in &package.dependencies {
+                body = body.child(self.package_row(owner, name, version, cx));
+            }
         }
         body
+    }
+
+    fn package_row(&self, owner: &str, name: &str, info: &str, cx: &Context<Self>) -> Div {
+        let (home, name, show) = (owner.to_owned(), name.to_owned(), name.to_owned());
+        let line = item()
+            .child(label(name.clone()).flex_1().min_w_0().truncate())
+            .child(muted(info).max_w(px(145.)).truncate())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    if this.worker.snapshot.project.packages.contains_key(&show) {
+                        this.show_package(show.clone(), window, cx);
+                    }
+                }),
+            );
+        menu(line, cx, move || Whose::Package(home.clone(), name.clone()))
     }
 
     pub(in crate::editor::view) fn packages_panel(&self, cx: &Context<Self>) -> Div {
@@ -503,19 +423,30 @@ impl Editor {
             .h_full()
             .flex_none()
             .bg(rgb(BG));
-        let supplied = project.packages.keys();
-        let supplied = supplied.filter(|name| !project.dependencies.contains_key(*name));
-        let names = project.dependencies.keys().chain(supplied);
+        let used = |name: &&String| !project.dependencies.contains_key(*name);
+        let supplied = project.packages.keys().filter(used);
+        let known = |name: &&String| !project.packages.contains_key(*name);
+        let spare = project.workspaces.keys().filter(used).filter(known);
+        let names = project.dependencies.keys().chain(supplied).chain(spare);
         for name in std::iter::once("").chain(names.map(String::as_str)) {
-            let owner = name.to_owned();
+            let (show, target) = (name.to_owned(), name.to_owned());
             let active = name == state.owner;
             let info = if name.is_empty() {
-                "Nodes and dependencies".into()
-            } else if let Some(pkg) = project.packages.get(name) {
-                let label = if pkg.editable { "Local" } else { "Installed" };
-                format!("{label}   {}   ·   {} nodes", pkg.version, pkg.nodes.len())
-            } else {
+                "Its own nodes".into()
+            } else if let Some(package) = project.packages.get(name) {
+                let nodes = package.nodes.len();
+                let nodes = (nodes > 0).then(|| gemma::words::count(nodes, "node"));
+                let own = package.editable.then(|| "yours".into());
+                let parts = [Some(package.version.clone()), nodes, own];
+                parts
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("  ·  ")
+            } else if project.dependencies.contains_key(name) {
                 "Missing".into()
+            } else {
+                "Not in use".into()
             };
             let title = if name.is_empty() {
                 "Project".into()
@@ -523,98 +454,56 @@ impl Editor {
                 let room = LIST - 2. * (LIST_PAD + ROW_PAD);
                 self.brief(name, room, 14., FontWeight::SEMIBOLD)
             };
-            list = list.child(
-                column()
-                    .px(px(ROW_PAD))
-                    .py(px(9.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .when(active, |s| s.bg(rgb(LIT)).text_color(rgb(BLUE)))
-                    .when(!active, |s| s.hover(|s| s.bg(rgb(LIT))))
-                    .child(label(title).truncate())
-                    .child(muted(info).truncate())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.authoring.packages.owner = owner.clone();
-                            this.authoring.packages.prompt = None;
-                            this.worker.package_message = None;
-                            this.focus.focus(window, cx);
-                            cx.notify();
-                        }),
-                    ),
-            );
-        }
-        let mut p = column().text_size(px(14.)).child(
-            library::head()
+            let line = column()
+                .px(px(ROW_PAD))
+                .py(px(9.))
                 .flex_none()
-                .child(button("‹  Nodes", false, cx, |this, window, cx| {
-                    this.focus_picker(window, cx)
-                }))
-                .child(label("Packages").text_size(px(18.)).flex_1())
-                .child(run("Dependency tree", Action::Tree, cx))
-                .child(run("Restore", Action::Restore, cx))
-                .child(prompt("Create package", Prompt::Create, cx)),
-        );
-        if let Some(action) = &state.prompt {
-            p = p.child(
-                div()
-                    .px(px(18.))
-                    .py(px(12.))
-                    .bg(rgb(PANEL))
-                    .child(self.package_form(action, cx)),
-            );
-        }
-        p = p.child(
-            row().flex_1().min_h_0().items_start().child(list).child(
-                div()
-                    .id(gpui::SharedString::from(format!("package-{}", state.owner)))
-                    .overflow_y_scroll()
-                    .h_full()
-                    .flex_1()
-                    .min_w_0()
-                    .child(self.package_contents(&state.owner, cx)),
-            ),
-        );
-        let status = if self.worker.managing() {
-            Some(("Running Bun…".to_owned(), BLUE))
-        } else if let Some(result) = &self.worker.package_message {
-            Some(match result {
-                Ok(s) => (s.clone(), TEXT),
-                Err(s) => (s.clone(), AMBER),
-            })
-        } else {
-            let trouble = self.worker.code_trouble();
-            trouble.map(|trouble| (trouble.reason, AMBER))
-        };
-        if let Some((text, color)) = status {
-            p = p.child(
-                row()
-                    .gap(px(10.))
-                    .px(px(16.))
-                    .py(px(10.))
-                    .flex_none()
-                    .bg(rgb(BG))
-                    .child(
-                        div()
-                            .id("package-report")
-                            .overflow_y_scroll()
-                            .max_h(px(140.))
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(13.))
-                            .text_color(rgb(color))
-                            .child(text),
-                    )
-                    .when(self.worker.package_message.is_some(), |s| {
-                        s.child(button("Dismiss", false, cx, |this, _, _| {
-                            this.worker.package_message = None
-                        }))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(active, |s| s.bg(rgb(LIT)).text_color(rgb(BLUE)))
+                .when(!active, |s| s.hover(|s| s.bg(rgb(LIT))))
+                .child(label(title).truncate())
+                .child(muted(info).truncate())
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.show_package(show.clone(), window, cx);
                     }),
-            );
+                );
+            let whose = move || Whose::Package(String::new(), target.clone());
+            list = list.child(menu(line, cx, whose));
         }
-        p
+        let owner = state.owner.clone();
+        let whose = move || Whose::Package(String::new(), owner.clone());
+        let head = library::head()
+            .relative()
+            .flex_none()
+            .child(button("‹  Library", false, cx, Self::focus_picker))
+            .children(self.words(cx))
+            .child(self.more_button("packages-menu", "More", whose, cx));
+        let page = div()
+            .id(gpui::SharedString::from(format!("package-{}", state.owner)))
+            .overflow_y_scroll()
+            .h_full()
+            .flex_1()
+            .min_w_0();
+        let page = match &state.report {
+            Some(report) => page.child(
+                muted(report.clone())
+                    .p(px(20.))
+                    .font_family(fonts::CODE)
+                    .text_size(px(12.)),
+            ),
+            None => page.child(self.package_contents(&state.owner, cx)),
+        };
+        let pages = row()
+            .flex_1()
+            .min_h_0()
+            .items_start()
+            .child(list)
+            .child(page);
+        column().text_size(px(14.)).child(head).child(pages)
     }
 }
 
@@ -682,12 +571,32 @@ impl Editor {
     }
 
     pub(in crate::editor) fn package_result(&mut self, cx: &mut Context<Self>) {
+        let Some(result) = self.worker.package_message.take() else {
+            return;
+        };
         for draft in self.authoring.draft.iter().chain(&self.authoring.history) {
-            if draft.read(cx).installing
-                && let Some(result) = self.worker.package_message.take()
-            {
-                draft.update(cx, |d, cx| d.install_result(result, cx));
-                break;
+            if draft.read(cx).installing {
+                return draft.update(cx, |d, cx| d.install_result(result, cx));
+            }
+        }
+        let state = &mut self.authoring.packages;
+        let action = state.running.take();
+        cx.notify();
+        match (action, result) {
+            (Some(Action::Review(_)), Ok(text)) => state.review = Some(text),
+            (Some(Action::Tree | Action::Why(_)), Ok(text)) => state.report = Some(text),
+            (action, Ok(text)) => {
+                if let Some(Action::Create(name) | Action::Fork { name, .. }) = action {
+                    state.owner = name;
+                    state.report = None;
+                }
+                self.say(None, text, cx);
+            }
+            (action, Err(error)) => {
+                if matches!(action, Some(Action::Review(_))) {
+                    self.popup = None;
+                }
+                self.refuse_at(None, error);
             }
         }
     }

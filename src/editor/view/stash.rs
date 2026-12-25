@@ -3,7 +3,7 @@ mod naming;
 mod photos;
 mod ports;
 
-use super::{library::one_line, menu::WIDTH, *};
+use super::{authoring::packages::Want, library::one_line, menu::WIDTH, *};
 use crate::editor::{
     catalog::NodeKind,
     clipboard::Transfer,
@@ -77,6 +77,7 @@ impl Editor {
                 if !same {
                     stash.list = found;
                     this.tray.outdate();
+                    this.foresee(true, cx);
                     cx.notify();
                 }
                 if std::mem::take(&mut this.stash.due) {
@@ -114,6 +115,14 @@ impl Editor {
         let project = &self.worker.snapshot.project;
         let kind = self.worker.library.get(kind);
         kind.is_some_and(|kind| editable(project, split(&kind.stem).0))
+    }
+
+    pub(super) fn owns_thing(&self, thing: &Thing) -> bool {
+        match thing {
+            Thing::Node(kind) => self.owns(kind),
+            Thing::Saved(saved) => !saved.shipped,
+            Thing::Project(path) => home::own(path).is_some(),
+        }
     }
 
     fn used_here(&self, kind: &str) -> bool {

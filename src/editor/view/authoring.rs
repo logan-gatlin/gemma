@@ -1,5 +1,5 @@
 mod draft;
-mod packages;
+pub(super) mod packages;
 mod surface;
 
 use super::*;
@@ -65,6 +65,7 @@ export default {
     ),
 ];
 
+#[derive(Default)]
 pub(in crate::editor) struct Authoring {
     packages: packages::Panel,
     draft: Option<Entity<Draft>>,
@@ -73,15 +74,6 @@ pub(in crate::editor) struct Authoring {
 }
 
 impl Authoring {
-    pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Editor>) -> Self {
-        Self {
-            packages: packages::Panel::new(window, cx),
-            draft: None,
-            history: vec![],
-            restore: false,
-        }
-    }
-
     pub(in crate::editor) fn editing(&self) -> bool {
         self.draft.is_some()
     }
@@ -247,7 +239,6 @@ impl Editor {
                                 d.installing = true;
                                 cx.notify();
                             });
-                            this.worker.package_message = None;
                             this.worker.queue(Edit::Package(
                                 crate::editor::packages::Action::Install {
                                     owner: owner.clone(),
@@ -577,25 +568,6 @@ impl Editor {
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     this.edit_text(&target.node, Some(e.position), window, cx);
-                }),
-            )
-    }
-
-    pub(super) fn source_button(&self, kind: String, cx: &mut Context<Self>) -> Div {
-        row()
-            .flex_none()
-            .justify_center()
-            .group("source")
-            .cursor_pointer()
-            .child(
-                symbol("code.svg", px(19.), library::FAINT)
-                    .group_hover("source", |s| s.text_color(rgb(0x19538e))),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.edit_node(&kind, window, cx);
                 }),
             )
     }

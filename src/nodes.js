@@ -2068,7 +2068,7 @@ export default ({
     }
   }
 
-  const pictures = makePictures({ lists, light, buffers, sheet, Undrawn, Retold, trace, fail, goOn, drawn });
+  const pictures = makePictures({ lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn });
   const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
   const Simulation = makeScheduler({
     evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,

@@ -247,17 +247,21 @@ pub fn stock(
                 },
             ));
         }
-        let all = open && rank.is_some();
+        let all = rank.filter(|_| open).map(|rank| {
+            let mut last = [true; 9];
+            last[0] = rank[0];
+            last
+        });
         for (i, item) in own.iter().enumerate() {
             let rank = if query.blank() {
                 None
             } else {
                 query.rank_saved(&item.saved, node, false)
             };
-            let Some(rank) = rank.or(all.then_some([true; 8])) else {
+            let Some(rank) = rank.or(all) else {
                 continue;
             };
-            let node = (!all).then_some(&**node);
+            let node = all.is_none().then_some(&**node);
             let item = ware(item, key, rack.tile, node, rank);
             row.stock.push((place(i + 1), item));
         }
@@ -286,8 +290,15 @@ pub fn stock(
         stock: found.filter(|_| !query.blank()).collect(),
         ..row(LOST)
     };
-    let rows = rows.into_values().chain([lost]);
+    let mut rows: Vec<_> = rows.into_values().chain([lost]).collect();
+    let mut found = rows.iter().flat_map(|row| &row.stock);
+    if found.any(|(_, item)| !item.rank[0]) {
+        for row in &mut rows {
+            row.stock.retain(|(_, item)| !item.rank[0]);
+        }
+    }
     let mut rows: Vec<_> = rows
+        .into_iter()
         .filter(|row| row.lasts || !row.stock.is_empty())
         .collect();
     rows.sort_by_cached_key(|row| row.sign.place());
@@ -943,10 +954,12 @@ mod tests {
         assert_eq!(search("prints soft"), [(colors.clone(), 1)]);
         assert_eq!(search("colors palette"), [(colors, 1), (other, 1)]);
         assert_eq!(search("sources"), []);
-        let start = stock(&library, &labels, None, "al", device, ticket);
-        let start = Arrangement::new(start, 800., plate);
-        assert_eq!(start.spots[0].name, "Total");
-        assert_eq!(start.spots[start.best].name, "Alarm");
+        for (query, name) in [("al", "Alarm"), ("ota", "Total")] {
+            let found = stock(&library, &labels, None, query, device, ticket);
+            let found = Arrangement::new(found, 800., plate);
+            let names: Vec<_> = found.spots.iter().map(|spot| spot.name.as_str()).collect();
+            assert_eq!(names, [name]);
+        }
         let mut tag = |key: &str, tag: &str, description: &str| {
             let entry = Arc::make_mut(library.get_mut(&format!("@gemma/{key}")).unwrap());
             entry.metadata.tags.push(tag.into());

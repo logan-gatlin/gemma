@@ -499,7 +499,7 @@ impl Editor {
             popup: None,
             stash: Default::default(),
             strip: view::Strip::default(),
-            authoring: view::Authoring::new(window, cx),
+            authoring: view::Authoring::default(),
             files: Default::default(),
             saving: None,
             remembered: None,
@@ -871,9 +871,7 @@ impl Editor {
             self.place_trip(landing);
         }
         self.check_levels();
-        if package {
-            self.package_result(cx);
-        }
+        self.package_result(cx);
         if stopped {
             self.resume_draft(cx);
         } else if submitted {

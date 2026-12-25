@@ -20,7 +20,7 @@ function surroundings(picture) {
 export default {
   name: "Material",
   description: "Tint an object, wrap a picture onto its UVs and choose its surface shader",
-  tags: ["material", "artwork", "uv", "texture", "shader", "tint", "3d"],
+  tags: ["material", "artwork", "uv", "texture", "shader", "tint", "3d", "hdri", "environment map", "reflection", "pbr"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7"/><path d="M4 9a5 5 0 0 1 5-5M3 13Q12 16 14 4"/>

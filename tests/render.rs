@@ -90,6 +90,17 @@ const STANDS: &str = "export default {
         amounts: stands.map(stand => stand[2]),
     }),
 }";
+const STRINGS: &str = "
+    import { linesShape } from 'ROOT/libraries/scene/shapes.js';
+    export default {
+        config: { points: [], links: [], width: 1, opacity: 1 }, validate: { points: Array.isArray, links: Array.isArray },
+        outputs: { lines: linesShape },
+        execute: ({ config: { points, links, width, opacity } }) => ({ lines: {
+            points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
+            links: createPoints({ from: number(), to: number(), opacity: number() },
+                { from: links.map(link => link[0]), to: links.map(link => link[1]), opacity: links.map(() => opacity) }),
+        } }),
+    };";
 const SQUARES: &str = "export default {
     config: { squares: [], wall: [] }, validate: { squares: Array.isArray, wall: Array.isArray },
     outputs: ({ config: { wall } }) => ({
@@ -122,6 +133,7 @@ async fn prepare(mut engine: Engine) -> Engine {
         ("sun", SUN),
         ("spots", SPOTS),
         ("stands", STANDS),
+        ("strings", STRINGS),
         ("squares", SQUARES),
     ];
     for (kind, source) in own {
@@ -1006,41 +1018,77 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
 }
 
 #[tokio::test]
-async fn a_dot_is_a_ball_and_fades_when_it_is_smaller_than_a_pixel() {
+async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() {
     let Some(mut engine) = library().await else {
         return;
     };
     let camera =
         json!({"eye":[0, 0, 1000],"projection":"Orthographic","height":400,"frame":[96, 96]});
-    let mut dots = |stands: Value| {
+    let mut cover = |kind: &str, config: Value, depth: Option<f32>| {
+        let output = if kind == "stands" {
+            "elements"
+        } else {
+            "lines"
+        };
         let scene = Scene::default()
             .node("render", "render", json!({}))
             .seen_from(camera.clone())
-            .node("stands", "stands", json!({"stands":stands}))
-            .cable("stands:elements", "render:mesh");
+            .node("drawn", kind, config)
+            .cable(&format!("drawn:{output}"), "render:mesh");
         let shot = shoot(&mut engine, &scene);
-        let cover: f32 = shot.light.iter().skip(3).step_by(4).sum();
-        (shot, f64::from(cover))
+        if let Some(depth) = depth {
+            let middle = 48 * 96 + 48;
+            let [far, id] = [&shot.depth, &shot.ids].map(|map| map[middle]);
+            assert!((far - depth).abs() < 1. && id == 1., "{kind} {far} {id}");
+        }
+        f64::from(shot.light.iter().skip(3).step_by(4).sum::<f32>())
     };
-    let (shot, cover) = dots(json!([[[0, 0, 0], 0, 1, 20]]));
-    assert!((cover - PI * 144.).abs() < 5., "{cover}");
-    let middle = 48 * 96 + 48;
-    let [depth, id] = [&shot.depth, &shot.ids].map(|map| map[middle]);
-    assert!((depth - 950.).abs() < 1. && id == 1., "{depth} {id}");
-    let many: Vec<_> = (0..200)
-        .map(|i| {
-            [
-                f64::from(i % 20) * 18.3 - 180.,
-                f64::from(i / 20) * 31.7 - 150.,
-            ]
-        })
+    let near = |found: f64, wanted: f64, share: f64| {
+        assert!((found / wanted - 1.).abs() < share, "{found} {wanted}");
+    };
+    let ball = cover(
+        "stands",
+        json!({"stands":[[[0, 0, 0], 0, 1, 20]]}),
+        Some(950.),
+    );
+    near(ball, PI * 144., 0.01);
+    let many = |i: u32| {
+        [
+            f64::from(i % 20) * 18.3 - 180.,
+            f64::from(i / 20) * 31.7 - 150.,
+        ]
+    };
+    let specks: Vec<_> = (0..200)
+        .map(many)
         .map(|[x, y]| json!([[x, y, 0], 0, 1, 0.2]))
         .collect();
-    let (_, cover) = dots(json!(many));
-    assert!(
-        (cover / (50. * PI * 0.24 * 0.24) - 1.).abs() < 0.03,
-        "{cover}"
+    near(
+        cover("stands", json!({"stands":specks}), None),
+        50. * PI * 0.24 * 0.24,
+        0.03,
     );
+
+    let points = json!([[-100, 0, 0], [0, 0, 0], [0, 100, 0]]);
+    let links = json!([[1, 1], [0, 1], [1, 2], [-1, 0], [2, 3], [0.5, 2]]);
+    let bent = 2. * (24. * 12. + PI * 36.) - (36. + 0.75 * PI * 36.);
+    for opacity in [1., 0.5, 0.] {
+        let depth = (opacity == 1.).then_some(975.);
+        let config = json!({"points":points,"links":links,"width":50,"opacity":opacity});
+        let found = cover("strings", config, depth);
+        assert!((found - bent * opacity).abs() < 6., "{found} {opacity}");
+    }
+    let ends: Vec<_> = (0..200)
+        .map(many)
+        .flat_map(|[x, y]| [json!([x, y, 0]), json!([x + 5., y + 24., 0])])
+        .collect();
+    let links: Vec<_> = (0..200).map(|i| [2 * i, 2 * i + 1]).collect();
+    let hairs = cover(
+        "strings",
+        json!({"points":ends,"links":links,"width":0.4}),
+        None,
+    );
+    let long = 5f64.hypot(24.) * 0.24;
+    near(hairs, 200. * (long * 0.096 + PI * 0.048 * 0.048), 0.03);
 }
 
 #[tokio::test]

@@ -2741,7 +2741,7 @@ async fn counted() -> (Engine, Graph) {
                 stateful:true, inputs:{v:vector()},
                 outputs({shapes}) { asked++; return {v:shapes.v, asked:number()} },
                 execute: ({inputs}) => ({v:inputs.v, asked}),
-                display: ({ports}) => [{type:"legend", text:JSON.stringify([ports.v.shape, ports.v.value])}],
+                display: ({ports}) => [ui.field(gp.text(JSON.stringify([ports.v.shape, ports.v.value])))],
             }"#,
         ),
     ] {
@@ -2825,7 +2825,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
             let preview = live.prepare_preview(&ids, None, false)(&mut rare).unwrap();
             assert_eq!(preview.displays, drawn);
         }
-        drawn["b"]["widgets"][0]["text"]
+        drawn["b"]["widgets"][0]["root"]["text"]
             .as_str()
             .unwrap()
             .to_owned()

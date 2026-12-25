@@ -1,7 +1,7 @@
 use super::{
     diagnostics::{Issue, badges},
     glimpse::{Glimpse, Plate, Thread},
-    instruments::{CONTROL_RADIUS, DETAIL_RADIUS, IVORY, ramp},
+    instruments::{CONTROL_RADIUS, IVORY, ramp},
     *,
 };
 use crate::editor::{
@@ -134,7 +134,6 @@ impl Editor {
         let glimpse = self.look_into(group, troubles);
         let shift = opening.origin * scale;
         let quiet = self.drag.is_none() && self.wire_source.is_none();
-        let nodes = words::count(group.members.len(), "node");
         cards::place(div(), scaled(opening, scale))
             .rounded(u(CONTROL_RADIUS))
             .bg(ramp(0x5e686b, 0xffffff))
@@ -157,18 +156,6 @@ impl Editor {
                     ),
             )
             .children(lip(scale))
-            .child(
-                div()
-                    .absolute()
-                    .left(u(6.))
-                    .bottom(u(5.))
-                    .px(u(4.))
-                    .rounded(u(DETAIL_RADIUS))
-                    .bg(rgba((INSIDE << 8) | 0xd8))
-                    .text_size(u(11.))
-                    .text_color(rgb(MUTED))
-                    .child(format!("Group of {nodes}")),
-            )
             .when(quiet, |s| {
                 let hint = format!("inside:{}", self.spot(&group.id));
                 let area = div().absolute().inset_0();

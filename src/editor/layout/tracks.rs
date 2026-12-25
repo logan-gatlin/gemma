@@ -7,7 +7,7 @@ pub(super) enum Role {
     Display,
     Selector,
     Section,
-    Legend,
+    Nothing,
 }
 
 #[derive(Clone, Copy)]
@@ -68,9 +68,9 @@ impl Tracks {
             .iter()
             .filter(visible)
             .map(|child| child.role)
-            .filter(|role| *role != Role::Legend);
+            .filter(|role| *role != Role::Nothing);
         let Some(first) = roles.next() else {
-            return Role::Legend;
+            return Role::Nothing;
         };
         let mut rows = children
             .chunks(self.columns.len())
@@ -107,8 +107,8 @@ impl Tracks {
         }
         let section = self.stack
             && (before != after || before == Role::Section)
-            && before != Role::Legend
-            && after != Role::Legend;
+            && before != Role::Nothing
+            && after != Role::Nothing;
         px(if section { SECTION_GAP } else { GAP })
     }
 

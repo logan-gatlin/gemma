@@ -343,7 +343,6 @@ impl FileBar {
                     self.decide(way, window, cx);
                 }
             }
-            Step::Browsing if key == "escape" => self.cancel(window, cx),
             _ => return self.covers(),
         }
         cx.notify();

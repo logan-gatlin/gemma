@@ -1520,7 +1520,15 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
     );
     assert_eq!(
         read("one.stl"),
-        json!([["one", first, up, null, null, null, null]])
+        json!([[
+            "one",
+            [0, 0, 0, 1, 0, 0, 1, 1, 0],
+            up,
+            null,
+            null,
+            null,
+            null
+        ]])
     );
     assert_eq!(
         read("one.ply"),

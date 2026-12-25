@@ -276,8 +276,8 @@ async function filtered(batch, picture) {
 }
 
 function columnUse() {
-  const { VERTEX, STORAGE, COPY_SRC, COPY_DST } = flags.GPUBufferUsage;
-  return VERTEX | STORAGE | COPY_SRC | COPY_DST;
+  const { VERTEX, STORAGE, INDIRECT, COPY_SRC, COPY_DST } = flags.GPUBufferUsage;
+  return VERTEX | STORAGE | INDIRECT | COPY_SRC | COPY_DST;
 }
 
 async function upload(batch, { spills, pictures }, { id, width, height, format, data, slot }) {

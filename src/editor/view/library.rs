@@ -4,7 +4,7 @@ mod head;
 mod shelves;
 mod tiles;
 
-use super::{menu::Whose, *};
+use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
     layout::Type,
     motion::{self, MOVE, QUICK, Slide},
@@ -20,7 +20,7 @@ use print::{Keep, Print};
 pub(super) use shelves::OWN;
 use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
 use std::sync::Arc;
-use wall::{HEAD, Scroll, Way};
+use wall::{Escape, HEAD, Scroll, Way};
 
 gpui::actions!(gemma, [OpenLibrary, ReplaceNode]);
 pub(super) const CANVAS_CONTEXT: &str = "GemmaCanvas";
@@ -721,7 +721,11 @@ impl Editor {
     ) -> bool {
         let spot = self.tray.spot().cloned();
         match key {
-            "escape" => self.shut_library(window, cx),
+            "escape" => match Escape::of(&self.tray.search, self.held_key.repeats, cx) {
+                Escape::Stay => {}
+                Escape::Clear => self.clear_search(window, cx),
+                Escape::Close => self.shut_library(window, cx),
+            },
             "enter" | "return" => {
                 if let Some(spot) = spot {
                     self.place(&spot.key, None, window, cx);
@@ -738,13 +742,36 @@ impl Editor {
                 }
             }
             "f2" => {
-                if let Some((thing, at)) = self.lifted_thing() {
+                if let Some((thing, at)) = self.lifted_own() {
                     self.rename_thing(thing, at, window, cx);
                 }
             }
             _ => return false,
         }
         true
+    }
+
+    pub(super) fn place_thing(
+        &mut self,
+        thing: &Thing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = match thing {
+            Thing::Node(kind) => Some(kind.clone()),
+            Thing::Saved(saved) => {
+                let mut spots = self.tray.plan.spots.iter();
+                let same = |spot: &&Spot| {
+                    let ware = spot.ware.as_ref();
+                    ware.is_some_and(|ware| ware.saved.path == saved.path)
+                };
+                spots.find(same).map(|spot| spot.key.clone())
+            }
+            Thing::Project(_) => None,
+        };
+        if let Some(key) = key {
+            self.place(&key, None, window, cx);
+        }
     }
 
     pub(super) fn place(
@@ -829,7 +856,7 @@ impl Editor {
             }))
             .when(browsing, |s| {
                 s.capture_action::<input::Delete>(cx.listener(|this, _, _, cx| {
-                    if let Some((thing, at)) = this.lifted_thing() {
+                    if let Some((thing, at)) = this.lifted_own() {
                         this.throw_away(thing, at, cx);
                     }
                     cx.stop_propagation();
@@ -1543,10 +1570,7 @@ impl Editor {
                         .opacity(trace.opacity)
                 };
                 if self.tray.lifted.as_ref() == Some(&spot.key) {
-                    let button = match self.thing(&spot) {
-                        Some(thing) => self.tile_button(thing, cx),
-                        None => self.source_button(spot.kind.clone(), cx),
-                    };
+                    let button = self.tile_button(Self::thing(&spot), cx);
                     covers.push(strip(button, CODE + 1., CODE));
                 }
                 if let Some(pile) = spot.pile {
@@ -1701,7 +1725,7 @@ impl Editor {
 
     fn device_cover(&self, spot: &Spot, slot: Bounds<Pixels>, cx: &mut Context<Self>) -> Div {
         let key = spot.key.clone();
-        let (own, thing) = (spot.key.clone(), self.thing(spot));
+        let (own, thing) = (spot.key.clone(), Self::thing(spot));
         cards::place(div(), slot)
             .block_mouse_except_scroll()
             .cursor_pointer()
@@ -1722,15 +1746,13 @@ impl Editor {
                     this.place(&own, Some(e.position), window, cx);
                 }),
             )
-            .when_some(thing, |s, thing| {
-                s.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.open_choices(Whose::Thing(thing.clone()), e.position, window, cx);
-                    }),
-                )
-            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_choices(Whose::Thing(thing.clone()), e.position, window, cx);
+                }),
+            )
     }
 }
 
