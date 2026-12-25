@@ -1,5 +1,5 @@
 import { now } from "@gemma/core";
-import { missing } from "./onnx-runtime.js";
+import { missing, paths } from "./onnx-runtime.js";
 import { follow, nothing, visible } from "./tracked-follow.js";
 
 const { max, round } = Math;
@@ -7,7 +7,7 @@ const { max, round } = Math;
 export function modelOf({ file, steps, ...about }) {
   let ready;
   return {
-    ...about, missing: () => missing([file]),
+    ...about, missing: () => missing([file]), paths: () => paths([file]),
     async open(report) {
       if (ready) return ready;
       const { open } = await import("./tracked-models.js");

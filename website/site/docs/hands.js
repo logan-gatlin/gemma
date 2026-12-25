@@ -19,7 +19,7 @@ class Pull {
 
 const EDIT = "$gemma.edit";
 export function hands(bench, root) {
-  const elsewhere = new Set(["file", "folder", "target", "learn", "device", "window", "channel"]);
+  const elsewhere = new Set(["file", "folder", "target", "learn", "device", "channel"]);
   let busy = false, waiting = [];
 
   async function send(job) {
@@ -116,6 +116,7 @@ export function hands(bench, root) {
           if (tap) return setTimeout(() => set(id, binding, false), 160);
           return drag(event, box, scale, () => {}, () => set(id, binding, false));
         }
+        if (type === "window") return bench.monitor(id, press);
         if (type === "remove") return bench.removed(id, press.input);
         if (elsewhere.has(type)) return bench.say(dom, "This opens only in Gemma.");
       }

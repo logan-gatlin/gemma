@@ -231,6 +231,10 @@ impl Page {
                 }
                 Ok(Value::Null)
             }
+            "windows" => {
+                self.stage(given)?.presenter.windows = read(given, 2)?;
+                Ok(Value::Null)
+            }
             "pieces" => {
                 let titles = read(given, 2)?;
                 let stage = self.stage(given)?;

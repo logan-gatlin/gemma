@@ -34,15 +34,16 @@ const SCALE: &str = "
 const KINDS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.js';
     const code = `fn draw(at: vec2f) -> vec4f {
-        let seen = array(factor, select(0.0, 1.0, on), way.y, row[rowCount - 1], spots[1].z, look(none, at).a, fromMiddle(at).x, look(white, at).a);
+        let seen = array(factor, select(0.0, 1.0, on), way.y, row[rowCount - 1], spots[1].z, look(none, at).a, fromMiddle(at).x, look(white, at).a,
+            empty[0].z + f32(emptyCount), dot(bare[0], at) + f32(bareCount));
         return vec4f(seen[i32(at.x)], 0, 0, 1); }`;
     export default {
         outputs: { seen: array(number()), faults: array(string()) },
         execute() {
             const white = createTexture({ width: 1, height: 1 }, new Uint8Array(4).fill(255));
-            const inputs = { factor: 3, on: true, way: [4, 5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], none: null, white };
-            const seen = [...readBuffer(pass({ size: [8, 1], inputs, code }), 'rgba16f')].filter((_, i) => i % 4 === 0);
-            const faults = [{ inputs: { size: 1 } }, { inputs: { row: [1, 2, 3, 4, 5, 6, 7] } }, { width: 8 }].map(odd => {
+            const inputs = { factor: 3, on: true, way: [4, 5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], none: null, white, empty: [], bare: [] };
+            const seen = [...readBuffer(pass({ size: [10, 1], inputs, code }), 'rgba16f')].filter((_, i) => i % 4 === 0);
+            const faults = [{ inputs: { size: 1 } }, { inputs: { row: [1, 2, 3, 4, 5, 6, 7] } }, { width: 8 }, { size: null }].map(odd => {
                 try { pass({ size: [8, 1], code, ...odd }); } catch ({ message }) { return message; }
             });
             return { seen, faults };
@@ -323,11 +324,12 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     let nodes = graph(json!([{"id": "kinds", "kind": "kinds"}]), &[]);
     let values = engine.compile(&nodes).unwrap().run().unwrap();
     let results = &values["kinds"];
-    assert_eq!(results["seen"], json!([3, 1, 5, 7, 6, 0, 2.5, 1]));
+    assert_eq!(results["seen"], json!([3, 1, 5, 7, 6, 0, 1.5, 1, 0, 0]));
     let wanted = [
         "The name size is taken. Choose another one",
         "row holds 7 numbers. A vector has 2 to 4 of them, and a list goes in as Float32Array.from(row)",
         "pass takes size, inputs and code, but not width",
+        "pass needs a size, which is a picture or [width, height]",
     ];
     assert_eq!(results["faults"], json!(wanted));
 }

@@ -1349,6 +1349,23 @@ async fn keeps_its_history(detector: &str, input: &str) {
 }
 
 #[tokio::test]
+async fn two_movements_of_one_name_stay_apart() {
+    let mut engine = editor();
+    let source = "export default {
+        outputs: {}, execute: () => ({}),
+        display: () => [3, 0].map(place => ui.readout(instruments.travel('sink', place))),
+    }";
+    engine.register("moves", source).await.unwrap();
+    let mut live = engine.live(&single("moves")).unwrap();
+    let mut presenter = gemma::Presenter::default();
+    presenter.motion = true;
+    let show = live.prepare_preview(&["n".into()], None, false, None);
+    let shown = show(&mut presenter).unwrap();
+    let widgets = &shown.displays["n"]["widgets"];
+    assert_eq!([0, 1].map(|i| figure(&widgets[i])[0]), ["3", "0"]);
+}
+
+#[tokio::test]
 async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
     let mut engine = editor();
     engine

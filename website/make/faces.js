@@ -1,8 +1,9 @@
 import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { at } from "./kinds.js";
+import { at, out } from "./kinds.js";
 
-const engine = at("target/website/engine/gemma.wasm");
+const engine = join(out, "engine/gemma.wasm"), facts = join(out, "engine/engine.json");
 const known = new Map();
 let worker, stamp, asked = 0;
 const waiting = new Map();
@@ -19,7 +20,7 @@ function start() {
 
 export async function face(example) {
   if (!existsSync(engine)) return { problem: "The engine is not built yet: just website-engine" };
-  const now = ["target/website/engine/gemma.wasm", "target/website/engine/engine.json", ...["card.js", "floor.js", "engine/host.js", "engine/desk.js", "engine/trace.js", "engine/shims.js", "engine/outside.js", "engine/script.js", "runs.js"].map(file => "website/site/docs/" + file)].map(file => statSync(at(file)).mtimeMs).join();
+  const now = [engine, facts, ...["card.js", "floor.js", "engine/host.js", "engine/desk.js", "engine/trace.js", "engine/shims.js", "engine/outside.js", "engine/script.js", "runs.js"].map(file => at("website/site/docs", file))].map(file => statSync(file).mtimeMs).join();
   if (now !== stamp) {
     worker?.terminate();
     known.clear();
@@ -34,3 +35,5 @@ export async function face(example) {
   }));
   return known.get(key);
 }
+
+export const drawing = async () => existsSync(engine) && await face("driver") === true;

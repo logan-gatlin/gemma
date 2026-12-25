@@ -21,6 +21,7 @@ export default {
     image: output(texture(), "The subject on a clear background."),
     mask: output(texture(), "White where the subject is, black elsewhere."),
   },
+  downloads: models.paths,
   async execute(context) {
     return cutOut(context, models);
   },

@@ -128,6 +128,9 @@ website port="8318":
 website-engine:
     {{ if burst == "" { "" } else { "burst --remote --out target/website-engine --" } }} bash website/make/engine.sh
 
+website-build: website-engine website-cards
+    GEMMA_OUT=target/website-online bun website/make/build.js whole
+
 website-cards *nodes:
     #!/usr/bin/env bash
     set -euo pipefail

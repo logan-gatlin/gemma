@@ -107,6 +107,7 @@ fn there(item: &Shape) -> Shape {
 struct Noun {
     bare: String,
     one: String,
+    single: String,
     many: String,
 }
 
@@ -115,8 +116,17 @@ impl Noun {
         let bare = name.into();
         Self {
             one: bare.clone(),
+            single: bare.clone(),
             many: bare.clone(),
             bare,
+        }
+    }
+
+    fn counted(name: &str, single: &str) -> Self {
+        Self {
+            single: single.into(),
+            many: plural(single),
+            ..Self::mass(name)
         }
     }
 
@@ -130,14 +140,14 @@ impl Noun {
             "a"
         };
         Self {
-            bare: name.into(),
             one: format!("{article} {name}"),
-            many: plural(name),
+            ..Self::counted(name, name)
         }
     }
 
     fn set(name: String) -> Self {
         Self {
+            single: format!("set of {name}"),
             many: format!("sets of {name}"),
             ..Self::mass(name)
         }
@@ -145,14 +155,19 @@ impl Noun {
 
     fn list(items: &str) -> Self {
         Self {
-            bare: format!("list of {items}"),
             one: format!("a list of {items}"),
             many: format!("lists of {items}"),
+            ..Self::mass(format!("list of {items}"))
         }
     }
 
     fn sized(mut self, size: &str) -> Self {
-        for form in [&mut self.bare, &mut self.one, &mut self.many] {
+        for form in [
+            &mut self.bare,
+            &mut self.one,
+            &mut self.single,
+            &mut self.many,
+        ] {
             form.push_str(size);
         }
         self
@@ -160,13 +175,10 @@ impl Noun {
 
     fn of(shape: &Shape) -> Self {
         match shape {
-            Shape::Any | Shape::One => Self {
-                many: "values".into(),
-                ..Self::mass("anything")
-            },
+            Shape::Any | Shape::One => Self::counted("anything", "value"),
             Shape::Number => Self::thing("number"),
-            Shape::Boolean => Self::either(vec![Self::mass("true"), Self::mass("false")]),
-            Shape::String => Self::mass("text"),
+            Shape::Boolean => Self::counted("true or false", "true or false value"),
+            Shape::String => Self::counted("text", "text"),
             Shape::Sound => Self::thing("sound"),
             Shape::Mesh { .. } => Self::thing("mesh"),
             Shape::Texture { texture } => {
@@ -194,10 +206,7 @@ impl Noun {
                 match length {
                     ArrayLength::Fixed(0) => Self::thing("empty list"),
                     ArrayLength::Fixed(n) if *vector => Self::set(count(*n as usize, "number")),
-                    ArrayLength::Fixed(1) => Self::list(&match item.many.strip_prefix("sets") {
-                        Some(of) => format!("1 set{of}"),
-                        None => format!("1 {}", item.bare),
-                    }),
+                    ArrayLength::Fixed(1) => Self::list(&format!("1 {}", item.single)),
                     ArrayLength::Fixed(n) => Self::list(&format!("{n} {}", item.many)),
                     _ => Self::list(&item.many),
                 }
@@ -231,6 +240,7 @@ impl Noun {
         Self {
             bare: join(|word| &word.bare),
             one: join(|word| &word.one),
+            single: join(|word| &word.single),
             many: join(|word| &word.many),
         }
     }
@@ -244,6 +254,9 @@ impl Noun {
                 _ if shapes.contains(&shape) => {}
                 _ => shapes.push(shape),
             }
+        }
+        if let [shape] = shapes[..] {
+            return Self::of(shape);
         }
         let item = |list: &Shape| match list {
             Shape::Array {
@@ -587,11 +600,15 @@ mod tests {
         ]);
         for (takes, gives, said) in [
             (&number, &text, "Rate takes a number, not text."),
-            (&several, &list(text.clone()), "Smooth can't use text here."),
+            (
+                &several,
+                &list(text.clone()),
+                "Smooth can't use texts here.",
+            ),
             (
                 &several,
                 &list(any(&[number.clone(), text.clone(), null])),
-                "Smooth can't use text here.",
+                "Smooth can't use texts here.",
             ),
             (
                 &several,
@@ -665,6 +682,16 @@ mod tests {
                 sized(3, json!("number")),
                 "list of 3 numbers",
                 "a list of 3 numbers",
+            ),
+            (
+                sized(2, json!("string")),
+                "list of 2 texts",
+                "a list of 2 texts",
+            ),
+            (
+                sized(1, json!("boolean")),
+                "list of 1 true or false value",
+                "a list of 1 true or false value",
             ),
             (
                 sized(1, numbers(json!(3))),

@@ -9,11 +9,11 @@ import { Desk } from "../site/docs/engine/desk.js";
 import { arranged, cabled, frame, nested, stacked } from "../site/docs/floor.js";
 import { host } from "../site/docs/engine/host.js";
 import { matched, shapes, tried, walked } from "../site/docs/runs.js";
-import { at, source } from "./kinds.js";
+import { at, out, source } from "./kinds.js";
 import { png } from "./png.js";
 import { widths } from "./width.js";
 
-const ASSETS = "../docs/assets/", base = at("target/website/engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2"));
+const ASSETS = "../docs/assets/", base = join(out, "engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2"));
 const measure = (text, size, heavy) => plain(text, size) * (heavy ? 1.05 : 1);
 const get = (place, type) => {
   try {
@@ -31,6 +31,12 @@ const lead = given => calls.lead(given);
 function spread(at, sizes) {
   const least = [0, 1].map(way => Math.min(...Object.values(at).map(place => place[way]))), places = Object.fromEntries(Object.entries(at).map(([id, place]) => [id, place.map((n, way) => n - least[way])]));
   return { places, size: [0, 1].map(way => Math.max(...Object.entries(places).map(([id, place]) => place[way] + sizes[id][way]))) };
+}
+
+async function draws() {
+  try {
+    return !!await card.create([]).requestAdapter();
+  } catch { return false; }
 }
 
 const call = async (name, ...given) => calls[name](...given);
@@ -87,5 +93,5 @@ async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, l
 process.on("unhandledRejection", () => {});
 let queue = ready;
 parentPort.on("message", ([number, example]) => {
-  queue = queue.then(() => draw(example)).catch(error => ({ problem: error?.message ?? String(error) })).then(answer => parentPort.postMessage([number, JSON.parse(JSON.stringify(answer))]));
+  queue = queue.then(() => example === "driver" ? draws() : draw(example)).catch(error => ({ problem: error?.message ?? String(error) })).then(answer => parentPort.postMessage([number, JSON.parse(JSON.stringify(answer))]));
 });

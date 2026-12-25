@@ -164,6 +164,12 @@ function fitNumber(text, unit, size, room) {
   return most < size ? Math.max(1, Math.floor(2 * most) / 2) : size;
 }
 
+function ownName(frame, key) {
+  const asked = frame.asked ??= new Map(), times = asked.get(key) ?? 0;
+  asked.set(key, times + 1);
+  return times ? key + " " + times : key;
+}
+
 const lull = 500, placesOf = text => text.includes("e") ? 0 : (text.split(".")[1] ?? "").length;
 function steady(key, value, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, ...options } = {}) {
   const tail = formatNumber(format, value, options).unit;
@@ -174,7 +180,9 @@ function steady(key, value, { format = "default", size = 16, room = Infinity, le
     return { text, edit, unit, size: fitNumber(text, unit, size, room) };
   };
   const natural = print(), frame = currentMotion();
-  if (!frame || !Number.isFinite(value)) return natural;
+  if (!frame) return natural;
+  key = ownName(frame, key);
+  if (!Number.isFinite(value)) return natural;
   const tracks = frame.tracks ??= new Map(), old = tracks.get(key), need = placesOf(natural.text);
   const moves = old && frame.now < old.until && old.unit === natural.unit, places = moves ? Math.max(need, old.places) : need;
   const shown = places > need ? print(places) : { ...natural }, until = old?.value === value ? old.until : frame.now + lull;
@@ -183,10 +191,6 @@ function steady(key, value, { format = "default", size = 16, room = Infinity, le
   tracks.set(key, { value, places, until, unit: natural.unit, size: shown.size });
   return shown;
 }
-const inOrder = () => {
-  const frame = currentMotion();
-  return frame && "painted " + (frame.painted = (frame.painted ?? 0) + 1);
-};
 
 const labelSize = 12, labelGap = 6, paneEdge = 10, leastValue = 60;
 const labelWidth = label => labelSize * instruments.measure(label);
@@ -197,7 +201,7 @@ function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, qui
 }
 
 function paintNumber({ draw, width, height }, value, options = {}) {
-  const { key = inOrder(), format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
+  const { key = "painted", format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
     label, unit, digits = 6 } = options;
   const tag = label ? labelWidth(label) + labelGap : 0, room = whole - tag;
   const print = steady(key, value, { format, unit, digits, size, room }), type = print.size;

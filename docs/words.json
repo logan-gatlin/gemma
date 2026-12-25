@@ -147,6 +147,7 @@
   "heavy": "slow thread expensive background worker",
   "speaker": "play audio loudspeaker hear output",
   "saves": "write file export disk",
+  "downloads": "model weights cache offline large file",
   "drives": "midi serial device control output",
   "window": "screen monitor fullscreen projector beamer show",
   "camera": "webcam virtual video call",

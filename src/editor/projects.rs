@@ -572,10 +572,10 @@ mod tests {
         bar("one").write(&one).unwrap();
         bar("two").write(&two).unwrap();
         assert!(Bar::take_over(&tabs).unwrap().0.open.is_empty());
-        drop(one);
+        one.unlock().unwrap();
         let (next, _held) = Bar::take_over(&tabs).unwrap();
         assert!(next == bar("one"));
-        drop(two);
+        two.unlock().unwrap();
         assert!(Bar::take_over(&tabs).unwrap().0 == bar("two"));
     }
 

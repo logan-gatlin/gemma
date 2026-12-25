@@ -239,7 +239,13 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     const watch = { node: null, budget: 0, limited: false, limit: fn => fn(), starved: 0, awaited: null, starving: () => () => 0, beat() {}, again() {} };
     const probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
     const sheet = { put: block => block, take: placed, give() {} };
-    const sharing = { hidden: () => 0, open: () => 0, read: () => null, makeSheet: () => sheet };
+    const leaves = [];
+    const sharing = {
+      hidden: () => 0, open: () => 0, makeSheet: () => sheet,
+      page: size => ({ file: { bytes: new Uint8Array(size) }, get path() { return leaves.push(this.file.bytes) - 1; } }),
+      read: ({ file, at, size }) => file ? file.bytes.slice(at, at + size) : null,
+      write: ({ file, at, size }, { buffer, byteOffset }) => file.bytes.set(new Uint8Array(buffer, byteOffset, size), at),
+    };
     const run = fn => {
       try { return fn(); } finally {
         watch.node = null;
@@ -247,7 +253,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       }
     };
     return {
-      facts, notes, threads, around,
+      facts, notes, threads, around, leaves, windows: new Map(),
       serve: (port, said) => dispatch(["serve", port, said]),
       close() {
         for (const port of ports) port.close();
@@ -259,7 +265,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           begun = request;
           world.prelude(arg.prelude, api);
           dispatch = load("nodes")({
-            ...Object.fromEntries(["simulation", "io", "background", "items", "sound", "helper", "film", "live", "saver", "doors", "pages", "cameras", "rows"].map(name => [name, load(name)])),
+            ...Object.fromEntries(engine.parts.map(([name, file]) => [name, load(file)])),
             lists: load("lists")(), pictures: load("pictures")(2 ** 28), toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
             watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain: tell, graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"), Retold, Refused, seconds, resolve: path => path,
             disk: { stamp: () => "", look: async () => "" }, defaultHz: arg.defaultHz, programs: around.programs, spawn,
@@ -371,6 +377,17 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return board;
   }
 
+  function windowed({ windows }) {
+    const fresh = {};
+    for (const [id, { bytes, width, height }] of windows) {
+      const head = new Int32Array(bytes.buffer, 0, 2), slot = head[1] & 3, wide = 64 * Math.ceil(width / 64), size = 4 * wide * height;
+      if (head[0] === head[1]) continue;
+      [, head[0]] = head;
+      fresh[id] = slot === 3 ? null : { width, height, wide, bytes: bytes.slice(64 + slot * size, 64 + (slot + 1) * size) };
+    }
+    return fresh;
+  }
+
   function noticed(stage) {
     const fresh = {};
     const homes = homesOf.get(stage).flatMap(home => [home, ...home.threads]);
@@ -406,7 +423,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };
       }
       homesOf.get(stage).push(...instances.slice(known));
-      return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), board: boarded(stage, titles) };
+      return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), board: boarded(stage, titles), windows: windowed(homesOf.get(stage)[0]) };
     },
     async knock(stage, page) { return homesOf.get(stage)[0].around.pages.get(page)?.(); },
     turn(stage, control, value) { homesOf.get(stage)[0].handle(["touch", [[control, value, null]]]); },
@@ -416,6 +433,15 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         if (answer !== "late") return answer;
       }
       return true;
+    },
+    windows(stage, told, sizes) {
+      const [{ windows, leaves, handle }] = homesOf.get(stage);
+      ask("windows", stage, told);
+      for (const id of windows.keys()) if (!sizes[id]) windows.delete(id);
+      for (const [id, leaf] of Object.entries(JSON.parse(handle(["windows", sizes])))) {
+        windows.set(id, { bytes: leaves[leaf], ...sizes[id] });
+        delete leaves[leaf];
+      }
     },
     close(stage) {
       homesOf.delete(stage);

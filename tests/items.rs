@@ -921,7 +921,7 @@ fn a_list_of_the_wrong_items_is_refused_by_what_the_items_are() {
         &["in.out > double.x"],
     );
     let error = engine(&folder).check(&graph).unwrap_err().to_string();
-    let said = "double: x takes a number, not text.";
+    let said = "double: x takes a number, not texts.";
     assert_eq!(error, said);
 }
 

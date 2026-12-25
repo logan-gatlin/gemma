@@ -1,7 +1,7 @@
 import { watch } from "node:fs";
 import { join } from "node:path";
-import { build, out } from "./build.js";
-import { at, source } from "./kinds.js";
+import { build } from "./build.js";
+import { at, out, source } from "./kinds.js";
 
 const latest = { version: "0.0.1", name: "Barium", files: {} };
 const open = new Set();

@@ -76,6 +76,7 @@ The color of the sign, written as `"#ffb45f"`.
 | `heavy` | from which size on it works in the background | [Slow work](background.md) |
 | `speaker` | whether it plays sounds | [Sound](sound.md#speaker) |
 | `saves` | whether it writes files | [Files and devices](files.md#write-a-file) |
+| `downloads` | the files that it downloads once | [Files and devices](files.md#downloads) |
 | `drives` | whether it turns devices | [Files and devices](files.md#turn-a-device) |
 | `window` | that it shows its picture on a monitor | [Files and devices](files.md#window) |
 | `camera` | that other programs see its picture as a camera | [Files and devices](files.md#camera) |

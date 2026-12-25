@@ -10,6 +10,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
     const frame = currentMotion();
     if (!frame || frame.still) return target;
     const tracks = frame.tracks ??= new Map();
+    key = ownName(frame, key);
     const old = tracks.get(key);
     const at = part => {
       if (part.from === part.to) return part.to;

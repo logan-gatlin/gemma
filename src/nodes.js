@@ -898,7 +898,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -1025,6 +1025,7 @@ export default ({
       speaker = false,
       drives = false,
       saves = false,
+      downloads = () => [],
       window,
       camera,
       channel,
@@ -1051,6 +1052,8 @@ export default ({
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (typeof drives !== "boolean") fail("drives", "expected a boolean");
     if (typeof saves !== "boolean") fail("saves", "expected a boolean");
+    const downloaded = typeof downloads === "function" ? downloads() : null;
+    if (!Array.isArray(downloaded) || !downloaded.every(path => typeof path === "string")) fail("downloads", "expected a function that gives the paths of what the node downloads");
     if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
     if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
@@ -1126,6 +1129,7 @@ export default ({
       remembers: stateful,
       connected: connect !== undefined,
       speaker,
+      downloads: downloaded,
       delay,
       config: saved,
       view,

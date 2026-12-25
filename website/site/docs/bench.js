@@ -4,6 +4,7 @@ import { Desk } from "./engine/desk.js";
 import { compiled, cut } from "./engine/script.js";
 import { hands } from "./hands.js";
 import { call, whenLost } from "./live.js";
+import { Monitor } from "./monitor.js";
 import { Pane, saved, still, thumb, tool } from "./pane.js";
 
 const pen = document.createElement("canvas").getContext("2d"), wide = new Map();
@@ -254,7 +255,7 @@ export class Bench {
   shown(visible) {
     if (this.visible === visible) return;
     this.visible = visible;
-    if (!visible) running.delete(this);
+    if (!visible) this.window || running.delete(this);
     else if (this.desk) run(this);
     else if (this.example && this.dead) this.open(true);
   }
@@ -263,7 +264,7 @@ export class Bench {
     if (this.playing) this.clock += spent;
     const { desk } = this, { next, running } = desk?.went ?? {};
     if (!desk || this.busy) return;
-    if (!this.dirty && !desk.moving && !running && (next === null || next === undefined || next > this.clock)) return this.counted();
+    if (!this.dirty && !this.window && !desk.moving && !running && (next === null || next === undefined || next > this.clock)) return this.counted();
     this.busy = true;
     this.dirty = false;
     try {
@@ -333,6 +334,18 @@ export class Bench {
     this.dirty = true;
   }
   removed() {}
+  async monitor(id, { binding, monitor }) {
+    if (this.window) return;
+    const { desk } = this, mine = this.window = new Monitor(desk.titles[id], size => desk.arrange({ [id]: monitor }, { [id]: size }).catch(() => {}), () => {
+      this.window = undefined;
+      this.dirty = true;
+      if (this.visible === false) running.delete(this);
+      desk.arrange({}, {}).catch(() => {});
+    });
+    mine.of = desk;
+    mine.id = id;
+    await this.set(id, { [binding]: monitor });
+  }
 
   failed(error) {
     this.wrong = error.message;
@@ -367,6 +380,12 @@ export class Bench {
         this.fitted();
       }
       if (layout.asks) this.sized(id, card);
+    }
+    const { window: shown } = this;
+    if (shown && shown.of !== desk) shown.close();
+    else if (shown && shown.id in desk.windows) {
+      shown.show(desk.windows[shown.id]);
+      delete desk.windows[shown.id];
     }
     this.telling();
     this.tied();

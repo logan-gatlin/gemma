@@ -54,6 +54,14 @@ Gives the path of a folder for files that can be made or loaded again.
 
 `cacheFolder("maps", "europe")` is the folder `maps/europe` in Gemma's part of the cache of this computer. The node has to make the folder itself.
 
+### downloads
+
+A field of the node, for one that downloads something large once and keeps it in its `cacheFolder`. It is a function that gives the list of the paths, whether the files are there yet or not.
+
+```js
+downloads: () => [cacheFolder("maps", "europe.bin")],
+```
+
 ## Write a file
 
 ```node nodes/notebook

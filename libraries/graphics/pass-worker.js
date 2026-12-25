@@ -229,8 +229,21 @@ const tool = (name, format) => known(name + " " + format, () => {
   });
 });
 
+const readings = code => code.includes("vecNf") ? ["vec2f", "vec3f", "vec4f", "f32"].flatMap(kind => readings(code.replace("vecNf", kind))) : [code];
+
+async function firstGood(codes, make) {
+  let fault;
+  for (const code of codes) try {
+    return await checked(() => make(code));
+  } catch (error) {
+    fault ??= error;
+  }
+  throw fault;
+}
+
 function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [], mipmaps, smooth, inputs, targets }) {
-  return known([entry, buffers.length, groups && tables.length, mipmaps, smooth, inputs.length, ...targets.map(t => t.format ?? "column"), code].join(), () => {
+  const key = [entry, buffers.length, groups && tables.length, mipmaps, smooth, inputs.length, ...targets.map(t => t.format ?? "column"), code].join();
+  return known(key, () => firstGood(readings(code), code => {
     const module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     const uniform = { buffer: { type: "uniform" } }, list = () => ({ buffer: { type: "read-only-storage" } }), lists = buffers.map(list);
@@ -251,7 +264,7 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
       vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "passPixel", targets: targets.map(t => ({ format: storage[t.format] })) },
     });
-  });
+  }));
 }
 
 function bind(run, program, resources) {

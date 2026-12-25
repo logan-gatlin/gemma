@@ -7,8 +7,9 @@
   "preview_urls": false,
   "observability": { "enabled": false },
   "routes": [{ "pattern": "gemma.logan.md", "custom_domain": true }],
+  "build": { "command": "cd \"$(git rev-parse --show-toplevel)\" && GEMMA_OUT=target/website-online bun website/make/build.js whole" },
   "assets": {
-    "directory": "../../target/website",
+    "directory": "../../target/website-online",
     "binding": "SITE",
     "run_worker_first": ["/latest.json", "/download", "/install.sh", "/releases/*", "/*.mp4", "/*.webm"]
   },

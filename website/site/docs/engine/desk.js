@@ -1,3 +1,6 @@
+const { width = 1920, height = 1080 } = globalThis.screen ?? {};
+const MONITORS = [{ id: "this-screen", name: "This screen", place: [0, 0, width, height], width, height }];
+
 const GIVEN = `import { any } from "@gemma/core";
 export default {
   name: "Given",
@@ -56,6 +59,7 @@ export class Desk {
     if (Object.keys(faults).length) return false;
     this.taken(ports);
     if (this.plate) await this.mount(this.plate, this.across);
+    await this.arrange({}, {});
     const left = this.nodes.flatMap(({ id, values = {} }) => Object.entries(values).map(([name, value]) => ({ id, name, value })));
     for (const node of this.nodes) delete node.values;
     for (let more = true; more && left.length;) {
@@ -97,17 +101,23 @@ export class Desk {
     Object.assign(this, { plate, across, whole: true });
   }
 
+  async arrange(open, sizes) {
+    await this.call("windows", this.stage, { monitors: MONITORS, open }, sizes);
+    this.windows = {};
+  }
+
   async close() {
     if (this.stage !== undefined) await this.call("close", this.stage);
     this.stage = undefined;
   }
 
   async play(limit = 8) {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, board } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, whole, sizes: this.sizes });
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, board, windows } = await this.call("play", this.stage, this.time, this.ids, this.titles, { limit, whole, sizes: this.sizes });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);
     if (board) this.board = board;
+    Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
     Object.assign(this.notes, notes);
     Object.assign(this.parts, parts);

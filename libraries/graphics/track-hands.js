@@ -82,6 +82,7 @@ export default {
     <path d="M6 9.4V3.6a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.8a1.2 1.2 0 0 1 2.4 0V8M10.8 8.2V4a1.2 1.2 0 0 1 2.4 0v6.4c0 3.4-1.8 5.6-4.6 5.6-2.3 0-3.3-1-4.4-2.9L2.6 10.4c-.8-1.5 1-2.6 2-1.3L6 11"/>
   </svg>`,
   stateful: true,
+  downloads: model.paths,
   config: { picks: [] },
   validate: { picks(list) { if (!Array.isArray(list) || !list.every(name => picks.includes(name)) || new Set(list).size < list.length) throw "Every joint is picked once"; } },
   inputs: { image: input(texture(), null, "The picture to look for hands in."), count: input(number(), 2, "How many hands to follow at the same time.") },

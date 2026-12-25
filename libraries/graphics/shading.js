@@ -20,6 +20,7 @@ function typeOf(name, value) {
   if (typeof value === "number") return "f32";
   if (typeof value === "boolean") return "bool";
   if (ArrayBuffer.isView(value)) return listOf("f32", value);
+  if (Array.isArray(value) && !value.length) return listOf("vecNf", value);
   const [first] = Array.isArray(value) ? value : [], row = vectors[first?.length];
   if (typeof first === "number" && vectors[value.length]) return vectors[value.length];
   if (Array.isArray(first) && row && value.every(({ length }) => length === first.length)) return listOf(row, value);
@@ -49,7 +50,7 @@ function written(code, types) {
 }
 
 function laid(value, type) {
-  const wide = ArrayBuffer.isView(value) ? 1 : value[0].length === 3 ? 4 : value[0].length;
+  const wide = ArrayBuffer.isView(value) ? 1 : value[0]?.length === 2 ? 2 : 4;
   const data = new Float32Array((isBrief(type) ? brief : value.length) * wide);
   if (wide === 1) data.set(value);
   else value.forEach((row, i) => data.set(row, i * wide));
@@ -72,5 +73,6 @@ export function shaded({ size, inputs = {}, code, ...more }) {
 export function pass({ size, inputs, code, ...rest }) {
   const [odd] = Object.keys(rest);
   if (odd) throw TypeError(`pass takes size, inputs and code, but not ${odd}`);
+  if (!size?.texture && !Array.isArray(size)) throw TypeError("pass needs a size, which is a picture or [width, height]");
   return shaded({ size, inputs, code }).image;
 }

@@ -1,5 +1,5 @@
 import { folder } from "./onnx-files.js";
-import { missing } from "./onnx-runtime.js";
+import { missing, paths } from "./onnx-runtime.js";
 
 const hub = (repository, revision) => `https://huggingface.co/${repository}/resolve/${revision}/model.safetensors`;
 export const files = {
@@ -16,4 +16,4 @@ export const files = {
 };
 
 export const listed = names => names.map(name => files[name]);
-export const models = { missing: names => missing(listed(names)), module: new URL("./matte-models.js", import.meta.url).href };
+export const models = { missing: names => missing(listed(names)), paths: () => paths(Object.values(files)), module: new URL("./matte-models.js", import.meta.url).href };
