@@ -266,7 +266,7 @@ impl NodeKind {
     }
 }
 
-pub(super) type SearchRank = [bool; 10];
+pub(super) type SearchRank = ([bool; 9], (bool, usize), bool);
 
 pub(super) struct Search {
     words: Vec<String>,
@@ -337,21 +337,29 @@ impl Search {
             (own || has(node, word)).then_some(own)
         });
         let inside = inside.filter(|(_, own)| by_node || *own);
-        let mut tags = saved.tags.iter().map(|tag| search_key(tag, true));
         inside.map(|(inside, _)| {
-            [
+            let tagged = self.tagged(&saved.tags);
+            let named = [
                 false,
                 inside,
                 name != self.joined,
                 true,
                 true,
+                tagged != (false, 0),
                 !self.words.iter().all(|word| name.contains(word)),
                 !name.starts_with(&self.joined),
                 !name.contains(&self.joined),
-                !tags.any(|tag| tag == self.joined),
-                true,
-            ]
+            ];
+            (named, tagged, true)
         })
+    }
+
+    fn tagged(&self, tags: &[String]) -> (bool, usize) {
+        let keys = || tags.iter().map(|tag| search_key(tag, true));
+        let whole = keys().position(|tag| tag == self.joined);
+        let start = || keys().position(|tag| tag.starts_with(&self.joined));
+        let place = whole.or_else(start).unwrap_or(usize::MAX);
+        (whole.is_none(), place)
     }
 
     fn inside(
@@ -370,7 +378,7 @@ impl Search {
 
     pub fn rank(&self, kind: &NodeKind, shelf: &str) -> Option<SearchRank> {
         if self.words.is_empty() {
-            return Some([false; 10]);
+            return Some(SearchRank::default());
         }
         let meta = &kind.metadata;
         let name = search_key(&meta.name, true);
@@ -392,20 +400,21 @@ impl Search {
         };
         let shelf = search_key(shelf, true);
         let description = search_key(&meta.description, false);
-        let mut tags = meta.tags.iter().map(|tag| search_key(tag, true));
         let (package, id) = split(&origin);
-        Some([
+        let tagged = self.tagged(&meta.tags);
+        let named = [
             far,
             inside,
             name != self.joined,
             shelf != self.joined && package != self.joined,
             id != self.joined,
+            tagged != (false, 0),
             !self.words.iter().all(|word| name.contains(word)),
             !name.starts_with(&self.joined),
             !name.contains(&self.joined),
-            !tags.any(|tag| tag == self.joined),
-            !description.contains(&self.phrase),
-        ])
+        ];
+        let told = description.contains(&self.phrase);
+        Some((named, tagged, !told))
     }
 }
 
@@ -1650,7 +1659,7 @@ mod tests {
         {
             let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
             let source = r##"export default {
-              name: "Message", tags: ["Caption"],
+              name: "Message", tags: ["Caption", "Sign"],
               icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
               description: "Edit labels", accent: "#abcdef", config: { code: "1" },
               display: () => [ui.textEditor("code", { language: "javascript" })]
@@ -1709,6 +1718,9 @@ mod tests {
                 .rank(custom, "Project")
                 .is_none()
         );
+        let words = ["caption", "sign"].map(Search::new);
+        let [first, later] = words.map(|word| word.rank(custom, "Project"));
+        assert!(first < later);
         assert_eq!(custom.metadata.accent, 0xabcdef);
         assert!(custom.source.contains(&custom.metadata.icon));
         assert!(custom.metadata.icon.contains("M0 0H8V8Z"));

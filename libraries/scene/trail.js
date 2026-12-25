@@ -24,7 +24,7 @@ function sample(duration, thickness) {
 export default {
   name: "Trail",
   description: "Draw a line behind every moving point, along the way it came",
-  tags: ["trails", "tail", "path", "motion trail", "comet", "streak", "echo", "light painting", "particle trail", "ribbon", "line", "points", "sop", "pop", "3d"],
+  tags: ["trails", "tail", "path", "motion trail", "ribbon", "comet", "streak", "echo", "light painting", "particle trail", "line", "points", "pop", "sop", "3d"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
     <path d="M2 15.5c1.4-.4 2.6-1 3.7-1.8" stroke-width=".9" stroke-opacity=".5"/><path d="M5.7 13.7c2-1.4 3-3.3 4.2-5.2" stroke-width="1.7" stroke-opacity=".75"/>

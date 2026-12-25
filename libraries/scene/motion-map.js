@@ -59,7 +59,7 @@ const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward)
 export default {
   name: "Motion Map",
   description: "Find where each visible point was one tick ago, and which points were visible then",
-  tags: ["velocity", "motion", "vector", "history", "temporal", "previous", "reprojection", "motion blur"],
+  tags: ["motion", "vector", "velocity", "history", "previous", "reprojection", "temporal", "motion blur"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>

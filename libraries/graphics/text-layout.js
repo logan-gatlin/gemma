@@ -37,7 +37,7 @@ const ruled = (layout, by, at) => (p, size) => {
 export default {
   name: "Text Layout",
   description: "Set text in type as letters, words or lines",
-  tags: ["font", "type", "typography", "title", "letters", "characters", "words", "lines", "kerning", "tracking", "leading", "glyph", "outline", "caption"],
+  tags: ["letters", "font", "type", "typography", "title", "characters", "lines", "words", "kerning", "tracking", "leading", "glyph", "outline", "caption"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>

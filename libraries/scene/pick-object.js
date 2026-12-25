@@ -23,8 +23,8 @@ function shown(camera, object, hit) {
 export default {
   name: "Pick Object",
   description: "Find which object, and which of its copies, lies under a point of the picture a camera sees",
-  tags: ["raycast", "ray cast", "ray", "render pick", "picking", "hover", "mouse", "pointer", "cursor", "click", "touch", "select", "hit test", "under the mouse",
-    "interactive", "3d", "scene", "camera"],
+  tags: ["raycast", "ray cast", "ray", "hover", "render pick", "picking", "mouse", "pointer", "cursor", "interactive", "click", "touch", "select",
+    "hit test", "under the mouse", "3d", "scene", "camera"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9.5 14.6 7.2 15.9 1.8 12.8V6.6l5.4-3.1 5.4 3.1M1.8 6.6l5.4 3.1M7.2 9.7v6.2"/><path d="M9.6 7.4 16.4 10.8 13.3 11.8 12.2 14.9Z" fill="currentColor"/>

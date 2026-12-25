@@ -30,7 +30,7 @@ function stage(old, size, mode, align) {
 export default {
   name: "Resize",
   description: "Give a picture another size in pixels",
-  tags: ["fit", "scale", "resolution", "image size", "canvas size", "crop", "letterbox", "pillarbox", "cover", "contain", "stretch", "resample", "thumbnail", "aspect ratio", "transform comp to fit", "trim"],
+  tags: ["fit", "resolution", "image size", "canvas size", "crop", "aspect ratio", "scale", "letterbox", "pillarbox", "cover", "contain", "stretch", "resample", "thumbnail", "transform comp to fit", "trim"],
   accent: "#9ad27f",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 9.5V16H8.5V9.5Z" fill="currentColor" fill-opacity=".35"/><path d="M2 6.5V2H16V16H11.5"/><path d="M9.5 8.5 13 5M10.2 5H13V7.8"/>

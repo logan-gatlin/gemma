@@ -21,7 +21,7 @@ const operand = ({ point, through, wired }) => wired || !through || through.z ? 
 export default {
   name: "Apply Transform",
   description: "Carry a point, a direction or a normal through a transform, or back",
-  tags: ["transform", "point", "direction", "normal", "vector", "attach", "attachment", "local", "world", "space", "inverse", "matrix"],
+  tags: ["direction", "transform", "point", "normal", "matrix", "vector", "attach", "attachment", "local", "world", "space", "inverse"],
   accent: "#ffb45c",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 16V9M2 16h7M5.5 12.5l8-8M9.3 4H14v4.7"/><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/>

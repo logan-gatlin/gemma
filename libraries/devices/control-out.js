@@ -14,7 +14,7 @@ export default {
   </svg>`,
   accent: "#ffb45c",
   name: "Control Out", description: "Turn a knob of a synthesizer or another program",
-  tags: ["midi", "cc", "controller", "fader", "automation", "pitch bend", "aftertouch", "synth", "send", "output"],
+  tags: ["cc", "midi", "pitch bend", "controller", "fader", "aftertouch", "synth", "send", "automation", "output"],
   drives: true,
   config: { device: "", kind: "Knob" },
   validate: { kind: choice(...kinds) },

@@ -153,7 +153,7 @@ export default {
   },
 
   description: "Rows typed by hand, as a list of records",
-  tags: ["spreadsheet", "sheet", "grid", "cells", "rows", "columns", "records", "list", "type", "paste", "csv", "excel", "data", "colors", "palette"],
+  tags: ["spreadsheet", "sheet", "grid", "rows", "columns", "data", "csv", "cells", "records", "list", "type", "paste", "excel", "colors", "palette"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M2.4 3.2h13.2v11.6H2.4zM2.4 7.2h13.2M2.4 11h13.2M7.2 7.2v7.6"/>
   </svg>`,

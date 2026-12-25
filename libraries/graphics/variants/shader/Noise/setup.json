@@ -3,9 +3,9 @@
   "node": "Shader",
   "about": "Soft clouds of Perlin noise, to look at or to drive Warp and other nodes",
   "tags": [
-    "clouds",
     "fractal",
     "simplex",
+    "clouds",
     "random"
   ],
   "workspace": {

@@ -7,7 +7,7 @@ const idle = { due: null, rang: null }, swing = 0.3;
 export default {
   accent: "#ffbc73",
   name: "Alarm", description: "Ring after a time. Hold Start to repeat",
-  tags: ["boolean", "clock", "alarm", "countdown", "timer", "pulse", "window", "loop"],
+  tags: ["timer", "boolean", "clock", "alarm", "countdown", "pulse", "loop", "window"],
   remembers: true,
   everyTick: true,
   config: keys.config,

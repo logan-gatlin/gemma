@@ -46,7 +46,7 @@ function trace(samples, side, from, step, count) {
 export default {
   name: "Waveform", accent: "#f0a35e",
   description: "The shape of a sound at this moment, as lists for left and right",
-  tags: ["audio", "oscilloscope", "scope", "samples", "signal", "wave", "stereo", "lissajous", "visualizer", "analyze", "draw"],
+  tags: ["audio", "oscilloscope", "scope", "samples", "wave", "signal", "stereo", "lissajous", "visualizer", "draw", "analyze"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 9C3 3 5 3 6.5 9s3 6 4.5 0 3.5-6 5.5 0"/>
   </svg>`,

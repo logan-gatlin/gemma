@@ -26,7 +26,7 @@ export default {
   </svg>`,
   accent: "#ffb45c",
   name: "Lights", description: "Set stage lights and lamps over the network",
-  tags: ["art-net", "artnet", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "lighting", "output"],
+  tags: ["art-net", "artnet", "lighting", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "output"],
   inputs: {
     levels: input(array(union(number(), array(number()))), null, "How bright each channel is, from 0 to 1."),
     sendTo: host("The network address of the lamp or its control box."),

@@ -438,9 +438,14 @@ fn recent() -> Vec<PathBuf> {
 
 pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
     let known: Option<Folders> = memory(FOLDERS_USED).map(|list| remembered(&list));
-    known
-        .and_then(|mut known| known.remove(kind))
-        .unwrap_or_default()
+    let known = known.and_then(|mut known| known.remove(kind));
+    let usual = match kind {
+        "Images" | "Pictures" => dirs::picture_dir(),
+        "Films" => dirs::video_dir(),
+        "Sounds" => dirs::audio_dir(),
+        _ => None,
+    };
+    known.into_iter().flatten().chain(usual).collect()
 }
 
 fn around<'a>(project: &'a Path, home: Option<&Path>) -> Option<&'a Path> {

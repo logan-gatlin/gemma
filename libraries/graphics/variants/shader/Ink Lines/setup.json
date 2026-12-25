@@ -4,14 +4,14 @@
   "about": "Redraw a picture with a black pen: lines along the edges, solid ink in the dark parts",
   "tags": [
     "line art",
+    "comic",
+    "outline",
     "drawing",
     "pen",
-    "comic",
     "sketch",
     "manga",
     "xdog",
     "difference of gaussians",
-    "outline",
     "cartoon",
     "stamp",
     "linocut"

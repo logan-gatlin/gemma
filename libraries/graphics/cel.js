@@ -10,7 +10,7 @@ const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, h
 export default {
   name: "Cel",
   description: "Lay drawings on a transparent sheet to get an image",
-  tags: ["image", "picture", "texture", "transparent", "alpha", "rgba", "render", "rasterize", "layers", "frame", "pixels", "canvas", "resolution"],
+  tags: ["picture", "image", "transparent", "alpha", "texture", "rgba", "render", "rasterize", "frame", "layers", "pixels", "canvas", "resolution"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.5" stroke-linejoin="round">
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>

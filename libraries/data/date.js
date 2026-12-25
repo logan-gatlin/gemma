@@ -69,7 +69,7 @@ export default {
   },
 
   description: "The day and the time of day, now or of a date in a text",
-  tags: ["time", "today", "now", "calendar", "day", "month", "year", "weekday", "hour", "minute", "clock", "real time", "countdown", "timestamp"],
+  tags: ["today", "time", "now", "calendar", "day", "month", "timestamp", "year", "weekday", "hour", "minute", "clock", "real time", "countdown"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.4 3.8h13.2v11.4H2.4zM2.4 7.4h13.2M6 2v3M12 2v3M6 11h2"/>
   </svg>`,

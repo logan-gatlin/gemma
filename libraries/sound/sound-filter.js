@@ -41,7 +41,7 @@ function scope(pass, frequency, resonance, free, sounding) {
 export default {
   name: "Sound Filter", accent: "#f0a35e",
   description: "Let only the low, the high or some pitches of a sound through",
-  tags: ["audio", "lowpass", "low pass", "highpass", "high pass", "bandpass", "band pass", "notch", "cutoff", "resonance", "equalizer", "eq", "bass", "treble", "muffle", "dull", "bright", "sweep", "wah"],
+  tags: ["audio", "lowpass", "low pass", "equalizer", "highpass", "high pass", "bass", "treble", "bandpass", "band pass", "notch", "cutoff", "resonance", "eq", "muffle", "dull", "bright", "sweep", "wah"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 8.5h4.4c2 0 2.6-4.5 4-4.5 2 0 2.4 7 6 11"/>
   </svg>`,

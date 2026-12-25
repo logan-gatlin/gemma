@@ -64,7 +64,7 @@ function face(lists, kind) {
 export default {
   name: "Chain", accent: "#8fc7ff",
   description: "Put lists end to end in one list",
-  tags: ["join", "concatenate", "append", "merge", "combine", "extend", "flatten", "union", "array", "list"],
+  tags: ["join", "combine", "concatenate", "append", "merge", "extend", "flatten", "union", "array", "list"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
   </svg>`,

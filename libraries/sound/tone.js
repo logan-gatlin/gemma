@@ -50,7 +50,7 @@ function scope(kind, hz) {
 export default {
   name: "Tone", accent: "#f0a35e",
   description: "A steady tone at a pitch, or noise",
-  tags: ["audio", "oscillator", "synth", "sine", "triangle", "saw", "square", "noise", "hiss", "wave", "pitch", "frequency", "hertz", "hz", "beep", "drone", "note"],
+  tags: ["audio", "synth", "oscillator", "sine", "saw", "pitch", "square", "noise", "triangle", "hiss", "wave", "frequency", "hertz", "hz", "beep", "drone", "note"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.6 9c2.4-7.6 4.9-7.6 7.4 0s5 7.6 7.4 0"/>
   </svg>`,

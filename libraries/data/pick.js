@@ -153,7 +153,7 @@ export default {
   },
 
   description: "Take values out of a record or a list of records",
-  tags: ["field", "column", "property", "key", "record", "json", "csv", "data", "select", "extract", "get", "path", "attribute"],
+  tags: ["column", "select", "field", "property", "key", "record", "json", "csv", "data", "extract", "get", "path", "attribute"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 3.6h7M2 9h4.4M2 14.4h7"/><path d="M9.6 9h6.4m-2.6-2.6L16 9l-2.6 2.6" /><circle cx="8" cy="9" r="1" fill="currentColor"/>
   </svg>`,

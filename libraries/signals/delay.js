@@ -4,7 +4,7 @@ import { hourglass } from "./hourglass.js";
 export default {
   accent: "#ffbc73",
   name: "Delay", description: "Pass every change on after a time",
-  tags: ["wait", "feedback", "later", "lag", "transport"],
+  tags: ["lag", "wait", "later", "transport", "feedback"],
   delay: "delay",
   inputs: {
     value: input(any(), null, "The value to delay."),

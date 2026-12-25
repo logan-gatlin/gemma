@@ -330,7 +330,14 @@ pub fn stock(
         for ware in kept.clone() {
             let item = Item::saved(ware, key);
             if let Some(at) = likely.iter().position(|likely| *likely == item.key) {
-                let place = ([false; 10], 0, at, name.clone(), node.stem.clone(), 0);
+                let place = (
+                    SearchRank::default(),
+                    0,
+                    at,
+                    name.clone(),
+                    node.stem.clone(),
+                    0,
+                );
                 let heap = heaps.entry(LIKELY).or_insert_with(|| heap(LIKELY));
                 heap.items.push((place, item));
             }
@@ -346,7 +353,7 @@ pub fn stock(
         let yields =
             || query.names(&node.metadata.name) && wish.is_met(&node.interface) == Some(false);
         if let Some(rank) = rank.as_mut().filter(|_| better && yields()) {
-            [rank[2], rank[4]] = [true, true];
+            [rank.0[2], rank.0[4]] = [true, true];
         }
         if let Some(rank) = rank.filter(|_| fits) {
             heap.items.push((place(rank, 0), Item::node(key, node)));
@@ -380,7 +387,7 @@ pub fn stock(
         };
         let first = likely.iter().position(|likely| *likely == item.key);
         if let Some(at) = first {
-            place = ([false; 10], 0, at, place.3, place.4, 0);
+            place = (SearchRank::default(), 0, at, place.3, place.4, 0);
         }
         let package = first.map_or(SHELF, |_| LIKELY);
         let heap = heaps.entry(package).or_insert_with(|| heap(package));
@@ -400,7 +407,7 @@ pub fn stock(
             },
         );
     }
-    let near = |(place, _): &(Place, Item)| [place.0[0], place.0[1]];
+    let near = |(place, _): &(Place, Item)| [place.0.0[0], place.0.0[1]];
     let found = heaps.values().flat_map(|heap| &heap.items);
     if let Some(nearest) = found.map(near).min() {
         for heap in heaps.values_mut() {

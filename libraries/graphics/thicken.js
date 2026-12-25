@@ -35,7 +35,7 @@ function edges(ports, amount) {
 export default {
   name: "Thicken",
   description: "Make the shapes and bright parts of a picture or mask wider, or with a minus thinner, with round edges",
-  tags: ["dilate", "erode", "expand", "contract", "choke", "spread", "grow", "shrink", "thin", "bold", "outline", "stroke", "minimax", "simple choker", "matte choker", "maximum", "minimum", "edge", "halo", "fringe", "offset", "mask", "matte"],
+  tags: ["dilate", "offset", "erode", "expand", "contract", "choke", "spread", "grow", "shrink", "thin", "bold", "stroke", "outline", "minimax", "simple choker", "matte choker", "maximum", "minimum", "edge", "halo", "fringe", "mask", "matte"],
   accent: "#ff9ec4",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3" fill="currentColor" stroke="none"/><path d="M9 3.6V1.4M9 16.6V14.4M3.6 9H1.4M16.6 9H14.4M5.2 5.2 3.6 3.6M12.8 5.2l1.6-1.6M5.2 12.8l-1.6 1.6M12.8 12.8l1.6 1.6"/>

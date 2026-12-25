@@ -5,7 +5,7 @@ const face = { width: 232, height: 150 }, room = { x: 14, y: 13, width: face.wid
 export default {
   name: "Image Size",
   description: "Tell how many pixels wide and high a picture is",
-  tags: ["resolution", "dimensions", "width", "height", "pixels", "aspect ratio", "info", "measure", "extent"],
+  tags: ["pixels", "dimensions", "measure", "resolution", "width", "height", "aspect ratio", "info", "extent"],
   accent: "#b7c4ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2H11.5V9.5H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14.8H11.5M2 13v3.6M11.5 13v3.6M15.6 2V9.5M13.8 2h3.6M13.8 9.5h3.6"/>

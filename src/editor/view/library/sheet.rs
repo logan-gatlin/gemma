@@ -354,11 +354,12 @@ impl Editor {
 
     fn band(&self, name: &str, beside: Div, size: Text) -> Div {
         let [.., pad] = sides(&self.showroom.space);
+        let tail = px(size.size * 0.1);
         row()
             .px(px(pad))
             .gap(px(20.))
             .justify_between()
-            .child(one_line(write(name, size)))
+            .child(one_line(write(name, size)).pb(tail).mb(-tail))
             .child(beside.flex_none())
     }
 

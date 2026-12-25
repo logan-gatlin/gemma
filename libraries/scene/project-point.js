@@ -122,8 +122,8 @@ function register(p, camera, seen, verdict) {
 export default {
   name: "Project Point",
   description: "Find where a 3D point falls in the frame of a camera, how deep it lies and whether the camera sees it",
-  tags: ["projection", "3d", "2d", "point", "position", "screen", "overlay", "label", "depth", "visible", "visibility",
-    "occlusion", "hidden", "camera", "scene"],
+  tags: ["3d", "projection", "point", "position", "screen", "label", "2d", "depth", "overlay", "visible", "visibility", "hidden", "camera",
+    "occlusion", "scene"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>

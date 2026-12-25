@@ -11,7 +11,7 @@ export default {
   </svg>`,
   accent: "#ffb45c",
   name: "OSC Out", description: "Send values to other programs and devices",
-  tags: ["osc", "network", "udp", "touchosc", "message", "send", "remote", "ableton", "resolume", "output"],
+  tags: ["message", "osc", "udp", "touchosc", "network", "send", "ableton", "resolume", "remote", "output"],
   inputs: {
     value: input(array(union(one, array(one))), null, "What to send."),
     address: input(string(), "/value", "The name to send it under, such as /value."),

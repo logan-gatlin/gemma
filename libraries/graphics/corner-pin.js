@@ -60,7 +60,7 @@ const face = { width: 266, height: 182 }, near = 26, frameOf = ({ texture }) => 
 export default {
   name: "Corner Pin",
   description: "Pull a picture into place by its four corners, to project it onto a wall or an object",
-  tags: ["perspective", "projection mapping", "keystone", "homography", "distort", "skew", "quad", "four corners", "screen insert", "vanishing point", "kantan"],
+  tags: ["projection mapping", "keystone", "homography", "distort", "perspective", "skew", "quad", "four corners", "screen insert", "vanishing point", "kantan"],
   accent: "#ff9d6e",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M3 5 15 2.8V15.2L3 12Z" fill="currentColor" fill-opacity=".3"/>

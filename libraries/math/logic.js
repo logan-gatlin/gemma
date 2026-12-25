@@ -51,7 +51,7 @@ export default {
   </svg>`,
   accent: "#c5acff",
   name: "Logic", description: "Combine true and false signals, or invert one",
-  tags: ["boolean", "and", "or", "xor", "not", "logic gate"],
+  tags: ["and", "boolean", "or", "xor", "not", "logic gate"],
   inputs: {
     a: input(boolean(), null, "The first signal."),
     b: input(boolean(), null, "The second signal."),

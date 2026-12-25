@@ -18,7 +18,7 @@ function sample(name, degrees) {
 export default {
   name: "Trig",
   description: "Sine, cosine or tangent of an angle in degrees",
-  tags: ["trigonometry", "sin", "cos", "tan", "sine", "cosine", "tangent", "angle", "degrees", "wave"],
+  tags: ["sin", "cos", "sine", "tan", "angle", "trigonometry", "cosine", "tangent", "degrees", "wave"],
   accent: "#63dfcd",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"
     stroke-linecap="round" stroke-linejoin="round">

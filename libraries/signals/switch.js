@@ -66,7 +66,7 @@ export default {
   </svg>`,
   accent: "#c5acff",
   name: "Switch", description: "Pass on one of several values, by its number or the first that is not empty",
-  tags: ["select", "if", "condition", "branch", "choice", "index", "coalesce", "fallback", "seed", "choose", "multiplexer", "mux"],
+  tags: ["if", "condition", "branch", "select", "choice", "index", "coalesce", "fallback", "choose", "multiplexer", "mux", "seed"],
   config: { index: null },
   validate: {
     index(name) { if (name !== null && !/^case(0|[1-9][0-9]*)$/.test(name)) throw "This is not a row of the switch"; },

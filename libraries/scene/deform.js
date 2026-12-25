@@ -79,7 +79,7 @@ function deform(mesh, made, { settings, images, lists }) {
 export default {
   name: "Deform",
   description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
-  tags: ["place", "vertex", "shader", "bend", "mesh", "displacement", "wgsl"],
+  tags: ["place", "vertex", "shader", "mesh", "displacement", "bend", "wgsl"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>

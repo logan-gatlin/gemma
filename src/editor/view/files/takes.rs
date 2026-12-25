@@ -130,9 +130,9 @@ impl Editor {
         self.file_bar
             .update(cx, |bar, cx| bar.choose(errand, window, cx));
         let project = self.file().map(Path::to_owned).unwrap_or_default();
-        let (kind, usual) = match errand {
-            Errand::Film => ("Films", dirs::video_dir()),
-            _ => ("Pictures", dirs::picture_dir()),
+        let kind = match errand {
+            Errand::Film => "Films",
+            _ => "Pictures",
         };
         let wish = Wish {
             errand,
@@ -158,7 +158,7 @@ impl Editor {
         let last = self.film_length();
         let start = move || {
             let known = projects::folders(kind).into_iter();
-            let mut known = known.chain(usual).chain(dirs::home_dir());
+            let mut known = known.chain(dirs::home_dir());
             let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
             let name = free(&folder, &projects::title(&project), &errand.suffix());
             let start = Start::at(folder, name);

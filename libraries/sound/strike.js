@@ -77,7 +77,7 @@ function pad(down, struck) {
 export default {
   name: "Strike", accent: "#f0a35e",
   description: "Start a sound anew at every trigger, over the starts still ringing",
-  tags: ["audio", "trigger", "play", "hit", "drum", "pad", "one shot", "sampler", "sample", "note", "gate", "retrigger", "overlap", "polyphony", "voices", "launch", "start"],
+  tags: ["audio", "hit", "trigger", "play", "drum", "pad", "one shot", "sampler", "sample", "note", "gate", "retrigger", "overlap", "polyphony", "voices", "launch", "start"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 9.6q7-3.4 14 0v4q-7 3.4-14 0zM2 9.6q7 3.4 14 0M8.6 9L13.4 2"/><circle cx="13.6" cy="1.9" r=".9" fill="currentColor"/>
   </svg>`,

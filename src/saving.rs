@@ -7,7 +7,10 @@ use exr::{
 use gemma::{Interrupt, Picture, project, sound::Sample};
 use image::{
     ExtendedColorType, ImageEncoder as _, ImageError,
-    codecs::png::{CompressionType, FilterType, PngEncoder},
+    codecs::{
+        jpeg::JpegEncoder,
+        png::{CompressionType, FilterType, PngEncoder},
+    },
 };
 use serde::Deserialize;
 use std::{
@@ -24,6 +27,7 @@ use tempfile::{NamedTempFile, TempPath};
 pub type Failure = Box<dyn Error>;
 
 const LARGEST: u32 = 16384;
+const FINE: u8 = 95;
 
 pub fn folder(file: &Path) -> Result<&Path, Failure> {
     let folder = file.parent();
@@ -57,13 +61,31 @@ pub fn develop(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathB
         height,
         pixels,
     } = picture;
-    let (small, best) = (CompressionType::Default, FilterType::Adaptive);
-    PngEncoder::new_with_quality(&mut paper, small, best)
-        .write_image(pixels, *width, *height, ExtendedColorType::Rgba8)
-        .map_err(|error| match error {
-            ImageError::IoError(error) => plain(error),
-            error => io::Error::other(error),
-        })?;
+    let ending = path.extension().unwrap_or_default();
+    let made = if ending.eq_ignore_ascii_case("jpg") {
+        let mut pixels = pixels.clone();
+        darken(&mut pixels);
+        let colors = pixels.as_chunks::<4>().0.iter();
+        let colors: Vec<_> = colors.flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+        JpegEncoder::new_with_quality(&mut paper, FINE).write_image(
+            &colors,
+            *width,
+            *height,
+            ExtendedColorType::Rgb8,
+        )
+    } else {
+        let (small, best) = (CompressionType::Default, FilterType::Adaptive);
+        PngEncoder::new_with_quality(&mut paper, small, best).write_image(
+            pixels,
+            *width,
+            *height,
+            ExtendedColorType::Rgba8,
+        )
+    };
+    made.map_err(|error| match error {
+        ImageError::IoError(error) => plain(error),
+        error => io::Error::other(error),
+    })?;
     paper.flush().map_err(plain)?;
     drop(paper);
     put(file.into_temp_path(), path, taken)

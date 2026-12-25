@@ -7,7 +7,7 @@ import { rail } from "./table.js";
 export default {
   name: "Transform",
   description: "Move, turn and scale around a pivot",
-  tags: ["2d", "position", "translate", "move", "rotate", "rotation", "scale", "pivot", "anchor", "null object", "turn"],
+  tags: ["move", "position", "translate", "rotate", "rotation", "2d", "scale", "pivot", "anchor", "turn", "null object"],
   accent: "#ffb45c",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 15V3m-2 2l2-2 2 2M3 15h12m-2-2l2 2-2 2M7.5 10.5l3.4-5 5 3.4"/>

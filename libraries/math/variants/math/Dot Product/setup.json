@@ -4,14 +4,14 @@
   "about": "How far two vectors point the same way: their numbers multiplied in pairs and added up. The result comes out of Total",
   "tags": [
     "scalar product",
+    "projection",
     "inner product",
+    "vector",
     "angle",
     "between directions",
-    "projection",
     "cosine",
     "similarity",
-    "facing",
-    "vector"
+    "facing"
   ],
   "workspace": {
     "graph": {

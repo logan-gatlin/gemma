@@ -58,7 +58,8 @@ pub fn trail(folder: &Path, home: Option<&Path>) -> Vec<(String, PathBuf)> {
 }
 
 pub fn full(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
+    let inner = home.and_then(|home| path.strip_prefix(home).ok());
+    match inner.filter(|rest| !rest.as_os_str().is_empty()) {
         Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),
     }

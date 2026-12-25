@@ -4,7 +4,7 @@ import { rangePanel } from "./range-panel.js";
 export default {
   name: "Clamp", accent: "#6cc9a7",
   description: "Keep a number between two limits",
-  tags: ["range", "limit", "bound", "clip", "min", "max", "saturate"],
+  tags: ["limit", "range", "bound", "clip", "min", "max", "saturate"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 4v10m14-10v10M2 9h14M6 6l-3 3 3 3m6-6 3 3-3 3"/>
   </svg>`,

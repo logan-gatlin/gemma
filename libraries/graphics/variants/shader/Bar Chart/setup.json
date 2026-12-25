@@ -8,12 +8,12 @@
     "plot",
     "diagram",
     "bars",
-    "columns",
     "data",
     "statistics",
     "histogram",
     "equalizer",
-    "list"
+    "list",
+    "columns"
   ],
   "workspace": {
     "graph": {

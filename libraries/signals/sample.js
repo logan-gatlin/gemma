@@ -31,7 +31,7 @@ const printer = ({ ports: { value, trigger }, outputs }) => instruments.face(wid
 export default {
   name: "Sample", accent: "#61e3c2",
   description: "Take over a value whenever Trigger turns on, and keep it",
-  tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
+  tags: ["store", "sample and hold", "edge", "memory", "state", "capture", "timestamp", "time"],
   remembers: true,
   inputs: {
     value: input(any(), null, "The value to take over."),

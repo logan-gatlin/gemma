@@ -7,7 +7,7 @@ export default {
   </svg>`,
   accent: "#61e3c2",
   name: "Receiver", description: "The value of a channel, wherever it is sent from",
-  tags: ["wireless", "radio", "receive", "channel", "listen", "variable", "global", "share", "remote", "named"],
+  tags: ["wireless", "radio", "receive", "channel", "listen", "variable", "global", "remote", "share", "named"],
   channel: "receives",
   inputs: ({ config }) => config.receives ? { value: input(any(), null, "The value on the channel.") } : {},
   outputs: ({ shapes }) => ({ value: output(shapes.value ?? any(), "What the transmitter of the channel sends now.") }),

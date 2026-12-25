@@ -935,6 +935,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.restock(cx);
         let item = self.chosen_item();
         match key {
             "escape" => match Escape::of(&self.showroom.search, self.held_key.repeats, cx) {

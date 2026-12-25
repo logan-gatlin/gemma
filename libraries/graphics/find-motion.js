@@ -184,7 +184,7 @@ function arrows(motion) {
 export default {
   name: "Find Motion",
   description: "Find how far every part of a picture moved since the last picture",
-  tags: ["optical flow", "motion", "velocity", "movement", "motion vectors", "motion detection", "camera", "video", "flow", "tracking", "direction"],
+  tags: ["motion", "flow", "velocity", "movement", "motion vectors", "motion detection", "camera", "video", "tracking", "optical flow", "direction"],
   accent: "#7fd3ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>

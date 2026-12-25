@@ -6,7 +6,7 @@ const kinds = { filters: [["Films", endings.Films]] };
 export default {
   name: "Video", accent: "#7fb7e8",
   description: "The picture of a film at a time",
-  tags: ["film", "movie", "clip", "footage", "file", "mp4", "mov", "mkv", "webm", "gif", "play", "loop", "open", "import", "movie file in", "load", "player", "speed", "slow motion"],
+  tags: ["film", "clip", "movie", "footage", "file", "mp4", "mov", "mkv", "webm", "gif", "play", "loop", "open", "import", "movie file in", "load", "player", "speed", "slow motion"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="2" y="3" width="14" height="12" rx="1.6"/><path d="M7.4 6.4v5.2L11.8 9z" fill="currentColor"/>
   </svg>`,

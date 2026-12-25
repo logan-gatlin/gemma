@@ -65,7 +65,7 @@ const clip = () => ui.fixed(width, height, instruments.face(width, height, p => 
 export default {
   name: "Text",
   description: "A text that you write. A {name} in it gets a port",
-  tags: ["string", "message", "template", "format", "insert", "label", "caption", "number to text", "decimals", "concat"],
+  tags: ["string", "template", "insert", "label", "caption", "message", "number to text", "format", "decimals", "concat"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">
     <path d="M4 2h10v1.6H10V15H8V3.6H4Z"/>
   </svg>`,

@@ -1,7 +1,7 @@
 import { any, boolean, gp, input, instruments, output, sound, string, texture, ui } from "@gemma/core";
 import { mediaIn, written } from "./formats.js";
 
-const uses = { png: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things = ["image", "sound", "data"];
+const uses = { png: ["image"], jpg: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things = ["image", "sound", "data"];
 const width = 246, pitch = instruments.jack, height = 4 * pitch, glass = width - 74, at = width - 34;
 const endings = Object.keys(uses), rows = [...things, "save"];
 
@@ -24,7 +24,7 @@ function hindrance(context) {
   if (!inputs.file?.trim() && !things.some(thing => connected.includes(thing))) return "Connect a cable to Image, Sound or Data.";
   const file = fileOf(context), ending = endingOf(file), needed = uses[ending]?.[0];
   if (!file) return "Give the file a name first.";
-  if (!needed) return "The name has to end in .png, .exr, .mp4, .wav, .csv or .json.";
+  if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
   if (inputs[needed] === null) return connected.includes(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
   const held = needed === "data" && mediaIn(inputs.data);
   if (held) return `The data holds ${held}, and a .${ending} file has no room for that.`;
@@ -107,7 +107,7 @@ export default {
   },
 
   description: "Write a picture, film, sound or table to a file",
-  tags: ["export", "record", "write", "render", "file", "png", "exr", "hdr", "openexr", "mp4", "wav", "csv", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "video", "audio", "spreadsheet"],
+  tags: ["export", "file", "record", "write", "render", "mp4", "png", "jpeg", "hdr", "exr", "wav", "csv", "openexr", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "video", "audio", "spreadsheet"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 2.4v8m-3.2-3L9 10.6l3.2-3.2"/><path d="M2.6 10.6v4.8h12.8v-4.8"/>
   </svg>`,

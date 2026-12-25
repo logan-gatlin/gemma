@@ -31,7 +31,7 @@ export default {
   </svg>`,
   accent: "#c5acff",
   name: "Equals", description: "Test whether two values match",
-  tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
+  tags: ["equal", "compare", "condition", "empty", "has value", "choice"],
   inputs: {
     a: input(one(), null, "The first value."),
     b: input(one(), null, "The value that should match it."),

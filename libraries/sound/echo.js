@@ -29,7 +29,7 @@ function scope(time, feedback, free, sounding) {
 export default {
   name: "Echo", accent: "#f0a35e",
   description: "A sound and its repeats, each quieter than the one before",
-  tags: ["audio", "delay", "repeat", "feedback", "slapback", "dub", "tape", "bounce", "space", "effect"],
+  tags: ["audio", "delay", "repeat", "feedback", "slapback", "dub", "tape", "effect", "bounce", "space"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
     <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
   </svg>`,

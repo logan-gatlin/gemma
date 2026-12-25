@@ -39,7 +39,7 @@ function barrel(context, settings) {
 export default {
   name: "Lens",
   description: "Set projection, framing and clipping for one or more cameras",
-  tags: ["camera", "fov", "field of view", "perspective", "orthographic", "near", "far", "frame", "aspect"],
+  tags: ["fov", "camera", "field of view", "perspective", "orthographic", "far", "aspect", "near", "frame"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7.5"/><circle cx="9" cy="9" r="4.5"/><path d="M6.5 9a2.5 2.5 0 0 1 2.5-2.5"/>

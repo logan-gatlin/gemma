@@ -19,7 +19,7 @@ function swing({ gap, speed }, bounce, turns) {
 export default {
   name: "Spring", accent: "#7bbcff",
   description: "Follow a value with a bounce",
-  tags: ["bounce", "bouncy", "elastic", "overshoot", "wobble", "jiggle", "ring", "damped", "physics", "follow", "ease"],
+  tags: ["bouncy", "elastic", "overshoot", "wobble", "jiggle", "ring", "damped", "physics", "bounce", "follow", "ease"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 1.5V3l5 1.8-10 3 10 3-10 3L9 15v1.5"/>
   </svg>`,

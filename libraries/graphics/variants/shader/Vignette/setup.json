@@ -3,8 +3,8 @@
   "node": "Shader",
   "about": "Darken toward the corners",
   "tags": [
-    "lens",
-    "border"
+    "border",
+    "lens"
   ],
   "workspace": {
     "graph": {

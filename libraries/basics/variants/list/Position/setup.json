@@ -3,10 +3,10 @@
   "node": "List",
   "about": "A place in space, from three numbers",
   "tags": [
+    "place",
     "vector",
     "xyz",
     "point",
-    "place",
     "coordinates",
     "combine"
   ],

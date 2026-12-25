@@ -26,7 +26,7 @@ function microphone(p, push) {
 export default {
   name: "Sound Input", accent: "#f0a35e",
   description: "Sound from a microphone or another input, live",
-  tags: ["audio", "microphone", "mic", "record", "line in", "live", "voice", "instrument", "device", "capture", "listen", "monitor"],
+  tags: ["microphone", "audio", "mic", "record", "line in", "live", "voice", "instrument", "device", "capture", "listen", "monitor"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="6.4" y="1.8" width="5.2" height="8.6" rx="2.6"/><path d="M3.6 8.4a5.4 5.4 0 0 0 10.8 0M9 13.8v2.6M6.4 16.4h5.2"/>
   </svg>`,

@@ -42,7 +42,7 @@ export function connected(elements, { mode, distance, thickness }) {
 export default {
   name: "Connect",
   description: "Draw lines between points, from each one to the next or between all that are near each other",
-  tags: ["line", "lines", "network", "plexus", "proximity", "constellation", "web", "near", "neighbor", "wire", "polyline", "points", "add", "sop", "pop", "3d"],
+  tags: ["lines", "neighbor", "line", "network", "plexus", "wire", "proximity", "near", "constellation", "web", "polyline", "points", "add", "sop", "pop", "3d"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <path d="M4 5 13.5 3.5 10.5 10 4.5 14.5 4 5 10.5 10 15 14.5" stroke-opacity=".6"/>

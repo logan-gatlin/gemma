@@ -27,7 +27,7 @@ function spotted(faces, spot, fault) {
 export default {
   name: "Attach to Surface",
   description: "A transform that sits on a face of a mesh",
-  tags: ["surface", "face", "pin", "anchor", "place", "stick", "label", "normal", "uv", "mesh", "cube", "3d", "transform", "scene"],
+  tags: ["face", "surface", "pin", "place", "normal", "stick", "label", "uv", "mesh", "anchor", "cube", "3d", "transform", "scene"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.6 9.6 1.8 11.7 9 15.8l7.2-4.1-3.8-2.1"/><path d="M9 11.8C6.6 9 5.4 7.4 5.4 5.6a3.6 3.6 0 0 1 7.2 0C12.6 7.4 11.4 9 9 11.8Z"/><circle cx="9" cy="5.5" r=".9" fill="currentColor"/>

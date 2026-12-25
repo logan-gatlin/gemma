@@ -10,8 +10,8 @@ function add({ sum, rest }, rate) {
 export default {
   name: "Accumulate", accent: "#7bbcff",
   description: "Add up a rate over time. At 1 it counts seconds since Reset",
-  tags: ["integrate", "integral", "speed", "velocity", "position", "distance", "sum", "total", "travel", "odometer", "per second", "counter", "phase",
-    "stopwatch", "timer", "seconds since", "elapsed", "since", "spin", "rotation speed", "slow motion"],
+  tags: ["integrate", "integral", "speed", "velocity", "position", "sum", "total", "distance", "travel", "odometer", "per second", "counter",
+    "phase", "stopwatch", "timer", "seconds since", "elapsed", "since", "spin", "rotation speed", "slow motion"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.4 11.6a6.8 6.8 0 1 1 13.2 0M9 9.6l3.2-3.4M4 15.5h10"/>
   </svg>`,

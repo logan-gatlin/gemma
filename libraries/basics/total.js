@@ -83,8 +83,8 @@ function graph(list, soFar, way, { preview, fault }) {
 export default {
   name: "Total", accent: "#8fc7ff",
   description: "Make one number from a list of numbers",
-  tags: ["sum", "add", "mean", "average", "min", "minimum", "least", "smallest", "max", "maximum", "greatest", "largest", "count", "length", "size",
-    "running total", "cumulative", "reduce", "center", "array", "list"],
+  tags: ["sum", "mean", "average", "min", "minimum", "max", "add", "least", "smallest", "greatest", "largest", "count", "length", "size",
+    "running total", "cumulative", "reduce", "maximum", "center", "array", "list"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
   </svg>`,

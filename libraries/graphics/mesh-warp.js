@@ -126,7 +126,7 @@ const line = (count, steps, place) => gp.trail(Array.from({ length: steps * (cou
 export default {
   name: "Mesh Warp",
   description: "Bend a picture by a grid of points that you pull",
-  tags: ["distort", "grid", "liquify", "bezier warp", "puppet", "bend", "bulge", "wave", "deform", "lattice", "displace", "reshape", "flag", "perspective", "projection mapping", "curved surface"],
+  tags: ["bezier warp", "distort", "grid", "liquify", "puppet", "bend", "bulge", "wave", "deform", "lattice", "displace", "reshape", "flag", "perspective", "projection mapping", "curved surface"],
   accent: "#ff9d6e",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>

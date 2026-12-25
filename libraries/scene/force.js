@@ -40,7 +40,7 @@ function drawn(p, { ways, reach }, square) {
 export default {
   name: "Force",
   description: "Push particles with WGSL code: gravity, wind, a swirl. Its input lines become ports and controls",
-  tags: ["particles", "pop", "gravity", "wind", "vortex", "attractor", "turbulence", "noise", "curl", "drag", "wgsl"],
+  tags: ["curl", "particles", "pop", "gravity", "wind", "vortex", "attractor", "turbulence", "noise", "drag", "wgsl"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>

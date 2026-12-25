@@ -45,7 +45,7 @@ const cutOf = ({ start, end, of }, { hz, values: { length } }) => of === length 
 export default {
   name: "Tape", accent: "#7bbcff",
   description: "Record how a value changes and play it again",
-  tags: ["record", "take", "loop", "looper", "recorder", "capture", "motion", "gesture", "automation", "replay", "play", "keyframes", "memory"],
+  tags: ["take", "record", "loop", "looper", "recorder", "capture", "motion", "gesture", "automation", "replay", "play", "keyframes", "memory"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="5" cy="8" r="3.2"/><circle cx="13" cy="8" r="3.2"/><path d="M5 11.2h8"/>
   </svg>`,

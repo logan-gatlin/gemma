@@ -36,7 +36,7 @@ function tape(fault, file, position, loop) {
 export default {
   name: "Sound", accent: "#f0a35e",
   description: "The sound of a file, such as an MP3, a WAV or a film",
-  tags: ["audio", "music", "song", "sample", "clip", "file", "wav", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player", "film", "movie", "video", "mp4"],
+  tags: ["audio", "song", "sample", "clip", "file", "wav", "music", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player", "film", "movie", "video", "mp4"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
   </svg>`,

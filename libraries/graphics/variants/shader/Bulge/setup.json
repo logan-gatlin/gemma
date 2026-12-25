@@ -3,10 +3,10 @@
   "node": "Shader",
   "about": "Blow a round part of a picture up like a balloon, or pinch it with a minus",
   "tags": [
-    "fisheye",
     "magnify",
     "pinch",
     "punch",
+    "fisheye",
     "balloon",
     "spherize",
     "lens",

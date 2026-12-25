@@ -112,7 +112,7 @@ function thread(map, { width, height }, amount, [left, top, w, h]) {
 export default {
   name: "Warp",
   description: "Push the pixels of a picture as far as the colors of a map say",
-  tags: ["displace", "displacement map", "distort", "bend", "ripple", "glass", "refraction", "turbulent displace", "liquify", "heat haze", "wave"],
+  tags: ["displace", "distort", "displacement map", "liquify", "bend", "ripple", "glass", "refraction", "turbulent displace", "heat haze", "wave"],
   accent: "#c9a2ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2H16V16H2Z" fill="currentColor" fill-opacity=".2"/><path d="M6.7 2C9.5 6.5 4 11.5 6.7 16M11.3 2C14.1 6.5 8.6 11.5 11.3 16M2 6.7C6.5 9.5 11.5 4 16 6.7M2 11.3C6.5 14.1 11.5 8.6 16 11.3"/>

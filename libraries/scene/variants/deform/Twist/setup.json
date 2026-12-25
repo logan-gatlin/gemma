@@ -3,8 +3,8 @@
   "node": "Deform",
   "about": "Wring the mesh around an axis",
   "tags": [
-    "twirl",
-    "spiral"
+    "spiral",
+    "twirl"
   ],
   "workspace": {
     "graph": {

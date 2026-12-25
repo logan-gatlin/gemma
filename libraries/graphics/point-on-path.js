@@ -52,7 +52,7 @@ function register(results) {
 export default {
   name: "Point on Path",
   description: "Find a place on a path and which way it runs there",
-  tags: ["sample path", "curve", "along path", "follow", "motion", "position", "tangent", "normal", "direction", "distance", "length", "arrow", "measure"],
+  tags: ["sample path", "curve", "along path", "motion", "position", "normal", "direction", "tangent", "distance", "follow", "length", "arrow", "measure"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>

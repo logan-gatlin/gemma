@@ -36,8 +36,8 @@ const sized = (faces, unit) => faces?.length ? words("Drawing, " + unfold(faces)
 export default {
   name: "Wrap Drawing",
   description: "Fold drawings around a mesh, as a piece for each face and as a flat net",
-  tags: ["surface", "face", "sticker", "decal", "label", "wrap", "fold", "unfold", "net", "seam", "clip", "cut", "paper", "box", "cube",
-    "uv", "texture", "mesh", "3d", "2d", "drawing"],
+  tags: ["face", "surface", "sticker", "decal", "label", "wrap", "fold", "unfold", "net", "seam", "cube", "clip", "cut", "paper", "box", "uv",
+    "texture", "mesh", "3d", "2d", "drawing"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/><path d="M5.6 7v4.4L9 13.3l3.4-1.9V7L9 8.8Z" fill="currentColor" stroke="none"/>

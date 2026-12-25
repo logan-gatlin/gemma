@@ -10,7 +10,7 @@ export default {
   </svg>`,
   accent: "#ffb45c",
   name: "Notes Out", description: "Play notes on a synthesizer or another program",
-  tags: ["midi", "piano", "synth", "keyboard", "pitch", "velocity", "chord", "music", "drum", "instrument", "send", "output"],
+  tags: ["instrument", "midi", "piano", "synth", "keyboard", "pitch", "velocity", "chord", "output", "music", "drum", "send"],
   drives: true,
   config: { device: "" },
   inputs: {

@@ -56,7 +56,7 @@ const parts = ["position", "rotation", "scale"];
 export default {
   name: "Parent",
   description: "Hold one transform by another and choose what it follows",
-  tags: ["transform", "attach", "attachment", "child", "follow", "inherit", "constraint", "group", "chain", "space", "2d", "3d"],
+  tags: ["attachment", "transform", "attach", "child", "follow", "inherit", "constraint", "group", "chain", "2d", "space", "3d"],
   accent: "#ffb45c",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>

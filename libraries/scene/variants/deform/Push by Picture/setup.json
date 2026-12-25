@@ -3,9 +3,9 @@
   "node": "Deform",
   "about": "Raise the points where a picture is light: a landscape from a height map",
   "tags": [
-    "displacement map",
     "heightfield",
-    "terrain"
+    "terrain",
+    "displacement map"
   ],
   "workspace": {
     "graph": {

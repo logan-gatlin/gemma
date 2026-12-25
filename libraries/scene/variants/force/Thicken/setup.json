@@ -7,8 +7,8 @@
     "smooth",
     "fluid",
     "align",
-    "neighbors",
-    "average"
+    "average",
+    "neighbors"
   ],
   "workspace": {
     "graph": {

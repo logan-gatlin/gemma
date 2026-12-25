@@ -6,11 +6,11 @@
     "hsv",
     "hsl",
     "color grading",
-    "color correction",
     "vibrance",
     "desaturate",
     "lightness",
-    "adjustment layer"
+    "adjustment layer",
+    "color correction"
   ],
   "workspace": {
     "graph": {

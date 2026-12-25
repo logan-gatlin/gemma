@@ -4,7 +4,7 @@ import { rangePanel } from "./range-panel.js";
 export default {
   name: "Range", accent: "#6cc9a7",
   description: "Tell where a number lies between two ends, as 0 to 1",
-  tags: ["normalize", "map", "scale", "rescale", "fit", "remap", "inverse lerp", "linear", "position", "percent", "progress", "convert", "reverse"],
+  tags: ["normalize", "map", "rescale", "fit", "remap", "inverse lerp", "scale", "linear", "position", "percent", "progress", "convert", "reverse"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 3.5h13M5.5 14.5h7M2.5 3.5l3 11M15.5 3.5l-3 11"/>
   </svg>`,

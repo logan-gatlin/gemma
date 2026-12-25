@@ -85,7 +85,7 @@ function beads(points) {
 export default {
   name: "Curves",
   description: "Bend a line to brighten, darken or tint the dark, middle and bright parts of a picture",
-  tags: ["tone curve", "rgb curves", "contrast", "s-curve", "brightness", "color correction", "grade", "color grading", "red", "green", "blue", "alpha", "channel", "histogram", "photoshop", "solarize", "cross process", "adjustment layer"],
+  tags: ["rgb curves", "contrast", "s-curve", "brightness", "color correction", "adjustment layer", "tone curve", "grade", "color grading", "red", "green", "blue", "alpha", "channel", "histogram", "photoshop", "solarize", "cross process"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
     <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>

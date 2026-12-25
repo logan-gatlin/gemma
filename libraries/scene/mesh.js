@@ -12,8 +12,8 @@ const sizesOf = (shape, read) => dimensions.map((key, axis) =>
 export default {
   name: "Mesh", accent: "#8fd0ff",
   description: "A box, sphere or plane with numbered faces",
-  tags: ["3d", "geometry", "primitive", "solid", "box", "cube", "cuboid", "sphere", "ball", "ellipsoid", "plane",
-    "quad", "card", "surface", "face", "uv", "normal", "triangles", "subdivide", "divisions"],
+  tags: ["geometry", "primitive", "solid", "3d", "box", "quad", "cube", "uv", "cuboid", "sphere", "ball", "ellipsoid", "plane", "card", "surface",
+    "face", "normal", "triangles", "subdivide", "divisions"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/>
   </svg>`,

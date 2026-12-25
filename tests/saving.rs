@@ -265,6 +265,11 @@ fn a_picture_and_a_table_need_no_playing_project() {
         image::image_dimensions(folder.join("still.png")).unwrap(),
         (18, 16)
     );
+    desk.name("still.jpg");
+    desk.press();
+    desk.arrives("still.jpg");
+    let still = image::open(folder.join("still.jpg")).unwrap();
+    assert_eq!((still.width(), still.height()), (18, 16));
     desk.name("still.exr");
     desk.press();
     desk.arrives("still.exr");
@@ -293,7 +298,13 @@ fn a_picture_and_a_table_need_no_playing_project() {
     assert!(desk.trouble().ends_with("gone does not exist."));
     assert_eq!(
         files(&folder),
-        ["rows.csv", "rows.json", "still.exr", "still.png"]
+        [
+            "rows.csv",
+            "rows.json",
+            "still.exr",
+            "still.jpg",
+            "still.png"
+        ]
     );
 }
 

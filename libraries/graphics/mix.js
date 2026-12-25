@@ -86,7 +86,7 @@ export default {
     ];
   },
   description: "Mix colors by their weights",
-  tags: ["average", "blend", "weights", "vector", "color", "alpha", "rgba"],
+  tags: ["blend", "weights", "average", "vector", "color", "alpha", "rgba"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">
     <path d="M1.8 3h14.4M1.8 9h14.4M1.8 15h14.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
     <circle cx="5" cy="3" r="2.5"/>

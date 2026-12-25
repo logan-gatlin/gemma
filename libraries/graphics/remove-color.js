@@ -97,7 +97,7 @@ const signs = { tolerance: ["M9 31H15L20 20H25", 15, 31], softness: ["M9 31H11L2
 export default {
   name: "Remove Color",
   description: "Make one color of a picture transparent, like a green screen. Click the color in the picture",
-  tags: ["chroma key", "keying", "keyer", "keylight", "green screen", "blue screen", "luma key", "color key", "color to alpha", "color range", "magic wand", "spill", "despill", "cutout", "cut out", "matte", "mask", "transparent"],
+  tags: ["chroma key", "transparent", "keying", "keyer", "keylight", "green screen", "blue screen", "luma key", "color key", "color to alpha", "color range", "magic wand", "spill", "despill", "cutout", "cut out", "matte", "mask"],
   accent: "#62e08a",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="m10.2 4.4 3.4 3.4-7 7-3.9.5.5-3.9Z" fill="currentColor" fill-opacity=".35"/><path d="m8.8 5.8 3.4 3.4M10.9 5.1l2-2a1.6 1.6 0 0 1 2.3 2.3l-2 2" /><path d="M10.5 15.5h5" stroke-dasharray="1.2 2.4"/>

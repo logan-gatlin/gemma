@@ -178,8 +178,8 @@ function readout(settings) {
 export default {
   name: "Camera",
   description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view",
-  tags: ["aim", "look at", "view", "eye", "target", "perspective", "orthographic", "projection", "lens",
-    "field of view", "fov", "3d", "scene", "orbit", "fly around", "turntable", "frame", "aspect"],
+  tags: ["aim", "look at", "view", "perspective", "eye", "target", "orthographic", "projection", "frame", "lens", "field of view", "fov", "3d",
+    "scene", "orbit", "fly around", "turntable", "aspect"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>

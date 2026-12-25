@@ -84,7 +84,7 @@ export default {
   },
 
   description: "The text of a file or a web address, always up to date",
-  tags: ["file", "read", "open", "web", "http", "https", "url", "address", "api", "fetch", "download", "import", "csv", "json", "xml", "rss", "feed", "weather", "data", "web client"],
+  tags: ["web", "file", "read", "open", "http", "rss", "json", "https", "url", "address", "api", "download", "weather", "import", "fetch", "csv", "xml", "feed", "data", "web client"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4.6 12.2a3.3 3.3 0 0 1 .2-6.6 4.4 4.4 0 0 1 8.5.9 2.9 2.9 0 0 1 .4 5.7"/><path d="M9 8.4v7m-2.6-2.6L9 15.4l2.6-2.6"/>
   </svg>`,

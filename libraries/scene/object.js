@@ -9,7 +9,7 @@ const kept = given => isMesh(given) || given.links ? given : namedDots(given.poi
 export default {
   name: "Object",
   description: "Keep a mesh, dots or lines, their transform and their material together in a scene",
-  tags: ["geometry", "transform", "render", "scene", "3d", "material"],
+  tags: ["scene", "geometry", "transform", "render", "3d", "material"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M9 1 16 5V13L9 17 2 13V5ZM2 5 9 9 16 5M9 9V17"/>

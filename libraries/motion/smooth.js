@@ -7,7 +7,7 @@ const left = (elapsed, time) => time > 0 ? Math.exp(-settle * elapsed / time) : 
 export default {
   name: "Smooth", accent: "#7bbcff",
   description: "Follow a value gently",
-  tags: ["lag", "ease", "filter", "low pass", "slew", "envelope", "follower", "attack", "release", "glide", "damp", "soften", "average"],
+  tags: ["lag", "filter", "ease", "slew", "envelope", "follower", "low pass", "attack", "release", "glide", "damp", "soften", "average"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 14.5h3C6 6.5 9 4 16.5 3.5"/><path d="M4.5 10V3.5H8" stroke-width="1.2" opacity=".6"/>
   </svg>`,

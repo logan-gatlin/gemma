@@ -47,7 +47,7 @@ function marker(places, at) {
 export default {
   name: "Pick Text",
   description: "Part some letters, words or lines from the rest of a text",
-  tags: ["text", "letters", "characters", "words", "lines", "select", "range", "part", "highlight", "split", "title", "type", "typography", "kinetic", "typewriter"],
+  tags: ["letters", "text", "characters", "lines", "title", "select", "words", "range", "part", "type", "highlight", "split", "typography", "kinetic", "typewriter"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 12.4H11.6V3.4H2Z" fill="#ffd84a" stroke="none"/><path d="M4.2 10.4 6.8 5.2 9.4 10.4" stroke="#20282b"/><path d="M15 2V14M13 2H17M13 14H17" stroke="#ffd84a"/>
