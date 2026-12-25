@@ -416,11 +416,10 @@ export default (memory) => (api) => {
   }
 
   function shownIn(id) {
-    const parts = new Map();
-    for (const place of rows.get(id)?.values() ?? []) {
-      collect(place);
-      parts.set(place.handle, place.shown ?? blank(place.handle));
-    }
+    const parts = new Map(), places = [...rows.get(id)?.values() ?? []];
+    places.forEach(collect);
+    for (const place of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places])
+      if (!parts.has(place.handle)) parts.set(place.handle, place.shown ?? blank(place.handle));
     return { parts, list: [...parts.values()] };
   }
 
@@ -460,6 +459,11 @@ export default (memory) => (api) => {
     return { width, height, format, data: own === format ? samples.slice() : turn(samples, own, format) };
   }
 
+  function comes(handle) {
+    const data = buffers.get(handle);
+    return data instanceof Seen && !data.view && !data.error && !data.unread;
+  }
+
   function faultOf(handle) {
     const data = buffers.get(handle);
     if (!(data instanceof Seen)) return look(handle, ROOM, true)?.error ?? null;
@@ -478,7 +482,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

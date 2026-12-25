@@ -52,19 +52,17 @@ function pictures() {
   function picturePanel(picture, {
     width = size.width, height = size.height, sized = false, foot = sized ? 14 : 0, note = "—", frame, under, paint, grips = [], fault = faultOf(picture),
   } = {}) {
-    const room = height - foot, box = frame?.box ?? [rim, rim, width - 2 * rim, room - 2 * rim];
+    const room = height - foot, box = frame?.box ?? [rim, rim, width - 2 * rim, room - 2 * rim], bare = fault || frame && !picture;
     return ui.fixed(width, height, instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (fault) complain(p, fault, width, room);
-      else {
+      else if (picture) {
         under?.(p);
-        if (picture) p.picture(picture, ...box, { backed: true });
-        else if (frame) p.draw.checks(...box, 8);
-        else p.note(note, { y: room / 2 });
-      }
+        p.picture(picture, ...box, { backed: true });
+      } else p.note(note, { y: room / 2 });
       if (sized && picture) p.text(extent(picture), width - 10, height - 7.5, instruments.low, 11, "end");
-      if (!fault) paint?.(p);
-    }).children(fault ? [] : grips));
+      if (!bare) paint?.(p);
+    }).children(bare ? [] : grips));
   }
 
   return { picturePanel, complain, waits, faultOf, attempt, extent };

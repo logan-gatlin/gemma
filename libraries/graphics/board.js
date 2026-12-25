@@ -3,7 +3,7 @@ import { data, markup, once, transform } from "./drawing.js";
 import { flatten } from "./knots.js";
 
 export const pitch = 22;
-const scaleHeight = 25;
+export const scaleHeight = 25;
 
 export function squareRule(square) {
   if (!(square > 0 && square < Infinity)) throw "A square needs a size above 0";

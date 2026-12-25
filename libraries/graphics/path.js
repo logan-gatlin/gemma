@@ -180,8 +180,8 @@ export default {
     }, [
       gp.div().absolute().left(0).top(0).size(paper.width, paper.height).overflowHidden()
         .cursor(wired ? "OperationNotAllowed" : "crosshair").onDrag((!wired || points.length) && ui.action("draw"), { follows: true })
-        .children([...pins.map(([place]) => place), ...hands.filter(inside)].map(([x, y], i) => gp.div().absolute()
-          .left(x - 9).top(y - 9).size(18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
+        .children([...pins.map(([place]) => place), ...hands.filter(inside)]
+          .map((at, i) => instruments.grip(at, undefined, undefined, 18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);
 
     const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected, axis], label, step: 10 }));

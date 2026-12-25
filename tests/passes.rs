@@ -102,10 +102,15 @@ const STAGE: &str = "
                 depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) };
         },
     };";
-const VIEW: &str = "export default {
-    inputs: { image: texture() },
-    display: ({ ports: { image } }) => [ui.field(gp.text(image.value ? glance(image.value)?.data.slice(0, 4).join() ?? 'on its way' : 'nothing'))],
-};";
+const VIEW: &str = "
+    import { pass } from 'ROOT/libraries/graphics/index.js';
+    const swapped = image => pass({ size: image, inputs: { image }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }' });
+    const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
+    export default {
+        config: { swaps: false }, inputs: { image: texture() }, outputs: { image: texture() },
+        execute: ({ config: { swaps }, inputs: { image } }) => ({ image: image && swaps ? swapped(image) : image }),
+        display: ({ ports, outputs }) => ['in ' + text(ports.image.value), 'out ' + text(outputs.image)].map(line => ui.field(gp.text(line))),
+    };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },
     async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
@@ -625,32 +630,43 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let Some(engine) = library(&[]).await else {
         return;
     };
-    let painted = |color: Value| {
-        let nodes = json!([{"id": "flat", "kind": "flat", "config": {"color": color}}, {"id": "view", "kind": "view"}]);
+    let painted = |color: Value, swaps: bool| {
+        let nodes = json!([
+            {"id": "flat", "kind": "flat", "config": {"color": color}},
+            {"id": "view", "kind": "view", "config": {"swaps": swaps}}
+        ]);
         graph(nodes, &[("flat:image", "view:image")])
     };
-    let mut live = engine
-        .live(&painted(json!([0.0331, 0.1329, 0.3185, 1])))
-        .unwrap();
+    let (blue, red) = (json!([0.0331, 0.1329, 0.3185, 1]), json!([1, 0, 0, 1]));
+    let mut live = engine.live(&painted(blue.clone(), false)).unwrap();
     let mut presenter = Presenter::default();
-    let mut look = |live: &mut LiveGraph, last: &str, next: &str| {
+    let mut look = |live: &mut LiveGraph, last: [&str; 2], next: [&str; 2]| {
         live.step().unwrap();
         until(|| {
             let draw = live.prepare_frame(&["view".into()], None, false, None);
             let frame = draw(&mut presenter).unwrap();
-            let card = frame.displays.get("view").map_or("", |card| card.get());
-            assert!(
-                card.contains(if frame.late { last } else { next }),
-                "{card}"
-            );
+            let card = frame
+                .displays
+                .get("view")
+                .map_or("in nothing, out nothing", |card| card.get());
+            for (last, next) in last.into_iter().zip(next) {
+                let shown = card.contains(next) || frame.late && card.contains(last);
+                assert!(shown, "{card}");
+            }
             !frame.late
         });
     };
-    look(&mut live, "", "51,102,153,255");
-    live.update(&painted(Value::Null)).unwrap();
-    look(&mut live, "nothing", "nothing");
-    live.update(&painted(json!([1, 0, 0, 1]))).unwrap();
-    look(&mut live, "51,102,153,255", "255,0,0,255");
+    let nothing = ["in nothing", "out nothing"];
+    let same = ["in 51,102,153,255", "out 51,102,153,255"];
+    let swapped = ["in 51,102,153,255", "out 153,102,51,255"];
+    let other = ["in 255,0,0,255", "out 0,0,255,255"];
+    look(&mut live, nothing, same);
+    live.update(&painted(blue, true)).unwrap();
+    look(&mut live, same, swapped);
+    live.update(&painted(Value::Null, true)).unwrap();
+    look(&mut live, nothing, nothing);
+    live.update(&painted(red, true)).unwrap();
+    look(&mut live, swapped, other);
 }
 
 #[tokio::test]

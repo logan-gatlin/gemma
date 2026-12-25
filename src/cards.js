@@ -186,16 +186,20 @@ export default (api) => {
   }
 
   function wantedIn(id, wants, { inputs, value, all }, facts, room) {
-    const wanted = [], seen = new Set();
-    const add = (path, room) => handle => {
-      if (!handle.texture || seen.has(handle)) return;
-      seen.add(handle);
-      wanted.push([path + wanted.length, handle, room]);
+    const wanted = [], rooms = new Map(), sides = [["inputs.", inputs, all?.inputs], ["outputs.", value, all?.outputs]];
+    const add = (path, room) => {
+      const seen = new Set();
+      return handle => {
+        if (!handle.texture || seen.has(handle)) return;
+        if (!rooms.has(handle)) rooms.set(handle, room);
+        wanted.push([path + seen.size, handle, rooms.get(handle)]);
+        seen.add(handle);
+      };
     };
-    for (const [side, ports, every] of [["inputs.", inputs, all?.inputs], ["outputs.", value, all?.outputs]]) {
-      for (const port in ports) if (wants.has(side + port)) pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", room));
-      for (const port in every) if (wants.has(side + port)) pictures.find(every[port], add("all " + port + ".", pictures.roomFor(every[port].length, room)));
-    }
+    for (const [side, ports] of sides) for (const port in ports) if (wants.has(side + port))
+      pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(side + port + " ", room));
+    for (const [side, , every] of sides) for (const port in every) if (wants.has(side + port))
+      pictures.find(every[port], add("all " + side + port + " ", pictures.roomFor(every[port].length, room)));
     let count = 0;
     pictures.find(facts, ({ texture }) => { if (texture) count++; });
     pictures.find(facts, add("facts ", pictures.roomFor(count, room)));
@@ -553,8 +557,14 @@ export default (api) => {
         return item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([k,v]) => [k,revive(v)])) : item;
       };
       const read = plain ? item => item : revive;
+      const ports = group => plain || !group ? group : Object.fromEntries(Object.entries(revive(group)).map(([port, item]) => [port, pictures.comes(item) ? null : item]));
+      const whole = item => {
+        let comes = false;
+        pictures.find(item, part => { comes ||= pictures.comes(part); });
+        return comes ? null : item;
+      };
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:read(preview), error, waits}),
+        cache: inputs && freezeTree({inputs:ports(inputs), value:ports(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:whole(read(preview)), error, waits}),
         media: numbers,
       });
     }

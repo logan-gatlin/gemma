@@ -111,8 +111,7 @@ export default {
       arrow(p, at, [ux, uy], 36, axisInk[0]);
       p.draw.circle(...at, 3.4, { fill: "#0f1416" });
       p.draw.circle(...at, 2.2, { fill: ink });
-    }, shown ? [gp.div().id("carriage").absolute().left(spot.place[0] - 13).top(spot.place[1] - 13).size(26)
-      .onDrag(!wired && ui.action("ride"))] : []);
+    }, shown ? [instruments.grip(spot.place, !wired && "ride", undefined, 26).id("carriage")] : []);
 
     const results = Object.fromEntries(lines.map(name => [name, outputs[name]]));
     return [

@@ -177,7 +177,10 @@ export default {
     const frame = image && given && (!given.length || given.length === count) && frameOf(image), spot = frame?.at;
     const points = frame && pointsOf(given, image.texture, grid), pins = points && pinsOf(points, image);
     const gaps = frame && [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)], gap = frame && max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(selected, count - 1);
-    const area = gp.div().absolute().inset(0).onDrag(ui.action("pull"));
+    const [across, down] = frame ? [some(columns, gaps[0]), some(rows, gaps[1])] : [[], []], seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
+    const few = seen.length <= 64, whole = few && seen.length === count, hand = locked ? "pointer" : "grab";
+    const area = gp.div().absolute().inset(0).cursor(!whole ? hand : locked ? "OperationNotAllowed" : "Arrow").onDrag(ui.action("pull"))
+      .children(whole ? seen.map(at => instruments.grip(at, undefined, undefined, min(24, gap)).cursor(hand)) : []);
     const home = frame && !locked && spot(own(image.texture, grid)[chosen]), away = home && hypot(...home.map((n, i) => n - pins[chosen][i])) > r + 10;
     const back = away && pins.every(at => hypot(at[0] - home[0], at[1] - home[1]) > 9);
     const panel = instruments.picturePanel(result, {
@@ -185,13 +188,12 @@ export default {
       paint(p) {
         if (!frame) return;
         const place = surface(knotsOf(points, grid)), { amber, ivory, mint } = instruments;
-        const across = some(columns, gaps[0]), down = some(rows, gaps[1]), [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
+        const [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
         const net = [...down.map(y => line(columns, stepsX, x => spot(place(x, y)))), ...across.map(x => line(rows, stepsY, y => spot(place(x, y))))].join("");
         p.path(net, "#0b101370", 2.6);
         p.path(net, ivory + "d0", 1);
         if (away) p.guide(gp.trail([home, pins[chosen]]), amber + "b0", 1);
-        const seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
-        if (seen.length <= 64) seen.forEach(at => pin(p, at, { r, locked }));
+        if (few) seen.forEach(at => pin(p, at, { r, locked }));
         else {
           p.draw.path(dots(seen, r), { fill: "#0f1416" });
           p.draw.path(dots(seen, r / 2), { fill: locked ? mint : ivory });
@@ -204,7 +206,7 @@ export default {
         p.guide(gp.oval(pins[chosen], r + 3), locked ? mint : amber, 1.8);
       },
       grips: frame ? [
-        locked ? area.cursor("pointer") : area.onRightPress(ui.action("home")),
+        locked ? area : area.onRightPress(ui.action("home")),
         ...back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover(look => look.bg("#ffffff40")).onPress(ui.action("home", { i: chosen }))] : [],
       ] : [],
     });

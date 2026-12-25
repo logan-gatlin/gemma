@@ -228,8 +228,9 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
   function grip([x, y], action, data, size = 24) {
     const [w, h = w] = [size].flat();
-    return gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(w === h ? w / 2 : 4)
-      .hover(look => look.bg(gp.fade(amber, 0.25))).onDrag(action && ui.action(action, data));
+    const spot = gp.div().absolute().left(x - w / 2).top(y - h / 2).size(w, h).rounded(w === h ? w / 2 : 4)
+      .hover(look => look.bg(gp.fade(amber, 0.25)));
+    return action === undefined ? spot.cursor("grab") : spot.onDrag(action && ui.action(action, data));
   }
 
   function gauge({ draw, line }, x, y, w, h, share, from = 0) {

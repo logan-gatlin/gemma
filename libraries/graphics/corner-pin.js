@@ -104,7 +104,7 @@ export default {
       const middle = [0, 1].map(i => spots.reduce((sum, at) => sum + at[i] / 4, 0)), away = spot.map((n, i) => n - middle[i]), length = hypot(...away);
       return gp.within(length && length < near ? away.map((n, i) => middle[i] + n * near / length) : spot, face, 10);
     });
-    const panel = instruments.picturePanel(result, {
+    const panel = instruments.picturePanel(result ?? (fault ? image : null), {
       ...face, frame, ...fault && { fault: null },
       paint(p) {
         if (!frame) return;

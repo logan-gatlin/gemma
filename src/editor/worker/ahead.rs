@@ -2,7 +2,7 @@ use super::{EDIT_ACTION, Edit, Job, Painter, Replies, Reply, State, Worker};
 use crate::editor::{display::Display, windows::Windows};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
@@ -37,15 +37,30 @@ pub(super) struct Lead {
     pub(super) painted: Option<Instant>,
     next: u64,
     wanted: u64,
-    shown: bool,
+    ahead: HashSet<String>,
 }
 
 impl Lead {
-    pub(super) fn end(&mut self) {
+    fn leave(&mut self) {
         self.node = None;
         self.steps.clear();
         self.wanted = self.next;
-        self.shown = false;
+    }
+
+    fn give_up(&mut self) {
+        if let Some(id) = &self.node {
+            self.ahead.remove(id);
+        }
+        self.leave();
+    }
+
+    pub(super) fn end(&mut self) {
+        self.leave();
+        self.ahead.clear();
+    }
+
+    fn shown(&self) -> bool {
+        (self.node.as_ref()).is_some_and(|id| self.ahead.contains(id))
     }
 
     pub(super) fn reload(&mut self) {
@@ -94,7 +109,7 @@ impl Worker {
         let leads = self.lead.node.as_deref() == Some(id);
         if start && self.confirmed(id) {
             if !leads {
-                self.lead.end();
+                self.lead.leave();
                 if self.refresh.cost.max(self.lag) < PATIENCE {
                     return;
                 }
@@ -115,7 +130,7 @@ impl Worker {
         }
         let Some(id) = &self.lead.node else { return };
         let Some(basis) = self.previews.basis.only(id) else {
-            return self.lead.end();
+            return self.lead.give_up();
         };
         let number = self.lead.next;
         let request = Request {
@@ -143,11 +158,12 @@ impl Worker {
     }
 
     pub(super) fn confirmed(&self, id: &str) -> bool {
-        let without = |nodes: &Option<std::collections::HashSet<String>>| {
+        let without = |nodes: &Option<HashSet<String>>| {
             nodes.as_ref().is_some_and(|nodes| !nodes.contains(id))
         };
+        let painting = self.state == State::Rendering || self.stale_preview;
         without(&self.touched)
-            && (self.state != State::Rendering || without(&self.painting))
+            && (!painting || without(&self.painting))
             && (self.state != State::Validating || self.making.as_deref() != Some(id))
             && !self.pending.iter().any(|(_, edit)| {
                 matches!(edit, Edit::Set { id: node, .. } | Edit::Action { id: node, .. } if node == id)
@@ -157,19 +173,18 @@ impl Worker {
     pub(super) fn runs_ahead(&self, id: &str) -> bool {
         let lead = &self.lead;
         let whole = lead.in_flight.is_none() && lead.steps.is_empty();
-        lead.shown && whole && lead.node.as_deref() == Some(id)
+        lead.shown() && whole && lead.node.as_deref() == Some(id)
     }
 
     pub(super) fn keep_ahead(&mut self, displays: &mut Displays) {
-        let Some(id) = (self.lead.node.clone()).filter(|id| displays.contains_key(id)) else {
-            return;
-        };
-        if self.confirmed(&id) {
+        let id = self.lead.node.as_ref();
+        if id.is_some_and(|id| displays.contains_key(id) && self.confirmed(id)) {
             self.lead.wanted = self.lead.next;
-            self.lead.shown = false;
-        } else if self.lead.shown {
-            displays.remove(&id);
         }
+        let mut ahead = std::mem::take(&mut self.lead.ahead);
+        ahead.retain(|id| !self.confirmed(id));
+        displays.retain(|id, _| !ahead.contains(id));
+        self.lead.ahead = ahead;
     }
 
     pub fn leads(&self, face: &Face) -> bool {
@@ -187,13 +202,13 @@ impl Worker {
         let Some((_, asked)) = self.lead.in_flight.take_if(answers) else {
             return;
         };
-        let late = !self.lead.shown && self.lead.painted.is_some_and(|at| asked < at);
+        let late = !self.lead.shown() && self.lead.painted.is_some_and(|at| asked < at);
         if !late && self.leads(&face) {
-            self.lead.shown = true;
+            self.lead.ahead.extend(self.lead.node.clone());
             let next = face.displays.into_iter().flatten();
             self.previews.displays.extend(next);
         } else if !late && face.number >= self.lead.wanted {
-            self.lead.end();
+            self.lead.give_up();
         }
         self.ask_ahead();
     }
@@ -265,11 +280,11 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"dial"}]}}"#,
+            r#"{"graph":{"nodes":[{"id":"n","kind":"dial"},{"id":"other","kind":"dial"}]}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });
-        let ids = ["n".to_owned()];
+        let ids = ["n", "other"].map(str::to_owned);
         let text = |worker: &Worker| {
             let display = &worker.previews.displays["n"];
             assert_eq!(display.error, None);
@@ -279,9 +294,12 @@ mod tests {
             };
             surface.root.text.clone().unwrap()
         };
-        let drag = |worker: &mut Worker, name: &str, begin: bool, dx: f64| {
+        let pull = |worker: &mut Worker, id: &str, name: &str, begin: bool, dx: f64| {
             let event = json!({"gesture":"drag","begin":begin,"x":0.5,"y":0.5,"dx":dx,"dy":0});
-            assert!(worker.action("n", name, event));
+            assert!(worker.action(id, name, event));
+        };
+        let drag = |worker: &mut Worker, name: &str, begin: bool, dx: f64| {
+            pull(worker, "n", name, begin, dx);
         };
         worker.receive(events.next().await.unwrap()).unwrap();
         while !worker.settled() {
@@ -321,6 +339,8 @@ mod tests {
             assert_eq!(text(&worker), expected);
             assert_eq!(worker.snapshot.interfaces["n"].config["at"], 0.2);
         }
+        pull(&mut worker, "other", "turn", true, 0.);
+        assert_eq!(worker.lead.node.as_deref(), Some("other"));
         let mut late = late.into_iter();
         while !worker.settled() {
             let reply = match late.next() {
@@ -333,7 +353,7 @@ mod tests {
         }
         assert_eq!(text(&worker), "0.9 1.8");
         assert_eq!(worker.snapshot.graph.nodes[0].config["at"], 0.9);
-        assert!(!worker.lead.shown);
+        assert!(worker.lead.ahead.is_empty());
 
         worker.lag = Duration::from_secs(1);
         drag(&mut worker, "open", true, 0.);
@@ -342,7 +362,7 @@ mod tests {
             worker.receive(events.next().await.unwrap()).unwrap();
             worker.request(ids.to_vec(), None);
         }
-        assert!(!worker.lead.shown);
+        assert!(worker.lead.ahead.is_empty());
         assert_eq!(text(&worker), "0.9 1.8");
         assert!(worker.snapshot.interfaces["n"].inputs.contains_key("extra"));
     }

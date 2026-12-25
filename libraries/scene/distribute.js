@@ -1,18 +1,18 @@
-import { any, array, choice, gp, input, instruments, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, members, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { board, outline, pin, pitch, squareRule, view } from "@gemma/graphics/board.js";
+import { board, outline, pin, pitch, scaleHeight, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
 import { solidScreen } from "./copies-screen.js";
 import { arrange, element, layouts, limit, lineOf, originOf, planeNames, sized, total } from "./layouts.js";
 import { marker } from "./marker.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { portrait } from "./portrait.js";
+import { height, portrait, width } from "./portrait.js";
 import { areasOf, solidsOf } from "./scatter.js";
 import { geometry, objectShape } from "./shapes.js";
 import { around } from "./surface.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
-const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
+const paper = { width, height: height - scaleHeight }, accent = "#8fd0c0", ink = "#2b6a5e";
 const keys = ["count", "rows", "spacing", "radius", "rotation", "position", "seed"];
 const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 
@@ -152,6 +152,7 @@ function studs({ draw, path: stroke }, spots, tipOf, gap) {
 
 const guidedBy = ["Path", "Scatter"];
 const isFree = ({ config }) => !guidedBy.includes(config.layout);
+const isSolid = kind => !!(kind.mesh || kind.fields?.geometry || kind.items && members(kind.items).every(isSolid));
 const nameOf = guide => guide.mesh ? "Mesh" : solidsOf(guide) ? plural([guide].flat().length, "object") : guide.layers ? "Drawing" : "Path";
 
 function covered(solids, places, view) {
@@ -215,7 +216,7 @@ export default {
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { items } = ports;
     if (items.connected) values.items = items.value;
-    const guide = guided ? ports.guide.value : null, solid = scattered && !!guide && !!solidsOf(guide);
+    const guide = guided ? ports.guide.value : null, solid = scattered && ports.guide.connected && (guide ? !!solidsOf(guide) : members(ports.guide.shape).every(isSolid));
     const made = context.outputs.places;
     Object.assign(values, sized(layout, values));
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = count > 0 && extentOf(places);
