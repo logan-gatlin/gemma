@@ -94,7 +94,11 @@ export class Recipe {
     Object.assign(this, { base, each, count, places });
     this.#lay = lay;
   }
-  get rows() { return this.#rows ??= this.#lay(); }
+  get rows() {
+    this.#rows ??= this.#lay();
+    this.#lay = null;
+    return this.#rows;
+  }
   get drawn() {
     if (this.#drawn) return this.#drawn;
     const { rows } = this, spots = new Float32Array(new SharedArrayBuffer(4 * rows.length));

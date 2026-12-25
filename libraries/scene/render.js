@@ -8,7 +8,7 @@ const jacks = ["camera", "objects", "lights", "surfaceShader"];
 const resolutions = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const white = [1, 1, 1];
-const sun = { toward: lightFrom(-20, 50), color: white, intensity: 0.85 };
+const sun = { toward: lightFrom(-20, 50), color: white, intensity: 0.85, size: 3, shadows: true };
 const sky = { color: white, intensity: 0.15 };
 
 const lit = lights => lights.some(isAmbient) ? lights : [...lights, sky];

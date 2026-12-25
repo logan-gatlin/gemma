@@ -23,7 +23,7 @@ mod starved;
 use bundle::hex;
 pub use bundle::{bun_command, carry_bun};
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
-use starved::Starved;
+pub use starved::Starved;
 
 #[derive(Default)]
 struct State {

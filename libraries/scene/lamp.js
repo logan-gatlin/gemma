@@ -14,6 +14,7 @@ export default {
     position: input(vector(3), [0, 300, 300], "Where the lamp stands."),
     cone: input(number(), 55, "How wide the light spreads, in degrees; 360 shines to all sides."),
     ...aimed,
+    size: input(number(), 40, "How large the lamp itself is; a larger one makes softer shadow edges."),
   },
   outputs: { light: [lightShape, "The light, for Render."] },
   execute({ inputs }) {
@@ -25,6 +26,6 @@ export default {
   display: context => [
     ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
     ui.number("cone", { unit: "°", min: 1, max: 360, step: 1 }),
-    ...panel(context),
+    ...panel(context, { step: 1 }),
   ],
 };

@@ -18,7 +18,7 @@ export default ({
     #layered;
     #expired;
     #outlives;
-    constructor(make, size, samples = null, remote = null, outlives = false) {
+    constructor(make, size, samples = null, remote = null, outlives) {
       this.#make = make;
       this.#outlives = outlives;
       this.remote = remote;
@@ -27,7 +27,7 @@ export default ({
       if (make && watch.node?.raw) this.#maker = watch.node;
     }
     get layered() {
-      return this.#layered ??= !!this.#maker?.raw.some(value => !pictures.isPlain(value));
+      return this.#layered ??= !this.#outlives && !!this.#maker?.raw.some(value => !pictures.isPlain(value));
     }
     get origin() { return this.#maker?.raw; }
     #run(work) {
@@ -61,6 +61,10 @@ export default ({
         this.#run(() => this.remote.keep());
         this.#maker = null;
         return;
+      }
+      if (this.#outlives) {
+        pictures.hold(this.#outlives(), true);
+        this.#maker = null;
       }
       if (this.layered) this.read();
     }
@@ -318,7 +322,7 @@ export default ({
     return values;
   }
 
-  function createMesh(attributes, columns, vertices, faces = [], { outlives = false, box, closed } = {}) {
+  function createMesh(attributes, columns, vertices, faces = [], { outlives, box, closed } = {}) {
     const spec = mediaShape(mesh(attributes), "mesh");
     const build = columns => {
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");

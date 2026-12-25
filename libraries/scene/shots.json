@@ -137,12 +137,12 @@
   },
   "sun": {
     "amber": {"inputs": {"color": [1, 0.48, 0.16]}, "config": {"rotation": 55, "tilt": 21}},
-    "behind": {"config": {"rotation": 160, "tilt": -10, "shadows": true}},
+    "behind": {"config": {"rotation": 160, "tilt": -10, "shadows": false}},
     "driven": {"inputs": {"rotation": -1234.56, "tilt": 15, "intensity": 1.25, "shadows": true}}
   },
   "lamp": {
     "round": {"config": {"cone": 360, "position": [200, 300, 200]}},
-    "narrow": {"config": {"shadows": true, "cone": 35}},
+    "narrow": {"config": {"size": 6, "cone": 35}},
     "driven": {"inputs": {"position": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100, "in1": 250, "in2": -80}}, "cone": 120, "rotation": 30, "tilt": 15, "intensity": 1.25, "color": [0.44, 0.71, 1], "shadows": true}}
   },
   "material": {

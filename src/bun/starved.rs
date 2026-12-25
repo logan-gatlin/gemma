@@ -30,10 +30,38 @@ fn times(thread: &fs::DirEntry) -> Option<(String, Times)> {
     Some((thread.file_name().into_string().ok()?, times))
 }
 
+fn threads(process: u32) -> impl Iterator<Item = fs::DirEntry> {
+    let threads = fs::read_dir(format!("/proc/{process}/task"));
+    threads.into_iter().flatten().flatten()
+}
+
+fn family(process: u32) -> Vec<u32> {
+    let mut family = vec![process];
+    let mut next = 0;
+    while let Some(process) = family.get(next) {
+        let children = threads(*process).flat_map(|thread| {
+            let ids = fs::read_to_string(thread.path().join("children")).unwrap_or_default();
+            let ids = ids.split_whitespace().filter_map(|id| id.parse().ok());
+            ids.collect::<Vec<u32>>()
+        });
+        let children: Vec<_> = children.collect();
+        family.extend(children);
+        next += 1;
+    }
+    family
+}
+
 impl Starved {
     pub fn since(&mut self, process: u32) -> Duration {
-        let threads = fs::read_dir(format!("/proc/{process}/task"));
-        let threads = threads.into_iter().flatten().flatten();
+        self.look([process])
+    }
+
+    pub fn family_since(&mut self, process: u32) -> Duration {
+        self.look(family(process))
+    }
+
+    fn look(&mut self, processes: impl IntoIterator<Item = u32>) -> Duration {
+        let threads = processes.into_iter().flat_map(threads);
         let threads: HashMap<_, _> = threads.filter_map(|thread| times(&thread)).collect();
         let now = Instant::now();
         let passed = self

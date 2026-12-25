@@ -1,3 +1,4 @@
+import { input, number } from "@gemma/core";
 import { actions, aimed, beam, panel } from "./light-dial.js";
 import { lightShape } from "./shapes.js";
 
@@ -9,9 +10,9 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
-  inputs: aimed,
+  inputs: { ...aimed, size: input(number(), 3, "How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges.") },
   outputs: { light: [lightShape, "The light, for Render."] },
   execute: ({ inputs }) => Object.values(inputs).includes(null) ? null : { light: beam(inputs) },
   actions,
-  display: panel,
+  display: context => panel(context, { unit: "°", max: 90 }),
 };

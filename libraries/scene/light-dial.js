@@ -77,13 +77,13 @@ export const aimed = {
   tilt: input(number(), 50, "How high the light stands, in degrees; 90 is straight above."),
   intensity: input(number(), 1, "How bright the light is, where 1 is normal."),
   color: input(color(), [1, 1, 1], "The color of the light."),
-  shadows: input(boolean(), false, "Whether things cast shadows in this light."),
+  shadows: input(boolean(), true, "Whether things cast shadows in this light."),
 };
 export const actions = { aim };
-export const beam = ({ rotation, tilt, intensity, color, shadows }) =>
-  ({ toward: lightFrom(rotation, tilt), color: color.slice(0, 3), intensity: Math.max(0, intensity), shadows });
+export const beam = ({ rotation, tilt, intensity, color, size, shadows }) =>
+  ({ toward: lightFrom(rotation, tilt), color: color.slice(0, 3), intensity: Math.max(0, intensity), size: Math.max(0, size), shadows });
 
-export function panel(context) {
+export function panel(context, unit) {
   const values = Object.fromEntries(Object.keys(aimed).map(key => [key, instruments.sample(context, key)]));
   const { rotation, tilt } = context.ports;
   return [
@@ -96,6 +96,7 @@ export function panel(context) {
       ui.ports(dial(values, rotation.connected || tilt.connected), { output: "light" }),
     ]),
     ui.ports(instruments.colorField(context, "color", { width: wide + 8 + dish, alpha: false }), { input: "color" }),
+    ui.number("size", { ...unit, min: 0 }),
     ui.select("shadows", { labels: ["No shadows", "Shadows"] }),
   ];
 }

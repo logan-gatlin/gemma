@@ -1,13 +1,13 @@
 import { readBuffer } from "@gemma/core";
 import { compute, draw, drawn as looks, goOn, order } from "@gemma/graphics/pass.js";
 import { arrived, farthest, matrixOf, stageOf } from "./painting.js";
-import { drawn, sceneView } from "./shadows.js";
+import { drawn, none, sceneView } from "./shadows.js";
 import { standard } from "./shapes.js";
 import { arrange } from "./things.js";
 import { scaleAt, unproject } from "./view.js";
 import { picking } from "./wgsl.js";
 
-const { max, min } = Math, widest = 8192, none = new Float32Array(new SharedArrayBuffer(112));
+const { max, min } = Math, widest = 8192;
 
 function traced(camera, things, last, { width, height, share, area }) {
   const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth));

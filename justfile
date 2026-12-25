@@ -1,6 +1,6 @@
 set positional-arguments
 
-burst := if `command -v burst || true` == "" { "" } else { "burst --" }
+burst := if `command -v burst || true` == "" { "" } else { "burst --remote --" }
 
 [private]
 default:
@@ -23,7 +23,7 @@ editor:
       cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
     rm -f target/debug/gemma-film target/debug/gemma-live
     if command -v burst >/dev/null; then
-      burst --out target/debug/gemma --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
+      burst --remote --out target/debug/gemma --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
     else
       bash -c "$build"
     fi

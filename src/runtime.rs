@@ -988,7 +988,6 @@ pub type TakenFile = (String, String, String);
 pub type Rehearsal = (Interfaces, BTreeMap<String, serde_json::Value>);
 
 const REHEARSAL: Duration = Duration::from_millis(100);
-const PATIENCE: Duration = Duration::from_secs(60);
 const GLANCE: Duration = Duration::from_millis(20);
 const BLINK: Duration = Duration::from_millis(1);
 
@@ -1403,12 +1402,7 @@ impl LiveGraph {
             film.sound.clear();
         }
         let mut progress = self.play_from(Some(began), target, REHEARSAL, busy)?;
-        let start = Instant::now();
         while progress.running > 0 {
-            if start.elapsed() > PATIENCE {
-                let endless = "The work in the background did not end";
-                return Err(Error::Execution(endless.into()));
-            }
             if self.settle(GLANCE)? {
                 std::thread::sleep(BLINK);
             }

@@ -253,6 +253,44 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
 }
 
 #[tokio::test]
+async fn a_remembered_mesh_that_can_be_built_later_holds_only_what_it_needs() {
+    let mut engine = Engine::new().unwrap();
+    let late = "const shape = mesh({ x: number() });
+        const late = (name, more) => createMesh({ x: number() }, () => { (globalThis.built ??= []).push(name); return { x: [1] }; }, 1, [], more);";
+    let base =
+        "export default { outputs: { mesh: shape }, execute: () => ({ mesh: late('base') }) }";
+    let keeper = "export default {
+        inputs: { base: shape }, outputs: { mesh: shape, built: string() }, stateful: true,
+        execute({ inputs: { base } }) {
+            const own = late('own');
+            return { mesh: late('copies', { outlives: () => [own, base] }), built: (globalThis.built ?? []).join() };
+        },
+    }";
+    for (name, source) in [("base", base), ("keeper", keeper)] {
+        engine
+            .register(name, format!("{late}\n{source}"))
+            .await
+            .unwrap();
+    }
+    let graph = json!({
+        "nodes":[{"id":"b","kind":"base"},{"id":"k","kind":"keeper"}],
+        "connections":[{"from":{"node":"b","port":"mesh"},"to":{"node":"k","port":"base"}}]
+    });
+    let mut live = engine
+        .live(&serde_json::from_value(graph).unwrap())
+        .unwrap();
+    for _ in 0..3 {
+        live.step().unwrap();
+        live.refresh(&["k".into()]).unwrap();
+    }
+    let built = live.results()["k"]["built"].clone();
+    let built = built.as_str().unwrap();
+    assert!(built.split(',').all(|name| name == "own"), "{built}");
+    let data = live.read_buffer("k", "mesh", Some("x")).unwrap();
+    assert_eq!(data, MediaBuffer::F32(vec![1.]));
+}
+
+#[tokio::test]
 async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
     let mut engine = Engine::new().unwrap();
     engine

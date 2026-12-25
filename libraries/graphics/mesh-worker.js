@@ -2,6 +2,15 @@ const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float
 const [node, least, most] = [16, 2 ** 18, 2 ** 23], format = "depth32float";
 const { ceil, floor, log2, max, min } = Math, kits = new WeakMap(), serials = new WeakMap();
 let serial = 0, room = least;
+export const nearestLevels = 8;
+const nearestCode = `@group(0) @binding(0) var above: texture_depth_2d;
+@vertex fn whole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn nearest(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
+  let p = 2u * vec2u(at.xy);
+  return max(max(textureLoad(above, p, 0), textureLoad(above, p + vec2u(1, 0), 0)), max(textureLoad(above, p + vec2u(0, 1), 0), textureLoad(above, p + 1u, 0)));
+}`;
 
 function kitOf({ device, flags, smoothly }) {
   if (kits.has(device)) return kits.get(device);
@@ -13,6 +22,7 @@ function kitOf({ device, flags, smoothly }) {
       { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth" } }, { sampler: {} }),
     skin: layout({ texture: {} }, { texture: {} }, ...Array(1 + wires).fill({ visibility: VERTEX, ...read })),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
+    level: layout({ texture: { sampleType: "depth" } }),
     gather: layout(read, read, { texture: { sampleType: "unfilterable-float", multisampled: true } }),
     samplers: [smoothly, device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
     tiled: device.createSampler({ magFilter: "linear", minFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" }),
@@ -149,12 +159,25 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   const own = (format, sampleCount) =>
     shared([format, width, height, sampleCount].join(), () => surface(width, height, format, { sampleCount }));
   const drawn = many ? [await own(colors[0].format, samples)] : colors;
-  const depth = colors.length ? await own(format, samples) : goals[0];
+  const depth = colors.length ? await own(format, samples) : goals[0], level = i => depth.createView({ baseMipLevel: i, mipLevelCount: 1 });
   run(batch.encoder.beginRenderPass({
     colorAttachments: drawn.map((thing, i) => ({ view: face(thing), loadOp: "clear", clearValue: [job.clear[i], 0, 0, 0],
       storeOp: many && !hazy ? "discard" : "store", ...(many && !hazy && { resolveTarget: face(goals[0]) }) })),
-    depthStencilAttachment: { view: face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: colors.length && !hazy ? "discard" : "store" },
+    depthStencilAttachment: { view: job.nearest ? level(0) : face(depth), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: colors.length && !hazy ? "discard" : "store" },
   }), solids);
+  if (job.nearest) {
+    const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipeline({
+      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.level] }), vertex: { module, entryPoint: "whole" },
+      fragment: { module, entryPoint: "nearest", targets: [] }, depthStencil: { format, depthWriteEnabled: true, depthCompare: "always" },
+    }));
+    for (let i = 1; i < nearestLevels; i++) {
+      const pass = batch.encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: level(i), depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" } });
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, group(kit.level, [level(i - 1)]));
+      pass.draw(3);
+      pass.end();
+    }
+  }
   if (!hazy) return;
 
   const module = await moduleOf(job.gather);

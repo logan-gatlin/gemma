@@ -3,7 +3,7 @@ import { spots } from "./places.js";
 
 export const lightShape = struct({
   color: vector(3), intensity: number(), toward: optional(vector(3)),
-  position: optional(vector(3)), cone: optional(number()), shadows: optional(boolean()),
+  position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()),
 }, "light");
 export const isAmbient = light => !light.toward;
 export function lightFrom(rotation, tilt) {

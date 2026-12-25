@@ -1,5 +1,5 @@
 import { writeSync } from "node:fs";
-import { drawMeshes } from "./mesh-worker.js";
+import { drawMeshes, nearestLevels } from "./mesh-worker.js";
 import { put, release } from "./shared.js";
 
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
@@ -324,7 +324,7 @@ function cut(batch) {
 async function draw(batch, client, job, targets) {
   const { width, height, inputs, parts, entry, groups, mipmaps, smooth } = job, { pictures } = client;
   if (parts) {
-    for (const { format } of job.targets) targets.push(await surface(width, height, storage[format]));
+    for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { mips: job.nearest ? nearestLevels : 1 }));
     const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, cut };
     return drawMeshes(card, batch, client, job, targets);
   }

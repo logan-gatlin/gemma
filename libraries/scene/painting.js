@@ -9,17 +9,17 @@ import { once } from "./surface.js";
 import { depthMatrix, scaleAt } from "./view.js";
 import { gather, measuring } from "./wgsl.js";
 
-const { cos, max, min, PI } = Math;
+const { cos, max, min, PI, tan } = Math;
 export const farthest = (2 - 2 ** -23) * 2 ** 127;
 const nearest = 1e-12, brightness = 400 ** 2;
 
 function lampsOf(lamps, firsts, eye) {
   const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));
   lamps.forEach((lamp, i) => {
-    const { toward = [0, 0, 0], color, intensity, position, cone = 360 } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
+    const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0 } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
       ...toward, Number(isAmbient(lamp)), ...color.map(lit), position ? intensity * brightness : intensity,
-      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), cos(cone * PI / 360), first, count, 0,
+      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
     ], 16 * i);
   });
   return data;
@@ -49,7 +49,7 @@ export const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut 
 export function paint(camera, size, things, lamps, shader) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth));
-  const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, eye);
+  const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
   const views = [{ values: sceneView(matrixOf(camera, scene), camera, lamps.length, size, far) }];
   const shared = { ...size, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };

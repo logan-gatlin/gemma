@@ -62,7 +62,7 @@ function meshFrom(attributes, recipe, made = {}) {
     const columns = merged(recipe);
     made.broken = false;
     return columns;
-  }, recipe.base.vertices * recipe.count, [], { outlives: true });
+  }, recipe.base.vertices * recipe.count, [], { outlives: () => recipe.rows && [recipe.base] });
   recipes.set(copies, recipe);
   return copies;
 }

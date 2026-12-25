@@ -90,9 +90,9 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15 }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill } }) => ({ lights: [
-            { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill },
+        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0 }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { rotation, tilt, fill, size } }) => ({ lights: [
+            { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0 },
             { color: [1, 1, 1], intensity: fill },
         ] }),
     };";
@@ -261,15 +261,11 @@ impl Scene {
     }
 
     fn sized(resolution: &str, camera: Value, light: Value, things: &[Thing]) -> Self {
-        let scene = Self::staged(things)
+        Self::staged(things)
             .node("render", "render", json!({"resolution":resolution}))
             .seen_from(camera)
-            .cable("stage:objects", "render:objects");
-        if light == json!({}) {
-            scene
-        } else {
-            scene.lit(light)
-        }
+            .lit(light)
+            .cable("stage:objects", "render:objects")
     }
 
     fn staged(things: &[Thing]) -> Self {
@@ -774,6 +770,38 @@ async fn light_above_white_stays_and_light_from_all_around_reaches_every_face() 
 }
 
 #[tokio::test]
+async fn a_shadow_has_an_edge_as_wide_as_its_distance() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let mut edge = |height: f64| {
+        let flat = |size: f64, at: [f64; 3]| {
+            thing(
+                json!({"shape":"Plane","width":size,"height":size,"divisions":1}),
+                json!({"position":at,"rotation":[-90,0,0]}),
+                [1.; 3],
+            )
+        };
+        let camera = json!({"position":[0,900,0],"target":[0,0,-1],"projection":"Orthographic","orthoHeight":20,"frame":[512, 16]});
+        let things = [flat(4000., [0.; 3]), flat(300., [height, height, 0.])];
+        let light = json!({"rotation":90,"tilt":45,"fill":0,"size":6});
+        let shot = shoot(&mut engine, &Scene::new(camera, light, &things));
+        let levels = [0, 1, 2].map(|part| {
+            let row = (0..240).map(|x| shot.light[4 * (512 * 8 + x)] / shot.light[4 * 512 * 8]);
+            row.filter(|&level| (level > 0.1) as usize + (level > 0.9) as usize == part)
+                .count()
+        });
+        assert!(levels[0] > 50, "{levels:?}");
+        levels[1]
+    };
+    let [near, far] = [150., 450.].map(&mut edge);
+    assert!(
+        near > 15 && (2.5..3.5).contains(&(far as f64 / near as f64)),
+        "{near} and {far}"
+    );
+}
+
+#[tokio::test]
 async fn every_pixel_shows_what_a_ray_through_it_meets_first() {
     let Some(mut engine) = library().await else {
         return;
@@ -1045,6 +1073,7 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
         let scene = Scene::default()
             .node("render", "render", json!({}))
             .seen_from(camera.clone())
+            .lit(json!({}))
             .node("drawn", kind, config)
             .cable(&format!("drawn:{output}"), "render:objects");
         let shot = shoot(&mut engine, &scene);

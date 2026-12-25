@@ -50,6 +50,7 @@ function groupOf(groups, geometry, last, material, usual, index) {
     known.push(group = {
       ...body, shader, art, around, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
       cut: !!art || faint || flat, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
+      flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });
   }
   return group;
@@ -94,7 +95,7 @@ export function arrange(objects, last, usual, { eye, forward }, pixels) {
     const geometry = geometryAt(item);
     if (geometry?.vertices || geometry?.length || geometry?.links) groupOf(groups, geometry, geometryAt(last?.[index]), item.material, usual, index)?.items.push(index);
   });
-  const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length)));
+  const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length))), rooms = [];
   const middle = [0, 0, 0], reach = [0, 0, 0], away = forward.map(abs);
   let count = 0;
   for (const part of parts) {
@@ -111,9 +112,10 @@ export function arrange(objects, last, usual, { eye, forward }, pixels) {
         low[k] = min(low[k], middle[k] - reach[k]);
         high[k] = max(high[k], middle[k] + reach[k]);
       }
+      rooms.push(...middle, ...reach);
       count++;
     }
     part.instances = (count - part.first) * part.copies;
   }
-  return { parts: parts.filter(part => part.instances), things, low, high, span, guessed: parts.some(part => part.guessed) };
+  return { parts: parts.filter(part => part.instances), things, rooms, low, high, span, guessed: parts.some(part => part.guessed) };
 }

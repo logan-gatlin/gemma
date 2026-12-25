@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 #[cfg_attr(not(target_os = "linux"), path = "film/screen_none.rs")]
 mod screen;
 
-const PATIENCE: Duration = Duration::from_secs(90);
+const PATIENCE: Duration = Duration::from_secs(60);
+const GLANCE: Duration = Duration::from_millis(500);
+const LIT: Duration = Duration::from_hours(1);
 const MARGIN: f32 = 14.;
 const PLUG: f32 = 58.;
 const BITS: u16 = 16;
@@ -28,6 +30,8 @@ pub struct Film {
     later: Scenes,
     phase: Phase,
     since: Instant,
+    looked: Instant,
+    starved: gemma::Starved,
     walked: u64,
     frame: u16,
     screen: Option<Screen>,
@@ -40,6 +44,8 @@ impl Film {
             later: scenes,
             phase: Phase::Loading,
             since: Instant::now(),
+            looked: Instant::now(),
+            starved: gemma::Starved::default(),
             walked: 0,
             frame: 0,
             screen: None,
@@ -91,15 +97,20 @@ impl Editor {
         if std::mem::replace(&mut film.walked, walked) != walked {
             film.since = Instant::now();
         }
+        if film.looked.elapsed() > GLANCE {
+            film.looked = Instant::now();
+            film.since += film.starved.family_since(std::process::id());
+        }
         if self.worker.stopped() || film.since.elapsed() > PATIENCE {
             let phase = match film.phase {
                 Phase::Loading => "loading",
-                Phase::Settling => "waiting for the last sample",
+                Phase::Settling => "working",
                 Phase::Exposing(_) => "drawing",
             };
             let mut problems = self.problems();
             if problems.is_empty() {
-                problems.push(format!("Gave up while {phase}"));
+                let seconds = PATIENCE.as_secs();
+                problems.push(format!("Nothing happened in {seconds} s while {phase}"));
             }
             return self.wrap(None, problems, cx);
         }
@@ -196,7 +207,7 @@ impl Editor {
         let learning = self.controls.learning.replace(Target::new(id, ""));
         let display = self.worker.previews.displays.get(id);
         let lamps = display.map(|display| display.lamps(id)).unwrap_or_default();
-        if self.canvas.hold(lamps, PATIENCE).is_empty() && learning.is_some() {
+        if self.canvas.hold(lamps, LIT).is_empty() && learning.is_some() {
             return false;
         }
         self.canvas.owe([id.to_owned()]);
