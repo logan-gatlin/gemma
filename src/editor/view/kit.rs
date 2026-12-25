@@ -94,14 +94,28 @@ pub(super) fn buttons() -> Div {
     row().mt(px(4.)).gap(px(7.)).justify_end()
 }
 
+pub(super) fn line_input(window: &mut Window, cx: &mut Context<InputState>) -> InputState {
+    InputState::new(window, cx).context_menu(false)
+}
+
+pub(super) fn written_line(
+    input: &gpui::Entity<InputState>,
+    look: impl FnOnce(Input) -> Input,
+) -> Div {
+    let asked = input.clone();
+    let line = look(Input::new(input).appearance(false));
+    div()
+        .child(line)
+        .on_mouse_down(MouseButton::Right, move |e, window, cx| {
+            cx.stop_propagation();
+            let ask = AskWriting::new(asked.clone(), e.position, cx);
+            window.dispatch_action(Box::new(ask), cx);
+        })
+}
+
 pub(super) fn field(input: &gpui::Entity<InputState>, apply: Div) -> Div {
-    let input = Input::new(input).appearance(false).text_size(px(13.));
-    let input = div()
-        .min_w_0()
-        .flex_1()
-        .rounded(px(6.))
-        .bg(rgb(BG))
-        .child(input);
+    let input = written_line(input, |line| line.text_size(px(13.)));
+    let input = input.min_w_0().flex_1().rounded(px(6.)).bg(rgb(BG));
     row().gap(px(6.)).child(input).child(apply)
 }
 

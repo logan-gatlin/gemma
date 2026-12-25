@@ -1,0 +1,251 @@
+use super::{
+    WireSource,
+    document::{Document, NODE_GONE, Refusal},
+};
+use gemma::{Connection, Interface, Role, Shape};
+
+#[derive(Clone, PartialEq)]
+pub struct Want {
+    shape: Shape,
+    input: bool,
+}
+
+enum Fit {
+    Same,
+    Gathers,
+    Bends,
+    Any,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grade {
+    Same,
+    Gathers,
+    Any,
+    SideSame,
+    SideGathers,
+    Bends,
+    Side,
+}
+
+pub type Seat = (Grade, usize);
+
+impl Grade {
+    fn new(fit: Fit, side: bool) -> Self {
+        match (fit, side) {
+            (Fit::Same, false) => Self::Same,
+            (Fit::Gathers, false) => Self::Gathers,
+            (Fit::Any, false) => Self::Any,
+            (Fit::Same, true) => Self::SideSame,
+            (Fit::Gathers, true) => Self::SideGathers,
+            (Fit::Bends, false) => Self::Bends,
+            (_, true) => Self::Side,
+        }
+    }
+
+    pub fn sure(self) -> bool {
+        matches!(self, Self::Same | Self::Gathers)
+    }
+
+    pub fn likely(self) -> bool {
+        self.sure() || matches!(self, Self::SideSame | Self::SideGathers)
+    }
+}
+
+fn members(shape: &Shape) -> Vec<&Shape> {
+    match shape {
+        Shape::Union { union } => union.iter().flat_map(members).collect(),
+        Shape::Optional { optional } => members(optional),
+        &Shape::NULL => vec![],
+        _ => vec![shape],
+    }
+}
+
+fn item(shape: &Shape) -> Option<&Shape> {
+    match shape {
+        Shape::Array {
+            vector: false,
+            items,
+            ..
+        } => Some(items),
+        _ => None,
+    }
+}
+
+fn vague(shape: &Shape) -> bool {
+    match shape {
+        Shape::Record { fields, .. } => fields.is_empty(),
+        _ => {
+            shape.is_open()
+                || item(shape).is_some_and(vague)
+                || members(shape)
+                    .into_iter()
+                    .any(|member| member != shape && vague(member))
+        }
+    }
+}
+
+fn alike(a: &Shape, b: &Shape) -> bool {
+    use Shape::{Array, Literal, String};
+    match (a, b) {
+        (
+            Array {
+                items: a,
+                vector: whole,
+                name,
+                ..
+            },
+            Array {
+                items: b,
+                vector,
+                name: other,
+                ..
+            },
+        ) => whole == vector && name == other && related(a, b),
+        (String, Literal { .. }) | (Literal { .. }, String) => false,
+        _ => a.accepts(b),
+    }
+}
+
+fn related(a: &Shape, b: &Shape) -> bool {
+    let given = members(b);
+    let mut wanted = members(a).into_iter();
+    wanted.any(|a| given.iter().any(|b| alike(a, b)))
+}
+
+fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
+    if !wanted.takes(given) {
+        return None;
+    }
+    let gathers = || {
+        let mut lists = members(wanted).into_iter().filter_map(item);
+        lists.any(|item| related(item, given))
+    };
+    Some(if vague(wanted) || vague(given) {
+        Fit::Any
+    } else if related(wanted, given) {
+        Fit::Same
+    } else if gathers() {
+        Fit::Gathers
+    } else {
+        Fit::Bends
+    })
+}
+
+impl Want {
+    pub fn of(source: &WireSource, spec: &Interface) -> Self {
+        let (input, port) = (source.from_input(), &source.anchor().port);
+        let shape = if input {
+            let more = spec.variadic.get(port).map(|group| &group.shape);
+            spec.inputs.get(port).or(more)
+        } else {
+            spec.outputs.get(port)
+        };
+        Self {
+            shape: shape.cloned().unwrap_or(Shape::Any),
+            input,
+        }
+    }
+
+    pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
+        let needs = |(name, _): (&String, _)| spec.role(name) == Role::Required;
+        let waits = self.input && (spec.inputs.iter().any(needs) || !spec.variadic.is_empty());
+        let ports = if self.input {
+            &spec.outputs
+        } else {
+            &spec.inputs
+        };
+        let more = spec.variadic.iter().filter(|_| !self.input);
+        let more = more.map(|(name, group)| (name, &group.shape));
+        let mut seats: Vec<_> = (ports.iter().chain(more))
+            .enumerate()
+            .filter(|(_, (name, _))| self.input || !spec.unused.contains(*name))
+            .filter_map(|(row, (name, shape))| {
+                let fit = if self.input {
+                    fit(&self.shape, shape)
+                } else {
+                    fit(shape, &self.shape)
+                }?;
+                let side = if self.input {
+                    waits || row > 0
+                } else {
+                    spec.role(name) != Role::Required
+                };
+                Some(((Grade::new(fit, side), row), name.as_str()))
+            })
+            .collect();
+        seats.sort();
+        seats
+    }
+}
+
+impl Document {
+    pub fn plug(&mut self, wire: &WireSource, card: &str) -> Result<Connection, Refusal> {
+        let specs = self.interfaces(&self.routes());
+        let source = specs.get(&wire.anchor().node).ok_or(NODE_GONE)?;
+        let want = Want::of(wire, source);
+        let spec = specs.get(card).ok_or(NODE_GONE)?;
+        let mut last = Refusal::from("It has no port for this cable.");
+        for (_, port) in want.seats(spec) {
+            let end = gemma::Endpoint {
+                node: card.into(),
+                port: port.into(),
+            };
+            match self.join(wire.clone(), end) {
+                Ok(()) => {
+                    let mut wires = self.graph.connections.iter();
+                    let ours = |wire: &&Connection| wire.from.node == card || wire.to.node == card;
+                    return wires.find(ours).cloned().ok_or(last);
+                }
+                Err(refusal) => last = refusal,
+            }
+        }
+        Err(last)
+    }
+
+    pub fn join(&mut self, wire: WireSource, end: gemma::Endpoint) -> Result<(), Refusal> {
+        match wire {
+            WireSource::Output(from) => self.connect(from, end),
+            WireSource::EmptyInput(to) => self.connect(end, to),
+            WireSource::Move(wire) => self.rewire(wire, end),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn want(shape: Value, input: bool) -> Want {
+        let shape = serde_json::from_value(shape).unwrap();
+        Want { shape, input }
+    }
+
+    fn node(inputs: Value, roles: Value, outputs: Value) -> Interface {
+        let node = json!({ "config": {}, "inputs": inputs, "roles": roles, "outputs": outputs });
+        serde_json::from_value(node).unwrap()
+    }
+
+    #[test]
+    fn a_cable_prefers_the_port_that_is_made_for_it() {
+        let color = json!({ "length": 3, "items": "number", "vector": true, "name": "color" });
+        let place = json!({ "length": 3, "items": "number", "vector": true });
+        let node = node(
+            json!({ "all": "any", "size": "number", "at": place, "tint": color, "many": { "length": "*", "items": color } }),
+            json!({ "size": "override", "tint": "override" }),
+            json!({ "count": "number", "tint": color, "text": "string" }),
+        );
+        let ports = |want: Want| -> Vec<&str> {
+            let seats = want.seats(&node);
+            seats.into_iter().map(|(_, port)| port).collect()
+        };
+        assert_eq!(
+            ports(want(color, false)),
+            ["many", "all", "tint", "at", "size"]
+        );
+        assert_eq!(ports(want(json!("number"), false))[0], "all");
+        assert_eq!(ports(want(json!("string"), true)), ["text"]);
+        assert_eq!(ports(want(place, true)), ["tint"]);
+    }
+}

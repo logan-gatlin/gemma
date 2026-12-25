@@ -223,7 +223,7 @@ impl Editor {
         &self,
         saved: &Saved,
         kind: &str,
-        aim: Option<Pos>,
+        aim: Pos,
         view: gpui::Size<Pixels>,
     ) -> Pos {
         let kinds = self.kinds();
@@ -237,7 +237,7 @@ impl Editor {
             cards.reduce(|a, b| a.union(&b))
         });
         match block {
-            Some(block) => self.block_near(block, self.aim(aim, view), view),
+            Some(block) => self.block_near(block, aim, view),
             None => self.initial_position(kind, aim, view),
         }
     }

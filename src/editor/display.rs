@@ -176,6 +176,10 @@ impl Language {
     pub fn code(self) -> bool {
         self != Self::Text
     }
+
+    pub fn comments(self) -> bool {
+        matches!(self, Self::JavaScript | Self::TypeScript | Self::Wgsl)
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]

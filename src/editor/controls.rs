@@ -1,4 +1,4 @@
-use super::buffer::Buffer;
+use super::buffer::{Buffer, Selection};
 use super::clipboard::Transfer;
 use super::display::{Display, Language, Widget};
 use super::document::LONGEST_NAME;
@@ -9,7 +9,12 @@ use super::worker::EDIT_ACTION;
 use super::*;
 use gpui::{ClipboardItem, KeyDownEvent};
 use serde_json::{Value, json};
-use std::{borrow::Cow, cell::Cell, ops::Range, rc::Rc};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    ops::Range,
+    rc::Rc,
+};
 
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
@@ -141,8 +146,46 @@ pub struct Entry {
     pub ahead: bool,
     pub(super) seeks: bool,
     pub buffer: Buffer,
-    pub(super) press: Option<Pixels>,
+    pub(super) sweep: Option<Sweep>,
     pub(super) caret: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(super) laid: Rc<RefCell<Option<Laid>>>,
+}
+
+pub(super) struct Sweep {
+    pub from: Option<Selection>,
+    pub start: Pixels,
+    pub clicks: usize,
+    pub beyond: Option<gpui::Task<()>>,
+}
+
+impl Sweep {
+    pub fn new(from: Option<Selection>, start: Pixels, clicks: usize) -> Self {
+        Self {
+            from,
+            start,
+            clicks,
+            beyond: None,
+        }
+    }
+}
+
+pub(super) struct Laid {
+    pub field: Bounds<Pixels>,
+    pub left: Pixels,
+    pub shift: Pixels,
+    pub ends: Vec<(usize, Pixels)>,
+}
+
+impl Laid {
+    fn place(&self, x: Pixels) -> usize {
+        let x = x - self.left;
+        let near = |(_, at): &&(usize, Pixels)| (*at - x).abs();
+        let near = self
+            .ends
+            .iter()
+            .min_by(|a, b| f32::from(near(a)).total_cmp(&f32::from(near(b))));
+        near.map_or(0, |(place, _)| *place)
+    }
 }
 
 impl Entry {
@@ -154,25 +197,49 @@ impl Entry {
             ahead: false,
             seeks: false,
             buffer,
-            press: None,
+            sweep: None,
             caret: Rc::default(),
+            laid: Rc::default(),
         }
     }
 
-    pub(super) fn select_to(&mut self, x: Pixels, place: impl Fn(Pixels) -> Option<usize>) {
+    pub(super) fn place(&self, x: Pixels) -> Option<usize> {
+        let at = self.laid.borrow().as_ref()?.place(x);
         let text = &self.buffer.text;
-        let place = |x| place(x).filter(|&i| i <= text.len() && text.is_char_boundary(i));
-        if self.press.is_some_and(|press| (x - press).abs() < px(3.)) {
-            return;
+        (at <= text.len() && text.is_char_boundary(at)).then_some(at)
+    }
+
+    pub(super) fn press(&mut self, x: Pixels, clicks: usize, extend: bool) {
+        self.sweep = None;
+        let at = self.place(x);
+        let whole = clicks > 2 || clicks == 2 && self.target.numeric();
+        let Some(at) = at.filter(|_| !whole) else {
+            return self.buffer.select(0..self.buffer.text.len());
+        };
+        let mut unit = self.buffer.unit(at, clicks);
+        if extend {
+            unit.anchor = self.buffer.selection.anchor;
         }
-        let from = self.press.and_then(place);
-        if let Some(to) = place(x) {
-            self.press = None;
-            if let Some(from) = from {
-                self.buffer.move_to(from, false);
-            }
-            self.buffer.move_to(to, true);
+        self.buffer.select(unit);
+        self.sweep = Some(Sweep::new(Some(unit), x, clicks));
+    }
+
+    pub(super) fn sweep(&mut self, x: Pixels) -> bool {
+        let Some(sweep) = &self.sweep else {
+            return false;
+        };
+        let from = match sweep.from {
+            None if (x - sweep.start).abs() < px(3.) => return false,
+            None => self.place(sweep.start).map(Selection::at),
+            from => from,
+        };
+        let (Some(from), Some(to), clicks) = (from, self.place(x), sweep.clicks) else {
+            return false;
+        };
+        if let Some(sweep) = &mut self.sweep {
+            sweep.from = Some(from);
         }
+        self.buffer.drag(from, to, clicks)
     }
 
     pub fn states_unit(&self) -> bool {
@@ -960,18 +1027,40 @@ mod tests {
         assert!(entry.buffer.dirty());
     }
 
+    fn lay(entry: &Entry) {
+        let ends = (0..=entry.buffer.text.len()).map(|at| (at, px(10. * at as f32)));
+        entry.laid.replace(Some(Laid {
+            field: Bounds::default(),
+            left: px(0.),
+            shift: px(0.),
+            ends: ends.collect(),
+        }));
+    }
+
+    #[test]
+    fn a_double_click_selects_word_by_word() {
+        let name = Input::Name(Target::new("group-1", ""));
+        let mut entry = Entry::new(name, "one two three".into());
+        lay(&entry);
+        entry.press(px(50.), 2, false);
+        for (x, text) in [(52., "two"), (90., "two three"), (10., "one two")] {
+            entry.sweep(px(x));
+            assert_eq!(entry.buffer.selected(), text);
+        }
+    }
+
     #[test]
     fn a_trembling_press_leaves_the_whole_value_selected() {
         let mut entry = Entry::new(number(), "12.5".into());
-        entry.press = Some(px(10.));
-        let place = |x: Pixels| Some((f32::from(x) / 10.) as usize);
+        entry.sweep = Some(Sweep::new(None, px(10.), 1));
+        lay(&entry);
         for x in [11., 8., 12.] {
-            entry.select_to(px(x), place);
+            entry.sweep(px(x));
             assert!(entry.selected());
         }
-        entry.select_to(px(30.), place);
+        entry.sweep(px(30.));
         assert_eq!(entry.buffer.selected(), "2.");
-        entry.select_to(px(11.), place);
+        entry.sweep(px(11.));
         assert!(entry.buffer.selection.empty());
     }
 

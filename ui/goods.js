@@ -22,6 +22,20 @@ function goods() {
     return name[0].toUpperCase() + name.slice(1);
   }
 
+  const textIn = record => Object.values(record).find(value => typeof value === "string" && value.trim());
+  function gist(record, style) {
+    const text = textIn(record);
+    if (text) return caption(text, style);
+    const [key, value] = Object.entries(record).find(([, value]) => value != null && typeof value !== "object") ?? [];
+    return key && caption(key, { letters: 8 }) + " " + caption(value, style);
+  }
+  function lead(value, shape) {
+    if (!value || typeof value !== "object" || Array.isArray(value) || broken(value) || thing(value, shape) !== "Value" || textIn(value)) return { value, shape };
+    const { fields = {} } = core().members(shape ?? "any").find(({ fields }) => fields) ?? {}, kind = key => fields[key]?.optional ?? fields[key];
+    const key = Object.keys(value).find(key => value[key] && (isColor(value[key], kind(key)) || pictured(value[key]) || heard(value[key])));
+    return key ? { value: value[key], shape: kind(key) } : { value, shape };
+  }
+
   const signs = { "\n": "↵", "\t": "⇥", " ": "␣" };
   const legible = text => (text.length > 600 ? text.slice(0, 300) + text.slice(-300) : text).replaceAll(/\r\n?/g, "\n").replaceAll(/[\n\t]|^ +| +$/g, blanks => signs[blanks[0]].repeat(blanks.length))
     .replaceAll(/[\u0000-\u001f\ufffe\uffff]/gu, "�").toWellFormed();
@@ -37,7 +51,8 @@ function goods() {
     const roomy = letters > 24, part = value => caption(value, { digits, bare, whole, letters: 12 });
     if (!Array.isArray(value)) {
       const name = broken(value) ? "Failed" : thing(value, shape);
-      return roomy && name === "Value" && Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") || name;
+      if (name !== "Value") return name;
+      return (roomy ? Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") : gist(value, { digits, bare, whole, letters })) || name;
     }
     const told = isVector(value) || roomy && value.length && value.length < 13 && value.every(item => item === null || typeof item !== "object");
     return told ? value.map(part).join(", ") : core().plural(value.length, "item");
@@ -51,8 +66,8 @@ function goods() {
   }
 
   function chipWidth(list, kind) {
-    const first = list?.find(value => value !== null);
-    return typeof first === "string" || typeof first === "object" && !first?.texture && !heard(first) && !isColor(first, kind) ? 52 : 34;
+    const { value: first, shape } = lead(list?.find(value => value !== null), kind);
+    return typeof first === "string" || typeof first === "object" && !first?.texture && !heard(first) && !isColor(first, shape) ? 52 : 34;
   }
 
   const styles = [[6, false, 12], [4, false, 8], [3, false, 5], [3, true, 3], [2, true, 2]].map(([digits, bare, letters]) => ({ digits, bare, letters }));
@@ -107,15 +122,16 @@ function goods() {
       if (places > 2 && value.every(n => Math.abs(n) < 10 ** (places - (n < 0))))
         return value.forEach((n, i) => p.number(n, { key: key && key + "," + i, x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
       const wide = isVector(value) ? numberWidth : measure, space = width - 1, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, whole: style.letters, letters: 48, shape }));
-      if (Array.isArray(value) && !isVector(value)) names.push(core().plural(value.length, "item"));
+      if (value && typeof value === "object" && !isVector(value)) names.push(caption(value, { letters: 12, shape }));
       const name = names.find(name => least * wide(name) <= space) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, space / wide(name)));
       draw.text(x + width, y + 0.364 * type, name, { color: ink, size: type, align: "end", maxWidth: width, digits: true });
     }
     return { picture, swatch, wave, value };
   }
 
-  function tray(width, height, items, kind, back, front) {
-    const written = new Map(), plain = items.filter(({ value }) => value != null && !isColor(value, kind) && !pictured(value) && !heard(value));
+  function tray(width, height, goods, kind, back, front) {
+    const items = goods.map(item => ({ ...item, ...lead(item.value, kind) }));
+    const written = new Map(), plain = items.filter(({ value, shape }) => value != null && !isColor(value, shape) && !pictured(value) && !heard(value));
     for (const group of Map.groupBy(plain, item => item.width).values()) {
       const { names, size } = fit(group.map(({ value }) => value), group[0].width - 6, 0.5 * group[0].height, kind);
       group.forEach((item, i) => written.set(item, [names[i], size]));
@@ -123,14 +139,14 @@ function goods() {
     return instruments.face(width, height, p => {
       back(p);
       for (const item of items) {
-        const { value, x, y, width: w, height: h, opacity = 1, lift = 1 } = item, pale = color => gp.fade(color, opacity);
+        const { value, shape, x, y, width: w, height: h, opacity = 1, lift = 1 } = item, pale = color => gp.fade(color, opacity);
         const box = [x - w / 2, y - h / 2, w, h], shadow = { y: lift, blur: 1 + lift, color: gp.fade(shade, 0.55 * opacity) };
         if (value == null) {
           p.draw.rect(...box, { radius: 3, stroke: pale("#a3b1b5"), strokeWidth: 1.2 });
           p.text(x, y + 4, "—", pale("#a3b1b5"), 12);
           continue;
         }
-        if (isColor(value, kind)) {
+        if (isColor(value, shape)) {
           p.swatch(value, ...box, { opacity, shadow });
           continue;
         }

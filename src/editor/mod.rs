@@ -21,6 +21,7 @@ mod parts;
 mod placement;
 mod plan;
 mod playback;
+mod plugs;
 mod profiling;
 mod project_preview;
 mod projects;
@@ -162,6 +163,7 @@ fn snap_to_grid(p: Pos) -> Pos {
 }
 
 const BAR: f32 = 34.;
+const SLACK: f64 = 24.;
 const ADD_INSET: f32 = 16.;
 const ADD_TOP: f32 = BAR + ADD_INSET;
 const ADD_SIZE: f32 = 40.;
@@ -382,6 +384,7 @@ pub struct Editor {
     canvas: view::Canvas,
     drag: Option<Drag>,
     wire_source: Option<WireSource>,
+    laid: Option<Pos>,
     file_bar: gpui::Entity<view::FileBar>,
     gallery: gpui::Entity<view::Gallery>,
     browser: gpui::Entity<view::Browser>,
@@ -563,6 +566,7 @@ impl Editor {
             canvas: view::Canvas::new(cx),
             drag: None,
             wire_source: None,
+            laid: None,
             file_bar: Self::new_file_bar(window, cx),
             gallery: Self::new_gallery(window, cx),
             browser: Self::new_browser(window, cx),
@@ -676,8 +680,13 @@ impl Editor {
         if let Reply::Kinds(kinds) = reply {
             return self.sketch(*kinds, cx);
         }
-        if let Reply::Learned(target, control) = reply {
-            self.learned(&target, control, cx);
+        if let Reply::Learned {
+            target,
+            value,
+            asked,
+        } = reply
+        {
+            self.learned(&target, value, asked, cx);
             return Change::Nothing;
         }
         if let Reply::Sent(controls) = reply {
@@ -895,12 +904,14 @@ impl Editor {
             added,
             port,
             error,
+            seated,
             ..
         }) = &reply
         {
             self.follow_ports(&snapshot.graph);
             if restored.is_none() && landing.is_none() {
                 self.cable_edit(snapshot, error.is_none());
+                self.seat_cable(seated.as_deref());
                 dissolved = self.dissolved(snapshot);
             }
             grouped = (added.clone()).filter(|(id, _)| snapshot.graph.group(id).is_some());
@@ -908,7 +919,7 @@ impl Editor {
             if let Some(Picker::Swap(id)) = &self.picker
                 && !snapshot.interfaces.contains_key(id)
             {
-                self.picker = None;
+                self.leave_picker();
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
             for places in [&mut *self.positions, &mut self.placed] {
@@ -1291,6 +1302,7 @@ impl Editor {
         let connections = &self.worker.snapshot.graph.connections;
         self.cables.pick_up(&source, connections, self.pointer);
         self.wire_source = Some(source);
+        self.laid = None;
         self.drag = Some(Drag::Wire { again: false });
     }
 
@@ -1307,6 +1319,7 @@ impl Editor {
     fn cancel_wire(&mut self) {
         self.release_held();
         self.wire_source = None;
+        self.laid = None;
         if matches!(self.drag, Some(Drag::Wire { .. })) {
             self.drag = None;
         }
@@ -1412,6 +1425,9 @@ impl Editor {
         }
         self.settle_view();
         self.pointer = e.position;
+        if self.laid.is_some() {
+            self.cancel_wire();
+        }
         let p = self.camera.unproject(self.pointer);
         self.inspector = None;
         if e.button == MouseButton::Left {
@@ -1428,7 +1444,8 @@ impl Editor {
                     self.drag = Some(Drag::Wire { again: true });
                 }
                 Some((_, Some(end))) => self.complete_wire(end, false),
-                _ => self.cancel_wire(),
+                Some((_, None)) => self.cancel_wire(),
+                None => self.drag = Some(Drag::Wire { again: true }),
             }
         } else if let Some((id, socket)) = self.node_at(p) {
             let id = id.to_owned();
@@ -1713,9 +1730,30 @@ impl Editor {
                 }
                 _ => (),
             }
+        } else if self.laid.is_some() {
+            self.cancel_wire();
         }
         self.update_hover();
         cx.notify();
+    }
+
+    fn set_down(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Drag::Wire { again }) = self.drag else {
+            return;
+        };
+        let at = self.camera.unproject(e.position);
+        let near = || {
+            let wire = self.wire_source.as_ref()?;
+            let root = self.anchor_point(wire.anchor(), wire.from_input())?;
+            Some((self.camera.project(root) - e.position).magnitude() < SLACK)
+        };
+        if self.node_at(at).is_some() || !again && near() == Some(true) {
+            return;
+        }
+        self.drag = None;
+        self.pointer = e.position;
+        self.laid = Some(at);
+        self.offer_seats(e.position, window, cx);
     }
 
     fn right_click(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1723,7 +1761,7 @@ impl Editor {
         if self.authoring.editing() {
             return;
         }
-        if self.wire_source.is_some() {
+        if self.wire_source.is_some() && self.laid.is_none() {
             self.cancel_wire();
         } else if self.drag.is_some() {
             self.escape(cx);
@@ -1747,14 +1785,28 @@ impl Editor {
 
     fn add_node(&mut self, kind: String, saved: Option<Arc<Saved>>, at: Pos) {
         let canvas = self.open_group().map(str::to_owned);
-        self.worker.queue(match (saved, canvas) {
+        let jack = self.jack_of(&kind, saved.as_deref());
+        let wire = self.wire_source.clone().filter(|_| self.laid.is_some());
+        let edit = match (saved, canvas) {
             (Some(saved), canvas) => {
                 let goal = Goal::Add { canvas, kind, at };
                 Edit::Fit(Box::new(Fit { saved, goal }))
             }
             (None, Some(group)) => Edit::AddTo(group, kind, at),
             (None, None) => Edit::Add(kind, at),
-        });
+        };
+        let Some(wire) = wire else {
+            return self.worker.queue(edit);
+        };
+        self.swing_to(at + jack.unwrap_or_default());
+        self.worker.queue(Edit::Plug(Box::new(edit), wire));
+    }
+
+    fn leave_picker(&mut self) {
+        self.picker = None;
+        if self.laid.is_some() {
+            self.cancel_wire();
+        }
     }
 
     fn delete(&mut self) {

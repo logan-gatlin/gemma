@@ -464,15 +464,15 @@ async fn a_removed_color_leaves_the_color_in_front_of_it() {
 }
 
 #[tokio::test]
-async fn placed_pictures_move_like_drawings() {
-    let Some(mut engine) = library(&["place-image"]).await else {
+async fn transformed_pictures_move_like_drawings() {
+    let Some(mut engine) = library(&["transform-image"]).await else {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
-        {"id": "moved", "kind": "place-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
-        {"id": "turned", "kind": "place-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
+        {"id": "moved", "kind": "transform-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
+        {"id": "turned", "kind": "transform-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
     ]);
     let ends = ["moved:image", "turned:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();

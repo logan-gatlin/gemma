@@ -29,19 +29,19 @@ impl Editor {
                 self.drop_all();
             }
             FileEvent::Browse => {
-                self.picker = None;
+                self.leave_picker();
                 self.gallery
                     .update(cx, |gallery, cx| gallery.begin(window, cx));
             }
             FileEvent::Choose(errand) => {
-                self.picker = None;
+                self.leave_picker();
                 self.begin_errand(*errand, window, cx);
             }
             FileEvent::Moved => {
                 if bar.read(cx).asks() {
                     cx.emit(TabEvent::Calls);
                     if !self.authoring.editing() {
-                        self.picker = None;
+                        self.leave_picker();
                         self.popup = None;
                     }
                 }

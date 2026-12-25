@@ -1,6 +1,7 @@
 use crate::editor::{
     Pos,
-    catalog::{Library, Search, SearchRank},
+    catalog::{Library, NodeKind, Search, SearchRank},
+    plugs::{Grade, Seat, Want},
     pos,
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
@@ -39,6 +40,8 @@ const MIN_SLOT: f32 = 84.;
 const MIN_DESCRIPTION: f32 = 150.;
 pub const PILE: f32 = 32.;
 const LOST: &str = "?";
+const LIKELY: &str = "!";
+const FEW: usize = 8;
 pub const OWN: &str = "Own";
 pub const PROJECT: &str = "Project";
 
@@ -111,6 +114,7 @@ impl Sign {
                 SHELF => (OWN, "In every project"),
                 "" => (PROJECT, "Only in this project"),
                 LOST => ("Not here", "What this project cannot use"),
+                LIKELY => ("Likely", ""),
                 _ => (package, ""),
             };
             Label {
@@ -139,14 +143,15 @@ impl Sign {
     }
 
     fn place(&self) -> (usize, String, String) {
-        let place = ORDER.iter().position(|package| *package == self.package);
+        let mut order = [LIKELY].iter().chain(&ORDER);
+        let place = order.position(|package| *package == self.package);
         let after = match &*self.package {
             SHELF => 1,
             "" => 2,
             LOST => 3,
             _ => 0,
         };
-        let after = ORDER.len() + after;
+        let after = ORDER.len() + 1 + after;
         (
             place.unwrap_or(after),
             self.name.to_lowercase(),
@@ -199,18 +204,56 @@ fn ware(
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Wish<'a> {
+    Any,
+    Instead(&'a str),
+    Seat(&'a Want),
+}
+
+impl Wish<'_> {
+    fn seat(&self, node: &NodeKind) -> Option<Seat> {
+        match self {
+            Self::Seat(want) => want.seats(&node.interface).first().map(|(seat, _)| *seat),
+            _ => Some((Grade::Any, 0)),
+        }
+    }
+
+    fn likely<'a>(&self, library: &'a Library) -> Vec<&'a str> {
+        let listed = library.iter().filter(|(_, node)| node.listed);
+        let mut nodes: Vec<_> = listed
+            .filter_map(|(key, node)| {
+                let seat = self.seat(node).filter(|(grade, _)| grade.likely())?;
+                Some((seat, node.metadata.name.to_lowercase(), &**key))
+            })
+            .collect();
+        nodes.sort();
+        let sure = nodes.partition_point(|((grade, _), ..)| grade.sure());
+        nodes.truncate(sure.max(FEW));
+        nodes.into_iter().map(|(.., key)| key).collect()
+    }
+}
+
 pub fn stock(
     library: &Library,
     labels: &BTreeMap<String, Label>,
     rack: &Rack,
-    current: Option<&str>,
+    wish: Wish,
     query: &str,
     size: impl Fn(&str) -> Size<Pixels>,
     ticket: impl Fn(&str, Option<&str>) -> f32,
 ) -> Vec<Shelf> {
     let query = Search::new(query);
     let kinds = Kinds::of(library);
-    let current = current.map(|key| kinds.tile(key));
+    let current = match wish {
+        Wish::Instead(key) => Some(kinds.tile(key)),
+        _ => None,
+    };
+    let likely = if query.blank() {
+        wish.likely(library)
+    } else {
+        vec![]
+    };
     let row = |package: &str| Row {
         sign: Sign::new(package, labels),
         lasts: false,
@@ -219,13 +262,18 @@ pub fn stock(
     let mut rows = BTreeMap::new();
     for (key, definition) in library {
         let swapped = Some(key.as_str()) == current;
-        let package = split(&definition.stem).0;
+        if wish.seat(definition).is_none() {
+            continue;
+        }
+        let first = likely.iter().position(|likely| likely == key);
+        let package = first.map_or(split(&definition.stem).0, |_| LIKELY);
         let row = rows.entry(package).or_insert_with(|| row(package));
         let listed = definition.listed && !swapped && kinds.tile(key) == key;
         row.lasts |= listed;
         let node = &definition.metadata.name;
         let rank = query.rank(definition, &row.sign.name);
-        let place = |i| (node.to_lowercase(), definition.stem.clone(), i);
+        let name = first.map_or_else(|| node.to_lowercase(), |at| format!("{at:04}"));
+        let place = |i| (name.clone(), definition.stem.clone(), i);
         let own = rack.kinds.get(key).map_or(&[][..], Vec::as_slice);
         let open = swapped || rack.open.as_ref() == Some(key);
         if let Some(rank) = rank.filter(|_| listed) {
@@ -266,7 +314,7 @@ pub fn stock(
             row.stock.push((place(i + 1), item));
         }
     }
-    if current.is_none() && !rack.groups.is_empty() {
+    if matches!(wish, Wish::Any) && !rack.groups.is_empty() {
         let row = rows.entry(SHELF).or_insert_with(|| row(SHELF));
         row.lasts = true;
         let sort = format!("{} group", row.sign.name);
@@ -287,7 +335,9 @@ pub fn stock(
         Some(((String::new(), String::new(), i), item))
     });
     let lost = Row {
-        stock: found.filter(|_| !query.blank()).collect(),
+        stock: found
+            .filter(|_| !query.blank() && !matches!(wish, Wish::Seat(_)))
+            .collect(),
         ..row(LOST)
     };
     let mut rows: Vec<_> = rows.into_values().chain([lost]).collect();
@@ -636,7 +686,8 @@ mod tests {
         ticket: impl Fn(&str, Option<&str>) -> f32,
     ) -> Vec<Shelf> {
         let rack = Rack::default();
-        super::stock(library, labels, &rack, current, query, size, ticket)
+        let wish = current.map_or(Wish::Any, Wish::Instead);
+        super::stock(library, labels, &rack, wish, query, size, ticket)
     }
 
     const SHIPPED: [(&str, &str, &str, &str); 9] = [
@@ -1022,8 +1073,17 @@ mod tests {
         let glow = ware("Dusk glow", "Surface Shader", Some(shader));
         rack.kinds.insert(shader.into(), vec![glow]);
         rack.lost = vec![ware("Dusk far", "Elsewhere", Some("@else/where#node"))];
+        let wish = |current: Option<&'static str>| current.map_or(Wish::Any, Wish::Instead);
         let find = |rack: &Rack, current, query| {
-            let shelves = super::stock(&library, &labels, rack, current, query, device, ticket);
+            let shelves = super::stock(
+                &library,
+                &labels,
+                rack,
+                wish(current),
+                query,
+                device,
+                ticket,
+            );
             Arrangement::new(shelves, 800., plate)
         };
         let names = |tray: &Arrangement| -> Vec<String> {

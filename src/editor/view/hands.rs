@@ -221,13 +221,14 @@ impl Editor {
     pub(in crate::editor) fn learned(
         &mut self,
         target: &Target,
-        control: String,
+        value: String,
+        asked: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.controls.learning.as_ref() == Some(target) {
-            self.controls.learning = None;
+        let learning = self.controls.learning.take_if(|held| held == target);
+        if learning.is_some() || !asked {
             self.worker
-                .set_field(&target.node, &target.key, control.into());
+                .set_field(&target.node, &target.key, value.into());
             cx.notify();
         }
     }

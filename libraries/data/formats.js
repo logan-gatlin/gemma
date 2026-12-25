@@ -2,7 +2,7 @@ import { withGaps } from "@gemma/core";
 
 export const forms = ["JSON", "CSV", "XML"];
 
-const year = /^[12]\d{3}$/, truth = /^(?:true|false)$/i;
+const year = /^[12]\d{3}$/, truth = /^(?:true|false)$/i, shade = /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 const plain = /^-?(?:(?:0|[1-9]\d{0,14})(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d{1,2})?$/;
 const comma = /^-?(?:0|[1-9]\d{0,14})(?:,\d+)?$/;
 export const clear = /^-?(?![1-9]\d{0,2},\d{3}$)(?:(?:0|[1-9]\d{0,14})(?:[.,]\d+)?|\.\d+)$/;
@@ -118,10 +118,12 @@ const readers = {
   number: Number,
   comma: words => Number(words.replace(",", ".")),
   truth: words => words.length === 4,
+  color: words => words.match(words.length < 6 ? /[\da-f]/gi : /[\da-f]{2}/gi).map(part => parseInt(part.padEnd(2, part), 16) / 255),
+  glass: words => [...readers.color(words), 1].slice(0, 4),
   text: words => words,
 };
 
-export function kindOf(count, cell, comma) {
+export function kindOf(count, cell, comma, colors) {
   let filled = false;
   const all = kind => {
     for (let i = 0; i < count; i++) {
@@ -131,7 +133,7 @@ export function kindOf(count, cell, comma) {
     }
     return true;
   };
-  const kind = all(plain) ? "number" : comma && all(comma) ? "comma" : all(truth) ? "truth" : "text";
+  const kind = all(plain) ? "number" : comma && all(comma) ? "comma" : all(truth) ? "truth" : colors && all(shade) ? "color" : "text";
   return filled ? kind : "text";
 }
 
@@ -210,8 +212,10 @@ export function firstRow(text) {
   }
 }
 
-export function recordsOf(names, rows, comma) {
-  const columns = columnsOf(names), read = columns.map((_, k) => readers[kindOf(rows.length, i => rows[i][k], comma)]);
+export const kindsOf = (width, rows, comma) => Array.from({ length: width }, (_, k) => kindOf(rows.length, i => rows[i][k], comma));
+
+export function recordsOf(names, rows, kinds) {
+  const columns = columnsOf(names), read = kinds.map(kind => readers[kind]);
   return rows.map(row => {
     const record = {};
     for (let k = 0; k < columns.length; k++) record[columns[k]] = row[k] ? read[k](row[k]) : null;
@@ -235,7 +239,7 @@ function csv(text, names) {
   const titled = names === "Auto" ? hasNames(head) : names === "First row";
   if (titled) rows.shift();
   const width = rows.reduce((most, row) => Math.max(most, row.length), head.length);
-  return recordsOf(Array.from({ length: width }, (_, k) => titled ? head[k] ?? "" : ""), rows, decimals[separator]);
+  return recordsOf(Array.from({ length: width }, (_, k) => titled ? head[k] ?? "" : ""), rows, kindsOf(width, rows, decimals[separator]));
 }
 
 const none = Object.freeze([]);

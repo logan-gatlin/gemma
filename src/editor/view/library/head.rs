@@ -20,8 +20,22 @@ impl Editor {
         let swap = (self.swap_kind())
             .and_then(|kind| self.worker.library.get(kind))
             .map(|kind| format!("Replace {}", kind.metadata.name));
+        let aim = swap.or_else(|| self.seat_aim());
         let hint = "Search the library";
-        wall::search(&self.tray.search, swap, hint, live, Self::clear_search, cx)
+        wall::search(&self.tray.search, aim, hint, live, Self::clear_search, cx)
+    }
+
+    fn seat_aim(&self) -> Option<String> {
+        self.laid?;
+        let wire = self.wire_source.as_ref()?;
+        let end = wire.anchor();
+        let snapshot = &self.worker.snapshot;
+        let kind = self.node_kind(&end.node);
+        let kind = kind.and_then(|kind| self.worker.library.get(kind));
+        let group = || Some(snapshot.graph.group(&end.node)?.name.clone());
+        let name = kind.map(|kind| kind.metadata.name.clone()).or_else(group);
+        let side = if wire.from_input() { "Before" } else { "After" };
+        name.map(|name| format!("{side} {name}"))
     }
 
     pub(super) fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,17 +1,17 @@
+use super::writing::Writing;
 use super::*;
-use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Input, Move, Target};
+use crate::editor::controls::{
+    ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
+};
 use crate::editor::display::{Language, Page, Widget, legible};
 use crate::editor::layout::WidgetLayout;
-use gpui::{ContentMask, ShapedLine};
-use std::{
-    cell::{Cell, RefCell},
-    ops::Range,
-    rc::Rc,
-};
+use gpui::ContentMask;
+use std::{cell::Cell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
 
 gpui::actions!(gemma, [NextField, PreviousField]);
 pub(super) const TYPING_CONTEXT: &str = "GemmaTyping";
+const BEYOND: f32 = 60.;
 
 pub(super) fn draggable(element: Div, gesture: Gesture, cx: &mut Context<Editor>) -> Div {
     drag_area(element, gesture, size(px(0.), px(0.)), cx)
@@ -99,35 +99,17 @@ fn typed_line(
     live: bool,
     align: f32,
     scale: f32,
-) -> (
-    impl IntoElement + Styled + use<>,
-    impl Fn(Pixels) -> Option<usize> + Clone + use<>,
-) {
+    cx: &Context<Editor>,
+) -> impl IntoElement + Styled + use<> {
     let original = entry.buffer.text.to_string();
-    let length = original.len();
     let (text, places) = legible(&original);
     let selection = entry.buffer.selection;
+    let whole = selection.range() == (0..original.len());
     let marked = entry.buffer.marked.clone();
     let caret = entry.caret.clone();
-    let layout = Rc::new(RefCell::new(None::<(ShapedLine, Pixels)>));
-    let painted = layout.clone();
-    let shown = places.clone();
-    let offset = move |x: Pixels| {
-        let layout = layout.borrow();
-        let (line, left) = layout.as_ref()?;
-        let x = x - *left;
-        let index = line.index_for_x(x).unwrap_or(usize::MAX);
-        for (start, grapheme) in original.grapheme_indices(true) {
-            let end = start + grapheme.len();
-            if index < shown[end] {
-                let [left, right] = [start, end].map(|at| line.x_for_index(shown[at]));
-                let center = (left + right) * 0.5;
-                return Some(if x < center { start } else { end });
-            }
-        }
-        Some(length)
-    };
-    let line = canvas(
+    let laid = entry.laid.clone();
+    let swept = entry.sweep.is_some().then(|| cx.weak_entity());
+    canvas(
         move |bounds, window, _| {
             let style = window.text_style();
             let font = style.font_size.to_pixels(window.rem_size());
@@ -138,12 +120,27 @@ fn typed_line(
             let cursor = px(1.5 * scale).max(px(1.));
             let width = bounds.size.width;
             let head = line.x_for_index(places[selection.head]);
+            let mut laid = laid.borrow_mut();
+            let mut shift = laid.as_ref().map_or(px(0.), |laid| laid.shift);
+            if !whole {
+                let room = (font * 0.5).min(width * 0.25);
+                shift = shift.min(head).max(head + room - width);
+            }
+            shift = shift.min(line.width - width).max(px(0.));
             let left = if line.width <= width {
                 bounds.left() + (width - line.width) * align
             } else {
-                bounds.left() - (head + font - width).clamp(px(0.), line.width - width)
+                bounds.left() - shift
             };
-            painted.replace(Some((line.clone(), left)));
+            let ends = original.grapheme_indices(true).map(|(at, _)| at);
+            let ends = ends.chain([original.len()]);
+            let ends = ends.map(|at| (at, line.x_for_index(places[at]))).collect();
+            *laid = Some(Laid {
+                field: bounds,
+                left,
+                shift,
+                ends,
+            });
             (line, left, font, cursor, places)
         },
         move |bounds, (line, left, font, cursor, places), window, cx| {
@@ -182,9 +179,15 @@ fn typed_line(
                     cx,
                 );
             });
+            if let Some(editor) = swept {
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase.capture() {
+                        let _ = editor.update(cx, |this, cx| this.sweep_entry(e, cx));
+                    }
+                });
+            }
         },
-    );
-    (line, offset)
+    )
 }
 
 impl Editor {
@@ -208,10 +211,10 @@ impl Editor {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> Div {
-        let (line, offset) = typed_line(entry, live, 0., scale);
+        let line = typed_line(entry, live, 0., scale, cx);
         let register = register.child(line.flex_1().min_w_0().h_full());
         if live {
-            Self::select_register(register, entry, offset, cx)
+            Self::select_register(register, entry, cx)
         } else {
             register
         }
@@ -234,7 +237,7 @@ impl Editor {
             (_, Some(TextAlign::Center)) => 0.5,
             _ => 0.,
         };
-        let (line, offset) = typed_line(entry, live, align, scale);
+        let line = typed_line(entry, live, align, scale, cx);
         let shown = if shown.is_empty() { "0" } else { shown };
         let line = div()
             .relative()
@@ -243,59 +246,84 @@ impl Editor {
             .child(line.absolute().inset_0());
         let element = element.child(div().flex_1().min_w_0().child(line));
         if live {
-            Self::select_register(element, entry, offset, cx)
+            Self::select_register(element, entry, cx)
         } else {
             element
         }
     }
 
-    fn select_register(
-        register: Div,
-        entry: &Entry,
-        offset: impl Fn(Pixels) -> Option<usize> + Clone + 'static,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let numeric = entry.target.numeric();
+    fn sweep_entry(&mut self, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(entry) = &mut self.controls.entry else {
+            return;
+        };
+        if !e.dragging() {
+            entry.sweep = None;
+        } else if entry.sweep(e.position.x) {
+            cx.notify();
+        }
+    }
+
+    fn follow_sweep(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(sweep) = self.controls.entry.as_mut().and_then(|e| e.sweep.as_mut()) else {
+            return;
+        };
+        sweep.beyond = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(35))
+                    .await;
+                let sweeps = this.update_in(cx, |this, window, cx| {
+                    let entry = this.controls.entry.as_mut()?;
+                    entry.sweep.as_ref()?;
+                    let field = entry.laid.borrow().as_ref()?.field;
+                    let x = window.mouse_position().x;
+                    let near = x.clamp(field.left() - px(BEYOND), field.right() + px(BEYOND));
+                    let beyond = x < field.left() || x > field.right();
+                    if beyond && entry.sweep(near) {
+                        cx.notify();
+                    }
+                    Some(())
+                });
+                if !matches!(sweeps, Ok(Some(()))) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn select_register(register: Div, entry: &Entry, cx: &mut Context<Self>) -> Div {
         let target = entry.target.clone();
         let active = move |entry: &Entry| entry.target == target;
-        let down = active.clone();
-        let pressed = offset.clone();
-        let moving = active.clone();
+        let (left, right) = (active.clone(), active.clone());
         register
             .cursor(CursorStyle::IBeam)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    if let Some(entry) = &mut this.controls.entry
-                        && down(entry)
-                    {
-                        let buffer = &mut entry.buffer;
-                        entry.press = None;
-                        let index = pressed(e.position.x).filter(|&index| {
-                            index <= buffer.text.len() && buffer.text.is_char_boundary(index)
-                        });
-                        match (e.click_count, index) {
-                            (1, Some(index)) => buffer.move_to(index, e.modifiers.shift),
-                            (2, Some(index)) if !numeric => buffer.select(buffer.word(index)),
-                            _ => buffer.select(0..buffer.text.len()),
-                        }
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    if let Some(entry) = this.controls.entry.as_mut().filter(|e| left(e)) {
+                        entry.press(e.position.x, e.click_count, e.modifiers.shift);
+                        this.follow_sweep(window, cx);
                         cx.notify();
                     }
                     cx.stop_propagation();
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                if e.dragging()
-                    && this.drag.is_none()
-                    && let Some(entry) = &mut this.controls.entry
-                    && moving(entry)
-                {
-                    entry.select_to(e.position.x, &offset);
-                    cx.notify();
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    if let Some(entry) = this.controls.entry.as_mut().filter(|e| right(e)) {
+                        entry.sweep = None;
+                        if let Some(at) = entry.place(e.position.x) {
+                            entry.buffer.point(at);
+                        }
+                        this.open_writing(Writing::Entry, e.position, window, cx);
+                    }
+                    cx.stop_propagation();
+                }),
+            )
             .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
-                if this.controls.entry.as_ref().is_some_and(&active) {
+                let left = this.controls.entry.as_ref().is_some_and(&active);
+                if left && this.choices().is_none() {
                     this.commit_entry();
                     cx.notify();
                 }
@@ -308,6 +336,20 @@ impl Editor {
         text: String,
         cx: &mut Context<Self>,
     ) -> Div {
+        let whole = (field.clone(), text.clone());
+        let element = element.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                let busy = this.wire_source.is_some() || this.drag.is_some();
+                if busy || this.authoring.editing() || window.default_prevented() {
+                    return;
+                }
+                cx.stop_propagation();
+                let (field, text) = whole.clone();
+                this.controls.entry = Some(Entry::new(Input::Field(field), text));
+                this.open_writing(Writing::Entry, e.position, window, cx);
+            }),
+        );
         element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -330,9 +372,10 @@ impl Editor {
                     })));
                 }
                 this.controls.entry = (!numeric).then(|| Entry {
-                    press: Some(e.position.x),
+                    sweep: Some(Sweep::new(None, e.position.x, 1)),
                     ..Entry::new(Input::Field(field.clone()), text.clone())
                 });
+                this.follow_sweep(window, cx);
                 cx.notify();
             }),
         )

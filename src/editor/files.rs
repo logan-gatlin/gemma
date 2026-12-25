@@ -466,7 +466,7 @@ impl Editor {
         self.popup = None;
         self.stash.leave();
         self.tray.outdate();
-        self.picker = None;
+        self.leave_picker();
         self.authoring.leave();
         self.focus.focus(window, cx);
         let change = self.receive(ready, cx);

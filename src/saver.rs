@@ -8,7 +8,7 @@ use image::{
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
-    io::{self, BufRead as _, BufReader, Read as _, Write as _},
+    io::{self, BufRead as _, BufReader, BufWriter, IntoInnerError, Read as _, Write as _},
     os::fd::FromRawFd as _,
     path::{Path, PathBuf},
     sync::mpsc,
@@ -163,6 +163,7 @@ fn save(
                         film.see(taken.map(|taken| look(&taken)).transpose()?, time)?;
                     }
                     Piece::Sound(sound, rate, time) => {
+                        film.reel.film.rate = film.ear.rate.unwrap_or(rate);
                         film.ear
                             .hear(&sound, rate, time, |sound| film.reel.record(sound))?;
                     }
@@ -172,7 +173,6 @@ fn save(
                     _ => {}
                 }
             }
-            film.reel.film.rate = film.ear.rate();
             let (path, _) = film.reel.develop(file, Taken::Next)?;
             Ok(Some(path))
         }
@@ -187,14 +187,24 @@ fn save(
             Ok(Some(wave.finish(ear.rate(), file, Taken::Next)?))
         }
         _ => {
+            let mut page = None;
             for piece in pieces {
                 match piece {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
                         return Ok(Some(develop(&look(&taken)?, file, Taken::Next)?));
                     }
                     Piece::Text(text) => {
-                        let mut page = blank(place)?;
+                        let page = match &mut page {
+                            Some(page) => page,
+                            None => page.insert(BufWriter::new(blank(place)?)),
+                        };
                         page.write_all(&text)?;
+                    }
+                    Piece::Order(Order::Finish(_)) => {
+                        let Some(page) = page else {
+                            return Ok(None);
+                        };
+                        let page = page.into_inner().map_err(IntoInnerError::into_error)?;
                         return Ok(Some(put(page.into_temp_path(), file, Taken::Next)?));
                     }
                     _ => {}
@@ -218,9 +228,9 @@ impl Shoot {
             fps: FPS,
             size: None,
             rate: USUAL,
-            effort: "veryfast",
+            effort: "veryfast -bf 0",
         };
-        let reel = Reel::new(film, &Interrupt::default(), stage.path(), Duration::ZERO)?;
+        let reel = Reel::new(film, &Interrupt::default(), stage.path(), Duration::ZERO);
         Ok(Self {
             reel,
             ear: Ear::default(),

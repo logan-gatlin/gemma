@@ -1,9 +1,9 @@
 export default (api) => {
   "use strict";
   const { wall, note, place, resolve, program, channel, copy, record, trace } = api;
-  const { closeSync } = process.getBuiltinModule("node:fs"), { basename } = process.getBuiltinModule("node:path");
+  const { closeSync } = process.getBuiltinModule("node:fs"), { basename, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000;
-  const savers = new Map(), leaving = new Set();
+  const savers = new Map(), leaving = new Set(), taken = [];
   let performing = false, quiet = false;
 
   const idle = Object.freeze({
@@ -24,6 +24,17 @@ export default (api) => {
   function tell(take, order, bytes) {
     if (take.pipe === undefined || take.stuck) return;
     take.stuck = !channel.post(take.pipe, Buffer.concat([Buffer.from(JSON.stringify(order) + "\n"), ...bytes ? [bytes] : []]));
+  }
+
+  function write(take, words) {
+    const bytes = Buffer.from(words);
+    if (bytes.byteLength) tell(take, { text: bytes.byteLength }, bytes);
+  }
+
+  function conclude(take) {
+    write(take, take.last);
+    tell(take, { finish: passed(take) / 1000 });
+    take.finished = true;
   }
 
   function room(take, size) {
@@ -76,8 +87,7 @@ export default (api) => {
     const late = wall() - take.ended > LONG;
     if (late) take.wanted = null;
     if (!take.wanted && (!take.flights.length || take.left && late)) {
-      tell(take, { finish: passed(take) / 1000 });
-      take.finished = true;
+      conclude(take);
     }
     return begun;
   }
@@ -86,9 +96,9 @@ export default (api) => {
     if (lasts(take)) take.ended = wall();
   }
 
-  function make(path) {
+  function make(path, setting) {
     const take = {
-      path, began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
+      path, setting, last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
     };
     Object.assign(take, channel.open(program, ["save"], { detached: true }));
     tell(take, { open: path });
@@ -106,8 +116,10 @@ export default (api) => {
   function hear(saver, take) {
     const news = outcome(take, channel.hear(take));
     if (!news) return false;
-    if (news.saved) [saver.saved, saver.name] = [news.saved, basename(news.saved)];
-    else saver.trouble = take.trouble ? trace(take.trouble) : news.error;
+    if (news.saved) {
+      [saver.saved, saver.name] = [news.saved, basename(news.saved)];
+      if (take.setting) taken.push([saver.id, take.setting, relative(process.cwd(), news.saved).split(sep).join("/")]);
+    } else saver.trouble = take.trouble ? trace(take.trouble) : news.error;
     saver.takes.delete(take);
     take.left = true;
     finish(take);
@@ -156,11 +168,11 @@ export default (api) => {
         saver.seen[name] = value;
         return old === undefined || old === value ? null : value;
       },
-      start(path) {
+      start(path, setting) {
         finish(now(saver));
         saver.complain(null);
         try {
-          const take = make(resolve(path));
+          const take = make(resolve(path), setting);
           saver.takes.add(take);
           saver.name = basename(take.path);
         } catch (error) {
@@ -183,9 +195,11 @@ export default (api) => {
           return hears;
         });
       },
-      text(words) {
-        const take = now(saver), bytes = Buffer.from(words);
-        if (take) tell(take, { text: bytes.byteLength }, bytes);
+      text(words, last = "") {
+        const take = now(saver);
+        if (!take) return;
+        write(take, words);
+        take.last = last;
       },
       finish() { finish(now(saver)); },
       complain(words) { saver.complain(words); },
@@ -232,12 +246,12 @@ export default (api) => {
   function end() {
     each(take => {
       finish(take);
-      if (!take.finished) tell(take, { finish: passed(take) / 1000 });
+      if (!take.finished) conclude(take);
     });
   }
 
   return {
-    here, news, play, reset, flush, end, busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
+    here, news, play, reset, flush, end, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
     fault: id => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble, still() { quiet = true; },
   };
 };

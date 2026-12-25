@@ -27,7 +27,8 @@
       "envelope": "./envelope.js",
       "accumulate": "./accumulate.js",
       "noise": "./noise.js",
-      "history": "./history.js"
+      "history": "./history.js",
+      "tape": "./tape.js"
     }
   }
 }

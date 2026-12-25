@@ -62,13 +62,13 @@ export default {
   stateful: true,
   config: { first: 0, taps: { count: 0, last: 0, sum: 0, lean: 0, tempo: 0 } },
   inputs: { tempo: input(number(), 120), beatsPerBar: input(number(), 4) },
-  outputs: { beat: number(), bar: number(), beatDuration: number() },
+  outputs: { beatPhase: number(), barPosition: number(), beatDuration: number() },
   execute({ inputs: { tempo, beatsPerBar }, config: { first }, previous, saveState }) {
     if (tempo === null || beatsPerBar === null) return null;
     const at = now(), old = previous?.state, known = old?.first === first;
     const count = known ? old.count + (at - old.at) * old.tempo / 60 : (at - first) * tempo / 60;
     if (!known || old.tempo !== tempo) saveState({ first, tempo, at, count });
-    return { beat: wrap(count, 1), bar: wrap(count, barOf(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null };
+    return { beatPhase: wrap(count, 1), barPosition: wrap(count, barOf(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null };
   },
   actions: {
     tap({ config: { taps, tempo: set }, connected }) {
@@ -85,10 +85,10 @@ export default {
     },
   },
   display(context) {
-    const beats = instruments.sample(context, "beatsPerBar"), [beat, bar, length] = ["beat", "bar", "beatDuration"].map(key => context.output(key));
+    const beats = instruments.sample(context, "beatsPerBar"), [beat, bar, length] = ["beatPhase", "barPosition", "beatDuration"].map(key => context.output(key));
     return [
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
-        { beatDuration: 17, beat: 55, bar: shelf + 9 }),
+        { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),
       pad(beat),
       instruments.encoder(context, "tempo", { min: slowest, max: fastest, step: 1, unit: "BPM" }),
       ui.number("beatsPerBar", { min: 1, max: longest, format: "integer" }),

@@ -134,5 +134,11 @@
     "switched": {"inputs": {"value": {"node": "compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 230}}}}, "b": 0}}}, "config": {"duration": 2, "count": 24}, "at": 3},
     "text": {"inputs": {"value": "hello"}, "at": 2},
     "long": {"inputs": {"value": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 230}}}}}, "config": {"duration": 60, "count": 1000}, "at": 9}
+  },
+  "tape": {
+    "live": {"inputs": {"value": {"node": "oscillator", "port": "value"}}},
+    "take": {"config": {"file": "tests/images/hand.json"}, "at": 1.2},
+    "trimmed": {"config": {"file": "tests/images/hand.json", "loop": false, "trim": {"start": 0.6, "end": 2.5, "of": 66}}, "inputs": {"time": 0.9}, "at": 1.2},
+    "wired": {"inputs": {"record": false, "time": 1.5, "file": "tests/images/hand.json"}}
   }
 }

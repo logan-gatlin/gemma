@@ -330,6 +330,12 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     press!(wire([&one, "value"], [&two, "a"]));
     press!(Edit::OpenInput(port("mix-3", "color")));
     press!(Edit::SimulationHz(250));
+    press!(Edit::Plug(
+        Box::new(Edit::Add("compare".into(), Pos::default())),
+        WireSource::Output(port(&two, "result")),
+    ));
+    let mut wires = desk.worker.snapshot.graph.connections.iter();
+    assert!(wires.any(|wire| wire.from.node == two && wire.to.node.starts_with("compare")));
     desk.move_card(&two, pos(66., -22.));
     pictures.push(desk.picture());
     press!(Edit::Group(

@@ -317,17 +317,15 @@ impl Export {
             Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
         };
         let start = time(self.frames.start);
-        let mut reel = stage
-            .map(|stage| {
-                let film = Film {
-                    fps: self.fps,
-                    size: self.size,
-                    rate: FILM,
-                    effort: "medium",
-                };
-                Reel::new(film, stop, stage.path(), start)
-            })
-            .transpose()?;
+        let mut reel = stage.map(|stage| {
+            let film = Film {
+                fps: self.fps,
+                size: self.size,
+                rate: FILM,
+                effort: "medium",
+            };
+            Reel::new(film, stop, stage.path(), start)
+        });
         let mut told = -1.;
         for (done, frame) in self.frames.clone().enumerate() {
             let share = (done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;

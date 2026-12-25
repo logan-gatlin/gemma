@@ -3273,7 +3273,7 @@ export default ({
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched(), sent: sentBy() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
       }
       case "play": {
         exposed.clear();
@@ -3291,7 +3291,7 @@ export default ({
           }
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
         }
       }
       case "export": return exportOnly(arg, config, values);

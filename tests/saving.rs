@@ -150,7 +150,7 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_name,width,height,nb_frames,duration",
+            "stream=codec_name,width,height,duration",
             "-of",
             "json",
         ])
@@ -160,11 +160,8 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
     let told: Value = serde_json::from_slice(&told.stdout).unwrap();
     let [picture, sound] = [0, 1].map(|i| &told["streams"][i]);
     assert_eq!([&picture["width"], &picture["height"]], [18, 16], "{told}");
-    let frames: f64 = picture["nb_frames"].as_str().unwrap().parse().unwrap();
-    assert!(
-        (18. ..=60. * lasted + 1.).contains(&frames),
-        "{told}, {lasted}"
-    );
+    let seconds: f64 = picture["duration"].as_str().unwrap().parse().unwrap();
+    assert!((0.3..=lasted + 0.02).contains(&seconds), "{told}, {lasted}");
     assert_eq!(sound["codec_name"], "aac");
 
     desk.name("take.wav");

@@ -80,7 +80,7 @@ impl Draft {
             };
         }
 
-        let query = cx.new(|cx| InputState::new(window, cx).default_value(value.clone()));
+        let query = cx.new(|cx| line_input(window, cx).default_value(value.clone()));
         cx.subscribe(&query, move |this, query, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 if kind != Tool::GoTo {
@@ -97,7 +97,7 @@ impl Draft {
         } else {
             self.matches.clear();
         }
-        let replacement = (kind == Tool::Replace).then(|| cx.new(|cx| InputState::new(window, cx)));
+        let replacement = (kind == Tool::Replace).then(|| cx.new(|cx| line_input(window, cx)));
         query.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
@@ -258,7 +258,7 @@ impl Draft {
                     div()
                         .min_w_0()
                         .flex_1()
-                        .child(Input::new(input).appearance(false).text_size(px(14.))),
+                        .child(written_line(input, |line| line.text_size(px(14.)))),
                 )
         };
         let replacing = tool.replacement.is_some();

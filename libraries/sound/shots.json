@@ -11,9 +11,9 @@
     "chosen": {"config": {"device": "Scarlett 2i2 USB Analog Stereo"}, "at": 0.5}
   },
   "strike": {
-    "overlapping": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus", "loop": false}}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 140}}, "b": 0.3}}}, "at": 3.1},
-    "short": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 150}}, "b": 0.4}}}, "at": 2.32},
-    "held": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beat", "config": {"tempo": 20}}, "b": 0.9}}}, "at": 1.4},
+    "overlapping": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus", "loop": false}}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beatPhase", "config": {"tempo": 140}}, "b": 0.3}}}, "at": 3.1},
+    "short": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beatPhase", "config": {"tempo": 150}}, "b": 0.4}}}, "at": 2.32},
+    "held": {"inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}, "start": {"node": "@gemma/math#compare", "port": "result", "config": {"op": "<"}, "inputs": {"a": {"node": "@gemma/motion#tempo", "port": "beatPhase", "config": {"tempo": 20}}, "b": 0.9}}}, "at": 1.4},
     "ready": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus", "loop": false}}}, "at": 1},
     "pressed": {"inputs": {"sound": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus", "loop": false}}}, "config": {"startPressed": true}, "at": 0.4}
   },

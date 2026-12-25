@@ -1,4 +1,6 @@
 mod sound;
+use super::plugs::Want;
+use super::stash::Saved;
 use super::*;
 use sound::Click;
 use std::time::{Duration, Instant};
@@ -661,7 +663,7 @@ impl Editor {
     }
 
     pub(super) fn target_port(&self) -> Option<Socket> {
-        let start = self.wire_source.as_ref()?;
+        let start = self.wire_source.as_ref().filter(|_| self.laid.is_none())?;
         let pointer = self.camera.unproject(self.pointer);
         let (_, other) = self.node_at(pointer)?;
         other.filter(|end| end.input != start.from_input() && !self.shut(end))
@@ -750,12 +752,82 @@ impl Editor {
                     DRAW,
                 ))
             });
-        Head::pull_from(
-            source,
-            self.camera.unproject(self.pointer),
-            pull,
-            wire.from_input(),
-        )
+        Head::pull_from(source, self.loose_end(), pull, wire.from_input())
+    }
+
+    fn loose_end(&self) -> Pos {
+        match (self.laid, &self.drag) {
+            (None, _) => self.camera.unproject(self.pointer),
+            (
+                Some(laid),
+                Some(Drag::Create {
+                    kind,
+                    saved,
+                    initial,
+                    press,
+                }),
+            ) => {
+                let saved = saved.as_deref();
+                let at = self.drop_position(kind, saved, *initial, *press);
+                self.jack_of(kind, saved).map_or(laid, |jack| at + jack)
+            }
+            (Some(laid), _) => laid,
+        }
+    }
+
+    pub(super) fn jack_of(&self, kind: &str, saved: Option<&Saved>) -> Option<Pos> {
+        self.laid?;
+        let want = self.wanted()?;
+        let spec = &self.worker.library.get(kind)?.interface;
+        let row = want.seats(spec).first()?.0.1;
+        let card = self.held_layout(kind, saved, false);
+        let ports = &card.or_else(|| self.library_layouts.get(kind))?.ports;
+        let input = !self.wire_source.as_ref()?.from_input();
+        let count = if input { &ports.inputs } else { &ports.outputs }.len();
+        (row < count).then(|| ports.offset(input, row))
+    }
+
+    pub(super) fn wanted(&self) -> Option<Want> {
+        let wire = self.wire_source.as_ref()?;
+        let spec = self.worker.snapshot.interfaces.get(&wire.anchor().node)?;
+        Some(Want::of(wire, spec))
+    }
+
+    pub(super) fn swing_to(&mut self, to: Pos) {
+        self.laid = Some(to);
+        if let Some(guide) = &mut self.cables.guide {
+            guide.glide = Some(Glide {
+                start: self.cables.now,
+                from: guide.shown,
+            });
+        }
+    }
+
+    pub(super) fn seat_cable(&mut self, seated: Option<&(WireSource, Option<Connection>)>) {
+        let Some((wire, seat)) = seated else {
+            return;
+        };
+        if self.laid.is_none() || self.picker.is_some() || self.wire_source.as_ref() != Some(wire) {
+            return;
+        }
+        let Some(seat) = seat else {
+            return self.cancel_wire();
+        };
+        let now = Instant::now();
+        let align = self.cables.guide.take().map(|guide| Glide {
+            start: now,
+            from: guide.shown,
+        });
+        let approach = if wire.from_input() {
+            Approach::FromInput
+        } else {
+            Approach::Open
+        };
+        let start = align.map_or(now, Glide::end);
+        self.cables.land(seat.to.clone(), start, approach, align);
+        self.cables.end_pickup();
+        self.wire_source = None;
+        self.laid = None;
     }
 
     pub(super) fn guide_head(&mut self, target: Option<&Endpoint>) -> bool {

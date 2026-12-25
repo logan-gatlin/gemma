@@ -143,6 +143,7 @@ pub enum Edit {
     Swap(String, String, Pos),
     Paste(Box<Paste>),
     Fit(Box<Fit>),
+    Plug(Box<Edit>, WireSource),
     Reset(Vec<String>),
     Trash(String),
     Publish(Destination, String),
@@ -208,6 +209,7 @@ impl Edit {
 
     fn name(&self) -> Option<&'static str> {
         Some(match self {
+            Self::Plug(edit, _) => return edit.name(),
             Self::Add(..) | Self::AddTo(..) => "add node",
             Self::Swap(..) => "replace node",
             Self::Paste(paste) => paste.name,
@@ -241,11 +243,15 @@ impl Edit {
     }
 
     fn refits(&self) -> bool {
-        matches!(self, Self::Fit(_) | Self::Reset(_))
+        match self {
+            Self::Plug(edit, _) => edit.refits(),
+            _ => matches!(self, Self::Fit(_) | Self::Reset(_)),
+        }
     }
 
     fn adds(&self) -> Option<(Option<&str>, Coming<'_>)> {
         match self {
+            Self::Plug(edit, _) => edit.adds(),
             Self::Add(kind, at) => Some((None, (kind, None, *at))),
             Self::AddTo(group, kind, at) => Some((Some(group), (kind, None, *at))),
             Self::Fit(fit) => match &fit.goal {
@@ -332,6 +338,7 @@ pub struct Edited {
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
     pub shut: Option<Box<super::Socket>>,
+    pub seated: Option<Box<(WireSource, Option<gemma::Connection>)>>,
     pub note: Option<Note>,
     pub error: Option<Refusal>,
 }
@@ -353,7 +360,11 @@ pub enum Reply {
         displays: BTreeMap<String, Arc<Display>>,
     },
     SimulationDue,
-    Learned(Target, String),
+    Learned {
+        target: Target,
+        value: String,
+        asked: bool,
+    },
     Sent(Vec<String>),
     Nudge,
     Transport(Status),
@@ -450,6 +461,10 @@ fn layouts(
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     let _span = gemma::profiler::span("edit");
+    let (edit, wire) = match edit {
+        Edit::Plug(edit, wire) => (*edit, Some(wire)),
+        edit => (edit, None),
+    };
     let checked = match &edit {
         Edit::Set { id, .. } | Edit::Action { id, .. } => vec![id.clone()],
         Edit::Publish(Destination::Text(target), _) => vec![target.node.clone()],
@@ -481,7 +496,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             edited.package = Some(Box::new((result, action.changes_files())));
             Ok(())
         }
-        Edit::Transport(_) => unreachable!(),
+        Edit::Transport(_) | Edit::Plug(..) => unreachable!(),
         Edit::SimulationHz(hz) => {
             let mut graph = doc.graph.clone();
             graph.simulation_hz = hz;
@@ -534,9 +549,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         }
         Edit::Reset(ids) => doc.reset(&ids).map(|()| edited.bare = ids),
         Edit::Delete(ids) => doc.delete(&ids),
-        Edit::Connect(WireSource::Output(from), to) => doc.connect(from, to),
-        Edit::Connect(WireSource::EmptyInput(to), from) => doc.connect(from, to),
-        Edit::Connect(WireSource::Move(wire), to) => doc.rewire(wire, to),
+        Edit::Connect(wire, end) => doc.join(wire, end),
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
         Edit::Close(socket) => doc
             .disconnect(&socket.endpoint, socket.input)
@@ -573,6 +586,19 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .map(|settings| edited.checked = settings)
             .map_err(|error| format!("Could not {}. {error}", way.name().to_lowercase()).into()),
     };
+    if let Some(wire) = wire {
+        let added = edited.added.as_ref().map(|(id, _)| &**id);
+        let fitted = || Some(edited.fitted.as_ref()?.arrival()?.0);
+        let card = added.or_else(fitted).filter(|_| result.is_ok());
+        let seated = card.and_then(|card| match doc.plug(&wire, card) {
+            Ok(wire) => Some(wire),
+            Err(refusal) => {
+                doc.note = Some(Note::from(refusal.text));
+                None
+            }
+        });
+        edited.seated = Some(Box::new((wire, seated)));
+    }
     changed &= result.is_ok();
     if let Some(before) = before {
         catalog.prune(doc);
@@ -1058,6 +1084,13 @@ fn serve(
         }
         if clock.alone {
             play::say_webcams(&mut doc.live);
+        }
+        for (node, key, value) in doc.live.taken() {
+            let _ = replies.unbounded_send(Reply::Learned {
+                target: Target { node, key },
+                value,
+                asked: false,
+            });
         }
         let sent = clock.sent(&mut doc.live);
         if !sent.is_empty() && replies.unbounded_send(Reply::Sent(sent)).is_err() {
@@ -2294,8 +2327,12 @@ impl Worker {
 
     pub fn learn(&self, target: Target, wish: Wish) {
         let replies = self.replies.clone();
-        self.devices.learn(wish, move |control| {
-            let _ = replies.unbounded_send(Reply::Learned(target, control));
+        self.devices.learn(wish, move |value| {
+            let _ = replies.unbounded_send(Reply::Learned {
+                target,
+                value,
+                asked: true,
+            });
         });
     }
 
@@ -2429,7 +2466,7 @@ impl Worker {
             | Reply::Kinds(_)
             | Reply::SourcesChanged(_)
             | Reply::SimulationDue
-            | Reply::Learned(..)
+            | Reply::Learned { .. }
             | Reply::Sent(..)
             | Reply::Nudge => {
                 unreachable!("handled independently of worker jobs")
@@ -2701,12 +2738,16 @@ mod tests {
         }
     }
 
-    fn reading(worker: &Worker, node: &str) -> f64 {
+    fn readout(worker: &Worker, node: &str) -> String {
         let mut last = None;
         for widget in &worker.previews.displays[node].widgets {
             widget.visit_surfaces(&mut |part| last = part.text.clone().or(last.take()));
         }
-        last.unwrap().parse().unwrap()
+        last.unwrap()
+    }
+
+    fn reading(worker: &Worker, node: &str) -> f64 {
+        readout(worker, node).parse().unwrap()
     }
 
     async fn drain(
@@ -3598,6 +3639,10 @@ mod tests {
         worker.queue(Edit::Add("timers".into(), Pos::default()));
         let ids = ["timers-4".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
+        while readout(&worker, "timers-4") == "—" {
+            worker.receive(next(&mut events).await).unwrap();
+            drain(&mut worker, &mut events, &ids).await;
+        }
         let seen = reading(&worker, "timers-4");
         worker.retire();
         worker.sleep();
@@ -3611,12 +3656,10 @@ mod tests {
             .unwrap();
         patience::until(|| {
             let before = worker.walked();
-            pause(30);
+            assert!(patience::stays_quiet(&asleep, 100));
             before == worker.walked()
         });
         let before = worker.walked();
-        assert!(patience::stays_quiet(&asleep, 100));
-        assert_eq!(worker.walked(), before);
         worker.wake();
         patience::arrives(&asleep);
         patience::until(|| worker.walked() > before);
@@ -3763,7 +3806,12 @@ mod tests {
         worker.devices.touch("Key B", serde_json::json!(1));
         let learned = loop {
             let reply = next(&mut events).await;
-            if let Reply::Learned(target, control) = reply {
+            if let Reply::Learned {
+                target,
+                value: control,
+                ..
+            } = reply
+            {
                 break (target.node, target.key, control);
             }
             worker.receive(reply).unwrap();

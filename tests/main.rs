@@ -41,6 +41,7 @@ mod solids;
 mod sound;
 mod space;
 mod speed;
+mod tape;
 mod text;
 mod trim_path;
 mod ui;

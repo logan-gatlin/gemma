@@ -2,7 +2,7 @@ import { any, boolean, gp, input, instruments, role, sound, string, texture, ui 
 import { mediaIn, written } from "./formats.js";
 
 const uses = { png: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things = ["image", "sound", "data"];
-const width = 246, pitch = instruments.jack, height = 4 * pitch, glass = width - 74, at = width - 34, cap = 23;
+const width = 246, pitch = instruments.jack, height = 4 * pitch, glass = width - 74, at = width - 34;
 const endings = Object.keys(uses), rows = [...things, "save"];
 
 const endingOf = file => /\.(\w+)$/.exec(file?.trim() ?? "")?.[1].toLowerCase();
@@ -32,17 +32,6 @@ function begin({ inputs, saver }) {
 }
 
 const length = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-
-function button(p, on, down) {
-  const { draw } = p, { linear } = gp, y = height / 2, lift = instruments.travel("pressed", down ? 1 : 5, down ? 85 : 215), top = y - lift;
-  p.disc(at, y, cap + 7, "steel");
-  draw.circle(at, y, cap + 2, { fill: "#0b0c0b" });
-  draw.circle(at, y, cap, { fill: "#6e120e", shadow: { y: lift, blur: lift + 2, color: "#150500b0" } });
-  draw.circle(at, top, cap, { fill: on ? linear("#ff9a80", "#ff3a22") : linear("#e9503e", "#a81a10"), stroke: "#8c1509" });
-  draw.circle(at, top, cap - 2, { fill: on ? linear("#ff6a4a", "#ff2c14") : linear("#cf2f20", "#b51c10") });
-  if (on) draw.rect(at - 6.5, top - 6.5, 13, 13, { radius: 2, fill: "#ffffff" });
-  else draw.circle(at, top, 7.5, { fill: "#ffffff" });
-}
 
 export default {
   name: "Save",
@@ -91,9 +80,9 @@ export default {
         p.text(16, y, "." + ending, color, 13, "start");
         p.text(60, y, uses[ending].map(named).join(" + "), color, 13, "start");
       });
-      button(p, on, savePressed || ports.save.value === true && !on && busy);
+      instruments.recordKey(p, at, middle, on, savePressed || ports.save.value === true && !on && busy);
     });
-    const press = gp.div().absolute().left(at - cap - 4).top(middle - cap - 8).size(2 * cap + 8, 2 * cap + 12).cursor("pointer").onPress(ui.hold("savePressed"));
+    const press = instruments.recordSpot(at, middle).onPress(ui.hold("savePressed"));
     const face = ui.fixed(width, height, gp.div().relative().size(width, height).children([panel, press]));
     return [
       instruments.mount(face, Object.fromEntries(rows.map((row, i) => [row, (i + 0.5) * pitch]).reverse()), { savedFile: middle }),

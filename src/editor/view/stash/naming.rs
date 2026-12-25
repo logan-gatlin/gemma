@@ -81,12 +81,17 @@ impl Editor {
         let worn = self.stash.worn.get(first).cloned();
         let known = worn.filter(|name| self.twin(first, name).is_some());
         let known = known.or_else(|| self.group_name(first).map(str::to_owned));
+        let name = known.or_else(|| {
+            let node = &self.definition(first)?.metadata.name;
+            let mut names = (1..).map(|n| format!("{node} {n}"));
+            names.find(|name| self.twin(first, name).is_none())
+        });
         let goal = Goal::Save {
             cards,
             mains,
             at: 0,
         };
-        self.open_naming(goal, known.unwrap_or_default(), at, window, cx);
+        self.open_naming(goal, name.unwrap_or_default(), at, window, cx);
     }
 
     pub(in crate::editor::view) fn rename_thing(
@@ -108,7 +113,18 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_naming(Goal::Folder(above), String::new(), at, window, cx);
+        let mut names = (1..).map(|n| match n {
+            1 => "New folder".to_owned(),
+            _ => format!("New folder {n}"),
+        });
+        let name = names.find(|name| !above.join(name).exists());
+        self.open_naming(
+            Goal::Folder(above),
+            name.unwrap_or_default(),
+            at,
+            window,
+            cx,
+        );
     }
 
     pub(in crate::editor::view) fn name_package(
@@ -135,7 +151,7 @@ impl Editor {
             _ => "Name",
         };
         let field = cx.new(|cx| {
-            InputState::new(window, cx)
+            line_input(window, cx)
                 .placeholder(hint)
                 .default_value(name.clone())
         });
@@ -172,7 +188,7 @@ impl Editor {
     }
 
     pub(super) fn foresee(&mut self, all: bool, cx: &gpui::App) {
-        let Some(Face::Naming(naming)) = self.popup.as_ref().map(|popup| &popup.face) else {
+        let Some(Face::Naming(naming)) = self.plain_popup().map(|popup| &popup.face) else {
             return;
         };
         let Goal::Save { cards, mains, at } = &naming.goal else {
@@ -189,7 +205,7 @@ impl Editor {
     }
 
     fn naming(&mut self) -> Option<&mut Naming> {
-        match &mut self.popup.as_mut()?.face {
+        match &mut self.plain_popup_mut()?.face {
             Face::Naming(naming) => Some(naming),
             _ => None,
         }
@@ -202,7 +218,7 @@ impl Editor {
     }
 
     pub(in crate::editor::view) fn popup_busy(&self) -> bool {
-        self.popup.as_ref().is_some_and(|popup| match &popup.face {
+        self.plain_popup().is_some_and(|popup| match &popup.face {
             Face::Naming(naming) => naming.work.is_some(),
             _ => false,
         })
@@ -302,7 +318,8 @@ impl Editor {
         let new = naming.is_some_and(|naming| {
             let name = naming.field.read(cx).value();
             let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, _));
-            !foreign && !name.trim().is_empty() && *name != *naming.tried
+            let new = naming.old.is_none() && !foreign;
+            new && !name.trim().is_empty() && *name != *naming.tried
         });
         if new {
             self.submit_name(window, cx);

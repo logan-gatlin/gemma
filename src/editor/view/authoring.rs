@@ -1,11 +1,9 @@
-mod draft;
+pub(super) mod draft;
 pub(super) mod packages;
 mod surface;
 
 use super::{
-    art::Art,
-    menu::{Choice, Item, Whose},
-    palette::{CREAM, GREEN, ORANGE, PINK, ROYAL, SKY, YELLOW},
+    writing::{Writing, Written},
     *,
 };
 use crate::editor::{
@@ -19,7 +17,7 @@ use crate::editor::{
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable, StyledText};
-use gpui_component::input::{self, Input, InputEvent, InputState};
+use gpui_component::input::{self, InputEvent, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{
     collections::BTreeMap,
@@ -197,9 +195,8 @@ impl Editor {
             }
             if bar.covers() {
                 self.focus.focus(window, cx);
-            } else if let Some(draft) = &self.authoring.draft {
-                let focus = draft.read(cx).focus.clone();
-                focus.focus(window, cx);
+            } else if self.authoring.draft.is_some() {
+                self.focus_draft(window, cx);
             } else if self.picker.is_some() && !self.authoring.packages.open {
                 self.focus_search(window, cx);
             } else {
@@ -241,7 +238,7 @@ impl Editor {
                         }
                     }
                     DraftEvent::Menu(at) => {
-                        this.open_choices(Whose::Code, *at, window, cx);
+                        this.open_writing(Writing::Code, *at, window, cx);
                     }
                     DraftEvent::Open(path) => this.open_import(path, window, cx),
                     DraftEvent::Install { owner, spec } => {
@@ -662,43 +659,32 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn code_choices(&self, cx: &App) -> Vec<Choice> {
-        let Some(draft) = &self.authoring.draft else {
-            return vec![];
-        };
-        let draft = draft.read(cx);
-        let (buffer, writes) = (&draft.buffer, draft.writable());
-        let marked = !buffer.selection.empty();
-        let pastes = || {
-            let held = cx.read_from_clipboard();
-            writes && held.is_some_and(|item| item.text().is_some())
-        };
-        let key = |key, text: &str, art, color, seat, able| {
-            let choice = Choice::new(Item::Strike(key), text);
-            choice.placed(art, color, seat).able(able)
-        };
-        let undoes = |redo| writes && buffer.undoes(redo);
-        vec![
-            key("z", "Undo", Art::Undo, PINK, 0, undoes(false)),
-            key("c", "Copy", Art::Copy, SKY, 1, marked),
-            key("y", "Redo", Art::Redo, PINK, 2, undoes(true)),
-            key("x", "Cut", Art::Cut, ORANGE, 3, writes && marked),
-            key("v", "Paste", Art::Paste, GREEN, 5, pastes()),
-            key("f", "Find", Art::Find, YELLOW, 6, true),
-            key("/", "Comment", Art::Code, ROYAL, 7, writes),
-            key("a", "Select all", Art::Dots, CREAM, 8, true),
-        ]
+    pub(super) fn focus_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.authoring.restore = false;
+        if let Some(draft) = &self.authoring.draft {
+            let focus = draft.read(cx).focus.clone();
+            focus.focus(window, cx);
+        }
     }
 
-    pub(super) fn strike(
+    pub(super) fn code_written(&self, cx: &App) -> Option<Written> {
+        let draft = self.authoring.draft.as_ref()?.read(cx);
+        Some(Written::new(&draft.buffer, draft.writable()))
+    }
+
+    pub(super) fn code_comments(&self, cx: &App) -> bool {
+        let draft = self.authoring.draft.as_ref();
+        draft.is_some_and(|draft| draft.read(cx).buffer.language.comments())
+    }
+
+    pub(super) fn strike_code(
         &mut self,
-        key: &'static str,
+        press: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.authoring.restore = false;
         if let Some(draft) = self.authoring.draft.clone() {
-            draft.update(cx, |draft, cx| draft.strike(key, window, cx));
+            draft.update(cx, |draft, cx| draft.key(press, window, cx));
         }
     }
 

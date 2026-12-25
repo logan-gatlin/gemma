@@ -79,6 +79,7 @@ impl Draft {
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.surface.wheel(event);
+                this.drag_to(event.position, cx);
                 cx.stop_propagation();
                 cx.notify();
             }))

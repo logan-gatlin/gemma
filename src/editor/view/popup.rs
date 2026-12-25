@@ -1,4 +1,9 @@
-use super::{menu::Choices, stash::Naming, surface::Tree, *};
+use super::{
+    menu::{Choices, Whose},
+    stash::Naming,
+    surface::Tree,
+    *,
+};
 use crate::editor::{
     clipboard::Transfer,
     controls::{Field, Target},
@@ -14,6 +19,17 @@ pub(super) const APART: f32 = 4.;
 pub(in crate::editor) struct Popup {
     pub(super) at: Pos,
     pub(super) face: Face,
+    pub(super) under: Option<Box<Popup>>,
+}
+
+impl Popup {
+    pub(super) fn new(at: Pos, face: Face) -> Self {
+        Self {
+            at,
+            face,
+            under: None,
+        }
+    }
 }
 
 pub(super) enum Face {
@@ -36,12 +52,19 @@ impl Editor {
 
     pub(super) fn open_popup(&mut self, at: Pos, face: Face) {
         self.drop_remark();
-        self.popup = Some(Popup { at, face });
+        self.popup = Some(Popup::new(at, face));
     }
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fold(None, cx);
-        self.popup = None;
+        if let Some(popup) = self.popup.take() {
+            self.popup = popup.under.map(|under| *under);
+            if let Face::Choices(choices) = popup.face
+                && let Whose::Text(writing) = choices.whose
+            {
+                return self.return_to(&writing, window, cx);
+            }
+        }
         if self.authoring.editing() {
             self.authoring.refocus();
         } else if self.file_bar.read(cx).choosing() {
@@ -128,6 +151,22 @@ impl Editor {
         matches!(face, Some(Face::Panel(..)))
     }
 
+    pub(super) fn plain_popup(&self) -> Option<&Popup> {
+        let popup = self.popup.as_ref()?;
+        match popup.face {
+            Face::Choices(_) => popup.under.as_deref(),
+            _ => Some(popup),
+        }
+    }
+
+    pub(super) fn plain_popup_mut(&mut self) -> Option<&mut Popup> {
+        let popup = self.popup.as_mut()?;
+        match popup.face {
+            Face::Choices(_) => popup.under.as_deref_mut(),
+            _ => Some(popup),
+        }
+    }
+
     fn held_panel(&self, target: &Target) -> Option<Surface> {
         let mut found = None;
         for widget in &self.worker.previews.displays.get(&target.node)?.widgets {
@@ -143,7 +182,7 @@ impl Editor {
     }
 
     pub(super) fn panel_place(&self, view: gpui::Size<Pixels>) -> Option<Bounds<Pixels>> {
-        let Some(Face::Panel(target, swatch)) = self.popup.as_ref().map(|popup| &popup.face) else {
+        let Some(Face::Panel(target, swatch)) = self.plain_popup().map(|popup| &popup.face) else {
             return None;
         };
         let (panel, margin) = (self.held_panel(target)?, px(MARGIN));
@@ -236,14 +275,26 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        if self.choices().is_some() {
-            let layer = self.choices_layer(view, window, cx);
-            if layer.is_none() {
-                self.popup = None;
-            }
-            return layer;
+        let flower = self.choices_layer(view, window, cx);
+        let plain = self.plain_layer(view, flower.is_none(), cx);
+        if flower.is_none() && plain.is_none() {
+            self.popup = None;
         }
-        let popup = self.popup.as_ref()?;
+        match (plain, flower) {
+            (Some(plain), Some(flower)) => {
+                Some(div().absolute().inset_0().child(plain).child(flower))
+            }
+            (plain, flower) => plain.or(flower),
+        }
+    }
+
+    fn plain_layer(
+        &self,
+        view: gpui::Size<Pixels>,
+        front: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let popup = self.plain_popup()?;
         let at = self
             .panel_place(view)
             .map_or(popup.at, |place| place.origin);
@@ -256,11 +307,8 @@ impl Editor {
             }
             Face::Panel(target, _) => (None, self.panel(target, cx)),
         };
-        let Some(panel) = panel else {
-            self.popup = None;
-            return None;
-        };
-        let note = self.popup_note(cx);
+        let panel = panel?;
+        let note = front.then(|| self.popup_note(cx)).flatten();
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();

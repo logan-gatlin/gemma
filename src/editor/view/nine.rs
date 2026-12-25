@@ -1,7 +1,7 @@
 use super::{
     art::Art,
     flower::{Drawn, Form, HUB, Nine, Stem, toward},
-    menu::{Choice, Choices, Item, printed},
+    menu::{Choice, Choices, Item, Whose, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD, VIOLET,
         WORD, YELLOW,
@@ -19,6 +19,7 @@ const STILL: f32 = 4.;
 const BLIND: Duration = Duration::from_millis(250);
 pub(super) const TAP: Duration = Duration::from_millis(180);
 const PAUSE: Duration = Duration::from_millis(260);
+const CLEAR: f32 = 24.;
 const EDGE_ROOM: f32 = 34.;
 const BEYOND: f32 = 60.;
 const ORDER: [usize; 8] = [1, 5, 7, 3, 2, 8, 6, 0];
@@ -49,6 +50,14 @@ fn settled(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
         along(at.x, low.x, high.x, view.width),
         along(at.y, low.y - top, high.y, view.height),
     )
+}
+
+fn beside(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
+    let whole = Form::of(nine).extent();
+    let below = at.y + px(CLEAR) - whole.top();
+    let fits = below + whole.bottom() + px(MARGIN) <= view.height;
+    let above = at.y - px(CLEAR) - whole.bottom();
+    point(at.x, if fits { below } else { above })
 }
 
 pub(super) fn step(nine: &Nine, from: Option<usize>, key: &str) -> Option<usize> {
@@ -264,7 +273,11 @@ impl Editor {
         for (level, form) in choices.levels_mut().zip(forms) {
             level.bloom.form = form;
         }
-        choices.center = settled(&nine, choices.wish, view);
+        let wish = match choices.whose {
+            Whose::Text(_) => beside(&nine, choices.wish, view),
+            _ => choices.wish,
+        };
+        choices.center = settled(&nine, wish, view);
         let (mark, center, moved) = (choices.mark, choices.center, choices.moved);
         let lit = mark.filter(|at| able(&nine, *at));
         let room = Bounds::from_corners(
@@ -476,7 +489,7 @@ impl Editor {
             return self.take_tile(mark, e.position, window, cx);
         }
         self.shut_popup(window, cx);
-        if e.button == MouseButton::Right && self.canvas_shown(cx) {
+        if e.button == MouseButton::Right && self.canvas_focused(cx) {
             self.right_click(e, window, cx);
         }
     }

@@ -88,7 +88,7 @@ async fn parse_reads_each_form_and_names_the_line_that_is_wrong() {
 #[tokio::test]
 async fn pick_gives_a_list_for_each_list_on_the_way() {
     let pick = |port: &str, path: Value, kind: &str, lists: u8| json!({"port": port, "path": path, "type": kind, "lists": lists});
-    let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3]}, {"t": "x"}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
+    let data = json!({"name": 5, "rows": [{"t": 1, "at": [2, 3], "ink": "red"}, {"t": "x", "ink": [1, 0, 0.5]}, {"at": [4], "in": [{"n": 1}, {"n": 2}]}]});
     let picks = json!([
         pick("name", json!(["name"]), "string", 0),
         pick("t", json!(["rows", true, "t"]), "number", 0),
@@ -96,6 +96,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         pick("second", json!(["rows", true, "at", 1]), "number", 0),
         pick("n", json!(["rows", true, "in", true, "n"]), "number", 0),
         pick("gone", json!(["old", "name"]), "any", 0),
+        pick("ink", json!(["rows", true, "ink"]), "color", 0),
     ]);
     let values = read(
         &mut reader("pick").await,
@@ -112,6 +113,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         ("second", json!([3, null, null])),
         ("n", json!([null, null, [1, 2]])),
         ("gone", json!(null)),
+        ("ink", json!([null, [1, 0, 0.5], null])),
     ] {
         assert_eq!(values[port], value, "{port}");
     }
@@ -188,4 +190,60 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
         std::fs::remove_file(last(source)).unwrap();
     }
     assert!(live.errors().is_empty());
+}
+
+#[tokio::test]
+async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
+    let columns = [
+        (["#f80", "", "#336699"], json!("color 3")),
+        (["#f80", "", "#33669980"], json!("color 4")),
+        (["#f80", "", "ruby"], json!("any")),
+        (["1", "", "2,5"], json!("number")),
+        (["true", "", "False"], json!("boolean")),
+        (["Oslo", "", "Rome"], json!("string")),
+        (["", "", ""], json!("any")),
+    ];
+    let rows: Vec<Vec<_>> = (0..3)
+        .map(|i| columns.iter().map(|(cells, _)| cells[i]).collect())
+        .collect();
+    let mut engine = Engine::new().unwrap();
+    let table = library_node("table");
+    engine.register("table", table).await.unwrap();
+    let node = json!({"id": "t", "kind": "table", "config": {"table": {"names": vec![""; 7], "rows": rows}}});
+    let graph = serde_json::from_value(json!({"nodes": [node]})).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    live.refresh(&["t".into()]).unwrap();
+    let shape = serde_json::to_value(&live.interfaces()["t"].outputs["data"]).unwrap();
+    for (k, (_, wanted)) in columns.iter().enumerate() {
+        let shape = &shape["items"]["fields"][format!("Column {k}")];
+        let shape = if shape["union"][1] == json!({"literal": null}) {
+            &shape["union"][0]
+        } else {
+            shape
+        };
+        let told = if shape["name"] == "color" {
+            json!(format!("color {}", shape["length"]))
+        } else {
+            shape.clone()
+        };
+        assert_eq!(told, *wanted, "column {k}");
+    }
+    let half = 128. / 255.;
+    let orange = 136. / 255.;
+    let data = &live.results()["t"]["data"];
+    assert_eq!(
+        data[0],
+        json!({"Column 0": [1, orange, 0], "Column 1": [1, orange, 0, 1], "Column 2": "#f80", "Column 3": 1, "Column 4": true, "Column 5": "Oslo", "Column 6": null})
+    );
+    assert_eq!(data[2]["Column 1"], json!([0.2, 0.4, 0.6, half]));
+    assert_eq!(data[2]["Column 3"], 2.5);
+
+    let mut mix = |at: [usize; 2], part: &str, x: f64| {
+        let event = json!({"gesture": "drag", "begin": true, "x": x, "y": 0, "data": {"at": at, "part": part}});
+        let patch = live.ui_action("t", "mix", &event).unwrap();
+        patch["table"]["rows"][at[0]][at[1]].clone()
+    };
+    assert_eq!(mix([0, 0], "opacity", 0.), "#FF880000");
+    assert_eq!(mix([0, 1], "opacity", 1000.), "#FF8800");
+    assert_eq!(mix([3, 6], "opacity", 0.), "#FFFFFF00");
 }

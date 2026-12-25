@@ -302,6 +302,19 @@ impl Editor {
         self.camera.unproject(aim.unwrap_or(view.center()))
     }
 
+    pub(super) fn aim_new(
+        &self,
+        kind: &str,
+        saved: Option<&Saved>,
+        aim: Option<Pos>,
+        view: gpui::Size<Pixels>,
+    ) -> Pos {
+        match (self.laid, self.jack_of(kind, saved)) {
+            (Some(laid), Some(jack)) => laid - jack + self.shape_of(kind, saved).1.center(),
+            _ => self.aim(aim, view),
+        }
+    }
+
     pub(super) fn room_near(
         &self,
         footprint: Bounds<Pixels>,
@@ -315,14 +328,9 @@ impl Editor {
             .unwrap_or_else(|| free_position(&[footprint], cards, aim))
     }
 
-    pub(super) fn initial_position(
-        &self,
-        kind: &str,
-        aim: Option<Pos>,
-        view: gpui::Size<Pixels>,
-    ) -> Pos {
+    pub(super) fn initial_position(&self, kind: &str, aim: Pos, view: gpui::Size<Pixels>) -> Pos {
         let (_, footprint) = self.shape_of(kind, None);
-        self.block_near(footprint, self.aim(aim, view), view)
+        self.block_near(footprint, aim, view)
     }
 
     pub(super) fn block_near(

@@ -664,6 +664,7 @@ impl Editor {
         self.look.due = None;
         self.drag = None;
         self.wire_source = None;
+        self.laid = None;
         self.cables = Default::default();
         self.selected.clear();
         self.selected_wire = None;

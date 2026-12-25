@@ -8,6 +8,7 @@ use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
     layout::Type,
     motion::{self, MOVE, QUICK, Slide},
+    plugs::Want,
     sources::{home_of, split},
     stash::{Saved, nodes::SHELF},
 };
@@ -18,7 +19,7 @@ use gpui_component::input::{self, InputEvent, InputState};
 use marks::Pose;
 use print::{Keep, Print};
 pub(super) use shelves::OWN;
-use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware};
+use shelves::{Arrangement, PROJECT, Pile, Rack, Sign, Spot, Ware, Wish};
 use std::sync::Arc;
 use wall::{Escape, HEAD, Scroll, Way};
 
@@ -196,6 +197,7 @@ impl Scene {
 struct Order {
     query: String,
     swap: Option<String>,
+    want: Option<Want>,
     unfolded: Option<String>,
     space: Space,
 }
@@ -226,7 +228,7 @@ pub(in crate::editor) struct Tray {
 
 impl Tray {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Editor>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx));
+        let search = cx.new(|cx| line_input(window, cx));
         cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.restock(cx);
@@ -622,8 +624,21 @@ impl Editor {
     }
 
     pub(super) fn shut_library(&mut self, window: &mut Window, cx: &mut App) {
-        self.picker = None;
+        self.leave_picker();
         self.focus.focus(window, cx);
+    }
+
+    pub(in crate::editor) fn offer_seats(
+        &mut self,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.picker = Some(Picker::Add { aim: Some(at) });
+        self.tray.unfolded = None;
+        self.rescan_stash(cx);
+        self.focus_picker(window, cx);
+        cx.notify();
     }
 
     pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
@@ -637,6 +652,7 @@ impl Editor {
         let order = Order {
             query: self.tray.search.read(cx).value().to_string(),
             swap: self.swap_kind().map(str::to_owned),
+            want: self.wanted().filter(|_| self.laid.is_some()),
             unfolded: self.tray.unfolded.clone(),
             space: self.tray.space,
         };
@@ -653,9 +669,13 @@ impl Editor {
             natural.map(|v| v * order.space.scale)
         };
         let labels = &self.worker.snapshot.project.labels;
-        let swap = order.swap.as_deref();
+        let wish = match (&order.swap, &order.want) {
+            (Some(kind), _) => Wish::Instead(kind),
+            (_, Some(want)) => Wish::Seat(want),
+            _ => Wish::Any,
+        };
         let rack = self.rack(order.space.scale);
-        let shelves = shelves::stock(library, labels, &rack, swap, &order.query, extent, ticket);
+        let shelves = shelves::stock(library, labels, &rack, wish, &order.query, extent, ticket);
         let plan = Arrangement::new(shelves, order.space.shelf(), |sign| {
             cabinet::plate(sign, fonts)
         });
@@ -673,6 +693,8 @@ impl Editor {
             lead
         } else if !order.query.trim().is_empty() && !last.is_some_and(searched) {
             Some(plan.best)
+        } else if order.want.is_some() && last.is_none_or(|last| last.want != order.want) {
+            Some(0)
         } else if let Some(swap) = &order.swap
             && last.is_none_or(|last| last.swap != order.swap)
         {
@@ -801,6 +823,7 @@ impl Editor {
         let view = window.viewport_size();
         match self.picker.take() {
             Some(Picker::Add { aim }) => {
+                let aim = self.aim_new(kind, saved.as_deref(), aim, view);
                 let initial = match &saved {
                     Some(saved) => self.block_position(saved, kind, aim, view),
                     None => self.initial_position(kind, aim, view),

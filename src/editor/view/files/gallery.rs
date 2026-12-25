@@ -69,7 +69,7 @@ fn load(project: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
 
 impl Gallery {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx));
+        let search = cx.new(|cx| line_input(window, cx));
         cx.subscribe(&search, |this, _, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 this.searched(cx);

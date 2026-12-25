@@ -107,12 +107,45 @@ pub fn check(width: u32, height: u32) -> Result<(), Failure> {
     Err(format!("A picture has 1 to {LARGEST} pixels a side.").into())
 }
 
-fn raw(format: &str, (width, height): (u32, u32), fps: u32) -> [String; 10] {
-    let (size, fps) = (format!("{width}x{height}"), fps.to_string());
-    let args = [
-        "-f", "rawvideo", "-pix_fmt", format, "-s", &size, "-r", &fps, "-i", "-",
+fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
+    let size = (1 << 56 | body.len() as u64).to_be_bytes();
+    [id, &size, body].concat()
+}
+
+fn leader((width, height): (u32, u32), fps: u32) -> Vec<u8> {
+    let whole = |id: &[u8], value: u32| element(id, &value.to_be_bytes());
+    let tick = (1_000_000_000 + fps / 2) / fps;
+    let look = [
+        whole(b"\xb0", width),
+        whole(b"\xba", height),
+        element(b"\x2e\xb5\x24", b"RGB\0"),
     ];
-    args.map(str::to_owned)
+    let track = [
+        whole(b"\xd7", 1),
+        whole(b"\x73\xc5", 1),
+        whole(b"\x83", 1),
+        element(b"\x86", b"V_UNCOMPRESSED"),
+        element(b"\xe0", &look.concat()),
+    ];
+    [
+        element(b"\x1a\x45\xdf\xa3", &element(b"\x42\x82", b"matroska")),
+        b"\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff".to_vec(),
+        element(b"\x15\x49\xa9\x66", &whole(b"\x2a\xd7\xb1", tick)),
+        element(b"\x16\x54\xae\x6b", &element(b"\xae", &track.concat())),
+    ]
+    .concat()
+}
+
+fn frame(at: u32, size: usize) -> Vec<u8> {
+    let at = element(b"\xe7", &at.to_be_bytes());
+    let block = [
+        &b"\xa3"[..],
+        &(1 << 56 | (size as u64 + 4)).to_be_bytes(),
+        b"\x81\0\0\x80",
+    ];
+    let block = block.concat();
+    let all = 1 << 56 | (at.len() + block.len() + size) as u64;
+    [&b"\x1f\x43\xb6\x75"[..], &all.to_be_bytes(), &at, &block].concat()
 }
 
 #[derive(Clone, Copy)]
@@ -127,32 +160,31 @@ pub struct Reel {
     pub film: Film,
     stop: Interrupt,
     camera: Option<(Maker, (u32, u32))>,
-    late: u32,
+    ticks: u32,
+    fed: u32,
+    fresh: bool,
     last: Vec<u8>,
-    sound: BufWriter<File>,
+    sound: Option<Maker>,
     ahead: usize,
     silent: bool,
     folder: PathBuf,
 }
 
 impl Reel {
-    pub fn new(
-        film: Film,
-        stop: &Interrupt,
-        folder: &Path,
-        start: Duration,
-    ) -> Result<Self, Failure> {
-        Ok(Self {
+    pub fn new(film: Film, stop: &Interrupt, folder: &Path, start: Duration) -> Self {
+        Self {
             film,
             stop: stop.clone(),
             camera: None,
-            late: 0,
+            ticks: 0,
+            fed: 0,
+            fresh: false,
             last: Vec::new(),
-            sound: BufWriter::new(File::create(folder.join("sound"))?),
+            sound: None,
             ahead: (start.as_secs_f64() * f64::from(film.rate)) as usize,
             silent: true,
             folder: folder.to_owned(),
-        })
+        }
     }
 
     fn roll(&self, taken: (u32, u32)) -> Result<Maker, Failure> {
@@ -168,42 +200,57 @@ impl Reel {
         let look = format!("{fit}:out_color_matrix=bt709:out_range=tv,format=yuv420p");
         let codec = format!(
             "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-            -c:v libx264 -preset {} -crf 14 -movflags +faststart",
-            self.film.effort
+            -fps_mode vfr -enc_time_base 1:{} -c:v libx264 -preset {} -crf 14 -movflags +faststart",
+            self.film.fps, self.film.effort
         );
-        Maker::start(
+        let mut maker = Maker::start(
             Command::new("ffmpeg")
                 .args(["-v", "error"])
-                .args(raw("rgb0", taken, self.film.fps))
+                .args(["-f", "matroska", "-i", "-"])
                 .args(["-vf", &look])
                 .args(codec.split_whitespace())
                 .arg(self.folder.join("picture.mp4")),
             &self.stop,
-        )
+        )?;
+        maker.feed(&leader(taken, self.film.fps))?;
+        Ok(maker)
+    }
+
+    fn show(&mut self, at: u32) -> Result<(), Failure> {
+        let Some((camera, _)) = &mut self.camera else {
+            return Ok(());
+        };
+        camera.feed(&frame(at, self.last.len()))?;
+        camera.feed(&self.last)?;
+        (self.fed, self.fresh) = (at + 1, false);
+        Ok(())
     }
 
     pub fn change(&mut self, taken: Option<Picture>, at: f64) -> Result<(), Failure> {
         let size = taken.as_ref().map(|taken| (taken.width, taken.height));
-        if self.camera.is_none() {
-            let Some(size) = size else { return Ok(()) };
-            self.camera = Some((self.roll(size)?, size));
-        }
-        let Some((camera, size)) = &mut self.camera else {
+        let Some((width, height)) = self.size().or(size) else {
             return Ok(());
         };
-        let (width, height) = *size;
         let dark = || vec![0; 4 * width as usize * height as usize];
-        for _ in 0..std::mem::take(&mut self.late) {
-            camera.feed(&dark())?;
+        if self.camera.is_none() {
+            self.camera = Some((self.roll((width, height))?, (width, height)));
+            if self.ticks > 0 {
+                self.last = dark();
+                self.show(0)?;
+            }
         }
+        self.fresh = true;
         let Some(mut taken) = taken else {
             self.last = dark();
             return Ok(());
         };
-        if (taken.width, taken.height) != *size {
+        if (taken.width, taken.height) != (width, height) {
             return Err(format!("The picture changes its size at {at:.2} s.").into());
         }
         for pixel in taken.pixels.as_chunks_mut::<4>().0 {
+            if pixel[3] == u8::MAX {
+                continue;
+            }
             let alpha = u16::from(pixel[3]);
             for light in &mut pixel[..3] {
                 *light = ((u16::from(*light) * alpha + 127) / 255) as u8;
@@ -214,11 +261,11 @@ impl Reel {
     }
 
     pub fn hold(&mut self) -> Result<(), Failure> {
-        let Some((camera, _)) = &mut self.camera else {
-            self.late += 1;
-            return Ok(());
-        };
-        camera.feed(&self.last)
+        if self.fresh {
+            self.show(self.ticks)?;
+        }
+        self.ticks += 1;
+        Ok(())
     }
 
     pub fn expose(&mut self, taken: Option<Picture>, at: f64) -> Result<(), Failure> {
@@ -233,32 +280,51 @@ impl Reel {
     pub fn record(&mut self, sound: &[Sample]) -> Result<(), Failure> {
         let skip = self.ahead.min(sound.len());
         self.ahead -= skip;
-        for value in sound[skip..].as_flattened() {
-            self.silent &= *value == 0.;
-            self.sound.write_all(&value.clamp(-1., 1.).to_le_bytes())?;
+        let sound = sound[skip..].as_flattened();
+        if sound.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        self.silent &= sound.iter().all(|value| *value == 0.);
+        let bytes = sound
+            .iter()
+            .flat_map(|value| value.clamp(-1., 1.).to_le_bytes());
+        let ear = match &mut self.sound {
+            Some(ear) => ear,
+            none => {
+                let from = format!("-v error -f f32le -ac 2 -ar {} -i -", self.film.rate);
+                none.insert(Maker::start(
+                    Command::new("ffmpeg")
+                        .args(from.split(' '))
+                        .args(["-c:a", "aac", "-b:a", "320k"])
+                        .arg(self.folder.join("sound.m4a")),
+                    &self.stop,
+                )?)
+            }
+        };
+        ear.feed(&bytes.collect::<Vec<_>>())
     }
 
     pub fn develop(mut self, file: &Path, taken: Taken) -> Result<(PathBuf, bool), Failure> {
+        if self.fed < self.ticks {
+            self.show(self.ticks - 1)?;
+        }
         let camera = self.camera.take();
         let (camera, _) = camera.ok_or("The card gives no picture in this time.")?;
         camera.finish()?;
-        self.sound.flush()?;
         let [picture, sound, both] =
-            ["picture.mp4", "sound", "both.mp4"].map(|name| self.folder.join(name));
-        if self.silent {
+            ["picture.mp4", "sound.m4a", "both.mp4"].map(|name| self.folder.join(name));
+        let ear = self.sound.take().filter(|_| !self.silent);
+        let Some(ear) = ear else {
             return Ok((put(TempPath::try_from_path(picture)?, file, taken)?, false));
-        }
-        let from = format!("-f f32le -ac 2 -ar {} -i", self.film.rate);
-        let to = "-c:v copy -c:a aac -b:a 320k -movflags +faststart";
+        };
+        ear.finish()?;
         let maker = Maker::start(
             Command::new("ffmpeg")
                 .args(["-v", "error", "-i"])
                 .arg(picture)
-                .args(from.split(' '))
+                .arg("-i")
                 .arg(sound)
-                .args(to.split(' '))
+                .args(["-c", "copy", "-movflags", "+faststart"])
                 .arg(&both),
             &self.stop,
         )?;

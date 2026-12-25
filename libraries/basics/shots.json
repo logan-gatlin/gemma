@@ -54,7 +54,10 @@
     "gaps": {"config": {"index": 1}, "inputs": {"list": {"node": "math", "port": "result", "config": {"op": "Divide"}, "inputs": {"a": 6, "b": {"node": "list", "inputs": {"in0": 1, "in1": 0, "in2": 2, "in3": 4}}}}}},
     "slice": {"inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}, "index": {"node": "list", "inputs": {"in0": 2, "in1": 0, "in2": 4}}}},
     "many": {"config": {"index": 120}, "inputs": {"list": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 100}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
-    "long": {"config": {"index": 98765}, "inputs": {"list": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}}
+    "long": {"config": {"index": 98765}, "inputs": {"list": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
+    "records": {"config": {"index": 1}, "inputs": {"list": {"node": "@gemma/data#table", "port": "data", "config": {"table": {"names": ["Name", "Color", "Size"], "rows": [["Sun", "#F9B233", "12"], ["Sky", "#3A7BD5", "7"], ["Leaf", "", "3"], ["Berry", "#c36", "4"]]}}}}},
+    "palette": {"config": {"index": 1}, "inputs": {"list": {"node": "@gemma/data#table", "port": "data", "config": {"table": {"names": ["Color"], "rows": [["#F9B233"], ["#3A7BD5"], ["#c36"]]}}}}},
+    "numbers": {"config": {"index": 1}, "inputs": {"list": {"node": "@gemma/data#table", "port": "data", "config": {"table": {"names": ["x", "y"], "rows": [["1", "2"], ["3", "4"], ["5", "6.25"]]}}}}}
   },
   "find": {
     "wired": {"inputs": {"list": {"node": "list", "inputs": {"in0": 3, "in1": 1, "in2": 4, "in3": 1.5, "in4": 2}}, "value": 4}},

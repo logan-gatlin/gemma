@@ -354,8 +354,8 @@ fn line(input: &Entity<InputState>, hint: &'static str, live: bool, cx: &App) ->
     let line = div().relative().flex_1().min_w_0();
     let line = line.when(text.is_empty(), |s| s.child(hint));
     if live {
-        let input = Input::new(input).appearance(false);
-        line.child(input.pl_0().text_size(px(14.)))
+        let look = |line: Input| line.pl_0().text_size(px(14.));
+        line.child(written_line(input, look))
     } else {
         line.child(row().h(px(34.)).truncate().child(text))
     }

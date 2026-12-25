@@ -397,7 +397,8 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
         live.refresh_at(&["t".into()], Duration::from_millis(ms + 1))
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        ["beat", "bar", "beatDuration"].map(|port| live.results()["t"][port].as_f64().unwrap())
+        ["beatPhase", "barPosition", "beatDuration"]
+            .map(|port| live.results()["t"][port].as_f64().unwrap())
     };
     for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
         act(&mut graph, ms, "tap", json!({}));

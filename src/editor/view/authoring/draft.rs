@@ -11,7 +11,7 @@ use super::{
 };
 use check::Checker;
 use gemma::project::moved;
-use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, Keystroke, RenderImage};
+use gpui::{App, ClipboardItem, EventEmitter, FocusHandle, RenderImage};
 use gpui_component::input::RopeExt;
 use search::{Search, Tool};
 use std::{
@@ -476,7 +476,7 @@ impl Draft {
         }
     }
 
-    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         let mods = e.keystroke.modifiers;
         let cmd = mods.platform || (mods.control && !mods.alt);
@@ -575,14 +575,7 @@ impl Draft {
             } else {
                 LineEdit::Indent
             }),
-            "/" if cmd
-                && matches!(
-                    self.buffer.language,
-                    Language::JavaScript | Language::TypeScript | Language::Wgsl
-                ) =>
-            {
-                self.buffer.lines(LineEdit::Comment)
-            }
+            "/" if cmd && self.buffer.language.comments() => self.buffer.lines(LineEdit::Comment),
             "k" if cmd && shift => self.buffer.lines(LineEdit::Delete),
             "d" if cmd && shift => self.buffer.lines(LineEdit::Duplicate),
             "up" | "down" if mods.alt && !cfg!(target_os = "macos") => {
@@ -643,14 +636,6 @@ impl Draft {
         }
     }
 
-    fn selection_at(&self, offset: usize, clicks: usize) -> Selection {
-        match clicks {
-            1 => Selection::at(offset),
-            2 => self.buffer.word(offset).into(),
-            _ => self.buffer.line_with_break(self.buffer.row(offset)).into(),
-        }
-    }
-
     fn point(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         if !self.can_edit() {
@@ -658,26 +643,10 @@ impl Draft {
         }
         self.surface.ensure_layout(&self.buffer, window);
         let offset = self.surface.hit(&self.buffer, e.position, false);
-        let marked = self.buffer.selection.range();
-        if offset < marked.start || offset > marked.end {
-            self.buffer.select(offset..offset);
+        if self.buffer.point(offset) {
             self.interact(false, cx);
         }
         cx.emit(DraftEvent::Menu(e.position));
-    }
-
-    pub fn strike(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let press = KeyDownEvent {
-            keystroke: Keystroke {
-                modifiers: gpui::Modifiers::secondary_key(cx),
-                key: key.to_owned(),
-                ..Default::default()
-            },
-            is_held: false,
-            prefer_character_input: false,
-        };
-        self.focus.focus(window, cx);
-        self.key(&press, window, cx);
     }
 
     fn press(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -690,7 +659,7 @@ impl Draft {
             && e.position.x < self.surface.bounds.left() + self.surface.gutter - px(5.);
         let clicks = if gutter { 3 } else { e.click_count };
         let offset = self.surface.hit(&self.buffer, e.position, clicks == 2);
-        let mut selection = self.selection_at(offset, clicks);
+        let mut selection = self.buffer.unit(offset, clicks);
         if e.modifiers.shift {
             selection.anchor = self.buffer.selection.anchor;
         }
@@ -726,20 +695,7 @@ impl Draft {
     fn drag_to(&mut self, position: Pos, cx: &mut Context<Self>) {
         let Some(drag) = &self.drag else { return };
         let offset = self.surface.hit(&self.buffer, position, drag.clicks == 2);
-        let target = self.selection_at(offset, drag.clicks);
-        let selection = if target.anchor < drag.original.anchor && drag.clicks > 1 {
-            Selection {
-                anchor: drag.original.head,
-                head: target.anchor,
-            }
-        } else {
-            Selection {
-                anchor: drag.original.anchor,
-                head: target.head,
-            }
-        };
-        if selection != self.buffer.selection {
-            self.buffer.select(selection);
+        if self.buffer.drag(drag.original, offset, drag.clicks) {
             self.interact(false, cx);
             self.surface.reveal = false;
         }

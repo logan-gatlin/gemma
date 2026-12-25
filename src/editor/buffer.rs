@@ -284,6 +284,43 @@ impl Buffer {
         offset..offset
     }
 
+    pub fn unit(&self, offset: usize, clicks: usize) -> Selection {
+        match clicks {
+            1 => Selection::at(offset),
+            2 => self.word(offset).into(),
+            _ => self.line_with_break(self.row(offset)).into(),
+        }
+    }
+
+    pub fn drag(&mut self, from: Selection, offset: usize, clicks: usize) -> bool {
+        let to = self.unit(offset, clicks);
+        let selection = if to.anchor < from.anchor && clicks > 1 {
+            Selection {
+                anchor: from.head,
+                head: to.anchor,
+            }
+        } else {
+            Selection {
+                anchor: from.anchor,
+                head: to.head,
+            }
+        };
+        let changed = selection != self.selection;
+        if changed {
+            self.select(selection);
+        }
+        changed
+    }
+
+    pub fn point(&mut self, offset: usize) -> bool {
+        let marked = self.selection.range();
+        let beside = offset < marked.start || offset > marked.end;
+        if beside {
+            self.select(offset..offset);
+        }
+        beside
+    }
+
     pub fn horizontal(&mut self, right: bool, extend: bool, word: bool) {
         let selection = self.selection;
         let target = if !extend && !word && !selection.empty() {

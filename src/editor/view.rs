@@ -32,6 +32,7 @@ mod stash;
 mod strip;
 mod surface;
 mod wall;
+mod writing;
 use super::{
     display::single_line,
     typing::Typing,
@@ -69,6 +70,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub(super) use strip::Strip;
+use writing::AskWriting;
 
 fn written(part: Div, scale: f32) -> Div {
     part.text_size(px(13. * scale))
@@ -801,6 +803,7 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::start))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::set_down))
             .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                 if this.authoring.editing() || this.turn_wheel(e) {
                     return;
@@ -1007,6 +1010,7 @@ impl Render for Editor {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .text_size(px(14.))
+            .on_action(cx.listener(Self::asked_to_write))
             .on_mouse_move(cx.listener(Self::hover))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::finish))
             .on_mouse_up(MouseButton::Right, cx.listener(Self::let_go_of_tile))

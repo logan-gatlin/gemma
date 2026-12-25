@@ -36,12 +36,15 @@ const colors = (() => {
     const spot = under(x, y, held.value > faint ? held.value : 1);
     return way === undefined ? spot : { ...spot, saturation: unit(spot.saturation * Math.cos(2 * PI * (spot.hue - way))) };
   }
+  function turned(colorIn, event, part) {
+    const [held, begun] = [event.config, event.start].map(settings => colorIn(settings) ?? [1, 1, 1]);
+    if (part === "opacity") return [...held.slice(0, 3), slide(event.x)];
+    const { value, ...rest } = moved(split(part === "value" ? begun : held), event, part);
+    return [...join({ ...rest, value: max(faint, value) }), ...held.slice(3)];
+  }
   function turn(event) {
-    const { config, start, x, data: { binding, path, part } } = event, colorIn = settings => valueAt(settings[binding], path) ?? [1, 1, 1];
-    const held = colorIn(config), put = color => ({ [binding]: replaceAt(config[binding], path, color) });
-    if (part === "opacity") return put([...held.slice(0, 3), slide(x)]);
-    const { value, ...rest } = moved(split(part === "value" ? colorIn(start) : held), event, part);
-    return put([...join({ ...rest, value: max(faint, value) }), ...held.slice(3)]);
+    const { config, data: { binding, path, part } } = event;
+    return { [binding]: replaceAt(config[binding], path, turned(settings => valueAt(settings[binding], path), event, part)) };
   }
 
   const dials = new Map();
@@ -179,11 +182,9 @@ const colors = (() => {
   }
   const seeThrough = shape => (shape?.tuple ?? shape)?.length === 4 || !!shape?.union?.some(seeThrough);
 
-  function popup(context, key, { alpha, coded, binding, path }) {
-    const margin = 14, where = path && writePath(path), held = valueAt(context.config[binding], where)?.map(unit) ?? null;
-    const drag = part => ui.action("$gemma.color", given({ binding, path: where, part })), [round, strip] = mixing(held && split(held), drag);
-    const rows = [];
-    if (coded) rows.push([bar, box(context, key, { width, height: bar, alpha, binding, path })]);
+  function picker(held, drag, { alpha, code } = {}) {
+    const margin = 14, [round, strip] = mixing(held && split(held), drag), rows = [];
+    if (code) rows.push([bar, code]);
     if (alpha) rows.push([40, held ? opacity(held).cursor("ew-resize").onDrag(drag("opacity")) : opacity([1, 1, 1], { off: true })]);
     const face = gp.div().relative().child(place(round, margin, margin)).child(place(strip, margin + side + gap, margin));
     let high = margin + side;
@@ -192,6 +193,10 @@ const colors = (() => {
       high += gap + height;
     }
     return ui.fixed(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
+  }
+  function popup(context, key, { alpha, coded, binding, path }) {
+    const where = path && writePath(path), held = valueAt(context.config[binding], where)?.map(unit) ?? null;
+    return picker(held, part => ui.action("$gemma.color", given({ binding, path: where, part })), { alpha, code: coded && box(context, key, { width, height: bar, alpha, binding, path }) });
   }
 
   function box(context, key, { width, height, color, action, alpha, opens, binding = key, path, connected = context.ports[key]?.connected ?? false }) {
@@ -229,5 +234,5 @@ const colors = (() => {
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }
 
-  return { read, split, join, moved, typed, turn, field, list, wheel, dial: dialFace, small, opacity, slide };
+  return { read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slide };
 })();

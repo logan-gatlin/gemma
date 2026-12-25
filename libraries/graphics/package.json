@@ -49,7 +49,7 @@
       "recolor": "./recolor.js",
       "resize": "./resize.js",
       "image-size": "./image-size.js",
-      "place-image": "./place-image.js",
+      "transform-image": "./transform-image.js",
       "corner-pin": "./corner-pin.js",
       "mesh-warp": "./mesh-warp.js",
       "find-motion": "./find-motion.js",

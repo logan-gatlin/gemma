@@ -145,14 +145,14 @@ fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
 
 impl Browser {
     pub(in crate::editor) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx));
+        let input = cx.new(|cx| line_input(window, cx));
         cx.subscribe_in(&input, window, |this, _, e: &InputEvent, window, cx| {
             if matches!(e, InputEvent::Change) {
                 this.typed(window, cx);
             }
         })
         .detach();
-        let length = cx.new(|cx| InputState::new(window, cx));
+        let length = cx.new(|cx| line_input(window, cx));
         cx.observe(&length, |_, _, cx| cx.notify()).detach();
         Self {
             input,

@@ -770,6 +770,7 @@ impl Engine {
             scout: None,
             watched: None,
             sent: vec![],
+            taken: vec![],
         })
     }
 
@@ -807,7 +808,10 @@ pub struct LiveGraph {
     scout: Option<Scout>,
     watched: Option<Watched>,
     sent: Vec<String>,
+    taken: Vec<TakenFile>,
 }
+
+pub type TakenFile = (String, String, String);
 
 pub type Rehearsal = (Interfaces, BTreeMap<String, serde_json::Value>);
 
@@ -833,6 +837,8 @@ struct Advance {
     watched: Option<Watched>,
     #[serde(default)]
     sent: Vec<String>,
+    #[serde(default)]
+    taken: Vec<TakenFile>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1224,6 +1230,10 @@ impl LiveGraph {
         std::mem::take(&mut self.sent)
     }
 
+    pub fn taken(&mut self) -> Vec<TakenFile> {
+        std::mem::take(&mut self.taken)
+    }
+
     pub fn webcams(&mut self) -> Result<Vec<Option<String>>, Error> {
         decode(
             self.engine
@@ -1279,10 +1289,12 @@ impl LiveGraph {
             wants,
             watched,
             sent,
+            taken,
         } = decode(result)?;
         self.beats.extend(beats);
         self.driven.extend(driven);
         self.sent.extend(sent);
+        self.taken.extend(taken);
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
         }

@@ -1,7 +1,10 @@
-import { any, array, boolean, instruments, members, number, plural, string, withGaps } from "@gemma/core";
+import { any, array, boolean, color, instruments, members, number, plural, string, withGaps } from "@gemma/core";
 
-const types = { number: number(), string: string(), boolean: boolean(), any: any() }, words = { number: "a number", string: "a text", boolean: "true or false", object: "a record" };
+const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
+const words = { number: "a number", string: "a text", boolean: "true or false", color: "a color", object: "a record" };
 const own = Object.hasOwn, known = value => value !== null && value !== undefined;
+const isColor = value => Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite);
+const fits = (value, type) => type === "any" || (type === "color" ? isColor(value) : typeof value === type);
 
 export const typeNames = Object.keys(types);
 export const isRecord = value => known(value) && typeof value === "object" && !Array.isArray(value) && !own(value, "resourceId");
@@ -19,7 +22,7 @@ const part = (value, step) => typeof step === "number" ? Array.isArray(value) ? 
 
 function fit(value, type, lists) {
   if (lists && Array.isArray(value)) return withGaps(value.map(item => fit(item, type, lists - 1)));
-  return !lists && known(value) && (type === "any" || typeof value === type) ? value : null;
+  return !lists && known(value) && fits(value, type) ? value : null;
 }
 
 function take(value, path, type, lists, i = 0) {
@@ -59,9 +62,9 @@ function kindOf(value) {
   return { type: inner?.type, lists: (inner?.lists ?? 0) + 1 };
 }
 
-export function typeAt(data, path) {
+export function typeAt(data, path, tint) {
   const { type = "any", lists } = kindOf(gather(data, path));
-  return { type, lists: lists - 1 };
+  return tint ?? { type, lists: lists - 1 };
 }
 
 function shapeAt(shape, path) {
@@ -74,6 +77,14 @@ function shapeAt(shape, path) {
   const inner = shapeAt(items, rest);
   return step === true && inner ? array(inner) : inner;
 }
+
+export function tintAt(shape, path) {
+  let lists = -path.filter(step => step === true).length, at = shapeAt(shape, path);
+  while (at?.items && !at.vector) [at, lists] = [at.items, lists + 1];
+  return at && members(at).every(({ name }) => name === "color") ? { type: "color", lists } : undefined;
+}
+
+export const given = (shape, pick) => shapeAt(shape, pick.path) ? { ...pick, type: "any", lists: 0 } : pick;
 
 export function shapeOf(shape, pick) {
   const known = shapeAt(shape, pick.path);
@@ -93,7 +104,7 @@ function odd(value, type, lists) {
     }
     return null;
   }
-  return type === "any" || typeof value === type ? null : `${Array.isArray(value) ? "a list" : words[typeof value]}, not ${words[type]}`;
+  return fits(value, type) ? null : `${Array.isArray(value) ? "a list" : words[typeof value]}, not ${words[type]}`;
 }
 
 export function trouble(data, { path, type, lists }) {

@@ -60,6 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Theme::update(cx, |theme| {
             theme.font_family = fonts::TEXT.into();
             theme.mono_font_family = fonts::CODE.into();
+            theme.selection = gpui::rgba(0x75baff66).into();
         });
         LanguageRegistry::singleton().register(
             "javascript",

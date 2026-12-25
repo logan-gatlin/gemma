@@ -7,6 +7,7 @@ use super::{
     plant::Level,
     popup::Face,
     stash::Thing,
+    writing::Writing,
     *,
 };
 use crate::editor::{
@@ -42,7 +43,7 @@ pub(super) enum Whose {
     Device(Target, Outlet, Vec<String>),
     Port(Socket),
     Cable(Connection),
-    Code,
+    Text(Writing),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -72,6 +73,7 @@ pub(super) struct Choices {
     pub tap: bool,
     own: bool,
     pastes: bool,
+    pub travels: [bool; 2],
 }
 
 impl Choices {
@@ -94,6 +96,7 @@ impl Choices {
             tap: false,
             own: false,
             pastes: false,
+            travels: [false; 2],
         }
     }
 }
@@ -146,7 +149,7 @@ pub(super) enum Item {
     Click(Socket),
     Unplug(Socket),
     See(String),
-    Strike(&'static str),
+    Strike(Writing, &'static str),
     Screen(Target),
 }
 
@@ -160,6 +163,7 @@ impl Item {
                 | Self::Speed(_)
                 | Self::Hertz(_)
                 | Self::Travel(_)
+                | Self::Strike(_, "z" | "y" | "a")
         )
     }
 
@@ -505,6 +509,16 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
+        self.raise_choices(whose, at, window, cx);
+    }
+
+    pub(super) fn raise_choices(
+        &mut self,
+        whose: Whose,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut choices = Choices::new(whose, at);
         choices.own = self.file().and_then(home::own).is_some();
         let canvas = matches!(choices.whose, Whose::Canvas);
@@ -552,7 +566,7 @@ impl Editor {
                 Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
-            (Whose::Code, _) => self.code_choices(cx),
+            (Whose::Text(writing), _) => self.text_choices(writing, choices.travels, cx),
             (Whose::Cable(wire), _) => self.cable_choices(wire),
             (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
         };
@@ -787,7 +801,7 @@ impl Editor {
                 None => {}
             },
             Item::Unplug(socket) => self.worker.queue(Edit::Disconnect(socket)),
-            Item::Strike(key) => self.strike(key, window, cx),
+            Item::Strike(writing, key) => self.strike(&writing, key, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
             Item::Screen(target) => self.choose_screen(target, at, window, cx),
         }

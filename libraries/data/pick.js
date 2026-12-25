@@ -1,5 +1,5 @@
 import { any, gp, instruments, ui } from "@gemma/core";
-import { gather, isRecord, look, measure, pickFrom, shapeOf, trouble, typeAt, typeNames } from "./records.js";
+import { gather, given, isRecord, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, typeNames } from "./records.js";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
@@ -33,12 +33,19 @@ const brief = value => Array.isArray(value) ? `[${list(value, 4)}]` : isRecord(v
 const list = (items, most = 8) => items.slice(0, most).map(brief).join(", ") + (items.length > most ? ", …" : "");
 const values = value => !Array.isArray(value) ? brief(value) : value.length ? list(value) : measure(value);
 
-function preview(data, path) {
+function preview(data, path, tint) {
   const found = gather(data, path, 9), first = found.find(value => value !== null && value !== undefined);
   if (first === undefined) return { words: "—" };
+  if (tint && !tint.lists) return { inner: true, shades: found };
   if (typeof first === "number" && found.length === 1) return { number: first, words: brief(first) };
   const inner = typeof first === "object", nested = isRecord(first) || inner && (!first.length || first.some(item => item !== null && typeof item === "object"));
   return { inner, nested, words: nested ? measure(first) : list(inner ? first : found) };
+}
+
+function swatches(p, shades, x, y, room, way = -1) {
+  const wide = 20, pitch = wide + 3, some = shades.slice(0, Math.max(1, Math.min(8, Math.floor((room + 3) / pitch))));
+  if (way < 0) x -= some.length * pitch - 3;
+  some.forEach((shade, i) => shade ? p.swatch(shade, x + i * pitch, y - 6, wide, 12) : p.text(x + i * pitch + wide / 2, y + 4, "—", instruments.dim, 12, "middle"));
 }
 
 function share(name, words, room) {
@@ -63,16 +70,16 @@ export default {
   inputs: { data: any() },
   outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, shapeOf(shapes.data, pick)])),
   labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
-  execute: ({ config, inputs, forward }) => Object.assign({}, ...config.picks.map(pick => {
-    const { port, path: [every, name, ...rest], type, lists } = pick;
-    const column = every === true && typeof name === "string" && !rest.length && !lists ? forward("data", port, name, type) : {};
+  execute: ({ config, inputs, shapes, forward }) => Object.assign({}, ...config.picks.map(pick => {
+    const { port, path: [every, name, ...rest], type, lists } = pick = given(shapes.data, pick);
+    const column = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? forward("data", port, name, type) : {};
     return column[port] ? column : { [port]: pickFrom(inputs.data, pick) };
   })),
   actions: {
     toggle(event) {
-      const { config: { picks }, inputs: { data }, data: path } = event, old = picks.find(pick => same(pick.path, path));
+      const { config: { picks }, inputs: { data }, data: { path, tint } } = event, old = picks.find(pick => same(pick.path, path));
       if (old) return drop(event, old.port);
-      return { picks: [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path) }] };
+      return { picks: [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }] };
     },
     remove: event => drop(event, event.data),
     enter: ({ data }) => ({ place: data, top: 0 }),
@@ -83,11 +90,12 @@ export default {
     scroll: ({ start, dy, data: most }) => ({ top: Math.max(0, Math.min(most, Math.round(start.top + dy * (most + rows) / glass))) }),
   },
   display({ config: { picks, place, top: wanted }, ports, output }) {
-    const { mint, amber, low, dim, red, ink } = instruments, data = ports.data.value;
+    const { mint, amber, low, dim, red, ink } = instruments, { value: data, shape } = ports.data;
     const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(wanted, most);
     const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
       const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
-      return { step, path, y: bar + 7 + i * pitch, picked: picks.some(pick => same(pick.path, path)), ...preview(data, path) };
+      const tint = tintAt(shape, path);
+      return { step, path, tint, y: bar + 7 + i * pitch, picked: picks.some(pick => same(pick.path, path)), ...preview(data, path, tint) };
     });
     const right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
     const paper = instruments.face(width, bed, p => {
@@ -98,11 +106,12 @@ export default {
       if (data !== null) p.text(deep ? 28 : 12, 18.5, deep ? route(seen.place, 13, room) : "Everything", low, 13, "start", room);
       p.text(width - 12, 18.5, size, mint, 13, "end", taken);
       p.note(!count && "—", { y: bar + 3 + glass / 2 });
-      for (const { step, y, picked, words, number, inner, nested } of shown) {
+      for (const { step, y, picked, words = "", number, inner, nested, shades } of shown) {
         const base = y + 15.5, end = right - (inner ? 16 : 2), name = String(step).slice(0, 80), part = share(name, words, end - 28);
         p.lamp(16, y + 11, picked, 4, amber);
         p.text(28, base, name, picked ? "#ffffff" : low, 13, "start", part - 8);
-        if (number !== undefined) p.number(number, { x: 28 + part, y: y + pitch / 2, width: end - 28 - part, size: 12.5 });
+        if (shades) swatches(p, shades, end, y + pitch / 2, end - 28 - Math.min(part, 0.45 * end));
+        else if (number !== undefined) p.number(number, { x: 28 + part, y: y + pitch / 2, width: end - 28 - part, size: 12.5 });
         else p.text(end, base, words, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
         if (inner) p.path(`M${right - 9} ${y + 6.5}l4.5 4.5-4.5 4.5`, amber, 2);
       }
@@ -112,18 +121,19 @@ export default {
     const key = (x, y, w, h, action) => face.child(gp.div().absolute().left(x).top(y).size(w, h).rounded(3)
       .hover({ bg: "#ffffff17" }).cursor("pointer").onPress(action));
     if (deep) key(4, 3, width - 100, bar - 6, ui.action("leave"));
-    for (const { path, y, inner, nested } of shown) {
-      const toggle = ui.action("toggle", path), enter = ui.action("enter", path), split = nested ? 26 : inner ? right - 22 : right;
+    for (const { path, tint, y, inner, nested } of shown) {
+      const toggle = ui.action("toggle", { path, ...tint && { tint } }), enter = ui.action("enter", path), split = nested ? 26 : inner ? right - 22 : right;
       key(5, y, split - 5, pitch, toggle);
       if (split < right) key(split, y, right - split, pitch, enter);
     }
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most)));
     const rack = picks.map(pick => {
-      const wrong = data === null ? null : trouble(data, pick), value = output(pick.port);
+      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = output(pick.port), tint = tintAt(shape, pick.path);
       const plate = instruments.face(width, strip - 3, p => {
         p.well(0, 0, width, strip - 3);
         p.cross(16, strip / 2 - 1.5, low, 4);
         p.text(32, 17, route(pick.path, 12, width - 48), low, 12, "start", width - 42);
+        if (!wrong && value && tint && !tint.lists) return swatches(p, gather(data, pick.path, 9), 32, 29.5, width - 42, 1);
         if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
         p.text(32, 34.5, wrong ?? values(value), wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
       });

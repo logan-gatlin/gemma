@@ -1,0 +1,151 @@
+use crate::common::library_node;
+use crate::patience::{again, until};
+use gemma::{Engine, Graph, LiveGraph};
+use serde_json::{Value, json};
+use std::{fs, path::Path, time::Duration};
+
+const HZ: u32 = 20;
+const HAND: &str = "export default { stateful: true, outputs: { value: any() },
+    execute: ({ tick }) => ({ value: { place: [tick, tick * tick], down: tick % 8 === 5 } }) }";
+
+fn hand(tick: u64) -> Value {
+    json!({"place": [tick, tick * tick], "down": tick % 8 == 5})
+}
+
+struct Deck {
+    folder: tempfile::TempDir,
+    live: LiveGraph,
+    config: Value,
+    tick: u64,
+}
+
+impl Deck {
+    fn new() -> Self {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let prelude = include_str!("../src/prelude.js");
+        let limit = Some(Duration::from_secs(5));
+        let mut engine = Engine::in_project(folder.path(), prelude, limit).unwrap();
+        engine.register_at("hand", HAND, None).unwrap();
+        engine
+            .register_at("tape", &library_node("tape"), None)
+            .unwrap();
+        let time = "export default { config: { at: 0 }, outputs: { at: number() },
+            execute: ({ config }) => ({ at: config.at }) }";
+        engine.register_at("time", time, None).unwrap();
+        let config = json!({"file": ""});
+        let live = engine.live(&graph(&config, None)).unwrap();
+        let mut deck = Self {
+            folder,
+            live,
+            config,
+            tick: 0,
+        };
+        deck.step();
+        deck.live.perform(true).unwrap();
+        deck
+    }
+
+    fn step(&mut self) -> Value {
+        self.tick += 1;
+        let time = Duration::from_secs_f64((self.tick as f64 + 0.01) / f64::from(HZ));
+        self.live.rehearse_to(time, Duration::ZERO).unwrap();
+        self.live.refresh_at(&["tape".into()], time).unwrap();
+        assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
+        self.live.results()["tape"]["value"].clone()
+    }
+
+    fn set(&mut self, key: &str, value: Value) {
+        self.config[key] = value;
+        self.live.update(&graph(&self.config, None)).unwrap();
+    }
+
+    fn press(&mut self) {
+        self.set("recordPressed", json!(true));
+        self.step();
+        self.set("recordPressed", json!(false));
+    }
+
+    fn record(&mut self, steps: u64) -> (u64, String) {
+        self.press();
+        let first = self.tick;
+        for _ in 1..steps {
+            assert_eq!(self.step(), hand(self.tick));
+        }
+        self.press();
+        let (_, key, file) = until(|| {
+            again();
+            self.step();
+            self.live.taken().pop().ok_or(self.tick)
+        });
+        assert_eq!(key, "file");
+        self.set("file", json!(file));
+        (first, file)
+    }
+
+    fn at(&mut self, seconds: f64) -> Value {
+        self.live
+            .update(&graph(&self.config, Some(seconds)))
+            .unwrap();
+        self.step()
+    }
+}
+
+fn graph(config: &Value, time: Option<f64>) -> Graph {
+    let mut graph = json!({"simulation_hz": HZ, "nodes": [
+        {"id": "hand", "kind": "hand"}, {"id": "tape", "kind": "tape", "config": config},
+    ], "connections": [{"from": {"node": "hand", "port": "value"}, "to": {"node": "tape", "port": "value"}}]});
+    if let Some(time) = time {
+        graph["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "time", "kind": "time", "config": {"at": time}}));
+        graph["connections"].as_array_mut().unwrap().push(
+            json!({"from": {"node": "time", "port": "at"}, "to": {"node": "tape", "port": "time"}}),
+        );
+    }
+    serde_json::from_value(graph).unwrap()
+}
+
+#[test]
+fn a_take_comes_back_tick_for_tick_also_faster_and_backwards() {
+    let mut deck = Deck::new();
+    let (first, file) = deck.record(16);
+    assert_eq!(file, "assets/tape.json");
+    for i in 0..40 {
+        assert_eq!(deck.step(), hand(first + i % 16), "{i}");
+    }
+    let second = 1. / f64::from(HZ);
+    for i in (0..16).rev() {
+        assert_eq!(deck.at(i as f64 * second), hand(first + i), "{i}");
+    }
+    let mut pressed = 0;
+    for i in 0..4 {
+        let seen = deck.at(i as f64 * 4. * second);
+        assert_eq!(seen["place"], hand(first + 4 * i)["place"]);
+        pressed += u32::from(seen["down"] == json!(true));
+    }
+    assert!(pressed >= 1);
+    let half = deck.at(0.5 * second);
+    let middle = (first * first + (first + 1) * (first + 1)) as f64 / 2.;
+    assert_eq!(half["place"], json!([first as f64 + 0.5, middle]));
+}
+
+#[test]
+fn undo_brings_back_the_earlier_take() {
+    let mut deck = Deck::new();
+    let (first, before) = deck.record(5);
+    let (second, after) = deck.record(7);
+    assert_eq!(after, "assets/tape 2.json");
+    assert_eq!(deck.step(), hand(second));
+    deck.set("file", json!(before));
+    assert_eq!(deck.step(), hand(first));
+    assert!(Path::new(deck.folder.path()).join(&after).exists());
+    deck.set("file", json!(""));
+    assert_eq!(deck.step(), hand(deck.tick));
+    assert_eq!(
+        fs::read_dir(deck.folder.path().join("assets"))
+            .unwrap()
+            .count(),
+        2
+    );
+}
