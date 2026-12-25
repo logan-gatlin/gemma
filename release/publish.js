@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { archive, name, place, source, version } from "./version.js";
+import { archive, name, place, source, system, version } from "./version.js";
 
 const site = "https://gemma.logan.md", made = "target/shipped", bucket = "gemma-releases";
 const put = (from, to) => $`wrangler r2 object put ${`${bucket}/${to}`} --file ${`${made}/${from}`} --remote`;
@@ -14,6 +14,9 @@ for (const file of [archive, source]) {
   if (!there.ok) await put(file, `${place}/${file}`);
   else if (+there.headers.get("Content-Length") !== Bun.file(`${made}/${file}`).size) throw new Error(`${version} has another ${file} already. Raise the version in Cargo.toml.`);
 }
+const { file, sha256 } = next.files[system], given = await fetch(site + file);
+const print = new Bun.CryptoHasher("sha256").update(await given.arrayBuffer()).digest("hex");
+if (print !== sha256) throw new Error(`${site}${file} is not the archive that was signed. Raise the version in Cargo.toml.`);
 await put("latest.json", "latest.json");
 await $`git tag ${version} ${commit}`;
 console.log(`Gemma ${name} ${version} is out`);

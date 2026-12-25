@@ -29,12 +29,27 @@ async function newest(bucket) {
   return found && await found.json();
 }
 
+async function film(request, site) {
+  const answer = await site.fetch(request), headers = new Headers(answer.headers);
+  if (answer.status !== 200) return answer;
+  headers.set("Accept-Ranges", "bytes");
+  const [, first, last] = request.headers.get("Range")?.match(/^bytes=(\d*)-(\d*)$/) ?? [];
+  const same = [null, headers.get("ETag")].includes(request.headers.get("If-Range"));
+  if (request.method === "HEAD" || !same || !first && !last) return new Response(answer.body, { headers });
+  const body = await answer.arrayBuffer(), size = body.byteLength;
+  const from = first ? +first : Math.max(0, size - last), to = first && last ? Math.min(+last, size - 1) : size - 1;
+  headers.set("Content-Range", from > to ? `bytes */${size}` : `bytes ${from}-${to}/${size}`);
+  headers.delete("Content-Length");
+  return from > to ? new Response(null, { status: 416, headers }) : new Response(body.slice(from, to + 1), { status: 206, headers });
+}
+
 export default {
   async fetch(request, { SITE, RELEASES }) {
     if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
     const { origin, pathname } = new URL(request.url);
     if (pathname === "/latest.json") return send(request, RELEASES, "latest.json", soon);
     if (pathname.startsWith("/releases/")) return send(request, RELEASES, pathname.slice(1), forever);
+    if (/\.(mp4|webm)$/.test(pathname)) return film(request, SITE);
     if (pathname !== "/download" && pathname !== "/install.sh") return SITE.fetch(request);
     const latest = await newest(RELEASES);
     if (!latest) return missing();

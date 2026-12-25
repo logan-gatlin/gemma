@@ -150,7 +150,6 @@ pub fn agreed(text: &str) -> bool {
 }
 
 pub fn explain(error: &dyn fmt::Display) {
-    let missing = missing();
-    let missing = missing.into_iter().next();
-    say(&missing.unwrap_or_else(|| format!("Gemma cannot open its window. {error}")));
+    let undrawn = matches!(vulkan(), Vulkan::Missing).then(|| missing().swap_remove(0));
+    say(&undrawn.unwrap_or_else(|| format!("Gemma cannot open its window. {error}")));
 }

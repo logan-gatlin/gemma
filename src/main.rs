@@ -64,6 +64,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             exit(2)
         }
     };
+    #[cfg(target_os = "linux")]
+    if scenes.is_none() && gpui::guess_compositor() == "headless" {
+        release::explain(&"There is no desktop here.");
+        exit(1);
+    }
     editor::remember();
     let app = gpui_platform::application().with_assets(icons::Icons);
     app.run(move |cx: &mut App| {
