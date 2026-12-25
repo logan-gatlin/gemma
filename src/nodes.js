@@ -378,7 +378,7 @@ export default (given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedStart, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
+  const { grabbedStart, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -401,6 +401,7 @@ export default (given) => {
         const step = graph.live.plan.get(arg) ?? fail("action", "unknown node " + arg);
         return JSON.stringify(act(step, config, values, graph.live.state.tick, () => inputsOf(arg)));
       }
+      case "letGo": return letGo();
       case "settingsFor": return JSON.stringify(settingsFor(graph.live.plan.get(arg), config, graph.live.state.tick));
       case "disable": {
         const step = graph.live.plan.get(arg);

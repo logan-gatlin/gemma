@@ -282,8 +282,8 @@ pub struct Interface {
     pub roles: std::collections::BTreeMap<String, Role>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub unused: std::collections::BTreeSet<String>,
-    #[serde(default)]
-    pub undecided: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub undecided: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
     #[serde(default)]
@@ -360,10 +360,15 @@ impl Interface {
     pub(crate) fn decide(&mut self, source: impl Fn(&str) -> Option<bool>) {
         let missing = |port: &String| self.role(port) == Role::Required;
         let mut ports = self.inputs.keys();
-        self.undecided = ports.any(|port| source(port).unwrap_or_else(|| missing(port)));
+        let open = ports.any(|port| source(port).unwrap_or_else(|| missing(port)));
+        let outputs = self.outputs.keys().filter(|_| open);
+        self.undecided = outputs.cloned().collect();
     }
 
     pub fn role(&self, input: &str) -> Role {
+        if self.lacks(input) {
+            return Role::Optional;
+        }
         let group = || self.variadic.get(input).map(|group| group.role);
         self.roles
             .get(input)

@@ -1115,11 +1115,9 @@ impl Editor {
         }
         if full_layout {
             self.relayout();
-        } else {
+        } else if !changed.is_empty() {
             changed.extend(self.regrouped(&changed));
-            if !changed.is_empty() {
-                self.relayout_cards(Some(&changed));
-            }
+            self.relayout_cards(Some(&changed));
         }
         for group in dissolved {
             self.place_contents(group);

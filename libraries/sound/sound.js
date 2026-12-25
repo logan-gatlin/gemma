@@ -35,8 +35,8 @@ function tape(fault, file, position, loop) {
 
 export default {
   name: "Sound", accent: "#f0a35e",
-  description: "The sound of a file, such as a WAV, FLAC or MP3",
-  tags: ["audio", "music", "song", "sample", "clip", "file", "wav", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player"],
+  description: "The sound of a file, such as an MP3, a WAV or a film",
+  tags: ["audio", "music", "song", "sample", "clip", "file", "wav", "flac", "mp3", "aac", "ogg", "opus", "loop", "open", "import", "load", "player", "film", "movie", "video", "mp4"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
   </svg>`,
@@ -64,7 +64,7 @@ export default {
   },
   display(context) {
     const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const panel = tape(error, path ? report : null, momentOf(context), loop);
+    const file = path ? report : null, panel = tape(error, file, file && momentOf(context), loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
       ui.textLine("file", { press: ui.file("file", kinds) }),

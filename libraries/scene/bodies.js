@@ -12,7 +12,7 @@ const { hypot } = Math, most = 10_000;
 export const wide = 14, asleep = 13;
 
 export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: optional(color()), opacity: optional(number()) };
-const asked = { start: vector(7), stretch: vector(9), form: number(), id: number() };
+const asked = { start: vector(7), stretch: vector(9), form: number(), id: number(), part: number() };
 
 let serial = 0;
 const round = { form: serial, dot: breadth / 2 }, positionOf = table => numbersOf(placesOf(table), "position");
@@ -63,10 +63,10 @@ function settle(rows, at, start, stretch, i) {
 export const gathered = memo(things => {
   const parts = things.map(thing => thing ? partOf(thing) : empty), count = parts.reduce((sum, part) => sum + part.count, 0);
   atMost(count, most, "objects");
-  const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1);
+  const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1), from = new Float64Array(count);
   const scale = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count), forms = new Map(), seats = [];
   let i = 0, tinted = false, faded = false;
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     const own = new Array(part.length).fill(-1);
     seats.push(own);
     if (part.form) forms.set(part.form.form, part.form);
@@ -74,6 +74,7 @@ export const gathered = memo(things => {
       own[part.seats?.[k] ?? k] = i;
       settle(part.rows, at, start, stretch, i);
       form[i] = part.form?.form ?? -1;
+      from[i] = index;
       if (part.ids) id[i] = part.each * part.ids[Math.floor(k / part.each)] + k % part.each;
       for (let n = 0; n < 3; n++) scale[3 * i + n] = stretch[9 * i + 4 * n];
       for (let n = 0; n < 4; n++) color[4 * i + n] = part.rows[at + 16 + n];
@@ -84,28 +85,41 @@ export const gathered = memo(things => {
   }
   const looks = { scale, ...(tinted && { color }), ...(faded && { opacity }) };
   return {
-    things, parts, count, forms, seats, order: seats.flat(), asked: createPoints(asked, { start, stretch, form, id }, count),
+    things, parts, count, forms, seats, order: seats.flat(), asked: createPoints(asked, { start, stretch, form, id, part: from }, count),
     looks: createPoints(Object.fromEntries(Object.keys(looks).map(name => [name, whole[name]])), looks, count),
   };
 });
 
 export const bodiesOf = table => Object.fromEntries(Object.keys(asked).map(name => [name, columnOf(table, name)]));
 
-export function match(old, now) {
+function formerly(before, rows) {
+  const known = new Map();
+  let first = 0;
+  before.names.forEach((name, i) => {
+    known.set(name, [first, before.sizes[i]]);
+    first += before.sizes[i];
+  });
+  return rows.names.flatMap((name, i) => {
+    const [first, size] = known.get(name) ?? [0, 0];
+    return Array.from({ length: rows.sizes[i] }, (_, item) => item < size ? first + item : -1);
+  });
+}
+
+export function match(old, now, before, rows) {
   if (old === now) return null;
-  const last = old ? bodiesOf(old) : { start: [], id: [] }, next = bodiesOf(now), from = new Int32Array(now.length).fill(-1);
-  const same = (i, k) => next.id[i] < 0 && last.id[k] < 0 ? next.start.subarray(7 * i, 7 * i + 7).every((n, at) => n === last.start[7 * k + at]) : next.id[i] === last.id[k];
+  const last = old ? bodiesOf(old) : { start: [], id: [] }, next = bodiesOf(now), from = new Int32Array(now.length).fill(-1), partOf = old ? formerly(before, rows) : [];
+  const same = (i, k) => next.id[i] < 0 && last.id[k] < 0 ? next.start.subarray(7 * i, 7 * i + 7).every((n, at) => n === last.start[7 * k + at]) : next.id[i] === last.id[k] && partOf[next.part[i]] === last.part[k];
   const free = [];
   for (let k = 0; k < last.id.length; k++) if (k < from.length && same(k, k)) from[k] = k;
   else free.push(k);
   if (free.length) {
-    const waiting = new Map(), nameOf = ({ id, start }, i) => id[i] < 0 ? start.subarray(7 * i, 7 * i + 7).join() : id[i];
+    const waiting = new Map(), nameOf = ({ id, start }, i, part) => id[i] < 0 ? start.subarray(7 * i, 7 * i + 7).join() : part + ":" + id[i];
     for (const k of free.reverse()) {
-      const name = nameOf(last, k);
+      const name = nameOf(last, k, last.part[k]);
       if (waiting.has(name)) waiting.get(name).push(k);
       else waiting.set(name, [k]);
     }
-    for (let i = 0; i < from.length; i++) if (from[i] < 0) from[i] = waiting.get(nameOf(next, i))?.pop() ?? -1;
+    for (let i = 0; i < from.length; i++) if (from[i] < 0) from[i] = waiting.get(nameOf(next, i, partOf[next.part[i]]))?.pop() ?? -1;
   }
   return from;
 }

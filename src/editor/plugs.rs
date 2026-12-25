@@ -291,7 +291,7 @@ impl Want {
         Some(Self {
             shape: shape.cloned().unwrap_or(Shape::Any),
             input,
-            undecided: !input && spec.undecided,
+            undecided: !input && spec.undecided.contains(port),
             onward: onward.cloned(),
         })
     }
@@ -316,13 +316,13 @@ impl Want {
         };
         let bare = |shape: &Shape| matches!(core(shape), Shape::Number);
         let more = |shape: &Shape| !bare(shape) && *core(shape) != Shape::Sound;
-        let rich = |given: &Shape| {
-            let given = &spec.meant(given, wanted);
+        let rich = |(port, given): (&String, &Shape)| {
+            let given = &spec.meant(port, given, wanted);
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
                 && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
         };
-        members(wanted).into_iter().any(more) && !spec.outputs.values().any(rich)
+        members(wanted).into_iter().any(more) && !spec.outputs.iter().any(rich)
     }
 
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
@@ -335,7 +335,7 @@ impl Want {
         let rows = spec.variadic.values().map(|group| &group.shape);
         let mut inputs = spec.inputs.values().chain(rows);
         if self.input {
-            let given = &spec.meant(spec.outputs.get(port)?, &self.shape);
+            let given = &spec.meant(port, spec.outputs.get(port)?, &self.shape);
             let class = match grade {
                 Grade::Gathers if has_rows(&self.shape) => Grade::Same,
                 Grade::SideGathers if has_rows(&self.shape) => Grade::SideSame,
@@ -381,8 +381,15 @@ impl Want {
         Some((grade, near))
     }
 
-    pub fn takes(&self, given: &Shape) -> bool {
-        !matches!(fit(&self.shape, given), None | Some(Fit::Bends | Fit::Each))
+    pub fn takes(&self, spec: &Interface, output: &str) -> bool {
+        let given = spec.outputs.get(output);
+        given.is_some_and(|given| {
+            let given = spec.meant(output, given, &self.shape);
+            !matches!(
+                fit(&self.shape, &given),
+                None | Some(Fit::Bends | Fit::Each)
+            )
+        })
     }
 
     pub fn between<'a>(
@@ -395,7 +402,7 @@ impl Want {
         } else {
             (self, other)
         };
-        if given.input == wanted.input || fit(&wanted.shape, &given.shape).is_some() {
+        if given.input == wanted.input || wanted.shape.takes(&given.given(&wanted.shape)) {
             return vec![];
         }
         let mut steps: Vec<_> = nodes
@@ -435,8 +442,8 @@ impl Want {
         let Some(on) = &self.onward else {
             return Some(false);
         };
-        let exits = spec.fed(port, given).into_iter();
-        let exits = exits.map(|given| spec.meant(&given, on));
+        let exits = spec.outputs.keys().zip(spec.fed(port, given));
+        let exits = exits.map(|(port, given)| spec.meant(port, &given, on));
         let exits = exits.filter(|given| on.takes(given));
         let mut exits = exits.map(|given| vague(on) || vague(&given)).peekable();
         exits.peek()?;
@@ -455,11 +462,14 @@ impl Want {
         let more = more.map(|(name, group)| (name, &group.shape));
         let mut seats: Vec<_> = (ports.iter().chain(more))
             .enumerate()
-            .filter(|(_, (name, _))| self.input || !spec.unused.contains(*name))
+            .filter(|(_, (name, _))| {
+                let closed = !self.input && spec.unused.contains(*name);
+                !closed && !spec.lost(!self.input, name)
+            })
             .filter_map(|(row, (name, shape))| {
                 let given = self.given(shape);
                 let fit = if self.input {
-                    fit(&given, &spec.meant(shape, &given))
+                    fit(&given, &spec.meant(name, shape, &given))
                 } else {
                     fit(shape, &given)
                 }?;

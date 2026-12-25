@@ -124,6 +124,8 @@ Tells Gemma that the node needs no further run until one of its inputs or settin
 
 It counts only for the run that calls it. A node that moves for a while calls `rest()` in the run in which it arrives. A project in which everything rests needs no computing time.
 
+A node that gives `null` because an input that it needs is empty, and that remembers nothing new, rests by itself. Give back the outputs instead, such as `{ value: null }`, when it has to run on meanwhile.
+
 ### tick
 
 The number of this tick, counted from 0.

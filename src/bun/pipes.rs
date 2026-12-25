@@ -1,4 +1,4 @@
-use super::Response;
+use super::{Response, STAYS};
 use crate::{bun_command, profiler, scripts::Scripts, words};
 use serde_json::json;
 use std::{
@@ -6,6 +6,7 @@ use std::{
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Stdio},
+    sync::atomic::Ordering,
 };
 use tempfile::NamedTempFile;
 
@@ -28,6 +29,11 @@ impl Pipes {
             .current_dir(root)
             .args(["--no-install", "--eval", &start])
             .args(beat)
+            .envs(
+                STAYS
+                    .load(Ordering::Relaxed)
+                    .then_some(("GEMMA_STAYS", "1")),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

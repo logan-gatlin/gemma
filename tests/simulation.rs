@@ -179,6 +179,33 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
 }
 
 #[tokio::test]
+async fn a_node_that_waits_for_an_input_rests_by_itself() {
+    let mut engine = library(&[]).await;
+    for (kind, source) in [
+        ("gaps", "import { withGaps } from '@gemma/core';
+            export default { config: { list: [] }, outputs: { list: array(union(number(), literal(null))) }, execute: ({ config: { list } }) => ({ list: withGaps(list) }) }"),
+        ("waits", "import { input } from '@gemma/core';
+            export default { remembers: true, everyTick: true, config: { counts: false }, inputs: { x: input(number(), null) }, outputs: { y: number() },
+            execute({ config: { counts }, inputs: { x }, tick, saveState }) { saveState(counts ? tick : 0); return x === null ? null : { y: tick }; } }"),
+    ] {
+        engine.register(kind, source).await.unwrap();
+    }
+    let mut live = engine.live(&graph(json!([]), &[])).unwrap();
+    let gaps = [("gaps", "list", "n", "x")];
+    for (list, wires, counts, rests) in [
+        (json!([]), &[][..], false, true),
+        (json!([]), &[], true, false),
+        (json!([null, null]), &gaps, false, true),
+        (json!([null, 1]), &gaps, false, false),
+    ] {
+        let nodes = json!([{"id":"gaps","kind":"gaps","config":{"list":list}}, {"id":"n","kind":"waits","config":{"counts":counts}}]);
+        live.update(&graph(nodes, wires)).unwrap();
+        let next = (0..4).map(|_| live.step().unwrap().next).last().unwrap();
+        assert_eq!(next.is_none(), rests, "{list} {counts}");
+    }
+}
+
+#[tokio::test]
 async fn each_feedback_path_needs_its_own_fixed_positive_delay() {
     let mut engine = library(&["delay", "fixed"]).await;
     engine

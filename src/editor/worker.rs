@@ -535,6 +535,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             | Edit::GiveBack(_)
     );
     let before = passing.then(|| catalog.entries.clone());
+    doc.levelled.clear();
     let mut changed = false;
     let result: Result<(), Refusal> = match edit {
         Edit::Package(action) => {
@@ -679,6 +680,12 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         edited
             .seated
             .get_or_insert_with(|| Box::new((wire, seated)));
+    }
+    if !edited.checked.is_empty() {
+        let levelled = doc.levelled.drain(..).map(|end| end.node);
+        edited.checked.extend(levelled);
+        edited.checked.sort_unstable();
+        edited.checked.dedup();
     }
     changed &= result.is_ok();
     if let Some(before) = before {
@@ -1291,6 +1298,9 @@ fn serve(
             foreseen = Some((all.into_iter(), told));
             continue;
         } else if let Job::Hold(node) = job {
+            if node.is_none() {
+                doc.live.let_go();
+            }
             doc.held = node;
             continue;
         } else if let Job::Unfold(popup) = job {
@@ -2481,7 +2491,7 @@ impl Worker {
         if hand.is_none() && self.state == State::Rendering {
             self.dispatch_controls();
         }
-        if self.hand.as_deref() != hand {
+        if self.hand.as_deref() != hand && (hand.is_some() || self.pending.is_empty()) {
             self.hand = hand.map(str::to_owned);
             self.idle_frame = None;
             let _ = self.jobs.send(Job::Hold(self.hand.clone()));
@@ -5065,9 +5075,11 @@ mod tests {
             root.join("workspace.json"),
             r#"{"graph":{"nodes":[
                 {"id":"a","kind":"gain"},{"id":"b","kind":"gain"},
-                {"id":"c","kind":"gain"},{"id":"d","kind":"gain"}],
-              "groups":[{"id":"g","name":"G","members":["b"],"inputs":["in"],"outputs":["out"]}],
+                {"id":"c","kind":"gain"},{"id":"d","kind":"gain"},{"id":"e","kind":"gain"}],
+              "groups":[{"id":"g","name":"G","members":["b","d","e"],"inputs":["in","open"],"outputs":["out"]}],
               "connections":[
+                {"from":{"node":"g/in","port":"open"},"to":{"node":"d","port":"x"}},
+                {"from":{"node":"g/in","port":"open"},"to":{"node":"e","port":"x"}},
                 {"from":{"node":"a","port":"x"},"to":{"node":"g","port":"in"}},
                 {"from":{"node":"g/in","port":"in"},"to":{"node":"b","port":"x"}},
                 {"from":{"node":"b","port":"x"},"to":{"node":"g/out","port":"out"}},
@@ -5077,10 +5089,10 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(Paths { root });
         worker.receive(next(&mut events).await).unwrap();
         assert_eq!(worker.workspace_error, None);
-        let ids = ["a", "b", "c", "d"].map(str::to_owned);
+        let ids = ["a", "b", "c", "d", "e"].map(str::to_owned);
         drain(&mut worker, &mut events, &ids).await;
-        let mut faces = async |worker: &mut Worker, node: &str, k: u32| {
-            worker.set_field(node, "k", k.into());
+        let mut faces = async |worker: &mut Worker, (node, key): (&str, &str), value: u32| {
+            worker.set_field(node, key, value.into());
             loop {
                 let reply = next(&mut events).await;
                 let painted = match &reply {
@@ -5097,17 +5109,19 @@ mod tests {
                 }
             }
         };
-        assert_eq!(faces(&mut worker, "a", 3).await, ["a", "b", "c"]);
+        assert_eq!(faces(&mut worker, ("a", "k"), 3).await, ["a", "b", "c"]);
         assert_eq!(reading(&worker, "c"), 12.);
-        assert_eq!(worker.previews.displays.len(), 4);
-        assert_eq!(faces(&mut worker, "c", 5).await, ["c"]);
+        assert_eq!(worker.previews.displays.len(), 5);
+        assert_eq!(faces(&mut worker, ("c", "k"), 5).await, ["c"]);
         assert_eq!(reading(&worker, "c"), 30.);
+        assert_eq!(faces(&mut worker, ("d", "x"), 5).await, ["d", "e"]);
+        assert_eq!(reading(&worker, "e"), 10.);
         worker.refresh.visible = ids.to_vec();
         worker.hand = Some("a".into());
         worker.refresh.cost = Duration::ZERO;
-        assert_eq!(faces(&mut worker, "c", 4).await, ids);
+        assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ids);
         worker.refresh.cost = Duration::from_secs(600);
-        assert_eq!(faces(&mut worker, "c", 3).await, ["c"]);
+        assert_eq!(faces(&mut worker, ("c", "k"), 3).await, ["c"]);
     }
 
     #[test]

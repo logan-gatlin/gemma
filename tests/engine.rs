@@ -1711,9 +1711,9 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         let error = misfits.values().next().unwrap().to_string();
         assert!(error.ends_with(message), "{error}");
     }
-    for (fed, misfits) in [(false, 0), (true, 1)] {
+    for (fed, misfits) in [(&[][..], 0), (&["x"], 1), (&["x", "gone"], 1)] {
         let mut wires = vec![wire("s", "text", "l", "in0"), wire("o", "y", "l", "in1")];
-        wires.extend(fed.then(|| wire("s", "n", "o", "x")));
+        wires.extend(fed.iter().map(|port| wire("s", "n", "o", port)));
         let nodes =
             json!([{"id":"s","kind":"s"},{"id":"o","kind":"open"},{"id":"l","kind":"list"}]);
         let graph = self::graph(json!({"nodes":nodes,"connections":wires}));

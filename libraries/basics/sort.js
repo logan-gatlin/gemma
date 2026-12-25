@@ -59,7 +59,7 @@ function face({ list, kind, by, wired, order, way, preview }) {
     p.opening(0, 0, width, height, { fill: "#232d31" });
     if (!count) return p.note("—");
     p.note(!order && !wired && "Sort by what?", { y: 95.5 });
-    if (keyed && by) by.forEach((key, i) => p.text(caption(key, { bare: true, letters: 4 }), place(i), rows.by + 4, key === null ? low : mint, 11, "middle", pitch - 3));
+    if (keyed && by) by.forEach((key, i) => p.text(caption(key, { bare: pitch < 40, letters: 4 }), place(i), rows.by + 4, key === null ? low : mint, 11, "middle", pitch - 3));
     if (!order) return;
     if (!chips) {
       const scale = scaleOf(by ?? list, order, way);

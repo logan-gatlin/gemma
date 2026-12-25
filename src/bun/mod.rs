@@ -8,7 +8,10 @@ use std::{
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, Command},
-    sync::{Arc, Condvar, Mutex},
+    sync::{
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
@@ -403,6 +406,12 @@ pub fn program(name: &str) -> PathBuf {
         .into_iter()
         .find(|path| path.is_file())
         .unwrap_or(name.into())
+}
+
+static STAYS: AtomicBool = AtomicBool::new(false);
+
+pub fn stay() {
+    STAYS.store(true, Ordering::Relaxed);
 }
 
 pub fn bun_command() -> Command {

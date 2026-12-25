@@ -277,7 +277,7 @@ impl<'a> Step<'a> {
                 }
                 return Err(GraphError::UnknownOutput(from.clone()));
             };
-            let actual = &spec.meant(actual, expected);
+            let actual = &spec.meant(&from.port, actual, expected);
             let untyped = *actual == Shape::NULL && !expected.is_open();
             if let Some(flattened) = expected.flattened(actual) {
                 flat.push(port.clone());

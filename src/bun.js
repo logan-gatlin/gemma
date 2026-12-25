@@ -463,6 +463,7 @@ function send(kind, block) {
 }
 
 async function serve() {
+  if (process.env.GEMMA_STAYS) for (const sign of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(sign, () => {});
   globalThis[Symbol.for("gemma.connect")] = helperAt;
   for await (const [line, blocks] of requests()) {
     const start = wall();

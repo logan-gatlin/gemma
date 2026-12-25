@@ -159,7 +159,7 @@ export default (api) => {
           ${turns ? "draft.rest = false; draft.quiet = i !== chosen;" : ""}
           try {
             value = execute(context);
-            ${keeps || turns ? "keep(i);" : ""}
+            ${keeps || turns ? "keep(i, value);" : ""}
           } catch (error) { fault(i, error); value = null; }
           if (draft.told !== undefined) told(i);
         }
@@ -305,8 +305,8 @@ export default (api) => {
         const easy = alike && !looks && !old.passing.length && !earlier.size && !waited.size && !spoken.size && past.every((list, k) => isPacked(list) && list.layout === kinds[k]);
         const own = keeps ? new Array(count) : [], were = old?.items ? place => old.items[place].state : place => at(old.states, place);
         for (let i = 0; keeps && i < from; i++) own[i] = kept[i]?.state ?? null;
-        function keep(i) {
-          if (rests) rests[i] = only.rest;
+        function keep(i, value) {
+          if (rests) rests[i] = only.rest || step.stands(value, only);
           if (!keeps) return;
           const { state } = only;
           own[i] = state;

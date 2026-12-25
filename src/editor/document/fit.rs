@@ -123,7 +123,12 @@ impl Document {
             }
         }
         self.apply_graph(&mut fitted, &[], &[])?;
-        Ok(Loose::between(graph, &self.graph))
+        let mut loose = Loose::between(graph, &self.graph);
+        loose.settings.retain(|setting| {
+            let mut levelled = self.levelled.iter();
+            !levelled.any(|end| end.node == setting.node && end.port == setting.key)
+        });
+        Ok(loose)
     }
 
     pub fn admit(&mut self, graph: Graph) -> Result<(), Refusal> {

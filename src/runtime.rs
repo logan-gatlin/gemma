@@ -219,13 +219,14 @@ fn feeds<'a>(
     let sources = step.sources.values();
     sources.map(|from| {
         let spec = interfaces.get(&from.node)?;
-        Some((spec.outputs.get(&from.port)?, spec.undecided))
+        let undecided = spec.undecided.contains(&from.port);
+        Some((spec.outputs.get(&from.port)?, undecided))
     })
 }
 
 fn undecided(source: &Endpoint, upstream: &Interfaces) -> bool {
     let spec = upstream.get(&source.node);
-    spec.is_some_and(|spec| spec.undecided)
+    spec.is_some_and(|spec| spec.undecided.contains(&source.port))
 }
 
 impl Seen {
@@ -691,7 +692,7 @@ impl Engine {
                 self.collect(step, &mut spec, &inputs, interfaces);
                 let mut sources = step.sources.values();
                 let complete = sources.all(|from| interfaces.contains_key(&from.node));
-                if !complete && !spec.undecided {
+                if !complete && spec.undecided.is_empty() {
                     for shape in spec.outputs.values_mut() {
                         if let Some(first) = shape.members().into_iter().next() {
                             *shape = first;
@@ -1170,6 +1171,10 @@ impl LiveGraph {
             .request(json!(["uiAction", id, name, event]))
             .map_err(Error::Execution)?;
         decode(value)
+    }
+
+    pub fn let_go(&mut self) {
+        let _ = self.engine.request(json!(["letGo"]));
     }
 
     pub fn settings_for(&mut self, id: &str, value: &serde_json::Value) -> Result<Values, Error> {

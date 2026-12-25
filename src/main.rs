@@ -135,6 +135,7 @@ fn main() {
     }
     if matches!(shown, Shown::Tabs) {
         release::begin();
+        let _ = release::hang();
     }
     editor::remember();
     let app = gpui_platform::application().with_assets(icons::Icons);

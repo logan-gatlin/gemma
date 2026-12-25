@@ -345,6 +345,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::WireSource;
     use gemma::Shape;
     use serde_json::{Value, json};
 
@@ -475,6 +476,11 @@ mod tests {
         doc.connect(port(&whole, "Mixed"), port(&id, "Case 0"))
             .unwrap();
         assert_eq!(result(&mut doc, &switch, "selected"), color);
+
+        let (open, sink) = (doc.add("math").unwrap(), doc.add("alarm").unwrap());
+        let open = group_of(&mut doc, [&open, &one]);
+        let wire = WireSource::Output(port(&open, "Result"));
+        assert_eq!(doc.plug(&wire, &sink).unwrap().to.port, "duration");
     }
 
     #[tokio::test]
@@ -690,21 +696,29 @@ mod tests {
     #[tokio::test]
     async fn one_open_input_keeps_one_value_in_all_that_it_feeds() {
         let mut doc = Document::demo().await.unwrap();
-        let other = doc.add("color").unwrap();
-        let id = group_of(&mut doc, ["color-1", "color-2", other.as_str()]);
-        let inlet = format!("{id}/in");
+        let group = group_of(&mut doc, ["color-1", "color-2"]);
+        let inlet = format!("{group}/in");
+        let hues = |doc: &Document| {
+            let specs = doc.live.interfaces();
+            ["color-1", "color-2"].map(|id| specs[id].config["hue"].clone())
+        };
+        set(&mut doc, "color-1", "hue", json!(77));
         doc.connect(port(&inlet, NEW_PORT), port("color-1", "hue"))
             .unwrap();
-        for node in ["color-2", other.as_str()] {
-            doc.connect(port(&inlet, "Hue"), port(node, "hue")).unwrap();
-        }
-        set(&mut doc, "color-2", "hue", json!(77));
-        let hues = |doc: &Document| {
-            let nodes = doc.graph.nodes.iter();
-            let hues = nodes.filter_map(|node| node.config.get("hue").cloned());
-            hues.collect::<Vec<_>>()
-        };
-        assert_eq!(hues(&doc), [json!(77), json!(77), json!(77)]);
+        doc.connect(port(&inlet, "Hue"), port("color-2", "hue"))
+            .unwrap();
+        assert_eq!(hues(&doc), [77, 77]);
+        set(&mut doc, "color-2", "hue", json!(88));
+        assert_eq!(hues(&doc), [88, 88]);
+        doc.reset(&["color-2".to_owned()]).unwrap();
+        assert_eq!(hues(&doc), [30, 30]);
+        let number = doc.add("number").unwrap();
+        let door = port(&group, "Hue");
+        doc.connect(port(&number, "value"), door.clone()).unwrap();
+        set(&mut doc, "color-2", "hue", json!(12));
+        assert_eq!(hues(&doc)[1], 12);
+        doc.disconnect(&door, true).unwrap();
+        assert_eq!(hues(&doc), [30, 30]);
     }
 
     #[tokio::test]

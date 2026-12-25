@@ -239,9 +239,10 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
             "g/in.number > relay.value",
             "g/in.word > loud.text",
             "relay.value > g/out.number",
+            "compare.result > g/out.open",
         ],
         json!([{"id": "g", "name": "G", "members": ["compare", "relay", "loud"],
-            "inputs": ["number", "word", "spare"], "outputs": ["number", "spare"]}]),
+            "inputs": ["number", "word", "spare"], "outputs": ["number", "open", "spare"]}]),
     );
     let nodes = engine.check(&graph).unwrap();
     let ports = around(&graph, &nodes);
@@ -256,6 +257,7 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     assert_eq!(ports["g"].role("spare"), Role::Optional);
     assert_eq!(ports["g"].outputs["number"], Shape::Number);
     assert_eq!(ports["g"].outputs["spare"], nothing);
+    assert_eq!(ports["g"].undecided, ["open".into()].into());
     assert_eq!(ports["g/in"].outputs["word"], nothing);
     assert!(Shape::String.accepts(&nothing));
     assert_eq!(ports["g/out"].inputs["number"], Shape::Any);

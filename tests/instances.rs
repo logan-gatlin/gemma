@@ -920,6 +920,33 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
 }
 
 #[tokio::test]
+async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
+    let mut engine = library("rigid-bodies").await;
+    let balls = r#"import { number, vector } from "@gemma/core";
+        export default { config: { ids: [], x: 0 }, outputs: { balls: points({ position: vector(3), scale: vector(3), id: number() }) },
+        execute: ({ config: { ids, x } }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }) }"#;
+    engine.register("balls", balls).await.unwrap();
+    let scene = |ids: Value| {
+        let nodes = json!([{"id":"a","kind":"balls","config":{"ids":ids}},
+            {"id":"b","kind":"balls","config":{"ids":[0, 1],"x":90}}, {"id":"rigid","kind":"rigid-bodies"}]);
+        let wires = [("a:balls", "rigid:object0"), ("b:balls", "rigid:object1")];
+        graph(nodes, &wires[usize::from(ids.is_null())..])
+    };
+    let mut live = engine.live(&scene(json!([0, 1]))).unwrap();
+    for (ids, kept) in [
+        (json!([0, 1]), json!([0, 1, 2, 3])),
+        (json!([1]), json!([1, 2, 3])),
+        (json!([]), json!([2, 3])),
+        (json!(null), json!([2, 3])),
+    ] {
+        live.update(&scene(ids)).unwrap();
+        live.step().unwrap();
+        live.refresh(&["rigid".into()]).unwrap();
+        assert_eq!(each(&live.results()["rigid"]["places"], "id"), kept);
+    }
+}
+
+#[tokio::test]
 async fn bodies_wait_for_an_obstacle_but_not_for_each_other() {
     let mut engine = library("rigid-bodies").await;
     let ball = json!([{"position":[0, 0, 0],"scale":[8, 8, 8]}]);

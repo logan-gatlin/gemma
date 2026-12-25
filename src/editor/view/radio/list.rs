@@ -280,8 +280,8 @@ impl Editor {
         let fits = |channel: &&Channel| {
             want.as_ref().is_none_or(|want| {
                 let from = snapshot.sent(&channel.id);
-                let given = from.and_then(|from| snapshot.given(from));
-                given.is_some_and(|given| want.takes(given))
+                let from = from.and_then(|from| Some((from, snapshot.interfaces.get(&from.node)?)));
+                from.is_some_and(|(from, spec)| want.takes(spec, &from.port))
             })
         };
         let channels = snapshot.graph.channels.iter().filter(fits);

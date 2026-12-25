@@ -55,9 +55,9 @@ export default {
     duration: output(number(), "How long it lasts, in seconds."),
   }),
   execute(context) {
-    const { objects, animation, loop } = context.inputs, at = momentOf(context);
+    const { objects, animation, loop } = context.inputs;
     if (!objects || animation === null) return null;
-    const name = nameOf(objects, animation);
+    const name = nameOf(objects, animation), at = momentOf(context);
     return { objects: [at, loop].includes(null) ? null : played(objects, name, at, loop), duration: animationsOf(objects).get(name) ?? null };
   },
   preview: ({ inputs: { objects: given, animation }, outputs: { objects }, config: { view } }) =>
@@ -69,7 +69,7 @@ export default {
   display(context) {
     const { config, ports, preview, error } = context, { mint, low, ivory, amber } = instruments;
     const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
-    const loop = instruments.sample(context, "loop"), time = momentOf(context), longest = max(...found.map(([, seconds]) => seconds));
+    const loop = instruments.sample(context, "loop"), time = objects ? momentOf(context) : null, longest = max(...found.map(([, seconds]) => seconds));
     const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
     const all = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(config.top, most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
     const paper = instruments.face(width, glass, p => {

@@ -26,6 +26,7 @@ const lacks = (values, connected) => settings.some(key => values[key] === null &
 const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
 const isDrawn = shape => kindsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
+const placed = (kinds = []) => struct({ ...Object.assign({}, ...kinds.map(kind => kind.fields)), ...whole }, "place");
 
 const centered = memo(item => {
   const [left, bottom, right, top] = bounds(item) ?? [0, 0, 0, 0], position = [(left + right) / 2, (bottom + top) / 2];
@@ -163,10 +164,10 @@ export default {
   outputs({ shapes: { items }, connected }) {
     if (!connected.includes("items")) return {
       drawing: output(drawing(), "All changed items as one drawing."),
-      items: output(pieces(), "The changed items, one by one."),
+      items: output(union(pieces(), array(drawing()), array(placed())), "The changed items, one by one."),
     };
     if (items.fields?.layers) return { drawing: output(drawing(), "All changed items as one drawing.") };
-    const drawn = isDrawn(items), kinds = drawn ? kindsOf(items) : [struct({ ...Object.assign({}, ...kindsOf(items).map(kind => kind.fields)), ...whole }, "place")];
+    const drawn = isDrawn(items), kinds = drawn ? kindsOf(items) : [placed(kindsOf(items))];
     return {
       ...(drawn && { drawing: drawing() }),
       items: output(array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)), "The changed items, one by one."),

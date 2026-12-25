@@ -7,7 +7,7 @@ import { angles, home, lookAround } from "./orbit.js";
 import { calmed, height, portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";
 import { program } from "./pushes.js";
-import { forceShape, objectShape, thingsOf, thingsShape } from "./shapes.js";
+import { forceShape, objectShape, sizesOf, thingsOf, thingsShape } from "./shapes.js";
 
 const { max, min } = Math, span = 254, deepest = 8, earth = [0, -980, 0], weightless = [0, 0, 0];
 
@@ -57,23 +57,25 @@ export default {
       rest();
       return null;
     }
-    saveState(state);
+    const named = names.object;
+    saveState({ ...state, named });
     if (!object.some(Boolean) || [floor, bounce, friction].includes(null) || obstacle.some((things, i) => !things && connected.includes(names.obstacle[i]))) return null;
     const [given, solid] = ["object", "obstacle"].map(name => onCard(thingsOf(inputs[name])) ? filled(previous?.inputs[name]) : inputs[name]);
     if (!given || !solid) return { objects: unmoved(thingsOf(object)), places: null };
     const list = gathered(thingsOf(given)), walls = gathered(thingsOf(solid)), seconds = 1 / simulationHz;
+    const rows = { names: given === object ? named : state.named, sizes: sizesOf(given) };
     const settings = {
       gravity: connected.includes("forces") ? weightless : earth, forces: forces?.filter(Boolean) ?? [], floor, bounce: max(0, bounce), friction: max(0, friction), seconds,
     };
     if (reset) drop(state.world);
-    const next = reset ? stood(list, state.serial) : advance(state, list, walls, settings), moved = placed(list, next.body, next.id);
+    const next = reset ? stood(list, state.serial) : advance(state, list, walls, rows, settings), moved = placed(list, next.body, next.id);
     const frame = framed(moved.objects, floor, state.frame, seconds);
     let still = 0;
     for (let at = asleep; at < next.body.length; at += wide) still += next.body[at];
     const rests = still === list.count && !Object.keys(inputs).some(changed);
     if (rests) drop(next.state.world);
     if (rests || reset) rest();
-    saveState({ ...next.state, ...rests && { world: null }, frame });
+    saveState({ ...next.state, rows, named, ...rests && { world: null }, frame });
     report({ frame, count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: list.count - still, driven: next.driven });
     return moved;
   },

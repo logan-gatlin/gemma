@@ -2,12 +2,13 @@
 use gemma::words;
 use gemma::{
     Connection, Endpoint, Error, Graph, GraphError, Interface, Interfaces, LiveGraph, Lost, Node,
-    Ports, Shape, Values,
+    Ports, Prepared, Shape, Values,
 };
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::{
+    cell::LazyCell,
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
@@ -39,6 +40,7 @@ pub struct Document {
     pub(super) loose: Loose,
     pub(super) note: Option<Note>,
     pub(super) looked: bool,
+    pub(super) levelled: Vec<Endpoint>,
     pub(super) windows: Windows,
     pub(super) held: Option<String>,
     pub(super) popup: Option<Target>,
@@ -49,13 +51,13 @@ fn compatible_ports(
     old: &Ports,
     name: &str,
     new: &Ports,
-    accepts: impl Fn(&Shape) -> bool,
+    accepts: impl Fn(&str, &Shape) -> bool,
 ) -> Vec<usize> {
     let position = old.get_index_of(name);
     let mut options: Vec<_> = new
-        .values()
+        .iter()
         .enumerate()
-        .filter_map(|(i, shape)| accepts(shape).then_some(i))
+        .filter_map(|(i, (key, shape))| accepts(key, shape).then_some(i))
         .collect();
     options.sort_by_key(|&i| {
         let (key, shape) = new.get_index(i).unwrap();
@@ -133,6 +135,7 @@ impl Document {
             loose: Loose::default(),
             note: None,
             looked: false,
+            levelled: vec![],
             windows: Windows::default(),
             held: None,
             popup: None,
@@ -198,6 +201,14 @@ impl Document {
         if self.follow_names(candidate, changed, next.interfaces()) {
             next = self.live.prepare(candidate)?;
         }
+        let mut levelled = vec![];
+        if let Some((graph, prepared, ends)) = self.level(candidate, next.interfaces()) {
+            (*candidate, next, levelled) = (graph, prepared, ends);
+            let ids: Vec<_> = levelled.iter().map(|end| end.node.clone()).collect();
+            if self.follow_names(candidate, &ids, next.interfaces()) {
+                next = self.live.prepare(candidate)?;
+            }
+        }
         if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
             return Err(error.into());
         }
@@ -211,7 +222,55 @@ impl Document {
         self.live.install(next)?;
         self.loose.keep(candidate);
         self.graph = std::mem::take(candidate);
+        self.levelled = levelled;
         Ok(())
+    }
+
+    fn level(
+        &mut self,
+        candidate: &Graph,
+        next: &Interfaces,
+    ) -> Option<(Graph, Prepared, Vec<Endpoint>)> {
+        fn value<'a>(specs: &'a Interfaces, end: &Endpoint) -> Option<&'a Value> {
+            specs.get(&end.node)?.config.get(&end.port)
+        }
+        let old = self.live.interfaces();
+        let before = LazyCell::new(|| self.graph.open_inputs());
+        let mut behind = vec![];
+        for ends in candidate.open_inputs() {
+            let ends = ends.into_iter();
+            let ends: Vec<_> = ends
+                .filter_map(|end| Some((end, value(next, end)?)))
+                .collect();
+            if ends.windows(2).all(|pair| pair[0].1 == pair[1].1) {
+                continue;
+            }
+            let turned = |end, new| value(old, end).is_some_and(|old| old != new);
+            let together = |old: &Vec<_>| ends.iter().all(|(end, _)| old.contains(end));
+            let giver = ends.iter().find(|(end, new)| turned(end, *new));
+            let giver = giver.or_else(|| ends.first().filter(|_| !before.iter().any(together)));
+            let Some((_, given)) = giver else { continue };
+            let others = ends.iter().filter(|(_, value)| value != given);
+            behind.extend(others.map(|(end, _)| ((*end).clone(), (*given).clone())));
+        }
+        if behind.is_empty() {
+            return None;
+        }
+        let mut graph = candidate.clone();
+        let mut levelled = vec![];
+        for (end, value) in behind {
+            let mut nodes = graph.nodes.iter_mut();
+            let node = nodes.find(|node| node.id == end.node)?;
+            let mut config = node.config.clone();
+            config.insert(end.port.clone(), value);
+            let misfits = self.live.misfits(&node.kind, &config).ok()?;
+            if !misfits.contains(&end.port) {
+                node.config = config;
+                levelled.push(end);
+            }
+        }
+        let next = self.live.prepare(&graph).ok()?;
+        Some((graph, next, levelled))
     }
 
     fn follow_names(&self, candidate: &mut Graph, changed: &[String], next: &Interfaces) -> bool {
@@ -334,20 +393,19 @@ impl Document {
             }
         }
         incoming.sort_by_key(|c| {
-            let actual = &specs[&c.from.node].outputs[&c.from.port];
             let named = defaults
                 .inputs
                 .get(&c.to.port)
-                .is_some_and(|shape| shape.takes(actual));
+                .is_some_and(|shape| specs[&c.from.node].gives(&c.from.port, shape));
             (!named, old.inputs.get_index_of(&c.to.port))
         });
         let options: Vec<_> = incoming
             .iter()
             .map(|c| {
-                let actual = &specs[&c.from.node].outputs[&c.from.port];
+                let source = &specs[&c.from.node];
                 let mut ports =
-                    compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |input| {
-                        input.takes(actual)
+                    compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |_, input| {
+                        source.gives(&c.from.port, input)
                     });
                 ports.retain(|&port| {
                     let (name, _) = defaults.inputs.get_index(port).unwrap();
@@ -406,7 +464,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output| expected.takes(output),
+                |output, _| replacement.gives(output, expected),
             );
             let Some(&index) = choices.first() else {
                 return false;
@@ -428,7 +486,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output| expected.takes(output),
+                |output, _| replacement.gives(output, expected),
             );
             if let Some(&index) = choices.first() {
                 let mut wire = wire.clone();
@@ -611,33 +669,7 @@ impl Document {
             return Ok(());
         }
         let mut graph = self.graph.clone();
-        let mut mates = vec![];
-        for (key, value) in &values {
-            let end = Endpoint {
-                node: id.to_owned(),
-                port: key.clone(),
-            };
-            let ends = self.graph.mates(&end).into_iter();
-            mates.extend(ends.map(|end| (end.clone(), value.clone())));
-        }
         graph.nodes[at].config.extend(values);
-        if !mates.is_empty() {
-            let mut graph = graph.clone();
-            let mut ids = vec![id.to_owned()];
-            for (end, value) in mates {
-                let mut nodes = graph.nodes.iter_mut();
-                let node = nodes.find(|node| node.id == end.node);
-                let specs = self.live.interfaces();
-                let set = |node: &&mut Node| specs[&node.id].config.contains_key(&end.port);
-                if let Some(node) = node.filter(set) {
-                    node.config.insert(end.port, value);
-                    ids.push(end.node);
-                }
-            }
-            if self.commit_with(graph, &ids, &[]).is_ok() {
-                return Ok(());
-            }
-        }
         self.commit_with(graph, &[id.to_owned()], &[])
     }
 }
@@ -1019,6 +1051,14 @@ mod tests {
         assert!(!doc.graph.connections.iter().any(|c| c.to == to));
         doc.live.refresh(std::slice::from_ref(&window)).unwrap();
         assert_eq!(doc.live.results()[&window]["ringing"], false);
+
+        let open = doc.add("math").unwrap();
+        doc.connect(port(&open, "result"), to).unwrap();
+        let open = doc.swap(&open, "math").unwrap();
+        let window = doc.swap(&window, "alarm").unwrap();
+        let wire = doc.graph.connections.last().unwrap();
+        assert_eq!(wire.from, port(&open, "result"));
+        assert_eq!(wire.to, port(&window, "duration"));
     }
 
     #[tokio::test]

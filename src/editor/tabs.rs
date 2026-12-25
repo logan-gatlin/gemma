@@ -103,6 +103,7 @@ pub struct Tabs {
 
 const SLACK: Pixels = px(4.);
 const LINGER: Duration = Duration::from_millis(500);
+const HURRY: Duration = Duration::from_secs(3);
 
 enum Way {
     To(Command),
@@ -169,6 +170,16 @@ impl Tabs {
             }
         })
         .detach();
+        if let Some(rung) = release::rung() {
+            cx.spawn_in(window, async move |this, cx| {
+                if rung.await.is_ok() {
+                    let _ = this.update_in(cx, Self::quit);
+                    cx.background_executor().timer(HURRY).await;
+                    let _ = cx.update(|_, cx| cx.quit());
+                }
+            })
+            .detach();
+        }
         let mut tabs = Self {
             home: left.front.is_none().then(|| front.clone()),
             open: vec![],

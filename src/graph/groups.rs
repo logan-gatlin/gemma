@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{Connection, Endpoint, Graph, GraphError, Node};
-use crate::{Interface, Interfaces, Literal, Role, Shape};
+use crate::{Interface, Interfaces, Role, Shape};
 
 const INLET: &str = "in";
 const OUTLET: &str = "out";
@@ -162,22 +162,16 @@ impl Graph {
         fed.collect()
     }
 
-    pub fn mates<'a>(&'a self, to: &Endpoint) -> Vec<&'a Endpoint> {
-        let mut shared = None;
-        let mut at = to.clone();
-        while let Some(wire) = self.connections.iter().find(|wire| wire.to == at) {
-            let Some(Place::Inlet(group)) = self.place(&wire.from.node) else {
-                return vec![];
-            };
-            at = Endpoint {
-                node: group.id.clone(),
-                port: wire.from.port.clone(),
-            };
-            shared = Some((group, &wire.from.port));
+    pub fn open_inputs(&self) -> Vec<Vec<&Endpoint>> {
+        let mut open = vec![];
+        for group in &self.groups {
+            let wires = self.connections.iter();
+            let arriving = wires.filter(|wire| wire.to.node == group.id);
+            let taken: HashSet<_> = arriving.map(|wire| &wire.to.port).collect();
+            let inputs = group.inputs.iter().filter(|port| !taken.contains(port));
+            open.extend(inputs.map(|port| self.fed(group, port)));
         }
-        let mut mates = shared.map_or(vec![], |(group, port)| self.fed(group, port));
-        mates.retain(|mate| *mate != to);
-        mates
+        open
     }
 
     pub fn behind<'a>(&'a self, nodes: &'a [String]) -> BTreeSet<&'a str> {
@@ -398,12 +392,15 @@ impl Graph {
             Some(&(shape, role)) => (shape.clone(), role),
             None => (Shape::Any, Role::Optional),
         };
-        let given = |port: &Endpoint| {
-            let source = routes.source(port);
-            let shape = source.and_then(|from| nodes.get(&from.node)?.outputs.get(&from.port));
-            shape.cloned().unwrap_or(Shape::Literal {
-                literal: Literal::Null,
-            })
+        let give = |spec: &mut Interface, port: Endpoint| {
+            let source = routes.source(&port);
+            let source = source.and_then(|from| Some((nodes.get(&from.node)?, &from.port)));
+            let shape = source.and_then(|(from, output)| from.outputs.get(output));
+            if source.is_some_and(|(from, output)| from.undecided.contains(output)) {
+                spec.undecided.insert(port.port.clone());
+            }
+            spec.outputs
+                .insert(port.port, shape.cloned().unwrap_or(Shape::NULL));
         };
 
         let mut interfaces = nodes.clone();
@@ -429,16 +426,16 @@ impl Graph {
                 if role != Role::Required {
                     outside.roles.insert(name.clone(), role);
                 }
-                inlet.outputs.insert(name.clone(), given(&port));
+                give(&mut inlet, port);
             }
             for name in &group.outputs {
                 let port = Endpoint {
                     node: group.id.clone(),
                     port: name.clone(),
                 };
-                outside.outputs.insert(name.clone(), given(&port));
                 outlet.inputs.insert(name.clone(), wanted(&port).0);
                 outlet.roles.insert(name.clone(), Role::Optional);
+                give(&mut outside, port);
             }
             interfaces.insert(group.id.clone(), outside.into());
             interfaces.insert(group.inlet(), inlet.into());

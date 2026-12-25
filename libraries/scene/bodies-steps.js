@@ -59,7 +59,7 @@ function collect({ world, step }) {
   throw card.words(note) || "The simulation stopped";
 }
 
-export const unborn = Object.freeze({ world: null, step: 0, serial: 0, asked: null, walls: null, bodies: null, push: null, settings: null, frame: null });
+export const unborn = Object.freeze({ world: null, step: 0, serial: 0, asked: null, rows: null, named: null, walls: null, bodies: null, push: null, settings: null, frame: null });
 const hold = { body: vector(wide), id: number() }, amounts = ["floor", "bounce", "friction"];
 
 function posed({ asked, count }, from, last, serial) {
@@ -107,8 +107,8 @@ function pushing(body, forces, count) {
   return createPoints({ motion: vector(5) }, { motion: column });
 }
 
-export function advance(state, list, walls, { forces, seconds, ...settings }) {
-  const { count, asked } = list, from = match(state.asked, asked), last = state.bodies && { body: collect(state) ?? columnOf(state.bodies, "body"), id: columnOf(state.bodies, "id") };
+export function advance(state, list, walls, rows, { forces, seconds, ...settings }) {
+  const { count, asked } = list, from = match(state.asked, asked, state.rows, rows), last = state.bodies && { body: collect(state) ?? columnOf(state.bodies, "body"), id: columnOf(state.bodies, "id") };
   const now = posed(list, from, last, state.serial), { body, serial } = now, said = [...settings.gravity, ...amounts.map(name => settings[name])];
   if (!count) return { ...now, state: { ...unborn, serial } };
   const fresh = from && reformed(state.asked, asked, from), settled = !from || from.length === state.asked?.length && from.every((k, i) => k === i) && !fresh.includes(1);

@@ -244,12 +244,17 @@ impl Interface {
         }
     }
 
-    pub fn meant(&self, given: &Shape, wanted: &Shape) -> Shape {
-        if self.undecided {
+    pub fn meant(&self, output: &str, given: &Shape, wanted: &Shape) -> Shape {
+        if self.undecided.contains(output) {
             given.among(wanted)
         } else {
             given.clone()
         }
+    }
+
+    pub fn gives(&self, output: &str, wanted: &Shape) -> bool {
+        let given = self.outputs.get(output);
+        given.is_some_and(|given| wanted.takes(&self.meant(output, given, wanted)))
     }
 
     pub fn fed(&self, port: &str, given: &Shape) -> Vec<Shape> {

@@ -7,39 +7,70 @@ use gemma_start::runs;
 use semver::Version;
 use std::{
     fs::{self, File},
-    path::PathBuf,
-    process::Command,
-    sync::OnceLock,
+    io,
+    path::{Path, PathBuf},
+    process::{self, Command},
+    sync::Mutex,
 };
 
-static OPEN: OnceLock<File> = OnceLock::new();
+static OPEN: Mutex<Option<Mark>> = Mutex::new(None);
 
-fn mark(version: &Version) -> Option<PathBuf> {
-    Some(dirs::runtime_dir()?.join(format!("gemma-{version}")))
+struct Mark {
+    place: PathBuf,
+    _held: File,
+}
+
+impl Mark {
+    fn new(folder: &Path, version: &Version, number: u32) -> io::Result<Self> {
+        let name = format!("{}{number}", prefix(version));
+        let fresh = folder.join(format!(".{name}"));
+        let held = File::create(&fresh)?;
+        held.lock_shared()?;
+        let place = folder.join(name);
+        fs::rename(fresh, &place)?;
+        Ok(Self { place, _held: held })
+    }
+
+    fn end(self) {
+        let _ = fs::remove_file(self.place);
+    }
+}
+
+fn prefix(version: &Version) -> String {
+    format!("gemma-{version}-")
+}
+
+fn left(folder: &Path, version: &Version) -> Vec<PathBuf> {
+    let prefix = prefix(version);
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+        .map(|entry| entry.path())
+        .filter(|mark| !runs(mark))
+        .collect()
 }
 
 pub fn crashed(version: &Version) -> bool {
-    mark(version).is_some_and(|mark| mark.exists() && !runs(&mark))
+    dirs::runtime_dir().is_some_and(|folder| !left(&folder, version).is_empty())
 }
 
 fn forget() {
-    if let Some(mark) = mark(&own()) {
+    let left = dirs::runtime_dir().map(|folder| left(&folder, &own()));
+    for mark in left.into_iter().flatten() {
         let _ = fs::remove_file(mark);
     }
 }
 
 pub fn begin() {
-    if Home::here().is_some()
-        && let Some(open) = mark(&own()).and_then(|mark| File::create(mark).ok())
-        && open.lock_shared().is_ok()
-    {
-        let _ = OPEN.set(open);
+    if let Some(folder) = dirs::runtime_dir().filter(|_| Home::here().is_some()) {
+        forget();
+        *OPEN.lock().unwrap() = Mark::new(&folder, &own(), process::id()).ok();
     }
 }
 
 pub fn end() {
-    if OPEN.get().is_some() {
-        forget();
+    if let Some(mark) = OPEN.lock().unwrap().take() {
+        mark.end();
     }
 }
 
@@ -83,4 +114,20 @@ impl Crash {
             format!("{} crashed", name()),
         ));
     }
+}
+
+#[test]
+fn only_what_ended_without_a_word_has_crashed() {
+    let folder = tempfile::tempdir().unwrap();
+    let version = Version::new(0, 0, 1);
+    let open = |number| Mark::new(folder.path(), &version, number).unwrap();
+    let crashed = || left(folder.path(), &version).len();
+    let [first, second, third] = [1, 2, 3].map(open);
+    first.end();
+    assert_eq!(crashed(), 0);
+    drop(second);
+    assert_eq!(crashed(), 1);
+    third.end();
+    assert_eq!(crashed(), 1);
+    assert!(left(folder.path(), &Version::new(0, 0, 10)).is_empty());
 }

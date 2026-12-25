@@ -153,6 +153,7 @@ export default (api) => {
         return value => {
           const { clock } = this[DRAFT];
           if (!clock) fail("listen", "only execute can listen to a sound, and not in the background");
+          if (value === null) return null;
           clocks.note();
           return sound.listen(value, clock.tick);
         };
@@ -314,7 +315,13 @@ export default (api) => {
     };
   }
 
-  function runNode({ def, Context }, inputs, outputs, clock, previous = null, draft = {}) {
+  function standing({ remembers, connected, names }, roles) {
+    const needs = name => connected.includes(name) || !roles[name], bare = Object.keys(names).some(key => !names[key].length && !roles[key]);
+    return (value, { inputs, last, state }) => value === null && (bare || Object.keys(inputs).some(name => inputs[name] === null && needs(name))) &&
+      (!remembers || !!last && sameValue(last.inputs, inputs) && sameValue(last.state, state));
+  }
+
+  function runNode({ def, Context, stands }, inputs, outputs, clock, previous = null, draft = {}) {
     let value;
     sound.begin();
     if (watch.node) watch.node.draft = draft;
@@ -330,6 +337,7 @@ export default (api) => {
         lists.settle();
         throw error;
       });
+    draft.rest ||= !!stands?.(value, draft);
     return endRun(def, outputs, value, draft.loose);
   }
 
@@ -394,7 +402,8 @@ export default (api) => {
       ]);
       shut(config, def.hidden);
       freezeTree(shapes);
-      const self = { def, Context: contextOf(def, config, shapes, inputs, outputs) };
+      const stands = def.everyTick ? standing(def, spec.roles ?? {}) : undefined;
+      const self = { def, Context: contextOf(def, config, shapes, inputs, outputs), stands };
       const draws = feedback != null || !!def.remembers, holds = !def.background && (draws ||
         def.delay !== undefined && (Object.hasOwn(sources, def.delay) || spec.locals?.[def.delay] !== 0));
       function run(values, clock, previous, draft) {
@@ -434,6 +443,7 @@ export default (api) => {
         seen: Object.create(null),
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
+        stands,
         signature,
         sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
         layout: reusable && sameValue(reusable.settings, settings) && sameValue(reusable.doors, doors) ? reusable.layout : undefined,

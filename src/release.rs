@@ -1,9 +1,11 @@
+mod bell;
 mod crash;
 mod follow;
 mod home;
 mod needs;
 mod update;
 
+pub use bell::{hang, rung};
 pub use crash::{Crash, begin, end};
 pub use follow::{arrived, continues, follow, followed, opened, restart};
 pub use home::{Removal, hold, install, licenses, notes, part, remove, settle_in};

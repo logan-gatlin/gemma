@@ -626,13 +626,20 @@ impl Editor {
         };
         let later = self.canvas.stale.keys().filter(|id| !seen(id));
         self.worker.later = later.cloned().collect();
-        let near = self.canvas.cards.keys().filter(|id| seen(id));
-        let near = near.chain(&self.canvas.touched).chain(self.gripped());
+        let near = self.canvas.sampled.iter().filter(|id| seen(id));
+        let held = self.canvas.touched.iter().chain(self.gripped());
+        let near = near.chain(held.flat_map(|id| self.shown_by(id)));
         self.worker.pace.near = near.cloned().collect();
         self.worker.pace.whole = self.film.is_some();
         self.worker.unfold(popup);
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
+    }
+
+    fn shown_by<'a>(&'a self, id: &'a String) -> impl Iterator<Item = &'a String> {
+        let card = self.layouts.get(id);
+        let doors = card.into_iter().flat_map(|card| &card.doors);
+        doors.map(|end| &end.node).chain([id])
     }
 
     fn gripped(&self) -> Option<&String> {

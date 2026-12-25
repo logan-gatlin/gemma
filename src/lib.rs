@@ -20,7 +20,7 @@ pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
     Ahead, Basis, Interrupt, Presenter, PreviewFrame, Rooms, SHIPPED_CORE, Starved, bun_command,
-    program,
+    program, stay,
 };
 
 pub use graph::{
