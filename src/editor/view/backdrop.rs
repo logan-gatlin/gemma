@@ -89,15 +89,18 @@ impl Editor {
                     print: Rc::new(Print::of(sheet)),
                 }
             });
-            prints.push(cable.print.clone());
+            prints.push((cable.print.clone(), pan, Pose::STILL));
             self.canvas.cables.insert(to.clone(), cable);
         }
+        let piles = self.canvas.piles.clone();
+        piles.borrow_mut().turn();
         let cables = canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
-                for print in prints {
-                    print.paint(bounds.origin + pan, Pose::STILL, window, cx);
+                for (_, corner, _) in &mut prints {
+                    *corner += bounds.origin;
                 }
+                piles.borrow_mut().paint(&prints, window, cx);
             },
         );
         div()

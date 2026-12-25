@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 //! Path fills by per-pixel winding.
 //!
 //! [`PathBuilder`](crate::PathBuilder) turns contours into closed chains of
@@ -26,7 +27,7 @@
 //! and an interior.
 
 use crate::{Bounds, PathCurve, PathTile, Point, ScaledPixels, point};
-use std::cell::RefCell;
+use std::cell::{self, RefCell};
 
 /// A tile lists every curve within this distance of its bounds. Any other curve
 /// is more than half a pixel away from the tile, so it cannot contribute partial winding.
@@ -65,6 +66,8 @@ pub(crate) struct PathTiles {
     tiles: Vec<PathTile>,
     /// Every tile's curve list, concatenated.
     curves: Vec<PathCurve>,
+    /// The edition of a renderer's curves these were last put into, and where.
+    pub(crate) place: cell::Cell<(u64, u32)>,
 }
 
 impl PathTiles {
@@ -117,6 +120,7 @@ pub(crate) fn bin(curves: &[PathCurve], even_odd: bool, scale: f32) -> PathTiles
             bounds: Bounds::from_corners(device(min), device(max)),
             tiles,
             curves,
+            place: cell::Cell::default(),
         }
     })
 }

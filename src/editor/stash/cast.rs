@@ -34,6 +34,10 @@ fn set_apart(graph: &mut Graph) {
 }
 
 pub fn ends(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Option<gemma::Interface> {
+    if saved.is_group() {
+        let cast = Cast::of(saved, doc, catalog).ok()?;
+        return Some(cast.interface(false).clone());
+    }
     let (clip, main) = saved.open().ok()?;
     let mut nodes = clip.graph.nodes.into_iter();
     let mut node = nodes.find(|node| node.id == main)?;

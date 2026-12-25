@@ -1,4 +1,6 @@
+// Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 @group(1) @binding(0) var t_instances: texture_2d<u32>;
+@group(1) @binding(1) var t_path_curves: texture_2d<u32>;
 
 // Each texel of `t_instances` packs four 32-bit words of instance data. Most
 // records are read strictly front to back through a cursor that keeps the
@@ -221,25 +223,33 @@ fn load_path_tile(instance_id: u32) -> PathTile {
     );
 }
 
-// Tiles index this frame's paint and curve arrays, which start at the bases in `globals`.
-fn load_path_curve(index: u32) -> PathCurve {
-    var cursor = instance_cursor((globals.path_curve_base + index) * 10u);
-    return PathCurve(
-        read_vec2_f32(&cursor),
-        read_vec2_f32(&cursor),
-        read_vec2_f32(&cursor),
-        read_vec2_f32(&cursor),
-        read_f32(&cursor),
-        read_word(&cursor),
-    );
+fn fetch_path_curve_texel(index: u32) -> vec4<f32> {
+    let width = textureDimensions(t_path_curves).x;
+    return bitcast<vec4<f32>>(textureLoad(t_path_curves, vec2<u32>(index % width, index / width), 0));
 }
 
+// Two curves take up five texels, so every other curve starts halfway through a texel.
+fn load_path_curve(index: u32) -> PathCurve {
+    let first = index * 5u / 2u;
+    let texels = array<vec4<f32>, 3>(
+        fetch_path_curve_texel(first),
+        fetch_path_curve_texel(first + 1u),
+        fetch_path_curve_texel(first + 2u),
+    );
+    if (index % 2u == 0u) {
+        return PathCurve(texels[0].xy, texels[0].zw, texels[1].xy, texels[1].zw, texels[2].x, 0u);
+    }
+    return PathCurve(texels[0].zw, texels[1].xy, texels[1].zw, texels[2].xy, texels[2].z, 0u);
+}
+
+// Tiles index this frame's paint array, which starts at the base in `globals`.
 fn load_path_paint(index: u32) -> PathPaint {
-    var cursor = instance_cursor((globals.path_paint_base + index) * 28u);
+    var cursor = instance_cursor((globals.path_paint_base + index) * 30u);
     return PathPaint(
         read_bounds(&cursor),
         read_bounds(&cursor),
         read_background(&cursor),
+        read_vec2_f32(&cursor),
         read_word(&cursor),
         read_word(&cursor),
     );

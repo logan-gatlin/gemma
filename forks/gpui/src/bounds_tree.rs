@@ -1,4 +1,5 @@
-use crate::{Bounds, ScaledPixels, scene::PrimitiveKind};
+// Changed for Gemma from gpui 0.3.0.
+use crate::{Bounds, ScaledPixels, point, scene::PrimitiveKind};
 use std::cmp::{self, Ordering};
 
 /// Maximum entries per page. Eight lanes of each coordinate fit in two 16-byte
@@ -759,6 +760,18 @@ impl BoundsTree {
         kind: PrimitiveKind,
         max_shared_kind: PrimitiveKind,
     ) -> u32 {
+        self.insert_stack(new_bounds, 1, kind, max_shared_kind)
+    }
+
+    /// Inserts bounds that take up `depth` orderings one above the other, the
+    /// lowest of which is assigned as by [`Self::insert`] and returned.
+    pub fn insert_stack(
+        &mut self,
+        new_bounds: Bounds<ScaledPixels>,
+        depth: u32,
+        kind: PrimitiveKind,
+        max_shared_kind: PrimitiveKind,
+    ) -> u32 {
         let new_bounds = NodeBounds::from_bounds(&new_bounds);
         let max_intersecting = self.find_max_key(&new_bounds);
         let ordering = match &max_intersecting {
@@ -768,7 +781,7 @@ impl BoundsTree {
             }
             Some((max_key, _)) => max_key.ordering() + 1,
         };
-        let key = Key::new(ordering, kind);
+        let key = Key::new(ordering + depth - 1, kind);
 
         // Any query intersecting the new bounds would also intersect the winner,
         // whose key is at least as great, so storing the new bounds changes nothing.
@@ -797,6 +810,15 @@ impl BoundsTree {
         self.tiers[tier].insert(new_bounds, key, &mut self.insert_path);
 
         ordering
+    }
+
+    /// The union of every inserted bounds and the greatest assigned ordering.
+    pub fn whole(&self) -> Option<(Bounds<ScaledPixels>, u32)> {
+        let (bounds, (_, max_key)) = self.scene_bounds.zip(self.max_leaf)?;
+        let corner = |x, y| point(x, y).map(|v| ScaledPixels(decode_scaled_pixels(v)));
+        let low = corner(bounds.min_x, bounds.min_y);
+        let high = corner(bounds.max_x, bounds.max_y);
+        Some((Bounds::from_corners(low, high), max_key.ordering()))
     }
 
     fn tier_for(bounds: &NodeBounds, scene_bounds: &NodeBounds) -> usize {

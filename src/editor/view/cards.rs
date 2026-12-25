@@ -2,7 +2,7 @@ use super::{
     backdrop::{Backdrop, Cable},
     cables::{Jack, Ports},
     marks::Pose,
-    print::{Keep, Print},
+    print::{Keep, Piles, Placed, Print},
     radio::Beams,
     sights::Sights,
     wires::{Lights, Routes},
@@ -281,7 +281,7 @@ struct Spot {
 }
 
 enum Drawn {
-    Print(Pos, Vec<(Rc<Print>, Pose)>),
+    Prints(Vec<Placed>),
     Element(AnyElement),
 }
 
@@ -302,7 +302,9 @@ fn set(
         if let Some(prints) = shown.prints(editor, &id, window, cx) {
             let behavior = HitboxBehavior::BlockMouseExceptScroll;
             covers.push(window.insert_hitbox(Bounds::new(corner, stand.size()), behavior));
-            return Some(Drawn::Print(corner, prints));
+            let prints = prints.into_iter();
+            let prints = prints.map(|(print, pose)| (print, corner, pose));
+            return Some(Drawn::Prints(prints.collect()));
         }
         let (editor, jacks) = (editor.clone(), shown.jacks.clone());
         let key = gpui::SharedString::from(id.clone());
@@ -364,6 +366,7 @@ pub(in crate::editor) struct Canvas {
     pub(super) sights: Sights,
     pub(super) beams: Beams,
     pub(super) cables: HashMap<Endpoint, Cable>,
+    pub(super) piles: Rc<RefCell<Piles>>,
 }
 
 impl Canvas {
@@ -400,6 +403,7 @@ impl Canvas {
             routes: Routes::default(),
             plan: Default::default(),
             cables: HashMap::new(),
+            piles: Rc::default(),
             sights: Sights::default(),
             beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
@@ -768,7 +772,7 @@ impl Editor {
             shown.jacks = jacks;
             let corner = pan + whole(bounds.origin - self.camera.pan, window);
             if live {
-                cards.push(Self::printed(std::mem::take(&mut spots), cx));
+                cards.push(self.printed(std::mem::take(&mut spots), cx));
                 let same = clean && !worn && same && before == stand && shown.live.is_some();
                 let slot = shown.live.get_or_insert_with(|| {
                     let editor = cx.weak_entity();
@@ -794,7 +798,7 @@ impl Editor {
             }
             self.canvas.cards.insert(id.clone(), shown);
         }
-        cards.push(Self::printed(spots, cx));
+        cards.push(self.printed(spots, cx));
         self.canvas.owed.clear();
         self.canvas.all = false;
         self.canvas.touched = touched;
@@ -878,21 +882,24 @@ impl Editor {
             .any(|(_, id)| !old.contains(id))
     }
 
-    fn printed(spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
+    fn printed(&self, spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
+        let piles = self.canvas.piles.clone();
         let prints = canvas(
             move |bounds, window, cx| set(&editor, spots, bounds.origin, window, cx),
             move |_, (drawn, covers), window, cx| {
+                let mut run = vec![];
                 for drawn in drawn {
                     match drawn {
-                        Drawn::Print(corner, prints) => {
-                            for (print, pose) in prints {
-                                print.paint(corner, pose, window, cx);
-                            }
+                        Drawn::Prints(prints) => run.extend(prints),
+                        Drawn::Element(mut element) => {
+                            piles.borrow_mut().paint(&run, window, cx);
+                            run.clear();
+                            element.paint(window, cx);
                         }
-                        Drawn::Element(mut element) => element.paint(window, cx),
                     }
                 }
+                piles.borrow_mut().paint(&run, window, cx);
                 Self::cover(covered, covers, window);
             },
         );

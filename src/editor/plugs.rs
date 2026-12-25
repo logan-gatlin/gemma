@@ -312,7 +312,17 @@ impl Document {
     pub fn keep_value(&mut self, wire: &Connection) {
         let specs = self.live.interfaces();
         let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
-        let (Endpoint { node: card, port }, to) = (&wire.from, &wire.to);
+        let Endpoint { node: card, port } = &wire.from;
+        let mut to = wire.to.clone();
+        while let Some(group) = self.graph.group(&to.node) {
+            let inlet = group.inlet();
+            let mut wires = self.graph.connections.iter();
+            let inside = |wire: &&Connection| wire.from.node == inlet && wire.from.port == to.port;
+            let Some(wire) = wires.find(inside) else {
+                return;
+            };
+            to = wire.to.clone();
+        }
         let ends = (
             find(card),
             find(&to.node),

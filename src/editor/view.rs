@@ -862,9 +862,7 @@ impl Editor {
                         });
                     }
                 });
-                window.paint_layer(|window| {
-                    Flow::paint(&lights, bounds.origin + pan, window);
-                });
+                Flow::paint(&lights, bounds.origin + pan, window);
             },
         )
         .absolute()

@@ -7,7 +7,7 @@ use gpui::{
 use std::sync::Arc;
 use svgtypes::SimplePathSegment as Segment;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) struct Pose {
     pub shift: Pos,
     pub scale: f32,
@@ -292,10 +292,6 @@ impl Shape {
 }
 
 impl Mark {
-    fn is_image(&self) -> bool {
-        matches!(self.stamp, Stamp::Image(..))
-    }
-
     fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
         let left = pose.left(self.dim);
         if left == 0. {
@@ -384,20 +380,9 @@ struct Layer {
 }
 
 impl Layer {
-    fn paint(
-        &self,
-        picks: impl Fn(&Mark) -> bool,
-        corner: Pos,
-        pose: Pose,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let mut marks = self.marks.iter().filter(|mark| picks(mark)).peekable();
-        if marks.peek().is_none() {
-            return;
-        }
+    fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
         window.paint_layer(|window| {
-            for mark in marks {
+            for mark in &self.marks {
                 mark.paint(corner, pose, window, cx);
             }
         });
@@ -499,7 +484,7 @@ impl Sheet {
         cx: &mut App,
     ) {
         for layer in &self.layers {
-            layer.paint(|_| true, corner, pose, window, cx);
+            layer.paint(corner, pose, window, cx);
         }
     }
 
@@ -510,9 +495,10 @@ impl Sheet {
         window: &mut Window,
         cx: &mut App,
     ) -> Tape {
-        let layers = self.layers.iter().map(|layer| {
-            window.record(|window| layer.paint(|mark| !mark.is_image(), corner, pose, window, cx))
-        });
+        let layers = self
+            .layers
+            .iter()
+            .map(|layer| window.record(|window| layer.paint(corner, pose, window, cx)));
         Tape(layers.collect())
     }
 
@@ -528,7 +514,9 @@ impl Sheet {
         let mut fresh = true;
         for (layer, tape) in self.layers.iter().zip(&tape.0) {
             let played = window.paint_recording(tape, moved);
-            layer.paint(|mark| !played || mark.is_image(), corner, pose, window, cx);
+            if !played {
+                layer.paint(corner, pose, window, cx);
+            }
             fresh &= played;
         }
         fresh

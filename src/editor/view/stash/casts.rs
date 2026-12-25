@@ -65,7 +65,7 @@ impl Editor {
             known.is_some_and(|(stamps, _)| *stamps == saved.stamps)
         };
         let new = self.stash.list.iter();
-        let new = new.filter(|saved| !saved.is_group() && !known(saved));
+        let new = new.filter(|saved| !known(saved));
         let new: Vec<_> = new.cloned().collect();
         if new.is_empty() {
             return;

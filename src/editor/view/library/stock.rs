@@ -194,6 +194,11 @@ impl Wish<'_> {
             let wares = wares.map(|(saved, ends)| (Item::key(key, saved), ends));
             [(key.to_owned(), &node.interface)].into_iter().chain(wares)
         });
+        let groups = rack.groups.iter();
+        let nodes = nodes.chain(groups.filter_map(|ware| {
+            let ends = ware.ends.as_deref()?;
+            Some((Item::key("", &ware.saved), ends))
+        }));
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
@@ -325,11 +330,22 @@ pub fn stock(
         let place = (rank, 1, 0, saved.name.to_lowercase(), String::new(), 0);
         Some((place, Item::saved(ware, "")))
     };
-    if matches!(wish, Wish::Any) {
-        let own = heaps.entry(SHELF).or_insert_with(|| heap(SHELF));
-        let by = format!("{} group", own.sign.name);
-        let groups = rack.groups.iter().filter_map(|ware| loose(ware, &by));
-        own.items.extend(groups);
+    let by = format!("{OWN} group");
+    for ware in &rack.groups {
+        let seat = |ends: &Arc<Interface>| wish.seat(ends).is_some();
+        if !matches!(wish, Wish::Any) && !ware.ends.as_ref().is_some_and(seat) {
+            continue;
+        }
+        let Some((mut place, item)) = loose(ware, &by) else {
+            continue;
+        };
+        let first = likely.iter().position(|likely| *likely == item.key);
+        if let Some(at) = first {
+            place = ([false; 10], 0, at, place.3, place.4, 0);
+        }
+        let package = first.map_or(SHELF, |_| LIKELY);
+        let heap = heaps.entry(package).or_insert_with(|| heap(package));
+        heap.items.push((place, item));
     }
     if !query.blank() && matches!(wish, Wish::Any) {
         let lost = rack.lost.iter().filter_map(|ware| {

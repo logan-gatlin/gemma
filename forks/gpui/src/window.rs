@@ -1229,7 +1229,7 @@ impl Frame {
 const MAX_INACTIVE_IMAGE_ATLAS_BYTES: usize = 64 * 1024 * 1024;
 
 struct ResidentImageTile {
-    texture_id: AtlasTextureId,
+    tile: AtlasTile,
     bytes: usize,
     last_used_frame: u64,
     evict_when_inactive: bool,
@@ -1264,7 +1264,7 @@ impl WindowImageAtlasCache {
         &mut self,
         data: &Arc<RenderImage>,
         frame_index: usize,
-        texture_id: AtlasTextureId,
+        tile: AtlasTile,
         bytes: usize,
     ) {
         let params = RenderImageParams {
@@ -1280,12 +1280,18 @@ impl WindowImageAtlasCache {
         self.resident_tiles.insert(
             params,
             ResidentImageTile {
-                texture_id,
+                tile,
                 bytes,
                 last_used_frame: self.frame_counter,
                 evict_when_inactive,
             },
         );
+    }
+
+    fn holds(&self, params: &RenderImageParams, tile: AtlasTile) -> bool {
+        self.resident_tiles
+            .get(params)
+            .is_some_and(|resident| resident.tile == tile)
     }
 
     fn request_drop(
@@ -1349,7 +1355,7 @@ impl WindowImageAtlasCache {
         if has_inactive {
             let mut texture_groups = FxHashMap::<AtlasTextureId, InactiveTextureGroup>::default();
             for (params, tile) in &self.resident_tiles {
-                let group = texture_groups.entry(tile.texture_id).or_default();
+                let group = texture_groups.entry(tile.tile.texture_id).or_default();
                 if tile.last_used_frame == current_frame {
                     group.has_active = true;
                 } else {
@@ -5354,11 +5360,16 @@ impl Window {
                 size: size(px(2e6), px(2e6)),
             },
         };
+        let painted_images = self.next_frame.painted_images.len();
         self.content_mask_stack.push(everywhere);
         f(self);
         self.content_mask_stack.pop();
         let scene = std::mem::replace(&mut self.next_frame.scene, scene);
+        let resident_tiles = &self.image_atlas_cache.resident_tiles;
+        let images = self.next_frame.painted_images.drain(painted_images..);
+        let images = images.filter_map(|params| Some((params, resident_tiles.get(&params)?.tile)));
         crate::Recording {
+            images: images.collect(),
             scene: Rc::new(crate::scene::RecordedScene::new(scene)),
             glyph_generation: self.glyph_cache.generation,
             opacity: self.element_opacity(),
@@ -5368,11 +5379,15 @@ impl Window {
     pub fn paint_recording(&mut self, recording: &crate::Recording, by: Point<Pixels>) -> bool {
         self.invalidator.debug_assert_paint();
 
+        let mut images = recording.images.iter();
         if recording.glyph_generation != self.glyph_cache.generation
             || recording.opacity.to_bits() != self.element_opacity().to_bits()
+            || !images.all(|(params, tile)| self.image_atlas_cache.holds(params, *tile))
         {
             return false;
         }
+        let images = recording.images.iter().map(|(params, _)| *params);
+        self.next_frame.painted_images.extend(images);
 
         let content_mask = self.snapped_content_mask();
         let by = by
@@ -5976,19 +5991,22 @@ impl Window {
         };
         let content_mask = self.snapped_content_mask();
         let opacity = self.element_opacity();
-        for (part, transformation, color) in pieces {
+        let sprites = pieces.into_iter().map(|(part, transformation, color)| {
             let mut tile = tile;
             tile.bounds = part + tile.bounds.origin;
-            self.next_frame.scene.insert_primitive(MonochromeSprite {
-                order: 0,
+            MonochromeSprite {
+                order: 1,
                 animation: SpriteAnimationId::NONE,
                 bounds: part.map(Into::into),
                 content_mask,
                 color: color.opacity(opacity),
                 tile,
                 transformation,
-            });
-        }
+            }
+        });
+        self.next_frame
+            .scene
+            .insert_layer_of_sprites(sprites.collect(), content_mask);
         Ok(())
     }
 
@@ -6051,7 +6069,7 @@ impl Window {
 
         self.next_frame.painted_images.push(params);
         self.image_atlas_cache
-            .record_painted(&data, frame_index, tile.texture_id, frame_bytes);
+            .record_painted(&data, frame_index, tile, frame_bytes);
 
         let visible_bounds_snapped = self.snap_bounds(visible_bounds);
 
@@ -12199,13 +12217,13 @@ mod tests {
         let tile_a = atlas
             .insert_image_on_texture(params_a, 0)
             .expect("tile a inserted");
-        cache.record_painted(&image_a, 0, tile_a.texture_id, 8 * 8 * 4);
+        cache.record_painted(&image_a, 0, tile_a, 8 * 8 * 4);
         cache.finish_frame(&atlas, &[params_a]);
 
         let tile_b = atlas
             .insert_image_on_texture(params_b, 1)
             .expect("tile b inserted");
-        cache.record_painted(&image_b, 0, tile_b.texture_id, 8 * 8 * 4);
+        cache.record_painted(&image_b, 0, tile_b, 8 * 8 * 4);
         cache.finish_frame(&atlas, &[params_b]);
 
         assert!(atlas.contains(&AtlasKey::from(params_a)));

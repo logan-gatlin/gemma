@@ -162,11 +162,17 @@ impl Trail {
         width: 0.,
     };
 
-    fn at(&self, distance: f32) -> Pos {
-        let next = self.points.partition_point(|point| point.0 <= distance);
-        let next = next.clamp(1, self.points.len() - 1);
-        let ((start, from), (end, to)) = (self.points[next - 1], self.points[next]);
-        from + (to - from) * ((distance - start) / (end - start))
+    fn walk(&self) -> impl FnMut(f32) -> Pos {
+        let mut ahead = &self.points[..];
+        move |distance| {
+            while let [_, (end, _), _, ..] = ahead
+                && *end <= distance
+            {
+                ahead = &ahead[1..];
+            }
+            let ((start, from), (end, to)) = (ahead[0], ahead[1]);
+            from + (to - from) * ((distance - start) / (end - start))
+        }
     }
 }
 
@@ -286,22 +292,30 @@ impl Flow {
 
     pub fn paint(lights: &[(Self, Rc<Trail>)], origin: Pos, window: &mut Window) {
         let [length, width] = Self::MASK.map(gpui::DevicePixels);
-        let density = window.scale_factor();
+        let (density, room) = (window.scale_factor(), window.content_mask().bounds);
         let mut pieces = vec![];
         for (flow, trail) in lights {
-            flow.pieces(trail, origin, density, &mut pieces);
+            flow.pieces(trail, origin, room, density, &mut pieces);
         }
         let painted = window.paint_mask("light".into(), size(length, width), Self::mask, pieces);
         debug_assert!(painted.is_ok());
     }
 
-    fn pieces(self, trail: &Trail, origin: Pos, density: f32, pieces: &mut Vec<Piece>) {
+    fn pieces(
+        self,
+        trail: &Trail,
+        origin: Pos,
+        room: Bounds<Pixels>,
+        density: f32,
+        pieces: &mut Vec<Piece>,
+    ) {
         let Some((_, end)) = trail.shown.last().filter(|_| trail.points.len() > 1) else {
             return;
         };
         let [length, width] = Self::MASK.map(|side| side as f32);
         let reach = (7. / trail.scale.sqrt()).min(Self::NOSE / 3.);
         let grain = 2. * reach / length;
+        let room = room.dilate(px(reach * trail.scale + trail.width));
         let (along, across) = (grain * trail.scale * density, trail.width * density / width);
         let steps = -(Self::TAIL / reach) as i32..=(Self::NOSE / reach) as i32;
         let lights = steps.map(|n| {
@@ -310,7 +324,8 @@ impl Flow {
             tint.a = Self::shape(place) * Self::INK;
             (place, tint)
         });
-        let lights: Vec<_> = lights.collect();
+        let lights: Vec<_> = lights.filter(|(_, tint)| tint.a > 0.).collect();
+        let mut walk = trail.walk();
         for turn in -1.. {
             let middle = self.phase + turn as f32 * Self::PERIOD;
             if middle - Self::TAIL > *end {
@@ -324,8 +339,12 @@ impl Flow {
                 if shown.peek().is_none() {
                     continue;
                 }
-                let [before, at, after] = [-0.5, 0., 0.5].map(|by| trail.at(place + by * reach));
-                let at = (origin + (before + after + at * 2.) * 0.25) * density;
+                let [before, at, after] = [-0.5, 0., 0.5].map(|by| walk(place + by * reach));
+                let at = origin + (before + after + at * 2.) * 0.25;
+                if !room.contains(&at) {
+                    continue;
+                }
+                let at = at * density;
                 let way = after - before;
                 let way = way / way.magnitude() as f32;
                 let [x, y] = [way.x, way.y].map(f32::from);
@@ -805,7 +824,7 @@ mod tests {
                 let trail = path.trail(&[]);
                 assert_eq!(trail.shown, [(0., path.length())]);
                 for i in 0..path.length() as i32 {
-                    let (from, to) = (trail.at(i as f32), trail.at(i as f32 + 1.));
+                    let (from, to) = (trail.walk()(i as f32), trail.walk()(i as f32 + 1.));
                     assert!(path.hit_distance(to, 0.01 * scale).is_some());
                     let moved = ((to - from) / scale).magnitude() as f32;
                     assert!((0.9..1.01).contains(&moved));
@@ -825,7 +844,7 @@ mod tests {
         let trail = under.trail(&over);
         for i in 0..under.length() as i32 {
             let at = i as f32;
-            let distance = |path: &WirePath| path.hit_distance(trail.at(at), 1000.).unwrap();
+            let distance = |path: &WirePath| path.hit_distance(trail.walk()(at), 1000.).unwrap();
             let clear = over.iter().map(|path| distance(path) - path.shade());
             let clear = clear.fold(f32::INFINITY, f32::min);
             let shown = trail

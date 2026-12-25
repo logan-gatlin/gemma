@@ -494,10 +494,13 @@ pub(super) struct Print {
     bounds: Bounds<Pixels>,
     sheet: Sheet,
     tape: RefCell<Option<(Tape, Pos, f32)>>,
+    turns: Cell<(Pose, u8)>,
     cost: Cell<Duration>,
 }
 
 impl Print {
+    const REST: u8 = 8;
+
     pub(super) fn new(
         room: gpui::Size<Pixels>,
         window: &mut Window,
@@ -529,8 +532,13 @@ impl Print {
             bounds: sheet.reach(),
             sheet,
             tape: RefCell::default(),
+            turns: Cell::new((Pose::STILL, 0)),
             cost: Cell::default(),
         }
+    }
+
+    fn rests(&self, pose: Pose) -> bool {
+        self.turns.get() == (pose, Self::REST)
     }
 
     pub(super) fn cost(&self) -> Duration {
@@ -547,6 +555,9 @@ impl Print {
     }
 
     pub(super) fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
+        let (last, turns) = self.turns.get();
+        let turns = if last == pose { turns + 1 } else { 0 };
+        self.turns.set((pose, turns.min(Self::REST)));
         let corner = corner + pose.shift;
         let bounds = Bounds::new(
             corner + self.bounds.origin * pose.scale,
@@ -582,6 +593,71 @@ impl Print {
             }
         }
         self.sheet.paint(corner, pose, window, cx);
+    }
+}
+
+pub(super) type Placed = (Rc<Print>, Pos, Pose);
+
+struct Pile {
+    prints: Vec<Placed>,
+    tape: Option<gpui::Recording>,
+    seen: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Piles(Vec<Pile>);
+
+impl Piles {
+    const LEAST: usize = 8;
+
+    pub(super) fn turn(&mut self) {
+        self.0.retain_mut(|pile| std::mem::take(&mut pile.seen));
+    }
+
+    pub(super) fn paint(&mut self, prints: &[Placed], window: &mut Window, cx: &mut App) {
+        let rests = |(print, _, pose): &Placed| print.rests(*pose);
+        for run in prints.chunk_by(|a, b| rests(a) && rests(b)) {
+            if run.len() < Self::LEAST || !self.play(run, window, cx) {
+                Self::lay(run, window, cx);
+            }
+        }
+    }
+
+    fn lay(run: &[Placed], window: &mut Window, cx: &mut App) {
+        for (print, corner, pose) in run {
+            print.paint(*corner, *pose, window, cx);
+        }
+    }
+
+    fn play(&mut self, run: &[Placed], window: &mut Window, cx: &mut App) -> bool {
+        let pixels = window.scale_factor();
+        let moved = |(old, new): (&Placed, &Placed)| {
+            (new.1 - old.1).map(|v| (f32::from(v) * pixels).round() as i32)
+        };
+        let same = |pile: &&mut Pile| {
+            let mut pairs = pile.prints.iter().zip(run);
+            let by = pairs.clone().next().map(moved);
+            pile.prints.len() == run.len()
+                && pairs.all(|(old, new)| {
+                    Rc::ptr_eq(&old.0, &new.0) && old.2 == new.2 && Some(moved((old, new))) == by
+                })
+        };
+        let Some(pile) = self.0.iter_mut().find(same) else {
+            self.0.push(Pile {
+                prints: run.to_vec(),
+                tape: None,
+                seen: true,
+            });
+            return false;
+        };
+        pile.seen = true;
+        let tape = (pile.tape)
+            .get_or_insert_with(|| window.record(|window| Self::lay(&pile.prints, window, cx)));
+        let played = window.paint_recording(tape, run[0].1 - pile.prints[0].1);
+        if !played {
+            pile.tape = None;
+        }
+        played
     }
 }
 

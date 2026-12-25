@@ -137,7 +137,7 @@ impl Editor {
         let opening = data.layout.window();
         let glimpse = self.look_into(group, troubles);
         let shift = opening.origin * scale;
-        let quiet = self.drag.is_none() && self.wire_source.is_none();
+        let quiet = self.drag.is_none() && self.wire_source.is_none() && self.popup.is_none();
         cards::place(div(), scaled(opening, scale))
             .rounded(u(CONTROL_RADIUS))
             .bg(ramp(0x5e686b, 0xffffff))

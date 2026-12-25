@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
-    NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size, TimedTransformation,
-    bounds_tree::BoundsTree,
+    NativeViewId, Path, PathTiles, Pixels, Point, Radians, RenderImageParams, ScaledPixels, Size,
+    TimedTransformation, bounds_tree::BoundsTree,
 };
 use smallvec::SmallVec;
 use std::{
@@ -337,50 +337,45 @@ impl Scene {
         content_mask: ContentMask<ScaledPixels>,
     ) {
         let scene = &recording.scene;
-        let Some((bounds, max_kind, max_shared_kind)) =
-            recording.layer.filter(|_| self.layer_stack.is_empty())
-        else {
+        let Some(stack) = recording.stack.filter(|_| self.layer_stack.is_empty()) else {
             return self.replay_moved(0..scene.len(), scene, Some((by, content_mask)));
         };
-        let full = bounds + by;
+        let full = stack.bounds + by;
         let bounds = full.intersect(&content_mask.bounds);
         if bounds.is_empty() {
             return;
         }
-        let order = self
-            .primitive_bounds
-            .insert(bounds, max_kind, max_shared_kind);
+        let lowest = self.primitive_bounds.insert_stack(
+            bounds,
+            stack.depth,
+            stack.max_kind,
+            stack.max_shared_kind,
+        );
+        let below = lowest - 1;
         let whole = full.is_contained_within(&content_mask.bounds);
         macro_rules! insert {
-            ($($list:ident: $kind:ident),*) => {
+            ($($list:ident),*) => {
                 $(
-                    if whole {
-                        self.$list.extend(scene.$list.iter().map(|shape| {
-                            let mut shape = shape.clone();
-                            shape.shift(by);
-                            shape.order = order;
-                            shape
-                        }));
-                    } else {
-                        for shape in &scene.$list {
-                            let mut primitive = Primitive::$kind(shape.clone());
-                            primitive.translate(by, &content_mask);
-                            if !primitive.clipped_bounds().is_empty() {
-                                self.push_primitive(primitive, order);
-                            }
+                    self.$list.extend(scene.$list.iter().map(|shape| {
+                        let mut shape = shape.clone();
+                        let mask = shape.shift(by);
+                        if !whole {
+                            mask.bounds = mask.bounds.intersect(&content_mask.bounds);
                         }
-                    }
+                        shape.order += below;
+                        shape
+                    }));
                 )*
             };
         }
         insert!(
-            shadows: Shadow,
-            quads: Quad,
-            paths: Path,
-            underlines: Underline,
-            monochrome_sprites: MonochromeSprite,
-            subpixel_sprites: SubpixelSprite,
-            polychrome_sprites: PolychromeSprite
+            shadows,
+            quads,
+            paths,
+            underlines,
+            monochrome_sprites,
+            subpixel_sprites,
+            polychrome_sprites
         );
         self.paint_operations.push(PaintOperation::Recording(
             recording.clone(),
@@ -389,12 +384,52 @@ impl Scene {
         ));
     }
 
+    /// Inserts sprites above all that was painted within `content_mask`.
+    pub(crate) fn insert_layer_of_sprites(
+        &mut self,
+        sprites: Vec<MonochromeSprite>,
+        content_mask: ContentMask<ScaledPixels>,
+    ) {
+        if sprites.is_empty() || !self.layer_stack.is_empty() {
+            for sprite in sprites {
+                self.insert_primitive(sprite);
+            }
+            return;
+        }
+        let recording = RecordedScene {
+            stack: Some(Stack {
+                bounds: content_mask.bounds,
+                depth: 1,
+                max_kind: PrimitiveKind::MonochromeSprite,
+                max_shared_kind: PrimitiveKind::MonochromeSprite.max_shared_kind(),
+            }),
+            scene: Scene {
+                monochrome_sprites: sprites,
+                ..Self::default()
+            },
+        };
+        self.insert_recording(&Rc::new(recording), Point::default(), content_mask);
+    }
+
     pub fn finish(&mut self) {
+        self.sort();
+        self.keep_first_painted_native_views();
+
+        // Sorting moved the sprites, so animations learn where theirs ended up.
+        if !self.animations.is_empty() {
+            for (index, sprite) in self.monochrome_sprites.iter().enumerate() {
+                if let Some(animation) = self.animations.get_mut(sprite.animation.0 as usize) {
+                    animation.sprite_index = index;
+                }
+            }
+        }
+    }
+
+    fn sort(&mut self) {
         debug_assert!(self.layer_stack.is_empty(), "unbalanced scene layers");
         sort_in_runs(&mut self.shadows, |shadow| (shadow.order, 0));
         sort_in_runs(&mut self.quads, |quad| (quad.order, 0));
         self.paths.sort_by_key(|path| path.order);
-        self.make_room_for_paths();
         sort_in_runs(&mut self.underlines, |underline| (underline.order, 0));
         sort_in_runs(&mut self.monochrome_sprites, |sprite| {
             (sprite.order, sprite.tile.texture_id.index)
@@ -408,27 +443,41 @@ impl Scene {
         self.surfaces.sort_by_key(|surface| surface.order);
         self.native_views
             .sort_by_key(|native_view| native_view.order);
-        self.keep_first_painted_native_views();
-
-        // Sorting moved the sprites, so animations learn where theirs ended up.
-        if !self.animations.is_empty() {
-            for (index, sprite) in self.monochrome_sprites.iter().enumerate() {
-                if let Some(animation) = self.animations.get_mut(sprite.animation.0 as usize) {
-                    animation.sprite_index = index;
-                }
-            }
-        }
     }
 
-    fn make_room_for_paths(&mut self) {
-        let sizes = self
-            .paths
-            .iter()
-            .map(|path| [path.tiles.curves().len(), path.tiles.tiles().len()]);
-        let room = sizes.fold([0; 2], |sum, size| [sum[0] + size[0], sum[1] + size[1]]);
-        if let Some(first) = self.paths.first_mut() {
-            first.room = room;
+    /// `None` if the scene can only be replayed step by step.
+    fn stack(&self) -> Option<Stack> {
+        if !(self.animations.is_empty() && self.surfaces.is_empty() && self.native_views.is_empty())
+        {
+            return None;
         }
+        let (bounds, depth) = self.primitive_bounds.whole()?;
+        let kinds = [
+            (self.shadows.is_empty(), PrimitiveKind::Shadow),
+            (self.quads.is_empty(), PrimitiveKind::Quad),
+            (self.paths.is_empty(), PrimitiveKind::Path),
+            (self.underlines.is_empty(), PrimitiveKind::Underline),
+            (
+                self.monochrome_sprites.is_empty(),
+                PrimitiveKind::MonochromeSprite,
+            ),
+            (
+                self.subpixel_sprites.is_empty(),
+                PrimitiveKind::SubpixelSprite,
+            ),
+            (
+                self.polychrome_sprites.is_empty(),
+                PrimitiveKind::PolychromeSprite,
+            ),
+        ];
+        let kinds = kinds.into_iter().filter(|(absent, _)| !absent);
+        let kinds = kinds.map(|(_, kind)| kind);
+        Some(Stack {
+            bounds,
+            depth,
+            max_kind: kinds.clone().max()?,
+            max_shared_kind: kinds.map(PrimitiveKind::max_shared_kind).min()?,
+        })
     }
 
     /// Drops every occurrence of a native view but the one painted first,
@@ -561,44 +610,30 @@ impl PrimitiveKind {
 
 pub struct Recording {
     pub(crate) scene: Rc<RecordedScene>,
+    pub(crate) images: Vec<(RenderImageParams, AtlasTile)>,
     pub(crate) glyph_generation: usize,
     pub(crate) opacity: f32,
 }
 
 pub(crate) struct RecordedScene {
     scene: Scene,
-    layer: Option<(Bounds<ScaledPixels>, PrimitiveKind, PrimitiveKind)>,
+    stack: Option<Stack>,
+}
+
+/// What a recorded scene takes up in the drawing order of another scene.
+#[derive(Clone, Copy)]
+struct Stack {
+    bounds: Bounds<ScaledPixels>,
+    depth: u32,
+    max_kind: PrimitiveKind,
+    max_shared_kind: PrimitiveKind,
 }
 
 impl RecordedScene {
-    pub(crate) fn new(scene: Scene) -> Self {
-        let layer = match &scene.paint_operations[..] {
-            [
-                PaintOperation::StartLayer,
-                primitives @ ..,
-                PaintOperation::EndLayer,
-            ] if scene.animations.is_empty()
-                && scene.surfaces.is_empty()
-                && scene.native_views.is_empty() =>
-            {
-                primitives
-                    .iter()
-                    .map(|operation| match operation {
-                        PaintOperation::Primitive(primitive) => {
-                            let kind = primitive.kind();
-                            Some((primitive.clipped_bounds(), kind, kind.max_shared_kind()))
-                        }
-                        _ => None,
-                    })
-                    .reduce(|a, b| {
-                        let ((a, a_kind, a_shared), (b, b_kind, b_shared)) = (a?, b?);
-                        Some((a.join(&b), a_kind.max(b_kind), a_shared.min(b_shared)))
-                    })
-                    .flatten()
-            }
-            _ => None,
-        };
-        Self { scene, layer }
+    pub(crate) fn new(mut scene: Scene) -> Self {
+        scene.sort();
+        let stack = scene.stack();
+        Self { scene, stack }
     }
 }
 
@@ -1406,6 +1441,8 @@ pub struct PathPaint {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Background,
+    /// How far the path's tiles and curves are moved from where they were binned.
+    pub offset: Point<f32>,
     pub even_odd: PaddedBool32,
     pub pad: u32, // align to 8 bytes
 }
@@ -1432,8 +1469,6 @@ pub struct PaintedPath {
     bounds: Bounds<ScaledPixels>,
     tiles: Rc<PathTiles>,
     paint: PathPaint,
-    offset: Point<f32>,
-    room: [usize; 2],
 }
 
 #[expect(missing_docs)]
@@ -1452,6 +1487,7 @@ impl PaintedPath {
             bounds: tiles.bounds(),
             content_mask,
             color,
+            offset: Point::default(),
             even_odd: path.even_odd().into(),
             pad: 0,
         };
@@ -1460,13 +1496,11 @@ impl PaintedPath {
             bounds: tiles.painted_bounds(),
             tiles: Rc::new(tiles),
             paint,
-            offset: Point::default(),
-            room: [0; 2],
         }
     }
 
     fn shift(&mut self, by: Point<ScaledPixels>) -> &mut ContentMask<ScaledPixels> {
-        self.offset += crate::point(by.x.0, by.y.0);
+        self.paint.offset += crate::point(by.x.0, by.y.0);
         self.bounds.origin += by;
         self.paint.bounds.origin += by;
         self.paint.content_mask.bounds.origin += by;
@@ -1477,31 +1511,32 @@ impl PaintedPath {
         self.tiles.tiles().len()
     }
 
-    pub fn append_to(
-        &self,
-        paints: &mut Vec<PathPaint>,
-        curves: &mut Vec<PathCurve>,
-        tiles: &mut Vec<PathTile>,
-    ) {
-        let paint_index = paints.len() as u32;
-        let curve_start = curves.len() as u32;
+    pub fn curve_count(&self) -> usize {
+        self.tiles.curves().len()
+    }
+
+    /// Whether `edition` holds the path's curves.
+    pub fn is_put(&self, edition: u64) -> bool {
+        self.tiles.place.get().0 == edition
+    }
+
+    /// Adds the path's curves unless they are in `edition`, which already holds
+    /// `start` curves.
+    pub fn put_curves(&self, edition: u64, start: usize, curves: &mut Vec<PathCurve>) {
+        if !self.is_put(edition) {
+            let place = (start + curves.len()) as u32;
+            self.tiles.place.set((edition, place));
+            curves.extend_from_slice(self.tiles.curves());
+        }
+    }
+
+    pub fn append_to(&self, paints: &mut Vec<PathPaint>, tiles: &mut Vec<PathTile>) {
+        let paint = paints.len() as u32;
+        let (_, curve_start) = self.tiles.place.get();
         paints.push(self.paint);
-        curves.reserve(self.room[0]);
-        tiles.reserve(self.room[1]);
-        let offset = self.offset;
-        curves.extend(self.tiles.curves().iter().map(|curve| PathCurve {
-            p0: curve.p0 + offset,
-            p1: curve.p1 + offset,
-            ..*curve
-        }));
         tiles.extend(self.tiles.tiles().iter().map(|tile| PathTile {
-            paint: paint_index,
+            paint,
             curve_start: curve_start + tile.curve_start,
-            top_left: tile.top_left + offset,
-            bottom_right: tile.bottom_right + offset,
-            reference: tile.reference + offset,
-            curves_top_left: tile.curves_top_left + offset,
-            curves_bottom_right: tile.curves_bottom_right + offset,
             ..*tile
         }));
     }
@@ -1627,6 +1662,31 @@ mod tests {
         scene.insert_primitive(quad(5.));
         scene.pop_layer();
         assert_eq!(batch_labels(&mut scene), ["underlines (1)", "quads (1)"]);
+    }
+
+    #[test]
+    fn a_recording_is_drawn_with_all_its_layers_between_what_is_painted_before_and_after_it() {
+        let mut recorded = Scene::default();
+        recorded.push_layer();
+        recorded.insert_primitive(quad(0.));
+        recorded.pop_layer();
+        recorded.push_layer();
+        recorded.insert_primitive(underline(5.));
+        recorded.pop_layer();
+        let recorded = Rc::new(RecordedScene::new(recorded));
+
+        let mut scene = Scene::default();
+        scene.insert_primitive(underline(20.));
+        let everywhere = ContentMask {
+            bounds: square(0.).dilate(ScaledPixels(100.)),
+        };
+        let by = point(ScaledPixels(20.), ScaledPixels(0.));
+        scene.insert_recording(&recorded, by, everywhere);
+        scene.insert_primitive(quad(28.));
+        assert_eq!(
+            batch_labels(&mut scene),
+            ["underlines (1)", "quads (1)", "underlines (1)", "quads (1)"]
+        );
     }
 
     #[test]

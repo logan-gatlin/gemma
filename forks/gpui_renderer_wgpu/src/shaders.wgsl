@@ -81,11 +81,10 @@ fn apply_contrast_and_gamma_correction3(sample: vec3<f32>, color: vec3<f32>, enh
 struct GlobalParams {
     viewport_size: vec2<f32>,
     path_paint_base: u32,
-    path_curve_base: u32,
     depth_scale: f32,
     quad_count: u32,
     premultiplied_alpha: u32,
-    pad: u32,
+    pad: vec2<u32>,
 }
 
 struct GammaParams {
@@ -1165,6 +1164,7 @@ struct PathPaint {
     bounds: Bounds,
     content_mask: Bounds,
     color: Background,
+    offset: vec2<f32>,
     even_odd: u32,
     pad: u32,
 }
@@ -1186,8 +1186,8 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
 
     let mask_top_left = paint.content_mask.origin;
     let mask_bottom_right = paint.content_mask.origin + paint.content_mask.size;
-    let top_left = clamp(tile.top_left, mask_top_left, mask_bottom_right);
-    let bottom_right = clamp(tile.bottom_right, top_left, mask_bottom_right);
+    let top_left = clamp(tile.top_left + paint.offset, mask_top_left, mask_bottom_right);
+    let bottom_right = clamp(tile.bottom_right + paint.offset, top_left, mask_bottom_right);
     let position = vec2<f32>(
         select(top_left.x, bottom_right.x, (vertex_id & 1u) != 0u),
         select(top_left.y, bottom_right.y, (vertex_id & 2u) != 0u),
@@ -1196,7 +1196,7 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
     var out = PathTileVarying();
     out.position = to_device_position_impl(position);
     out.tile_id = instance_id;
-    out.curve_box = vec4<f32>(tile.curves_top_left, tile.curves_bottom_right);
+    out.curve_box = vec4<f32>(tile.curves_top_left + paint.offset, tile.curves_bottom_right + paint.offset);
     let background = prepare_background(paint.color);
     out.background_color0 = background.color0;
     out.background_color1 = background.color1;
@@ -1268,13 +1268,14 @@ fn correct_for_endpoint(endpoint: vec2<f32>, step: f32, reference: vec2<f32>, ce
 
 @fragment
 fn fs_path_tile(input: PathTileVarying) -> @location(0) vec4<f32> {
-    let center = floor(input.position.xy) + 0.5;
+    let pixel = floor(input.position.xy) + 0.5;
     if (input.background_tag == 0u
-        && (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
+        && (any(pixel < input.curve_box.xy) || any(pixel > input.curve_box.zw))) {
         return blend_color(input.background_color0, 1.0);
     }
     let tile = load_path_tile(input.tile_id);
     let paint = load_path_paint(tile.paint);
+    let center = pixel - paint.offset;
 
     var winding = vec2<f32>(f32(tile.backdrop));
     var weight = vec2<f32>(0.0);
