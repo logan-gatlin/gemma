@@ -247,9 +247,6 @@ impl Editor {
                     }
                     DraftEvent::Copy(owner, at) => {
                         let card = draft.read(cx).card.clone();
-                        this.authoring.draft = None;
-                        this.open_packages(window, cx);
-                        this.show_package(Some(owner.clone()), cx);
                         let want = packages::Want::Copy;
                         this.name_package(want, owner.clone(), card, *at, window, cx);
                     }

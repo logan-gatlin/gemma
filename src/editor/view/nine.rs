@@ -333,7 +333,7 @@ impl Editor {
         let flower = self.painted_stems(choices.stems()).children(flowers);
         let worn = nine.iter().flatten().filter_map(Choice::photo);
         let worn: Vec<_> = worn.cloned().collect();
-        self.develop_photos(&worn, self.photo_room(window), cx);
+        self.develop_photos(&worn, self.photo_room(), cx);
         let told = mark.filter(|at| moved || *at != HUB);
         let form = Form::of(&nine);
         let hint = told.and_then(|at| nine[at].as_ref()).and_then(|choice| {

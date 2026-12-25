@@ -162,6 +162,12 @@ impl Editor {
             .line_height(px(text.line))
             .when(broken, |s| s.child(dot(ORANGE)))
             .child(one_line(div()).child(item.name.clone()))
+            .children(item.origin.clone().map(|origin| {
+                one_line(div())
+                    .font_weight(FontWeight::NORMAL)
+                    .opacity(0.6)
+                    .child(origin)
+            }))
     }
 
     fn board_head(&self, mark: Mark, space: &Space) -> Div {

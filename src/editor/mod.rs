@@ -925,6 +925,7 @@ impl Editor {
         let mut dissolved = Vec::new();
         let mut fresh = false;
         let mut grouped = None;
+        let mut split = None;
         let mut named = None;
         if let Reply::Edited(Edited {
             snapshot,
@@ -938,6 +939,9 @@ impl Editor {
         }) = &reply
         {
             fresh = added.is_some();
+            if let Some((id, _)) = added {
+                split = Some((id.clone(), self.worker.snapshot.graph.connections.clone()));
+            }
             self.follow_ports(&snapshot.graph);
             if restored.is_none() && landing.is_none() {
                 self.cable_edit(snapshot, error.is_none());
@@ -1074,6 +1078,9 @@ impl Editor {
         }
         if let Some(fitted) = fitted {
             self.settle_fit(*fitted);
+        }
+        if let Some((id, former)) = split {
+            self.make_room(&id, &former);
         }
         if let Some((step, _)) = made {
             self.history.looked(step, camera, self.destination());

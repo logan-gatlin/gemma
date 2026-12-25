@@ -8,11 +8,9 @@ use super::{
 pub(super) enum Tool {
     Find,
     Replace,
-    GoTo,
 }
 
 pub(super) struct Search {
-    kind: Tool,
     query: Entity<InputState>,
     replacement: Option<Entity<InputState>>,
 }
@@ -20,11 +18,7 @@ pub(super) struct Search {
 impl Search {
     pub(super) fn focused(&self, window: &Window, cx: &App) -> Option<Tool> {
         if self.query.focus_handle(cx).is_focused(window) {
-            Some(if self.kind == Tool::GoTo {
-                Tool::GoTo
-            } else {
-                Tool::Find
-            })
+            Some(Tool::Find)
         } else if self
             .replacement
             .as_ref()
@@ -72,45 +66,31 @@ impl Draft {
         self.buffer.marked = None;
         self.drag = None;
         self.find_origin = self.buffer.selection;
-        let mut value = String::new();
-        if kind != Tool::GoTo && self.tool.as_ref().is_some_and(|t| t.kind != Tool::GoTo) {
-            value = self.last_find.clone();
-        } else if kind != Tool::GoTo {
-            let selected = self.buffer.selected();
-            value = if selected.is_empty() || selected.contains(['\r', '\n']) {
-                self.last_find.clone()
-            } else {
-                selected
-            };
-        }
+        let selected = self.buffer.selected();
+        let plain = !selected.is_empty() && !selected.contains(['\r', '\n']);
+        let value = if plain && self.tool.is_none() {
+            selected
+        } else {
+            self.last_find.clone()
+        };
 
         let query = cx.new(|cx| line_input(window, cx).default_value(value.clone()));
         cx.subscribe(&query, move |this, query, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                if kind != Tool::GoTo {
-                    this.last_find = query.read(cx).value().to_string();
-                    this.search();
-                }
+                this.last_find = query.read(cx).value().to_string();
+                this.search();
                 cx.notify();
             }
         })
         .detach();
-        if kind != Tool::GoTo {
-            self.last_find = value;
-            self.search();
-        } else {
-            self.matches.clear();
-        }
+        self.last_find = value;
+        self.search();
         let replacement = (kind == Tool::Replace).then(|| cx.new(|cx| line_input(window, cx)));
         query.update(cx, |input, cx| {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
-        self.tool = Some(Search {
-            kind,
-            query,
-            replacement,
-        });
+        self.tool = Some(Search { query, replacement });
         cx.notify();
     }
 
@@ -137,7 +117,7 @@ impl Draft {
     }
 
     pub(super) fn refresh_matches(&mut self) {
-        if self.tool.as_ref().is_some_and(|t| t.kind != Tool::GoTo) {
+        if self.tool.is_some() {
             self.find_origin = self.buffer.selection;
             self.matches = find(&self.buffer, &self.last_find);
         }
@@ -149,15 +129,6 @@ impl Draft {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(tool) = &self.tool
-            && tool.kind == Tool::GoTo
-        {
-            if let Some(offset) = self.buffer.go_to(&tool.query.read(cx).value()) {
-                self.buffer.move_to(offset, false);
-                self.close_tool(window, cx);
-            }
-            return;
-        }
         if self.last_find.is_empty() {
             if self.tool.is_none() {
                 self.open_tool(Tool::Find, window, cx);
@@ -169,7 +140,7 @@ impl Draft {
             self.matches = find(&self.buffer, &self.last_find);
         }
         if self.matches.is_empty() {
-            return;
+            return self.go_to_line(window, cx);
         }
         let range = self.buffer.selection.range();
         let index = if previous {
@@ -185,6 +156,15 @@ impl Draft {
             self.matches.clear();
         }
         self.interact(false, cx);
+    }
+
+    fn go_to_line(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tool.is_some()
+            && let Some(offset) = self.buffer.go_to(&self.last_find)
+        {
+            self.buffer.move_to(offset, false);
+            self.close_tool(window, cx);
+        }
     }
 
     pub(super) fn replace_match(&mut self, all: bool, cx: &mut Context<Self>) {
@@ -214,15 +194,12 @@ impl Draft {
         let Some(tool) = &self.tool else {
             return vec![];
         };
-        let go = tool.kind == Tool::GoTo;
         let text = tool.query.read(cx).value();
-        let status = if go {
-            let fits = self.buffer.go_to(&text).is_some();
-            (!fits).then(|| format!("1–{}", self.buffer.text.lines_len()))
-        } else if text.is_empty() {
+        let goal = self.buffer.go_to(&text).is_some();
+        let status = if text.is_empty() {
             None
         } else if self.matches.is_empty() {
-            Some("No matches".to_owned())
+            (!goal).then(|| "No matches".to_owned())
         } else {
             let start = self.buffer.selection.range().start;
             let index = self.matches.partition_point(|m| m.start < start);
@@ -239,9 +216,8 @@ impl Draft {
                 .pr(px(ADD_INSET))
                 .gap(px(8.))
         };
-        let hint = if go { "Go to line" } else { "Find" };
-        let field = kit::field(&tool.query, hint, true, cx)
-            .max_w(px(if go { 200. } else { 340. }))
+        let field = kit::field(&tool.query, "Find", true, cx)
+            .max_w(px(340.))
             .children(status.map(|status| said(status).flex_none()));
         let steps = [true, false].map(|previous| {
             let step = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
@@ -250,25 +226,26 @@ impl Draft {
             icon_button(if previous { "up.svg" } else { "down.svg" }, 11., cx, step)
         });
         let replacing = tool.replacement.is_some();
-        let first = line().child(field);
-        let first = if go {
-            first.child(button("Go", CREASE, cx, |this: &mut Self, window, cx| {
-                this.next_result(false, window, cx);
-            }))
-        } else {
-            let swap = self.writable().then(|| {
-                switch(
-                    "Replace",
-                    replacing,
-                    cx,
-                    move |this: &mut Self, window, cx| {
-                        let kind = if replacing { Tool::Find } else { Tool::Replace };
-                        this.open_tool(kind, window, cx);
-                    },
-                )
-            });
-            first.children(steps).children(swap)
-        };
+        let there = goal.then(|| {
+            let name = format!("Line {}", text.trim());
+            button(name, CREASE, cx, Self::go_to_line)
+        });
+        let swap = self.writable().then(|| {
+            switch(
+                "Replace",
+                replacing,
+                cx,
+                move |this: &mut Self, window, cx| {
+                    let kind = if replacing { Tool::Find } else { Tool::Replace };
+                    this.open_tool(kind, window, cx);
+                },
+            )
+        });
+        let first = line()
+            .child(field)
+            .children(steps)
+            .children(there)
+            .children(swap);
         let enter = |line: Div| {
             line.capture_action::<input::Enter>(cx.listener(|this, _, window, cx| {
                 cx.stop_propagation();

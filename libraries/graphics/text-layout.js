@@ -43,7 +43,7 @@ export default {
     <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
   </svg>`,
   inputs: {
-    text: input(string(), null, "The text to set."),
+    text: input(string(), "", "The text to set."),
     position: input(vector(2), [0, 0], "Where the text stands."),
     size: input(number(), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
@@ -70,7 +70,7 @@ export default {
   actions: {
     move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
     resize({ start: { align, weight, square }, inputs, connected, dx, dy, moved }) {
-      const { size, position } = inputs, text = connected.includes("text") ? inputs.text ?? "" : specimen;
+      const { size, position } = inputs, text = inputs.text || (connected.includes("text") ? "" : specimen);
       const [x, y] = corner(typeset({ ...inputs, text, align, weight }), align, position), length = hypot(x, y);
       return length ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
     },
@@ -79,7 +79,7 @@ export default {
     const { config, ports } = context, { align, weight, unit, square } = config;
     const values = Object.fromEntries(measures.map(key => [key, instruments.sample(context, key)])), { position } = values;
     const at = view({ ...sheet, square }), free = key => !ports[key].connected, pins = [];
-    const preview = free("text"), text = preview ? specimen : ports.text.value ?? "";
+    const own = instruments.sample(context, "text") ?? "", preview = free("text") && !own, text = preview ? specimen : own;
     const tone = instruments.sample(context, "color"), ink = tone && rgba(tone);
     const layout = !measures.some(key => values[key] === null) && typeset({ ...values, text, align, weight });
     const sample = preview && layout && ink ? cut(layout, unit, ink) : null;
@@ -100,7 +100,7 @@ export default {
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([
-        ui.readout(ui.input("text")),
+        ui.textLine("text"),
         ui.vector("position", ["X", "Y"], { step: 1 }),
         ui.number("size", { min: 0, step: 10 }),
         ui.number("leading"),

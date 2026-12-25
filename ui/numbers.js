@@ -31,8 +31,10 @@ function drawn(initial, pixels, { step, min, max, unit, integer, room, fine }, l
   if (!pixels) return initial;
   const span = max - min <= 1000 * (step ?? least(0)) ? (max - min) / room : 0, base = span ? step ?? 0 : step ?? least(initial);
   const size = span ? 1.5 * span : Math.abs(initial) / 100, coarse = size > base ? Math.max(base, grain(size)) : base;
-  const pixel = fine * (span || coarse / (integer ? 4 : 2)), by = fine < 1 ? grain(coarse * fine) : coarse;
-  const value = initial + pixels * pixel, stop = 45 * Math.round(value / 45);
+  const rate = span || coarse / (integer ? 4 : 2), pixel = fine * rate, straight = initial + pixels * pixel;
+  const even = span || unit === "°" ? Infinity : Math.max(200 * rate, Math.abs(initial)), beyond = Math.abs(straight) - even;
+  const value = beyond > 0 ? Math.sign(straight) * even * Math.exp(beyond / even) : straight, stop = 45 * Math.round(value / 45);
+  const wide = beyond > 0 ? Math.max(coarse, grain(Math.abs(value) / 200)) : coarse, by = fine < 1 ? grain(wide * fine) : wide;
   if (unit === "°" && stop !== initial && Math.abs(stop - value) < 3 * pixel) return stop;
   return rounded(Math.round(value / by) * by, decimals(by));
 }

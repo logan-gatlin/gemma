@@ -122,14 +122,14 @@ impl Item {
         format!("{kind}\n{}", saved.path.display())
     }
 
-    pub fn saved(ware: &Ware, kind: &str, node: Option<&str>) -> Self {
+    pub fn saved(ware: &Ware, kind: &str) -> Self {
         let saved = &ware.saved;
         Self {
             key: Self::key(kind, saved),
             kind: kind.into(),
             name: saved.name.clone(),
             ware: Some(ware.clone()),
-            origin: node.map(Into::into),
+            origin: None,
         }
     }
 }
@@ -139,11 +139,10 @@ impl Rack {
         let Some((kind, path)) = key.split_once('\n') else {
             return Some(Item::node(key, library.get(key)?));
         };
-        let node = library.get(kind).map(|node| &*node.metadata.name);
         let kept = self.kinds.get(kind).into_iter().flatten();
         let mut wares = kept.chain(&self.groups).chain(&self.lost);
         let ware = wares.find(|ware| ware.saved.path.as_os_str() == path)?;
-        Some(Item::saved(ware, kind, node))
+        Some(Item::saved(ware, kind))
     }
 }
 
@@ -175,25 +174,30 @@ impl Wish<'_> {
             Self::Seat(want) => want.is_remade_by(&node.interface),
             Self::Any => false,
         };
+        let bare = |node: &NodeKind| match self {
+            Self::Seat(want) => want.is_bare_beside(&node.interface),
+            Self::Any => false,
+        };
         let nodes = shelved(library, labels).into_iter();
         let nodes = nodes.filter(|(key, _)| listed(key));
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
                 let last = !(grade.sure() && ends(node));
-                Some(((last, grade, again(node), breadth), key))
+                Some(((last, grade, again(node), breadth), bare(node), key))
             })
             .collect();
-        nodes.sort_by_key(|(place, _)| *place);
-        let sure = nodes.partition_point(|((_, grade, ..), _)| grade.sure());
+        nodes.sort_by_key(|(place, ..)| *place);
+        let sure = nodes.partition_point(|((_, grade, ..), ..)| grade.sure());
         nodes.truncate(sure.max(FEW));
+        nodes.sort_by_key(|((last, ..), bare, _)| (*last, *bare));
         let radio = library.iter().filter(|(key, node)| {
             node.interface.wave().is_some()
                 && listed(key)
                 && matches!(self, Self::Seat(_))
                 && self.seat(node).is_some()
         });
-        let mut nodes: Vec<_> = nodes.into_iter().map(|(_, key)| key).collect();
+        let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
         let second = nodes.len().min(1);
         nodes.splice(second..second, radio.map(|(key, _)| &**key));
         nodes
@@ -281,7 +285,7 @@ pub fn stock(
             } else {
                 query.rank_saved(&ware.saved, &node.metadata.name, false)?
             };
-            let item = Item::saved(ware, key, Some(&node.metadata.name));
+            let item = Item::saved(ware, key);
             Some((place(rank, i + 1), item))
         });
         heap.items.extend(kept);
@@ -290,7 +294,7 @@ pub fn stock(
         let saved = &ware.saved;
         let rank = query.rank_saved(saved, by, true)?;
         let place = (rank, 1, 0, saved.name.to_lowercase(), String::new(), 0);
-        Some((place, Item::saved(ware, "", saved.node.as_deref())))
+        Some((place, Item::saved(ware, "")))
     };
     if matches!(wish, Wish::Any) {
         let own = heaps.entry(SHELF).or_insert_with(|| heap(SHELF));

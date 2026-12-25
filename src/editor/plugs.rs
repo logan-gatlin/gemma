@@ -14,6 +14,7 @@ pub struct Want {
 enum Fit {
     Same,
     Gathers,
+    Each,
     Bends,
     Any,
 }
@@ -23,6 +24,7 @@ pub enum Grade {
     Same,
     Gathers,
     Any,
+    Each,
     SideSame,
     SideGathers,
     Bends,
@@ -39,6 +41,7 @@ impl Grade {
             (Fit::Same, false) => Self::Same,
             (Fit::Gathers, false) => Self::Gathers,
             (Fit::Any, false) => Self::Any,
+            (Fit::Each, false) => Self::Each,
             (Fit::Same, true) => Self::SideSame,
             (Fit::Gathers, true) => Self::SideGathers,
             (Fit::Bends, false) => Self::Bends,
@@ -51,7 +54,7 @@ impl Grade {
     }
 
     pub fn likely(self) -> bool {
-        self.sure() || matches!(self, Self::SideSame | Self::SideGathers)
+        self.sure() || matches!(self, Self::Each | Self::SideSame | Self::SideGathers)
     }
 }
 
@@ -72,6 +75,13 @@ fn item(shape: &Shape) -> Option<&Shape> {
             ..
         } => Some(items),
         _ => None,
+    }
+}
+
+fn core(shape: &Shape) -> &Shape {
+    match shape {
+        Shape::Array { items, .. } => core(items),
+        _ => shape,
     }
 }
 
@@ -134,6 +144,8 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
         Fit::Same
     } else if gathers() {
         Fit::Gathers
+    } else if item(given).is_some_and(|item| related(wanted, item)) {
+        Fit::Each
     } else {
         Fit::Bends
     })
@@ -169,8 +181,21 @@ impl Want {
         self.input && self.is_media() && inputs.any(|input| self.takes(input))
     }
 
+    pub fn is_bare_beside(&self, spec: &Interface) -> bool {
+        let Some(wanted) = (self.onward.as_ref()).or(self.input.then_some(&self.shape)) else {
+            return false;
+        };
+        let bare = |shape: &Shape| matches!(core(shape), Shape::Number);
+        let rich = |given: &Shape| {
+            let kinds = members(given);
+            kinds.into_iter().any(|kind| !bare(kind))
+                && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
+        };
+        members(wanted).into_iter().any(|shape| !bare(shape)) && !spec.outputs.values().any(rich)
+    }
+
     pub fn takes(&self, given: &Shape) -> bool {
-        !matches!(fit(&self.shape, given), None | Some(Fit::Bends))
+        !matches!(fit(&self.shape, given), None | Some(Fit::Bends | Fit::Each))
     }
 
     pub fn between<'a>(
@@ -212,9 +237,14 @@ impl Want {
     }
 
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
-        let leads = |on: &Shape| spec.outputs.values().any(|given| on.takes(given));
-        if !self.onward.as_ref().is_none_or(leads) {
-            return vec![];
+        let mut vaguely = false;
+        if let Some(on) = &self.onward {
+            let exits = spec.outputs.values().filter(|given| on.takes(given));
+            let mut exits = exits.map(|given| vague(on) || vague(given)).peekable();
+            if exits.peek().is_none() {
+                return vec![];
+            }
+            vaguely = exits.all(|vague| vague);
         }
         let needs = |(name, _): (&String, _)| spec.role(name) == Role::Required;
         let needy = spec.inputs.iter().any(needs) || !spec.variadic.is_empty();
@@ -241,6 +271,7 @@ impl Want {
                     role != Role::Required && (needy || role != Role::Optional || !self.is_media())
                 };
                 let breadth = members(shape).len();
+                let fit = if vaguely { Fit::Any } else { fit };
                 Some(((Grade::new(fit, side), row, breadth), name.as_str()))
             })
             .collect();

@@ -943,7 +943,15 @@ impl Render for Editor {
         if self.viewport.update(&mut self.camera, view, &opening) {
             self.update_hover();
         }
-        self.follow_look(opened, cx);
+        let settled = !self.crowded && !self.worker.awaits_faces() && !self.worker.starting();
+        let mut camera = self.camera;
+        let mut viewport = std::mem::take(&mut self.viewport);
+        let framed = settled && viewport.settle(&mut camera, || self.canvas_bounds());
+        (self.camera, self.viewport) = (camera, viewport);
+        if framed {
+            self.update_hover();
+        }
+        self.follow_look(opened || framed, cx);
         let viewport = Bounds::new(Pos::default(), view);
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;

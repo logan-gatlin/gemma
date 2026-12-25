@@ -290,12 +290,14 @@ mod tests {
         worker::{Edit, Edited},
         workspace::{EMPTY, Event, UNLOADED},
     };
-    use crate::patience::{pause, poll, soon};
+    use crate::patience::{arrives, pause, poll, soon};
     use futures::{FutureExt as _, StreamExt as _};
     use gemma::{Endpoint, Graph};
     use serde_json::{Value, json};
     use std::{
         fs,
+        sync::mpsc,
+        thread,
         time::{Duration, Instant},
     };
 
@@ -1127,6 +1129,30 @@ mod tests {
         })
         .await;
         assert!(desk.worker.sound());
+    }
+
+    #[tokio::test]
+    async fn save_as_does_not_wait_for_packages_that_never_arrive() {
+        let home = crate::editor::projects::home::tests::shared();
+        let (_folder, root) = project("One");
+        let mut desk = Desk::start(&root).await;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let far = format!("http://{}/far.tgz", server.local_addr().unwrap());
+        let wanted = json!({ "dependencies": { "far": far } });
+        fs::write(root.join("package.json"), wanted.to_string()).unwrap();
+        let lock = json!({
+            "lockfileVersion": 1,
+            "workspaces": { "": wanted },
+            "packages": { "far": [format!("far@{far}"), {}, ""] },
+        });
+        fs::write(root.join("bun.lock"), lock.to_string()).unwrap();
+        let own = desk.save_as(&home.join("No packages"), false).await;
+        let (caller, calls) = mpsc::channel();
+        thread::spawn(move || caller.send(server.accept().unwrap()));
+        let _silent = arrives(&calls);
+        desk.set(7);
+        desk.settle().await;
+        assert_eq!(value(&own.unwrap()), 7);
     }
 
     #[tokio::test]

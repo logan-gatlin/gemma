@@ -150,7 +150,7 @@ impl Editor {
         let (kind, saved, alone) = (flight.kind.clone(), flight.saved.clone(), flight.alone);
         let picture = saved.clone().filter(|_| bare).map(|saved| {
             let trouble = None;
-            let item = Item::saved(&Ware { saved, trouble }, &kind, None);
+            let item = Item::saved(&Ware { saved, trouble }, &kind);
             let spot = (On::Part, item.key.clone());
             self.demo_picture(&spot, &item, bounds.size, cx)
         });

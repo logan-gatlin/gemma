@@ -537,8 +537,7 @@ impl Draft {
                     )) => {}
             "h" if mods.control => self.open_tool(Tool::Replace, window, cx),
             "f" if mods.platform && mods.alt => self.open_tool(Tool::Replace, window, cx),
-            "f" if cmd => self.open_tool(Tool::Find, window, cx),
-            "g" if cmd => self.open_tool(Tool::GoTo, window, cx),
+            "f" | "g" if cmd => self.open_tool(Tool::Find, window, cx),
             "f3" => self.next_result(shift, window, cx),
             "enter" | "return" if query == Some(Tool::Replace) => self.replace_match(false, cx),
             "enter" | "return" if query.is_some() => self.next_result(shift, window, cx),

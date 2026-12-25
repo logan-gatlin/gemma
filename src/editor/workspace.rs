@@ -12,7 +12,7 @@ use super::{
     surface::Press,
     view::clear_area,
 };
-use gemma::{Graph, Node, NodeGroup, Project, Values, project, words::misread};
+use gemma::{Graph, Node, NodeGroup, Values, project, words::misread};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -112,6 +112,14 @@ pub(super) struct Viewport {
     size: Option<Size<Pixels>>,
     file_origin: [f64; 2],
     goal: Option<View>,
+    framed: Option<Camera>,
+}
+
+fn framing(cards: &[Bounds<Pixels>], view: Size<Pixels>) -> Option<Camera> {
+    let all = cards.iter().copied().reduce(|a, b| a.union(&b))?;
+    let mut camera = Camera::framing(all, clear_area(view), 1.);
+    camera.keep_visible(cards, view);
+    Some(camera)
 }
 
 impl Viewport {
@@ -165,6 +173,7 @@ impl Viewport {
         } else {
             self.goal.clone_from(&layout.camera);
             self.size = None;
+            self.framed = None;
         }
         (moved, anchored)
     }
@@ -177,25 +186,37 @@ impl Viewport {
     ) -> bool {
         match self.size.replace(view) {
             Some(old) if old == view => return false,
-            Some(old) => camera.pan += view.center() - old.center(),
+            Some(old) => {
+                let way = view.center() - old.center();
+                camera.pan += way;
+                self.framed.iter_mut().for_each(|framed| framed.pan += way);
+            }
             None => {
                 let goal = self.goal.take();
                 let goal = goal.and_then(|goal| Some((goal.zoom, goal.center?)));
-                let all = cards.iter().copied().reduce(|a, b| a.union(&b));
-                *camera = match (goal, all) {
-                    (None, Some(all)) => Camera::framing(all, clear_area(view), 1.),
-                    (goal, _) => {
-                        let (zoom, [x, y]) = goal.unwrap_or((1., [0., 0.]));
-                        Camera {
-                            pan: view.center() - pos(x as f32, y as f32) * zoom,
-                            log_zoom: zoom.log2(),
-                        }
-                    }
-                };
-                camera.keep_visible(cards, view);
+                self.framed = goal.is_none().then(|| framing(cards, view)).flatten();
+                *camera = self.framed.unwrap_or_else(|| {
+                    let (zoom, [x, y]) = goal.unwrap_or((1., [0., 0.]));
+                    let mut camera = Camera {
+                        pan: view.center() - pos(x as f32, y as f32) * zoom,
+                        log_zoom: zoom.log2(),
+                    };
+                    camera.keep_visible(cards, view);
+                    camera
+                });
             }
         }
         true
+    }
+
+    pub(super) fn settle(
+        &mut self,
+        camera: &mut Camera,
+        cards: impl FnOnce() -> Vec<Bounds<Pixels>>,
+    ) -> bool {
+        let framed = self.framed.take().is_some_and(|framed| framed == *camera);
+        let next = (self.size.filter(|_| framed)).and_then(|view| framing(&cards(), view));
+        next.is_some_and(|next| std::mem::replace(camera, next) != next)
     }
 }
 
@@ -802,11 +823,11 @@ pub(super) struct Created {
     pub path: PathBuf,
     pub revision: Revision,
     pub moves: Option<(PathBuf, PathBuf)>,
-    pub packages: Option<String>,
 }
 
 pub(super) enum Event {
     Created(Result<Created, Failure>),
+    Installed(Result<(), String>),
     Changed(Revision),
     Saved(u64, Option<String>),
 }
@@ -1107,7 +1128,6 @@ fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure>
     let folders = folder(from).zip(folder(&path));
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),
-        packages: None,
         path,
         revision: Revision {
             contents,
@@ -1151,9 +1171,6 @@ fn create(
         present.settle();
         home::sweep(active);
         return Ok(Created {
-            packages: moves
-                .as_ref()
-                .and_then(|(_, to)| Project::restore(to).err()),
             moves,
             path,
             revision: revision(json),
@@ -1219,7 +1236,6 @@ fn create(
         path,
         revision: revision(json),
         moves: None,
-        packages: None,
     })
 }
 
@@ -1281,6 +1297,11 @@ mod tests {
                 assert!(camera.project(card.origin).x >= px(0.));
                 assert!(camera.project(card.bottom_right()).x <= window.width);
             }
+            let mut late = camera;
+            let grown =
+                cards.map(|card| Bounds::new(card.origin, card.size + size(px(99.), px(99.))));
+            assert!(viewport.settle(&mut late, || grown.to_vec()));
+            assert!(!viewport.settle(&mut late, || cards.to_vec()));
             layout.camera = viewport.seen(camera);
             assert_eq!(layout.camera.is_none(), span == 9000.);
             layout.camera = None;

@@ -189,6 +189,12 @@ impl Editor {
         self.shut_popup(window, cx);
         if !self.worker.managing() {
             self.authoring.packages.heir = card.and_then(|card| self.heir(card, &action));
+            if let Action::Fork { package, .. } = &action
+                && self.authoring.draft.take().is_some()
+            {
+                self.open_packages(window, cx);
+                self.show_package(Some(package.clone()), cx);
+            }
         }
         self.manage(action);
         cx.notify();

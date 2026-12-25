@@ -1,6 +1,6 @@
 use super::{Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
-    catalog::Kinds,
+    catalog::{Checks, Kinds},
     files::Failure,
     projects::home,
     sources::{Code, Paths},
@@ -348,6 +348,7 @@ impl Worker {
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
                     if let Some((from, to)) = made.moves {
+                        install(&to, number, self.replies.clone());
                         file.root = moved(&file.root, &from, &to);
                         let from = self.moved.take().map_or(from, |(first, _)| first);
                         self.moved = Some((from, to));
@@ -361,12 +362,15 @@ impl Worker {
                     self.restore = false;
                     self.workspace_error = None;
                     self.save_error = None;
-                    if made.packages.is_some() {
-                        self.package_message = made.packages.map(Err);
-                    }
                 }));
             }
             _ if number != file.number => {}
+            Event::Installed(Err(error)) => self.package_message = Some(Err(error)),
+            Event::Installed(Ok(())) => {
+                if self.reload_error.is_some() {
+                    self.dirty.get_or_insert_with(Checks::new);
+                }
+            }
             Event::Changed(revision) => {
                 self.project_warning = None;
                 file.overtaken = file.changes;
@@ -393,6 +397,16 @@ impl Worker {
             })
             .expect("start loading a workspace");
     }
+}
+
+fn install(root: &Path, number: u64, replies: Replies) {
+    let root = root.to_owned();
+    let _ = thread::Builder::new()
+        .name("gemma-install".into())
+        .spawn(move || {
+            let installed = Event::Installed(Project::restore(&root));
+            let _ = replies.unbounded_send(Reply::Disk(number, installed));
+        });
 }
 
 fn load(path: &Path) -> Result<Arrival, String> {

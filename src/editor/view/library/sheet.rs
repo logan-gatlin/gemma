@@ -171,7 +171,7 @@ fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {
     let line = |port: Port| {
         let kind = port.kind.map(|kind| {
             let kind = told(kind, text(small - 0.5, words));
-            kind.text_color(rgb(FADED))
+            kind.max_w_full().text_color(rgb(FADED))
         });
         let more = port.words.map(|told_words| {
             let more = told(told_words, text(small, words - 1.));
@@ -478,7 +478,7 @@ impl Editor {
         }
         let made = self.showroom.rack.kinds.get(&item.kind);
         let made = made.into_iter().flatten();
-        let made = made.map(|ware| Item::saved(ware, &item.kind, None));
+        let made = made.map(|ware| Item::saved(ware, &item.kind));
         let made: Vec<_> = made.collect();
         let grid = self.sheet_grid();
         if !made.is_empty() && !item.kind.is_empty() {

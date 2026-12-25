@@ -1083,7 +1083,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn photo_room(&self, _: &Window) -> Extent {
+    pub(super) fn photo_room(&self) -> Extent {
         let room = &self.showroom;
         let (space, pixels) = (&room.space, room.space.pixels.max(1.));
         let large = room.chosen().is_some_and(|key| key.contains('\n'));
@@ -1217,7 +1217,7 @@ impl Editor {
         let board = self.board(live, now, cx);
         let sheet = self.sheet(live, now, cx);
         let photos = std::mem::take(&mut self.showroom.photos);
-        self.develop_photos(&photos, self.photo_room(window), cx);
+        self.develop_photos(&photos, self.photo_room(), cx);
         if let Some(ware) = self.chosen_item().and_then(|item| item.ware) {
             self.ask_cast(&ware.saved, cx);
         }

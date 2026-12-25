@@ -2,6 +2,8 @@ use super::*;
 use gpui::{Along, Axis};
 
 const CARD_GAP: f32 = 20.;
+const LEASH: f32 = 2. * GRID;
+const STRAY: f32 = 10. * GRID;
 const MARGIN: f32 = 16.;
 const HAIR: f32 = 0.01;
 
@@ -276,6 +278,100 @@ impl Editor {
         .collect()
     }
 
+    fn rest(&self, ids: &HashSet<&str>) -> Vec<Bounds<Pixels>> {
+        let cards = self.others(self.open_group(), |id| ids.contains(id));
+        cards.iter().map(Spot::room).collect()
+    }
+
+    fn footprint_of(&self, id: &str) -> Option<Bounds<Pixels>> {
+        Some(self.layouts.get(id)?.footprint() + *self.positions.get(id)?)
+    }
+
+    fn onward<'a>(&'a self, first: &'a str, wall: Pixels) -> HashSet<&'a str> {
+        let mut found = HashSet::from([first]);
+        let mut open = vec![first];
+        while let Some(id) = open.pop() {
+            for wire in &self.worker.snapshot.graph.connections {
+                let next = wire.to.node.as_str();
+                let beyond = |face: Bounds<Pixels>| face.left() >= wall;
+                if wire.from.node == id
+                    && self.footprint_of(next).is_some_and(beyond)
+                    && found.insert(next)
+                {
+                    open.push(next);
+                }
+            }
+        }
+        found
+    }
+
+    pub(super) fn gap(&self, footprint: Bounds<Pixels>, aim: Pos) -> Option<Pos> {
+        let Some(WireSource::Insert(wire)) = &self.wire_source else {
+            return None;
+        };
+        let before = self.footprint_of(&wire.from.node)?.right();
+        let after = self.footprint_of(&wire.to.node)?.left();
+        if after < before {
+            return None;
+        }
+        let least = ((before + px(LEASH) - footprint.left()) / GRID).ceil() * GRID;
+        let most = ((after - px(LEASH) - footprint.right()) / GRID).floor() * GRID;
+        let aim = snap_to_grid(aim - footprint.center());
+        let at = point(aim.x.min(most).max(least), aim.y);
+        let fixed = self.rest(&self.onward(&wire.to.node, after));
+        fits(&[footprint], &fixed, at).then_some(at)
+    }
+
+    pub(super) fn make_room(&mut self, id: &str, former: &[Connection]) {
+        let graph = &self.worker.snapshot.graph;
+        let into = |wire: &&Connection| wire.to.node == id;
+        let out = |wire: &&Connection| wire.from.node == id;
+        let Some(next) = graph.connections.iter().filter(out).find_map(|next| {
+            let mut wires = graph.connections.iter().filter(into);
+            let split = |wire: &Connection| {
+                let mut old = former.iter();
+                old.any(|old| old.from == wire.from && old.to == next.to)
+            };
+            wires.any(split).then(|| next.to.node.clone())
+        }) else {
+            return;
+        };
+        let (Some(new), Some(first)) = (self.footprint_of(id), self.footprint_of(&next)) else {
+            return;
+        };
+        let short = new.right() + px(LEASH) - first.left();
+        if short <= px(0.) || first.right() <= new.left() {
+            return;
+        }
+        let way = point((short / GRID).ceil() * GRID, px(0.));
+        let mut moving = self.onward(&next, first.left());
+        moving.remove(id);
+        loop {
+            let moved: Vec<_> = (moving.iter())
+                .filter_map(|id| Some(self.footprint_of(id)?.dilate(px(CARD_GAP)) + way))
+                .collect();
+            let canvas = self.open_group();
+            let pushed = self.positions.keys().map(String::as_str).find(|other| {
+                *other != id
+                    && !moving.contains(other)
+                    && self.worker.snapshot.routes.home(other) == canvas
+                    && self.footprint_of(other).is_some_and(|card| {
+                        card.left() >= first.left() && moved.iter().any(|m| m.intersects(&card))
+                    })
+            });
+            let Some(pushed) = pushed else {
+                break;
+            };
+            moving.insert(pushed);
+        }
+        let moving: Vec<_> = moving.into_iter().map(str::to_owned).collect();
+        for id in &moving {
+            if let Some(at) = self.positions.get_mut(id) {
+                *at += way;
+            }
+        }
+    }
+
     fn occupied(&self) -> Vec<Bounds<Pixels>> {
         let cards = self.others(self.open_group(), |_| false);
         cards.iter().map(Spot::room).collect()
@@ -324,13 +420,17 @@ impl Editor {
     ) -> Pos {
         let aim = snap_to_grid(aim - footprint.center());
         let camera = self.destination();
+        let free = free_position(&[footprint], cards, aim);
+        let far = |at: Pos| f32::from(at.x - aim.x).hypot(f32::from(at.y - aim.y));
         view.and_then(|view| place_in_view(camera, view, footprint, cards, aim))
-            .unwrap_or_else(|| free_position(&[footprint], cards, aim))
+            .filter(|at| far(*at) <= far(free) + STRAY)
+            .unwrap_or(free)
     }
 
     pub(super) fn initial_position(&self, kind: &str, aim: Pos, view: gpui::Size<Pixels>) -> Pos {
         let (_, footprint) = self.shape_of(kind, None);
-        self.block_near(footprint, aim, view)
+        self.gap(footprint, aim)
+            .unwrap_or_else(|| self.block_near(footprint, aim, view))
     }
 
     pub(super) fn block_near(

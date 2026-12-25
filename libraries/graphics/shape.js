@@ -89,8 +89,8 @@ export default {
       ui.select("shape", { options: names }),
       ui.column([
         ui.vector("position", ["X", "Y"], { step: 10 }),
-        ui.number("width", { step: 10 }),
-        ui.number("height", { step: 10 }),
+        ui.number("width", { step: 10, ...shape !== "Line" && { min: 0 } }),
+        ui.number("height", { step: 10, ...shape !== "Line" && { min: 0 } }),
         ui.number("cornerRadius", { step: 5, min: 0 }),
         ui.number("sides", { format: "integer", min: 3, max: maxSides }),
       ]),
