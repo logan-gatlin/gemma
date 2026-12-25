@@ -89,7 +89,7 @@ export default {
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const many = (count, words) => count > 0 && count.toLocaleString("en") + words;
     const rows = (ports, counts, thing) => ports.map(({ name, value }, i) => told(name, value && counts?.[i] >= 0 && plural(counts[i], thing)));
-    const list = forces.connected ? forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [] : ["Gravity"];
+    const list = forces.connected ? forces.value?.filter(Boolean).map(({ push }) => program(push).title ?? "Force") ?? [] : ["Gravity"];
     const screen = solidScreen(preview, { veiled: !object.some(({ connected }) => connected), error, keep, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([

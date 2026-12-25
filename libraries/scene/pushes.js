@@ -84,8 +84,8 @@ export function pushed(position, motion, forces, count, seconds, alone = false) 
     if (!grids.has(reach)) grids.set(reach, alone ? listed(position) : sorted(position, reach));
     return grids.get(reach);
   }
-  return forces.reduce((sum, { source, numbers, images, lists }) => {
-    const made = program(source), { rows, spans, cells } = meets(made) ? gridOf(made, numbers) : { cells: 0 };
+  return forces.reduce((sum, { push, numbers, images, lists }) => {
+    const made = program(push), { rows, spans, cells } = meets(made) ? gridOf(made, numbers) : { cells: 0 };
     return computeColumns({
       code: pushing(made), entry: "gemmaPush", groups: ceil(count / group), smooth: true,
       numbers: Float32Array.of(count, 0, 0, 0, seconds, 0, 0, 0, cells, 0, 0, 0, ...numbers), images: images.map(({ picture }) => picture ?? null),

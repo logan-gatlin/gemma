@@ -10,9 +10,9 @@ export const lightShape = struct({
 export const isAmbient = light => !light.toward;
 export const lightFrom = (rotation, tilt) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;
 const written = {
-  source: string(), numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
+  numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
 };
-export const shaderShape = struct(written, "surface shader"), forceShape = struct(written, "force");
+export const shaderShape = struct({ source: string(), ...written }, "surface shader"), forceShape = struct({ push: string(), ...written }, "force");
 export const standard = Object.freeze({
   source: `fn shade(s: Surface) -> vec3f {
   return s.lit;

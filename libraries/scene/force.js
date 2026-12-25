@@ -14,7 +14,7 @@ const paper = { width: 264, height: 150 }, pitch = 26, columns = 10, rows = 6, c
 const spots = Array.from({ length: count }, (_, i) => [15 + pitch * (i % columns), 10 + pitch * Math.floor(i / columns)]);
 
 function arrows(force, square) {
-  const { from } = view({ ...paper, square }), reach = reachOf(program(force.source), force.numbers), all = reach === null ? spots : [...spots, middle];
+  const { from } = view({ ...paper, square }), reach = reachOf(program(force.push), force.numbers), all = reach === null ? spots : [...spots, middle];
   const position = Float32Array.from(all.flatMap(spot => [...from(spot), 0])), motions = new Float32Array(5 * all.length);
   if (reach !== null) motions[5 * count] = square;
   const motion = pushed(position, motions, [force], count, 1, true).read();
@@ -57,7 +57,7 @@ export default {
     const given = feed(made, inputs);
     if (!given) return null;
     return { force: {
-      source, numbers: Array.from(pack(given.settings).numbers),
+      push: source, numbers: Array.from(pack(given.settings).numbers),
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },

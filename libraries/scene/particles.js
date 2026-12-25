@@ -118,7 +118,7 @@ function cloud(context, view) {
   return { view, dots, ...frameOf(boxFrom([], rows), orbit(view)) };
 }
 
-const titleOf = ({ source }) => program(source).title ?? "Force";
+const titleOf = ({ push }) => program(push).title ?? "Force";
 
 export default {
   name: "Particles",
