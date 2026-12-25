@@ -1,0 +1,48 @@
+{
+  "parts": {
+    "progress": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Divide"},
+      "inputs": {
+        "a": {"node": "math", "port": "result", "config": {"op": "Mod"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}},
+        "b": 3
+      }
+    }
+  },
+  "show": {
+    "node": "@slope",
+    "inputs": {
+      "curve": {
+        "node": "curve",
+        "port": "value",
+        "config": {
+          "keys": [
+            {"at": 0, "value": 0, "shape": "Bezier"},
+            {"at": 0.35, "value": 1, "shape": "Bezier"},
+            {"at": 0.65, "value": 0.35, "shape": "Bezier"},
+            {"at": 1, "value": 0, "shape": "Bezier"}
+          ]
+        },
+        "inputs": {"progress": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 1, "count": 73}}}
+      },
+      "progress": {"node": "@progress"},
+      "value": {
+        "node": "curve",
+        "port": "value",
+        "config": {
+          "keys": [
+            {"at": 0, "value": 0, "shape": "Bezier"},
+            {"at": 0.35, "value": 1, "shape": "Bezier"},
+            {"at": 0.65, "value": 0.35, "shape": "Bezier"},
+            {"at": 1, "value": 0, "shape": "Bezier"}
+          ]
+        },
+        "inputs": {"progress": {"node": "@progress"}}
+      }
+    }
+  },
+  "from": 0,
+  "seconds": 3,
+  "opens": 0.7
+}

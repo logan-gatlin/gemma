@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, awake, begin, tidy, crowded } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, tidy, crowded } = api;
 
   function tickAt(time, hz) {
     const nearest = Math.round(time * hz);
@@ -208,9 +208,11 @@ export default (api) => {
             continue;
           }
           const rewired = !sameValue(step.bindings, old.bindings), empty = { value: emptyOutputs(step.outputs), previous: null };
-          const goesOn = old.def.execute === step.def.execute && sameValue(old.outputs, step.outputs) && sameValue(old.spread, step.spread);
+          const ports = Object.keys(step.outputs), both = ports.filter(name => old.outputs[name]);
+          const goesOn = old.def.execute === step.def.execute && sameValue(old.spread, step.spread) && (both.length || !ports.length) &&
+            both.every(name => sameValue(old.outputs[name], step.outputs[name]));
           const carried = sample => ({
-            ...sample, raw: undefined, came: undefined, error: step.def.background ? sample.error : undefined,
+            ...sample, value: portioned(step.outputs, sample.value), raw: undefined, came: undefined, error: step.def.background ? sample.error : undefined,
             ...rewired && step.def.delay !== undefined && empty,
           });
           if (preview?.inputs && old.def.execute === step.def.execute) {

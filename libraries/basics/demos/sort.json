@@ -1,0 +1,25 @@
+{
+  "parts": {
+    "heights": {"node": "list", "inputs": {"in0": 150, "in1": 215, "in2": 115, "in3": 240, "in4": 185, "in5": 80}},
+    "colors": {
+      "node": "list",
+      "inputs": {
+        "in0": [0.11, 0.294, 0.49],
+        "in1": [1, 0.337, 0.22],
+        "in2": [1, 0.773, 0.18],
+        "in3": [0.067, 0.161, 0.282],
+        "in4": [0.247, 0.447, 0.706],
+        "in5": [1, 0.337, 0.22]
+      }
+    }
+  },
+  "show": {
+    "node": "@trees",
+    "inputs": {
+      "before": {"node": "@heights"},
+      "after": {"node": "sort", "port": "sorted", "inputs": {"list": {"node": "@heights"}}},
+      "colorsBefore": {"node": "@colors"},
+      "colorsAfter": {"node": "sort", "port": "sorted", "inputs": {"list": {"node": "@colors"}, "by": {"node": "@heights"}}}
+    }
+  }
+}

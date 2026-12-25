@@ -10,8 +10,20 @@ const lasts = ending => ending === "mp4" || ending === "wav";
 const named = thing => thing[0].toUpperCase() + thing.slice(1);
 const isUsed = thing => file => uses[endingOf(file)]?.includes(thing) ?? true;
 
-function hindrance({ inputs, connected, saver }) {
-  const file = inputs.file?.trim(), ending = endingOf(file), needed = uses[ending]?.[0];
+const stemOf = file => file?.trim().replace(/\.\w+$/, "") || "take";
+
+const usual = has => has("image") ? has("sound") ? "mp4" : "png" : has("sound") ? "wav" : "json";
+
+function fileOf({ inputs, connected }) {
+  const file = inputs.file?.trim(), has = thing => connected.includes(thing);
+  if (file || has("file")) return file;
+  return `take.${usual(has)}`;
+}
+
+function hindrance(context) {
+  const { inputs, connected, saver } = context;
+  if (!inputs.file?.trim() && !things.some(thing => connected.includes(thing))) return "Connect a cable to Image, Sound or Data.";
+  const file = fileOf(context), ending = endingOf(file), needed = uses[ending]?.[0];
   if (!file) return "Give the file a name first.";
   if (!needed) return "The name has to end in .png, .exr, .mp4, .wav, .csv or .json.";
   if (inputs[needed] === null) return connected.includes(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
@@ -21,16 +33,17 @@ function hindrance({ inputs, connected, saver }) {
   return null;
 }
 
-function begin({ inputs, saver }) {
-  const { image, sound, data } = inputs, file = inputs.file.trim(), ending = endingOf(file);
+function begin(context) {
+  const { inputs: { file: given, image, sound, data }, saver } = context, file = fileOf(context), ending = endingOf(file);
   const text = uses[ending].includes("data") ? written(ending, data) : null;
-  saver.start(file);
+  saver.start(file, given?.trim() ? undefined : "file");
   if (text !== null) saver.text(text);
   if (uses[ending].includes("image")) saver.picture(image);
   if (uses[ending].includes("sound")) saver.sound(sound);
   if (!lasts(ending)) saver.finish();
 }
 
+const pitched = 24, rowAt = i => height / 2 + (i - (endings.length - 1) / 2) * pitched;
 const length = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
 export default {
@@ -66,30 +79,32 @@ export default {
   },
   display({ config: { savePressed }, ports, report, error }) {
     const { seconds = null, busy = false, name = null, saved = false } = report ?? {}, on = seconds !== null;
-    const { mint, red, amber } = instruments, middle = height / 2;
+    const { mint, red, amber, ivory, low } = instruments, middle = height / 2, file = ports.file, chosen = endingOf(file.value);
+    const has = thing => ports[thing].connected, first = usual(has);
+    const trouble = error && (file.connected || !file.value && !things.some(has) || uses[chosen]?.some(has));
     const panel = instruments.face(width, height, p => {
       p.well(0, 0, glass, height);
-      if (error) instruments.complain(p, error, glass, height);
+      if (trouble) instruments.complain(p, error, glass, height);
       else if (on) {
         p.lamp(22, middle - 8, true, 5, red);
-        p.text(36, middle - 1, length(seconds), instruments.ivory, 22, "start", glass - 46);
+        p.text(36, middle - 1, length(seconds), ivory, 22, "start", glass - 46);
         p.text(16, middle + 22, name, mint, 13, "start", glass - 28);
-      } else if (busy || saved) {
-        p.lamp(22, middle - 11, true, 5, busy ? amber : mint);
-        p.text(36, middle - 6.5, busy ? "Saving" : "Saved", busy ? amber : mint, 13, "start");
-        p.text(16, middle + 17, name, instruments.ivory, 15, "start", glass - 28);
       } else endings.forEach((ending, i) => {
-        const color = ending === endingOf(ports.file.value) ? mint : instruments.low, y = middle + (i - (endings.length - 1) / 2) * 24 + 4;
-        p.text(16, y, "." + ending, color, 13, "start");
-        p.text(60, y, uses[ending].map(named).join(" + "), color, 13, "start");
+        const y = rowAt(i), own = ending === chosen, done = own && endingOf(name) === ending && (busy || saved);
+        p.text(16, y, "." + ending, own ? mint : low, 13, "start");
+        if (done) p.text(60, y, busy ? "Saving" : name, busy ? amber : ivory, 13, "start", glass - 72);
+        else p.text(60, y, uses[ending].map(named).join(" + "), own ? error ? red : mint : low, 13, "start");
       });
       instruments.recordKey(p, at, middle, on, savePressed || ports.save.value === true && !on && busy);
     });
     const press = instruments.recordSpot(at, middle).onPress(ui.hold("savePressed"));
-    const face = ui.fixed(width, height, gp.div().relative().size(width, height).children([panel, press]));
+    const kinds = trouble || on || file.connected ? [] : endings.map((ending, i) =>
+      gp.div().absolute().left(6).top(rowAt(i) - pitched / 2).size(glass - 12, pitched).rounded(4)
+        .hover({ bg: "#ffffff17" }).cursor("pointer").onPress(ui.set("file", `${stemOf(file.value)}.${ending}`)));
+    const face = ui.fixed(width, height, gp.div().relative().size(width, height).children([panel, ...kinds, press]));
     return [
       instruments.mount(face, Object.fromEntries(rows.map((row, i) => [row, (i + 0.5) * pitch]).reverse()), { savedFile: middle }),
-      ui.textLine("file", { hint: "Name, such as take.mp4", press: ui.target("file", endings) }),
+      ui.textLine("file", { hint: "Name, such as take.mp4", press: ui.target("file", [first, ...endings.filter(ending => ending !== first)]) }),
     ];
   },
 

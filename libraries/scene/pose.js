@@ -166,7 +166,8 @@ export default {
   pixels: [],
   execute({ inputs, shapes, connected, config, report }) {
     if (inputs.items === null || lacks(inputs, connected)) return null;
-    const drawn = isDrawn(shapes.items), made = arrange(inputs, drawn), { fault, places, items, drawing } = made;
+    const color = connected.includes("color") ? inputs.color : config.color, drawn = isDrawn(shapes.items);
+    const made = arrange({ ...inputs, color }, drawn), { fault, places, items, drawing } = made;
     if (!drawn) report(() => solid(made, inputs.items, config.view));
     return fault ? null : places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
   },

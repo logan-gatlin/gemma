@@ -1,0 +1,52 @@
+{
+  "show": {
+    "node": "@arrows",
+    "inputs": {
+      "one": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 170}},
+          "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 30, "in1": 167}},
+          "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -85, "in1": 147}}
+        }
+      },
+      "two": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 139, "in1": 98}},
+          "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 167, "in1": -30}},
+          "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 154, "in1": -72}}
+        }
+      },
+      "same": {
+        "node": "list",
+        "inputs": {
+          "in0": {
+            "node": "@Dot Product",
+            "port": "total.value",
+            "inputs": {
+              "a": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 170}},
+              "b": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 139, "in1": 98}}
+            }
+          },
+          "in1": {
+            "node": "@Dot Product",
+            "port": "total.value",
+            "inputs": {
+              "a": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 30, "in1": 167}},
+              "b": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 167, "in1": -30}}
+            }
+          },
+          "in2": {
+            "node": "@Dot Product",
+            "port": "total.value",
+            "inputs": {
+              "a": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -85, "in1": 147}},
+              "b": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 154, "in1": -72}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

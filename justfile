@@ -66,6 +66,12 @@ shot *args:
       fi >/dev/null 2> >(grep ^Installing >&2)
       exec "$@"' shot "$out" "${shoot[@]}"
 
+demos *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; exec cargo run --quiet --locked -- demos "$@"'
+    exec {{ if burst == "" { "" } else { "burst --remote --" } }} bash -c "$render" demos "$@" 2> >(grep -v ^Warning: >&2)
+
 test:
     #!/usr/bin/env bash
     exec {{burst}} bash -c '

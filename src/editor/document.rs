@@ -8,7 +8,7 @@ use gemma::{
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::{stash::Note, windows::Windows};
+use super::{controls::Target, stash::Note, windows::Windows};
 
 mod clipboard;
 mod fit;
@@ -35,6 +35,7 @@ pub struct Document {
     pub(super) looked: bool,
     pub(super) windows: Windows,
     pub(super) held: Option<String>,
+    pub(super) panel: Option<Target>,
 }
 
 fn compatible_ports(
@@ -127,6 +128,7 @@ impl Document {
             looked: false,
             windows: Windows::default(),
             held: None,
+            panel: None,
         }
     }
 

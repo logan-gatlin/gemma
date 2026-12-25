@@ -1,20 +1,19 @@
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { birefnet } from "./matte-birefnet.js";
-import { download, print, recall, remember, sweep, turn, unpack } from "./matte-files.js";
-import { Graph, readHeader } from "./matte-onnx.js";
+import { print, recall, remember } from "./matte-files.js";
 import { Blend, crop, drawn, flatten, matte, overview, tiles, trimap } from "./matte-pixels.js";
-import { Model, start, tensor } from "./matte-runtime.js";
-import { files, library, megabytes, models } from "./matte-sources.js";
+import { files, listed } from "./matte-sources.js";
 import { vitmatte } from "./matte-vitmatte.js";
+import { turn } from "./onnx-files.js";
+import { Graph, readHeader } from "./onnx-graph.js";
+import { Model, install, start, sweep, tensor } from "./onnx-runtime.js";
 
-const { platform, arch } = process, machine = `${platform}-${arch}`;
-const machines = ["linux-x64", "linux-arm64", "darwin-arm64", "win32-x64", "win32-arm64"];
+const { platform, arch } = process;
 
 const gigabyte = 2 ** 30;
 const maker = () => print(Buffer.concat(["birefnet", "models", "pixels", "sources", "vitmatte"].map(name => readFileSync(new URL(`./matte-${name}.js`, import.meta.url)))), 0).slice(0, 8);
 
-const portable = machine === "linux-arm64" || platform === "linux" && (/lvp|swrast/.test(process.env.VK_DRIVER_FILES ?? process.env.VK_ICD_FILENAMES ?? "")
+const portable = platform === "linux" && (arch === "arm64" || /lvp|swrast/.test(process.env.VK_DRIVER_FILES ?? process.env.VK_ICD_FILENAMES ?? "")
   || !existsSync("/dev/nvidiactl") && !(existsSync("/dev/dri") && readdirSync("/dev/dri").some(name => name.startsWith("renderD"))));
 
 function roomFor(bytes) {
@@ -24,21 +23,9 @@ function roomFor(bytes) {
 }
 
 async function prepare(needed, report) {
-  if (!machines.includes(machine)) throw `This node does not work on this kind of computer (${machine})`;
   sweep();
-  const absent = models.missing(needed), total = megabytes(absent);
-  let before = 0;
-  for (const file of absent) {
-    report("Downloading", before, total);
-    await download(file, have => report("Downloading", before + have / 1e6, total));
-    before += megabytes([file]);
-  }
-  if (!existsSync(library)) {
-    const place = `package/bin/napi-v6/${platform}/${arch}/`;
-    unpack(files.runtime.file, name => name.startsWith(place), library);
-  }
-  rmSync(files.runtime.file, { force: true });
-  start(join(library, "onnxruntime_binding.node"));
+  await install(listed(needed), report);
+  start();
 }
 
 async function open(name, build, size, limit, gpu) {

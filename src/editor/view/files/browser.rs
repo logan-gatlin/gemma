@@ -964,7 +964,16 @@ impl Browser {
                 }),
             )),
         };
-        row().flex_none().gap(px(4.)).child(newest).children(second)
+        let hidden = tool("Hidden files", true).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| this.sift(|sieve| sieve.hidden = false, cx)),
+        );
+        row()
+            .flex_none()
+            .gap(px(4.))
+            .when(self.sieve.hidden, |s| s.child(hidden))
+            .child(newest)
+            .children(second)
     }
 
     fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
@@ -1070,12 +1079,17 @@ impl Browser {
             });
             return Some(say(text).child(all));
         }
-        Some(say(if others > 0 {
-            "No folders here.".into()
-        } else if hidden > 0 {
-            "Only hidden files here. Ctrl+H shows them.".into()
+        if others == 0 && hidden > 0 {
+            let show = button("Show hidden files", false, cx, |this: &mut Self, _, cx| {
+                this.sift(|sieve| sieve.hidden = true, cx);
+            });
+            return Some(say("Only hidden files here.".into()).child(show));
+        }
+        let empty = if others > 0 {
+            "No folders here."
         } else {
-            "This folder is empty.".into()
-        }))
+            "This folder is empty."
+        };
+        Some(say(empty.into()))
     }
 }

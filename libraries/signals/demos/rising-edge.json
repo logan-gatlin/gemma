@@ -1,0 +1,78 @@
+{
+  "parts": {
+    "level": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {
+          "node": "list",
+          "inputs": {
+            "in0": 1,
+            "in1": 1,
+            "in2": 0,
+            "in3": 0,
+            "in4": 1,
+            "in5": 0,
+            "in6": 0,
+            "in7": 0,
+            "in8": 1,
+            "in9": 1,
+            "in10": 1,
+            "in11": 0
+          }
+        },
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Floor"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Divide"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                },
+                "b": 0.25
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@edges",
+    "inputs": {
+      "signal": {"node": "history", "port": "history", "config": {"duration": 3, "count": 91}, "inputs": {"value": {"node": "@level"}}},
+      "pulse": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 91},
+        "inputs": {
+          "value": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {
+              "index": {
+                "node": "rising-edge",
+                "port": "pulse",
+                "inputs": {
+                  "signal": {"node": "compare", "port": "result", "config": {"op": ">"}, "inputs": {"a": {"node": "@level"}, "b": 0.5}}
+                }
+              },
+              "case0": 0,
+              "case1": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 6,
+  "seconds": 3
+}

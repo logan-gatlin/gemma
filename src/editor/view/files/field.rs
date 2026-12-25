@@ -60,6 +60,7 @@ impl Editor {
         };
         let root = self.worker.snapshot.project.root.clone();
         let (errand, kind) = (wish.errand, wish.kind.clone());
+        let usual = wish.endings.first().map(|ending| format!("take.{ending}"));
         self.drop_all();
         self.controls.wanting = Some(target);
         self.file_bar
@@ -68,10 +69,11 @@ impl Editor {
             let known = projects::folders(&kind);
             match errand {
                 Errand::Folder => Start::at(inside(&root, &current, known), String::new()),
-                Errand::Target => Start::at(
-                    aimed(&root, &current, known),
-                    names::name(Path::new(&current)),
-                ),
+                Errand::Target => {
+                    let name = names::name(Path::new(&current));
+                    let name = usual.filter(|_| name.is_empty()).unwrap_or(name);
+                    Start::at(aimed(&root, &current, known), name)
+                }
                 _ => {
                     let (folder, name) = beside(&root, &current, known);
                     Start::at(folder, name)

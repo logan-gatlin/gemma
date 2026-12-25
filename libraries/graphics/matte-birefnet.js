@@ -1,4 +1,4 @@
-import { chunk, cuts, range } from "./matte-onnx.js";
+import { chunk, cuts, range } from "./onnx-graph.js";
 
 const window = 12, shift = 6, tokens = window * window;
 const stages = [[192, 2, 6], [384, 2, 12], [768, 18, 24], [1536, 2, 48]];

@@ -1,0 +1,12 @@
+{
+  "show": {
+    "node": "@beats",
+    "inputs": {
+      "bar": {"node": "tempo", "port": "barPosition", "config": {"tempo": 120, "first": 0}},
+      "beat": {"node": "tempo", "port": "beatPhase", "config": {"tempo": 120, "first": 0}}
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.03
+}

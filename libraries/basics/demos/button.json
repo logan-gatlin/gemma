@@ -1,0 +1,23 @@
+{
+  "show": {
+    "node": "@pair",
+    "inputs": {
+      "on": {
+        "node": "switch",
+        "port": "selected",
+        "inputs": {
+          "index": {
+            "node": "list",
+            "inputs": {
+              "in0": {"node": "button", "port": "pressed"},
+              "in1": {"node": "button", "port": "pressed", "config": {"pressed": true}}
+            }
+          },
+          "case0": 0,
+          "case1": 1
+        }
+      },
+      "push": true
+    }
+  }
+}

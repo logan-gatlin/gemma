@@ -249,6 +249,15 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     assert_eq!(mix([0, 0], "opacity", 0.), "#FF880000");
     assert_eq!(mix([0, 1], "opacity", 1000.), "#FF8800");
     assert_eq!(mix([3, 6], "opacity", 0.), "#FFFFFF00");
+
+    let mut presenter = gemma::Presenter::default();
+    for key in [None, Some("color 0 0"), None] {
+        presenter.panel = key.map_or(Value::Null, |key| json!({"node": "t", "key": key}));
+        let draw = live.prepare_preview(&["t".into()], None, false);
+        let card = &draw(&mut presenter).unwrap().displays["t"];
+        assert_eq!(card["error"], Value::Null);
+        assert_eq!(card["panel"]["surface"].is_object(), key.is_some());
+    }
 }
 
 async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {

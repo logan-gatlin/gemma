@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@stairs",
+    "inputs": {"numbers": {"node": "number-series", "port": "numbers", "config": {"from": 60, "to": 500, "count": 8}}}
+  }
+}

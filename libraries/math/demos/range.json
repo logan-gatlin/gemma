@@ -1,0 +1,13 @@
+{
+  "show": {
+    "node": "@glasses",
+    "inputs": {
+      "progress": {
+        "node": "range",
+        "port": "progress",
+        "config": {"low": 20, "high": 80},
+        "inputs": {"value": {"node": "list", "inputs": {"in0": 35, "in1": 80, "in2": 47, "in3": 68}}}
+      }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "show": {
+    "node": "@comet",
+    "inputs": {
+      "trail": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 1.1, "count": 44},
+        "inputs": {
+          "value": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {
+                "node": "trig",
+                "port": "result",
+                "config": {"op": "Cos"},
+                "inputs": {
+                  "angle": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                  }
+                }
+              },
+              "in1": {
+                "node": "trig",
+                "port": "result",
+                "config": {"op": "Sin"},
+                "inputs": {
+                  "angle": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3,
+  "opens": 0.4
+}

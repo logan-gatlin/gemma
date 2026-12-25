@@ -471,7 +471,7 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 async fn a_pose_goes_as_far_as_its_strength() {
     probe(
         "pose", r#"
-        const posed = (item, values) => pose.execute({ inputs: { ...fresh(pose), ...values }, shapes: { items: types.array(item) }, connected: Object.keys(values), report() {} });
+        const posed = (item, values) => pose.execute({ inputs: { ...fresh(pose), ...values }, shapes: { items: types.array(item) }, connected: Object.keys(values), config: pose.config, report() {} });
         const place = types.struct({ position: types.vector(3) }), way = v => transforms.from({ rotation: v });
         const at = (own, values) => items(posed(place, { items: [own], strength: [1], ...values }).items)[0];
         const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5 };

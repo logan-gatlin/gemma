@@ -41,10 +41,17 @@ pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
     (line, places.into())
 }
 
+#[derive(Clone, Deserialize)]
+pub struct Panel {
+    pub name: String,
+    pub surface: Option<Surface>,
+}
+
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Display {
     pub widgets: Vec<Widget>,
+    pub panel: Option<Panel>,
     pub driven: Values,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],

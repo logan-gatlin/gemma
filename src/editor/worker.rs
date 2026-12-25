@@ -302,6 +302,7 @@ enum Job {
     News,
     Windows,
     Hold(Option<String>),
+    Unfold(Option<Target>),
     Sleep,
     Wake,
 }
@@ -413,7 +414,11 @@ fn preview(
     inspect: Option<Endpoint>,
     playhead: Option<Duration>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
-    let (windows, held) = (doc.windows.shown(), doc.held.clone());
+    let (windows, held, panel) = (
+        doc.windows.shown(),
+        doc.held.clone(),
+        serde_json::json!(doc.panel),
+    );
     let pending = doc
         .live
         .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
@@ -421,6 +426,7 @@ fn preview(
         painter.presenter.motion = super::motion::enabled();
         painter.presenter.windows = windows;
         painter.presenter.held = held;
+        painter.presenter.panel = panel;
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
@@ -1171,6 +1177,7 @@ fn serve(
             | Job::News
             | Job::Windows
             | Job::Hold(_)
+            | Job::Unfold(_)
             | Job::Sleep
             | Job::Wake
             | Job::Edit(
@@ -1213,6 +1220,9 @@ fn serve(
             continue;
         } else if let Job::Hold(node) = job {
             doc.held = node;
+            continue;
+        } else if let Job::Unfold(panel) = job {
+            doc.panel = panel;
             continue;
         } else if let Job::Sleep = job {
             tired = true;
@@ -1555,6 +1565,7 @@ pub struct Worker {
     stale_preview: bool,
     passing: bool,
     hand: Option<String>,
+    panel: Option<Target>,
     needs_layout: bool,
     commanded: Option<bool>,
     touched: Option<HashSet<String>>,
@@ -1673,6 +1684,7 @@ impl Worker {
                 stale_preview: false,
                 passing: false,
                 hand: None,
+                panel: None,
                 needs_layout: true,
                 commanded: None,
                 touched: None,
@@ -2231,6 +2243,18 @@ impl Worker {
         });
     }
 
+    pub fn unfold(&mut self, panel: Option<Target>) {
+        if self.panel == panel {
+            return;
+        }
+        self.panel.clone_from(&panel);
+        self.idle_frame = None;
+        let _ = self.jobs.send(Job::Unfold(panel.clone()));
+        if let Some(Target { node, .. }) = panel {
+            self.lead_settings(&node, &gemma::Values::default(), true);
+        }
+    }
+
     pub fn request_view(
         &mut self,
         visible: Vec<String>,
@@ -2568,6 +2592,7 @@ impl Worker {
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
                     self.interrupt = Some(next.interrupt);
+                    self.panel = None;
                 }
                 if let Some(library) = library {
                     self.library = library;

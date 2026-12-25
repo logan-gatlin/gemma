@@ -1,0 +1,17 @@
+{
+  "show": {
+    "node": "@pendulums",
+    "inputs": {
+      "values": {
+        "node": "list",
+        "inputs": {
+          "in0": {"node": "oscillator", "port": "value", "config": {"rate": 0.5}},
+          "in1": {"node": "oscillator", "port": "value", "config": {"rate": 1}},
+          "in2": {"node": "oscillator", "port": "value", "config": {"rate": 1.5}}
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2
+}

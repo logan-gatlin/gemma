@@ -88,7 +88,7 @@ export default {
     down: ({ start, dy, data }) => ({ top: clamp(Math.round(start.top + dy * (data + rows) / page), 0, data) }),
     across: ({ start, dx, data }) => ({ left: clamp(Math.round(start.left + dx * (data + most) / inner), 0, data) }),
   },
-  display({ config }) {
+  display({ config, open }) {
     const { table } = config, { names, rows: lines } = table, { down, across, top: first, left, shown } = place(config);
     const { ink, legend, odd } = instruments, wide = inner / shown, height = head + page + (across ? bar : 0), titles = columnsOf(names), size = 13;
     const x = k => gutter + (k - left) * wide, y = i => head + (i - first) * pitch;
@@ -138,7 +138,7 @@ export default {
     for (const { i, k, from, code, words, side, wrong, shade, well } of cells) {
       const letters = shade ? Math.min(size, (code - 18) / instruments.measure(words)) : size;
       sheet.cell([x(k) + from, y(i) + 1, code, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size: letters, side, color: wrong ? odd : ink });
-      if (well) sheet.key(well, ui.open(`color ${i} ${k}`, instruments.colorPicker(shade, part => ui.action("mix", { at: [i, k], part }), { alpha: true })));
+      if (well) sheet.key(well, open(`color ${i} ${k}`, () => instruments.colorPicker(shade, part => ui.action("mix", { at: [i, k], part }), { alpha: true })));
     }
     if (down) sheet.put(gp.div().cursor("ns-resize").onDrag(ui.action("down", down)), width - side + 2, head, side - 2, page);
     if (across) sheet.put(gp.div().cursor("ew-resize").onDrag(ui.action("across", across)), gutter, height - bar, inner, bar);

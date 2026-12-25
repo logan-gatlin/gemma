@@ -1,0 +1,81 @@
+{
+  "parts": {
+    "kind": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2}},
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Floor"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Divide"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                },
+                "b": 1.0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@burst",
+    "inputs": {
+      "tone": {
+        "node": "item",
+        "port": "item",
+        "inputs": {
+          "list": {"node": "list", "inputs": {"in0": [1, 0.337, 0.22], "in1": [0.565, 0.718, 0.878], "in2": [0.976, 0.925, 0.851]}},
+          "index": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Floor"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Divide"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Mod"},
+                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                  },
+                  "b": 1.0
+                }
+              }
+            }
+          }
+        }
+      },
+      "kind": {"node": "@kind"},
+      "flash": {
+        "node": "smooth",
+        "port": "result",
+        "config": {"rise": 0, "fall": 0.5},
+        "inputs": {
+          "value": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {"index": {"node": "changed", "port": "pulse", "inputs": {"value": {"node": "@kind"}}}, "case0": 0, "case1": 1}
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3,
+  "opens": 0.07
+}

@@ -1,0 +1,22 @@
+{
+  "parts": {
+    "one": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 0, "in4": 1}},
+    "two": {"node": "list", "inputs": {"in0": 1, "in1": 1, "in2": 0, "in3": 0, "in4": 2}}
+  },
+  "show": {
+    "node": "@matches",
+    "inputs": {
+      "one": {"node": "@one"},
+      "two": {"node": "@two"},
+      "same": {
+        "node": "switch",
+        "port": "selected",
+        "inputs": {
+          "index": {"node": "equals", "port": "result", "inputs": {"a": {"node": "@one"}, "b": {"node": "@two"}}},
+          "case0": 0,
+          "case1": 1
+        }
+      }
+    }
+  }
+}

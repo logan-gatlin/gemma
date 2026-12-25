@@ -1,0 +1,110 @@
+{
+  "parts": {
+    "grid": {
+      "node": "list",
+      "config": {"kind": "Vector"},
+      "inputs": {
+        "in0": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Subtract"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 149, "count": 150}}, "b": 15}
+                },
+                "b": 7.0
+              }
+            },
+            "b": 68
+          }
+        },
+        "in1": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Subtract"},
+              "inputs": {
+                "a": 4.5,
+                "b": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Floor"},
+                  "inputs": {
+                    "a": {
+                      "node": "math",
+                      "port": "result",
+                      "config": {"op": "Divide"},
+                      "inputs": {"a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 149, "count": 150}}, "b": 15}
+                    }
+                  }
+                }
+              }
+            },
+            "b": 68
+          }
+        }
+      }
+    },
+    "near": {
+      "node": "compare",
+      "port": "result",
+      "config": {"op": ">"},
+      "inputs": {
+        "a": {
+          "node": "falloff",
+          "port": "weight",
+          "config": {"shape": "Circle", "reach": 230, "softness": 0},
+          "inputs": {
+            "place": {"node": "@grid"},
+            "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -140, "in1": 0}}
+          }
+        },
+        "b": 0.5
+      }
+    },
+    "far": {
+      "node": "compare",
+      "port": "result",
+      "config": {"op": ">"},
+      "inputs": {
+        "a": {
+          "node": "falloff",
+          "port": "weight",
+          "config": {"shape": "Circle", "reach": 230, "softness": 0},
+          "inputs": {"place": {"node": "@grid"}, "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 140, "in1": 0}}}
+        },
+        "b": 0.5
+      }
+    }
+  },
+  "show": {
+    "node": "@venn",
+    "inputs": {
+      "places": {"node": "@grid"},
+      "both": {
+        "node": "switch",
+        "port": "selected",
+        "inputs": {
+          "index": {"node": "logic", "port": "result", "config": {"op": "AND"}, "inputs": {"a": {"node": "@near"}, "b": {"node": "@far"}}},
+          "case0": 0,
+          "case1": 1
+        }
+      },
+      "one": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -140, "in1": 0}},
+      "two": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 140, "in1": 0}},
+      "reach": 230
+    }
+  }
+}

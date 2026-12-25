@@ -1,0 +1,11 @@
+{
+  "parts": {"list": {"node": "list", "inputs": {"in0": 90, "in1": 150, "in2": 60, "in3": 130, "in4": 80, "in5": 60}}},
+  "show": {
+    "node": "@tower",
+    "inputs": {
+      "list": {"node": "@list"},
+      "soFar": {"node": "total", "port": "soFar", "inputs": {"list": {"node": "@list"}}},
+      "total": {"node": "total", "port": "value", "inputs": {"list": {"node": "@list"}}}
+    }
+  }
+}

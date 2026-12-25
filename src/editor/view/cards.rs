@@ -516,7 +516,7 @@ impl Editor {
         }
     }
 
-    fn request_samples(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn request_samples(&mut self, cx: &mut Context<Self>) -> bool {
         self.depart(cx);
         let wire = self.hovered_wire.as_ref();
         let snapshot = &self.worker.snapshot;
@@ -527,6 +527,9 @@ impl Editor {
             Some(Drag::Control(drag)) => Some(drag.gesture.target().node.as_str()),
             _ => None,
         };
+        let panel = self.plain_popup().and_then(Popup::panel);
+        self.worker
+            .unfold(panel.or(self.near_panel.as_ref()).cloned());
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
     }

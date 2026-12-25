@@ -1,0 +1,37 @@
+{
+  "parts": {
+    "x": {"node": "number-series", "port": "numbers", "config": {"from": -430, "to": 430, "count": 11}},
+    "y": {
+      "node": "list",
+      "inputs": {
+        "in0": 90,
+        "in1": -150,
+        "in2": 210,
+        "in3": -40,
+        "in4": 170,
+        "in5": -230,
+        "in6": 60,
+        "in7": -90,
+        "in8": 240,
+        "in9": 10,
+        "in10": 130
+      }
+    }
+  },
+  "show": {
+    "node": "@bar",
+    "inputs": {
+      "places": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": {"node": "@x"}, "in1": {"node": "@y"}}},
+      "passed": {
+        "node": "switch",
+        "port": "selected",
+        "inputs": {
+          "index": {"node": "compare", "port": "result", "config": {"op": ">"}, "inputs": {"a": {"node": "@y"}, "b": 20}},
+          "case0": 0,
+          "case1": 1
+        }
+      },
+      "limit": 20
+    }
+  }
+}

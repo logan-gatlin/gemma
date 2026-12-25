@@ -89,7 +89,6 @@ const ui = (() => {
     hold: binding => ({ type: "hold", binding }),
     flick: binding => ({ type: "flick", binding }),
     flip: binding => ({ type: "flip", binding }),
-    open: (name, panel) => ({ type: "open", name, panel }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
     window: (binding, monitor) => ({ type: "window", binding, monitor }),
     device: (binding, of = "sound") => ({ type: "device", binding, of }),

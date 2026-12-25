@@ -1,0 +1,17 @@
+{
+  "parts": {
+    "one": {"node": "list", "inputs": {"in0": [1, 0.337, 0.22], "in1": [1, 0.773, 0.18], "in2": [1, 0.337, 0.22]}},
+    "two": {
+      "node": "list",
+      "inputs": {"in0": [0.565, 0.718, 0.878], "in1": [0.247, 0.447, 0.706], "in2": [0.565, 0.718, 0.878], "in3": [0.247, 0.447, 0.706]}
+    }
+  },
+  "show": {
+    "node": "@chained",
+    "inputs": {
+      "one": {"node": "@one"},
+      "two": {"node": "@two"},
+      "joined": {"node": "chain", "port": "chain", "inputs": {"list0": {"node": "@one"}, "list1": {"node": "@two"}}}
+    }
+  }
+}

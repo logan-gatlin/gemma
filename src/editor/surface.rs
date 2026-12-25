@@ -188,7 +188,6 @@ pub enum Press {
     },
     Open {
         name: String,
-        panel: Surface,
     },
 }
 

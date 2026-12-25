@@ -1,0 +1,78 @@
+{
+  "show": {
+    "node": "@field",
+    "inputs": {
+      "weight": {
+        "node": "falloff",
+        "port": "weight",
+        "config": {"shape": "Circle", "reach": 90, "softness": 260},
+        "inputs": {
+          "place": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Subtract"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Mod"},
+                        "inputs": {
+                          "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 149, "count": 150}},
+                          "b": 15
+                        }
+                      },
+                      "b": 7.0
+                    }
+                  },
+                  "b": 68
+                }
+              },
+              "in1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Subtract"},
+                    "inputs": {
+                      "a": 4.5,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Floor"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Divide"},
+                            "inputs": {
+                              "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 149, "count": 150}},
+                              "b": 15
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "b": 68
+                }
+              }
+            }
+          },
+          "center": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 120, "in1": 40}}
+        }
+      }
+    }
+  }
+}

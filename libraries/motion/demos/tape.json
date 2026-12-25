@@ -1,0 +1,29 @@
+{
+  "show": {
+    "node": "@reels",
+    "inputs": {
+      "wave": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 1.5, "count": 81},
+        "inputs": {"value": {"node": "tape", "port": "value", "config": {"file": "libraries/motion/demos/hand.tape"}}}
+      },
+      "part": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Divide"},
+        "inputs": {
+          "a": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Mod"},
+            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+          },
+          "b": 3
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3
+}

@@ -1,0 +1,42 @@
+{
+  "parts": {
+    "now": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {
+          "node": "list",
+          "inputs": {"in0": [1, 0.337, 0.22], "in1": [1, 0.773, 0.18], "in2": [0.247, 0.447, 0.706], "in3": [0.067, 0.161, 0.282]}
+        },
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Floor"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Divide"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                },
+                "b": 0.75
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@cards",
+    "inputs": {"now": {"node": "@now"}, "before": {"node": "previous", "port": "previous", "inputs": {"value": {"node": "@now"}}}}
+  },
+  "from": 3,
+  "seconds": 3,
+  "opens": 0.3
+}

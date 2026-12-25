@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
+  const { io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, Retold,
     pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned } = api;
   const THREADS = 8;
   const IDLE = 30_000;
@@ -292,10 +292,10 @@ export default (api) => {
     if (!done.length) return false;
     const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
     for (const job of done) {
-      const { value } = job.result, { step, inputs } = job.made;
+      const { value } = job.result, { step, inputs } = job.made, ports = live.plan.get(job.id).outputs;
       for (const seen of [samples, observed]) {
         const last = seen.get(job.id);
-        if (last?.job === job) seen.set(job.id, { ...last, ...job.result, value: Object.freeze(kept(items.carried(step, value, inputs, last.inputs), last.value)) });
+        if (last?.job === job) seen.set(job.id, { ...last, ...job.result, value: Object.freeze(kept(portioned(ports, items.carried(step, value, inputs, last.inputs)), last.value)) });
       }
       job.result = undefined;
     }

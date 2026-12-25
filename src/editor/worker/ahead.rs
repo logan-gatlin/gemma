@@ -18,6 +18,7 @@ pub(super) struct Request {
     number: u64,
     basis: gemma::Basis,
     ahead: gemma::Ahead,
+    panel: Value,
 }
 
 pub struct Face {
@@ -123,6 +124,7 @@ impl Worker {
                 begin: std::mem::take(&mut self.lead.begin),
                 steps: std::mem::take(&mut self.lead.steps),
             },
+            panel: json!(self.panel),
         };
         let request = match &self.lead.sender {
             Some(sender) => sender.send(request).err().map(|e| e.0),
@@ -212,6 +214,7 @@ pub(super) fn start(requests: mpsc::Receiver<Request>, windows: &Windows, replie
                 };
                 painter.presenter.motion = crate::editor::motion::enabled();
                 painter.presenter.windows = windows.shown();
+                painter.presenter.panel = request.panel;
                 let frame = painter.presenter.steer(request.basis, &request.ahead);
                 let displays = frame.ok().and_then(|frame| {
                     let displays =

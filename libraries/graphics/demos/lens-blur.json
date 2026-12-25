@@ -1,0 +1,14 @@
+{
+  "show": {
+    "node": "@halves",
+    "inputs": {
+      "before": {"node": "@landscape", "inputs": {"night": 1}},
+      "after": {
+        "node": "lens-blur",
+        "port": "image",
+        "config": {"radius": 34, "highlights": 30},
+        "inputs": {"image": {"node": "@landscape", "inputs": {"night": 1}}}
+      }
+    }
+  }
+}

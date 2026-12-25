@@ -1,0 +1,95 @@
+{
+  "parts": {
+    "wave": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Add"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "trig",
+              "port": "result",
+              "config": {"op": "Sin"},
+              "inputs": {
+                "angle": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Multiply"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                }
+              }
+            },
+            "b": 0.32
+          }
+        },
+        "b": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Add"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Multiply"},
+              "inputs": {
+                "a": {
+                  "node": "trig",
+                  "port": "result",
+                  "config": {"op": "Sin"},
+                  "inputs": {
+                    "angle": {
+                      "node": "math",
+                      "port": "result",
+                      "config": {"op": "Multiply"},
+                      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 360}
+                    }
+                  }
+                },
+                "b": 0.14
+              }
+            },
+            "b": 0.5
+          }
+        }
+      }
+    },
+    "tick": {
+      "node": "compare",
+      "port": "result",
+      "config": {"op": "<"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Mod"},
+          "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.375}
+        },
+        "b": 0.1
+      }
+    }
+  },
+  "show": {
+    "node": "@steps",
+    "inputs": {
+      "wave": {"node": "history", "port": "history", "config": {"duration": 3, "count": 91}, "inputs": {"value": {"node": "@wave"}}},
+      "kept": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 91},
+        "inputs": {"value": {"node": "sample", "port": "stored", "inputs": {"value": {"node": "@wave"}, "trigger": {"node": "@tick"}}}}
+      },
+      "fired": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 91},
+        "inputs": {"value": {"node": "switch", "port": "selected", "inputs": {"index": {"node": "@tick"}, "case0": 0, "case1": 1}}}
+      }
+    }
+  },
+  "from": 6,
+  "seconds": 3
+}

@@ -9,7 +9,7 @@ use crate::editor::{
     controls::{Field, Target},
     history::Way,
     packages::Action,
-    surface::{Press, Primitive, Surface},
+    surface::{Primitive, Surface},
 };
 use gpui_component::input;
 
@@ -28,6 +28,13 @@ impl Popup {
             at,
             face,
             under: None,
+        }
+    }
+
+    pub(super) fn panel(&self) -> Option<&Target> {
+        match &self.face {
+            Face::Panel(target, _) => Some(target),
+            _ => None,
         }
     }
 }
@@ -147,8 +154,14 @@ impl Editor {
     }
 
     pub(super) fn panel_open(&self) -> bool {
-        let face = self.popup.as_ref().map(|popup| &popup.face);
-        matches!(face, Some(Face::Panel(..)))
+        self.popup.as_ref().and_then(Popup::panel).is_some()
+    }
+
+    pub(super) fn near_panel(&mut self, target: &Target, over: bool, cx: &mut Context<Self>) {
+        if over || self.near_panel.as_ref() == Some(target) {
+            self.near_panel = (over && self.drag.is_none()).then(|| target.clone());
+            self.request_samples(cx);
+        }
     }
 
     pub(super) fn plain_popup(&self) -> Option<&Popup> {
@@ -167,18 +180,18 @@ impl Editor {
         }
     }
 
-    fn held_panel(&self, target: &Target) -> Option<Surface> {
-        let mut found = None;
-        for widget in &self.worker.previews.displays.get(&target.node)?.widgets {
-            widget.visit_surfaces(&mut |part| {
-                if let Some(Press::Open { name, panel }) = &part.press
-                    && *name == target.key
-                {
-                    found = Some(panel.clone());
-                }
-            });
-        }
-        found
+    fn held_panel(&self, target: &Target) -> Option<&Surface> {
+        let panel = self.worker.previews.displays.get(&target.node)?;
+        let panel = panel.panel.as_ref().filter(|it| it.name == target.key);
+        panel?.surface.as_ref()
+    }
+
+    fn unfolding(&self, target: &Target) -> bool {
+        let display = self.worker.previews.displays.get(&target.node);
+        display.is_some_and(|display| {
+            let panel = display.panel.as_ref();
+            display.error.is_none() && panel.is_none_or(|it| it.name != target.key)
+        })
     }
 
     pub(super) fn panel_place(&self, view: gpui::Size<Pixels>) -> Option<Bounds<Pixels>> {
@@ -246,7 +259,7 @@ impl Editor {
     }
 
     fn paste_into_panel(&mut self, cx: &mut Context<Self>) {
-        let Some(Face::Panel(target, _)) = self.popup.as_ref().map(|popup| &popup.face) else {
+        let Some(target) = self.popup.as_ref().and_then(Popup::panel) else {
             return;
         };
         let (mut field, text) = (None, cx.read_from_clipboard().and_then(|item| item.text()));
@@ -307,7 +320,10 @@ impl Editor {
             }
             Face::Panel(target, _) => (None, self.panel(target, cx)),
         };
-        let panel = panel?;
+        let opens = popup.panel().is_some_and(|target| self.unfolding(target));
+        if panel.is_none() && !opens {
+            return None;
+        }
         let note = front.then(|| self.popup_note(cx)).flatten();
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
@@ -332,7 +348,7 @@ impl Editor {
                 column()
                     .items_start()
                     .gap(px(APART))
-                    .child(panel)
+                    .children(panel)
                     .children(note),
             );
         Some(

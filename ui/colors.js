@@ -205,7 +205,7 @@ const colors = (() => {
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
-      .cursor("pointer").onPress(ui.open(key, popup(context, key, { alpha, coded: !code, binding, path }))));
+      .cursor("pointer").onPress(context.open(key, () => popup(context, key, { alpha, coded: !code, binding, path }))));
     if (code) {
       const print = gp.text(text).absolute().right(3).top(3).size(code, height - 6).center()
         .fontSize(14).weight(600).color(connected ? instruments.mint : free ? instruments.ink : instruments.low);

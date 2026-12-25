@@ -1,0 +1,48 @@
+{
+  "parts": {
+    "wave": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Add"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "trig",
+              "port": "result",
+              "config": {"op": "Sin"},
+              "inputs": {"angle": {"node": "number-series", "port": "numbers", "config": {"from": -40, "to": 680, "count": 81}}}
+            },
+            "b": 190
+          }
+        },
+        "b": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "trig",
+              "port": "result",
+              "config": {"op": "Sin"},
+              "inputs": {"angle": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 1700, "count": 81}}}
+            },
+            "b": 60
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@cut",
+    "inputs": {
+      "before": {"node": "@wave"},
+      "after": {"node": "clamp", "port": "result", "inputs": {"value": {"node": "@wave"}, "min": -120, "max": 110}},
+      "low": -120,
+      "high": 110
+    }
+  }
+}

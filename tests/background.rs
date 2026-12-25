@@ -456,6 +456,40 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
 }
 
 #[test]
+fn a_node_goes_on_when_it_gets_a_port_or_loses_one() {
+    let lab = Lab::new();
+    let count = "export default { stateful: true, config: { ports: [] },
+        outputs: ({ config }) => ({ n: number(), ...Object.fromEntries(config.ports.map(name => [name, number()])) }),
+        EXECUTE({ config, previous, saveState }) {
+            const n = (previous?.state ?? 0) + 1;
+            saveState(n);
+            return { n, ...Object.fromEntries(config.ports.map(name => [name, -n])) };
+        } }";
+    let nodes = [
+        ("now", &*count.replace("EXECUTE", "execute")),
+        ("later", &*count.replace("EXECUTE", "async execute")),
+    ];
+    let graph = |ports: Value| {
+        json!({"nodes":[
+            {"id":"now","kind":"now","config":{"ports":ports}},
+            {"id":"later","kind":"later","config":{"ports":ports}},
+        ],"connections":[]})
+    };
+    let mut live = lab.live(&nodes, graph(json!([])));
+    live.step();
+    live.settle();
+    assert_eq!(live.read("later"), json!({"n":1}));
+    live.update(graph(json!(["a"])));
+    assert_eq!(live.read("later"), json!({"n":1,"a":null}));
+    live.step();
+    live.settle();
+    assert_eq!(live.read("now"), json!({"n":4,"a":-4}));
+    assert_eq!(live.read("later"), json!({"n":2,"a":-2}));
+    live.update(graph(json!([])));
+    assert_eq!(live.read("later"), json!({"n":2}));
+}
+
+#[test]
 fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     let lab = Lab::new();
     let cases = [

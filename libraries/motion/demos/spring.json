@@ -1,0 +1,42 @@
+{
+  "parts": {
+    "goal": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {"node": "list", "inputs": {"in0": 0.25, "in1": 0.85}},
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Floor"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Divide"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Mod"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
+                },
+                "b": 2.0
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@coil",
+    "inputs": {
+      "goal": {"node": "@goal"},
+      "value": {"node": "spring", "port": "result", "config": {"duration": 0.6, "bounce": 0.6}, "inputs": {"value": {"node": "@goal"}}}
+    }
+  },
+  "from": 4,
+  "seconds": 4,
+  "opens": 0.35
+}

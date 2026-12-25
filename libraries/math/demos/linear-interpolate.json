@@ -1,0 +1,10 @@
+{
+  "parts": {"progress": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 1, "count": 7}}},
+  "show": {
+    "node": "@between",
+    "inputs": {
+      "place": {"node": "linear-interpolate", "port": "result", "inputs": {"progress": {"node": "@progress"}, "toLow": 100, "toHigh": 850}},
+      "large": {"node": "linear-interpolate", "port": "result", "inputs": {"progress": {"node": "@progress"}, "toLow": 30, "toHigh": 160}}
+    }
+  }
+}

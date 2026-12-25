@@ -1,0 +1,109 @@
+{
+  "parts": {
+    "angle": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Multiply"},
+      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
+    }
+  },
+  "show": {
+    "node": "@ridges",
+    "inputs": {
+      "far": {
+        "node": "noise",
+        "config": {"size": 1, "seed": 1, "detail": 0.45},
+        "inputs": {
+          "place": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 5, "count": 61}},
+              "in1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.3
+                }
+              },
+              "in2": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.3
+                }
+              }
+            }
+          }
+        }
+      },
+      "middle": {
+        "node": "noise",
+        "config": {"size": 1, "seed": 2, "detail": 0.35},
+        "inputs": {
+          "place": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 4, "count": 61}},
+              "in1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.35
+                }
+              },
+              "in2": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.35
+                }
+              }
+            }
+          }
+        }
+      },
+      "near": {
+        "node": "noise",
+        "config": {"size": 1, "seed": 3, "detail": 0.3},
+        "inputs": {
+          "place": {
+            "node": "list",
+            "config": {"kind": "Vector"},
+            "inputs": {
+              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 3, "count": 61}},
+              "in1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.4
+                }
+              },
+              "in2": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
+                  "b": 0.4
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "seconds": 4
+}

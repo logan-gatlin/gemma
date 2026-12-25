@@ -1,3 +1,4 @@
+pub mod demos;
 mod scene;
 mod sheet;
 

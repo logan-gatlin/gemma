@@ -1,0 +1,23 @@
+{
+  "parts": {
+    "colors": {
+      "node": "list",
+      "inputs": {
+        "in0": [1, 0.773, 0.18],
+        "in1": [0.565, 0.718, 0.878],
+        "in2": [0.976, 0.925, 0.851],
+        "in3": [1, 0.337, 0.22],
+        "in4": [0.247, 0.447, 0.706],
+        "in5": [1, 0.773, 0.18]
+      }
+    }
+  },
+  "show": {
+    "node": "@taken",
+    "inputs": {
+      "list": {"node": "@colors"},
+      "item": {"node": "item", "port": "item", "config": {"index": 3}, "inputs": {"list": {"node": "@colors"}}},
+      "index": 3
+    }
+  }
+}

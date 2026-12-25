@@ -1,0 +1,105 @@
+{
+  "show": {
+    "node": "@mountain",
+    "inputs": {
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
+            "inputs": {
+              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "orthoHeight": 680, "size": [1020, 680]}}
+            }
+          },
+          "objects": {
+            "node": "list",
+            "inputs": {
+              "in0": {
+                "node": "object",
+                "port": "object",
+                "inputs": {
+                  "geometry": {
+                    "node": "particles",
+                    "port": "places",
+                    "config": {"duration": 1.6, "velocity": [0, 640, 0], "spread": 24, "variation": 0.25},
+                    "inputs": {
+                      "rate": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Max"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Subtract"},
+                                "inputs": {"a": 1.5, "b": {"node": "clock", "port": "elapsed"}}
+                              },
+                              "b": 0
+                            }
+                          },
+                          "b": 130
+                        }
+                      },
+                      "places": {
+                        "node": "pose",
+                        "port": "items",
+                        "config": {"color": [1, 0.337, 0.22]},
+                        "inputs": {
+                          "items": {
+                            "node": "pose",
+                            "port": "items",
+                            "config": {"scale": [6, 6, 6], "color": [1, 0.773, 0.18]},
+                            "inputs": {
+                              "items": {
+                                "node": "distribute",
+                                "port": "places",
+                                "config": {"layout": "Ring", "plane": "Floor", "count": 60, "radius": 30, "turn": "Upright"}
+                              }
+                            }
+                          },
+                          "strength": {
+                            "node": "noise",
+                            "config": {"size": 1},
+                            "inputs": {"place": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 40, "count": 60}}}
+                          }
+                        }
+                      },
+                      "forces": {
+                        "node": "list",
+                        "inputs": {
+                          "in0": {
+                            "node": "force",
+                            "port": "force",
+                            "config": {
+                              "source": "name Gravity;\ninput amount: vec3f = 0, -700, 0;\n\nfn push(p: Particle) -> vec3f {\n  return amount;\n}"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, -90, 0]}}
+                }
+              }
+            }
+          },
+          "surfaceShader": {
+            "node": "surface-shader",
+            "port": "surfaceShader",
+            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
+          }
+        }
+      }
+    }
+  },
+  "seconds": 3.3,
+  "opens": 1.1
+}

@@ -1,0 +1,1 @@
+{"show": {"node": "@watch", "inputs": {"elapsed": {"node": "clock", "port": "elapsed"}}}, "from": 0, "seconds": 4, "opens": 0.4}

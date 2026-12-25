@@ -1,0 +1,34 @@
+{
+  "parts": {
+    "turn": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Multiply"},
+      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+    }
+  },
+  "show": {
+    "node": "@circle",
+    "inputs": {
+      "wave": {
+        "node": "trig",
+        "port": "result",
+        "config": {"op": "Sin"},
+        "inputs": {
+          "angle": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Add"},
+            "inputs": {
+              "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": -540, "count": 61}},
+              "b": {"node": "@turn"}
+            }
+          }
+        }
+      },
+      "side": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@turn"}}}
+    }
+  },
+  "seconds": 3,
+  "opens": 0.35
+}

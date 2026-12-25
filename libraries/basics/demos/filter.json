@@ -1,0 +1,46 @@
+{
+  "parts": {
+    "colors": {
+      "node": "list",
+      "inputs": {
+        "in0": [1, 0.337, 0.22],
+        "in1": [0.565, 0.718, 0.878],
+        "in2": [1, 0.773, 0.18],
+        "in3": [0.565, 0.718, 0.878],
+        "in4": [0.565, 0.718, 0.878],
+        "in5": [1, 0.337, 0.22],
+        "in6": [1, 0.773, 0.18],
+        "in7": [0.565, 0.718, 0.878]
+      }
+    }
+  },
+  "show": {
+    "node": "@sieve",
+    "inputs": {
+      "list": {"node": "@colors"},
+      "kept": {
+        "node": "filter",
+        "port": "kept",
+        "inputs": {
+          "list": {"node": "@colors"},
+          "keep": {
+            "node": "list",
+            "inputs": {"in0": true, "in1": false, "in2": true, "in3": false, "in4": false, "in5": true, "in6": true, "in7": false}
+          }
+        }
+      },
+      "keep": {
+        "node": "switch",
+        "port": "selected",
+        "inputs": {
+          "index": {
+            "node": "list",
+            "inputs": {"in0": true, "in1": false, "in2": true, "in3": false, "in4": false, "in5": true, "in6": true, "in7": false}
+          },
+          "case0": 0,
+          "case1": 1
+        }
+      }
+    }
+  }
+}

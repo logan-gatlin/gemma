@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("play") => exit(editor::play(words)),
         #[cfg(unix)]
         Some("save") => exit(saver::command()),
+        Some("demos") => exit(shot::demos::command(words)),
         Some("windows") => exit(windows::command()),
         Some("kinds") => {
             editor::remember();
@@ -44,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {
-            eprintln!("Usage: gemma [play | profile | export | shot | windows | kinds]");
+            eprintln!("Usage: gemma [play | profile | export | shot | demos | windows | kinds]");
             exit(2)
         }
     };

@@ -1,0 +1,82 @@
+{
+  "parts": {
+    "lead": {
+      "node": "list",
+      "config": {"kind": "Vector"},
+      "inputs": {
+        "in0": {
+          "node": "trig",
+          "port": "result",
+          "config": {"op": "Sin"},
+          "inputs": {
+            "angle": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Multiply"},
+              "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+            }
+          }
+        },
+        "in1": {
+          "node": "trig",
+          "port": "result",
+          "config": {"op": "Sin"},
+          "inputs": {
+            "angle": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Multiply"},
+              "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 240}
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@followers",
+    "inputs": {
+      "lead": {"node": "@lead"},
+      "after": {
+        "node": "list",
+        "inputs": {
+          "in0": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {
+              "case1": {"node": "@lead"},
+              "case0": {"node": "delay", "port": "value", "config": {"delay": 0.17}, "inputs": {"value": {"node": "@lead"}}}
+            }
+          },
+          "in1": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {
+              "case1": {"node": "@lead"},
+              "case0": {"node": "delay", "port": "value", "config": {"delay": 0.34}, "inputs": {"value": {"node": "@lead"}}}
+            }
+          },
+          "in2": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {
+              "case1": {"node": "@lead"},
+              "case0": {"node": "delay", "port": "value", "config": {"delay": 0.51}, "inputs": {"value": {"node": "@lead"}}}
+            }
+          },
+          "in3": {
+            "node": "switch",
+            "port": "selected",
+            "inputs": {
+              "case1": {"node": "@lead"},
+              "case0": {"node": "delay", "port": "value", "config": {"delay": 0.68}, "inputs": {"value": {"node": "@lead"}}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3,
+  "opens": 0.35
+}

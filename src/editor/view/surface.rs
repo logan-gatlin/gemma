@@ -200,11 +200,20 @@ impl Tree<'_> {
                 );
             }
         }
-        if let Some(Press::Open { name, .. }) = &part.press {
+        if let Some(Press::Open { name }) = &part.press {
             let target = Target::new(self.node, name);
             let place = Rc::new(std::cell::Cell::new(Bounds::default()));
-            let swatch = place.clone();
+            let (swatch, near) = (place.clone(), target.clone());
             el = el
+                .child(
+                    div()
+                        .id(gpui::SharedString::from(format!("{} {name}", self.node)))
+                        .absolute()
+                        .inset_0()
+                        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                            this.near_panel(&near, *over, cx);
+                        })),
+                )
                 .child(
                     canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
                         .absolute()
@@ -217,6 +226,7 @@ impl Tree<'_> {
                         this.commit_entry();
                         let face = super::popup::Face::Panel(target.clone(), swatch.get());
                         this.open_popup(e.position, face);
+                        this.request_samples(cx);
                         cx.notify();
                     }),
                 );

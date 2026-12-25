@@ -1,0 +1,49 @@
+{
+  "parts": {
+    "steps": {
+      "node": "item",
+      "port": "item",
+      "inputs": {
+        "list": {"node": "list", "inputs": {"in0": 0.15, "in1": 0.8, "in2": 0.4, "in3": 1}},
+        "index": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Mod"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Floor"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Divide"},
+                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.75}
+                }
+              }
+            },
+            "b": 4
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@lines",
+    "inputs": {
+      "before": {"node": "history", "port": "history", "config": {"duration": 3, "count": 121}, "inputs": {"value": {"node": "@steps"}}},
+      "after": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 121},
+        "inputs": {
+          "value": {"node": "smooth", "port": "result", "config": {"rise": 0.5, "fall": 0.5}, "inputs": {"value": {"node": "@steps"}}}
+        }
+      }
+    }
+  },
+  "from": 6,
+  "seconds": 3,
+  "opens": 0.15
+}

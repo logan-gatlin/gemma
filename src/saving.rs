@@ -406,14 +406,14 @@ impl Wave {
     }
 }
 
-struct Maker {
+pub struct Maker {
     stop: Interrupt,
     child: Child,
     said: File,
 }
 
 impl Maker {
-    fn start(command: &mut Command, stop: &Interrupt) -> Result<Self, Failure> {
+    pub fn start(command: &mut Command, stop: &Interrupt) -> Result<Self, Failure> {
         let said = tempfile::tempfile()?;
         let command = command.stdin(Stdio::piped()).stdout(Stdio::null());
         let child = command.stderr(said.try_clone()?).spawn();
@@ -428,13 +428,13 @@ impl Maker {
         })
     }
 
-    fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
+    pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
         let pipe = self.child.stdin.as_mut();
         let fed = pipe.is_some_and(|pipe| pipe.write_all(bytes).is_ok());
         if fed { Ok(()) } else { Err(self.trouble()) }
     }
 
-    fn finish(mut self) -> Result<(), Failure> {
+    pub fn finish(mut self) -> Result<(), Failure> {
         drop(self.child.stdin.take());
         loop {
             if self.stop.ended() {

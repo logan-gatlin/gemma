@@ -1,0 +1,33 @@
+{
+  "parts": {
+    "fish": {
+      "node": "list",
+      "inputs": {
+        "in0": 0,
+        "in1": 0,
+        "in2": 0,
+        "in3": 0,
+        "in4": 0,
+        "in5": 0,
+        "in6": 0,
+        "in7": 0,
+        "in8": 0,
+        "in9": 0,
+        "in10": 0,
+        "in11": 0,
+        "in12": 1,
+        "in13": 0,
+        "in14": 0,
+        "in15": 0,
+        "in16": 0,
+        "in17": 0,
+        "in18": 0,
+        "in19": 0
+      }
+    }
+  },
+  "show": {
+    "node": "@school",
+    "inputs": {"kinds": {"node": "@fish"}, "found": {"node": "find", "port": "index", "inputs": {"list": {"node": "@fish"}, "value": 1}}}
+  }
+}

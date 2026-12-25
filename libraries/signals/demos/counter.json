@@ -1,0 +1,48 @@
+{
+  "parts": {
+    "signal": {
+      "node": "compare",
+      "port": "result",
+      "config": {"op": "<"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Mod"},
+          "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.4}
+        },
+        "b": 0.18
+      }
+    }
+  },
+  "show": {
+    "node": "@tally",
+    "inputs": {
+      "total": {
+        "node": "counter",
+        "port": "total",
+        "inputs": {
+          "signal": {"node": "@signal"},
+          "reset": {
+            "node": "compare",
+            "port": "result",
+            "config": {"op": ">"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Mod"},
+                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
+              },
+              "b": 3.85
+            }
+          }
+        }
+      },
+      "lit": {"node": "switch", "port": "selected", "inputs": {"index": {"node": "@signal"}, "case0": 0, "case1": 1}}
+    }
+  },
+  "from": 4,
+  "seconds": 4,
+  "opens": 2.9
+}

@@ -1,0 +1,47 @@
+{
+  "show": {
+    "node": "@pillars",
+    "inputs": {
+      "progress": {
+        "node": "stagger",
+        "port": "progress",
+        "config": {"delay": 0.09, "duration": 0.5},
+        "inputs": {
+          "time": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Subtract"},
+            "inputs": {
+              "a": 1.25,
+              "b": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Abs"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Subtract"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Mod"},
+                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                      },
+                      "b": 1.5
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "list": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 8, "count": 9}}
+        }
+      }
+    }
+  },
+  "from": 0,
+  "seconds": 3,
+  "opens": 0.75
+}

@@ -1,0 +1,28 @@
+{
+  "show": {
+    "node": "@count",
+    "inputs": {
+      "number": {"node": "number", "port": "value", "config": {"value": 7}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 560, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [-270, 0]},
+            "inputs": {
+              "text": {
+                "node": "text",
+                "port": "text",
+                "config": {"text": "{n}"},
+                "inputs": {"n": {"node": "number", "port": "value", "config": {"value": 7}}}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

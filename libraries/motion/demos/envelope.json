@@ -1,0 +1,45 @@
+{
+  "parts": {
+    "start": {
+      "node": "compare",
+      "port": "result",
+      "config": {"op": "<"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Mod"},
+          "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 1.5}
+        },
+        "b": 0.75
+      }
+    }
+  },
+  "show": {
+    "node": "@hill",
+    "inputs": {
+      "level": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 91},
+        "inputs": {
+          "value": {
+            "node": "envelope",
+            "port": "value",
+            "config": {"attack": 0.18, "decay": 0.22, "sustain": 0.45, "release": 0.5},
+            "inputs": {"start": {"node": "@start"}}
+          }
+        }
+      },
+      "on": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 3, "count": 91},
+        "inputs": {"value": {"node": "switch", "port": "selected", "inputs": {"index": {"node": "@start"}, "case0": 0, "case1": 1}}}
+      }
+    }
+  },
+  "from": 6,
+  "seconds": 3,
+  "opens": 0.6
+}

@@ -1,0 +1,74 @@
+{
+  "parts": {"new": {"node": "@Replace Text", "port": "text", "inputs": {"split.text": "banana", "split.mark": "a", "mark": "o"}}},
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@halved"},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "pose",
+            "port": "drawing",
+            "config": {"color": [1, 0.337, 0.22]},
+            "inputs": {
+              "items": {
+                "node": "text-layout",
+                "port": "textPieces",
+                "config": {"size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, 160]},
+                "inputs": {"text": "banana"}
+              },
+              "strength": {
+                "node": "switch",
+                "port": "selected",
+                "inputs": {
+                  "index": {
+                    "node": "equals",
+                    "port": "result",
+                    "inputs": {
+                      "a": {"node": "split-text", "port": "parts", "config": {"at": "Letters"}, "inputs": {"text": "banana"}},
+                      "b": "a"
+                    }
+                  },
+                  "case0": 0,
+                  "case1": 1
+                }
+              }
+            }
+          },
+          "drawing1": {
+            "node": "pose",
+            "port": "drawing",
+            "config": {"color": [1, 0.337, 0.22]},
+            "inputs": {
+              "items": {
+                "node": "text-layout",
+                "port": "textPieces",
+                "config": {"size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, -160]},
+                "inputs": {"text": {"node": "@new"}}
+              },
+              "strength": {
+                "node": "switch",
+                "port": "selected",
+                "inputs": {
+                  "index": {
+                    "node": "equals",
+                    "port": "result",
+                    "inputs": {
+                      "a": {"node": "split-text", "port": "parts", "config": {"at": "Letters"}, "inputs": {"text": {"node": "@new"}}},
+                      "b": "o"
+                    }
+                  },
+                  "case0": 0,
+                  "case1": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

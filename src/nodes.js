@@ -693,6 +693,11 @@ export default ({
     return Object.freeze(values);
   }
 
+  function portioned(outputs, value) {
+    const names = Object.keys(outputs);
+    return sameValue(names, Object.keys(value)) ? value : Object.freeze(Object.fromEntries(names.map(name => [name, value[name] ?? null])));
+  }
+
   function plain(value, path) {
     const prototype = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
     if (prototype !== Object.prototype && prototype !== null) {
@@ -2085,7 +2090,7 @@ export default ({
   const items = makeItems({ lists, rowsOf, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
   const crowded = (count, bytes) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy, crowded,
+    evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy, crowded,
   });
   let compiled;
 
@@ -2327,7 +2332,7 @@ export default ({
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
+    io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2649,7 +2654,6 @@ export default ({
       for (const key of ["style", "hover", "active", "armed", "image"]) if (copy[key] != null) copy[key] = part(copy[key]);
       if (Array.isArray(item.canvas?.commands)) copy.canvas = drawing(item.canvas);
       if (Array.isArray(item.children)) copy.children = item.children.map(element);
-      if (item.press?.panel) copy.press = { ...item.press, panel: { ...item.press.panel, root: element(item.press.panel.root) } };
       return copy;
     };
     const copy = { ...widget };
@@ -2756,7 +2760,7 @@ export default ({
 
   const lentPart = number => shown.media.get(Number(number));
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, panel, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2812,19 +2816,19 @@ export default ({
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, serial = shown.serial;
     each(visible, id => {
-      const pulled = ahead !== undefined || id === held;
+      const pulled = ahead !== undefined || id === held, opened = panel?.node === id ? panel.key : null;
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id);
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled &&
+      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened &&
           old.timeout === step.displayTimeout && !(old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
       }
       const start = probe.on ? probe.now() : 0;
       const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view } };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled);
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled, opened);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
@@ -2842,9 +2846,9 @@ export default ({
         return number;
       };
       const text = JSON.stringify(editorUi && !whole
-        ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
+        ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)), panel: display.panel?.surface ? { ...display.panel, surface: shareParts(display.panel.surface, part) } : display.panel } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, windows, pulled, timeout: step.displayTimeout, text, used,
+        step, settings: step.settings, cache, toolkit, windows, pulled, opened, timeout: step.displayTimeout, text, used,
         tracks: frame.tracks, view: frame.view, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced,
       }]);
@@ -2880,14 +2884,15 @@ export default ({
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows, pulled = false) {
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows, pulled = false, opened = null) {
     if (!step) fail("display", "unknown node");
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(toldOf(step, cache)), error: reason(cache?.error ?? faultOf(step.id) ?? slipOf(toldOf(step, cache))),
-      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled,
+      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
+    const panel = opened === null ? undefined : { name: opened };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
     const whole = (side, name) => cache?.all ? cache.all[side][name] ?? [] : [side === "inputs" ? input(name) : result(name)];
@@ -2897,7 +2902,7 @@ export default ({
       displayTimeout.waiting = displayTimeout.cache !== cache && displayTimeout.wait < Infinity;
       if (!displayTimeout.waiting || clocks.wall() < displayTimeout.until) {
         step.clockTick = undefined;
-        return { widgets: [], error: displayTimeout.error, busy: busy || undefined };
+        return { widgets: [], panel, error: displayTimeout.error, busy: busy || undefined };
       }
       retry(step, "displayTimeout");
     }
@@ -2954,7 +2959,7 @@ export default ({
         );
         clockTick = undefined;
         mediaErrors = new Set();
-        let tracksDelay = false, animation;
+        let tracksDelay = false, animation, surface;
         const told = {};
         const context = Object.freeze({
           config, ports: Object.freeze(ports), output, accent:step.def.accent,
@@ -2968,6 +2973,11 @@ export default ({
             const old = frame?.view, kept = pulled && old !== undefined && fits(old) ? old : view;
             if (frame) frame.view = kept;
             return kept;
+          },
+          open(name, build) {
+            told.opened = opened;
+            if (name === opened) surface = snapshot(build(), "display");
+            return { type: "open", name };
           },
           delayCycle(seconds) {
             if (!(seconds > 0 && Number.isFinite(seconds))) fail("delayCycle", "expected a positive period");
@@ -3042,8 +3052,9 @@ export default ({
           const action = element.press ?? element.drag;
           if (action) {
             const {type, binding, name, data} = action;
-            if (type === "open") collectElement(action.panel.root, depth + 1);
-            else if (type === "remove") {
+            if (type === "open") {
+              if (Object.hasOwn(config, name)) bind(name, element);
+            } else if (type === "remove") {
               if (!Object.values(step.variadic).some(({ items, members }) => items != null && members.includes(action.input)))
                 fail("surface", action.input + " is not a row of a list");
             } else if (type === "action" && name === COLOR) bind(data.binding, element);
@@ -3112,6 +3123,7 @@ export default ({
           }
         }
         collect(widgets);
+        if (surface) collectElement(surface.root);
         for (const [key, slot] of editors) {
           const {list, index} = slot;
           if (anchors.input.has(key)) continue;
@@ -3138,7 +3150,7 @@ export default ({
           ...members.filter(free).map(name => row(name)), ...(free(prefix) ? [toolkit.instruments.addInput(prefix)] : [])]);
         const rest = groups.filter(lines => lines.length).map(lines => ui.column(lines));
         widgets.push(...toolkit.compose(rest, context, sentence, widgets));
-        step.layout = { widgets, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
+        step.layout = { widgets, surface, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven = Object.create(null);
       for (const key of Object.keys(step.locals)) {
@@ -3159,10 +3171,11 @@ export default ({
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];
       const env = { config, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
-      return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
+      if (panel) panel.surface = step.layout.surface;
+      return { widgets, panel, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
-      return { widgets: [], item: cache?.item, error: trace(error),
+      return { widgets: [], panel, item: cache?.item, error: trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = mediaErrors = cardError = undefined;

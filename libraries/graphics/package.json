@@ -54,6 +54,7 @@
       "mesh-warp": "./mesh-warp.js",
       "find-motion": "./find-motion.js",
       "find-blobs": "./find-blobs.js",
+      "track-hands": "./track-hands.js",
       "warp": "./warp.js",
       "time-map": "./time-map.js",
       "shape": "./shape.js",

@@ -1,0 +1,53 @@
+{
+  "parts": {
+    "colors": {
+      "node": "list",
+      "inputs": {
+        "in0": [1, 0.337, 0.22],
+        "in1": [1, 0.773, 0.18],
+        "in2": [0.565, 0.718, 0.878],
+        "in3": [0.247, 0.447, 0.706],
+        "in4": [0.976, 0.925, 0.851],
+        "in5": [1, 0.337, 0.22]
+      }
+    }
+  },
+  "show": {
+    "node": "@links",
+    "inputs": {
+      "above": {"node": "@colors"},
+      "below": {
+        "node": "chain",
+        "port": "chain",
+        "inputs": {
+          "list0": {"node": "list", "inputs": {"in0": [0.043, 0.114, 0.208]}},
+          "list1": {
+            "node": "filter",
+            "port": "kept",
+            "inputs": {"list": {"node": "previous-item", "port": "previous", "inputs": {"list": {"node": "@colors"}}}}
+          }
+        }
+      },
+      "origin": {
+        "node": "chain",
+        "port": "chain",
+        "inputs": {
+          "list0": {"node": "list", "inputs": {"in0": -1}},
+          "list1": {
+            "node": "filter",
+            "port": "kept",
+            "inputs": {
+              "list": {
+                "node": "previous-item",
+                "port": "previous",
+                "inputs": {"list": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 5, "count": 6}}}
+              }
+            }
+          }
+        }
+      },
+      "kind": 1,
+      "night": true
+    }
+  }
+}

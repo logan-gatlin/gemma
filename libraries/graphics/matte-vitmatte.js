@@ -1,4 +1,4 @@
-import { chunk, cuts, range } from "./matte-onnx.js";
+import { chunk, cuts, range } from "./onnx-graph.js";
 
 const window = 14, heads = 12, dim = 768, each = dim / heads, patch = 16;
 

@@ -1,0 +1,87 @@
+{
+  "parts": {
+    "one": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Add"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "trig",
+              "port": "result",
+              "config": {"op": "Sin"},
+              "inputs": {
+                "angle": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Add"},
+                  "inputs": {
+                    "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 330, "count": 12}},
+                    "b": {
+                      "node": "math",
+                      "port": "result",
+                      "config": {"op": "Multiply"},
+                      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                    }
+                  }
+                }
+              }
+            },
+            "b": 90
+          }
+        },
+        "b": 170
+      }
+    },
+    "two": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Add"},
+      "inputs": {
+        "a": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "trig",
+              "port": "result",
+              "config": {"op": "Sin"},
+              "inputs": {
+                "angle": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Add"},
+                  "inputs": {
+                    "a": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 660, "count": 12}},
+                    "b": {
+                      "node": "math",
+                      "port": "result",
+                      "config": {"op": "Multiply"},
+                      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": -120}
+                    }
+                  }
+                }
+              }
+            },
+            "b": 60
+          }
+        },
+        "b": 110
+      }
+    }
+  },
+  "show": {
+    "node": "@stacks",
+    "inputs": {
+      "one": {"node": "@one"},
+      "two": {"node": "@two"},
+      "sum": {"node": "math", "port": "result", "config": {"op": "Add"}, "inputs": {"a": {"node": "@one"}, "b": {"node": "@two"}}}
+    }
+  },
+  "seconds": 3
+}

@@ -1,6 +1,6 @@
 import { gp, instruments, mediaError, ui } from "@gemma/core";
 import { absent } from "./matte.js";
-import { megabytes } from "./matte-sources.js";
+import { megabytes } from "./onnx-files.js";
 
 const { amber, ivory, mint, picturePanel, travel } = instruments, wide = 266, small = { width: 64, height: 48 }, gap = 7;
 

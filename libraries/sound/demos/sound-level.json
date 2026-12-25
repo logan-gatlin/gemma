@@ -1,0 +1,61 @@
+{
+  "parts": {
+    "beat": {
+      "node": "math",
+      "port": "result",
+      "config": {"op": "Multiply"},
+      "inputs": {
+        "a": {"node": "tone", "port": "sound", "config": {"frequency": 110}},
+        "b": {
+          "node": "math",
+          "port": "result",
+          "config": {"op": "Multiply"},
+          "inputs": {
+            "a": {
+              "node": "math",
+              "port": "result",
+              "config": {"op": "Power"},
+              "inputs": {
+                "a": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Subtract"},
+                  "inputs": {"a": 1, "b": {"node": "tempo", "port": "beatPhase", "config": {"tempo": 120, "first": 0}}}
+                },
+                "b": 4
+              }
+            },
+            "b": {
+              "node": "item",
+              "port": "item",
+              "inputs": {
+                "list": {"node": "list", "inputs": {"in0": 1, "in1": 0.35, "in2": 0.7, "in3": 0.2}},
+                "index": {
+                  "node": "math",
+                  "port": "result",
+                  "config": {"op": "Floor"},
+                  "inputs": {"a": {"node": "tempo", "port": "barPosition", "config": {"tempo": 120, "first": 0}}}
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@loud",
+    "inputs": {
+      "level": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Multiply"},
+        "inputs": {"a": {"node": "sound-level", "port": "level", "inputs": {"sound": {"node": "@beat"}}}, "b": 0.8}
+      },
+      "wave": {"node": "waveform", "port": "left", "config": {"duration": 0.03, "count": 25}, "inputs": {"sound": {"node": "@beat"}}}
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.1
+}

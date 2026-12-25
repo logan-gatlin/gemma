@@ -90,6 +90,7 @@ type States = IndexMap<String, State>;
 
 struct Entry {
     kind: String,
+    demo: PathBuf,
     label: String,
     title: Option<String>,
     states: States,
@@ -166,6 +167,7 @@ impl Gallery {
                 states.extend(own);
                 entries.push(Entry {
                     kind: format!("{prefix}{stem}"),
+                    demo: file.with_file_name("demos").join(format!("{stem}.json")),
                     label: stem.clone(),
                     title: title(path),
                     states,
@@ -198,6 +200,7 @@ impl Gallery {
             };
             entries.push(Entry {
                 kind: GROUP.into(),
+                demo: PathBuf::new(),
                 label: GROUP.into(),
                 title: Some("Group".into()),
                 states: GROUP_CARDS.map(card).into(),
@@ -247,6 +250,17 @@ impl Gallery {
             },
             near.join(", ")
         ))
+    }
+
+    pub fn demo(&self, name: &str) -> Result<PathBuf, String> {
+        Ok(self.find(name)?.demo.clone())
+    }
+
+    pub fn graph(&self, feed: &Feed) -> Result<(Graph, Endpoint), String> {
+        let mut plan = Plan::new(self);
+        plan.known = Some(vec![]);
+        let from = plan.source(feed, [0., 0.])?;
+        Ok((plan.graph, from))
     }
 
     pub(super) fn scenes(&self, options: &Options, out: &Path) -> Result<Vec<Scene>, String> {
@@ -337,11 +351,7 @@ impl Gallery {
         if state.card.is_some() {
             return Ok(GROUPS.into());
         }
-        let mut plan = Plan {
-            gallery: self,
-            graph: Graph::default(),
-            positions: BTreeMap::new(),
-        };
+        let mut plan = Plan::new(self);
         plan.positions.insert(SUBJECT.into(), [0., 0.]);
         plan.graph.nodes.push(Node {
             id: SUBJECT.into(),
@@ -383,11 +393,46 @@ struct Plan<'a> {
     gallery: &'a Gallery,
     graph: Graph,
     positions: BTreeMap<String, [f64; 2]>,
+    known: Option<Vec<(Feed, String)>>,
 }
 
-impl Plan<'_> {
+impl<'a> Plan<'a> {
     const COLUMN: f64 = 900.;
     const ROW: f64 = 60.;
+
+    fn new(gallery: &'a Gallery) -> Self {
+        Self {
+            gallery,
+            graph: Graph::default(),
+            positions: BTreeMap::new(),
+            known: None,
+        }
+    }
+
+    fn source(&mut self, feed: &Feed, at: [f64; 2]) -> Result<Endpoint, String> {
+        let port = feed.port.clone().unwrap_or_else(|| "value".into());
+        let same = |(known, _): &&(Feed, String)| {
+            (&known.node, &known.config, &known.inputs) == (&feed.node, &feed.config, &feed.inputs)
+        };
+        if let Some((_, node)) = self.known.iter().flatten().find(same) {
+            let node = node.clone();
+            return Ok(Endpoint { node, port });
+        }
+        let node = format!("source{}", self.graph.nodes.len());
+        self.graph.nodes.push(Node {
+            id: node.clone(),
+            kind: self.gallery.find(&feed.node)?.kind.clone(),
+            config: feed.config.clone().into(),
+            pinned_inputs: Default::default(),
+            input_groups: Default::default(),
+        });
+        self.positions.insert(node.clone(), at);
+        if let Some(known) = &mut self.known {
+            known.push((feed.clone(), node.clone()));
+        }
+        self.feed(&node, &feed.inputs, at)?;
+        Ok(Endpoint { node, port })
+    }
 
     fn feed(
         &mut self,
@@ -415,26 +460,10 @@ impl Plan<'_> {
                 },
                 Source::Node(feed) => feed.clone(),
             };
-            let id = format!("source{}", self.graph.nodes.len());
-            self.graph.nodes.push(Node {
-                id: id.clone(),
-                kind: self.gallery.find(&feed.node)?.kind.clone(),
-                config: feed.config.into(),
-                pinned_inputs: Default::default(),
-                input_groups: Default::default(),
-            });
-            self.positions.insert(id.clone(), at);
-            self.graph.connections.push(Connection::new(
-                Endpoint {
-                    node: id.clone(),
-                    port: feed.port.unwrap_or_else(|| "value".into()),
-                },
-                Endpoint {
-                    node: node.into(),
-                    port: port.clone(),
-                },
-            ));
-            self.feed(&id, &feed.inputs, at)?;
+            let from = self.source(&feed, at)?;
+            let (node, port) = (node.into(), port.clone());
+            let to = Endpoint { node, port };
+            self.graph.connections.push(Connection::new(from, to));
         }
         Ok(())
     }

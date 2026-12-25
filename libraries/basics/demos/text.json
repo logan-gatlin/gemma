@@ -1,0 +1,33 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@bubbles"},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 120, "weight": "Bold", "align": "Left", "color": [0.067, 0.161, 0.282], "position": [-390, 220]},
+            "inputs": {"text": {"node": "text", "port": "text", "config": {"text": "Hello {name}"}, "inputs": {"name": "sun"}}}
+          },
+          "drawing1": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 120, "weight": "Bold", "align": "Left", "color": [0.067, 0.161, 0.282], "position": [-310, 0]},
+            "inputs": {"text": {"node": "text", "port": "text", "config": {"text": "Hello {name}"}, "inputs": {"name": "sea"}}}
+          },
+          "drawing2": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 120, "weight": "Bold", "align": "Left", "color": [0.067, 0.161, 0.282], "position": [-230, -220]},
+            "inputs": {"text": {"node": "text", "port": "text", "config": {"text": "Hello {name}"}, "inputs": {"name": "sky"}}}
+          }
+        }
+      }
+    }
+  }
+}

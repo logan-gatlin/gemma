@@ -1,0 +1,31 @@
+{
+  "show": {
+    "node": "@road",
+    "inputs": {
+      "progress": {
+        "node": "progress",
+        "port": "progress",
+        "config": {"duration": 2.4},
+        "inputs": {
+          "start": {
+            "node": "compare",
+            "port": "result",
+            "config": {"op": "<"},
+            "inputs": {
+              "a": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Mod"},
+                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+              },
+              "b": 2.95
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3,
+  "opens": 1.6
+}

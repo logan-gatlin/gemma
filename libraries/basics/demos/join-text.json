@@ -1,0 +1,38 @@
+{
+  "parts": {"words": {"node": "list", "inputs": {"in0": "sun", "in1": "sea", "in2": "sky"}}},
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@tags"},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 140, "weight": "Bold", "color": [1, 0.98, 0.95]},
+            "inputs": {
+              "text": {"node": "@words"},
+              "position": {
+                "node": "list",
+                "inputs": {
+                  "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -320, "in1": 150}},
+                  "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 150}},
+                  "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 320, "in1": 150}}
+                }
+              }
+            }
+          },
+          "drawing1": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 118, "weight": "Bold", "align": "Center", "color": [1, 0.98, 0.95], "position": [0, -150]},
+            "inputs": {"text": {"node": "join-text", "port": "text", "config": {"mark": " + "}, "inputs": {"parts": {"node": "@words"}}}}
+          }
+        }
+      }
+    }
+  }
+}
