@@ -84,6 +84,7 @@ impl Editor {
                 saved,
                 initial,
                 press,
+                ..
             }) => Some((
                 self.pointer - *press,
                 self.drop_position(kind, saved.as_deref(), *initial, *press),

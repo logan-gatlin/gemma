@@ -32,7 +32,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
-    document::{Batch, Brought, Document, Loose, Misplaced, Refusal},
+    document::{Batch, Brought, Document, Loose, Misplaced, Radio, Refusal},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -114,8 +114,7 @@ impl Snapshot {
         port_cap: Arc<Drawing>,
     ) -> Result<Self, GraphError> {
         let routes = graph.routes()?;
-        let mut interfaces = graph.group_interfaces(&routes, &nodes);
-        interfaces.extend(nodes);
+        let interfaces = graph.interfaces(&routes, &nodes);
         Ok(Self {
             project,
             insides: Inside::of_all(&graph, &routes),
@@ -165,6 +164,7 @@ pub enum Edit {
     AddPort(String),
     RenamePort(Endpoint, String),
     RemovePort(Endpoint),
+    Radio(Radio),
     Set {
         id: String,
         values: Values,
@@ -244,6 +244,14 @@ impl Edit {
             Self::AddPort(_) => "add port",
             Self::RenamePort(..) => "rename port",
             Self::RemovePort(_) => "remove port",
+            Self::Radio(radio) => match radio {
+                Radio::New(_) => "new channel",
+                Radio::Tune(..) => "tune channel",
+                Radio::Tell(_) => "edit channel",
+                Radio::Drop(_) => "delete channel",
+                Radio::Air(_) => "wireless",
+                Radio::Wire(_) => "cables",
+            },
             Self::Action { event, .. } if event["gesture"] == GO => return None,
             Self::Set { .. } | Self::Action { .. } => "change setting",
             Self::Publish(Destination::Text(_), _) => "change text",
@@ -344,6 +352,8 @@ pub struct Edited {
     pub moved: Option<Box<(PathBuf, PathBuf)>>,
     pub snapshot: Snapshot,
     pub added: Option<(String, Pos)>,
+    pub placed: Vec<(String, Pos)>,
+    pub channel: Option<String>,
     pub pasted: Option<Box<Pasted>>,
     pub returned: bool,
     pub fitted: Option<Box<Fitted>>,
@@ -353,7 +363,7 @@ pub struct Edited {
     pub port: Option<Box<Endpoint>>,
     pub shut: Option<Box<super::Socket>>,
     pub seated: Option<Box<(WireSource, Option<gemma::Connection>)>>,
-    pub note: Option<Note>,
+    pub note: Option<Box<Note>>,
     pub error: Option<Refusal>,
 }
 
@@ -503,6 +513,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             | Edit::Paste(_)
             | Edit::Fit(_)
             | Edit::Delete(_)
+            | Edit::Radio(Radio::Air(_))
             | Edit::Travel(..)
             | Edit::GiveBack(_)
     );
@@ -585,6 +596,26 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .map(|new| edited.port = Some(Box::new(new))),
         Edit::RenamePort(port, name) => doc.rename_port(&port, &name),
         Edit::RemovePort(port) => doc.remove_port(&port),
+        Edit::Radio(radio) => match radio {
+            Radio::New(card) => doc
+                .new_channel(card.as_deref())
+                .map(|id| edited.channel = Some(id)),
+            Radio::Tune(card, channel) => doc.tune(&card, &channel),
+            Radio::Tell(channel) => doc.tell_channel(*channel),
+            Radio::Drop(id) => doc.drop_channel(&id),
+            Radio::Air(mut air) => {
+                let mut bring = |kind: &str| catalog.bring(doc, kind);
+                let kinds = bring(&air.sender.0).and_then(|own| Ok((own, bring(&air.receiver)?)));
+                kinds
+                    .map_err(Refusal::from)
+                    .and_then(|kinds| {
+                        (air.sender.0, air.receiver) = kinds;
+                        doc.make_wireless(*air)
+                    })
+                    .map(|new| edited.placed = new)
+            }
+            Radio::Wire(id) => doc.wire_channel(&id),
+        },
         Edit::Set { id, values, .. } => doc.set(&id, values),
         Edit::Action { id, name, event } => doc
             .live
@@ -616,6 +647,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 None
             }
         });
+        if let Some(card) = card.filter(|card| doc.transmits(card)) {
+            _ = doc.new_channel(Some(card));
+        }
         edited
             .seated
             .get_or_insert_with(|| Box::new((wire, seated)));
@@ -629,7 +663,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
     }
     edited.library = changed.then(|| catalog.entries.clone());
     edited.snapshot = Snapshot::new(doc, catalog);
-    edited.note = doc.note.take();
+    edited.note = doc.note.take().map(Box::new);
     edited.error = result.err();
     Reply::Edited(edited)
 }
@@ -1297,7 +1331,7 @@ fn serve(
                     let pending = layouts(&mut doc, None);
                     let library = catalog.entries.clone();
                     let snapshot = Snapshot::new(&doc, &catalog);
-                    let note = doc.note.take();
+                    let note = doc.note.take().map(Box::new);
                     if paint
                         .send(Box::new(move |painter| {
                             let (controls, error) = match pending(painter) {

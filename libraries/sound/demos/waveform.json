@@ -1,0 +1,223 @@
+{
+  "show": {
+    "node": "@scope",
+    "inputs": {
+      "left": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {
+          "sound": {
+            "node": "sound-mix",
+            "port": "sound",
+            "inputs": {
+              "sound0": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}},
+                  "b": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Add"},
+                    "inputs": {
+                      "a": 0.5,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "trig",
+                            "port": "result",
+                            "config": {"op": "Sin"},
+                            "inputs": {
+                              "angle": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Add"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180.0}
+                                  },
+                                  "b": 0
+                                }
+                              }
+                            }
+                          },
+                          "b": 0.4
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "sound1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 200, "wave": "Sine"}},
+                  "b": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Add"},
+                    "inputs": {
+                      "a": 0.5,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "trig",
+                            "port": "result",
+                            "config": {"op": "Sin"},
+                            "inputs": {
+                              "angle": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Add"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 360}
+                                  },
+                                  "b": 120
+                                }
+                              }
+                            }
+                          },
+                          "b": 0.4
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "right": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {
+          "sound": {
+            "node": "sound-mix",
+            "port": "sound",
+            "inputs": {
+              "sound0": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}},
+                  "b": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Add"},
+                    "inputs": {
+                      "a": 0.5,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "trig",
+                            "port": "result",
+                            "config": {"op": "Sin"},
+                            "inputs": {
+                              "angle": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Add"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180.0}
+                                  },
+                                  "b": 180
+                                }
+                              }
+                            }
+                          },
+                          "b": 0.4
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "sound1": {
+                "node": "math",
+                "port": "result",
+                "config": {"op": "Multiply"},
+                "inputs": {
+                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 300, "wave": "Sine"}},
+                  "b": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Add"},
+                        "inputs": {
+                          "a": 0.5,
+                          "b": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Multiply"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 360}
+                                      },
+                                      "b": 300
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 0.4
+                            }
+                          }
+                        }
+                      },
+                      "b": 0.6
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2
+}

@@ -479,7 +479,7 @@ impl Default for Cables {
 impl Cables {
     pub fn pick_up(&mut self, source: &WireSource, connections: &[Connection], pointer: Pos) {
         let now = Instant::now();
-        if let WireSource::Move(wire) = source {
+        if let WireSource::Move(wire) | WireSource::Insert(wire) = source {
             self.lifting = Some((now, self.joint(&wire.to)));
             self.incoming.remove(&wire.to);
             Click::Release.play();
@@ -789,16 +789,12 @@ impl Editor {
 
     pub(super) fn wanted(&self) -> Option<Want> {
         let wire = self.wire_source.as_ref()?;
-        let spec = self.worker.snapshot.interfaces.get(&wire.anchor().node)?;
-        Some(Want::of(wire, spec))
+        Want::of(wire, &self.worker.snapshot.interfaces)
     }
 
     pub(super) fn steps_between(&self, wire: &WireSource, end: &Endpoint) -> Vec<String> {
         let back = wire.answer(end.clone());
-        let want = |wire: &WireSource| {
-            let spec = self.worker.snapshot.interfaces.get(&wire.anchor().node)?;
-            Some(Want::of(wire, spec))
-        };
+        let want = |wire| Want::of(wire, &self.worker.snapshot.interfaces);
         let wants = want(wire).zip(want(&back));
         let nodes = self.worker.library.iter().filter(|(_, node)| node.listed);
         let nodes = nodes.map(|(kind, node)| (&**kind, &*node.metadata.name, &node.interface));
@@ -979,7 +975,7 @@ impl Editor {
                 .as_ref()
                 .map_or_else(|| self.free_head(start, source), |g| g.shown);
             match start {
-                WireSource::Move(wire) => {
+                WireSource::Move(wire) | WireSource::Insert(wire) => {
                     let approach = if (target.as_ref() == Some(&wire.to)
                         && self
                             .cables

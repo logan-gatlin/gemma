@@ -43,6 +43,13 @@ impl Editor {
                 None => rack.lost.push(ware),
             }
         }
+        if let Some(key) = self.receiver() {
+            let tuned = self.receivers().into_iter().map(|saved| Ware {
+                saved,
+                trouble: None,
+            });
+            rack.kinds.entry(key.to_owned()).or_default().extend(tuned);
+        }
         rack
     }
 
@@ -55,7 +62,8 @@ impl Editor {
     pub(super) fn unfold(&mut self, kind: &str, open: bool, cx: &mut Context<Self>) {
         let kinds = self.kinds();
         let known = |saved: &Arc<Saved>| kinds.home(saved).map(|key| kinds.tile(key)) == Some(kind);
-        let next = open && self.all_saved().iter().any(known);
+        let tuned = self.receiver() == Some(kind) && !self.receivers().is_empty();
+        let next = open && (tuned || self.all_saved().iter().any(known));
         let next = next.then(|| kind.to_owned());
         if next == self.tray.unfolded || !open && self.tray.unfolded.as_deref() != Some(kind) {
             return;
@@ -107,6 +115,11 @@ impl Editor {
     }
 
     pub(super) fn tile(&self, saved: &Saved, extent: gpui::Size<Pixels>) -> Div {
+        if let Some(sign) = self.channel_sign(saved) {
+            let tall = extent.height.min(extent.width * 0.24);
+            let sign = sign.draw(f32::from(tall) / 34.).h(tall);
+            return column().justify_center().child(sign);
+        }
         let edge = extent.width * FRAME;
         let inner = extent.map(|v| v - edge * 2.);
         div()
@@ -180,6 +193,9 @@ impl Editor {
             .cards
             .iter()
             .any(|card| card.main && card.kind.is_none());
+        if saved.channel.is_some() {
+            return "Tuned to this channel.".into();
+        }
         match (self.company(saved), grouped) {
             (Some(names), false) => format!("Comes with {names}, connected as they were."),
             (Some(names), true) => {
@@ -192,6 +208,7 @@ impl Editor {
 
     pub(super) fn bare_caption(&self, Ware { saved, trouble }: &Ware) -> Div {
         let origin = match &saved.node {
+            Some(node) if saved.channel.is_some() => node.clone(),
             Some(node) => format!("Variant of {node}"),
             None => "Group".into(),
         };

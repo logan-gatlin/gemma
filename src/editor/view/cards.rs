@@ -3,6 +3,7 @@ use super::{
     cables::{Jack, Ports},
     marks::Pose,
     print::{Keep, Print},
+    radio::Beams,
     sights::Sights,
     wires::{Lights, Routes},
     *,
@@ -127,6 +128,7 @@ impl<V: Render> Slot<V> {
 #[derive(Default)]
 struct Shown {
     lit: [bool; 4],
+    beam: Option<u32>,
     jacks: Vec<Jack>,
     case: Proof,
     face: Proof,
@@ -294,6 +296,7 @@ pub(in crate::editor) struct Canvas {
     plan: RefCell<Rc<Plan>>,
     pub(super) backdrop: Slot<Backdrop>,
     pub(super) sights: Sights,
+    pub(super) beams: Beams,
     pub(super) cables: HashMap<Endpoint, Cable>,
 }
 
@@ -329,6 +332,7 @@ impl Canvas {
             plan: Default::default(),
             cables: HashMap::new(),
             sights: Sights::default(),
+            beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
         }
     }
@@ -648,7 +652,9 @@ impl Editor {
                     self.canvas.stale.insert(id.clone(), since);
                 }
             }
-            let clean = std::mem::replace(&mut shown.lit, lit) == lit && !owed;
+            let beam = self.canvas.beams.lights(id);
+            let same = std::mem::replace(&mut shown.beam, beam) == beam;
+            let clean = std::mem::replace(&mut shown.lit, lit) == lit && same && !owed;
             let same = shown.jacks == jacks;
             let before = shown.case.stand;
             for (proof, clean) in [

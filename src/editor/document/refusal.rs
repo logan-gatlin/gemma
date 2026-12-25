@@ -39,7 +39,7 @@ fn home<'a>(graph: &'a Graph, id: &str) -> Option<&'a NodeGroup> {
 }
 
 impl Document {
-    fn title(&self, graph: &Graph, id: &str) -> String {
+    pub(super) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
             Some(Place::Node(node)) => self.live.name(&node.kind).unwrap_or(&node.kind).into(),
             Some(Place::Group(group)) => group.name.clone(),

@@ -512,6 +512,7 @@ impl Editor {
                     .as_ref()
                     .is_some_and(|target| target.node == card.id),
                 sent: Some(&self.canvas.sent),
+                sign: self.sign(card.id, card.spec),
                 controls: Some(&self.controls),
             }
             .root(&s.root, path, cx),

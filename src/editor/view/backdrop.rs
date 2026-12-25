@@ -1,6 +1,7 @@
 use super::{
     marks::{Pose, Sheet},
     print::Print,
+    radio::Beam,
     sights::Sight,
     *,
 };
@@ -11,6 +12,7 @@ struct Scenery {
     scale: f32,
     inside: bool,
     sights: Vec<Sight>,
+    beams: Vec<Beam>,
 }
 
 #[derive(Default)]
@@ -25,6 +27,7 @@ impl Render for Backdrop {
             scale,
             inside,
             sights,
+            beams,
         } = self.scenery.clone();
         paper::sheet(pan, scale, inside).child(
             canvas(
@@ -32,6 +35,9 @@ impl Render for Backdrop {
                 move |bounds, _, window, cx| {
                     for sight in sights {
                         sight.paint(pan, scale, bounds, window, cx);
+                    }
+                    for beam in &beams {
+                        beam.paint(bounds.origin, window);
                     }
                 },
             )
@@ -51,7 +57,7 @@ impl Editor {
     pub(super) fn backdrop(
         &mut self,
         wires: &[Wire],
-        sights: Vec<Sight>,
+        (sights, beams): (Vec<Sight>, Vec<Beam>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -61,6 +67,7 @@ impl Editor {
             scale: self.camera.scale(),
             inside: self.open_group().is_some(),
             sights,
+            beams,
         };
         let backdrop = &mut self.canvas.backdrop;
         let same = backdrop.view.update(cx, |backdrop, _| {

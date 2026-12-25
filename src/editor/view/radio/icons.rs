@@ -1,0 +1,124 @@
+use super::*;
+use crate::editor::view::{menu::Item, popup::Face};
+use gpui::ScrollHandle;
+
+const CELL: f32 = 40.;
+const COLUMNS: f32 = 10.;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::editor::view) enum Ask {
+    Name,
+    About,
+    Category,
+    Icon,
+    Wire,
+    Drop,
+}
+
+pub(in crate::editor::view) struct Icons {
+    channel: String,
+    scroll: ScrollHandle,
+}
+
+impl Editor {
+    pub(in crate::editor::view) fn channel_choices(&self, id: &str) -> Vec<Choice> {
+        let graph = &self.worker.snapshot.graph;
+        let ask = |ask, text: &str, art, color, seat| {
+            Choice::new(Item::Channel(ask, id.to_owned()), text).placed(art, color, seat)
+        };
+        let sent = self.worker.snapshot.sent(id).is_some();
+        let heard = graph.receivers(id).next().is_some();
+        let wire = ask(Ask::Wire, "Cables again", Art::Plug, GREEN, 1);
+        vec![
+            wire.able(sent && heard),
+            ask(Ask::Category, "Category", Art::Folder, YELLOW, 3),
+            ask(Ask::About, "Description", Art::Sheet, SKY, 5),
+            ask(Ask::Name, "Rename", Art::Rename, PINK, HUB),
+            ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6),
+            ask(Ask::Drop, "Delete", Art::Bin, RED, 7),
+        ]
+    }
+
+    pub(in crate::editor::view) fn ask_channel(
+        &mut self,
+        ask: Ask,
+        id: String,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match ask {
+            Ask::Wire => self.worker.queue(Edit::Radio(Radio::Wire(id))),
+            Ask::Drop => self.worker.queue(Edit::Radio(Radio::Drop(id))),
+            Ask::Icon => {
+                let icons = Icons {
+                    channel: id,
+                    scroll: ScrollHandle::new(),
+                };
+                self.open_popup(at, Face::Icons(icons));
+            }
+            _ => self.name_channel(ask, &id, at, window, cx),
+        }
+    }
+
+    pub(in crate::editor::view) fn tell_channel(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut Channel),
+    ) {
+        if let Some(channel) = self.worker.snapshot.graph.channel(id) {
+            let mut told = channel.clone();
+            change(&mut told);
+            if told != *channel {
+                self.worker.queue(Edit::Radio(Radio::Tell(Box::new(told))));
+            }
+        }
+    }
+
+    pub(in crate::editor::view) fn icons_panel(
+        &self,
+        icons: &Icons,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let channel = self.worker.snapshot.graph.channel(&icons.channel)?;
+        let color = self.tone_of(&channel.id);
+        let kinds = self.worker.library.values().filter(|kind| kind.listed);
+        let mut kinds: Vec<_> = kinds.collect();
+        kinds.sort_by_key(|kind| &kind.stem);
+        let cells = kinds.into_iter().enumerate().map(|(at, kind)| {
+            let (id, stem) = (channel.id.clone(), kind.stem.clone());
+            let chosen = channel.icon == stem;
+            let icon = badge(&kind.metadata.icon, ink(color));
+            row()
+                .id(at)
+                .size(px(CELL))
+                .justify_center()
+                .rounded(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.bg(paper::lit()))
+                .when(chosen, |s| s.bg(paper::lit()))
+                .child(disc(icon, color, 28.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        let icon = if chosen { String::new() } else { stem.clone() };
+                        this.tell_channel(&id, |channel| channel.icon = icon);
+                        this.shut_popup(window, cx);
+                    }),
+                )
+        });
+        let cells: Vec<_> = cells.collect();
+        let grid = div()
+            .id("icons")
+            .flex()
+            .flex_wrap()
+            .w(px(CELL * COLUMNS))
+            .max_h(px(CELL * 7.5))
+            .overflow_y_scroll()
+            .track_scroll(&icons.scroll)
+            .children(cells);
+        let panel = paper::patch(sheet()).p(px(10.)).child(grid);
+        Some(panel.into_any_element())
+    }
+}

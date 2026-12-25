@@ -98,6 +98,14 @@ impl Graph {
                 carrying.extend(ports);
             }
         }
+        for end in routes.heard() {
+            let error = nodes
+                .get(&end.node)
+                .and_then(|spec| spec.misfits.get(&end.port));
+            if let Some(error) = error.filter(|error| error.is_loop()) {
+                found.insert(end.clone(), error.clone());
+            }
+        }
         for group in &self.groups {
             for (names, end, start) in group.sides() {
                 for name in names {

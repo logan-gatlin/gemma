@@ -1,0 +1,6 @@
+{
+  "show": {
+    "node": "@stage",
+    "inputs": {"levels": {"node": "list", "inputs": {"in0": 1, "in1": 0.8, "in2": 0.35, "in3": 0.9, "in4": 0.6}}}
+  }
+}

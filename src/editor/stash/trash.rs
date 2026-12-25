@@ -25,19 +25,25 @@ pub struct Manifest {
 pub struct Note {
     pub text: String,
     pub trashed: Option<Trashed>,
+    pub cards: Vec<String>,
 }
 
 impl From<String> for Note {
     fn from(text: String) -> Self {
-        let trashed = None;
-        Self { text, trashed }
+        Self {
+            text,
+            trashed: None,
+            cards: vec![],
+        }
     }
 }
 
 impl Note {
     pub fn in_trash(name: &str, trashed: Option<Trashed>) -> Self {
-        let text = format!("{name} is in the trash.");
-        Self { text, trashed }
+        Self {
+            trashed,
+            ..format!("{name} is in the trash.").into()
+        }
     }
 }
 

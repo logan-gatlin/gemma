@@ -1,0 +1,214 @@
+{
+  "show": {
+    "node": "@bands",
+    "inputs": {
+      "levels": {
+        "node": "smooth",
+        "port": "result",
+        "config": {"rise": 0, "fall": 0.25},
+        "inputs": {
+          "value": {
+            "node": "spectrum",
+            "port": "levels",
+            "config": {"bands": 20},
+            "inputs": {
+              "sound": {
+                "node": "sound-mix",
+                "port": "sound",
+                "inputs": {
+                  "sound0": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 110, "wave": "Saw"}},
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Power"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Subtract"},
+                            "inputs": {
+                              "a": 1,
+                              "b": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+                                      },
+                                      "b": 1.0
+                                    }
+                                  },
+                                  "b": 1
+                                }
+                              }
+                            }
+                          },
+                          "b": 3
+                        }
+                      }
+                    }
+                  },
+                  "sound1": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 220, "wave": "Saw"}},
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Power"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Subtract"},
+                            "inputs": {
+                              "a": 1,
+                              "b": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+                                      },
+                                      "b": 0.75
+                                    }
+                                  },
+                                  "b": 1
+                                }
+                              }
+                            }
+                          },
+                          "b": 3
+                        }
+                      }
+                    }
+                  },
+                  "sound2": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 440, "wave": "Saw"}},
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Power"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Subtract"},
+                            "inputs": {
+                              "a": 1,
+                              "b": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+                                      },
+                                      "b": 0.5
+                                    }
+                                  },
+                                  "b": 1
+                                }
+                              }
+                            }
+                          },
+                          "b": 3
+                        }
+                      }
+                    }
+                  },
+                  "sound3": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 880, "wave": "Saw"}},
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Power"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Subtract"},
+                            "inputs": {
+                              "a": 1,
+                              "b": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Mod"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Add"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Divide"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+                                      },
+                                      "b": 0.25
+                                    }
+                                  },
+                                  "b": 1
+                                }
+                              }
+                            }
+                          },
+                          "b": 3
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.12
+}

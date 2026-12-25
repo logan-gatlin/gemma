@@ -31,5 +31,9 @@
   },
   "sample": {
     "taken": {"inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}, "trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}
+  },
+  "transmitter": {
+    "number": {"inputs": {"value": 124}},
+    "color": {"inputs": {"value": {"node": "color", "port": "color"}}}
   }
 }

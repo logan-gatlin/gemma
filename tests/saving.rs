@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{graphics, library_node};
 use crate::patience::{again, until};
 use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
@@ -14,6 +14,16 @@ const PAINT: &str =
     const data = new Float16Array(18 * 16 * 4).fill(1);
     for (let i = 0; i < 288; i++) data[4 * i] = tick % 256 / 255, data[4 * i + 1] = 4.5;
     return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
+} }";
+const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/pass.js';
+export default { outputs: { image: texture(16, 16) }, execute: () => ({
+    image: pass({ width: 16, height: 16, code: `fn draw(at: vec2f) -> vec4f {
+        return select(vec4f(0.5, 0, 0, 0.5), vec4f(0, 0.2159, 1, 1), at.x > 8.0);
+    }` }) }) }";
+const LAID: &str = "export default { outputs: { image: texture(16, 16) }, execute() {
+    const data = new Uint8Array(16 * 16 * 4);
+    for (let i = 0; i < 256; i++) data.set(i % 16 < 8 ? [255, 0, 0, 128] : [0, 128, 255, 255], 4 * i);
+    return { image: createTexture({ width: 16, height: 16 }, data) };
 } }";
 const HUM: &str = "export default { outputs: { sound: sound() }, execute: () => ({
     sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }";
@@ -42,11 +52,15 @@ fn graph(file: &str, pressed: bool) -> Graph {
 
 impl Desk {
     fn new() -> Self {
+        Self::with(PAINT)
+    }
+
+    fn with(paint: &str) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
         let prelude = include_str!("../src/prelude.js");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();
-        for (kind, source) in [("paint", PAINT), ("hum", HUM), ("rows", ROWS)] {
+        for (kind, source) in [("paint", paint), ("hum", HUM), ("rows", ROWS)] {
             engine.register_at(kind, source, None).unwrap();
         }
         engine
@@ -102,6 +116,24 @@ impl Desk {
         });
     }
 
+    fn shows(&self, name: &str) -> Vec<[u8; 3]> {
+        let shown = Command::new("ffmpeg")
+            .args(["-v", "error", "-i"])
+            .arg(self.folder.path().join(name))
+            .args([
+                "-fps_mode",
+                "passthrough",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        shown.stdout.as_chunks::<3>().0.to_vec()
+    }
+
     fn trouble(&mut self) -> String {
         self.press();
         until(|| {
@@ -118,6 +150,12 @@ impl Desk {
             start.elapsed().as_secs_f64() > seconds
         });
     }
+}
+
+const BLUE: [u8; 3] = [0, 128, 255];
+
+fn close(shown: [u8; 3], color: [u8; 3]) -> bool {
+    shown.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 9)
 }
 
 fn files(folder: &Path) -> Vec<String> {
@@ -167,7 +205,7 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
 
     desk.name("take.wav");
     desk.press();
-    desk.runs(0.1);
+    desk.runs(0.3);
     let Desk { folder, live, .. } = desk;
     drop(live);
     until(|| files(folder.path()).contains(&"take.wav".into()));
@@ -178,6 +216,28 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
     assert_eq!(size, wave.len() - 44);
     assert!(size > 48_000 * 6 / 20, "{size}");
     assert!(wave[44..].iter().any(|byte| *byte != 0));
+}
+
+#[test]
+fn a_film_has_the_colors_of_its_pictures() {
+    if !graphics() {
+        return;
+    }
+    let drawn = DRAWN.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    for paint in [&drawn, LAID] {
+        let mut desk = Desk::with(paint);
+        desk.live.perform(true).unwrap();
+        desk.name("take.mp4");
+        desk.press();
+        desk.runs(0.1);
+        desk.press();
+        desk.arrives("take.mp4");
+        let pixels = desk.shows("take.mp4");
+        for (at, color) in [(2, [128, 0, 0]), (13, BLUE)] {
+            let shown = pixels[pixels.len() - 8 * 16 + at];
+            assert!(close(shown, color), "{shown:?} instead of {color:?}");
+        }
+    }
 }
 
 #[test]

@@ -21,8 +21,9 @@ pub use bun::{
 use indexmap::IndexMap;
 
 pub use graph::{
-    Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, Lost,
-    MAX_SIMULATION_HZ, Misfits, Node, NodeGroup, Place, Routes, Settings,
+    Channel, Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, Lost,
+    MAX_SIMULATION_HZ, Misfits, Node, NodeGroup, ON_AIR, Place, RECEIVES, Routes, Settings,
+    TRANSMITS,
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,

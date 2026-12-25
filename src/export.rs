@@ -1,6 +1,6 @@
 use crate::{
     editor,
-    saving::{self, Failure, Film, Reel, Taken, folder},
+    saving::{self, Failure, Film, Paint, Reel, Taken, folder},
 };
 use gemma::{
     Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, sound::FILM,
@@ -319,6 +319,7 @@ impl Export {
         let start = time(self.frames.start);
         let mut reel = stage.map(|stage| {
             let film = Film {
+                paint: Paint::Rgba8,
                 fps: self.fps,
                 size: self.size,
                 rate: FILM,

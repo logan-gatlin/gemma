@@ -58,7 +58,9 @@ impl Editor {
     ) -> Option<T> {
         self.cast(saved)?;
         let mut cast = self.stash.casts.get_mut(&saved.path)?.cast.take()?;
+        self.stash.sign = self.channel_sign(saved);
         let drawn = cast.show(self, alone, draw);
+        self.stash.sign = None;
         self.stash.casts.get_mut(&saved.path)?.cast = Some(cast);
         drawn
     }

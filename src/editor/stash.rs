@@ -12,7 +12,9 @@ use super::{
     *,
 };
 pub use cast::Cast;
+use gemma::{Channel, RECEIVES};
 use nodes::{Own, Twins};
+use serde_json::json;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 pub use store::{
     Draft, NODES, Refusal, Setup, alike, bring, equal, folder, list, picture, relocate, remove,
@@ -32,6 +34,7 @@ pub struct Saved {
     pub about: String,
     pub tags: Vec<String>,
     pub shipped: bool,
+    pub channel: Option<Channel>,
     damage: Option<String>,
     pub stamps: Stamps,
 }
@@ -54,7 +57,40 @@ impl Saved {
         self.kinds.iter().map(String::as_str)
     }
 
+    pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
+        let stem = Some(kind.stem.clone());
+        Self {
+            path: PathBuf::from("channel").join(format!("{} {}", channel.id, channel.name)),
+            name: channel.name.clone(),
+            node: Some(kind.metadata.name.clone()),
+            kinds: stem.iter().cloned().collect(),
+            cards: vec![Card {
+                kind: stem.clone(),
+                offset: Pos::default(),
+                main: true,
+            }],
+            kind: stem,
+            guests: 0,
+            about: channel.description.clone(),
+            tags: vec![channel.category.clone()],
+            shipped: true,
+            channel: Some(Channel {
+                sender: None,
+                ..channel.clone()
+            }),
+            damage: None,
+            stamps: [None, None],
+        }
+    }
+
     fn open(&self) -> Result<(Workspace, String), String> {
+        if let Some((channel, kind)) = self.channel.as_ref().zip(self.kind.as_ref()) {
+            let node = json!({"id": "receiver", "kind": kind, "config": {RECEIVES: channel.id}});
+            let graph = json!({"nodes": [node], "connections": [], "channels": [channel]});
+            let workspace = json!({ "graph": graph });
+            let workspace = serde_json::from_value(workspace).map_err(|e| e.to_string())?;
+            return Ok((workspace, "receiver".into()));
+        }
         let Setup {
             main,
             mut workspace,
@@ -80,6 +116,7 @@ impl Saved {
             about: String::new(),
             tags: vec![],
             shipped: false,
+            channel: None,
             damage: (kind.is_none() && node.is_some()).then(|| "It is damaged.".into()),
             stamps: [None, None],
         }

@@ -1621,7 +1621,7 @@ mod tests {
         let cards = ["color-1", "color-2", &third].map(str::to_owned);
         doc.delete(&cards.into()).unwrap();
         catalog.trash(&mut doc, &revised).unwrap();
-        let Note { text, trashed } = doc.note.take().unwrap();
+        let Note { text, trashed, .. } = doc.note.take().unwrap();
         assert_eq!(text, "color is in the trash.");
         let files = paths.read().unwrap();
         assert!(!files.nodes.contains_key("color"));

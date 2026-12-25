@@ -21,6 +21,15 @@ const ABOVE: &str = "export default {
     execute: ({ inputs: { a, b } }) => ({ result: a > b }),
 }";
 
+const SENDER: &str = "export default {
+    config: { transmits: null }, inputs: { value: any() }, outputs: {},
+    execute: () => ({}),
+}";
+const RECEIVER: &str = "export default {
+    config: { receives: null }, inputs: { value: any() }, outputs: { value: any() },
+    execute: ({ inputs }) => ({ value: inputs.value ?? null }),
+}";
+
 fn engine() -> Engine {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
@@ -31,6 +40,8 @@ fn engine() -> Engine {
         ("now", library_node("now")),
         ("tally", library_node("tally")),
         ("delay", library_node("delay")),
+        ("sender", SENDER.to_owned()),
+        ("receiver", RECEIVER.to_owned()),
         ("above", ABOVE.to_owned()),
     ] {
         engine.register_at(kind, &source, None).unwrap();
@@ -61,7 +72,7 @@ fn port(node: &str, port: &str) -> Endpoint {
 }
 
 fn around(graph: &Graph, nodes: &Interfaces) -> Interfaces {
-    graph.group_interfaces(&graph.routes().unwrap(), nodes)
+    graph.interfaces(&graph.routes().unwrap(), nodes)
 }
 
 fn number(value: f64) -> Value {
@@ -125,6 +136,51 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     let results = engine.compile(&flat).unwrap().run().unwrap();
     assert_eq!(results["end"]["value"], 64);
     assert_eq!(engine.compile(&grouped).unwrap().run().unwrap(), results);
+
+    let mut air = nested();
+    let waves = json!([
+        {"id": "first", "kind": "receiver", "config": {"receives": "sum"}},
+        {"id": "second", "kind": "receiver", "config": {"receives": "sum"}},
+        {"id": "tower", "kind": "sender", "config": {"transmits": "sum"}},
+        {"id": "late", "kind": "sender", "config": {"transmits": "sum"}},
+    ]);
+    air.nodes
+        .extend(serde_json::from_value::<Vec<_>>(waves).unwrap());
+    air.channels = serde_json::from_value(json!([
+        {"id": "sum", "name": "Sum", "sender": "tower"},
+    ]))
+    .unwrap();
+    air.groups[0].members.push("tower".into());
+    air.groups[1].members.push("first".into());
+    let wire = |text| serde_json::from_value(cable(text)).unwrap();
+    air.connections
+        .retain(|wire| !["twice", "end"].contains(&&*wire.to.node));
+    let wires = [
+        "sum.total > tower.value",
+        "a.value > late.value",
+        "first.value > twice.in0",
+        "first.value > twice.in1",
+        "second.value > end.value",
+    ];
+    air.connections.extend(wires.map(wire));
+    let sent = engine.compile(&air).unwrap().run().unwrap();
+    assert_eq!(sent["twice"], results["twice"]);
+    assert_eq!(sent["end"]["value"], 32);
+    for receiver in ["first", "second"] {
+        let source = air.routes().unwrap();
+        let source = source.source(&port(receiver, "value")).cloned();
+        assert_eq!(source, Some(port("sum", "total")));
+    }
+    air.channels[0].sender = None;
+    let sent = engine.compile(&air).unwrap().run().unwrap();
+    assert_eq!(sent["second"]["value"], Value::Null);
+    air.channels[0].sender = Some("late".into());
+    air.connections.retain(|wire| wire.to.node != "late");
+    air.connections.push(wire("second.value > late.value"));
+    assert!(matches!(
+        engine.compile(&air),
+        Err(Error::Graph(GraphError::InstantFeedback(_)))
+    ));
 
     let routes = grouped.routes().unwrap();
     for (from, source) in [

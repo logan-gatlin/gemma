@@ -64,6 +64,10 @@ impl Form {
         Self::with(|seat| nine[seat].is_some())
     }
 
+    pub fn lines(&self) -> usize {
+        if self.seats.len() < 5 { 3 } else { 2 }
+    }
+
     pub fn full() -> Self {
         Self::with(|_| true)
     }
@@ -438,7 +442,7 @@ impl Drawn {
             self.petals.round(color, middle, (HEART - rim) * grown);
             if pale {
                 self.petals
-                    .round(SHADE, middle, (HEART - rim - 2.5) * grown);
+                    .round(SHADE, middle, (HEART - rim - 1.25) * grown);
             }
             let small = if worded { 0.5 + 0.1 * fold } else { 0.6 };
             (middle, small * grown)
@@ -452,7 +456,7 @@ impl Drawn {
             }
             self.petals.add(color, shape);
             if pale {
-                self.petals.add(SHADE, petal.shape(-2.5));
+                self.petals.add(SHADE, petal.shape(-1.25));
             }
             let rest = petal.form.words[seat];
             let far = 20. + (rest.magnitude() as f32 * (1. + 0.06 * lit) - 20.) * open;
@@ -463,7 +467,7 @@ impl Drawn {
         let sided = choice.side.is_some() || choice.wraps();
         let up = match (worded, sided) {
             (false, _) => 0.,
-            (_, true) if !hub => 23.,
+            (_, true) if !hub => 9. + 7. * choice.lines().len().clamp(2, petal.form.lines()) as f32,
             _ if !hub => 13.,
             _ => 8. * (1. - fold),
         };

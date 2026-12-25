@@ -1,5 +1,6 @@
 use super::{
     menu::{Choices, Whose},
+    radio::{Channels, Icons},
     stash::Naming,
     surface::Tree,
     *,
@@ -44,6 +45,8 @@ pub(super) enum Face {
     Naming(Naming),
     Question(Action, usize),
     Panel(Target, Bounds<Pixels>),
+    Channels(Box<Channels>),
+    Icons(Icons),
 }
 
 impl Editor {
@@ -59,7 +62,12 @@ impl Editor {
 
     pub(super) fn open_popup(&mut self, at: Pos, face: Face) {
         self.drop_remark();
+        let under = self.popup.take();
+        let under = under.filter(|popup| matches!(popup.face, Face::Channels(_)));
         self.popup = Some(Popup::new(at, face));
+        if let Some(popup) = &mut self.popup {
+            popup.under = under.map(Box::new);
+        }
     }
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -72,7 +80,9 @@ impl Editor {
                 return self.return_to(&writing, window, cx);
             }
         }
-        if self.authoring.editing() {
+        if self.channels().is_some() {
+            self.focus_channels(window, cx);
+        } else if self.authoring.editing() {
             self.authoring.refocus();
         } else if self.file_bar.read(cx).choosing() {
             self.browser
@@ -100,6 +110,11 @@ impl Editor {
             Some(Face::Naming(_)) => self.naming_key(&e.keystroke.key, window, cx),
             Some(Face::Question(..)) => self.question_key(&e.keystroke.key, window, cx),
             Some(Face::Panel(..)) => self.panel_key(&e.keystroke, window, cx),
+            Some(Face::Channels(_)) => self.list_key(&e.keystroke.key, window, cx),
+            Some(Face::Icons(_)) => {
+                self.shut_popup(window, cx);
+                true
+            }
         }
     }
 
@@ -146,6 +161,7 @@ impl Editor {
                 }
             }
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),
+            Some(Face::Channels(_)) => _ = self.list_key(way, window, cx),
             Some(Face::Question(..)) => _ = self.question_key(way, window, cx),
             Some(Face::Panel(..)) => self.commit_entry(),
             _ => {}
@@ -222,6 +238,7 @@ impl Editor {
             armed: false,
             controls: Some(&self.controls),
             sent: None,
+            sign: None,
         };
         let plate = div()
             .occlude()
@@ -282,6 +299,15 @@ impl Editor {
         }
     }
 
+    fn laid(&self, popup: &Popup, cx: &mut Context<Self>) -> Option<gpui::Anchored> {
+        let Face::Channels(list) = &popup.face else {
+            return None;
+        };
+        let anchored = gpui::anchored().position(popup.at);
+        let anchored = anchored.snap_to_window_with_margin(px(MARGIN));
+        Some(anchored.child(self.channels_panel(list, cx)))
+    }
+
     pub(super) fn popup(
         &mut self,
         view: gpui::Size<Pixels>,
@@ -291,7 +317,7 @@ impl Editor {
         let flower = self.choices_layer(view, window, cx);
         let plain = self.plain_layer(view, flower.is_none(), cx);
         if flower.is_none() && plain.is_none() {
-            self.popup = None;
+            self.popup = (self.popup.take()).and_then(|popup| Some(*popup.under?));
         }
         match (plain, flower) {
             (Some(plain), Some(flower)) => {
@@ -319,12 +345,16 @@ impl Editor {
                 (None, Some(question.into_any_element()))
             }
             Face::Panel(target, _) => (None, self.panel(target, cx)),
+            Face::Channels(list) => (None, Some(self.channels_panel(list, cx))),
+            Face::Icons(icons) => (None, self.icons_panel(icons, cx)),
         };
         let opens = popup.panel().is_some_and(|target| self.unfolding(target));
         if panel.is_none() && !opens {
             return None;
         }
         let note = front.then(|| self.popup_note(cx)).flatten();
+        let under = popup.under.as_deref();
+        let under = under.and_then(|under| self.laid(under, cx));
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -355,6 +385,7 @@ impl Editor {
             div()
                 .absolute()
                 .inset_0()
+                .children(under)
                 .children(ring)
                 .child(beside)
                 .child(place),

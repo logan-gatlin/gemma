@@ -1,8 +1,8 @@
 export default (api) => {
   "use strict";
   const { wall, note, place, resolve, program, channel, copy, record, trace } = api;
-  const { closeSync } = process.getBuiltinModule("node:fs"), { basename, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, LONG = 1000;
+  const { closeSync } = process.getBuiltinModule("node:fs"), { basename, extname, relative, sep } = process.getBuiltinModule("node:path");
+  const MOST = 3, LONG = 1000, formats = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map(), leaving = new Set(), taken = [];
   let performing = false, quiet = false;
 
@@ -54,7 +54,7 @@ export default (api) => {
       take.flights.push({ time });
       return true;
     }
-    const { width, height } = handle.texture, slot = room(take, (take.format === "rgba8" ? 4 : 8) * width * height);
+    const { width, height } = handle.texture, slot = room(take, (take.format === "rgba16f" ? 8 : 4) * width * height);
     if (!slot) return false;
     const ticket = copy(handle, take.format, { file: take.ring, at: slot.at, size: slot.size });
     if (!ticket) return false;
@@ -65,15 +65,18 @@ export default (api) => {
 
   function land(take, { handle, slot, ticket, time }) {
     if (!ticket) return tell(take, { picture: [null, time / 1000] });
-    let done = false;
+    let done;
     try {
       done = ticket.take(false);
     } catch (error) {
       take.trouble = error;
     }
-    if (done) return tell(take, { picture: [{ slot: slot.number, at: slot.at, ...handle.texture }, time / 1000] });
+    if (done) {
+      const { width, height, format } = done;
+      return tell(take, { picture: [{ slot: slot.number, at: slot.at, width, height, format }, time / 1000] });
+    }
     slot.busy = false;
-    take.wanted ??= { handle, time };
+    if (done === null) take.wanted ??= { handle, time };
   }
 
   function tend(take) {
@@ -98,7 +101,7 @@ export default (api) => {
 
   function make(path, setting) {
     const take = {
-      path, setting, format: /\.exr$/i.test(path) ? "rgba16f" : "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
+      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, given: undefined, rest: "",
     };
     Object.assign(take, channel.open(program, ["save"], { detached: true }));
     tell(take, { open: path });
@@ -217,6 +220,8 @@ export default (api) => {
     return savers.get(key).face;
   }
 
+  const holds = () => savers.values().flatMap(({ takes }) => [...takes].flatMap(({ wanted, flights }) => [wanted, ...flights].map(shot => shot?.handle ?? null)));
+
   const each = visit => savers.values().forEach(({ takes }) => takes.forEach(visit));
 
   function play(value) {
@@ -251,7 +256,7 @@ export default (api) => {
   }
 
   return {
-    here, news, play, reset, flush, end, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
+    here, news, play, reset, flush, end, holds, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
     fault: id => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble, still() { quiet = true; },
   };
 };

@@ -26,6 +26,7 @@ mod pictures;
 mod plant;
 mod popup;
 mod print;
+mod radio;
 mod remark;
 mod sights;
 mod stash;
@@ -63,6 +64,7 @@ pub(super) use marks::Pen;
 pub(super) use nine::Flowers;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
+use radio::Ask;
 pub(super) use remark::Remark;
 pub(super) use stash::Stash;
 use std::{
@@ -208,7 +210,8 @@ impl Editor {
                 [
                     self.hauls_to(id)
                         .then(|| paper::chosen(scale))
-                        .or_else(|| self.trouble(id, &issues)),
+                        .or_else(|| self.trouble(id, &issues))
+                        .or_else(|| Some(rgb(self.canvas.beams.lights(id)?).into())),
                     (chosen > 0.).then(|| paper::chosen(scale).opacity(chosen)),
                 ],
             ))
@@ -899,6 +902,10 @@ impl Render for Editor {
             self.update_hover();
         }
         self.sync_files(window, cx);
+        if let Some(channel) = self.unnamed.take() {
+            let at = self.place.unwrap_or(self.pointer);
+            self.name_channel(Ask::Name, &channel, at, window, cx);
+        }
         let view = window.viewport_size();
         self.advance_library(view, now, window, cx);
         let gallery = self.gallery_layer(view, now, window, cx);
@@ -932,6 +939,7 @@ impl Render for Editor {
         let groups = shown.iter().filter_map(|id| snapshot.insides.get(*id));
         let ends = groups.flat_map(|inside| &inside.ends);
         let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
+        visible.extend(self.on_air(cx));
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
         let time = self.animation_time();
         let mut wires = Vec::new();
@@ -992,14 +1000,22 @@ impl Render for Editor {
         if self.canvas.sights.moving(now) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        let waits = [label_due, self.canvas.sights.wait(now)];
+        let beams = self.beams(now, view);
+        let waits = [
+            label_due,
+            self.canvas.sights.wait(now),
+            self.canvas.beams.wait(now),
+        ];
         self.await_label(waits.into_iter().flatten().min(), cx);
-        let backdrop = self.backdrop(&wires, sights, window, cx);
+        let backdrop = self.backdrop(&wires, (sights, beams), window, cx);
         let lights = self.painted(&wires);
         let cards = self.cards(viewport, ports, window, cx);
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
-        let workspace = workspace.children(ghosts).children(self.empty_note(cx));
+        let workspace = workspace
+            .children(ghosts)
+            .children(self.beam_tags(view, cx))
+            .children(self.empty_note(cx));
         self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;

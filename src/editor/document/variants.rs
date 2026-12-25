@@ -65,7 +65,7 @@ impl Unit {
     }
 }
 
-fn setup(id: &str, kind: &str) -> Node {
+pub(super) fn setup(id: &str, kind: &str) -> Node {
     Node {
         id: id.to_owned(),
         kind: kind.to_owned(),

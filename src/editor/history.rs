@@ -5,7 +5,7 @@ use super::{
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Graph, Interfaces, Node, NodeGroup, Values};
+use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
@@ -68,6 +68,7 @@ pub struct Parts {
     looks: HashMap<String, Values>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
+    channels: Arc<Vec<Channel>>,
 }
 
 fn same_settings(old: &Values, new: &Values, view: &[String]) -> bool {
@@ -83,6 +84,7 @@ fn only_looks(old: &Snapshot, new: &Snapshot, library: &Library) -> bool {
         && was.simulation_hz == is.simulation_hz
         && was.connections == is.connections
         && was.groups == is.groups
+        && was.channels == is.channels
         && was.nodes.len() == is.nodes.len()
         && nodes.all(|(old, new)| alike(old, new, looks(library, new)))
 }
@@ -120,6 +122,7 @@ impl PartialEq for Parts {
             && nodes().all(|(a, b)| same(a, b))
             && same(&self.connections, &other.connections)
             && same(&self.groups, &other.groups)
+            && same(&self.channels, &other.channels)
     }
 }
 
@@ -168,6 +171,7 @@ impl Parts {
             looks: looks.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
+            channels: share(like.map(|like| &like.channels), &graph.channels),
         }
     }
 
@@ -184,6 +188,7 @@ impl Parts {
             nodes: nodes.collect(),
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
+            channels: (*self.channels).clone(),
         }
     }
 
@@ -215,6 +220,7 @@ impl Parts {
         }
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
+            && old.channels == graph.channels
             && old.simulation_hz == graph.simulation_hz
             && old.nodes.len() == graph.nodes.len()
             && old.nodes.iter().zip(&graph.nodes).all(|(old, new)| {
@@ -348,6 +354,7 @@ impl State {
                 192 * old.connections.len(),
             )
             + part(&old.groups, &new.groups, 128 * old.groups.len() + 48 * ids)
+            + part(&old.channels, &new.channels, 256 * old.channels.len())
             + part(&self.positions, &next.positions, 80 * ids)
             + part(&self.placed, &next.placed, 80 * self.placed.len())
             + part(&self.order, &next.order, 48 * ids)
@@ -466,6 +473,16 @@ impl Trip {
                 changes.cards.insert(node.id.clone());
             }
         }
+        let told = |channel: &Channel| old.channels.contains(channel);
+        let told: HashSet<_> = new
+            .channels
+            .iter()
+            .filter(|c| !told(c))
+            .map(|c| &*c.id)
+            .collect();
+        let tuned = new.nodes.iter();
+        let tuned = tuned.filter(|node| node.channel().is_some_and(|id| told.contains(id)));
+        changes.cards.extend(tuned.map(|node| node.id.clone()));
         for group in &*new.groups {
             let Some(old) = old.group(&group.id) else {
                 changes.cards.insert(group.id.clone());

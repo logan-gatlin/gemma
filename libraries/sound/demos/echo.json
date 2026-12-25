@@ -1,0 +1,97 @@
+{
+  "show": {
+    "node": "@repeats",
+    "inputs": {
+      "level": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 2, "count": 90},
+        "inputs": {
+          "value": {
+            "node": "sound-level",
+            "port": "level",
+            "inputs": {
+              "sound": {
+                "node": "echo",
+                "port": "sound",
+                "config": {"delay": 0.4, "feedback": 0.62},
+                "inputs": {
+                  "sound": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Multiply"},
+                    "inputs": {
+                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 330, "wave": "Sine"}},
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {
+                          "a": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Power"},
+                            "inputs": {
+                              "a": {
+                                "node": "math",
+                                "port": "result",
+                                "config": {"op": "Subtract"},
+                                "inputs": {
+                                  "a": 1,
+                                  "b": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Divide"},
+                                    "inputs": {
+                                      "a": {
+                                        "node": "math",
+                                        "port": "result",
+                                        "config": {"op": "Mod"},
+                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                                      },
+                                      "b": 3
+                                    }
+                                  }
+                                }
+                              },
+                              "b": 1
+                            }
+                          },
+                          "b": {
+                            "node": "switch",
+                            "port": "selected",
+                            "inputs": {
+                              "index": {
+                                "node": "compare",
+                                "port": "result",
+                                "config": {"op": "<"},
+                                "inputs": {
+                                  "a": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Mod"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
+                                  },
+                                  "b": 0.12
+                                }
+                              },
+                              "case0": 0,
+                              "case1": 1
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 6,
+  "seconds": 3,
+  "opens": 1.4
+}

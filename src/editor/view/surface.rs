@@ -78,6 +78,7 @@ pub(super) struct Tree<'a> {
     pub armed: bool,
     pub controls: Option<&'a Controls>,
     pub sent: Option<&'a super::cards::Sent>,
+    pub sign: Option<super::radio::Sign>,
 }
 
 impl Tree<'_> {
@@ -121,6 +122,9 @@ impl Tree<'_> {
         }
         if let Some(image) = &part.image {
             el = el.child(super::image(&image.texture).size_full());
+        }
+        if let Some(Press::Channel { .. }) = &part.press {
+            el = el.children(self.sign.as_ref().map(|sign| sign.draw(scale)));
         }
         if let Some(canvas) = &part.canvas {
             el = el.child(super::scene(canvas).absolute().inset_0().size_full());
@@ -293,6 +297,10 @@ impl Tree<'_> {
                         this.learn(target.clone(), wish.clone(), cx);
                         return;
                     }
+                    if let Press::Channel { .. } = &action {
+                        this.choose_channel(target.clone(), window, cx);
+                        return;
+                    }
                     if let Press::Device { of, .. } = &action {
                         this.choose_device(target.clone(), *of, window, cx);
                         return;
@@ -316,6 +324,7 @@ impl Tree<'_> {
                         | Press::Target { .. }
                         | Press::Remove { .. }
                         | Press::Device { .. }
+                        | Press::Channel { .. }
                         | Press::Learn { .. }
                         | Press::Open { .. }
                         | Press::Action { .. } => {
@@ -398,6 +407,7 @@ fn measure(
         measuring: Some(locations.clone()),
         armed: false,
         sent: None,
+        sign: None,
         controls: None,
     };
     let mut element = tree

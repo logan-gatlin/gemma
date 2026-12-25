@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph};
+use gemma::{Channel, Connection, Endpoint, Graph, RECEIVES, TRANSMITS};
+use serde_json::Value;
 
-use super::{Document, GROUP_GONE, NODE_GONE, groups::free_name};
+use super::{Document, GROUP_GONE, NODE_GONE, channels::bring_channels, groups::free_name};
 
 pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
     let inside = cards.iter().flat_map(|id| graph.contents(id));
@@ -16,7 +17,15 @@ pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connec
     let copied = |end: &Endpoint| ids.contains(&*end.node) || panels.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
+    let used: HashSet<_> = nodes.iter().filter_map(|node| node.channel()).collect();
+    let channels = graph.channels.iter();
+    let channels = channels.filter(|channel| used.contains(&*channel.id));
+    let channels = channels.map(|channel| Channel {
+        sender: (channel.sender.clone()).filter(|sender| ids.contains(&**sender)),
+        ..channel.clone()
+    });
     let mut part = Graph {
+        channels: channels.collect(),
         connections: wires.cloned().collect(),
         nodes: nodes.iter().copied().cloned().collect(),
         groups: groups.iter().copied().cloned().collect(),
@@ -87,6 +96,17 @@ impl Document {
             ids.extend(panels.into_iter().zip([group.inlet(), group.outlet()]));
             ids.insert(old, id);
             graph.groups.push(group);
+        }
+        let channels = bring_channels(&mut graph, clip.channels, &ids, || fresh("channel"));
+        let new: HashSet<_> = ids.values().collect();
+        let nodes = graph.nodes.iter_mut();
+        for node in nodes.filter(|node| new.contains(&node.id)) {
+            for key in [TRANSMITS, RECEIVES] {
+                if let Some(channel) = node.config.get_mut(key) {
+                    let new = channel.as_str().and_then(|old| channels.get(old));
+                    *channel = new.map_or(Value::Null, |new| new.as_str().into());
+                }
+            }
         }
         for group in &mut graph.groups[known..] {
             for member in &mut group.members {

@@ -179,6 +179,9 @@ pub enum Press {
         binding: String,
         monitor: String,
     },
+    Channel {
+        binding: String,
+    },
     Action {
         name: String,
         #[serde(default)]
@@ -198,6 +201,7 @@ impl Press {
             | Self::Hold { binding }
             | Self::Flip { binding }
             | Self::Learn { binding, .. }
+            | Self::Channel { binding }
             | Self::Device { binding, .. }
             | Self::Window { binding, .. }
             | Self::Folder { binding }

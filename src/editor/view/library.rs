@@ -635,7 +635,12 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.picker = Some(Picker::Add { aim: Some(at) });
-        self.tray.unfolded = None;
+        let input = self
+            .wire_source
+            .as_ref()
+            .is_some_and(WireSource::from_input);
+        let receiver = self.receiver().map(str::to_owned);
+        self.tray.unfolded = receiver.filter(|_| input && !self.receivers().is_empty());
         self.rescan_stash(cx);
         self.focus_picker(window, cx);
         cx.notify();
@@ -861,6 +866,46 @@ impl Editor {
             None => {}
         }
         cx.notify();
+    }
+
+    pub(super) fn pull_out(
+        &mut self,
+        saved: Arc<Saved>,
+        press: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = self.receiver().map(str::to_owned) else {
+            return;
+        };
+        self.ask_cast(&saved, cx);
+        self.focus.focus(window, cx);
+        let view = window.viewport_size();
+        let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);
+        let from = Bounds::centered_at(press, size(px(190.), px(120.)));
+        self.tray.drawn.insert(kind.clone(), from);
+        self.take_out(&kind.clone(), &kind, Some(saved.clone()), None);
+        self.drag = Some(Drag::Create {
+            kind,
+            saved: Some(saved),
+            initial,
+            press,
+        });
+    }
+
+    pub(super) fn insert_node(
+        &mut self,
+        wire: Connection,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drop_all();
+        self.pointer = at;
+        self.pick_up(WireSource::Insert(wire));
+        self.drag = None;
+        self.laid = Some(self.camera.unproject(at));
+        self.offer_seats(at, window, cx);
     }
 
     fn step_tray(&mut self, way: Way, cx: &mut Context<Self>) {
@@ -1363,8 +1408,10 @@ impl Editor {
                 socket(ring, interface.label(true, name), shape)
             })
             .collect();
+        let sent = ware.and_then(|ware| self.sent_to(&ware.saved));
         let outputs: Vec<_> = (interface.outputs.iter().filter(whole(false)))
             .map(|(name, shape)| {
+                let shape = sent.unwrap_or(shape);
                 let name = interface.label(false, name);
                 socket(Ring::output(false), name, shape)
             })

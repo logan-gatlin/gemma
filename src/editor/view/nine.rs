@@ -134,19 +134,24 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Option<(Art, u32
 
 impl Editor {
     fn painted_flower(&self, nine: &Nine, drawn: Drawn) -> Div {
+        let most = Form::of(nine).lines();
         let labels = drawn.labels.iter().filter(|label| label.clear > 0.);
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
             let hub = label.seat == HUB;
             let long =
-                choice.short().is_some() || choice.text.split(' ').any(|word| word.len() > 9);
+                choice.short(most).is_some() || choice.text.split(' ').any(|word| word.len() > 9);
             let wide = match (long, choice.wraps() && !hub) {
                 (true, _) => 82.,
                 (_, true) => 58.,
                 _ => 70.,
             };
             let small = if hub || long { SMALL_WORD } else { WORD };
-            let lines = if choice.side.is_some() || hub { 1 } else { 2 };
+            let lines = if choice.side.is_some() || hub {
+                1
+            } else {
+                most
+            };
             let photo = choice.photo().map(|saved| {
                 let place = Bounds::centered_at(label.picture, PHOTO.map(px));
                 self.photo(saved, PHOTO.map(px))
@@ -188,7 +193,7 @@ impl Editor {
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(label.ink))
                 .child(
-                    word(choice.short().unwrap_or(choice.text.clone()))
+                    word(choice.short(most).unwrap_or(choice.text.clone()))
                         .line_clamp(lines)
                         .pb(px(3.)),
                 )
@@ -328,15 +333,16 @@ impl Editor {
         let worn: Vec<_> = worn.cloned().collect();
         self.develop_photos(&worn, self.photo_room(window), cx);
         let told = mark.filter(|at| moved || *at != HUB);
+        let form = Form::of(&nine);
         let hint = told.and_then(|at| nine[at].as_ref()).and_then(|choice| {
             match (&choice.under, choice.keys) {
                 (Some(under), _) => Some(under.clone()),
-                (None, "") => choice.short().map(|_| choice.text.clone()),
+                (None, "") => choice.short(form.lines()).map(|_| choice.text.clone()),
                 (None, keys) => Some(printed(keys)),
             }
         });
         let hint = hint.map(|hint| tip().max_w(px(300.)).text_color(rgb(MUTED)).child(hint));
-        let whole = Form::of(&nine).extent() + center;
+        let whole = form.extent() + center;
         let beside = self.popup_note(cx).or(hint).map(|beside| {
             let row = row()
                 .absolute()
@@ -569,7 +575,7 @@ mod tests {
     fn a_choice_keeps_its_place_and_what_has_none_fills_the_rest() {
         let choice = |text: &str, seat| Choice {
             seat,
-            ..Choice::new(Item::SelectAll, text)
+            ..Choice::new(Item::Frame(true), text)
         };
         let names = |nine: &Nine| {
             let name = |choice: &Option<Choice>| choice.as_ref().map_or("", |c| &c.text).to_owned();

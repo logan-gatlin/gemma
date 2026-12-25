@@ -10,12 +10,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{controls::Target, stash::Note, windows::Windows};
 
+mod channels;
 mod clipboard;
 mod fit;
 mod groups;
 mod refusal;
 mod variants;
 
+pub use channels::{Air, Radio};
 pub use clipboard::excerpt;
 pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
@@ -448,6 +450,9 @@ impl Document {
             }
             !gone
         });
+        for channel in &mut graph.channels {
+            channel.sender.take_if(|sender| ends.contains(sender));
+        }
         graph
             .connections
             .retain(|c| !ends.contains(&c.from.node) && !ends.contains(&c.to.node));

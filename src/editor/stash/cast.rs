@@ -26,7 +26,9 @@ fn set_apart(graph: &mut Graph) {
     let groups = groups.flat_map(|group| group.members.iter_mut().chain([&mut group.id]));
     let wires = graph.connections.iter_mut();
     let ends = wires.flat_map(|wire| [&mut wire.from.node, &mut wire.to.node]);
-    for id in nodes.chain(groups).chain(ends) {
+    let senders = graph.channels.iter_mut();
+    let senders = senders.filter_map(|channel| channel.sender.as_mut());
+    for id in nodes.chain(groups).chain(ends).chain(senders) {
         *id = held(id);
     }
 }

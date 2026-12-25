@@ -235,6 +235,7 @@ enum WireSource {
     Output(Endpoint),
     EmptyInput(Endpoint),
     Move(Connection),
+    Insert(Connection),
 }
 
 impl WireSource {
@@ -246,7 +247,7 @@ impl WireSource {
     fn anchor(&self) -> &Endpoint {
         match self {
             Self::Output(from) | Self::EmptyInput(from) => from,
-            Self::Move(wire) => &wire.from,
+            Self::Move(wire) | Self::Insert(wire) => &wire.from,
         }
     }
 
@@ -275,7 +276,7 @@ impl WireSource {
     fn original(&self) -> Option<&Connection> {
         match self {
             Self::Output(_) | Self::EmptyInput(_) => None,
-            Self::Move(wire) => Some(wire),
+            Self::Move(wire) | Self::Insert(wire) => Some(wire),
         }
     }
 }
@@ -398,6 +399,7 @@ pub struct Editor {
     gallery: gpui::Entity<view::Gallery>,
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
+    unnamed: Option<String>,
     tray: view::Tray,
     popup: Option<view::Popup>,
     near_panel: Option<controls::Target>,
@@ -581,6 +583,7 @@ impl Editor {
             gallery: Self::new_gallery(window, cx),
             browser: Self::new_browser(window, cx),
             picker: None,
+            unnamed: None,
             tray: view::Tray::new(window, cx),
             popup: None,
             near_panel: None,
@@ -894,7 +897,11 @@ impl Editor {
             }
         }
         let (mut pasted, mut fitted, note) = match &mut reply {
-            Reply::Edited(e) => (e.pasted.take(), e.fitted.take(), e.note.take()),
+            Reply::Edited(e) => (
+                e.pasted.take(),
+                e.fitted.take(),
+                e.note.take().map(|note| *note),
+            ),
             Reply::Ready { note, .. } => (None, None, note.take()),
             _ => (None, None, None),
         };
@@ -913,6 +920,8 @@ impl Editor {
         if let Reply::Edited(Edited {
             snapshot,
             added,
+            placed,
+            channel,
             port,
             error,
             seated,
@@ -955,7 +964,9 @@ impl Editor {
                         !source.socket().stands(snapshot)
                             || snapshot.graph.connections.iter().any(|w| w.to == *to)
                     }
-                    WireSource::Move(wire) => !snapshot.graph.connections.contains(wire),
+                    WireSource::Move(wire) | WireSource::Insert(wire) => {
+                        !snapshot.graph.connections.contains(wire)
+                    }
                 }
             {
                 self.cancel_wire();
@@ -968,6 +979,13 @@ impl Editor {
                 if let Some((id, at)) = fitted.arrival() {
                     self.arrived(id, at);
                 }
+            }
+            for (id, position) in placed {
+                self.positions.insert(id.clone(), *position);
+                self.order.push(id.clone());
+            }
+            if let Some(channel) = channel {
+                self.unnamed = Some(channel.clone());
             }
             if let Some((id, position)) = added {
                 self.arrived(id, *position);

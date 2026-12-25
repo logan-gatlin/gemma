@@ -1,0 +1,51 @@
+{
+  "show": {
+    "node": "@drum",
+    "inputs": {
+      "level": {
+        "node": "sound-level",
+        "port": "level",
+        "inputs": {
+          "sound": {
+            "node": "strike",
+            "port": "sound",
+            "inputs": {
+              "sound": {"node": "sound", "port": "sound", "config": {"file": "libraries/sound/demos/beat.flac"}},
+              "start": {
+                "node": "compare",
+                "port": "result",
+                "config": {"op": "<"},
+                "inputs": {
+                  "a": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Mod"},
+                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.5}
+                  },
+                  "b": 0.25
+                }
+              }
+            }
+          }
+        }
+      },
+      "since": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Divide"},
+        "inputs": {
+          "a": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Mod"},
+            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.5}
+          },
+          "b": 0.5
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.12
+}

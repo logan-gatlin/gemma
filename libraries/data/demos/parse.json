@@ -1,0 +1,21 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@read", "inputs": {"values": {"node": "parse", "port": "data", "inputs": {"text": "[1, 3, 2, 5, 4]"}}}},
+      "image": {
+        "node": "cel",
+        "port": "image",
+        "config": {"width": 1020, "height": 680},
+        "inputs": {
+          "drawing0": {
+            "node": "text-layout",
+            "port": "drawing",
+            "config": {"size": 150, "weight": "Bold", "align": "Center", "color": [0.976, 0.925, 0.851], "position": [0, 225]},
+            "inputs": {"text": "[1, 3, 2, 5, 4]"}
+          }
+        }
+      }
+    }
+  }
+}

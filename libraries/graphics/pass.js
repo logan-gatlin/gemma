@@ -66,7 +66,7 @@ function empty() {
   return { drop: new Map(), spills: [], uploads: [], jobs: [], reads: [] };
 }
 
-const stride = format => ({ rgba16f: 8, rg32f: 8, r8: 1 })[format] ?? 4;
+const stride = format => ({ rgba16f: 8, rg32f: 8, r8: 1, nv12: 1.5 })[format] ?? 4;
 const weigh = ({ width, height, format, length }) => width ? stride(format) * width * height : 4 * length;
 const needsOf = ({ images, tables }) => [...images.filter(Boolean).map(pictureOf), ...tables.filter(data => data instanceof Column)];
 const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);

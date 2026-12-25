@@ -9,6 +9,7 @@ use image::{
     ExtendedColorType, ImageEncoder as _, ImageError,
     codecs::png::{CompressionType, FilterType, PngEncoder},
 };
+use serde::Deserialize;
 use std::{
     error::Error,
     fs::File,
@@ -137,13 +138,14 @@ fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &size, body].concat()
 }
 
-fn leader((width, height): (u32, u32), fps: u32) -> Vec<u8> {
+fn leader((width, height): (u32, u32), film: &Film) -> Vec<u8> {
+    let fps = film.fps;
     let whole = |id: &[u8], value: u32| element(id, &value.to_be_bytes());
     let tick = (1_000_000_000 + fps / 2) / fps;
     let look = [
         whole(b"\xb0", width),
         whole(b"\xba", height),
-        element(b"\x2e\xb5\x24", b"RGB\0"),
+        element(b"\x2e\xb5\x24", film.paint.code()),
     ];
     let track = [
         whole(b"\xd7", 1),
@@ -173,8 +175,93 @@ fn frame(at: u32, size: usize) -> Vec<u8> {
     [&b"\x1f\x43\xb6\x75"[..], &all.to_be_bytes(), &at, &block].concat()
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Paint {
+    Rgba8,
+    Rgba16f,
+    Nv12,
+}
+
+impl Paint {
+    fn code(self) -> &'static [u8] {
+        match self {
+            Self::Nv12 => b"NV12",
+            _ => b"RGB\0",
+        }
+    }
+
+    pub fn weigh(self, width: u32, height: u32) -> usize {
+        let count = width as usize * height as usize;
+        match self {
+            Self::Rgba8 => 4 * count,
+            Self::Rgba16f => 8 * count,
+            Self::Nv12 => 3 * count / 2,
+        }
+    }
+
+    pub fn dark(self, width: u32, height: u32) -> Vec<u8> {
+        let mut dark = vec![0; self.weigh(width, height)];
+        if self == Self::Nv12 {
+            let (light, tint) = dark.split_at_mut(width as usize * height as usize);
+            light.fill(16);
+            tint.fill(128);
+        }
+        dark
+    }
+}
+
+fn darken(pixels: &mut [u8]) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        if pixel[3] == u8::MAX {
+            continue;
+        }
+        let alpha = u16::from(pixel[3]);
+        for light in &mut pixel[..3] {
+            *light = ((u16::from(*light) * alpha + 127) / 255) as u8;
+        }
+    }
+}
+
+pub fn filmed(mut taken: Picture) -> Picture {
+    const BRIGHT: [f32; 3] = [0.2126, 0.7152, 0.0722];
+    darken(&mut taken.pixels);
+    let [width, height] = [taken.width, taken.height].map(|side| side.max(2) & !1);
+    let (row, tall) = (taken.width as usize, taken.height as usize - 1);
+    let pixels = taken.pixels.as_chunks::<4>().0;
+    let light = |[r, g, b]: [f32; 3]| BRIGHT[0] * r + BRIGHT[1] * g + BRIGHT[2] * b;
+    let at = |x: usize, y: usize| {
+        let [r, g, b, _] = pixels[y.min(tall) * row + x.min(row - 1)];
+        [r, g, b].map(f32::from)
+    };
+    let mut made = Vec::with_capacity(Paint::Nv12.weigh(width, height));
+    for y in 0..height as usize {
+        made.extend((0..width as usize).map(|x| (16.5 + light(at(x, y)) * 219. / 255.) as u8));
+    }
+    for y in (0..height as usize).step_by(2) {
+        for x in (0..width as usize).step_by(2) {
+            let mut mean = [0.; 3];
+            for (x, part) in [(x.max(1) - 1, 0.125), (x, 0.25), (x + 1, 0.125)] {
+                for color in [at(x, y), at(x, y + 1)] {
+                    for (mean, color) in mean.iter_mut().zip(color) {
+                        *mean += part * color;
+                    }
+                }
+            }
+            let tint = |color: f32, reach| 128.5 + (color - light(mean)) / reach * 224. / 255.;
+            made.extend([tint(mean[2], 1.8556), tint(mean[0], 1.5748)].map(|tint| tint as u8));
+        }
+    }
+    Picture {
+        width,
+        height,
+        pixels: made,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Film {
+    pub paint: Paint,
     pub fps: u32,
     pub size: Option<(u32, u32)>,
     pub rate: u32,
@@ -222,7 +309,12 @@ impl Reel {
             Some(_) => format!("scale={width}:{height}"),
             None => format!("crop={width}:{height}:0:0,scale={width}:{height}"),
         };
-        let look = format!("{fit}:out_color_matrix=bt709:out_range=tv,format=yuv420p");
+        let look = match self.film.paint {
+            Paint::Nv12 => {
+                "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709".into()
+            }
+            _ => format!("{fit}:out_color_matrix=bt709:out_range=tv,format=yuv420p"),
+        };
         let codec = format!(
             "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
             -fps_mode vfr -enc_time_base 1:{} -c:v libx264 -preset {} -crf 14 -movflags +faststart",
@@ -237,7 +329,7 @@ impl Reel {
                 .arg(self.folder.join("picture.mp4")),
             &self.stop,
         )?;
-        maker.feed(&leader(taken, self.film.fps))?;
+        maker.feed(&leader(taken, &self.film))?;
         Ok(maker)
     }
 
@@ -256,30 +348,23 @@ impl Reel {
         let Some((width, height)) = self.size().or(size) else {
             return Ok(());
         };
-        let dark = || vec![0; 4 * width as usize * height as usize];
         if self.camera.is_none() {
             self.camera = Some((self.roll((width, height))?, (width, height)));
             if self.ticks > 0 {
-                self.last = dark();
+                self.last = self.film.paint.dark(width, height);
                 self.show(0)?;
             }
         }
         self.fresh = true;
         let Some(mut taken) = taken else {
-            self.last = dark();
+            self.last = self.film.paint.dark(width, height);
             return Ok(());
         };
         if (taken.width, taken.height) != (width, height) {
             return Err(format!("The picture changes its size at {at:.2} s.").into());
         }
-        for pixel in taken.pixels.as_chunks_mut::<4>().0 {
-            if pixel[3] == u8::MAX {
-                continue;
-            }
-            let alpha = u16::from(pixel[3]);
-            for light in &mut pixel[..3] {
-                *light = ((u16::from(*light) * alpha + 127) / 255) as u8;
-            }
+        if self.film.paint == Paint::Rgba8 {
+            darken(&mut taken.pixels);
         }
         self.last = taken.pixels;
         Ok(())

@@ -140,6 +140,15 @@ impl Editor {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
             button("Undo", true, cx, undo).occlude()
         });
+        let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let cards = this.remark.take().map(|remark| remark.note.cards);
+            if let Some(card) = cards.and_then(|cards| cards.into_iter().next()) {
+                this.visit(&card, window.viewport_size());
+                cx.notify();
+            }
+        };
+        let look =
+            (!remark.note.cards.is_empty()).then(|| button("Show it", false, cx, look).occlude());
         let ways = remark.ways.iter().map(|&way| {
             button(way.name(), false, cx, move |this: &mut Self, window, cx| {
                 this.file_bar
@@ -156,6 +165,7 @@ impl Editor {
             .text_color(rgb(ink))
             .child(div().min_w_0().child(remark.note.text.clone()))
             .children(undo)
+            .children(look)
             .children(ways)
             .when(lasts, |s| {
                 let close = |this: &mut Self,

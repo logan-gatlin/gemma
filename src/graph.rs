@@ -6,10 +6,12 @@ use thiserror::Error;
 
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
+mod channels;
 mod groups;
 mod misfits;
 mod spread;
 
+pub use channels::{Channel, ON_AIR, RECEIVES, TRANSMITS};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
 pub(crate) use spread::Level;
@@ -30,6 +32,8 @@ pub struct Graph {
     pub connections: Vec<Connection>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<NodeGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub channels: Vec<Channel>,
 }
 
 impl Default for Graph {
@@ -39,6 +43,7 @@ impl Default for Graph {
             nodes: Vec::new(),
             connections: Vec::new(),
             groups: Vec::new(),
+            channels: Vec::new(),
         }
     }
 }
@@ -322,7 +327,8 @@ impl Graph {
             index.insert(node.id.as_str(), i);
             steps.push(Step::new(node));
         }
-        for Connection { from, to, .. } in &self.connections {
+        let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
+        for (from, to) in cables.chain(routes.heard().map(|end| (end, end))) {
             let Some(&target) = index.get(to.node.as_str()) else {
                 continue;
             };

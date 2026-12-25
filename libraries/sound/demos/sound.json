@@ -1,0 +1,36 @@
+{
+  "show": {
+    "node": "@record",
+    "inputs": {
+      "level": {
+        "node": "history",
+        "port": "history",
+        "config": {"duration": 1, "count": 14},
+        "inputs": {
+          "value": {
+            "node": "sound-level",
+            "port": "level",
+            "inputs": {"sound": {"node": "sound", "port": "sound", "config": {"file": "libraries/sound/demos/beat.flac"}}}
+          }
+        }
+      },
+      "turn": {
+        "node": "math",
+        "port": "result",
+        "config": {"op": "Divide"},
+        "inputs": {
+          "a": {
+            "node": "math",
+            "port": "result",
+            "config": {"op": "Mod"},
+            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
+          },
+          "b": 2
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.06
+}

@@ -24,6 +24,12 @@ const apart = format => `fn apart(c: vec4f) -> vec4f {
   ${format.startsWith("bgra") ? "if (c.a < 0.5 / 255.0) { return vec4f(); }" : ""}
   return vec4f(c.rgb / max(c.a, 1e-5), c.a);
 }
+const bright = vec3f(0.2126, 0.7152, 0.0722);
+fn paint(p: vec2u) -> vec3f {
+  let c = apart(textureLoad(source, min(p, textureDimensions(source) - 1u), 0));
+  let l = saturate(c.rgb);
+  return saturate(c.a) * select(1.055 * pow(l, vec3f(1.0 / 2.4)) - 0.055, 12.92 * l, l <= vec3f(0.0031308));
+}
 `;
 const tools = {
   join: "let c = textureLoad(source, p, 0); return vec4f(c.rgb * c.a, c.a); }",
@@ -38,10 +44,20 @@ const tools = {
   for (var y = start.y; y < end.y; y++) { for (var x = start.x; x < end.x; x++) { c += textureLoad(source, vec2u(x, y), 0); } }
   return apart(c / f32((end.x - start.x) * (end.y - start.y))); }`,
   pick: "return textureLoad(source, (2u * p + 1u) * size / (2u * small), 0); }",
+  film: `let tall = 2u * small.y / 3u;
+  if (p.y < tall) { return vec4f((16.0 + 219.0 * dot(paint(p), bright)) / 255.0); }
+  let q = vec2u(p.x & ~1u, 2u * (p.y - tall));
+  let before = vec2u(max(q.x, 1u) - 1u, q.y);
+  let after = q + vec2u(1, 0);
+  let down = vec2u(0, 1);
+  let c = 0.125 * (paint(before) + paint(before + down) + paint(after) + paint(after + down)) + 0.25 * (paint(q) + paint(q + down));
+  let far = (c.bbb - dot(c, bright)) / 1.8556;
+  let near = (c.rrr - dot(c, bright)) / 1.5748;
+  return vec4f((128.0 + 224.0 * select(far.x, near.x, (p.x & 1u) == 1u)) / 255.0); }`,
 };
 
 const full = { message: "There is too little free memory." };
-const storage = { rgba8: "rgba8unorm-srgb", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
+const storage = { rgba8: "rgba8unorm-srgb", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" };
 const seen = (thing, view = {}) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view);
 const looks = new WeakMap(), faces = new WeakMap();
 
@@ -402,8 +418,8 @@ async function read(batch, { pictures }, { id, slot, width, height, format }) {
   const { item } = picture, { thing } = item, whole = thing.width === width && thing.height === height;
   const numeric = format.endsWith("32f");
   if (whole && numeric) return copy(batch, item, slot);
-  const small = await surface(width, height, storage[format]);
-  const name = numeric ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
+  const film = format === "nv12", small = await surface(width, film ? 1.5 * height : height, storage[format]);
+  const name = film ? "film" : numeric ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
   await convert(batch, name, thing, small.thing);
   batch.spent.push(small);
   return copy(batch, small, slot);

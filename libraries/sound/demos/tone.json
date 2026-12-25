@@ -1,0 +1,26 @@
+{
+  "show": {
+    "node": "@waves",
+    "inputs": {
+      "one": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 110, "wave": "Sine"}}}
+      },
+      "two": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 220, "wave": "Triangle"}}}
+      },
+      "three": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 440, "wave": "Saw"}}}
+      }
+    }
+  },
+  "from": 0.5
+}

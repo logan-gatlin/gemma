@@ -222,11 +222,37 @@ pub(super) enum Art {
     Screen,
     Home,
     Tabs,
+    Radio,
+    Insert,
 }
 
 impl Art {
     fn draw(self, on: &mut Sheet, h: f32) {
         match self {
+            Self::Radio => {
+                for (r, wide) in [(18., 6.), (30., 5.5)] {
+                    let r = r + 2. * h;
+                    for middle in [0., 180.] {
+                        on.ring(RED, (50., 38.), (r - wide, r), middle - 48., middle + 48.);
+                    }
+                }
+                on.shape(
+                    INK,
+                    [
+                        (50., 34.),
+                        (37., 78.),
+                        (46., 78.),
+                        (50., 60.),
+                        (54., 78.),
+                        (63., 78.),
+                    ],
+                );
+                on.disc(INK, (50., 38.), 7.);
+            }
+            Self::Insert => {
+                on.bar(INK, [12., 42., 76., 8.], 0.);
+                on.bar(ROYAL, [31. - h, 27. - h, 38. + 2. * h, 38. + 2. * h], 6.);
+            }
             Self::Undo | Self::Redo | Self::Update => {
                 let (way, color) = match self {
                     Self::Undo => (1., RED),

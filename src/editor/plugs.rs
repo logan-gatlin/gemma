@@ -2,12 +2,13 @@ use super::{
     WireSource,
     document::{Document, NODE_GONE, Refusal},
 };
-use gemma::{Connection, Interface, Role, Shape};
+use gemma::{Connection, Interface, Interfaces, Role, Shape};
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
     shape: Shape,
     input: bool,
+    onward: Option<Shape>,
 }
 
 enum Fit {
@@ -135,7 +136,8 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
 }
 
 impl Want {
-    pub fn of(source: &WireSource, spec: &Interface) -> Self {
+    pub fn of(source: &WireSource, specs: &Interfaces) -> Option<Self> {
+        let spec = specs.get(&source.anchor().node)?;
         let (input, port) = (source.from_input(), &source.anchor().port);
         let shape = if input {
             let more = spec.variadic.get(port).map(|group| &group.shape);
@@ -143,10 +145,19 @@ impl Want {
         } else {
             spec.outputs.get(port)
         };
-        Self {
+        let onward = match source {
+            WireSource::Insert(wire) => specs.get(&wire.to.node)?.inputs.get(&wire.to.port),
+            _ => None,
+        };
+        Some(Self {
             shape: shape.cloned().unwrap_or(Shape::Any),
             input,
-        }
+            onward: onward.cloned(),
+        })
+    }
+
+    pub fn takes(&self, given: &Shape) -> bool {
+        !matches!(fit(&self.shape, given), None | Some(Fit::Bends))
     }
 
     pub fn between<'a>(
@@ -179,6 +190,10 @@ impl Want {
     }
 
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
+        let leads = |on: &Shape| spec.outputs.values().any(|given| on.takes(given));
+        if !self.onward.as_ref().is_none_or(leads) {
+            return vec![];
+        }
         let needs = |(name, _): (&String, _)| spec.role(name) == Role::Required;
         let waits = self.input && (spec.inputs.iter().any(needs) || !spec.variadic.is_empty());
         let ports = if self.input {
@@ -213,8 +228,7 @@ impl Want {
 impl Document {
     pub fn plug(&mut self, wire: &WireSource, card: &str) -> Result<Connection, Refusal> {
         let specs = self.interfaces(&self.routes());
-        let source = specs.get(&wire.anchor().node).ok_or(NODE_GONE)?;
-        let want = Want::of(wire, source);
+        let want = Want::of(wire, &specs).ok_or(NODE_GONE)?;
         let spec = specs.get(card).ok_or(NODE_GONE)?;
         let mut last = Refusal::from("It has no port for this cable.");
         for (_, port) in want.seats(spec) {
@@ -225,8 +239,8 @@ impl Document {
             match self.join(wire.clone(), end) {
                 Ok(()) => {
                     let mut wires = self.graph.connections.iter();
-                    let ours = |wire: &&Connection| wire.from.node == card || wire.to.node == card;
-                    return wires.find(ours).cloned().ok_or(last);
+                    let end = |to: &Connection| if wire.from_input() { &to.from } else { &to.to }.node == card;
+                    return wires.find(|to| end(to)).cloned().ok_or(last);
                 }
                 Err(refusal) => last = refusal,
             }
@@ -239,6 +253,12 @@ impl Document {
             WireSource::Output(from) => self.connect(from, end),
             WireSource::EmptyInput(to) => self.connect(end, to),
             WireSource::Move(wire) => self.rewire(wire, end),
+            WireSource::Insert(wire) => {
+                let card = end.node.clone();
+                self.rewire(wire.clone(), end)?;
+                self.plug(&WireSource::EmptyInput(wire.to), &card)?;
+                Ok(())
+            }
         }
     }
 }
@@ -250,7 +270,11 @@ mod tests {
 
     fn want(shape: Value, input: bool) -> Want {
         let shape = serde_json::from_value(shape).unwrap();
-        Want { shape, input }
+        Want {
+            shape,
+            input,
+            onward: None,
+        }
     }
 
     fn node(inputs: Value, roles: Value, outputs: Value) -> Interface {

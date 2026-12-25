@@ -7,7 +7,7 @@ use crate::editor::{
     stash::{Kinds, Saved, nodes::SHELF},
     view::wall::Way,
 };
-use gemma::project::Label;
+use gemma::{RECEIVES, TRANSMITS, project::Label};
 use gpui::{Bounds, Pixels, Size, px, size};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -230,7 +230,15 @@ impl Wish<'_> {
         nodes.sort();
         let sure = nodes.partition_point(|((grade, _), ..)| grade.sure());
         nodes.truncate(sure.max(FEW));
-        nodes.into_iter().map(|(.., key)| key).collect()
+        let radio = library.iter().filter(|(_, node)| {
+            let config = &node.interface.config;
+            let tuned = config.contains_key(TRANSMITS) || config.contains_key(RECEIVES);
+            node.listed && tuned && matches!(self, Self::Seat(_)) && self.seat(node).is_some()
+        });
+        let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
+        let second = nodes.len().min(1);
+        nodes.splice(second..second, radio.map(|(key, _)| &**key));
+        nodes
     }
 }
 

@@ -21,7 +21,9 @@
       "delay": "./delay.js",
       "hold": "./hold.js",
       "previous": "./previous.js",
-      "sample": "./sample.js"
+      "sample": "./sample.js",
+      "transmitter": "./transmitter.js",
+      "receiver": "./receiver.js"
     }
   }
 }

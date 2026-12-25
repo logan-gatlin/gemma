@@ -1,8 +1,8 @@
 use crate::editor::{FULL, blank, stage};
-use crate::saving::{Failure, Film, Reel, Taken, Wave, develop, folder, keep, put};
+use crate::saving::{Failure, Film, Paint, Reel, Taken, Wave, develop, filmed, folder, keep, put};
 use gemma::{Interrupt, Picture, sound::Sample};
 use image::{
-    DynamicImage, RgbaImage,
+    GrayImage, Luma,
     imageops::{self, FilterType},
 };
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,7 @@ struct Place {
     at: u64,
     width: u32,
     height: u32,
+    format: Paint,
 }
 
 enum Piece {
@@ -143,10 +144,9 @@ fn save(
 ) -> Result<Option<PathBuf>, Failure> {
     let place = folder(file)?;
     let ending = file.extension().unwrap_or_default().to_ascii_lowercase();
-    let deep = ending == "exr";
     let look = |place: &Place| -> io::Result<Picture> {
         let (width, height) = (place.width, place.height);
-        let size = if deep { 8 } else { 4 } * width as usize * height as usize;
+        let size = place.format.weigh(width, height);
         let pixels = gemma_shared::read(ring, place.at, size)?;
         tell(News::Free(place.slot));
         Ok(Picture {
@@ -161,7 +161,14 @@ fn save(
             for piece in pieces {
                 match piece {
                     Piece::Order(Order::Picture(taken, time)) => {
-                        film.see(taken.map(|taken| look(&taken)).transpose()?, time)?;
+                        let shot = |place: Place| {
+                            let taken = look(&place)?;
+                            Ok::<_, io::Error>(match place.format {
+                                Paint::Rgba8 => filmed(taken),
+                                _ => taken,
+                            })
+                        };
+                        film.see(taken.map(shot).transpose()?, time)?;
                     }
                     Piece::Sound(sound, rate, time) => {
                         film.reel.film.rate = film.ear.rate.unwrap_or(rate);
@@ -192,6 +199,7 @@ fn save(
             for piece in pieces {
                 match piece {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
+                        let deep = taken.format == Paint::Rgba16f;
                         let write = if deep { keep } else { develop };
                         return Ok(Some(write(&look(&taken)?, file, Taken::Next)?));
                     }
@@ -227,6 +235,7 @@ struct Shoot {
 impl Shoot {
     fn new(stage: TempDir) -> Result<Self, Failure> {
         let film = Film {
+            paint: Paint::Nv12,
             fps: FPS,
             size: None,
             rate: USUAL,
@@ -256,6 +265,8 @@ impl Shoot {
             }
             (taken, _) => taken,
         };
+        let first = self.reel.size().is_none() && time < APART;
+        let time = if first { 0. } else { time };
         let ahead = f64::from(self.made) - time * f64::from(FPS);
         if ahead > NEAR {
             return self.reel.change(taken, time);
@@ -269,16 +280,35 @@ impl Shoot {
 }
 
 fn fitted(taken: Picture, (width, height): (u32, u32)) -> Result<Picture, Failure> {
-    let print = RgbaImage::from_raw(taken.width, taken.height, taken.pixels);
-    let print = DynamicImage::from(print.ok_or("This picture is not complete.")?);
-    let print = print.resize(width, height, FilterType::Triangle);
-    let mut paper = RgbaImage::new(width, height);
-    let [x, y] = [width - print.width(), height - print.height()].map(|room| i64::from(room / 2));
-    imageops::replace(&mut paper, &print, x, y);
+    let part = [(width, taken.width), (height, taken.height)]
+        .map(|(to, from)| f64::from(to) / f64::from(from));
+    let part = part[0].min(part[1]) / 2.;
+    let [w, h] = [(taken.width, width), (taken.height, height)]
+        .map(|(from, most)| ((f64::from(from) * part).round() as u32).clamp(1, most / 2));
+    let [x, y] = [width / 2 - w, height / 2 - h].map(|room| room / 2);
+    let lay = |plane: Vec<u8>, blank: u8, times: u32| {
+        let print = GrayImage::from_raw(taken.width * times / 2, taken.height * times / 2, plane);
+        let print = print.ok_or("This picture is not complete.")?;
+        let print = imageops::resize(&print, w * times, h * times, FilterType::Triangle);
+        let mut paper = GrayImage::from_pixel(width * times / 2, height * times / 2, Luma([blank]));
+        imageops::replace(&mut paper, &print, (x * times).into(), (y * times).into());
+        Ok::<_, Failure>(paper.into_raw())
+    };
+    let (light, tint) = taken
+        .pixels
+        .split_at(taken.width as usize * taken.height as usize);
+    let tint = tint.as_chunks::<2>().0;
+    let [far, near] = [0, 1].map(|side| lay(tint.iter().map(|tint| tint[side]).collect(), 128, 1));
+    let mut pixels = lay(light.to_vec(), 16, 2)?;
+    pixels.extend(
+        far?.into_iter()
+            .zip(near?)
+            .flat_map(|(far, near)| [far, near]),
+    );
     Ok(Picture {
         width,
         height,
-        pixels: paper.into_raw(),
+        pixels,
     })
 }
 
@@ -327,4 +357,35 @@ fn paced(sound: &[Sample], step: f64) -> Vec<Sample> {
         [0, 1].map(|side| a[side] + (b[side] - a[side]) * part)
     });
     made.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_of_another_size_lies_whole_in_the_middle_of_a_film() {
+        let (light, tint) = ([90; 8 * 16], [[60, 200]; 4 * 8]);
+        let taken = Picture {
+            width: 8,
+            height: 16,
+            pixels: [&light[..], tint.as_flattened()].concat(),
+        };
+        let pixels = fitted(taken, (16, 8)).unwrap().pixels;
+        let (light, tint) = pixels.split_at(16 * 8);
+        let shows = |x: usize| (6..10).contains(&x);
+        for (i, shown) in light.iter().enumerate() {
+            assert_eq!(*shown, if shows(i % 16) { 90 } else { 16 });
+        }
+        for (i, shown) in tint.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(
+                *shown,
+                if shows(i % 8 * 2) {
+                    [60, 200]
+                } else {
+                    [128; 2]
+                }
+            );
+        }
+    }
 }

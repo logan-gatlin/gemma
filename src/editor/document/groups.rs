@@ -20,7 +20,7 @@ pub(super) fn free_name(wish: &str, taken: &[&String]) -> String {
     names.find(free).expect("endless names")
 }
 
-fn tidy(name: &str) -> String {
+pub(super) fn tidy(name: &str) -> String {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     name.chars().take(LONGEST_NAME).collect()
 }
@@ -36,7 +36,7 @@ impl Names {
     }
 }
 
-fn port(node: &str, name: &str) -> Endpoint {
+pub(super) fn port(node: &str, name: &str) -> Endpoint {
     Endpoint {
         node: node.to_owned(),
         port: name.to_owned(),
@@ -48,7 +48,11 @@ fn is_row(spec: &Interface, input: &str) -> bool {
     owner.is_some_and(|key| spec.variadic.contains_key(key))
 }
 
-fn new_port(graph: &mut Graph, panel: &str, wish: Option<&str>) -> Result<Endpoint, String> {
+pub(super) fn new_port(
+    graph: &mut Graph,
+    panel: &str,
+    wish: Option<&str>,
+) -> Result<Endpoint, String> {
     let (group, inlet) = panel_of(graph, panel).ok_or(GROUP_GONE)?;
     let (names, usual) = if inlet {
         (&mut group.inputs, "Input")
@@ -108,10 +112,7 @@ impl Document {
     }
 
     pub fn interfaces(&self, routes: &Routes) -> Interfaces {
-        let nodes = self.live.interfaces();
-        let mut all = self.graph.group_interfaces(routes, nodes);
-        all.extend(nodes.iter().map(|(id, spec)| (id.clone(), spec.clone())));
-        all
+        self.graph.interfaces(routes, self.live.interfaces())
     }
 
     pub fn group(&mut self, ids: &[String], closed: &[Socket]) -> Result<String, Refusal> {

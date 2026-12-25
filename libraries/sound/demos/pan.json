@@ -1,0 +1,78 @@
+{
+  "show": {
+    "node": "@head",
+    "inputs": {
+      "left": {
+        "node": "total",
+        "port": "value",
+        "config": {"way": "Max"},
+        "inputs": {
+          "list": {
+            "node": "waveform",
+            "port": "left",
+            "config": {"duration": 0.03, "count": 60},
+            "inputs": {
+              "sound": {
+                "node": "pan",
+                "port": "sound",
+                "inputs": {
+                  "sound": {"node": "tone", "port": "sound", "config": {"frequency": 110, "wave": "Sine"}},
+                  "pan": {
+                    "node": "trig",
+                    "port": "result",
+                    "config": {"op": "Sin"},
+                    "inputs": {
+                      "angle": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "right": {
+        "node": "total",
+        "port": "value",
+        "config": {"way": "Max"},
+        "inputs": {
+          "list": {
+            "node": "waveform",
+            "port": "right",
+            "config": {"duration": 0.03, "count": 60},
+            "inputs": {
+              "sound": {
+                "node": "pan",
+                "port": "sound",
+                "inputs": {
+                  "sound": {"node": "tone", "port": "sound", "config": {"frequency": 110, "wave": "Sine"}},
+                  "pan": {
+                    "node": "trig",
+                    "port": "result",
+                    "config": {"op": "Sin"},
+                    "inputs": {
+                      "angle": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Multiply"},
+                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.4
+}

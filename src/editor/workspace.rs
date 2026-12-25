@@ -258,7 +258,8 @@ pub(super) fn find_kinds(
     }
     let nodes = graph.nodes.iter().map(|node| &node.id);
     let groups = graph.groups.iter().map(|group| &group.id);
-    for id in nodes.chain(groups) {
+    let channels = graph.channels.iter().map(|channel| &channel.id);
+    for id in nodes.chain(groups).chain(channels) {
         if let Some((_, number)) = id.rsplit_once('-')
             && let Ok(n) = number.parse::<usize>()
             && let Some(next) = n.checked_add(1)

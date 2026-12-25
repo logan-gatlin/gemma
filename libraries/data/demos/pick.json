@@ -1,0 +1,34 @@
+{
+  "parts": {
+    "columns": {
+      "node": "pick",
+      "config": {
+        "picks": [
+          {"port": "color", "path": [true, "color"], "type": "color", "lists": 0},
+          {"port": "size", "path": [true, "size"], "type": "number", "lists": 0},
+          {"port": "count", "path": [true, "count"], "type": "number", "lists": 0}
+        ]
+      },
+      "inputs": {
+        "data": {
+          "node": "table",
+          "port": "data",
+          "config": {
+            "table": {
+              "names": ["color", "size", "count"],
+              "rows": [["#ff5638", "0.9", "3"], ["#ffc52e", "0.35", "4"], ["#1c4b7d", "0.65", "2"], ["#90b7e0", "1", "1"]]
+            }
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@column",
+    "inputs": {
+      "tint": {"node": "@columns", "port": "color"},
+      "picked": {"node": "@columns", "port": "size"},
+      "many": {"node": "@columns", "port": "count"}
+    }
+  }
+}

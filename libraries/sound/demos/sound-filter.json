@@ -1,0 +1,81 @@
+{
+  "show": {
+    "node": "@cut",
+    "inputs": {
+      "before": {
+        "node": "smooth",
+        "port": "result",
+        "config": {"rise": 0.4, "fall": 0.4},
+        "inputs": {
+          "value": {
+            "node": "spectrum",
+            "port": "levels",
+            "config": {"bands": 26},
+            "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 440, "wave": "Noise"}}}
+          }
+        }
+      },
+      "after": {
+        "node": "smooth",
+        "port": "result",
+        "config": {"rise": 0.4, "fall": 0.4},
+        "inputs": {
+          "value": {
+            "node": "spectrum",
+            "port": "levels",
+            "config": {"bands": 26},
+            "inputs": {
+              "sound": {
+                "node": "sound-filter",
+                "port": "sound",
+                "config": {"pass": "Low", "resonance": 2},
+                "inputs": {
+                  "sound": {"node": "tone", "port": "sound", "config": {"frequency": 440, "wave": "Noise"}},
+                  "frequency": {
+                    "node": "math",
+                    "port": "result",
+                    "config": {"op": "Power"},
+                    "inputs": {
+                      "a": 10,
+                      "b": {
+                        "node": "math",
+                        "port": "result",
+                        "config": {"op": "Add"},
+                        "inputs": {
+                          "a": 2.75,
+                          "b": {
+                            "node": "math",
+                            "port": "result",
+                            "config": {"op": "Multiply"},
+                            "inputs": {
+                              "a": {
+                                "node": "trig",
+                                "port": "result",
+                                "config": {"op": "Sin"},
+                                "inputs": {
+                                  "angle": {
+                                    "node": "math",
+                                    "port": "result",
+                                    "config": {"op": "Multiply"},
+                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 120}
+                                  }
+                                }
+                              },
+                              "b": 0.55
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 3,
+  "seconds": 3
+}

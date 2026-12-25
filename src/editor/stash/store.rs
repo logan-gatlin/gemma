@@ -149,6 +149,7 @@ impl Saved {
             about: String::new(),
             tags: vec![],
             shipped: false,
+            channel: None,
             damage: None,
             stamps,
         };

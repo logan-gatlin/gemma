@@ -1,0 +1,15 @@
+{
+  "show": {
+    "node": "@box",
+    "inputs": {
+      "level": {
+        "node": "sound-level",
+        "port": "level",
+        "inputs": {"sound": {"node": "sound", "port": "sound", "config": {"file": "libraries/sound/demos/beat.flac"}}}
+      }
+    }
+  },
+  "from": 2,
+  "seconds": 2,
+  "opens": 0.05
+}

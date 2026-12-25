@@ -229,7 +229,10 @@ impl Editor {
             } else {
                 format!("{} is in the library now, for every project.", own.name)
             };
-            Ok(Some(Note { text, trashed }))
+            Ok(Some(Note {
+                trashed,
+                ..text.into()
+            }))
         });
     }
 
@@ -252,7 +255,10 @@ impl Editor {
         self.work(at, cx, move || {
             let trashed = nodes::take(&from, &to)?;
             let text = format!("This project has the {name} of the library now.");
-            Ok(Some(Note { text, trashed }))
+            Ok(Some(Note {
+                trashed,
+                ..text.into()
+            }))
         });
     }
 }

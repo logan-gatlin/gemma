@@ -1,0 +1,13 @@
+{
+  "show": {
+    "node": "@shelf",
+    "inputs": {
+      "files": {
+        "node": "total",
+        "port": "value",
+        "config": {"way": "Count"},
+        "inputs": {"list": {"node": "folder", "port": "files", "config": {"folder": "libraries/graphics/fonts"}}}
+      }
+    }
+  }
+}

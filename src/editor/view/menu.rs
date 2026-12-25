@@ -6,6 +6,7 @@ use super::{
     palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     plant::Level,
     popup::Face,
+    radio::Ask,
     stash::Thing,
     writing::Writing,
     *,
@@ -45,6 +46,7 @@ pub(super) enum Whose {
     Cable(Connection),
     Between(WireSource, Endpoint, Vec<String>),
     Text(Writing),
+    Channel(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,6 +57,7 @@ pub(super) enum Page {
     Project,
     Settings,
     Export,
+    Wireless,
 }
 
 pub(super) struct Choices {
@@ -121,7 +124,10 @@ pub(super) enum Item {
     Ask(Want, String),
     AddNode,
     Transfer(Transfer),
-    SelectAll,
+    Channels,
+    Channel(Ask, String),
+    Wireless(Vec<Connection>),
+    Insert(Connection),
     Frame(bool),
     Leave,
     Open(String),
@@ -211,12 +217,15 @@ impl Item {
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Project) => (Art::Folder, YELLOW, 6),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
+            Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 1),
             Self::Turn(Page::Rate) => (Art::Bars(6), CREAM, 6),
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Turn(Page::Playback) => (Art::Play, VIOLET, 7),
             Self::File(File::Save) => (Art::Save, ORANGE, 7),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
-            Self::SelectAll => (Art::Dots, CREAM, 8),
+            Self::Channels => (Art::Radio, CREAM, 8),
+            Self::Wireless(_) => (Art::Radio, YELLOW, 1),
+            Self::Insert(_) => (Art::Insert, PINK, 7),
             Self::File(File::StartPage) => (Art::Home, SKY, 1),
             Self::File(File::NextTab) => (Art::Tabs, VIOLET, 5),
             Self::File(File::Close) => (Art::Close, CREAM, 8),
@@ -291,7 +300,7 @@ impl Choice {
         Self::new(Item::Shut, "")
     }
 
-    pub fn short(&self) -> Option<String> {
+    pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![String::new()];
         for word in self.text.split_whitespace() {
             let line = lines.last_mut().expect("a line");
@@ -303,9 +312,14 @@ impl Choice {
                 lines.push(word.to_owned());
             }
         }
-        let cut = lines.len() > 2 || lines.iter().any(|line| line.chars().count() > 13);
+        lines
+    }
+
+    pub fn short(&self, most: usize) -> Option<String> {
+        let mut lines = self.lines();
+        let cut = lines.len() > most || lines.iter().any(|line| line.chars().count() > 13);
         cut.then(|| {
-            lines.truncate(2);
+            lines.truncate(most);
             let last = lines.last_mut().expect("a line");
             *last = last.chars().take(10).chain(['…']).collect();
             lines.join(" ")
@@ -487,7 +501,28 @@ impl Editor {
         list
     }
 
-    fn cable_choices(&self, wire: &Connection) -> Vec<Choice> {
+    fn cable_choices(&self, wire: &Connection, page: Page) -> Vec<Choice> {
+        let wires = self.worker.snapshot.graph.connections.iter();
+        let all: Vec<_> = wires
+            .filter(|other| other.from == wire.from)
+            .cloned()
+            .collect();
+        let one = vec![wire.clone()];
+        if page == Page::Wireless {
+            let count = all.len();
+            return vec![
+                Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, 3),
+                Choice::new(Item::Wireless(all), format!("All {count}")).placed(
+                    Art::Radio,
+                    ORANGE,
+                    5,
+                ),
+            ];
+        }
+        let air = match all.len() {
+            1 => Choice::new(Item::Wireless(one), "Wireless"),
+            _ => Choice::new(Item::Turn(Page::Wireless), "Wireless"),
+        };
         let end = Socket {
             endpoint: wire.to.clone(),
             input: true,
@@ -500,6 +535,8 @@ impl Editor {
             unplug.placed(Art::Unplug, RED, HUB),
             see(&wire.from.node, "Go to start", Art::Back, SKY, 3),
             see(&wire.to.node, "Go to end", Art::Step, GREEN, 5),
+            air,
+            Choice::new(Item::Insert(wire.clone()), "Insert node"),
         ]
     }
 
@@ -612,8 +649,9 @@ impl Editor {
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
             (Whose::Text(writing), _) => self.text_choices(writing, choices.travels, cx),
-            (Whose::Cable(wire), _) => self.cable_choices(wire),
+            (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
+            (Whose::Channel(id), _) => self.channel_choices(id),
             (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
         };
         nine::arrange(list, level.turn, level.heart)
@@ -642,9 +680,7 @@ impl Editor {
                 .able(cards),
             Choice::new(Item::Turn(Page::Project), "Project"),
             clock.art(if status.runs() { Art::Pause } else { Art::Play }),
-            Choice::new(Item::SelectAll, "Select all")
-                .keys("Ctrl+A")
-                .able(cards),
+            Choice::new(Item::Channels, "Channels"),
         ];
         ways.into_iter().chain(rest).collect()
     }
@@ -810,7 +846,10 @@ impl Editor {
             Item::Ask(want, owner) => self.name_package(want, owner, at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
-            Item::SelectAll => self.select_all_cards(),
+            Item::Channels => self.open_channels(None, at, window, cx),
+            Item::Channel(ask, id) => self.ask_channel(ask, id, at, window, cx),
+            Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
+            Item::Insert(wire) => self.insert_node(wire, at, window, cx),
             Item::Frame(selection) => self.frame_cards(selection, view),
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(group) => self.begin_rename(&group),

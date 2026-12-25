@@ -51,6 +51,11 @@ impl Sights {
             .retain(|(_, slide)| slide.end() > 0. || slide.moving(now));
     }
 
+    pub fn due(&self, now: Instant) -> Option<&String> {
+        let (id, due) = self.aim.as_ref()?;
+        (*due <= now).then_some(id)
+    }
+
     pub fn wait(&self, now: Instant) -> Option<Duration> {
         let (_, due) = self.aim.as_ref()?;
         due.checked_duration_since(now)

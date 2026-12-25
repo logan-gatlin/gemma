@@ -29,6 +29,7 @@ pub(in crate::editor) struct Stash {
     pub(in crate::editor) worn: HashMap<String, String>,
     photos: Photos,
     casts: HashMap<PathBuf, Known>,
+    pub(super) sign: Option<radio::Sign>,
 }
 
 #[derive(Clone)]

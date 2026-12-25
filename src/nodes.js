@@ -200,10 +200,13 @@ export default ({
   const film = makeFilm({ ...reels, program: programs.film }), eyes = makeLive({ ...reels, viewer });
   const savers = makeSaver({ ...reels, channel, note: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, moment.tick, key, hear), program: programs.save });
   function copy(handle, format, place) {
-    const data = buffers.get(handle), { width, height } = handle.texture;
-    if (data instanceof Undrawn && !data.samples && data.remote) return data.glance(width, height, false, { format, place: () => place });
-    sharing.write(place, pictures.read(handle, format));
-    return { done: () => true, take: () => true };
+    const data = buffers.get(handle), { width, height } = handle.texture, plain = format === "nv12" ? "rgba8" : format;
+    if (data instanceof Undrawn && !data.samples && data.remote) {
+      const film = plain !== format && Math.min(width, height) > 1, [w, h] = [width, height].map(side => film ? side & ~1 : side);
+      return data.glance(w, h, false, { format: film ? format : plain, place: size => ({ ...place, size }) });
+    }
+    sharing.write(place, pictures.read(handle, plain));
+    return { done: () => true, take: () => ({ width, height, format: plain }) };
   }
 
   const buffers = new WeakMap();
@@ -2096,7 +2099,7 @@ export default ({
 
   function tidy(sim, state) {
     pictures.tidy([{ plan: sim.plan, state }, ...[live, compiled].filter(Boolean)],
-      [grabbed?.inputs ?? null, ...exposed.values().flatMap(ports => ports.values())]);
+      [grabbed?.inputs ?? null, ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
   }
 
   function compile(order, entries, hz) {
@@ -3065,6 +3068,7 @@ export default ({
             } else {
               bind(binding, element);
               const value = config[binding];
+              if (type === "channel" && value !== null && typeof value !== "string") fail("surface", "expected a channel");
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
               if (["file", "folder", "target", "device", "learn", "window"].includes(type) && typeof value !== "string")

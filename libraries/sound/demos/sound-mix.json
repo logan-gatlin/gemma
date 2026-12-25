@@ -1,0 +1,44 @@
+{
+  "show": {
+    "node": "@faders",
+    "inputs": {
+      "levels": {"node": "list", "inputs": {"in0": 0.8, "in1": 0.35, "in2": 0.6}},
+      "one": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}}}
+      },
+      "two": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 300, "wave": "Triangle"}}}
+      },
+      "three": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {"sound": {"node": "tone", "port": "sound", "config": {"frequency": 200, "wave": "Saw"}}}
+      },
+      "sum": {
+        "node": "waveform",
+        "port": "left",
+        "config": {"duration": 0.02, "count": 90},
+        "inputs": {
+          "sound": {
+            "node": "sound-mix",
+            "port": "sound",
+            "config": {"levels": {"sound0": 0.64, "sound1": 0.28, "sound2": 0.48}},
+            "inputs": {
+              "sound0": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}},
+              "sound1": {"node": "tone", "port": "sound", "config": {"frequency": 300, "wave": "Triangle"}},
+              "sound2": {"node": "tone", "port": "sound", "config": {"frequency": 200, "wave": "Saw"}}
+            }
+          }
+        }
+      }
+    }
+  },
+  "from": 0.5
+}

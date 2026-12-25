@@ -1,0 +1,35 @@
+{
+  "parts": {
+    "columns": {
+      "node": "pick",
+      "config": {
+        "picks": [
+          {"port": "color", "path": ["color"], "type": "color", "lists": 0},
+          {"port": "size", "path": ["size"], "type": "number", "lists": 0},
+          {"port": "count", "path": ["count"], "type": "number", "lists": 0}
+        ]
+      },
+      "inputs": {
+        "data": {
+          "node": "record",
+          "port": "record",
+          "config": {
+            "fields": [
+              {"id": 0, "name": "color", "text": "#ff5638"},
+              {"id": 1, "name": "size", "text": "0.7"},
+              {"id": 2, "name": "count", "text": "4"}
+            ]
+          }
+        }
+      }
+    }
+  },
+  "show": {
+    "node": "@form",
+    "inputs": {
+      "tint": {"node": "@columns", "port": "color"},
+      "large": {"node": "@columns", "port": "size"},
+      "many": {"node": "@columns", "port": "count"}
+    }
+  }
+}
