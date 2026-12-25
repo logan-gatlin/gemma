@@ -95,24 +95,6 @@ export default (given) => {
     return JSON.stringify({ seconds, sound: graph.live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id).came])) });
   }
 
-  let asked;
-  function checked(id, key, text) {
-    const rule = graph.live.plan.get(id)?.def.rules[key];
-    if (!rule) return null;
-    if (asked?.rule !== rule || asked.text !== text) {
-      const mine = asked = { rule, text, verdict: "late" };
-      const takes = () => { mine.verdict = true; }, refuses = error => { mine.verdict = { message: trace(error), place: error?.place }; };
-      try {
-        const answer = rule.asks(text);
-        if (rule.waits) answer.then(takes, refuses);
-        else takes();
-      } catch (error) {
-        refuses(error);
-      }
-    }
-    return asked.verdict;
-  }
-
   const crowded = (count, bytes) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = make.simulation({
     evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { watch.moment = clock; }, tidy, crowded,
@@ -387,11 +369,11 @@ export default (given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedInputs, portCap, installUi, mediaError, nodeError, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe } = cards;
+  const { grabbedInputs, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      createTexture, createMesh, lateMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError, nodeError,
+      createTexture, createMesh, lateMesh, createPoints, readBuffer, columnOf, glance: (handle, format) => pictures.glance(handle, format), shrink: (...args) => pictures.shrink(...args), print: bytes => new Print(pictures.swapped(bytes)), mediaError, nodeError, nodeWaits,
       view(handle) {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data, view.number);

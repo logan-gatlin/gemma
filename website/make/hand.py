@@ -13,6 +13,8 @@ def put(x, y):
 
 
 def glide(x, y, seconds):
+    if not seconds:
+        return put(x, y)
     (a, b), steps, began = at, max(2, int(seconds * 90)), time.perf_counter()
     for step in range(1, steps + 1):
         part = step / steps

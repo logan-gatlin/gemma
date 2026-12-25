@@ -1,0 +1,12 @@
+{
+  "positions": {
+    "number-6": [0, 0],
+    "distribute-5": [0, 180],
+    "instance-2": [213, 743],
+    "accumulate-7": [-620, 200],
+    "shape-4": [-1240, 620],
+    "paint-3": [-900, 800],
+    "cel-1": [960, 700]
+  },
+  "camera": { "zoom": 1, "center": [346, 590] }
+}

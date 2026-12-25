@@ -15,7 +15,7 @@ function cells(p, left, y, parts, options) {
   parts.forEach(([letter, value, unit], i) => {
     const x = left + i * cell;
     if (i) p.line(x - 7, y + 8, x - 7, y + windowHeight - 8, "#48605e");
-    p.number(value, { x, y: y + windowHeight / 2, width: cell - 12, label: letter, unit, ...options });
+    p.number(value, { x, y: y + windowHeight / 2, width: cell - 12, label: letter, unit, peers: parts.map(([, value]) => value), ...options });
   });
 }
 export function coordinates(p, y, values, count, { fault, note } = {}) {

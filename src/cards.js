@@ -4,10 +4,10 @@ export default (api) => {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, Retold, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
     reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
-    pictures, items, Simulation, tidy, sameValue, bulk, faultOf, background, wireValue, works, seen, TRACE_SECONDS, keepLook, mold,
+    pictures, items, Simulation, tidy, sameValue, bulk, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
-  let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, grabbed;
+  let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits, grabbed;
   Object.defineProperty(globalThis, Symbol.for("gemma.ui"), { get: () => toolkit });
   const grabbedInputs = () => grabbed?.inputs ?? null;
   const locate = stack => toolkit?.locate(stack) ?? stack;
@@ -76,7 +76,7 @@ export default (api) => {
     return error;
   }
 
-  const nodeError = () => cardError?.() ?? null;
+  const nodeError = () => cardError?.() ?? null, nodeWaits = () => cardWaits?.() ?? null;
   const scrolls = (points, cursor) => points?.at(-1)[0] > cursor - TRACE_SECONDS;
   const sent = { rows: new Map(), flowing: null, serial: 0, numbers: new WeakMap(), texts: new Map(), met: new WeakSet() }, BRIEFLY = 1024;
 
@@ -91,7 +91,7 @@ export default (api) => {
     if (value === false) try {
       return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read)), Array.isArray(read)] : [false, null, UNREAD];
     } catch (error) {
-      return [false, null, trace(error)];
+      return [false, null, trace(error), error?.passing === "late"];
     }
     if (value.handle) {
       const { handle, width, height, format, data, error, note = error } = value;
@@ -104,7 +104,7 @@ export default (api) => {
       try {
         return [value, samples(data.read())];
       } catch (error) {
-        return [value, null, trace(error), true];
+        return [value, null, trace(error), error?.passing === "late"];
       }
     }
     return [value, samples(data)];
@@ -113,18 +113,55 @@ export default (api) => {
   const reportOf = (step, sample) => background.report(step, sample) ?? (step?.spread.length ? items.toldBy(step, sample?.previous?.state) : sample?.told) ?? null;
   const lookOf = (step, sample) => !sample || sample.error && !step?.spread.length ? undefined : step?.media.look;
 
-  const SHARE = 1 / 8;
+  function ask(rule, value) {
+    const answer = { rule, value, verdict: "late" };
+    const takes = () => { answer.verdict = true; }, refuses = error => { answer.verdict = { message: trace(error), place: error?.place }; };
+    try {
+      const given = rule.asks(value);
+      if (rule.waits) given.then(takes, refuses);
+      else takes();
+    } catch (error) {
+      refuses(error);
+    }
+    return answer;
+  }
+
+  let asked;
+  function checked(id, key, text) {
+    const rule = graph.live.plan.get(id)?.def.rules[key];
+    if (!rule) return null;
+    if (asked?.rule !== rule || asked.value !== text) asked = ask(rule, text);
+    return asked.verdict;
+  }
+
+  function verdictsOf({ def: { slow }, settings, media }) {
+    if (!slow.length) return slow;
+    const known = [asked, ...media.verdicts ?? []];
+    return media.verdicts = slow.map(([key, rule]) =>
+      known.find(one => one?.rule === rule && sameValue(one.value, settings[key])) ?? ask(rule, settings[key]));
+  }
+
+  function refusalOf(step) {
+    const { value, verdict } = verdictsOf(step).find(({ verdict }) => verdict.message) ?? {};
+    if (!verdict || pictures.shownIn(step.id).list.some(view => view.error)) return null;
+    const line = verdict.place && typeof value === "string" && value.split("\n")[verdict.place[0] - 1];
+    return line ? verdict.message + "\n" + line.trim() : verdict.message;
+  }
+
+  const complaintOf = (step, sample) => sample?.error ?? faultOf(step.id) ?? lookOf(step, sample)?.fault ?? refusalOf(step);
+
+  const SHARE = 1 / 8, PAUSE = 500;
 
   function lookAt(step, { raw, inputs, value }, report, { wait, count }) {
     const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected } = def;
     const basis = [config, shapes, connected, inputs, value, report];
-    if (old && !old.late && sameValue(old.basis, basis)) return;
-    const rest = old && !wait ? old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
+    if (old && !old.late && sameValue(old.basis, basis) || old?.come?.() === false) return;
+    const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
     if (clocks.wall() - old?.at < rest) return void (old.late = true);
     const open = (specs, values) => lists.view(values, (value, name) => hand(specs[name], value));
-    const look = { basis }, start = probe.on ? probe.now() : 0;
+    const look = { basis }, draft = { drawn: old?.drawn }, start = probe.on ? probe.now() : 0;
     let fault;
-    enter(step, raw, { clock: watch.moment, draft: { drawn: old?.drawn }, look });
+    enter(step, raw, { clock: watch.moment, draft, look });
     try {
       const made = clocks.within(watch.moment, () => snapshot(preview(Object.freeze({
         inputs: open(step.wants, inputs), outputs: open(step.outputs, value), config, shapes, connected, report,
@@ -133,7 +170,8 @@ export default (api) => {
       look.made = made;
     } catch (error) {
       lists.settle();
-      fault = trace(error);
+      fault = excuse(draft, error, watch.moment);
+      if (error?.passing === "late") look.made = old?.made ?? null;
     }
     keepLook(step, watch.node, fault);
     leave(null);
@@ -192,13 +230,10 @@ export default (api) => {
       const near = new Set(visible);
       for (const group of graph.live.demand(inspect ? [...visible, inspect.node] : visible)) {
         for (const {id} of group) {
-          const sample = samples.get(id);
-          if (!sample) continue;
-          const error = sample.error ?? faultOf(id) ?? (near.has(id) ? lookOf(graph.live.plan.get(id), sample)?.fault : null);
+          const sample = samples.get(id), value = sample?.value;
+          const error = near.has(id) ? complaintOf(graph.live.plan.get(id), sample) : sample?.error ?? faultOf(id);
           if (error) errors[id] = error;
-          for (const port of Object.keys(sample.value)) {
-            if (sample.value[port] !== null) flowing.push(id, port);
-          }
+          for (const port in value) if (value[port] !== null) flowing.push(id, port);
         }
       }
     }
@@ -241,11 +276,11 @@ export default (api) => {
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
       const shows = step?.def.shows, looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
-      const error = sample?.error ?? faultOf(id) ?? look?.fault ?? null;
-      late ||= pictures.late(id) || !!look?.late || busy && !step.storage && !step.def.background && !sample.job;
+      const error = step ? complaintOf(step, sample) : null, waits = !!(sample?.passing?.trouble || look?.waits);
+      late ||= pictures.late(id) || !!look?.late || !!step && verdictsOf(step).some(({ verdict }) => verdict === "late") || busy && !step.storage && !step.def.background && !sample.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.delayWindow === delayWindow && old.points === points && old.shows === shows && old.busy === busy &&
-          old.report === report && old.preview === preview && old.error === error && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
+          old.report === report && old.preview === preview && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
         Object.assign(old, { inputs, value, all });
         continue;
@@ -279,14 +314,15 @@ export default (api) => {
         const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, UNREAD)
           : data instanceof Undrawn && !read ? data : item;
         return "\0" + lent(part, item.texture ? part : item, read);
-      }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, shows, busy, item, all, report, preview, error, plain, text, media: [...numbers], looks: looks.list });
+      }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error, waits]).slice(1);
+      next.set(id, { inputs, value, points, delayWindow, shows, busy, item, all, report, preview, error, waits, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
-    const contents = [];
+    const contents = [], owed = new Set();
     each([...media], ([number, item]) => {
       const first = blocks.length;
       const data = mediaData(a => blocks.push(a) - 1 - first, ...item);
+      if (!data[0]?.texture && data[3]) owed.add(number);
       counts.push([blocks.length - first, !!data[0]?.texture]);
       contents.push([number, data]);
     });
@@ -296,9 +332,12 @@ export default (api) => {
         media: contents, blocks: counts,
         tick: Math.max(0, state.tick), errors,
         sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined,
-        flowing: steady ? undefined : flowing, late,
+        flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
-    for (const [id, { plain, text, ...row }] of next) sent.rows.set(id, row);
+    for (const [id, { plain, text, ...row }] of next) {
+      if (row.media.some(number => owed.has(number))) sent.rows.delete(id);
+      else sent.rows.set(id, row);
+    }
     if (!steady) sent.flowing = flowing;
     return blocks.length ? { json, blocks } : json;
   }
@@ -470,14 +509,17 @@ export default (api) => {
       shown.dropped = [];
     }
     for (const [number, [handle, data, height, rgba], first] of media) {
-      const bytes = s => blocks[first + s];
+      const bytes = s => blocks[first + s], lacks = path => {
+        if (rgba) throw pictures.card.trouble("late");
+        fail(path, height);
+      };
       const floats = s => new Float32Array(bytes(s).buffer);
       if (handle === null) {
         shown.media.set(number, data === null ? freezeTree(height) : settle(deserialize(bytes(data)), lentPart));
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, data === null ? { desk: true, read: () => fail("points", height) }
+        shown.media.set(number, data === null ? { desk: true, read: () => lacks("points") }
           : height ? settleAll(deserialize(bytes(data)), lentPart) : new Float64Array(bytes(data).buffer));
         continue;
       }
@@ -490,11 +532,11 @@ export default (api) => {
         const view = data && { width, height: high, format, number, data: samples };
         handle.resourceId = -number;
         buffers.set(handle, new pictures.Seen(view, height, rgba));
-      } else buffers.set(handle, data === null ? new Undrawn(() => fail("mesh", height), 0)
+      } else buffers.set(handle, data === null ? new Undrawn(() => lacks("mesh"), 0)
         : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
-    for (const [id, [inputs, value, all, report, preview, tracePoints, delayWindow, busy, item, error], numbers, plain] of rows) {
+    for (const [id, [inputs, value, all, report, preview, tracePoints, delayWindow, busy, item, error, waits], numbers, plain] of rows) {
       const revive = item => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
           : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
@@ -504,7 +546,7 @@ export default (api) => {
       };
       const read = plain ? item => item : revive;
       shown.rows.set(id, {
-        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:read(preview), error}),
+        cache: inputs && freezeTree({inputs:read(inputs), value:read(value), tracePoints:tracePoints ?? undefined, delayWindow, busy, item:item ?? undefined, all:all ? read(all) : undefined, report:read(report), preview:read(preview), error, waits}),
         media: numbers,
       });
     }
@@ -539,7 +581,7 @@ export default (api) => {
       const start = probe.on ? probe.now() : 0;
       const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view, beside: asked && old.beside } };
       const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked);
-      if (pictures.missing.length > lacking) {
+      if (pictures.missing.length > lacking || frame.late && old) {
         step.layout = undefined;
         return;
       }
@@ -607,7 +649,7 @@ export default (api) => {
     const display = step.def.display ?? (context => toolkit.defaultDisplay(context, key => step.def.rules[key]?.kind ?? step.wants[key], sentence));
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)),
+      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
       windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
     const panel = opened === null ? undefined : { name: opened };
@@ -715,6 +757,7 @@ export default (api) => {
           trace: cache?.tracePoints ? freezeTree({points:cache.tracePoints, now:cursor, span:TRACE_SECONDS}) : null,
         });
         cardError = () => context.busy ? null : context.error;
+        cardWaits = () => (told.waits = facts.waits) ? pictures.card.trouble("late").message : null;
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
         const expanded = widgets => widgets.map(widget => toolkit.expand(widget, context, sentence));
@@ -914,16 +957,18 @@ export default (api) => {
       return { widgets, panel, parts, faces: lowered, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
-      return { widgets: [], panel, item: cache?.item, error: trace(error),
+      const late = error?.passing === "late";
+      if (frame) frame.late = late;
+      return { widgets: [], panel, item: cache?.item, error: late ? undefined : trace(error),
         media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
-      motionFrame = mediaErrors = cardError = undefined;
+      motionFrame = mediaErrors = cardError = cardWaits = undefined;
       step.clockTick = clocks.leave() ? tick : clockTick;
       leave(null);
     }
   }
 
   return {
-    grabbedInputs, locate, portCap, installUi, mediaError, nodeError, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe,
+    grabbedInputs, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe,
   };
 };

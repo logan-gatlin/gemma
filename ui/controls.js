@@ -162,7 +162,8 @@ function lower(w, env, at) {
       const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
-      return { ...pane(value, field, { ...w, key: at, unused, format: rules.profile, unit: rules.unit }), binding: key };
+      const peers = Array.isArray(list) && list.length < 5 && list.every(Number.isFinite) ? list : [];
+      return { ...pane(value, field, { ...w, key: at, unused, peers, format: rules.profile, unit: rules.unit }), binding: key };
     }
     case "textLine": {
       const live = Object.hasOwn(env.driven, key);

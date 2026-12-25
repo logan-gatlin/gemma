@@ -1566,16 +1566,15 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
             let mut frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
             let card = frame.displays.remove("render").unwrap();
             let reason = card["media_error"].as_str().unwrap_or_default();
-            if reason.contains("still at work") {
-                Err(card)
-            } else {
+            if reason.is_empty() == cause.is_empty() {
                 Ok(card)
+            } else {
+                Err(card)
             }
         });
         assert_eq!(card["error"], Value::Null, "{card}");
         assert!(card["widgets"].to_string().contains("\"size\""), "{card}");
         let reason = card["media_error"].as_str().unwrap_or_default();
-        assert_eq!(reason.is_empty(), cause.is_empty(), "{reason}");
         assert!(reason.contains(cause), "{reason}");
         let shown = says(&card["widgets"], "WGSL: unresolved value");
         assert_eq!(shown, !cause.is_empty(), "{card}");

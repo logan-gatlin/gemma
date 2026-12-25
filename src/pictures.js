@@ -28,7 +28,7 @@ export default (memory) => (api) => {
     return shades[part(n) * steps + 0.5 | 0];
   }
 
-  const trouble = passing => ({ message: troubles[passing], passing });
+  const trouble = (passing, come) => ({ message: troubles[passing], passing, come });
   const words = bytes => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
   function wait(cells, cell, old) {
@@ -36,7 +36,7 @@ export default (memory) => (api) => {
     if (late(SOON)) try {
       const starved = watch.starving();
       watch.awaited = watch.starving();
-      for (let ms = patience - SOON; late(ms);) if ((ms = starved()) < TRIFLE) throw trouble("late");
+      for (let ms = patience - SOON; late(ms);) if ((ms = starved()) < TRIFLE) throw trouble("late", () => Atomics.load(cells, cell) !== old);
     } finally {
       watch.awaited = null;
     }
@@ -338,6 +338,7 @@ export default (memory) => (api) => {
         item = view && { view, place: item.place };
       }
     } catch (error) {
+      if (error?.passing === "late") return undefined;
       item = { view: { error: trace(error), passing: !!error?.passing } };
       if (failed?.error === item.view.error) item.view = failed;
     }
@@ -425,6 +426,7 @@ export default (memory) => (api) => {
   function viewOf(handle) {
     if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
     const data = buffers.get(handle), view = data instanceof Seen ? data.view : look(handle, ROOM, true);
+    if (view === undefined) throw trouble("late", () => !!look(handle));
     const error = data instanceof Seen ? data.error : view.error;
     if (error) throw new Retold(error);
     return view;
@@ -444,7 +446,7 @@ export default (memory) => (api) => {
 
   function faultOf(handle) {
     const data = buffers.get(handle);
-    if (!(data instanceof Seen)) return look(handle, ROOM, true).error ?? null;
+    if (!(data instanceof Seen)) return look(handle, ROOM, true)?.error ?? null;
     if (data.error && !data.failed) throw new Retold(data.error);
     return data.error ?? null;
   }

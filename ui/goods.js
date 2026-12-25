@@ -126,7 +126,7 @@ function goods() {
       if (heard(value)) return wave(ripple(value), x, y, width, height, ink);
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && value.every(n => Math.abs(n) < 10 ** (places - (n < 0))))
-        return value.forEach((n, i) => p.number(n, { key: key && key + "," + i, x: x + i * (room + 6), y, width: room, size, digits: places, color: ink }));
+        return value.forEach((n, i) => p.number(n, { key: key && key + "," + i, x: x + i * (room + 6), y, width: room, size, digits: places, peers: value, color: ink }));
       const wide = isVector(value) ? numberWidth : measure, space = width - 1, least = Math.max(11, 0.5 * size), names = styles.map(style => caption(value, { ...style, whole: style.letters, letters: 48, shape }));
       if (value && typeof value === "object" && !isVector(value)) names.push(caption(value, { letters: 12, shape }));
       const name = names.find(name => least * wide(name) <= space) ?? names.at(-1), type = Math.max(9, Math.min(0.9 * size, space / wide(name)));

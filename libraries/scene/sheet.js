@@ -5,6 +5,8 @@ const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left 
 const middle = [(left + width) / 2, (top + height) / 2], reach = [4, 3.5], { minus, plus } = vectors;
 const wheel = 63, largest = 2.5;
 
+const exit = (at, way, room) => at.some((n, i) => Math.abs(n) >= room[i]) ? 0
+  : Math.min(...at.map((n, i) => way[i] ? (Math.sign(way[i]) * room[i] - n) / way[i] : Infinity));
 const heading = degrees => [Math.cos(degrees * Math.PI / 180), -Math.sin(degrees * Math.PI / 180)];
 
 const turning = offset => ({ config, start, dx, dy, turned }) => {
@@ -75,8 +77,10 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
   ];
   const dimensions = present && [[0, -1], [-1, 0]].map((edge, i) => {
     const sign = Math.sign(uniform[1 - i]) || 1;
-    const outward = i ? [-ux * sign, -uy * sign] : [-uy * sign, ux * sign];
-    return { center: plus(card(edge), outward, 18), outward };
+    const outward = i ? [-ux * sign, -uy * sign] : [-uy * sign, ux * sign], beside = plus(card(edge), outward, 18);
+    const side = beside[0] * ux + beside[1] * uy > hub[0] * ux + hub[1] * uy ? 1 : -1, bead = plus(hub, [ux, uy], side * wheel);
+    const along = i ? side > 0 && uy > 0 === ux > 0 ? [uy, -ux] : [-uy, ux] : [-side * ux, -side * uy];
+    return { center: plus(beside, along, exit(minus(beside, bead), along, [23, 17])), outward };
   });
 
   function hang(p) {

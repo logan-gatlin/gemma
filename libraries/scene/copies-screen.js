@@ -45,25 +45,35 @@ const gripsAt = ([x, y], unit, locked) => [[[x, y]], [[beside(x), y + 5], plate]
   .map(([at, size]) => instruments.grip(at, !locked && "lift", { unit }, size).cursor("ns-resize"));
 export const lifted = ({ start, dy, data: { unit }, moved }) => ({ floor: moved(start.floor, -dy, unit, { stops: [0] }) });
 
-export function solidScreen(told, { veiled, error, floor } = {}) {
-  const eye = told?.view && orbit(told.view), fault = error ?? (told?.picture && mediaError(told.picture)), at = eye && placing(told, eye);
+function calm({ center, scale, view }, hold) {
+  const fresh = { center, scale, view }, kept = hold(fresh, old => old.view.every((n, i) => n === view[i])), ms = kept === fresh ? 300 : 0;
+  return {
+    scale: scale * instruments.travel("zoom", kept.scale / scale, ms),
+    center: center.map((n, i) => n + instruments.travel("shift" + i, kept.center[i] - n, ms)),
+  };
+}
+
+export function solidScreen(told, { veiled, error, floor, hold } = {}) {
+  const eye = told?.view && orbit(told.view), fault = error ?? (told?.picture && mediaError(told.picture));
+  const frame = eye && hold ? calm(told, hold) : told, at = eye && placing(frame, eye);
   const near = !floor || eye && abs(floor.level - told.center[1]) <= told.half[1] * (1 + 1e-9), corner = floor && near && !fault && eye ? cornerOf(told, eye, at, floor.level) : null;
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     if (fault) return instruments.complain(p, fault);
     if (!eye) return p.note("—");
-    if (near) ground(p, told, eye, at, floor?.level ?? 0);
+    if (near) ground(p, { ...told, scale: frame.scale }, eye, at, floor?.level ?? 0);
     if (corner) edge(p, told, at, floor);
-    if (told.picture) p.picture(told.picture, 0, 0, width, height);
+    const [x, y] = at(told.center), share = frame.scale / told.scale;
+    if (told.picture) p.picture(told.picture, x - share * width / 2, y - share * height / 2, share * width, share * height);
     if (told.dots) p.draw.path(told.dots.map(at).map(([x, y]) => `M${x - 1.2} ${y}a1.2 1.2 0 1 1 2.4 0a1.2 1.2 0 1 1-2.4 0Z`).join(""), { fill: instruments.ivory });
     if (veiled) p.veil();
     if (corner) knob(p, corner, floor);
-    scaleBar(p, told.scale, instruments.low);
+    scaleBar(p, frame.scale, instruments.low);
     [0, 1, 2].forEach(axis => p.line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2));
   }).onDrag(ui.action("look"), { follows: true });
   if (!corner) return ui.fixed(width, height, face);
-  const grips = gripsAt(corner, 1 / (told.scale * eye.up[1]), floor.locked);
-  return ui.fixed(width, height, gp.div().sizeFull().relative().child(face.absolute().inset(0)).children(grips));
+  const grips = gripsAt(corner, 1 / (frame.scale * eye.up[1]), floor.locked);
+  return ui.fixed(width, height, gp.div().sizeFull().relative().overflowHidden().child(face.absolute().inset(0)).children(grips));
 }
 
 export function flatScreen({ copies, extent, fault }) {

@@ -1,21 +1,26 @@
-import { mineral } from "./mineral.js";
+const $ = (at, from) => from.querySelector(at), phone = document.documentElement.dataset.device === "phone";
+const select = at => { const range = document.createRange(), chosen = getSelection(); range.selectNodeContents(at); chosen.removeAllRanges(); chosen.addRange(range); };
+const copy = async words => { try { await navigator.clipboard.writeText(words); return true; } catch { return false; } };
+
 for (const box of document.querySelectorAll("[data-install]")) {
-  const button = box.querySelector("button"), code = box.querySelector("code"), said = box.querySelector("[data-said]");
+  const button = $("button", box), line = $("code", box), said = $("[data-said]", box);
+  if (!phone) {
+    button.addEventListener("click", async () => {
+      if (await copy(line.textContent)) said.textContent = "Copied. Paste it in a terminal and press Enter.";
+      else { select(line); said.textContent = "The line is selected. Copy it, and paste it in a terminal."; }
+    });
+    continue;
+  }
+  const url = "https://gemma.logan.md/";
+  button.textContent = "Send it to your computer";
+  line.textContent = "gemma.logan.md"; line.hidden = true;
   button.addEventListener("click", async () => {
-    let done = true;
-    try { await navigator.clipboard.writeText(code.textContent); } catch {
-      const range = document.createRange(); range.selectNodeContents(code);
-      const chosen = getSelection(); chosen.removeAllRanges(); chosen.addRange(range);
-      done = false;
-    }
-    said.textContent = done ? "Copied. Paste it in a terminal and press Enter." : "The line is selected. Copy it, and paste it in a terminal.";
+    try { return await navigator.share({ title: "Gemma", url }); } catch ({ name }) { if (name === "AbortError") return; }
+    line.hidden = false;
+    if (await copy(url)) said.textContent = "The address is copied. Send it to yourself, and open it on your computer.";
+    else { select(line); said.textContent = "Open this address on your computer."; }
   });
 }
-const read = async (path, otherwise) => { try { const answer = await fetch(path); return answer.ok ? await answer.json() : otherwise; } catch { return otherwise; } };
-const [{ version, name }, names] = await Promise.all([read("/latest.json", { version: "0.0.1", name: "Barium" }), read("minerals.json", [])]);
-for (const at of document.querySelectorAll("[data-mineral]")) mineral(name, at);
-for (const at of document.querySelectorAll("[data-version]")) at.textContent = version;
-for (const at of document.querySelectorAll("[data-name]")) at.textContent = name;
-const now = names.indexOf(name), row = document.getElementById("row");
-row.innerHTML = names.slice(Math.max(1, now - 5), now + 1).map((name, i, all) => `<li><span></span><b>${name}</b> 0.0.${now - all.length + 1 + i}</li>`).join("") + (names[now + 1] ? `<li><i>${names[now + 1][0]}</i>The next one begins with ${names[now + 1][0]}.</li>` : "");
-row.querySelectorAll("span").forEach(at => mineral(at.nextSibling.textContent, at));
+
+const latest = await fetch("/latest.json").then(answer => answer.ok ? answer.json() : null).catch(() => null);
+if (latest?.version && latest.name) for (const at of document.querySelectorAll('[data-fill="latest"]')) at.textContent = `${latest.version}, ${latest.name}`;

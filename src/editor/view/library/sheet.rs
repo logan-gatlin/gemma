@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    catalog::{Destination, NodeKind},
+    catalog::{Destination, Library, NodeKind},
     sources::{home_of, split},
     stash::nodes::SHELF,
 };
@@ -160,6 +160,36 @@ fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port
         }
     };
     ports.chain(rows).map(port).collect()
+}
+
+pub fn facts(library: &Library, labels: &stock::Labels) -> serde_json::Value {
+    let id = |key: &str| split(key).1.to_owned();
+    let side = |node: &NodeKind, input| -> Vec<_> {
+        let ports = sockets(&node.interface, input, None).into_iter();
+        let port = |port: Port| {
+            let color = format!("#{:06x}", port.color);
+            serde_json::json!({
+                "name": port.name, "color": color, "kind": port.kind, "words": port.words,
+            })
+        };
+        ports.map(port).collect()
+    };
+    let node = |(key, node): (&String, &Arc<NodeKind>)| {
+        let about = &node.metadata;
+        let similar = stock::kin(library, labels, Wish::Any, key).into_iter();
+        let similar: Vec<_> = similar.take(8).map(|item| id(&item.kind)).collect();
+        let told = serde_json::json!({
+            "name": about.name,
+            "about": ended(&about.description),
+            "tags": about.tags,
+            "inputs": side(node, true),
+            "outputs": side(node, false),
+            "similar": similar,
+        });
+        (id(&node.stem), told)
+    };
+    let nodes = library.iter().filter(|(_, node)| node.listed);
+    serde_json::Value::Object(nodes.map(node).collect())
 }
 
 fn port_list(ports: Vec<Port>, width: f32, large: bool) -> Div {

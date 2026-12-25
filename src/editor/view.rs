@@ -64,7 +64,7 @@ pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
 pub(super) use haul::Haul;
 use kit::*;
-pub(super) use library::Showroom;
+pub(super) use library::{Showroom, facts};
 use marks::Dim;
 pub(super) use marks::Pen;
 pub(super) use nine::Flowers;

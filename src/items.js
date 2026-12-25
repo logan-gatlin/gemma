@@ -251,6 +251,10 @@ export default (api) => {
         if (look !== undefined) (draft.drawn ??= [])[i] = look;
       }
       const named = (i, text) => `Item ${i}: ${text}`;
+      function linger(i, { passing: own }) {
+        passing.push(i);
+        if (!draft.passing?.late) draft.passing = own;
+      }
       function blame(i, one, text) {
         faults.set(i, text);
         if (!one.passing) return;
@@ -269,21 +273,20 @@ export default (api) => {
         if (keeps) kept[i] = Object.freeze({ inputs: one.inputs, outputs: Object.freeze(value), config, state: one.state });
         if (rests) rests[i] = one.rest && one.fault === undefined;
         if (one.fault !== undefined) blame(i, one, one.fault);
-        else if (one.passing) {
-          passing.push(i);
-          if (!draft.passing?.late) draft.passing = one.passing;
-        }
+        else if (one.passing) linger(i, one);
         if (one.point && i === chosen) draft.point = one.point;
         if (one.played) (draft.played ??= []).push(...one.played);
         if (one.driven) (draft.driven ??= []).push(...one.driven);
       }
       function fail(i, one, error) {
         note(i, one);
-        const last = def.delay === undefined ? null : one.last;
-        for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? null;
+        const late = error?.passing === "late", last = def.delay === undefined ? null : one.last, place = late ? placeOf(i) : -1;
+        for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? (place < 0 ? null : at(past[k], place));
         if (keeps) kept[i] = error?.passing === "gone" ? null : one.last;
         if (rests) rests[i] = false;
-        blame(i, one, faults.size && !error?.passing ? "" : excuse(one, error, clock));
+        const text = faults.size && !error?.passing ? "" : excuse(one, error, clock);
+        if (late) linger(i, one);
+        else blame(i, one, text);
       }
       const placeOf = i => places ? places[i] : i < known ? i : -1;
       function sweep(from) {
@@ -362,12 +365,16 @@ export default (api) => {
         return same ? previous.outputs : value;
       }
 
+      const urge = () => { if (draft.passing?.come?.() === false) throw draft.passing.trouble; };
       if (def.background) return (async () => {
         for (let i = 0; i < count && !draft.signal?.aborted; i++) {
           const place = placeOf(i);
           if (reuse(i, place)) continue;
           const one = begin(i, place);
-          try { finish(i, one, await run(one.inputs, clock, one.last, one)); } catch (error) { fail(i, one, error); }
+          try {
+            urge();
+            finish(i, one, await run(one.inputs, clock, one.last, one));
+          } catch (error) { fail(i, one, error); }
         }
         return collect();
       })();
@@ -376,7 +383,10 @@ export default (api) => {
         const place = placeOf(i);
         if (reusable && reuse(i, place)) continue;
         const one = begin(i, place);
-        try { finish(i, one, run(one.inputs, clock, one.last, one)); } catch (error) { fail(i, one, error); }
+        try {
+          urge();
+          finish(i, one, run(one.inputs, clock, one.last, one));
+        } catch (error) { fail(i, one, error); }
       }
       return collect();
     };

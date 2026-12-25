@@ -418,7 +418,7 @@ export default (api) => {
   function goOn(quietly = false) {
     const { draft, clock } = watch.node ?? {}, late = !quietly || !draft?.ticking;
     if (!draft || !clock) return false;
-    if (late || !draft.passing) draft.passing = { late, partly: late, until: clock.tick };
+    if (late || !draft.passing) draft.passing = { late, until: clock.tick };
     return true;
   }
 

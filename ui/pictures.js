@@ -1,8 +1,8 @@
 function pictures() {
-  const rim = 5, size = { width: 266, height: 154 };
+  const rim = 5, size = { width: 266, height: 154 }, type = 13, leading = 17, media = () => globalThis[Symbol.for("gemma.media")];
 
-  function complain(p, text, width = p.width, height = p.height, x = 0) {
-    const type = 13, leading = 17, most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
+  function wrapped(text, width, height) {
+    const most = Math.max(1, Math.min(5, Math.floor((height - 8) / leading)));
     const broken = room => text.split("\n")[0].split(" ").reduce((lines, word) => {
       const line = lines.at(-1) && lines.at(-1) + " " + word;
       return line && type * instruments.measure(line) <= room ? lines.with(-1, line) : [...lines, word];
@@ -15,19 +15,30 @@ function pictures() {
     }
     const shown = lines.slice(0, most);
     if (shown.length < lines.length) shown[most - 1] += " …";
+    return shown;
+  }
+
+  const write = (p, lines, width, height, x, color) =>
+    lines.forEach((line, i) => p.text(x + width / 2, height / 2 + 5 + leading * (i - (lines.length - 1) / 2), line, color, type, "middle", width - 16));
+
+  function complain(p, text, width = p.width, height = p.height, x = 0) {
+    const shown = wrapped(text, width, height);
     const wide = Math.min(width - 12, type * Math.max(...shown.map(line => instruments.measure(line))) + 18), tall = leading * shown.length + 10;
     const glass = y => gp.blend("#101c20", "#1b3031", y / height), top = (height - tall) / 2;
     p.draw.rect(x + (width - wide) / 2, top, wide, tall, { radius: 4, fill: gp.linear(glass(top), glass(top + tall)) });
-    shown.forEach((line, i) => p.text(x + width / 2, height / 2 + 5 + leading * (i - (shown.length - 1) / 2), line, instruments.red, type, "middle", width - 16));
+    write(p, shown, width, height, x, instruments.red);
+  }
+
+  function waits(p, y, room, color) {
+    const words = room >= 120 && p.height >= 50 && Math.abs(y - p.height / 2) < 12 ? media().nodeWaits() : null;
+    if (words) write(p, wrapped(words, room + 16, 2 * y), p.width, 2 * y, 0, color);
+    return !!words;
   }
 
   const extent = (picture, gray = false) => picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") +
     picture.texture.width + " × " + picture.texture.height;
 
-  function faultOf(picture) {
-    const media = globalThis[Symbol.for("gemma.media")];
-    return picture ? media.mediaError(picture) : media.nodeError();
-  }
+  const faultOf = picture => picture ? media().mediaError(picture) : media().nodeError();
 
   function attempt(make) {
     try {
@@ -56,5 +67,5 @@ function pictures() {
     }).children(fault ? [] : grips));
   }
 
-  return { picturePanel, complain, faultOf, attempt, extent };
+  return { picturePanel, complain, waits, faultOf, attempt, extent };
 }

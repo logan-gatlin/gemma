@@ -142,10 +142,10 @@ website-cards *nodes:
     bun website/make/cards.js keep $out
     rm -rf $out
 
-website-art *stages="films windows run":
+website-art *stages="fall tide run tall":
     #!/usr/bin/env bash
     set -euo pipefail
     out=target/website-drawn
     {{ if burst == "" { "" } else { "burst --remote --out target/website-drawn --" } }} bash website/make/draw.sh $out {{stages}}
-    cp $out/* website/site/art/
+    cp -r $out/* website/site/art/
     rm -rf $out

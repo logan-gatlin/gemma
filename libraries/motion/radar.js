@@ -18,12 +18,13 @@ const planes = [
   { name: "XZ", right: [0, 1], up: [2, -1], through: 1 },
   { name: "ZY", right: [2, 1], up: [1, 1], through: 0 },
 ];
-function fitOf(places, field) {
+function fitOf(places, field, still) {
   const box = boundsOf(places), span = box.map(([min, max]) => max - min);
   const plane = planes.reduce((best, plane) => span[plane.through] < span[best.through] ? plane : best), { right, up, through } = plane;
   const flat = ([axis, sign]) => sign * (box[axis][0] + span[axis] / 2);
-  const extent = Math.max(span[up[0]], span[right[0]] * plot.h / plot.w) / 2, need = extent || Math.abs(field?.reach ?? 0) + (field?.soft ?? 0);
-  const half = gp.roundUp(clamp(extent ? extent * 1.3 : Math.max(500, need * 1.1), 1e-6, 1e12), [1, 1.5, 2, 3, 4, 5, 7.5]), step = half / 4;
+  const extent = Math.max(span[up[0]], span[right[0]] * plot.h / plot.w) / 2, rim = field ? Math.abs(field.reach) + field.soft : 0;
+  const need = extent ? Math.max(extent, still ? Math.min(rim, 8 * extent) : 0) : rim;
+  const half = gp.roundUp(clamp(extent ? Math.max(1.3 * extent, need) : Math.max(500, 1.1 * need), 1e-6, 1e12), [1, 1.5, 2, 3, 4, 5, 7.5]), step = half / 4;
   return { plane, need, half, middle: [right, up].map(axis => Math.round(flat(axis) / step) * step), depth: box[through][0] + span[through] / 2 };
 }
 function viewOf({ plane, half, middle: goal, depth }) {
@@ -141,7 +142,7 @@ function paintWeights({ text }, view, places, weights) {
 
 export function radar({ field, places, weights, chosen, weightAt, free, hold }) {
   const { face, low, grid, numberText } = instruments, found = places.filter(Boolean);
-  const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field);
+  const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field, free.reach && free.soft);
   const view = viewOf(hold(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
 
   const glass = face(width, height, p => {

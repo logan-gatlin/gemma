@@ -110,12 +110,10 @@ impl Document {
         let left = |end: Endpoint, side: &str| {
             let card = self.title(graph, &end.node);
             let spec = spec(&end);
-            let name = spec.and_then(|spec| spec.told(side == "input", &end.port));
+            let told = spec.and_then(|spec| spec.told(side == "input", &end.port));
+            let (name, ending) = told.map_or((&*end.port, ""), |name| (name, " any more"));
             Refusal {
-                text: match name {
-                    Some(name) => format!("{card} has no {side} “{name}” any more."),
-                    None => format!("{card} has lost this {side}."),
-                },
+                text: format!("{card} has no {side} “{name}”{ending}."),
                 cards: vec![end.node],
             }
         };

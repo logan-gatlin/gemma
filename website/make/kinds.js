@@ -7,7 +7,7 @@ export const out = process.env.GEMMA_OUT ? resolve(process.env.GEMMA_OUT) : at("
 export const source = () => process.env.GEMMA_DOCS || at("docs");
 export const text = path => readFileSync(path, "utf8");
 export const read = path => JSON.parse(text(path));
-export const families = ["graphics", "scene", "motion", "sound", "devices", "basics", "data", "math", "signals"]
+export const families = ["basics", "data", "math", "signals", "motion", "devices", "graphics", "scene", "sound"]
   .map(id => ({ id, ...read(at("libraries", id, "package.json")).gemma }));
 export const homes = new Map(families.flatMap(({ id, nodes }) => Object.entries(nodes).map(([node, file]) => [node, { family: id, file: at("libraries", id, file) }])));
 export const store = at("target/website-cards");

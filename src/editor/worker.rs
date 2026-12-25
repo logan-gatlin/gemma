@@ -3039,7 +3039,7 @@ mod tests {
         assert!(graph.nodes[0].config.keys().eq(["value"]));
         assert_eq!(graph.connections.len(), 1);
         let why = worker.snapshot.misfit(&graph.connections[0].to);
-        assert_eq!(why, Some("Number has lost this output."));
+        assert_eq!(why, Some("Number has no output “gone”."));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
     }
 

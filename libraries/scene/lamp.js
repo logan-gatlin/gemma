@@ -1,6 +1,8 @@
-import { input, number, output, ui, vector } from "@gemma/core";
+import { input, instruments, number, output, ui, vector } from "@gemma/core";
 import { actions, aimed, beam, panel } from "./light-dial.js";
 import { lightShape } from "./shapes.js";
+
+const aims = ({ config, connected }) => connected.includes("cone") || config.cone < 360;
 
 export default {
   name: "Lamp",
@@ -16,6 +18,7 @@ export default {
     ...aimed,
     size: input(number(), 40, "How large the lamp itself is; a larger one makes softer shadow edges."),
   },
+  when: { rotation: aims, tilt: aims },
   outputs: { light: output(lightShape, "The light, for Render.") },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
@@ -26,6 +29,6 @@ export default {
   display: context => [
     ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
     ui.number("cone", { unit: "°", min: 1, max: 360, step: 1 }),
-    ...panel(context, { step: 1 }),
+    ...panel(context, { step: 1 }, instruments.sample(context, "cone") >= 360),
   ],
 };

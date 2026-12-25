@@ -548,6 +548,15 @@ impl Editor {
                     let info = info.h(u(PREVIEW_FOOTER)).flex_none();
                     s.child(info.when(!sheet, |s| s.pr(u(24.))))
                 })
+                .when(!sheet && !page.footer, |s| {
+                    let last = PREVIEW_PADDING + (page.rows as f32 - 1.) * PREVIEW_LINE_HEIGHT;
+                    let fade = div().absolute().right(u(8.)).top(u(last + 1.)).w(u(34.));
+                    s.child(fade.h(u(PREVIEW_LINE_HEIGHT - 1.)).bg(linear_gradient(
+                        90.,
+                        linear_color_stop(rgba(0xf5f4e400), 0.),
+                        linear_color_stop(rgb(0xf5f4e4), 0.3),
+                    )))
+                })
                 .when(!sheet, |s| {
                     let key = div().absolute().right(u(5.)).bottom(u(5.));
                     s.child(

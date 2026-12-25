@@ -12,7 +12,7 @@ const eases = {
 };
 export const forms = ["Hold", "Linear", ...Object.keys(eases)];
 const shapeOf = key => key.shape ?? "Bezier";
-export const tidy = n => Math.round(n * 1000) / 1000 || 0;
+const tidy = n => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys) {
   if (keys.length < 2) return "A curve needs two keys";
@@ -102,6 +102,11 @@ export function move(keys, i, [at, value]) {
   const next = copy(keys);
   Object.assign(next[i], { at: clamp(at, ...span(keys, i)), value: clamp(value, low, high) });
   return next;
+}
+
+export function nudge(keys, i, { dx, dy }, step = 0.01) {
+  const by = (n, way) => way ? tidy(n + way * step) : n;
+  return move(keys, i, [by(keys[i].at, dx), by(keys[i].value, dy)]);
 }
 
 export function span(keys, i) {

@@ -1,9 +1,10 @@
 import { watch } from "node:fs";
 import { join } from "node:path";
+import { name, version } from "../../release/version.js";
 import { build } from "./build.js";
 import { at, out, source } from "./kinds.js";
 
-const latest = { version: "0.0.1", name: "Barium", files: {} };
+const latest = { version, name, files: {} };
 const open = new Set();
 const tell = message => { for (const page of open) try { page.enqueue(`data: ${JSON.stringify(message)}\n\n`); } catch { open.delete(page); } };
 

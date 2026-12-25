@@ -726,7 +726,7 @@ mod tests {
                 "a",
                 "either has no output “More” any more.",
             ),
-            (["pair", "a"], "c", "sum has lost this input."),
+            (["pair", "a"], "c", "sum has no input “c”."),
         ] {
             let from = port(from[0], from[1]);
             let known = picture(&doc);
@@ -748,8 +748,8 @@ mod tests {
         for wire in &mut graph.connections {
             wire.lost = Lost::default();
         }
-        let why = "either has lost this output.";
-        assert_eq!(reopen(&graph), ("Lost output".into(), vec![why.into()]));
+        let why = "either has no output “more”.";
+        assert_eq!(reopen(&graph), ("more".into(), vec![why.into()]));
     }
 
     #[tokio::test]

@@ -203,7 +203,7 @@ export default (api) => {
       for (const step of connected) {
         const sample = samples.get(step.id);
         const session = sessions.get(step.id);
-        if (!sample || sample.error || session?.signal.aborted) continue;
+        if (!sample?.rows || sample.error || session?.signal.aborted) continue;
         const { rows } = sample, before = last.get(step.id) ?? session?.rows ?? [];
         if (rows === before) continue;
         last.set(step.id, rows);

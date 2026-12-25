@@ -35,8 +35,10 @@ export function viewer(context, { mesh, flat, effective }) {
   const place = p => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
 
   const { low, ivory, amber, mint } = instruments;
-  const gauges = mesh ? [0, 1, 2].map(measure).filter(Boolean) : [];
+  const gauges = mesh ? [0, 1, 2].slice(0, flat ? 2 : 3).map(measure).filter(Boolean) : [];
   function measure(axis) {
+    const dir = [right[axis], -up[axis]], norm = Math.hypot(...dir), way = dir.map(n => n / norm);
+    if (norm < 0.08) return;
     const [i, k] = [0, 1, 2].filter(other => other !== axis);
     const ends = [];
     for (const a of [-1, 1]) for (const b of [-1, 1]) {
@@ -50,10 +52,8 @@ export function viewer(context, { mesh, flat, effective }) {
       ends.push([end(-1), end(1)]);
     }
     const [from, to] = ends.sort((a, b) => b[0][1] + b[1][1] - a[0][1] - a[1][1])[0] ?? [center, center];
-    const run = [to[0] - from[0], to[1] - from[1]], long = Math.hypot(...run);
-    if (long < 4) return;
-    const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
-    let out = [run[1] / long, -run[0] / long];
+    const long = Math.hypot(to[0] - from[0], to[1] - from[1]), middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    let out = [way[1], -way[0]];
     if (out[0] * (middle[0] - center[0]) + out[1] * (middle[1] - center[1]) < 0) out = out.map(n => -n);
     const beside = ([x, y], far) => [x + out[0] * far, y + out[1] * far];
     const [mx, my] = beside(middle, 21);
@@ -61,10 +61,7 @@ export function viewer(context, { mesh, flat, effective }) {
     const key = ["width", "height", "depth"][axis];
     const locked = context.ports[key].connected;
     const color = locked ? mint : amber;
-    const dir = [right[axis], -up[axis]], norm = Math.hypot(...dir);
-    const drag = (point, sign, w, h) => {
-      if (norm >= 0.08) handles.push({ point, w, h, locked, data: { key, way: dir.map(n => n / norm), unit: 2 * sign / (scale * norm) } });
-    };
+    const drag = (point, sign, w, h) => handles.push({ point, w, h, locked, data: { key, way, unit: 2 * sign / (scale * norm) } });
     drag(beside(from, 7), -1, 16, 16);
     drag(beside(to, 7), 1, 16, 16);
     if (long >= 19) {

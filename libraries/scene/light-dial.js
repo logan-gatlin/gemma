@@ -23,11 +23,11 @@ function aim({ start: { rotation, tilt }, taken, turned }) {
 
 const rgb = (color, level) => gp.hex(color.slice(0, 3).map(n => rules.display(Math.min(1, rules.linear(Math.max(0, n)) * level))));
 
-function matte({ draw }, [x, y, z], color, intensity) {
+function matte({ draw }, [x, y, z], color, intensity, around) {
   const steps = 40, side = z < 0 ? -1 : 1, flat = Math.max(1e-9, Math.hypot(x, y)), depth = Math.abs(z);
   const [ux, uy] = Math.hypot(x, y) > 1e-9 ? [side * x / flat, -side * y / flat] : [1, 0], turn = Math.atan2(uy, ux) / radians;
   const at = (along, across) => gp.point([middle + ball * (along * ux - across * uy), middle + ball * (along * uy + across * ux)]);
-  const level = step => (Math.max(0, step - 1) / (steps - 1)) ** 2, paint = step => ({ fill: rgb(color, intensity * level(step + 0.5)) });
+  const level = step => (Math.max(0, step - 1) / (steps - 1)) ** 2, paint = step => ({ fill: rgb(color, intensity * (around + (1 - around) * level(step + 0.5))) });
   draw.circle(middle, middle, ball, paint(side > 0 ? 0 : steps - 1));
   for (let i = 1; i < steps; i++) {
     const step = side > 0 ? i : steps - i, out = side * level(step), size = Math.sqrt(1 - out * out);
@@ -45,21 +45,23 @@ function matte({ draw }, [x, y, z], color, intensity) {
   }
 }
 
-function dial({ rotation, tilt, color, intensity }, fixed) {
-  const seen = rotation !== null && tilt !== null && lightFrom(rotation, tilt), { amber, mint, tint } = instruments;
+function dial({ rotation, tilt, color, intensity }, fixed, round) {
+  const seen = rotation !== null && tilt !== null ? lightFrom(rotation, tilt) : round && [0, 0, 1], { amber, mint, tint } = instruments;
+  const around = instruments.travel("around", round ? 1 : 0);
   const face = instruments.face(dish, dish, p => {
     const { draw } = p;
     draw.circle(middle, middle, middle, { fill: gp.linear("#5d6162", "#ffffff") });
     draw.circle(middle, middle, middle - 1, { fill: gp.linear("#4d5558", "#161c1e") });
     draw.circle(middle, middle, ball + 2, { fill: gp.linear("#060a0b", "#39434600") });
     if (!color || intensity === null || !seen) return draw.circle(middle, middle, ball, { fill: "#3f4a4d" });
-    matte(p, seen, color, intensity);
+    matte(p, seen, color, intensity, around);
     draw.circle(middle, middle, ball + 0.5, { stroke: "#12191b", strokeWidth: 1.8 });
+    if (round) return;
     const at = seat(seen), lit = fixed ? mint : amber;
     p.bead(at, knob, fixed);
     draw.circle(...at, 3.6, { fill: gp.linear(tint(lit, 0.6), lit), shadow: { color: lit + "a0", blur: 5 } });
   });
-  return ui.fixed(dish, dish, face.cursor("crosshair").onDrag(!fixed && seen && ui.action("aim")));
+  return ui.fixed(dish, dish, face.cursor("crosshair").onDrag(!fixed && !round && seen && ui.action("aim")));
 }
 
 export const aimed = {
@@ -73,7 +75,7 @@ export const actions = { aim };
 export const beam = ({ rotation, tilt, intensity, color, size, shadows }) =>
   ({ toward: lightFrom(rotation, tilt), color: color.slice(0, 3), intensity: Math.max(0, intensity), size: Math.max(0, size), shadows });
 
-export function panel(context, unit) {
+export function panel(context, unit, round = false) {
   const values = Object.fromEntries(Object.keys(aimed).map(key => [key, instruments.sample(context, key)]));
   const { rotation, tilt } = context.ports;
   return [
@@ -83,7 +85,7 @@ export function panel(context, unit) {
         ui.number("tilt", { unit: "°", step: 1, min: -90, max: 90, height: 32 }),
         ui.number("intensity", { format: "percentage", min: 0, height: 32 }),
       ], { gap: "joined" }),
-      ui.ports(dial(values, rotation.connected || tilt.connected), { output: "light" }),
+      ui.ports(dial(values, rotation.connected || tilt.connected, round), { output: "light" }),
     ]),
     ui.ports(instruments.colorField(context, "color", { width: wide + 8 + dish, alpha: false }), { input: "color" }),
     ui.number("size", { ...unit, min: 0 }),

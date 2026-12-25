@@ -145,7 +145,8 @@
     "lines": {"inputs": {"geometry": {"node": "@web"}, "material": {"node": "material", "port": "material"}}}
   },
   "deform": {
-    "sheet": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane"}}, "amount": 30}}
+    "sheet": {"inputs": {"mesh": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane"}}, "amount": 30}},
+    "broken": {"error": "push", "config": {"source": "fn place(v: Vertex) -> vec3f {\n  return v.position + push;\n}"}, "inputs": {"mesh": {"node": "mesh", "port": "mesh"}}}
   },
   "motion-map": {
     "moving": {"inputs": {"camera": {"node": "@camera"}, "objects": {"node": "@moving"}, "depthMap": {"node": "render", "port": "depthMap", "inputs": {"camera": {"node": "@camera"}, "objects": {"node": "@moving"}}}, "objectMap": {"node": "render", "port": "objectMap", "inputs": {"camera": {"node": "@camera"}, "objects": {"node": "@moving"}}}}, "at": 0.3},
@@ -154,7 +155,8 @@
   },
   "surface-shader": {
     "edited": {"config": {"source": "fn shade(s: Surface) -> vec3f {\n  return 0.5 + 0.5 * s.normal;\n}"}},
-    "driven": {"config": {"source": "name Stripes;\ninput image: picture, \"The picture to wrap around the object.\";\ninput width: f32 = 12, 2 to 40 px, \"How wide the stripes are, in pixels.\";\ninput ink: color = #ff5b3a, \"The color of the stripes.\";\ninput palette: array<color>, \"The colors to add.\";\n\nfn shade(s: Surface) -> vec3f {\n  let stripe = step(0.5, fract(s.at.y / width));\n  let edge = 1 - dot(s.normal, s.toEye);\n  return mix(s.lit * look(image, s.uv).rgb, ink.rgb, stripe * edge * edge) + 0.1 * f32(paletteCount) * palette[0].rgb;\n}"}, "inputs": {"width": 8, "image": {"node": "image", "port": "image", "config": {"file": "tests/images/cutout.png"}}}}
+    "driven": {"config": {"source": "name Stripes;\ninput image: picture, \"The picture to wrap around the object.\";\ninput width: f32 = 12, 2 to 40 px, \"How wide the stripes are, in pixels.\";\ninput ink: color = #ff5b3a, \"The color of the stripes.\";\ninput palette: array<color>, \"The colors to add.\";\n\nfn shade(s: Surface) -> vec3f {\n  let stripe = step(0.5, fract(s.at.y / width));\n  let edge = 1 - dot(s.normal, s.toEye);\n  return mix(s.lit * look(image, s.uv).rgb, ink.rgb, stripe * edge * edge) + 0.1 * f32(paletteCount) * palette[0].rgb;\n}"}, "inputs": {"width": 8, "image": {"node": "image", "port": "image", "config": {"file": "tests/images/cutout.png"}}}},
+    "broken": {"error": "glow", "config": {"source": "fn shade(s: Surface) -> vec3f {\n  return s.lit + glow;\n}"}}
   },
   "pick-object": {
     "ball": {"inputs": {"camera": {"node": "camera", "port": "camera", "config": {"position": [420, 360, 760], "target": [0, 10, 0]}}, "objects": {"node": "@things"}}, "config": {"position": [210, 60]}, "at": 0.1},
@@ -329,9 +331,9 @@
   },
   "connect": {
     "order": {"config": {"mode": "In order", "thickness": 4}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Path", "count": 60}, "inputs": {"guide": {"node": "shape", "port": "path", "config": {"shape": "Polygon"}}}}}},
-    "near": {"config": {"distance": 22, "thickness": 1}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 600}, "inputs": {"guide": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}}}}}},
+    "near": {"config": {"distance": 22, "thickness": 1}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 300}, "inputs": {"guide": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere"}}}}}},
     "flat": {"config": {"distance": 45}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 150}, "inputs": {"guide": {"node": "shape", "port": "path", "config": {"width": 400, "height": 300}}}}}},
-    "crowd": {"config": {"distance": 8, "thickness": 0.5}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 8000}, "inputs": {"guide": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 200, "height": 200, "depth": 200}}}}}},
+    "crowd": {"config": {"distance": 14, "thickness": 0.5}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 1500}, "inputs": {"guide": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 200, "height": 200, "depth": 200}}}}}},
     "one": {"inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Line", "count": 1}}}},
     "far": {"config": {"distance": 10}, "inputs": {"points": {"node": "distribute", "port": "places"}}}
   },

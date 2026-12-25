@@ -103,7 +103,8 @@ export default (api) => {
 
   function keepLook(step, { start, look, draft }, fault = null) {
     const at = clocks.wall(), took = at - start, cost = Math.min(took, step.media.look?.took ?? 0);
-    step.media.look = { made: null, ...look, fault, at, took, cost, drawn: draft.drawn, late: !!draft.passing };
+    const { passing } = draft;
+    step.media.look = { made: null, ...look, fault, at, took, cost, drawn: draft.drawn, late: !!passing, waits: !!passing?.trouble, come: passing?.come };
   }
 
   const LIVE = "Live input cannot be saved. Connect a ";
@@ -416,7 +417,7 @@ export default (api) => {
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
         past: reusable?.past,
-        media: reusable?.media ?? { timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined },
+        media: reusable?.media ?? { timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined, verdicts: old?.media.verdicts },
         variadic,
         config,
         settings,
@@ -434,22 +435,16 @@ export default (api) => {
   }
 
   function excuse(draft, error, clock, ticks = 0) {
+    if (error?.passing === "late") {
+      draft.passing = { late: true, trouble: error, come: error.come, until: clock?.tick ?? 0 };
+      return;
+    }
     const text = trace(error);
-    if (error?.passing) draft.passing = { error: text, late: error.passing === "late", until: clock ? clock.tick + Math.max(ticks, clock.simulationHz / 2) : 0 };
+    if (error?.passing) draft.passing = { error: text, until: clock ? clock.tick + Math.max(ticks, clock.simulationHz / 2) : 0 };
     return text;
   }
 
-  const TRIES = 7;
   const TRACE_SECONDS = 4;
-
-  function stillWaits(passing, old, tick) {
-    if (!passing?.late) return false;
-    if (passing.partly) return true;
-    passing.times = 1 + (old?.passing?.times ?? 0);
-    if (passing.times > TRIES) return false;
-    passing.until = tick;
-    return true;
-  }
 
   const items = make.items({ lists, rowsOf, empties, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
 
@@ -463,7 +458,7 @@ export default (api) => {
         sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
       } catch (error) {
         if (strict) throw strictly(step, error);
-        sample.error = trace(error);
+        sample.error = excuse(sample, error, clock);
       }
       return sample;
     }
@@ -494,6 +489,7 @@ export default (api) => {
       if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? wait(step, inputs, clock, draft, previous)
         : Object.freeze(kept(step.run(inputs, clock, previous, draft), old?.value));
+      if (strict && draft.passing?.trouble) throw draft.passing.trouble;
       if (strict && draft.fault) throw new Retold(draft.fault);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
@@ -504,10 +500,9 @@ export default (api) => {
         tracePoints = points.slice(first);
         tracePoints.push(draft.point);
       }
-      const still = stillWaits(draft.passing, old, tick);
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
-        raw, inputs, value, waits: draft.waits, error: still ? undefined : draft.fault ?? passing?.error, passing,
+        raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
         tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
@@ -515,9 +510,9 @@ export default (api) => {
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
-      const timed = clocks.leave(), text = excuse(draft, error, clock), still = stillWaits(draft.passing, old, tick);
-      return { raw, inputs, previous: error?.passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || still) && old ? old.value : emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, told: still ? old?.told : undefined, error: still ? undefined : timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
+      const timed = clocks.leave(), text = excuse(draft, error, clock), late = error?.passing === "late";
+      return { raw, inputs, previous: error?.passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || late) && old ? old.value : emptyOutputs(step.outputs),
+        tracePoints: old?.tracePoints, traced: old?.traced, told: late ? old?.told : undefined, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();
@@ -527,6 +522,6 @@ export default (api) => {
 
   return {
     enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, contextOf, runNode, spoiled, localValues,
-    resolveValues, regard, buildPlan, evaluate, items, TRACE_SECONDS, keepLook,
+    resolveValues, regard, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
   };
 };

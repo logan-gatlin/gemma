@@ -76,10 +76,7 @@ export default {
       const { at, value } = keys[index];
       return { keys: curve.move(keys, index, pull([at, value], [0, 1])), selected: index };
     },
-    nudge({ config, data: { dx, dy }, shift }) {
-      const { keys } = config, selected = chosen(config), { at, value } = keys[selected], by = (n, way) => way ? curve.tidy(n + way * (shift ? 0.001 : 0.01)) : n;
-      return { keys: curve.move(keys, selected, [by(at, dx), by(value, dy)]) };
-    },
+    nudge: ({ config, data, shift }) => ({ keys: curve.nudge(config.keys, chosen(config), data, shift ? 0.001 : 0.01) }),
     shape: ({ config, data }) => ({ keys: curve.reshape(config.keys, stretchOf(config), data) }),
     add({ config }) {
       const { keys } = config, i = stretchOf(config), time = Math.round((keys[i].at + keys[i + 1].at) * 500) / 1000;
@@ -110,7 +107,7 @@ export default {
         ui.number("keys", { path: [selected, "at"], label: "X", min: from, max: to, step: 0.01 }),
         ui.number("keys", { path: [selected, "value"], label: "Y", min: curve.low, max: curve.high, step: 0.01 }),
       ], { gap: "joined" }),
-      keypad(config, stretch),
+      keypad({ keys, selected, stretch }),
     ];
   },
 };

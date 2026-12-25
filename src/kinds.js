@@ -282,7 +282,7 @@ export default (api) => {
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
     });

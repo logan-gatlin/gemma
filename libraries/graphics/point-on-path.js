@@ -44,10 +44,10 @@ function register(results) {
       if (inks[name]) arrow(p, [12, y], [1, 0], 18, inks[name]);
       if (value === null) return p.text(right, y + 5, "—", dim, 14, "end");
       if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
-      if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].forEach((n, i) =>
-        p.number(abs(n) < 1e-9 ? 0 : n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, unit: i < 2 ? "" : "°" }));
+      if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].map(n => abs(n) < 1e-9 ? 0 : n).forEach((n, i, peers) =>
+        p.number(n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, peers, unit: i < 2 ? "" : "°" }));
       const trace = 1e-13 * (name === "position" ? results.length : 1);
-      value.forEach((n, axis) => p.number(abs(n) < trace ? 0 : n, { x: 82 + axis * 88, y, width: 82, label: "XY"[axis], size: 15, digits: 6 }));
+      value.map(n => abs(n) < trace ? 0 : n).forEach((n, axis, peers) => p.number(n, { x: 82 + axis * 88, y, width: 82, label: "XY"[axis], size: 15, digits: 6, peers }));
     });
   });
   return names.reduce((part, output, i) => ui.ports(part, { output, at: (i + 0.5) / names.length }), ui.fixed(width, names.length * row, panel));

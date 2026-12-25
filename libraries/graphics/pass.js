@@ -8,7 +8,7 @@ export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signa
 export const { drawn, goOn } = card;
 export { columnOf, lateMesh };
 const pictures = new WeakMap(), columns = new WeakMap(), programs = new Map(), held = new Map();
-let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
+let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, trials = [], batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const gray = format => format === "r8" || format === "r32f", holdsNumbers = format => format.endsWith("32f");
@@ -101,6 +101,8 @@ function slotOf(bytes) {
   const shared = new SharedArrayBuffer(4112 + bytes);
   return { cells: new Int32Array(shared, 0, 4), note: new Uint8Array(shared, 16, 4096), data: new Uint8Array(shared, 4112) };
 }
+
+const isDone = ({ cells }) => Atomics.load(cells, 0) !== 0;
 
 function finish(slot) {
   try {
@@ -229,6 +231,14 @@ function trust({ uses }) {
   }
 }
 
+function learn() {
+  trials = trials.filter(({ slot, work }) => {
+    if (!isDone(slot)) return true;
+    try { if (finish(slot)) trust(work); } catch {}
+    return false;
+  });
+}
+
 function forget({ recipe }) {
   if (!recipe) return;
   for (const { id } of recipe.made) {
@@ -283,7 +293,7 @@ class Picture {
   read(format) {
     for (let tries = 0; ; tries++) {
       this.fetch(format);
-      if (!Atomics.load(this.slot.cells, 0)) flush();
+      if (!isDone(this.slot)) flush();
       const { slot } = this;
       try {
         if (finish(slot)) {
@@ -294,10 +304,10 @@ class Picture {
         if (tries) throw card.trouble("gone");
         resync();
       } catch (error) {
-        if (Atomics.load(slot.cells, 0)) forget(this);
+        if (isDone(slot)) forget(this);
         throw error;
       } finally {
-        if (Atomics.load(slot.cells, 0)) this.slot = undefined;
+        if (isDone(slot)) this.slot = undefined;
       }
     }
   }
@@ -307,6 +317,7 @@ class Picture {
   }
   keep() {
     if (!this.recipe) return;
+    learn();
     const work = plan(this);
     commit(work);
     if (work.uses.values().some(item => !item.sure)) {
@@ -315,6 +326,7 @@ class Picture {
       try {
         if (!finish(slot)) throw card.trouble("gone");
       } catch (error) {
+        if (!isDone(slot)) trials.push({ slot, work });
         forget(this);
         throw error;
       }
@@ -329,15 +341,15 @@ class Picture {
     const work = plan(this), format = to?.format ?? (holdsNumbers(this.shape.format) ? this.shape.format : "rgba8");
     commit(work);
     const view = { width, height, format }, slot = this.ask(work, view, weigh(view), to);
-    return { place: slot.place, done: () => !!Atomics.load(slot.cells, 0), take: wait => this.take(work, view, slot, wait) };
+    return { place: slot.place, done: () => isDone(slot), take: wait => this.take(work, view, slot, wait) };
   }
   take(work, view, slot, wait) {
     if (wait) flush();
-    else if (!Atomics.load(slot.cells, 0)) return;
+    else if (!isDone(slot)) return;
     try {
       if (!finish(slot)) return null;
     } catch (error) {
-      forget(this);
+      if (isDone(slot)) forget(this);
       throw error;
     }
     trust(work);
@@ -354,7 +366,7 @@ class Column extends Picture {
   get isRead() {
     if (this.samples) return true;
     this.fetch();
-    return !!Atomics.load(this.slot.cells, 0);
+    return isDone(this.slot);
   }
   read() {
     return this.samples ?? (super.read(), this.samples);

@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { at, families, homes, read, store, text } from "./kinds.js";
+import { at, homes, read, store, text } from "./kinds.js";
 
 const [verb, ...given] = process.argv.slice(2);
 const states = read(at("website/make/states.json")), known = `${store}/cards.json`, scanner = new Bun.Transpiler({ loader: "js" });
@@ -21,9 +21,6 @@ function stamp(node) {
   return hash.update(JSON.stringify([states[node] ?? null, read(at("libraries", family, "shots.json"))[node] ?? null])).digest("hex").slice(0, 16);
 }
 
-const seenIn = (part, side) => part && typeof part === "object" ? Object.entries(part).flatMap(([key, value]) =>
-  key === side && typeof value === "string" ? [value.replace(/\d+$/, "")] : seenIn(value, side)) : [];
-
 const verbs = {
   wanted() {
     const old = existsSync(known) ? read(known) : {};
@@ -35,23 +32,16 @@ const verbs = {
     if (plain.length) console.log(...plain, "--state", "default");
     if (chosen.length) console.log(...chosen, ...new Set(chosen.map(node => states[node])).values().flatMap(state => ["--state", state]));
   },
-  facts([kinds, sizes]) {
-    const { nodes } = read(kinds), facts = Object.entries(read(sizes)).map(([node, [w, h, W, H]]) => {
-      const { metadata, display, interface: { labels, words } } = nodes[`@gemma/${homes.get(node).family}#${node}`];
-      const ports = side => {
-        const order = seenIn(display, side.slice(0, -1)), place = port => (order.indexOf(port) + 1000) % 1000;
-        return Object.entries(words?.[side] ?? {}).sort(([a], [b]) => place(a) - place(b)).map(([port, says]) => [labels[side][port], says]);
-      };
-      return [node, { name: metadata.name, does: metadata.description, w, h, W, H, takes: ports("inputs"), gives: ports("outputs"), stamp: stamp(node) }];
-    });
-    console.log(JSON.stringify(Object.fromEntries(facts)));
-  },
   keep([from]) {
-    const fresh = read(`${from}/facts.json`), old = existsSync(known) ? read(known) : {};
+    const sizes = read(`${from}/sizes.json`), old = existsSync(known) ? read(known) : {};
     mkdirSync(store, { recursive: true });
-    for (const node in fresh) for (const file of [`${node}.avif`, `${node}-large.avif`]) copyFileSync(`${from}/${file}`, `${store}/${file}`);
-    const all = { ...old, ...fresh }, order = families.flatMap(({ nodes }) => Object.keys(nodes)).filter(node => all[node]);
-    writeFileSync(known, JSON.stringify(Object.fromEntries(order.map(node => [node, all[node]]))));
+    for (const node in sizes) {
+      for (const file of [`${node}.avif`, `${node}-large.avif`]) copyFileSync(`${from}/${file}`, `${store}/${file}`);
+      const [w, h, W, H] = sizes[node];
+      old[node] = { w, h, W, H, stamp: stamp(node) };
+    }
+    writeFileSync(known, JSON.stringify(old));
+    copyFileSync(`${from}/told.json`, `${store}/told.json`);
   },
 };
 verbs[verb](given);

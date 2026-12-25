@@ -81,10 +81,10 @@ export default {
   },
   actions: { look: lookAround, lift: lifted },
   display(context) {
-    const { ports: { objects, obstacles, forces, floor }, preview, report, error } = context;
+    const { ports: { objects, obstacles, forces, floor }, preview, report, error, hold } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const list = forces.connected ? forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [] : ["Gravity"];
-    const screen = solidScreen(preview, { veiled: !objects.connected, error, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
+    const screen = solidScreen(preview, { veiled: !objects.connected, error, hold, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([
         told("objects", report?.count >= 0 && plural(report.count, "object")),

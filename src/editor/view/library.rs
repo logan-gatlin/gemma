@@ -27,6 +27,7 @@ use palette::{
 };
 use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
+pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, sync::Arc};
 use stock::{Item, Rack, Row, Shelf, Sign, Ware, Wish};
 pub(super) use stock::{OWN, shelved};

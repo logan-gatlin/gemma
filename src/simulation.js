@@ -127,7 +127,10 @@ export default (api) => {
     return step.wires.map(wire => valueOf(wire[1], samples));
   }
 
+  const waits = sample => sample?.passing?.come?.() === false;
+
   function changed(step, samples, tick, old) {
+    if (waits(old)) return false;
     if (!old?.raw || step.timeout !== old.timeout || old.passing?.until <= tick) return true;
     if ((old.timed || step.media.timed) && old.tick !== tick) return true;
     return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples), old.raw[i]));
@@ -143,7 +146,7 @@ export default (api) => {
     delays.deliver(clock.tick, samples);
     run(steps, samples, step => {
       const old = samples.get(step.id);
-      const always = (step.def.everyTick && !old?.rest) || (force && !step.def.background);
+      const always = !waits(old) && ((step.def.everyTick && !old?.rest) || (force && !step.def.background));
       if (!always && !changed(step, samples, clock.tick, old)) return;
       const preview = !always && !step.storage && !step.def.connect && previews?.get(step.id);
       if (preview && !changed(step, samples, clock.tick, preview)) {

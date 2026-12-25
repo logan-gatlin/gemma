@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("windows") => exit(windows::command()),
         Some("kinds") => {
             editor::remember();
-            exit(editor::describe_kinds())
+            exit(editor::describe_kinds(words.any(|word| word == "--told")))
         }
         Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {

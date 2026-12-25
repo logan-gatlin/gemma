@@ -1,5 +1,5 @@
 const { instruments, pane, inkOf, portCap } = (() => {
-  const { on, ...prints } = goods(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
+  const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   const axisInk = ["#a53527", "#17623a", "#19538e"], axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"];
   const linear = gp.linear;
@@ -83,8 +83,9 @@ const { instruments, pane, inkOf, portCap } = (() => {
       draw.rect(x, y, w, h, { radius: 4, fill: groove });
       draw.rect(...h > w ? [x + 1, y + start, w - 2, part] : [x + start, y + 1, part, h - 2], { radius: 3, fill: thumb });
     };
-    const note = (words, { x = width / 2, y = height / 2, room = width - 16, color = words === "—" ? dim : low } = {}) => {
-      if (words) text(x, y + 4.5, words, color, 13, "middle", room);
+    const note = (words, { x = width / 2, y = height / 2, room = width - 16, color } = {}) => {
+      if (!words || words === "—" && x === width / 2 && waits(p, y, room, color ?? low)) return;
+      text(x, y + 4.5, words, color ?? (words === "—" ? dim : low), 13, "middle", room);
     };
     const veil = ({ x = 0, y = 0, width: w = width, height: h = height, ground = glass } = {}) =>
       draw.rect(x + 1, y + 1, w - 2, h - 2, { radius: corners.display - 1, fill: gp.fade(ground, 0.6) });
@@ -278,8 +279,8 @@ const { instruments, pane, inkOf, portCap } = (() => {
       ...(field && { edit: { ...field, text: value } }),
     };
   }
-  function figure(value, { key, unit, format, size, room, right, color, quiet, live, field }) {
-    const print = steady(key, value, { format, unit, size, room, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
+  function figure(value, { key, unit, format, size, room, right, color, quiet, live, field, peers }) {
+    const print = steady(key, value, { format, unit, size, room, peers, least: live ? 11 : 8, ...(!live && { places: 4 }) }), type = print.size, small = gp.round(Math.min(14, unitShare * type));
     const suffix = {
       text: print.unit,
       style: {
@@ -368,6 +369,6 @@ const { instruments, pane, inkOf, portCap } = (() => {
   }
   return { pane, inkOf, portCap, instruments: Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, colorHex: hexColor,
-    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slide: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
   }) };
 })();

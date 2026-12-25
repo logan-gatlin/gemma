@@ -173,22 +173,23 @@ function ownName(frame, key) {
 }
 
 const lull = 500, placesOf = text => text.includes("e") ? 0 : (text.split(".")[1] ?? "").length;
-function steady(key, value, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, ...options } = {}) {
+function steady(key, value, { format = "default", size = 16, room = Infinity, least = Math.min(size, 11), digits, peers = [], ...options } = {}) {
   const tail = formatNumber(format, value, options).unit;
   const fits = type => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
   const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
-  const print = fixed => {
+  const print = (value, fixed) => {
     const { text, edit, unit } = formatNumber(format, value, { ...rules, fixed });
     return { text, edit, unit, size: fitNumber(text, unit, size, room) };
   };
-  const natural = print(), frame = currentMotion();
+  const natural = print(value), frame = currentMotion();
+  natural.size = Math.min(natural.size, ...peers.map(peer => print(peer).size));
   if (!frame) return natural;
   key = ownName(frame, key);
   if (!Number.isFinite(value)) return natural;
   const tracks = frame.tracks ??= new Map(), old = tracks.get(key), need = placesOf(natural.text);
   const moves = old && frame.now < old.until && old.unit === natural.unit, places = moves ? Math.max(need, old.places) : need;
-  const shown = places > need ? print(places) : { ...natural }, until = old?.value === value ? old.until : frame.now + lull;
-  if (moves) shown.size = Math.min(shown.size, old.size);
+  const shown = places > need ? print(value, places) : { ...natural }, until = old?.value === value ? old.until : frame.now + lull;
+  shown.size = Math.min(shown.size, natural.size, moves ? old.size : size);
   if (places > need || shown.size < natural.size) frame.until = Math.min(frame.until ?? Infinity, until);
   tracks.set(key, { value, places, until, unit: natural.unit, size: shown.size });
   return shown;
@@ -204,9 +205,9 @@ function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, qui
 
 function paintNumber({ draw, width, height }, value, options = {}) {
   const { key = "painted", format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
-    label, unit, digits = 6 } = options;
+    label, unit, digits = 6, peers } = options;
   const tag = label ? labelWidth(label) + labelGap : 0, room = whole - tag;
-  const print = steady(key, value, { format, unit, digits, size, room }), type = print.size;
+  const print = steady(key, value, { format, unit, digits, size, room, peers }), type = print.size;
   const small = unitShare * type, tail = print.unit ? unitGap + small * instruments.measure(print.unit) : 0;
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);
   const right = x + tag + spare + wide - tail, baseline = y + 0.364 * type;

@@ -1,7 +1,8 @@
 const NS = "http://www.w3.org/2000/svg", { PI, sin, cos, hypot, max, min } = Math;
-export const paper = { red: "#ff5638", orange: "#ff932e", yellow: "#ffc52e", green: "#12a06b", sky: "#8bd7f3", royal: "#2b5cf0", pink: "#ffb0c6", cream: "#f7edd8", ink: "#14161b" };
+export const paper = { red: "#ff5638", orange: "#ff932e", yellow: "#ffc52e", green: "#12a06b", sky: "#8bd7f3", royal: "#2b5cf0", pink: "#ffb0c6", violet: "#8a5ff2", cream: "#f7edd8", ink: "#14161b" };
 const cuts = [[142, 92, 48, 42, 72], [144, 94, 70, 46, 72], [146, 95, 88, 38, 64], [150, 97, 98, 32, 56], [154, 101, 106, 28, 50], [162, 108, 114, 26, 43], [170, 115, 122, 24, 37]];
 const heart = 47, hair = 1.6, root = 24, rim = 4, drop = 8, words = 12.5, picture = 0.36;
+export const wording = color => ["red", "royal", "green", "violet"].includes(color) ? paper.cream : paper.ink;
 const { red, yellow, green, sky, royal, cream, ink } = paper;
 const bar = (color, x, y, w, h, r = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${color}"/>`;
 const disc = (color, x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>`;
@@ -34,8 +35,7 @@ function petal([tip, , side, bend, broad], count, out = 0) {
 }
 const trail = points => "M" + points.map(([x, y]) => x.toFixed(2) + " " + y.toFixed(2)).join("L") + "Z";
 const make = (name, given = {}, into, inside) => { const at = document.createElementNS(NS, name); for (const [key, value] of Object.entries(given)) at.setAttribute(key, value); if (inside) at.innerHTML = inside; into?.append(at); return at; };
-const drawn = (art, color) => arts[art]().replaceAll(`"${color}"`, `"${ink}"`);
-export const badge = ({ color, art }) => `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="${paper[color]}"/><g transform="translate(17 19) scale(.66)">${drawn(art, paper[color])}</g></svg>`;
+const drawn = (art, color) => arts[art]().replaceAll(`"${color}"`, `"${color === cream ? yellow : cream}"`);
 
 export function flower(petals, core, { still = false, start = -PI / 2 } = {}) {
   const count = petals.length, shape = cuts[max(2, min(8, count)) - 2], [tip, word] = shape, reach = tip * 1.12 + drop;
@@ -48,7 +48,7 @@ export function flower(petals, core, { still = false, start = -PI / 2 } = {}) {
     const mark = draw(hub ? middle : marks, 2, { fill: "none", stroke: cream, "stroke-width": 4, "stroke-linejoin": "round", visibility: "hidden" });
     const spot = hub ? [0, 0] : [1.03 * word * cos(way), 1.03 * word * sin(way)], label = make("g", {}, link);
     if (one.art) make("g", { transform: `translate(${-50 * picture} -33) scale(${picture})` }, label, drawn(one.art, color));
-    const text = (y, size, said) => { make("text", { y, "text-anchor": "middle", "font-size": size, fill: ink }, label).textContent = said; };
+    const text = (y, size, said) => { make("text", { y, "text-anchor": "middle", "font-size": size, fill: wording(one.color) }, label).textContent = said; };
     if (hub) { text(6, 31, one.more); text(23, 14, one.word); } else { text(16, words, one.word); text(29, words * 0.88, one.more); }
     return { one, link, label, mark, i, hub, spot, all: [...under, top, mark], base: hub ? "" : `rotate(${a})`, open: still ? 1 : 0, speed: 0, lit: 0, pace: 0 };
   });

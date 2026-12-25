@@ -121,7 +121,7 @@ export default (api) => {
     try {
       packed = pack([values.inputs, run.previous], { sends: true });
     } catch (error) {
-      packed = { error: trace(error) };
+      packed = { error: trace(error), passing: error?.passing };
     }
     clocks.leave();
     run.again ||= job.again;
@@ -136,17 +136,17 @@ export default (api) => {
 
   function conclude(run, reply) {
     if (run && !run.cancelled) {
-      const { job, step, inputs } = run;
+      const { job, step, inputs } = run, late = reply.passing === "late";
       const { value, error, state } = result(run, reply);
       job.run = undefined;
-      job.result = { value, error };
+      job.result = late ? { late } : { value, error };
       job.made = { step, inputs };
       job.joined = reply.opened?.joined;
       job.until = reply.until && { ...reply.until, from: clocks.wall() };
       job.told = step.spread.length ? state : freezeTree(reply.told ?? null);
       if (reply.passing) repeat(job, run.again);
       job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
-      if ((step.def.remembers || step.spread.length) && run.posted)
+      if (!late && (step.def.remembers || step.spread.length) && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
     }
     pump();
@@ -292,8 +292,8 @@ export default (api) => {
     if (!done.length) return false;
     const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
     for (const job of done) {
-      const { value } = job.result, { step, inputs } = job.made, ports = live.plan.get(job.id).outputs;
-      for (const seen of [samples, observed]) {
+      const { value, late } = job.result, { step, inputs } = job.made, ports = live.plan.get(job.id).outputs;
+      for (const seen of late ? [] : [samples, observed]) {
         const last = seen.get(job.id);
         if (last?.job === job) seen.set(job.id, { ...last, ...job.result, value: Object.freeze(kept(portioned(ports, items.carried(step, value, inputs, last.inputs)), last.value)) });
       }
@@ -427,6 +427,7 @@ export default (api) => {
         };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
+        if (draft.exporting && draft.passing?.trouble) throw draft.passing.trouble;
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles, cuts: true });
         message = { value, media, passing: !!draft.passing };
       } catch (error) {

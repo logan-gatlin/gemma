@@ -832,27 +832,37 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
 }
 
 #[tokio::test]
-async fn a_node_waits_for_a_late_picture_and_says_so_after_a_while() {
+async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
     let mut engine = Engine::new().unwrap();
-    let source = "let tries = 0;
-        export default { outputs: { tries: number() }, execute() {
-            const { card } = globalThis[Symbol.for('gemma.media')];
-            if (tries++ < 8) throw card.trouble('late');
-            return { tries };
-        } };";
+    let source = "let tries = 0, looks = 0;
+        export default { outputs: { tries: number() },
+            execute() {
+                const { card } = globalThis[Symbol.for('gemma.media')];
+                if (tries++ < 2) throw card.trouble('late', () => ++looks > 9);
+                return { tries };
+            },
+            display: ({ output }) => [instruments.screen(100, p => p.note(output('tries') === null ? '—' : 'here'), 480)],
+        };";
     engine.register("shy", source).await.unwrap();
     let mut live = engine.live(&single("shy")).unwrap();
-    for _ in 0..7 {
-        live.refresh(&["n".into()]).unwrap();
+    let ids = ["n".to_owned()];
+    let mut cards = vec![];
+    while live.results().get("n").is_none_or(|n| n["tries"].is_null()) {
+        live.refresh(&ids).unwrap();
         assert!(live.errors().is_empty());
+        let mut frame = look(&mut live, &ids, None);
+        cards.push(frame.displays.remove("n").unwrap());
     }
-    live.refresh(&["n".into()]).unwrap();
-    assert!(live.errors()["n"].contains("still at work"));
-    live.advance_to(std::time::Duration::from_secs(1), 120)
-        .unwrap();
-    live.refresh(&["n".into()]).unwrap();
-    assert!(live.errors().is_empty());
-    assert_eq!(live.results()["n"]["tries"], 9);
+    assert_eq!(live.results()["n"]["tries"], 3);
+    let last = cards.pop().unwrap()["widgets"].to_string();
+    assert!(cards.len() > 4 && last.contains("here"), "{last}");
+    for card in cards {
+        let words = card["widgets"].to_string();
+        assert!(
+            card["error"].is_null() && card["busy"] == true && words.contains("still at work"),
+            "{card}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1761,6 +1771,20 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         plan.update(&g).unwrap();
         plan.refresh(&["n".into()]).unwrap();
         assert_eq!(plan.results()["n"]["told"], told);
+    }
+
+    let source = "export default {
+        config: { code: 'fine' },
+        validate: { async code(code) { if (code.includes('bad')) throw { message: 'Never say bad', place: [2, 3] }; } },
+    };";
+    plan.register("strict", source).await.unwrap();
+    let (mut g, ids) = (single("strict"), ["n".to_owned()]);
+    for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
+        g.nodes[0].config.insert("code".into(), code.into());
+        plan.update(&g).unwrap();
+        look(&mut plan, &ids, None);
+        let frame = look(&mut plan, &ids, None);
+        assert_eq!(frame.errors.get("n").map(String::as_str), error);
     }
 }
 

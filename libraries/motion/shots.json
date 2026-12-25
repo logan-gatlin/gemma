@@ -85,7 +85,8 @@
     "missing-reach": {"inputs": {"place": {"node": "@grid"}, "reach": {"node": "parse", "port": "data", "inputs": {"text": "null"}}}},
     "long": {"config": {"position": [-12345.678, 98765.4321, -1.234e-05], "reach": 123456.789, "fadeWidth": 4567.8912, "shape": "Circle"}, "inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 100000, "in1": 110000.5}}}},
     "parts": {"config": {"reach": 100, "fadeWidth": 400}, "inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 300, "in1": 100}}}},
-    "open": {"config": {"rotation": -30, "tilt": 15, "position": [50, -25, 100]}, "inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -100, "in1": 100}}}}
+    "open": {"config": {"rotation": -30, "tilt": 15, "position": [50, -25, 100]}, "inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -100, "in1": 100}}}},
+    "close": {"config": {"shape": "Circle", "reach": 60, "fadeWidth": 80}, "inputs": {"place": {"node": "distribute", "port": "places", "config": {"count": 5, "rows": 3, "spacing": [20, 20]}}}}
   },
   "smooth": {
     "color": {"config": {"rise": 0.8, "fall": 0.8}, "inputs": {"value": {"node": "@gemma/graphics#color", "port": "color", "config": {"saturation": 0.8, "brightness": 0.95}, "inputs": {"hue": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}, "b": 200}}}}}, "at": 5.4},

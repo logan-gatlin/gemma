@@ -85,7 +85,7 @@ A click on the pencil opens the text in a large window. Gemma asks the rule whil
 
 ### Ask something that takes time
 
-A rule can be an `async` function. Such a rule is asked only while somebody types in the large window. It is not asked when a project opens and not when the node runs.
+A rule can be an `async` function. Such a rule is asked while somebody types in the large window, and once for the saved value when its node is on the screen. When the saved value has a mistake, the node shows it. The rule is not asked when the node runs.
 
 The node Shader checks its code like this. The graphics card reads the code to find out if it is right, and that takes a moment.
 

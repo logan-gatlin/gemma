@@ -305,11 +305,7 @@ impl Interface {
     }
 
     pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
-        self.told(input, port).unwrap_or(match input {
-            _ if !self.lost(input, port) => port,
-            true => "Lost input",
-            false => "Lost output",
-        })
+        self.told(input, port).unwrap_or(port)
     }
 
     pub fn owner(&self, input: bool, port: &str) -> Option<&str> {

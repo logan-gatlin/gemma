@@ -1,11 +1,11 @@
 import { gp, instruments, ui } from "@gemma/core";
 import { width as full } from "./curve-board.js";
-import { formOf, forms } from "./keys.js";
+import { formOf, forms, nudge } from "./keys.js";
 
 const size = 108, center = size / 2, reach = 32;
 const directions = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
-function rocker() {
+function rocker(moves) {
   const plate = instruments.face(size, size, ({ draw }) => {
     const disc = (r, fill, y = 0) => draw.circle(center, center + y, r, { fill });
     disc(54, gp.linear("#717779", "#ffffff"));
@@ -24,7 +24,7 @@ function rocker() {
     disc(10.5, gp.linear("#272f34", "#505b61"));
     for (const [dx, dy] of directions) {
       const point = (along, side) => [center + dx * (reach + along) + dy * side, center - dy * (reach + along) + dx * side];
-      draw.path(gp.trail([point(6, 0), point(-4, 7), point(-4, -7)], true), { fill: "#f4f2df" });
+      draw.path(gp.trail([point(6, 0), point(-4, 7), point(-4, -7)], true), { fill: moves({ dx, dy }) ? "#f4f2df" : "#5b666b" });
     }
   });
   const board = gp.div().relative().sizeFull().child(plate);
@@ -32,18 +32,22 @@ function rocker() {
     const x = center + dx * reach, y = center - dy * reach;
     board.child(gp.div().absolute().left(x - 16).top(y - 16).size(32, 32).rounded(5)
       .hover(look => look.bg("#ffffff18")).active(look => look.bg("#00000048"))
-      .onPress(ui.action("nudge", { dx, dy })));
+      .onPress(moves({ dx, dy }) && ui.action("nudge", { dx, dy })));
   }
   return ui.fixed(size, size, board);
 }
 
-export function keypad({ keys }, stretch) {
-  const gutter = 12, key = { width: full - size - gutter, height: (size - gutter) / 2 };
+export function keypad({ keys, selected, stretch }) {
+  const gutter = 12, key = { width: full - size - gutter, height: (size - gutter) / 2 }, { at, value } = keys[selected];
+  function moves(way) {
+    const next = nudge(keys, selected, way)[selected];
+    return next.at !== at || next.value !== value;
+  }
   return ui.column([
     ui.select("keys", { options: forms, from: formOf(keys, stretch), action: "shape", width: full }),
     ui.row([ui.column([
       instruments.springKeys([["add", "Add point"]], key),
       instruments.springKeys([["remove", "Remove point", keys.length <= 2]], key),
-    ], { gap: gutter }), rocker()], { gap: gutter }),
+    ], { gap: gutter }), rocker(moves)], { gap: gutter }),
   ]);
 }

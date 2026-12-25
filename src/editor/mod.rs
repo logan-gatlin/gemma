@@ -340,9 +340,17 @@ pub fn remember() {
     gemma::Kit::shipped();
 }
 
-pub fn describe_kinds() -> i32 {
+pub fn describe_kinds(tell: bool) -> i32 {
     let sources = sources::Paths::bare_home().read();
-    let done = sources.and_then(|sources| catalog::Catalog::describe(&sources));
+    let done = sources.and_then(|sources| {
+        catalog::Catalog::describe(&sources)?;
+        if tell {
+            let (_, catalog) = catalog::Catalog::open(sources)?;
+            let labels = &catalog.sources.project.labels;
+            println!("{}", view::facts(&catalog.entries, labels));
+        }
+        Ok(())
+    });
     done.map_or_else(
         |error| {
             eprintln!("{error}");
