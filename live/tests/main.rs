@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 mod camera;
+#[path = "../../tests/meter.rs"]
+mod meter;
 #[path = "../../tests/patience.rs"]
 mod patience;
 
@@ -17,6 +19,13 @@ const TELLER: &str = "export default {
         const bytes = readBuffer(live.picture, 'r8'), { start, row, step } = live.parts[0];
         return { number: Array.from({ length: 16 }, (_, i) => bytes[start + 8 * row + (4 * i + 2) * step] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
+};";
+
+const PAPER: &str = "import { pass } from 'ROOT/graphics/pass.js';
+export default {
+    config: { number: 0 }, outputs: { image: texture() },
+    execute: ({ config: { number } }) => ({ image: pass({ width: 64, height: 16, settings: { number }, code: `fn draw(at: vec2f) -> vec4f {
+        return vec4f(vec3f(f32((u32(settings.number) >> (u32(at.x) / 4)) & 1)), 1); }` }) }),
 };";
 
 struct Show {
@@ -46,9 +55,9 @@ impl Show {
         seen.unwrap_or_default()
     }
 
-    fn gone(&mut self) {
-        let told = "Counting Camera is not connected.";
-        self.until(|seen| seen.as_ref().is_err_and(|error| error.contains(told)));
+    fn gone(&mut self, name: &str) {
+        let told = format!("{name} is not connected.");
+        self.until(|seen| seen.as_ref().is_err_and(|error| error.contains(&told)));
     }
 
     fn past(&mut self, number: u64) -> u64 {
@@ -58,10 +67,19 @@ impl Show {
 }
 
 #[test]
-fn a_camera_shows_its_newest_picture_while_the_project_plays() {
+fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
     let _stage = Stage::new();
     let mut engine = Engine::new().unwrap();
-    engine.register_at("teller", TELLER, None).unwrap();
+    let libraries = concat!(env!("CARGO_MANIFEST_DIR"), "/../libraries");
+    let webcam = format!("export {{ default }} from '{libraries}/graphics/virtual-webcam.js';");
+    let paper = PAPER.replace("ROOT", libraries);
+    for (kind, source) in [
+        ("teller", TELLER.into()),
+        ("paper", paper),
+        ("webcam", webcam),
+    ] {
+        engine.register_at(kind, &source, None).unwrap();
+    }
     let config = json!({ "device": "Counting Camera" });
     let nodes = json!([{ "id": "teller", "kind": "teller", "config": config }]);
     let graph = serde_json::from_value(json!({ "nodes": nodes, "connections": [] })).unwrap();
@@ -73,7 +91,7 @@ fn a_camera_shows_its_newest_picture_while_the_project_plays() {
 
     assert_eq!(show.look(), Ok(None));
     show.live.perform(true).unwrap();
-    show.gone();
+    show.gone("Counting Camera");
 
     let camera = Camera::plug();
     let first = show.past(0);
@@ -93,7 +111,36 @@ fn a_camera_shows_its_newest_picture_while_the_project_plays() {
     show.live.perform(true).unwrap();
     show.past(still);
     drop(camera);
-    show.gone();
-    let _camera = Camera::plug();
+    show.gone("Counting Camera");
+    let again = Camera::plug();
     show.past(0);
+    drop(again);
+
+    if std::env::var_os("GEMMA_NO_GRAPHICS").is_some() {
+        return;
+    }
+    let mut send = |number: u64, on: bool| {
+        let graph = json!({
+            "nodes": [
+                { "id": "paper", "kind": "paper", "config": { "number": number } },
+                { "id": "webcam", "kind": "webcam", "config": { "name": "Paper", "on": on } },
+                { "id": "teller", "kind": "teller", "config": { "device": "Paper" } },
+            ],
+            "connections": [
+                { "from": { "node": "paper", "port": "image" }, "to": { "node": "webcam", "port": "image" } },
+            ],
+        });
+        show.live
+            .update(&serde_json::from_value(graph).unwrap())
+            .unwrap();
+        if on {
+            show.until(|seen| *seen == Ok(Some(number)));
+        } else {
+            show.gone("Paper");
+        }
+    };
+    send(5, false);
+    send(5, true);
+    send(9, true);
+    send(9, false);
 }

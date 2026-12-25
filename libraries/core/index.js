@@ -1,3 +1,6 @@
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+
 export function number() {
   return "number";
 }
@@ -37,6 +40,13 @@ const refused = what => `Gemma may not read this ${what}`, faults = {
   EISDIR: () => "This is a folder, not a file", ENOTDIR: () => "This is a file, not a folder",
 };
 export const fileFault = (error, path, what = "file") => `${typeof error === "string" ? error : faults[error.code]?.(what) ?? error.message}: ${path}`;
+
+const caches = {
+  darwin: () => join(homedir(), "Library", "Caches"),
+  win32: () => process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
+}[process.platform] ?? (() => isAbsolute(process.env.XDG_CACHE_HOME ?? "") ? process.env.XDG_CACHE_HOME : join(homedir(), ".cache"));
+
+export const cacheFolder = (...names) => join(caches(), "gemma", ...names);
 
 export function plural(count, thing) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;

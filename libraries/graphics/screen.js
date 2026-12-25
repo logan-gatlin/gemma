@@ -1,6 +1,5 @@
 import { gp, instruments, mediaError, texture, ui } from "@gemma/core";
-import { remoteOf } from "./pass.js";
-import { resized } from "./resize.js";
+import { shownWhole } from "./resize.js";
 
 const width = 252, height = 124, rim = 10, { min, max } = Math;
 
@@ -46,7 +45,7 @@ export default {
   </svg>`,
   config: { monitor: "" },
   view: ["monitor"],
-  window: { monitor: "monitor", fit: (image, size) => remoteOf(resized(image, size, "whole", [0, 0])) },
+  window: { monitor: "monitor", fit: shownWhole },
   inputs: { image: texture() },
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {

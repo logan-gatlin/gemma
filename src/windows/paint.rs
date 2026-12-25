@@ -1,8 +1,4 @@
-use super::{
-    Word, leave,
-    pages::{Newest, Pages},
-    say,
-};
+use super::{Word, direct, leave, pages::Pages, say};
 use std::{
     path::PathBuf,
     sync::{
@@ -34,11 +30,14 @@ impl Gpu {
             compatible_surface: Some(&surface),
             ..Default::default()
         }))?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                required_limits: adapter.limits(),
-                ..Default::default()
-            }))?;
+        let wanted = wgpu::DeviceDescriptor {
+            required_limits: adapter.limits(),
+            ..Default::default()
+        };
+        let (device, queue) = match direct::open(&adapter, &wanted) {
+            Some(opened) => opened,
+            None => pollster::block_on(adapter.request_device(&wanted))?,
+        };
         device.set_device_lost_callback(|_, _| leave(1));
         Ok(Self {
             instance,
@@ -52,6 +51,7 @@ impl Gpu {
 #[derive(Default)]
 pub struct Link {
     pub page: Mutex<Option<PathBuf>>,
+    pub picture: Mutex<Option<[f64; 2]>>,
     pub closed: AtomicBool,
     pub uncovered: AtomicBool,
 }
@@ -113,7 +113,7 @@ fn run(
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    let (mut pages, mut texture) = (None::<Pages>, None);
+    let (mut pages, mut lent, mut texture) = (None::<Pages>, None, None);
     let mut picture = None;
     let (mut told, mut stale) = (false, true);
     while !link.closed.load(Relaxed) {
@@ -136,7 +136,10 @@ fn run(
             .take();
         if let Some(page) = page {
             match Pages::open(&page, config.width, config.height) {
-                Ok(Some(new)) => (pages, texture) = (Some(new), None),
+                Ok(Some(new)) => {
+                    lent = direct::lend(device, &new.map, &new.file);
+                    (pages, texture) = (Some(new), None);
+                }
                 Ok(None) => {}
                 Err(_) => say(&Word::Missed(monitor.into())),
             }
@@ -146,54 +149,62 @@ fn run(
             height: config.height,
             depth_or_array_layers: 1,
         };
-        let read = pages.as_mut().and_then(|pages| {
-            pages.read(|newest| match newest {
-                Newest::Black => picture = None,
-                Newest::Picture(pixels) => {
-                    let texture = texture.get_or_insert_with(|| {
-                        device.create_texture(&wgpu::TextureDescriptor {
-                            label: None,
-                            size: extent,
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                                | wgpu::TextureUsages::COPY_DST,
-                            view_formats: &[],
-                            texture_binding_view_dimension: None,
-                        })
-                    });
-                    queue.write_texture(
-                        texture.as_image_copy(),
-                        pixels,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(4 * config.width),
-                            rows_per_image: None,
-                        },
-                        extent,
-                    );
-                    picture = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+        device.poll(wgpu::PollType::Poll)?;
+        if let Some(pages) = &mut pages
+            && let Some(fresh) = pages.fresh()
+        {
+            stale = true;
+            let size = fresh.at.map(|_| pages.picture());
+            *link.picture.lock().unwrap_or_else(PoisonError::into_inner) = size;
+            picture = fresh.at.map(|at| {
+                let texture = texture.get_or_insert_with(|| {
+                    device.create_texture(&wgpu::TextureDescriptor {
                         label: None,
-                        layout: &pipeline.get_bind_group_layout(0),
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(
-                                    &texture.create_view(&Default::default()),
-                                ),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&sampler),
-                            },
-                        ],
-                    }));
+                        size: extent,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                });
+                let (target, bytes) = (texture.as_image_copy(), pages.map.bytes());
+                let layout = wgpu::TexelCopyBufferLayout {
+                    offset: at as u64,
+                    bytes_per_row: Some(pages.row),
+                    rows_per_image: None,
+                };
+                let mut encoder = device.create_command_encoder(&Default::default());
+                match &lent {
+                    Some(buffer) => {
+                        let source = wgpu::TexelCopyBufferInfo { buffer, layout };
+                        encoder.copy_buffer_to_texture(source, target, extent);
+                    }
+                    None => queue.write_texture(target, bytes, layout, extent),
                 }
-            })
-        });
-        stale |= link.uncovered.swap(false, Relaxed) || read.is_some();
+                queue.submit([encoder.finish()]);
+                queue.on_submitted_work_done(|| drop(fresh));
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &pipeline.get_bind_group_layout(0),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                &texture.create_view(&Default::default()),
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&sampler),
+                        },
+                    ],
+                })
+            });
+        }
+        stale |= link.uncovered.swap(false, Relaxed);
         if !stale {
             thread::sleep(LOOK);
             continue;

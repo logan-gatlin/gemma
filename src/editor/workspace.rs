@@ -47,6 +47,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub(super) struct Look {
     seen: Option<View>,
     moves: bool,
+    pub(super) early: bool,
     due: Option<Instant>,
 }
 
@@ -593,6 +594,10 @@ impl Editor {
     }
 
     fn save_soon(&mut self, cx: &mut Context<Self>) {
+        if self.worker.starting() {
+            self.look.early = true;
+            return;
+        }
         self.worker.changed();
         if self.saving.is_none() {
             self.saving = Some(cx.spawn(async move |this, cx| {
@@ -681,9 +686,9 @@ impl Editor {
             }
         }
         self.history.shift(moved);
-        [self.positions, self.placed] = layout.places();
+        [*self.positions, self.placed] = layout.places();
         self.crowded = true;
-        self.order = layout.order;
+        *self.order = layout.order;
         self.controls.closed = layout.closed;
         self.lasting = layout.film;
     }
@@ -1096,7 +1101,7 @@ fn create(
         ..Revision::first()
     };
     if let Some(root) = &workspace.project
-        && home::portable(&workspace.graph, root)
+        && home::portable(root)
         && let Some((folder, file)) = home::claimed(chosen).map_err(broken)?
     {
         let root = root.clone();

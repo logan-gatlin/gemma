@@ -1,4 +1,4 @@
-use super::Editor;
+use super::{Editor, Tabs};
 use crate::profile::{self, Ask, NodeInfo, State};
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::profiler::{self, Span};
@@ -11,7 +11,7 @@ use std::{
 
 const BEAT: Duration = Duration::from_millis(10);
 
-impl Editor {
+impl Tabs {
     pub(super) fn serve_profile(cx: &mut Context<Self>) {
         let (questions, mut asked) = mpsc::unbounded();
         profile::serve(super::project_root(), move |ask| {
@@ -22,7 +22,9 @@ impl Editor {
                 match ask {
                     Ask::Watch => cx.spawn(async move |cx| beat(cx).await).detach(),
                     Ask::State(reply) => {
-                        let Ok(state) = this.update(cx, |this, _| this.profile_state()) else {
+                        let Ok(state) =
+                            this.update(cx, |tabs, cx| tabs.front().read(cx).profile_state())
+                        else {
                             break;
                         };
                         let _ = reply.send(state);
@@ -32,7 +34,9 @@ impl Editor {
         })
         .detach();
     }
+}
 
+impl Editor {
     fn profile_state(&self) -> State {
         let worker = &self.worker;
         let nodes = worker.snapshot.graph.nodes.iter().map(|node| {

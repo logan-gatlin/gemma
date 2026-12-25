@@ -54,9 +54,8 @@ fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f) -> vec3
   return diffuse * nl + distribution * geometry * f / (4.0 * nv);
 }
 fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: vec3f) -> vec3f {
-  let shiny = t.roughness >= 0.0;
   var sum = vec3f(0);
-  if (shiny && (u32(t.marks) & ${marks.around}u) != 0u) { sum = gemmaReflection(t, toEye, normal, color); }
+  if ((u32(t.marks) & ${marks.around}u) != 0u) { sum = gemmaReflection(t, toEye, normal, color); }
   for (var i = 0u; i < u32(gemmaView.count); i++) {
     let lamp = gemmaLamps[i];
     if (lamp.ambient > 0.0) {
@@ -70,12 +69,11 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
       let d2 = max(1e-2, dot(ray, ray));
       toward = ray * inverseSqrt(d2);
       power /= d2;
-      if (lamp.cone > 0.0) { power *= smoothstep(lamp.cone, mix(lamp.cone, 1.0, 0.15), dot(toward, lamp.toward)); }
+      if (lamp.cone > -1.0) { power *= smoothstep(lamp.cone, mix(lamp.cone, 1.0, 0.15), dot(toward, lamp.toward)); }
     }
     if (power == 0.0 || dot(normal, toward) <= 0.0) { continue; }
     power *= gemmaVisible(u32(lamp.first), u32(lamp.count), position, normal, toward);
-    if (shiny) { sum += lamp.color * power * gemmaSheen(t, normal, toward, toEye, color); }
-    else { sum += lamp.color * power * dot(normal, toward) * color; }
+    sum += lamp.color * power * gemmaSheen(t, normal, toward, toEye, color);
   }
   return sum;
 }`;

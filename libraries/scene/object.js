@@ -10,19 +10,18 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M9 1 16 5V13L9 17 2 13V5ZM2 5 9 9 16 5M9 9V17"/>
   </svg>`,
-  inputs: { mesh: solid, transform: role("optional", placement), material: role("optional", materialShape) },
+  inputs: { geometry: solid, transform: role("optional", placement), material: role("optional", materialShape) },
   outputs: { object: objectShape },
-  labels: { inputs: { mesh: "Geometry" } },
   pixels: false,
   execute({ inputs, connected }) {
-    const { mesh, transform, material } = inputs;
+    const { geometry: mesh, transform, material } = inputs;
     if (!mesh || connected.some(key => inputs[key] == null)) return null;
     return { object: { geometry: mesh.points && !mesh.links ? onlyDots(mesh) : mesh, ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {
     const row = (key, print, output) => ui.ports(ui.readout(ports[key].value && print(ports[key].value)), { input: key, ...output });
     return [
-      row("mesh", ({ vertices, length, links }) => links ? "Lines" : vertices === undefined ? plural(length, "dot") : plural(vertices / 3, "triangle")),
+      row("geometry", ({ vertices, length, links }) => links ? "Lines" : vertices === undefined ? plural(length, "dot") : plural(vertices / 3, "triangle")),
       row("transform", ({ origin }) => origin.map(n => +n.toFixed(2)).join("   "), { output: "object" }),
       row("material", ({ image }) => image ? "Textured" : "Tinted"),
     ];

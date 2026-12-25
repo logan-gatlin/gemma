@@ -28,27 +28,27 @@ export const lineOf = guide => guide.layers ? { contours: guide.layers.flatMap((
 const middle = count => (count - 1) / 2, way = new Float64Array(9);
 
 const stands = {
-  Line({ length, spacing, angle }) {
-    const step = spacing[0] ?? spacing, [x, y] = transforms.axes(0, 0, angle, way);
+  Line({ length, spacing, rotation }) {
+    const step = spacing[0] ?? spacing, [x, y] = transforms.axes(0, 0, rotation, way);
     return { length, id: String, stand(i, spot) {
       const along = (i - middle(length)) * step;
-      spot.x = x * along, spot.y = y * along, spot.lean = angle;
+      spot.x = x * along, spot.y = y * along, spot.lean = rotation;
     } };
   },
-  Ring({ length, radius, angle, plane }) {
+  Ring({ length, radius, rotation, plane }) {
     const outward = plane === "Floor" ? 90 : -90;
     return { length, id: String, stand(i, spot) {
-      const around = angle + 360 * i / length;
+      const around = rotation + 360 * i / length;
       transforms.axes(0, 0, around, way);
       spot.x = way[0] * radius, spot.y = way[1] * radius, spot.lean = around + outward;
     } };
   },
-  Grid({ length, count, spacing, angle }) {
+  Grid({ length, count, spacing, rotation }) {
     const columns = max(1, whole(count)), lines = Math.ceil(length / columns), [across, down] = [spacing[0] ?? spacing, spacing[1] ?? spacing];
-    const [a, b, , c, d] = transforms.axes(0, 0, angle, way);
+    const [a, b, , c, d] = transforms.axes(0, 0, rotation, way);
     return { length, id: i => i % columns + "," + floor(i / columns), stand(i, spot) {
       const column = i % columns, u = (column - middle(columns)) * across, v = (middle(lines) - (i - column) / columns) * down;
-      spot.x = a * u + c * v, spot.y = b * u + d * v, spot.lean = angle;
+      spot.x = a * u + c * v, spot.y = b * u + d * v, spot.lean = rotation;
     } };
   },
   Path({ guide, length: count }) {

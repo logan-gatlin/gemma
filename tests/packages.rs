@@ -295,7 +295,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         import { array, number, string } from "@gemma/core";
         import { arrange, element } from "@gemma/scene/layouts.js";
         import { vectorsOf } from "@gemma/scene/places.js";
-        const ring = { layout: "Ring", count: 4, radius: 2, angle: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
+        const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
             inputs: { elements: array(element) },
             outputs: { names: array(string()), first: array(number()), fault: string() },
@@ -313,7 +313,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
     }
     let data = graph(json!({
         "nodes":[{"id":"grid","kind":"@gemma/scene#distribute","config":{"count":2,"rows":2}},{"id":"names","kind":"names"}],
-        "connections":[{"from":{"node":"grid","port":"elements"},"to":{"node":"names","port":"elements"}}]
+        "connections":[{"from":{"node":"grid","port":"places"},"to":{"node":"names","port":"elements"}}]
     }));
     let values = engine.compile(&data).unwrap().run().unwrap();
     assert_eq!(

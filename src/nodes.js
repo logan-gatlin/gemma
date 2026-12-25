@@ -1,8 +1,9 @@
 export default ({
   simulation: makeScheduler, io: makeIO, background: makeBackground, items: makeItems, pictures: makePictures,
-  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, pages: makePages, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve, disk, spawn,
+  sound: makeSound, helper: makeHelper, film: makeFilm, live: makeLive, saver: makeSaver, doors: makeDoors, pages: makePages, cameras: makeCameras, programs, toolkit: shippedToolkit, toolkitText, lists, watch, api, serialize, deserialize, defaultHz, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve, disk, spawn,
 }) => {
-  const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui, vector } = api;
+  const { inWords, isList, light, literal, mesh, mustMatch, plural, struct, tuple, ui } = api;
+  const { LONG, freezeTree } = lists;
   const definitions = new Map();
   let lastDefinition;
   let toolkit, editorUi = false;
@@ -178,6 +179,7 @@ export default ({
   }
 
   const LIVE = "Live input cannot be saved. Connect a ";
+  const warned = [];
   let exporting = false, listens = false;
   function useDevice() {
     if (exporting) throw LIVE + "recording instead";
@@ -185,11 +187,25 @@ export default ({
   }
 
   const sound = makeSound({ fail, freezeTree, resolve, useDevice }), { isSound } = sound;
-  const reels = { fail, freezeTree, resolve, useDevice, wall: clocks.wall, place: sound.place, makeReaders: makeHelper({ sharing, wall: clocks.wall, texture(width, height, data) {
+  const { makeReaders, channel } = makeHelper({ sharing, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
-  } }) };
-  const film = makeFilm({ ...reels, program: programs.film }), eyes = makeLive({ ...reels, program: programs.live });
+  } });
+  const reels = { fail, freezeTree, resolve, useDevice, wall: clocks.wall, place: sound.place, makeReaders };
+  const viewer = {
+    name: "live", program: programs.live,
+    missing: "PipeWire was not found on this computer",
+    alone: "Gemma's program for cameras and screens, gemma-live, is missing",
+  };
+  const film = makeFilm({ ...reels, program: programs.film }), eyes = makeLive({ ...reels, viewer });
+  const savers = makeSaver({ ...reels, channel, note: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, moment.tick, key, hear), program: programs.save });
+  function copy(handle, place) {
+    const data = buffers.get(handle), { width, height } = handle.texture;
+    if (data instanceof Undrawn && !data.samples && data.remote) return data.glance(width, height, false, { format: "rgba8", place: () => place });
+    sharing.write(place, pictures.read(handle, "rgba8"));
+    return { done: () => true, take: () => true };
+  }
+
   const buffers = new WeakMap();
   let nextResource = 0;
   function resource(spec, data, extra = {}) {
@@ -301,13 +317,12 @@ export default ({
 
   function createMesh(attributes, columns, vertices, faces = [], { outlives = false, box, closed } = {}) {
     const spec = mediaShape(mesh(attributes), "mesh");
-    const widthOf = attr => attr === "number" ? 1 : attr.length;
     const build = columns => {
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");
       return Object.fromEntries(
         Object.entries(columns).map(([key, column]) => {
           const values = columnFrom(column, "mesh." + key);
-          const count = extent(values.length / widthOf(spec.mesh[key]), key);
+          const count = extent(values.length / roomOf(spec.mesh[key]), key);
           vertices ??= count;
           if (vertices !== count) fail(key, "inconsistent vertex count");
           return [key, values];
@@ -315,7 +330,7 @@ export default ({
       );
     };
     if (vertices !== undefined || typeof columns === "function") extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
-    const size = Object.values(spec.mesh).reduce((sum, attr) => sum + widthOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
+    const size = Object.values(spec.mesh).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const data = typeof columns === "function" ? new Undrawn(() => build(columns()), vertices * size, null, null, outlives) : build(columns);
     return resource(spec, data, { vertices, faces, ...(box && { box }), ...(closed !== undefined && { closed }) });
   }
@@ -323,8 +338,8 @@ export default ({
   function createPoints(attributes, columns, length, { box } = {}) {
     exactKeys(record(columns, "points"), Object.keys(record(attributes, "points")), "points");
     const entries = Object.entries(columns).map(([key, given]) => {
-      const path = "points." + key, own = given?.desk ? given : lists.dataOf(given), type = attributes[key], kind = ["number", "string", "boolean"].indexOf(type);
-      const width = own && own !== given ? given.width : kind > 0 ? -kind : kind ? type?.items === "number" && type.length || fail(path, "expected a number, a fixed vector, a string or a boolean") : 0;
+      const path = "points." + key, own = given?.desk ? given : lists.dataOf(given), type = attributes[key];
+      const width = own && own !== given ? given.width : flat.includes(type) || type?.items === "number" && type.length > 0 ? widthOf(type) : fail(path, "expected a number, a fixed vector, a string or a boolean");
       const count = (own ?? given)?.length / (width > 0 ? width : 1);
       extent(count, path);
       length ??= count;
@@ -832,7 +847,7 @@ export default ({
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "speaker", "drives", "when", "heavy", "restart", "lasts", "edited", "view", "window",
+    "validate", "check", "display", "actions", "execute", "connect", "stateful", "delay", "pixels", "all", "speaker", "drives", "saves", "when", "heavy", "restart", "lasts", "view", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -878,13 +893,6 @@ export default ({
     return [ports, roles];
   }
 
-  function portOwners(components, groups) {
-    const owners = Object.create(null);
-    for (const [key, names] of Object.entries(components)) for (const name of names) owners[key + "." + name] = key;
-    for (const [key, { members }] of Object.entries(groups)) for (const name of members) owners[name] = key;
-    return owners;
-  }
-
   function inputRoles(ports, locals, stated, owners, unused) {
     const roles = Object.create(null);
     const own = key => stated[key] ?? (locals[key] != null ? "override" : undefined);
@@ -918,13 +926,10 @@ export default ({
     return words.charAt(0).toUpperCase() + words.slice(1);
   }
 
-  function printLabels(stated, ports, components = {}, groups = {}) {
+  function printLabels(stated, ports, groups = {}) {
     const labels = Object.create(null);
     const print = key => typeof stated[key] === "string" ? stated[key] : sentence(key) || key;
     for (const key of [...Object.keys(ports), ...Object.keys(groups)]) labels[key] = print(key);
-    for (const [key, names] of Object.entries(components)) {
-      for (const name of names) labels[key + "." + name] = sentence(name);
-    }
     for (const [key, { members }] of Object.entries(groups)) {
       members.forEach((name, i) => {
         const place = members.length > 1 ? " " + i : "";
@@ -933,36 +938,6 @@ export default ({
     }
     return labels;
   }
-
-  const plainShape = spec => spec?.components === "*" ? vector() : Array.isArray(spec?.components) ? vector(spec.components.length) : spec;
-
-  function expandPorts(declarations, config) {
-    const ports = Object.create(null), groups = Object.create(null);
-    for (const [key, field] of Object.entries(record(declarations, "inputs"))) {
-      const local = field && Object.hasOwn(field, "input"), spec = local ? field.input : field;
-      if (!spec || !Object.hasOwn(spec, "components")) {
-        ports[key] = field;
-        continue;
-      }
-      const names = spec.components === "*" && Array.isArray(config[key])
-        ? config[key].map((_, i) => String(i)) : spec.components;
-      if (!Array.isArray(names) || new Set(names).size !== names.length ||
-          names.some((n) => typeof n !== "string" || !n || n.includes(".")))
-        fail("inputs." + key, "expected distinct component names");
-      groups[key] = names;
-      const type = vector(names.length);
-      ports[key] = local ? { ...field, input: type } : type;
-      for (const name of names) {
-        const child = key + "." + name;
-        if (Object.hasOwn(declarations, child)) fail(child, "reserved component port");
-        ports[child] = "number";
-      }
-    }
-    return [ports, groups];
-  }
-
-  const withComponents = (def, components) => ({ ...def, compounds: new Map(Object.entries(components)
-    .map(([key, names]) => [key, names.map(name => key + "." + name)])) });
 
   const portsTold = widget => widget?.source ? [widget.source.key] : [widget?.widget, ...(widget?.children ?? [])].filter(Boolean).flatMap(portsTold);
 
@@ -989,13 +964,14 @@ export default ({
       all = [],
       speaker = false,
       drives = false,
+      saves = false,
       window,
+      camera,
       when = {},
       heavy,
       restart = [],
       view = [],
       lasts,
-      edited,
     } = definition;
     if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
     if (typeof description !== "string") fail("description", "expected a string");
@@ -1013,9 +989,10 @@ export default ({
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
     if (typeof drives !== "boolean") fail("drives", "expected a boolean");
+    if (typeof saves !== "boolean") fail("saves", "expected a boolean");
     if (window !== undefined && (typeof window?.monitor !== "string" || typeof window.fit !== "function")) fail("window", "expected the name of the setting with the monitor and a function that fits the picture");
+    if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || typeof camera.fit !== "function")) fail("camera", "expected the ports with the name and the switch and a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
-    if (edited !== undefined && typeof edited !== "function") fail("edited", "expected a function");
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
     if (connect !== undefined) {
@@ -1045,9 +1022,7 @@ export default ({
         if (!field || !Object.hasOwn(field, "input")) continue;
         if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
         Object.defineProperty(saved, key, { value: field.value, enumerable: true });
-        locals.set(key, {
-          shape: shape(plainShape(field.input), "inputs." + key), components: field.input?.components,
-        });
+        locals.set(key, { shape: shape(field.input, "inputs." + key) });
       }
     }
     const display = layout === defaultDisplay
@@ -1074,7 +1049,7 @@ export default ({
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, speaker, drives, window, lasts, edited, locals, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, checks, display, actions, accent, delay, pixels, all, speaker, drives, saves, window, camera, lasts, locals, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
     });
@@ -1104,9 +1079,7 @@ export default ({
       for (const [key, value] of Object.entries(splitRoles(declared)[0])) {
         try {
           if (value && Object.hasOwn(value, "input")) config[key] = snapshot(value.value, key);
-          const [expanded] = expandPorts({ [key]: value }, config);
-          for (const [port, item] of Object.entries(expanded))
-            inputs[port] = shape(item?.input ?? item, port);
+          inputs[key] = shape(value?.input ?? value, key);
         } catch {}
       }
     } catch {}
@@ -1193,10 +1166,9 @@ export default ({
     ({ length, items, ...vector && { vector }, ...name && { name }, ...points && { points } });
 
   function outOfUse({ when }, declared, config, names) {
-    const cabled = key => names.some(name => name === key || name.startsWith(key + "."));
     const holds = ([setting, values], key) => {
-      if (Object.hasOwn(config, setting)) return cabled(setting) || (typeof values === "function" ? values(config[setting]) : values.includes(config[setting]));
-      if (Object.hasOwn(declared, setting)) return values.includes(cabled(setting));
+      if (Object.hasOwn(config, setting)) return names.includes(setting) || (typeof values === "function" ? values(config[setting]) : values.includes(config[setting]));
+      if (Object.hasOwn(declared, setting)) return values.includes(names.includes(setting));
       fail("when." + key, "unknown setting or input " + setting);
     };
     return Object.entries(when).filter(([key, rules]) => {
@@ -1210,7 +1182,7 @@ export default ({
     for (const [key, spec] of Object.entries(declared)) {
       if (!spec || !Object.hasOwn(spec, "input")) continue;
       if (Object.hasOwn(config, key)) continue;
-      const wanted = shape(plainShape(spec.input), "inputs." + key);
+      const wanted = shape(spec.input, "inputs." + key);
       settings[key] = checkedValue(wanted, snapshot(spec.value, key), "inputs." + key);
       if (Object.hasOwn(given, key)) try { settings[key] = checkedValue(wanted, given[key], key); } catch {}
     }
@@ -1227,12 +1199,11 @@ export default ({
     const [declared, stated] = splitRoles(def.inputs(Object.freeze({ config: fixed })));
     const config = def.open ? shut({ ...fixed, ...openSettings(declared, fixed, others) }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);
-    const [declarations, components] = expandPorts(declared, config);
     const ports = Object.create(null);
     const groups = Object.create(null);
     const locals = Object.create(null);
     const groupBindings = new Set();
-    for (const [key, spec] of Object.entries(declarations)) {
+    for (const [key, spec] of Object.entries(declared)) {
       const path = "inputs." + key;
       if (spec && Object.hasOwn(spec, "input")) {
         exactKeys(spec, ["input", "value"], path);
@@ -1250,7 +1221,7 @@ export default ({
       const member = (name) => name.startsWith(key) &&
         /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) &&
         Number(name.slice(key.length)) <= 0xffffffff;
-      if (Object.keys(declarations).some(member)) fail(path, "numbered port name is reserved");
+      if (Object.keys(declared).some(member)) fail(path, "numbered port name is reserved");
       const item = shape(spec.variadic, path);
       if (backed) {
         const { items, min } = spec;
@@ -1282,12 +1253,11 @@ export default ({
     }
     if (def.delay !== undefined && ports[def.delay] !== "number")
       fail("delay", "expected a numeric duration input");
-    const owners = portOwners(components, groups);
+    const owners = Object.fromEntries(Object.entries(groups).flatMap(([key, { members }]) => members.map(name => [name, key])));
     const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
     const { title, inputs: printed } = def.labels({ config, connected: names });
     return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
-      labels: { title, inputs: printLabels(printed, ports, components, groups) },
-      components, outputs: {} };
+      labels: { title, inputs: printLabels(printed, ports, groups) }, outputs: {} };
   }
 
   function misfits(kind, overrides) {
@@ -1314,16 +1284,6 @@ export default ({
       } catch {}
     }
     return keys.filter((key) => !fit.includes(key));
-  }
-
-  function freezeTree(value) {
-    if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-      for (const child of Array.isArray(value) ? value : Object.values(value)) {
-        if (child !== null && typeof child === "object") freezeTree(child);
-      }
-      Object.freeze(value);
-    }
-    return value;
   }
 
   function feedbackShape(spec) {
@@ -1415,7 +1375,6 @@ export default ({
 
   const types = new Map(), known = new WeakMap(), lasting = Symbol("lasting");
   const scalars = new WeakMap();
-  const { LONG } = lists;
   function common(spec) {
     if (typeof spec === "string") return spec;
     const key = JSON.stringify(spec);
@@ -1533,8 +1492,10 @@ export default ({
 
   const holdsEach = (spec, column) => lists.dataOf(column).every(x => x === undefined || checkedValue(spec, x, "", true) !== undefined);
 
+  const flat = ["number", "string", "boolean"];
   const widthOf = spec => spec.union || spec.optional ? widthOf(spec.optional ?? spec.union[0]) : spec.items ? spec.length === "*" ? 1 : spec.length
-    : -["number", "string", "boolean"].indexOf(spec);
+    : -flat.indexOf(spec);
+  const roomOf = spec => Math.max(1, widthOf(spec));
 
   function hand(spec, value) {
     if (value === null || typeof value !== "object" || !tabled(spec)) return lists.lend(value);
@@ -1600,12 +1561,16 @@ export default ({
         };
       },
     },
+    saves: {
+      get saver() { return savers.here(); },
+    },
     answers: {
       get arrived() { return this[DRAFT].came ?? null; },
     },
     background: {
       get signal() { return this[DRAFT].signal; },
       get again() { return !!this[DRAFT].again; },
+      get exporting() { return !!this[DRAFT].exporting; },
       get watchFile() {
         return path => {
           if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
@@ -1618,6 +1583,12 @@ export default ({
         return seconds => {
           if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
           this[DRAFT].due = Math.min(this[DRAFT].due ?? Infinity, clocks.now() + 1000 * seconds);
+        };
+      },
+      get warn() {
+        return text => {
+          if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
+          if (compiled || this[DRAFT].exporting) warned.push([watch.node?.id, text]);
         };
       },
     },
@@ -1668,8 +1639,8 @@ export default ({
     get state() { return this.#raw.state; }
   }
 
-  function able(base, { remembers, background, speaker, drives, everyTick, answers }, long) {
-    const able = { every: true, background, speaker, drives, everyTick, answers, remembers, forgets: !remembers, short: !long };
+  function able(base, { remembers, background, speaker, drives, saves, everyTick, answers }, long) {
+    const able = { every: true, background, speaker, drives, saves, everyTick, answers, remembers, forgets: !remembers, short: !long };
     for (const [name, members] of Object.entries(abilities))
       if (able[name]) Object.defineProperties(base, Object.getOwnPropertyDescriptors(members));
     return base;
@@ -1826,18 +1797,6 @@ export default ({
       values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
         : items.mend(step, name, value, refused);
     }
-    return step.spread.length ? Object.freeze(values) : joinComponents(step.def, values, step.wired);
-  }
-
-  function joinComponents(def, values, wired) {
-    if (def.compounds.size) for (const [key, ports] of def.compounds) {
-      const channels = ports.map((port, i) => {
-        if (!wired.has(port)) values[port] = lists.at(values[key], i);
-        return values[port];
-      });
-      values[key] = channels.includes(null) || (!channels.length && values[key] === null)
-        ? null : Object.freeze(channels);
-    }
     return Object.freeze(values);
   }
 
@@ -1868,8 +1827,7 @@ export default ({
       }
       const { kind, sources, actual: shapes, feedback, unsure = [], single = [], flat = [], spread = [], interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
-      const def = withComponents(definitions.get(kind), spec.components);
-      def.connected = Object.freeze(Object.keys(sources));
+      const def = { ...definitions.get(kind), connected: Object.freeze(Object.keys(sources)) };
       const bindings = Object.keys(inputs).map((name) => [
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
@@ -1886,7 +1844,7 @@ export default ({
         return result;
       }
 
-      const calm = !def.background && !def.speaker && !def.drives && !def.connect, stateless = calm && !holds && !def.everyTick;
+      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds && !def.everyTick;
       const signature = JSON.stringify([kind, sources, spec, shapes, spread, single, flat]);
       const reusable = old?.signature === signature ? old : undefined;
       const settings = settingsOf(def, config, entry.look);
@@ -1903,7 +1861,7 @@ export default ({
         wires: bindings.filter(([, from]) => from),
         fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
         def,
-        swift: calm && def.delay === undefined && spread.length === 1 && !def.compounds.size &&
+        swift: calm && def.delay === undefined && spread.length === 1 &&
           !(def.remembers && longPorts(inputs).some(name => !spread[0].includes(name))) && swiftOf(def, config, shapes),
         alone: stateless ? run : undefined,
         locals,
@@ -1916,7 +1874,7 @@ export default ({
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,
         signature,
-        sink: Object.keys(outputs).length === 0 && !def.window,
+        sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
         layout: reusable && sameValue(reusable.settings, settings) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
@@ -2069,9 +2027,10 @@ export default ({
   }
 
   const pictures = makePictures({ lists, light, buffers, sheet, watch, Undrawn, Retold, trace, fail, goOn, drawn });
-  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, join: joinComponents, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
+  const items = makeItems({ lists, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
+  const crowded = (count, bytes) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = makeScheduler({
-    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy,
+    evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { moment = clock; }, tidy, crowded,
   });
   let compiled;
 
@@ -2084,8 +2043,10 @@ export default ({
     compiled = new Simulation(buildPlan(order, entries), hz, undefined, true);
     compiled.began = clocks.date();
     const beats = [];
+    warned.length = 0;
     pictures.patient("export");
     film.patient(true);
+    savers.still();
     sound.reset();
     const attempt = time => {
       try {
@@ -2099,7 +2060,7 @@ export default ({
       for (;;) {
         const { state, progress, error } = attempt(time), wants = sound.wants();
         film.flush(ranAt(sim));
-        if (wants.length) return JSON.stringify({ wants, beats: beats.splice(0) });
+        if (wants.length) return JSON.stringify({ wants, beats: beats.splice(0), warned: warned.splice(0) });
         if (error) throw error;
         if (progress.steps) beats.push(...sounds({ state, speakers }));
         if (progress.reached) {
@@ -2107,13 +2068,13 @@ export default ({
           for (const [id, { value }] of state.observed ?? state.samples)
             if (!wanted) values[id] = lists.bare(expose(id, value));
             else if (wanted.node === id) values[id] = expose(id, { [wanted.port]: value[wanted.port] ?? null });
-          const response = JSON.stringify({ values, wants, beats });
+          const response = JSON.stringify({ values, wants, beats, warned });
           sim.state = state;
-          beats.length = 0;
+          beats.length = warned.length = 0;
           return response;
         }
         sim.state = state;
-        if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0) });
+        if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0), warned: warned.splice(0) });
       }
     });
   }
@@ -2153,10 +2114,10 @@ export default ({
   const received = (step, value) => step.spread?.length && !step.def.connect ? items.receive(step, value) : Object.freeze(checkedOutputs(step.def, step.outputs, value));
   const bulk = value => buffers.has(value) || lists.isPacked(value) || lists.isTable(value);
   const whole = value => bulk(value) || isSound(value);
-  const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, outside: clocks.outside, wall: clocks.wall, outputs: received });
+  const io = makeIO({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   function standalone(kind, config, given, draft) {
-    const { config: settings, inputs: declared, locals, unused, components } =
+    const { config: settings, inputs: declared, locals, unused } =
       resolveInputs(kind, config, Object.keys(given));
     const values = Object.fromEntries(Object.entries(given).filter(([key]) => !unused.includes(key)));
     const raw = freezeTree(
@@ -2169,8 +2130,7 @@ export default ({
     );
     const def = definitions.get(kind);
     const wired = new Set(Object.keys(values));
-    const instance = withComponents(def, components);
-    const inputs = joinComponents(instance, localValues(raw, locals, wired), wired);
+    const inputs = Object.freeze(localValues(raw, locals, wired));
     for (const key of Object.keys(values)) {
       if (["any", "one"].includes(declared[key])) declared[key] = valueShape(values[key]);
       const variants = declared[key]?.union;
@@ -2183,7 +2143,7 @@ export default ({
       }
     }
     const outputs = resolveOutputs(def, settings, declared, Object.keys(values));
-    instance.connected = Object.freeze(Object.keys(values));
+    const instance = { ...def, connected: Object.freeze(Object.keys(values)) };
     const clock = { tick: 0, frame: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, call: [kind, config, values] }, null, clock, {});
@@ -2208,7 +2168,7 @@ export default ({
   }
 
   function faultOf(id) {
-    return io.error(id) ?? pages.fault(id) ?? live.state.samples.get(id)?.driven?.map(([control]) => refused.get(control)).find(Boolean);
+    return io.error(id) ?? pages.fault(id) ?? cameras.fault(id) ?? savers.fault(id) ?? live.state.samples.get(id)?.driven?.map(([control]) => refused.get(control)).find(Boolean);
   }
 
   function touch(news) {
@@ -2227,21 +2187,21 @@ export default ({
   };
 
   function advance(time, options) {
-    const news = film.news().union(eyes.news());
+    const news = film.news().union(eyes.news()).union(savers.news());
     if (news.size) revive(news);
     const batch = background.advance(live, time, options), { state, progress } = batch;
     for (const reels of [film, eyes]) reels.flush(ranAt(live));
-    const opening = sound.opening() + film.waiting();
+    const opening = sound.opening() + film.waiting() + savers.busy();
     live.state = state;
+    if (savers.flush(ranAt(live))) pictures.flush();
     if (learned && !progress.steps) progress.io_changed = true;
     learned = false;
     if (opening || eyes.runs()) {
       progress.running = (progress.running ?? 0) + opening;
-      progress.continuous = true;
       progress.next ??= (state.tick + 1) / live.hz;
     }
     if (sound.follows()) progress.look = Math.min(progress.look ?? 1, 1);
-    pages.show();
+    doors.soon();
     return progress;
   }
 
@@ -2253,7 +2213,7 @@ export default ({
     let samples = state.observed ?? state.samples;
     if (!samples.has(id)) samples = glanced[id] ??= live.watch([id]);
     const { image } = seen(step, samples.get(id))?.inputs ?? {};
-    return image === undefined || image === null && lacks(step, samples) ? undefined : { image, fit: step.def.window.fit };
+    return certain([image], step, samples) ? { image, fit: step.def.window.fit } : undefined;
   }
 
   function lacks(step, samples, met = new Set()) {
@@ -2265,12 +2225,41 @@ export default ({
     });
   }
 
-  const pages = makePages({ sharing, clocks, trace, seen: inWindow, news() { learned = true; }, enlist: pictures.enlist, flush() {
+  const certain = (values, step, samples) => !values.includes(undefined) && !(values.includes(null) && lacks(step, samples));
+
+  function inCamera(id) {
+    const { state: { observed, samples }, plan } = live, step = plan.get(id), { inputs } = seen(step, (observed ?? samples).get(id)) ?? {};
+    if (!inputs) return;
+    const { image } = inputs, { fit, ...ports } = step.def.camera, name = inputs[ports.name], on = inputs[ports.on];
+    return certain([image, name, on], step, observed ?? samples) ? { image, on, name: name?.trim() || step.def.title, fit } : undefined;
+  }
+
+  let casting = {};
+  function castingIds() {
+    const { plan } = live;
+    if (casting.plan !== plan) casting = { plan, ids: [...plan.values()].filter(({ def }) => def.camera).map(({ id }) => id) };
+    return casting.ids;
+  }
+
+  function workedOut() {
+    const { tick, edited, observed } = live.state;
+    return tick < 0 || !edited || !!observed;
+  }
+
+  const noticed = () => { learned = true; };
+  const doors = makeDoors({ clocks, trace, ready: workedOut, news: noticed, enlist: pictures.enlist, flush() {
     pictures.flush();
     tidy(live, live.state);
   } });
+  const pages = makePages({ sharing, seen: inWindow, doors });
+  const cameras = makeCameras({ ...reels, viewer, sameValue, seen: inCamera, ids: castingIds, news: noticed, doors });
 
   const learn = news => revive(sound.learn(news));
+
+  function sentBy() {
+    const ids = [...io.sent() ?? [], ...cameras.sent()];
+    return ids.length ? ids : undefined;
+  }
 
   function revive(ids) {
     const { state } = live, samples = new Map(state.samples);
@@ -2283,7 +2272,7 @@ export default ({
   }
 
   const background = makeBackground({
-    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch,
+    io, clocks, probe, sameValue, emptyOutputs, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : buildPlan([id], [entry]).get(id).run(inputs, null, previous, draft),
@@ -2364,7 +2353,7 @@ export default ({
     const response = JSON.stringify({ updates, removed, errors, animate: progress.next != null });
     live.state = state;
     published = next;
-    pages.show();
+    doors.soon();
     return response;
   }
 
@@ -2645,19 +2634,11 @@ export default ({
       event.inputs = grabbed.inputs ??= lists.view(inputs(), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value));
     }
     const updates = mapRecord(handler(freezeTree(event)), "action", snapshot);
-    if (edit && step.def.edited)
-      Object.assign(updates, mapRecord(step.def.edited(freezeTree({ before: step.settings, config: { ...step.settings, ...updates } })), "edited", snapshot));
     const [, seen] = parted(updates, step.def.view);
     step.def.sees({ ...step.def.look, ...seen });
-    for (const [key, value] of Object.entries(updates)) {
+    for (const key of Object.keys(updates)) {
       if (!Object.hasOwn(step.settings,key)) fail("action","unknown setting " + key);
-      if (step.wired.has(key) && Object.hasOwn(step.locals,key)) {
-        delete updates[key];
-        continue;
-      }
-      if (Array.isArray(value)) step.def.compounds.get(key)?.forEach((port, i) => {
-        if (step.wired.has(port)) value[i] = step.config[key][i];
-      });
+      if (step.wired.has(key) && Object.hasOwn(step.locals,key)) delete updates[key];
     }
     return updates;
   }
@@ -2670,8 +2651,8 @@ export default ({
     if (held?.id !== id || !cache) fail(id, "no sample to draw the control from");
     for (const [name, event] of steps)
       held = withSettings(held, name === null ? event : act(held, name, event, tick, () => cache.inputs));
-    const inputs = localValues(cache.inputs, held.locals, held.wired);
-    return { step: held, cache: Object.freeze({ ...cache, inputs: joinComponents(held.def, inputs, held.wired) }) };
+    const inputs = Object.freeze(localValues(cache.inputs, held.locals, held.wired));
+    return { step: held, cache: Object.freeze({ ...cache, inputs }) };
   }
 
   function foresee({ step, cache }, tick) {
@@ -2946,7 +2927,7 @@ export default ({
         });
         const raw = display(context);
         if (!Array.isArray(raw)) fail("display", "expected an array of widgets");
-        const widgets = snapshot(toolkit.compose(raw, context), "display");
+        const widgets = snapshot(toolkit.compose(raw, context, sentence), "display");
         if (!lists.settle()) fail("display", "a card must not change a list that it shows. Change a copy, such as [...list]");
         const anchors = { input: new Set(), output: new Set() };
         const sides = { input: { ...shapes, ...step.variadic }, output: outputs };
@@ -3014,7 +2995,7 @@ export default ({
               const value = config[binding];
               if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
                 fail("surface","expected a boolean setting");
-              if (["file", "folder", "device", "learn", "window"].includes(type) && typeof value !== "string")
+              if (["file", "folder", "target", "device", "learn", "window"].includes(type) && typeof value !== "string")
                 fail("surface","expected a string setting");
               if (["slide","scrub"].includes(type) && !Number.isFinite(value))
                 fail("surface","expected a number setting");
@@ -3036,8 +3017,8 @@ export default ({
           for (const [index, widget] of list.entries()) {
             record(widget, "widget");
             if (widget.type === "ports") {
-              collectAnchor(widget);
-              if (widget.input === undefined && widget.widget.binding &&
+              widget.ends.forEach(collectAnchor);
+              if (widget.ends.every(ends => ends.input === undefined) && widget.widget.binding &&
                   Object.hasOwn(step.locals, widget.widget.binding))
                 editors.set(widget.widget.binding, { list, index });
               collect([widget.widget], true);
@@ -3050,6 +3031,7 @@ export default ({
             if ("binding" in widget && !Object.hasOwn(config, widget.binding)) {
               fail("display", "unknown setting " + widget.binding);
             }
+            if (widget.action !== undefined && !Object.hasOwn(step.def.actions, widget.action)) fail("display", "unknown action " + widget.action);
             if (widget.type === "textLine") {
               if (typeof config[widget.binding] !== "string") fail("textLine", "expected a string setting");
               if (widget.press) collectElement({ press: widget.press });
@@ -3072,7 +3054,7 @@ export default ({
         for (const [key, slot] of editors) {
           const {list, index} = slot;
           if (anchors.input.has(key)) continue;
-          if (list?.[index].type === "ports") list[index].input = key;
+          if (list?.[index].type === "ports") list[index].ends[0].input = key;
           else {
             const ends = { input: key };
             if (Object.hasOwn(outputs, key) && !anchors.output.has(key) && !previews.output.has(key)) {
@@ -3090,39 +3072,31 @@ export default ({
             anchors[side].add(key);
           }
         }
-        const free = port => !anchors.input.has(port), row = (port, widget = ui.readout(ui.input(port))) => ui.ports(widget, { input: port });
-        const parts = [...step.def.compounds].flatMap(([key, ports]) =>
-          ports.flatMap((port, i) => free(port) ? row(port, Object.hasOwn(config, key) ? ui.number(key, { path: [i] }) : undefined) : []));
+        const free = port => !anchors.input.has(port), row = port => ui.ports(ui.readout(ui.input(port)), { input: port });
         const groups = Object.entries(step.variadic).map(([prefix, { members }]) => [
           ...members.filter(free).map(name => row(name)), ...(free(prefix) ? [toolkit.instruments.addInput(prefix)] : [])]);
-        const rest = [...parts, ...groups.filter(lines => lines.length).map(lines => ui.column(lines))];
-        widgets.push(...toolkit.compose(rest, context, widgets));
+        const rest = groups.filter(lines => lines.length).map(lines => ui.column(lines));
+        widgets.push(...toolkit.compose(rest, context, sentence, widgets));
         step.layout = { widgets, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
-      const driven = Object.create(null), masked = Object.create(null), merged = Object.create(null);
+      const driven = Object.create(null);
       for (const key of Object.keys(step.locals)) {
         if (step.wired.has(key) && Object.hasOwn(config, key)) {
           const current = input(key);
           driven[key] = buffers.has(current) ? wireValue(current) : lists.open(current);
         }
       }
-      for (const [key, ports] of step.def.compounds) {
-        const mask = ports.map(port => step.wired.has(port));
-        if (!mask.some(Boolean)) continue;
-        masked[key] = mask;
-        merged[key] = lists.open(input(key));
-      }
       step.listed ??= [shapes, outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
       const counts = [input, result].map((read, side) =>
         Object.fromEntries(step.listed[side].map(key => [key, read(key)?.length]).filter(([, count]) => count !== undefined)));
-      const data = { driven, masked, merged, counts };
+      const data = { driven, counts };
       const read = ({ kind, key }) => {
         const value = kind === "input" ? input(key) : result(key);
         if (value?.texture && !reads(step.def.pixels, key)) return wireValue(value);
         return lists.isPacked(value) && value.length > 12 ? plural(value.length, "item") : lists.open(value);
       };
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];
-      const env = { config, accent: step.def.accent, words: sentence, read, shape, ...data };
+      const env = { config, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
       return { widgets, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
@@ -3234,6 +3208,7 @@ export default ({
         return withFreshBuffers(() => refresh(arg, config));
       case "shutdown":
         io.sync();
+        savers.end();
         return background.shutdown();
       case "settle":
         return background.settle(arg).then(String);
@@ -3250,6 +3225,7 @@ export default ({
         sound.reset();
         film.reset();
         eyes.reset();
+        savers.reset();
         listens = false;
         published.clear();
         exposed.clear();
@@ -3257,7 +3233,9 @@ export default ({
       case "touch": return touch(arg);
       case "windows": return JSON.stringify(pages.arrange(arg));
       case "listens": return String(listens);
-      case "perform": return String(eyes.play(arg));
+      case "perform":
+        cameras.play(arg);
+        return String([eyes, savers].map(devices => devices.play(arg)).some(Boolean));
       case "move":
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
         film.reset();
@@ -3267,7 +3245,7 @@ export default ({
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched(), sent: io.sent() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(live) : [], driven: progress.steps ? driven(live) : [], wants: sound.wants(), watched: io.watched(), sent: sentBy() });
       }
       case "play": {
         exposed.clear();
@@ -3285,7 +3263,7 @@ export default ({
           }
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: io.sent() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy() });
         }
       }
       case "export": return exportOnly(arg, config, values);

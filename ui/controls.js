@@ -1,85 +1,90 @@
-const keyPadding = 2;
-const keyBedRadius = corners.control + keyPadding;
+const keyPadding = 2, keyBedRadius = corners.control + keyPadding, keyAir = 8, keyGap = 8;
 
 const stretched = (height, paint) => gp.canvas(({ draw }) => paint(draw), { width: 30, height })
   .width("auto").absolute().left(0).right(0).height(height);
-function selectorFrame(body) {
-  const { linear } = gp, { tint } = instruments;
-  const box = () => gp.div().absolute();
+function choiceFrame(driven) {
+  const { linear } = gp, { tint, amber, mint } = instruments, box = () => gp.div().absolute();
+  if (driven) return box().inset(0).rounded(corners.control).bg(gp.fade(mint, 0.12)).border(1, gp.fade(mint, 0.45));
   const ring = (inset, width, color) => box().inset(inset).rounded(keyBedRadius - inset).border(width, color);
   return box().inset(-keyPadding)
-    .child(ring(0, 4, tint(body, -0.68)))
-    .child(ring(0.8, 2.4, body))
+    .child(ring(0, 4, tint(amber, -0.68)))
+    .child(ring(0.8, 2.4, amber))
     .child(stretched(2.4, draw => draw.rect(0, 0, 30, 2.4, {
-      radius: 1.2, fill: linear(tint(body, 0.62), body),
+      radius: 1.2, fill: linear(tint(amber, 0.62), amber),
     })).left(keyBedRadius).right(keyBedRadius).top(0.8))
     .child(gp.row().absolute().left(0).right(0).bottom(0.8).height(2.4).justifyCenter()
       .child(gp.canvas(({ draw }) => {
         for (let x = 1; x < 16; x += 3) {
-          draw.rect(x, 0.2, 1.1, 2, { fill: tint(body, -0.55) });
-          draw.rect(x + 1.1, 0.2, 0.7, 2, { fill: tint(body, 0.55) });
+          draw.rect(x, 0.2, 1.1, 2, { fill: tint(amber, -0.55) });
+          draw.rect(x + 1.1, 0.2, 0.7, 2, { fill: tint(amber, 0.55) });
         }
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
 
-function plate(draw, x, y, width, height, radius, driven) {
-  const { linear } = gp;
-  draw.rect(x, y, width, height, { radius, fill: driven ? linear("#101a1e", "#243537") : "#f7f3e4" });
-  if (!driven) draw.rect(x, y, width, 8, { radius, fill: linear("#0b101380", "#0b101300") });
+const word = (text, color) => gp.text(text).truncate().fontSize(13).weight(600).color(color);
+const wordWidth = text => 12 * instruments.measure(text);
+const wordsOf = ({ keys }) => keys.map(({ print }) => wordWidth(print) + keyAir);
+const inRow = group => wordsOf(group).reduce((sum, width) => sum + width, 2 * keyPadding);
+const atLeast = group => Math.max(...wordsOf(group)) + 2 * keyPadding;
+const abreast = (groups, need) => groups.length * Math.max(...groups.map(need)) + (groups.length - 1) * spacing.normal;
+function besides({ label, groups, width }, room) {
+  const inset = label ? Math.ceil(wordWidth(label)) + keyGap : 0;
+  return inset && inset + abreast(groups, inRow) <= (width ?? room) ? inset : 0;
 }
 
-function choiceFrame(color, driven) {
-  if (!driven) return selectorFrame(color);
-  const { mint } = instruments;
-  return gp.div().absolute().inset(1.5).rounded(keyBedRadius - keyPadding - 1).bg(gp.fade(mint, 0.12)).border(1, gp.fade(mint, 0.45));
-}
-
-function cellEdges(labels, width) {
-  const words = labels.map(label => 13 * instruments.measure(label)), cell = (width - 2 * keyPadding) / words.length;
-  const air = Math.max(0, cell - words.reduce((sum, word) => sum + word, 0) / words.length), roomy = cell - Math.max(...words) >= 14;
-  let end = 0;
-  const edges = [0, ...words.map(word => end += roomy ? cell : word + air)];
-  return edges.map(edge => edge / end);
+function seated(groups, left, top, width) {
+  const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, room = bed - 2 * keyPadding;
+  const single = abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
+  const least = Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf)))));
+  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = single ? 30 : 27;
+  const beds = groups.map((group, g) => {
+    const words = wordsOf(group), columns = single ? words.length : Math.ceil(most / rows), cell = room / columns;
+    const spare = single && cell - Math.max(...words) < 6 && cell - words.reduce((sum, word) => sum + word, 0) / columns;
+    const start = left + g * (bed + spacing.normal);
+    let next;
+    const seats = group.keys.map((key, i) => {
+      const x = i % columns ? next : start + keyPadding, w = spare === false ? cell : words[i] + spare;
+      next = x + w;
+      return { ...key, x, y: top + keyPadding + Math.floor(i / columns) * pitch, w };
+    });
+    return { label: group.label, x: start, seats };
+  });
+  return { bed, beds, pitch, height: rows * pitch + 2 * keyPadding };
 }
 
 function select(w, value, driven) {
-  const labels = w.labels ?? w.options, last = labels.length - 1, { ink, mint, low, dim } = instruments;
-  const at = w.options.indexOf(value), print = i => w.locked ? "#8d8d83" : !driven ? ink : i === at ? mint : low;
-  const box = () => gp.div().absolute(), frame = () => choiceFrame(w.color ?? "#75baff", driven);
-  const target = at < 0 && last ? 0.5 : Math.max(at, 0);
-  const key = w.action?.name ?? w.binding;
-  const stop = w.wrap === false ? instruments.travel(`strip:${key}:${w.index ?? ""}:${last}`, target) : target;
-  const carrier = w.wrap === false ? last : Math.ceil(stop);
-  const edges = w.wrap === false && !w.action ? cellEdges(labels, w.width ?? fieldSize.width) : [0, ...labels.map((_, i) => (i + 1) / labels.length)];
-  const edge = n => edges[Math.floor(n)] + (n % 1) * ((edges[Math.floor(n) + 1] ?? 1) - edges[Math.floor(n)]);
-  const cells = labels.map((label, i) => {
-    const share = edges[i + 1] - edges[i], cell = gp.row().flex1().grow(share * labels.length).minWidth(0).height("100%").relative().justifyCenter();
-    if (!w.action) cell.cursor("pointer").onPress(ui.set(w.binding, w.options[i]));
-    if (i === 0 && w.wrap === false) {
-      cell.child(stretched(30, draw => plate(draw, 0, 0, 30, 30, keyBedRadius - keyPadding, driven)).right("auto").width(100 / share + "%").top(0));
-    } else if (w.wrap !== false) {
-      cell.child(stretched(26, draw => plate(draw, 0, 0, 30, 26, 0, driven)).right(i < last ? -0.6 : 0).top(2));
+  const { ink, legend, amber, mint, low, dim, travel } = instruments, { linear } = gp, { binding, label, width, inset = 0 } = w;
+  const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset), height = top + tall, share = n => 100 * n / width + "%";
+  const put = (element, x, y, w, h) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
+  const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
+    let rules = "";
+    for (const { x, seats } of beds) {
+      const plate = [x + keyPadding, top + keyPadding, bed - 2 * keyPadding], radius = corners.control;
+      draw.rect(x, top, bed, tall, { radius: keyBedRadius, fill: "#202628" });
+      draw.rect(...plate, tall - 2 * keyPadding, { radius, fill: driven ? linear("#101a1e", "#243537") : "#f7f3e4" });
+      if (!driven) draw.rect(...plate, 8, { radius, fill: linear("#0b101380", "#0b101300") });
+      for (const { x, y, w } of seats) {
+        if (x > plate[0]) rules += `M${x} ${y + pitch / 2 - 6}v12`;
+        if (y > plate[1]) rules += `M${x + 9} ${y}h${w - 18}`;
+      }
     }
-    if (i && w.wrap === false) cell.child(box().left(-0.5).top(9).bottom(9).width(1).bg(driven ? dim : "#8c8977"));
-    cell.child(gp.text(label).truncate().color(print(i)).weight(600).fontSize(13));
-    if (i === carrier) cell.child(box().top(0).bottom(0).left(100 * (edge(stop) - edges[i]) / share + "%")
-      .width(100 * (edge(stop + 1) - edge(stop)) / share + "%").child(frame()));
-    return cell;
-  });
-  if (w.action) {
-    const glass = box().inset(0);
-    cells.push(w.locked ? glass.cursor("OperationNotAllowed").onPress(w.action) : glass.cursor("pointer").onDrag(w.action));
+    if (rules) draw.path(rules, { stroke: driven ? dim : "#8c8977a0" });
+  }, { width, height }).absolute().inset(0));
+  if (inset) board.child(put(gp.row().child(word(label, legend)), 0, 0, inset - keyGap, height));
+  for (const { label, x } of beds) if (label) board.child(put(gp.row().justifyCenter().child(word(label, legend)), x, 0, bed, 16));
+  const seats = beds.flatMap(({ seats }) => seats), chosen = seats.find(({ option }) => option === value);
+  for (const seat of seats) {
+    const key = put(gp.row().justifyCenter().rounded(corners.control), seat.x, seat.y, seat.w, pitch)
+      .child(word(seat.print, !driven ? ink : seat === chosen ? mint : low));
+    if (!driven) key.cursor("pointer").hover({ bg: gp.fade(amber, 0.2) }).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
+    board.child(key);
   }
-  const slot = ui.fill({ width: w.width, height: 34 }, gp.row().sizeFull().padding(keyPadding)
-    .rounded(keyBedRadius).bg("#202628").children(cells));
-  const group = { ...slot, ...(w.unused && { unused: true }), ...(w.wrap !== false && { keys: { labels, inset: keyPadding, gap: 0 } }) };
-  return w.label ? { ...group, label: w.label } : group;
-}
-
-function entry(w, list) {
-  const { options, index, missing } = w, length = Math.max(list.length, index + 1);
-  const lists = options.map(option => Array.from({ length }, (_, i) => i === index ? option : list[i] ?? missing));
-  return [{ ...w, options: lists, labels: w.labels ?? options }, lists[options.indexOf(list[index] ?? missing)]];
+  if (chosen) {
+    const [x, y, w] = ["x", "y", "w"].map(side => travel(`choice:${binding}.${side}`, chosen[side]));
+    board.child(put(gp.div().child(choiceFrame(driven)), x, y, w, pitch));
+  }
+  return { ...ui.fill({ width, height }, driven ? board.cursor("OperationNotAllowed") : board), ...(w.unused && { unused: true }) };
 }
 
 function openEdit({ rules, ...edit }, config) {
@@ -113,28 +118,24 @@ function lower(w, env, at) {
   const bound = () =>
     Object.hasOwn(env.driven, key)
       ? env.driven[key]
-      : Object.hasOwn(env.masked, key)
-        ? env.merged[key]
-        : env.config[key];
+      : env.config[key];
   switch (w.type) {
     case "readout":
       return instruments.pane(w.source ? env.read(w.source) : w.value, undefined, { ...w, key: at, shape: w.source && env.shape(w.source) });
     case "number": {
-      const { path, rules, action, label = env.words(key) } = w, live = Object.hasOwn(env.driven, key) || !!env.masked[key]?.[readPath(path)[0]];
+      const { path, rules, action } = w, live = Object.hasOwn(env.driven, key);
       const held = live ? bound() : env.config[key], part = Number.isFinite(held) ? held : valueAt(held, path);
       const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
       const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
-      return { ...instruments.pane(value, field, { ...w, key: at, label, unused, format: rules.profile, unit: rules.unit }), binding: key };
+      return { ...instruments.pane(value, field, { ...w, key: at, unused, format: rules.profile, unit: rules.unit }), binding: key };
     }
     case "textLine": {
-      const live = Object.hasOwn(env.driven, key), { label = env.words(key) } = w;
-      return { ...instruments.pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, { ...w, label }), binding: key };
+      const live = Object.hasOwn(env.driven, key);
+      return { ...instruments.pane(live ? env.driven[key] : env.config[key], live ? null : { binding: key, path: "" }, w), binding: key };
     }
-    case "select": {
-      const [strip, value] = w.index === undefined ? [w, bound()] : entry(w, bound() ?? []);
-      return { ...select(strip, value, Object.hasOwn(env.driven, key)), binding: key };
-    }
+    case "select":
+      return { ...select(w, w.from === undefined ? bound() : w.from, Object.hasOwn(env.driven, key)), binding: key };
     default:
       return w;
   }

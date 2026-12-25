@@ -1,6 +1,6 @@
 import { endings, fileFault, gp, input, instruments, number, string, ui } from "@gemma/core";
 import { heightOf, linesOf, print, sheet, width } from "./page.js";
-import { holdsKey, isAddress } from "./texts.js";
+import { holdsKey, isAddress, shortAddress } from "./texts.js";
 
 const rows = 5, glass = heightOf(rows), height = glass + 32;
 const kinds = { filters: [["Texts", endings.Texts]] };
@@ -41,14 +41,15 @@ export default {
   outputs: { text: string() },
   restart: ["from"],
   when: { every: { from: from => isAddress(from.trim()) } },
-  async execute({ inputs: { from, every }, again, watchFile, againIn, report }) {
+  async execute({ inputs: { from, every }, again, exporting, watchFile, againIn, report, warn }) {
     if (!from?.trim()) return null;
     const path = from.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
-    const { text, next, trouble, ...rest } = await ask({ source, every: every === null ? null : Math.max(1, every), again });
+    const { text, next, trouble, ...rest } = await ask({ source, every: every === null ? null : Math.max(1, every), again, exporting });
     if (next !== null) againIn(next);
     const state = { ...rest, trouble: trouble && (web ? trouble.message ?? trouble : fileFault(trouble, path)) };
     report(state);
     if (text === null) throw state.trouble;
+    if (state.trouble) warn(`The text of ${web ? shortAddress(path) : path} is from ${clock(state.at, state.now)}. ${state.trouble}`);
     return { text };
   },
   display(context) {

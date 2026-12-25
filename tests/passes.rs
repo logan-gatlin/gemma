@@ -74,16 +74,16 @@ const STAGE: &str = "
     import { array, transforms } from '@gemma/core';
     import { objectShape } from 'ROOT/libraries/scene/shapes.js';
     import { cameraShape, createCamera } from 'ROOT/libraries/scene/view.js';
-    const camera = createCamera({ eye: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
+    const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     export default {
-        stateful: true, outputs: { camera: cameraShape, mesh: array(objectShape), depth: texture(), ids: texture() },
+        stateful: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
         execute({ tick }) {
             geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
-            return { camera, mesh: [thing(tick), thing(0)],
-                depth: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), ids: map([1, 1, 1, 0, 2, 2, 2, 2]) };
+            return { camera, objects: [thing(tick), thing(0)],
+                depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) };
         },
     };";
 const VIEW: &str = "export default {
@@ -346,8 +346,8 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1]}},
         {"id": "whole", "kind": "resize", "config": {"size": [8, 8], "align": [0, 1]}},
-        {"id": "fill", "kind": "resize", "config": {"size": [3, 3], "fit": "fill"}},
-        {"id": "keep", "kind": "resize", "config": {"size": [6, 4], "fit": "keep", "align": [1, -1]}},
+        {"id": "fill", "kind": "resize", "config": {"size": [3, 3], "fit": "Fill"}},
+        {"id": "keep", "kind": "resize", "config": {"size": [6, 4], "fit": "Keep", "align": [1, -1]}},
     ]);
     let ends = ["whole:image", "fill:image", "keep:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
@@ -398,7 +398,7 @@ async fn placed_and_warped_pictures_move_like_drawings() {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
-    let warp = json!({"amount": [2, 1], "edges": "clear"});
+    let warp = json!({"amount": [2, 1], "edges": "Clear"});
     let nodes = json!([
         {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
         {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
@@ -448,7 +448,7 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
         return;
     };
     let nodes = json!([{"id": "stage", "kind": "stage"}, {"id": "motion", "kind": "motion-map"}]);
-    let ports = ["camera", "mesh", "depth", "ids"];
+    let ports = ["camera", "objects", "depthMap", "objectMap"];
     let ends = ports.map(|port| (format!("stage:{port}"), format!("motion:{port}")));
     let mut live = engine
         .live(&graph(nodes, &ends.each_ref().map(|(a, b)| (&**a, &**b))))
@@ -469,9 +469,9 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
         [0.; 2],
         [0.; 2],
     ];
-    assert_eq!(read("motion", "rg32f"), MediaBuffer::F32(moved.concat()));
+    assert_eq!(read("motionMap", "rg32f"), MediaBuffer::F32(moved.concat()));
     let known = vec![0., 1., 1., 0., 1., 1., 1., 0.];
-    assert_eq!(read("known", "r32f"), MediaBuffer::F32(known));
+    assert_eq!(read("seenBefore", "r32f"), MediaBuffer::F32(known));
 }
 
 #[tokio::test]
@@ -482,7 +482,7 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     let nodes = json!([
         {"id": "trail", "kind": "trail"}, {"id": "delay", "kind": "delay", "config": {"delay": 0.5}},
         {"id": "white", "kind": "flat", "config": {"color": [1, 1, 1, 1]}},
-        {"id": "past", "kind": "time-map", "config": {"length": 0.5}},
+        {"id": "past", "kind": "time-map", "config": {"duration": 0.5}},
         {"id": "swell", "kind": "swell"}, {"id": "late", "kind": "delay", "config": {"delay": 0.5}},
     ]);
     let g = graph(
@@ -613,7 +613,7 @@ impl Window {
         self.0.write_all_at(&turn.to_ne_bytes(), 0).unwrap();
     }
 
-    fn read(&self, number: i32) -> Option<[u8; 64]> {
+    fn read(&self, number: i32) -> Option<[[[u8; 4]; 4]; 4]> {
         let newest = || {
             let mut cell = [0; 4];
             self.0.read_exact_at(&mut cell, 4).unwrap();
@@ -622,9 +622,12 @@ impl Window {
         until(|| newest() / 4 == number);
         let place = newest() as u64 % 4;
         (place < 3).then(|| {
-            let mut pixels = [0; 64];
-            self.0.read_exact_at(&mut pixels, 64 + 64 * place).unwrap();
-            pixels
+            [0, 1, 2, 3].map(|row| {
+                let mut pixels = [[0; 4]; 4];
+                let at = 64 + 1024 * place + 256 * row;
+                self.0.read_exact_at(pixels.as_flattened_mut(), at).unwrap();
+                pixels
+            })
         })
     }
 }
@@ -651,12 +654,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
     let mut live = engine.live(&showing(json!([1, 0, 0, 1]))).unwrap();
     let size = json!({"screen": {"width": 4, "height": 4}});
     let window = Window::open(&live.windows(&size).unwrap()["screen"]);
-    let read = |number| {
-        window.read(number).map(|pixels| {
-            let pixels = pixels.as_chunks::<4>().0;
-            [0, 1, 2, 3].map(|row| [0, 1, 2, 3].map(|x| pixels[4 * row + x]))
-        })
-    };
+    let read = |number| window.read(number);
     assert_eq!(read(1), framed([255, 0, 0, 255]));
     for color in [json!([0, 1, 0, 1]), json!([0, 0, 0.0331, 0.5])] {
         live.update(&showing(color)).unwrap();
@@ -676,6 +674,7 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
         });
     }
     live.update(&showing(json!([0, 1, 1, 1]))).unwrap();
+    assert!(live.windows(&size).unwrap().is_empty());
     live.refresh(&[]).unwrap();
     assert_eq!(read(3), framed([0, 255, 255, 255]));
     live.update(&showing(Value::Null)).unwrap();

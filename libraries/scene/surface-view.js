@@ -115,7 +115,7 @@ function stage(mesh, view, height) {
     return (low + high) / 2 || 0;
   });
   const seen = p => look(minus(p, middle));
-  const scale = 0.4 * height / (all.reduce((most, p) => max(most, hypot(...seen(p))), 0) || 1);
+  const scale = 0.4 * min(width, height) / (all.reduce((most, p) => max(most, hypot(...seen(p))), 0) || 1);
   return { look, parts, scale, on: p => times(seen(p), scale) };
 }
 
@@ -184,8 +184,9 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
     p.well(0, 0, width, height);
     if (!scene) p.note("—");
   }));
-  if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-cy} ${width} ${height}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height })
-    .absolute().left(0).top(0).size(width, height));
+  const tall = min(width, height);
+  if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height: tall })
+    .absolute().left(0).top(cy - tall / 2).size(width, tall));
   const stand = scene && placed && footing(scene, placed), spot = stand && [cx + stand.foot[0], cy - stand.foot[1]];
   const end = tip => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
@@ -212,15 +213,15 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
 
 export function start({ start, inputs, connected }) {
   const mesh = connected.includes("mesh") ? inputs.mesh : previewBox(), keys = ["face", "u", "v"];
-  const [face, u, v, angle] = [...keys, "angle"].map(key => connected.includes(key) ? inputs[key] : start[key]);
+  const [face, u, v, rotation] = [...keys, "rotation"].map(key => connected.includes(key) ? inputs[key] : start[key]);
   const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null;
-  return { mesh, spot, face, u, v, angle, free: keys.filter(key => !connected.includes(key)) };
+  return { mesh, spot, face, u, v, rotation, free: keys.filter(key => !connected.includes(key)) };
 }
 export const settle = (n, pixels, fine) => (fine ? undefined : [0, 0.5, 1].find(stop => abs(n - stop) * pixels < 3)) ?? Number(n.toFixed(fine ? 3 : 2));
 export function turn({ config, dx, dy, shift }, ways, tip) {
   const [x, y] = along(inverse([...ways, 0, 0]), [tip[0] + dx * 2 * reach, tip[1] - dy * 2 * reach]), step = shift ? 15 : 1;
   const degrees = round(atan2(y, x) / degree / step) * step;
-  return Number.isFinite(degrees) ? { angle: degrees + 360 * round((config.angle - degrees) / 360) } : {};
+  return Number.isFinite(degrees) ? { rotation: degrees + 360 * round((config.rotation - degrees) / 360) } : {};
 }
 
 function* triangles({ parts, on }, faces, only) {
@@ -278,7 +279,7 @@ export const actions = height => ({
     return Object.fromEntries(free.map(key => [key, found[key]]));
   },
   turn(drag) {
-    const { mesh, spot, angle } = start(drag), [flat, now] = spot && angle !== null ? [0, angle].map(angle => pose(mesh, spot, angle)) : [];
+    const { mesh, spot, rotation } = start(drag), [flat, now] = spot && rotation !== null ? [0, rotation].map(angle => pose(mesh, spot, angle)) : [];
     if (!flat || !drag.dx && !drag.dy) return {};
     const { look } = stage(mesh, drag.start.view, height), [x, y] = [flat.x, flat.y].map(look);
     return turn(drag, [x[0], x[1], y[0], y[1]], times(look(now.x), arm));

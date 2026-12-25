@@ -257,9 +257,9 @@ class Drawing {
   text(x, y, value, options = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
   }
-  checks(x, y, width, height, size) {
+  checks(x, y, width, height, size, opacity = 1) {
     if (width <= 0 || height <= 0) return;
-    const [light, dark] = host.checks;
+    const [light, dark] = host.checks.map(color => gp.fade(color, opacity));
     const bands = (length, from) => {
       const all = [];
       for (let at = length / 2 % size + from; at < length; at += 2 * size)

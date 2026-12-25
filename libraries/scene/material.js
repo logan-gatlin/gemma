@@ -25,38 +25,33 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7"/><path d="M4 9a5 5 0 0 1 5-5M3 13Q12 16 14 4"/>
   </svg>`,
-  config: { finish: "Matte", alpha: "Cutout" },
-  validate: { finish: choice("Matte", "Physical"), alpha: choice("Cutout", "Blend") },
+  config: { alpha: "Cutout" },
+  validate: { alpha: choice("Cutout", "Blend") },
   inputs: {
-    roughness: input(number(), 0.35), metal: input(number(), 0), environment: role("optional", texture()),
+    roughness: input(number(), 1), metalness: input(number(), 0), environment: role("optional", texture()),
     tint: input(color(), [1, 1, 1]),
-    image: role("optional", texture()), shader: role("optional", shaderShape),
+    image: role("optional", texture()), surfaceShader: role("optional", shaderShape),
   },
-  when: { roughness: { finish: "Physical" }, metal: { finish: "Physical" }, environment: { finish: "Physical" } },
   outputs: { material: materialShape },
-  labels: { inputs: { metal: "Metalness", shader: "Surface shader" } },
   pixels: ["environment"],
   execute({ config, inputs, connected }) {
-    const { tint, image, shader, roughness, metal, environment } = inputs;
+    const { tint, image, surfaceShader: shader, roughness, metalness: metal, environment } = inputs;
     if (connected.some(key => inputs[key] == null)) return null;
     return { material: {
-      tint: [...tint.slice(0, 3), tint[3] ?? 1],
-      alpha: config.alpha,
-      ...(config.finish === "Physical" && { roughness, metal, ...(environment && { environment }) }),
-      ...(image && { image }), ...(shader && { shader }),
+      tint: [...tint.slice(0, 3), tint[3] ?? 1], alpha: config.alpha, roughness, metal,
+      ...(environment && { environment }), ...(image && { image }), ...(shader && { shader }),
     } };
   },
   display(context) {
-    const { ports } = context, { image, shader, environment } = ports;
+    const { ports } = context, { image, surfaceShader: shader, environment } = ports;
     return [
-      instruments.bank("finish", ["Matte", "Physical"]),
       ui.ports(instruments.colorField(context, "tint"), { input: "tint" }),
       ui.ports(ui.readout(instruments.extent(image.value), { note: "Solid" }), { input: "image", output: "material" }),
-      ui.ports(ui.readout(shader.value && (program(shader.value.source).title ?? "WGSL code"), { note: "Lit by scene" }), { input: "shader" }),
+      ui.ports(ui.readout(shader.value && (program(shader.value.source).title ?? "WGSL code"), { note: "Lit by scene" }), { input: "surfaceShader" }),
       ui.number("roughness", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
-      ui.number("metal", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("metalness", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ui.ports(surroundings(environment.value), { input: "environment" }),
-      instruments.bank("alpha", ["Cutout", "Blend"]),
+      ui.select("alpha", { options: ["Cutout", "Blend"] }),
     ];
   },
 };

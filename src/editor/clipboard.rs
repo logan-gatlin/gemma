@@ -206,8 +206,8 @@ mod tests {
         let picture = paths.root.join("assets/a.png");
         let clip = json!({"graph":{
                 "nodes":[
-                    {"id":"a", "kind":"image", "config":{"path":picture}},
-                    {"id":"b", "kind":"image", "config":{"path":"/elsewhere/b.png"}},
+                    {"id":"a", "kind":"image", "config":{"file":picture}},
+                    {"id":"b", "kind":"image", "config":{"file":"/elsewhere/b.png"}},
                     {"id":"n", "kind":"number"}],
                 "groups":[{"id":"g", "name":"Pictures", "members":["a", "b"]}]},
             "layout":{
@@ -227,7 +227,7 @@ mod tests {
         cards.sort_unstable();
         assert_eq!(cards, ["group-7", "number-6"]);
         assert_eq!(pasted.aim, pos(1., 2.));
-        let path = |id: &str| doc.live.interfaces()[id].config["path"].clone();
+        let path = |id: &str| doc.live.interfaces()[id].config["file"].clone();
         assert_eq!(path("image-4"), "assets/a.png");
         assert_eq!(path("image-5"), "/elsewhere/b.png");
         let [positions, placed] = pasted.layout.places();

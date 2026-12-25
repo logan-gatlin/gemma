@@ -28,12 +28,7 @@ async fn run(kind: &str, config: Value, inputs: &[(&str, &str, Value)]) -> Value
 async fn item_counts_from_zero_and_gives_nothing_beyond_the_ends() {
     let positions = json!([0, 1.9, 2, -1, null]);
     let list = ("list", "string()", json!(["a", "b"]));
-    let found = run(
-        "item",
-        json!({}),
-        &[list, ("position", "number()", positions)],
-    )
-    .await;
+    let found = run("item", json!({}), &[list, ("index", "number()", positions)]).await;
     assert_eq!(found["item"], json!(["a", "b", null, null, null]));
 }
 
@@ -93,7 +88,7 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
         engine.register(id, source).await.unwrap();
         let item = format!("item-{id}");
         nodes.push(json!({"id": id, "kind": id}));
-        nodes.push(json!({"id": item, "kind": "item", "config": {"position": position}}));
+        nodes.push(json!({"id": item, "kind": "item", "config": {"index": position}}));
         wires.push(
             json!({"from": {"node": id, "port": "value"}, "to": {"node": item, "port": "list"}}),
         );
@@ -117,7 +112,7 @@ async fn sort_keeps_equal_keys_in_place_and_puts_empty_ones_last() {
     let list = ("list", "string()", json!(["a", "b", "c", "d", "e"]));
     let given = [list, ("by", "number()", json!([2, null, 1, 2, 1]))];
     let rising = run("sort", json!({}), &given).await;
-    assert_eq!(rising["list"], json!(["c", "e", "a", "d", "b"]));
+    assert_eq!(rising["sorted"], json!(["c", "e", "a", "d", "b"]));
     let falling = run("sort", json!({"way": "Falling"}), &given).await;
     assert_eq!(falling["order"], json!([0, 3, 2, 4, 1]));
     let texts = ("list", "string()", json!(["Take 10", "take 2", "Apple"]));
@@ -129,10 +124,10 @@ async fn sort_keeps_equal_keys_in_place_and_puts_empty_ones_last() {
 async fn filter_drops_what_is_empty_or_not_marked() {
     let list = ("list", "number()", json!([1, null, 3, 4]));
     let found = run("filter", json!({}), std::slice::from_ref(&list)).await;
-    assert_eq!(found["list"], json!([1, 3, 4]));
+    assert_eq!(found["kept"], json!([1, 3, 4]));
     let keep = ("keep", "boolean()", json!([true, true, null, true]));
     let found = run("filter", json!({}), &[list, keep]).await;
-    assert_eq!(found["list"], json!([1, 4]));
+    assert_eq!(found["kept"], json!([1, 4]));
 }
 
 #[tokio::test]
@@ -147,7 +142,7 @@ async fn total_skips_empty_places_and_takes_vectors_apart() {
     ] {
         let found = run("total", json!({"way": way}), &list).await;
         assert_eq!(
-            (&found["value"], &found["running"]),
+            (&found["value"], &found["soFar"]),
             (&json!(value), &running)
         );
     }
@@ -166,10 +161,10 @@ async fn chain_joins_lists_and_opens_lists_of_lists() {
         &[nested, ("list1", "string()", json!(["c"]))],
     )
     .await;
-    assert_eq!(found["value"], json!(["a", "b", "c"]));
+    assert_eq!(found["chain"], json!(["a", "b", "c"]));
     let points = ("list0", "vector(2)", json!([[0, 4], [2, 6]]));
     let found = run("chain", json!({}), &[points]).await;
-    assert_eq!(found["value"], json!([[0, 4], [2, 6]]));
+    assert_eq!(found["chain"], json!([[0, 4], [2, 6]]));
 }
 
 #[tokio::test]
@@ -182,5 +177,5 @@ async fn text_writes_values_the_way_each_place_asks_and_is_split_at_a_mark() {
     assert_eq!(found["text"], json!([lines[0], lines[1], lines[2], null]));
     let texts = ("text", "string()", json!(["a, b,,c ", "", null]));
     let found = run("split-text", json!({"at": "Mark"}), &[texts]).await;
-    assert_eq!(found["parts"], json!([["a", "b", "", "c"], [], null]));
+    assert_eq!(found["parts"], json!([["a", " b", "", "c "], [], null]));
 }

@@ -63,7 +63,8 @@ fn bits<const N: usize>(numbers: [f32; N]) -> [u32; N] {
 
 impl Vertex {
     fn at(&self) -> Vec3 {
-        self.position.map(f64::from)
+        let [x, y, z] = self.position;
+        [x.into(), y.into(), z.into()]
     }
 }
 
@@ -133,10 +134,11 @@ impl Solid {
                 sides.push((a.face, side));
             }
             let out = cross(minus(b.at(), a.at()), minus(c.at(), a.at()));
+            let area = length(out);
             for v in t {
                 assert!((length(v.normal) - 1.).abs() < 1e-5, "{name}: {}", v.face);
-                let flat = length(out) < 1e-5 * size * size;
-                let leans = dot(out, v.normal) < 0.9 * length(out);
+                let flat = area < 1e-5 * size * size;
+                let leans = dot(out, v.normal) < 0.9 * area;
                 assert!(
                     folded || flat || !leans,
                     "{name}: a normal of {} leans",
@@ -284,7 +286,7 @@ async fn library(code: &str) -> Value {
         const disk = (width, more) => d.ellipse({{ width, height: width, ...more }});
         const outlines = {{
           square: path(box(300, 200)), clockwise: path(hole(box(300, 200))), disk: path(disk(300)),
-          soft: path(box(300, 200, {{ corner: 40 }})), hexagon: path(d.polygon({{ width: 300, height: 200, sides: 6 }})),
+          soft: path(box(300, 200, {{ cornerRadius: 40 }})), hexagon: path(d.polygon({{ width: 300, height: 200, sides: 6 }})),
           drop: path({{ closed: true, knots: [d.knot([0, -120], [180, 200], [-180, 200])] }}),
           ring: path(disk(300), hole(disk(180))), island: path(box(300, 200), hole(box(200, 120)), disk(60)),
           target: path(disk(300), hole(disk(220)), disk(140), hole(disk(60))),
@@ -311,7 +313,7 @@ async fn library(code: &str) -> Value {
         const uturn = (r, far, k = 0.5522847498 * r) => path({{ closed: false, knots: [d.knot([-far, r]), d.knot([0, r], [0, 0], [k, 0]), d.knot([r, 0], [0, k], [0, -k]), d.knot([0, -r], [k, 0]), d.knot([-far, -r])] }});
         const tight = {{
           uturn: uturn(10, 200), short: uturn(10, 12), dot: path(disk(20)), oval: path(d.ellipse({{ width: 300, height: 30 }})),
-          soft: path(box(400, 300, {{ corner: 10 }})), bow: path(d.polyline([[-200, 0], [0, 0], [1, 0.1]])),
+          soft: path(box(400, 300, {{ cornerRadius: 10 }})), bow: path(d.polyline([[-200, 0], [0, 0], [1, 0.1]])),
           cramped: path(d.polyline([[0, 0], [8, 0], [8, 8], [16, 8], [16, 0], [200, 0]])), needle: path(d.polyline([[-200, 0], [0, 0], [-200, 1]])),
           back: path(d.polyline([[-200, 0], [0, 0], [-100, 0]])), slit: path(box(200, 10)), triangle: path(d.polyline([[0, 0], [20, 0], [10, 15]], true)),
           cusp: path({{ closed: false, knots: [d.knot([-100, 0], [0, 0], [300, 160]), d.knot([100, 0], [-300, 160])] }}),
@@ -319,12 +321,12 @@ async fn library(code: &str) -> Value {
           waves: path(d.through(Array.from({{ length: 30 }}, (_, i) => [12 * i - 180, i % 2 ? 40 : -40]))),
         }};
         const profiles = {{
-          round: path(disk(60)), bar: path(box(60, 40)), soft: path(box(60, 40, {{ corner: 10 }})),
+          round: path(disk(60)), bar: path(box(60, 40)), soft: path(box(60, 40, {{ cornerRadius: 10 }})),
           pipe: path(disk(60), hole(disk(40))), twin: path(disk(24, {{ position: [-18, 0] }}), disk(24, {{ position: [18, 0] }})),
           beside: path(disk(30, {{ position: [40, 10] }})), ribbon: path(d.line({{ width: 60, height: 0 }})),
         }};
         const run = (node, inputs, config) => node.execute({{
-          inputs: {{ depth: 100, roll: 0, start: 0, end: 1, divisions: node.inputs.divisions.value, ...inputs }}, config: {{ ...node.config, ...config }},
+          inputs: {{ depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...inputs }}, config: {{ ...node.config, ...config }},
         }});
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
@@ -435,24 +437,24 @@ async fn every_solid_is_closed_and_its_faces_know_each_other() {
     let mut bench = Bench::new().await;
     for (name, outline) in shapes["outlines"].as_object().unwrap() {
         for config in [
-            json!({"depth":80,"divisions":8}),
-            json!({"depth":0.01,"divisions":1}),
-            json!({"depth":0,"divisions":4}),
+            json!({"depth":80,"curveSteps":4}),
+            json!({"depth":0.01,"curveSteps":1}),
+            json!({"depth":0,"curveSteps":4}),
         ] {
             let what = format!("{name} {config}");
             let solid = bench.make("extrude", json!({"path":outline}), config.clone());
             assert!(solid.vertices.len() >= 24, "{what}");
-            solid.check(&what, true, config["divisions"] == 1);
+            solid.check(&what, true, config["curveSteps"] == 1);
         }
     }
     let mut turn = 0;
     for (way, line) in shapes["ways"].as_object().unwrap() {
         let mut volumes = BTreeMap::new();
         for (name, profile) in shapes["profiles"].as_object().unwrap() {
-            for config in [json!({}), json!({"start":0.13,"end":0.71,"roll":30})] {
+            for config in [json!({}), json!({"start":0.13,"end":0.71,"rotation":30})] {
                 let whole = name == "bar" && config["end"].is_null();
                 turn += 1;
-                let joins = ["bevel", "round", "miter"].into_iter().enumerate();
+                let joins = ["Cut", "Round", "Sharp"].into_iter().enumerate();
                 for (_, join) in joins.filter(|(i, _)| whole || turn % 3 == *i) {
                     let mut config = config.clone();
                     config["join"] = json!(join);
@@ -466,7 +468,7 @@ async fn every_solid_is_closed_and_its_faces_know_each_other() {
                 }
             }
         }
-        let [cut, round, sharp] = ["bevel", "round", "miter"].map(|join| volumes[join]);
+        let [cut, round, sharp] = ["Cut", "Round", "Sharp"].map(|join| volumes[join]);
         if ["bend", "zigzag", "frame", "pair"].contains(&way.as_str()) {
             assert!(cut < round && round < sharp, "{way}: {volumes:?}");
         } else {
@@ -489,17 +491,17 @@ async fn every_solid_is_closed_and_its_faces_know_each_other() {
 async fn the_solids_cover_what_paint_covers() {
     let result = library(
         r#"
-        const black = [0, 0, 0, 1], stroke = { paint: black, width: 40, cap: "butt", dash: [], offset: 0 };
+        const black = [0, 0, 0, 1], stroke = { paint: black, width: 40, cap: "Flat", dash: [], offset: 0 };
         const lines = {
           bend: ways.bend, zigzag: path(d.polyline([[-190, -60], [-60, 90], [50, -90], [190, 60]])), frame: path(box(300, 200)),
           spike: path(d.polyline([[-150, -60], [120, -60], [-100, 125]])),
           leaf: path({ closed: true, knots: [d.knot([-150, 0], [110, 45], [110, -45]), d.knot([150, 0], [-110, -45], [-110, 45])] }),
           needle: path(d.polyline([[-150, -30], [150, -30], [-145.4, 22]])), wave: path(d.through([[-180, -60], [-60, 60], [60, -60], [180, 60]])),
         };
-        const filled = Object.entries(outlines).map(([name, path]) => [name, facing(run(extrude, { path, divisions: 32 })), covered({ path, fill: black })]);
+        const filled = Object.entries(outlines).map(([name, path]) => [name, facing(run(extrude, { path, curveSteps: 32 })), covered({ path, fill: black })]);
         const profile = path(d.line({ width: 40, height: 0 }));
-        const stroked = Object.entries(lines).flatMap(([name, path]) => Object.keys({ miter: 0, round: 0, bevel: 0 }).map(join =>
-          [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile, divisions: 32 }, { join })),
+        const stroked = Object.entries(lines).flatMap(([name, path]) => Object.keys({ Sharp: 0, Round: 0, Cut: 0 }).map(join =>
+          [name + " " + join, facing(run(sweep, { path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32 }, { join })),
             covered({ path: d.transform(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
         return { filled, stroked };"#,
     )
@@ -518,10 +520,10 @@ async fn the_solids_cover_what_paint_covers() {
             .as_f64()
             .unwrap()
     };
-    let [sharp, round, cut] = ["miter", "round", "bevel"].map(|join| area(&format!("bend {join}")));
+    let [sharp, round, cut] = ["Sharp", "Round", "Cut"].map(|join| area(&format!("bend {join}")));
     assert!((sharp - cut - 200.).abs() < 0.1, "{sharp} {cut}");
     assert!((sharp - round - 400. * (1. - PI / 4.)).abs() < 0.3);
-    assert_eq!(area("needle miter"), area("needle bevel"));
+    assert_eq!(area("needle Sharp"), area("needle Cut"));
 }
 
 #[tokio::test]
@@ -538,7 +540,7 @@ async fn every_point_of_a_tube_lies_where_measure_puts_it() {
           const way = d.measure(ways[name].contours[0]), parts = sides(profiles[kind]), angle = roll * PI / 180;
           const turn = ([x, y]) => [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)];
           let off = 0, lean = 0, low = 1, high = 0;
-          for (const { position, normal, u, v, id } of columns(run(sweep, { path: ways[name], profile: profiles[kind], roll, start, end }))) {
+          for (const { position, normal, u, v, id } of columns(run(sweep, { path: ways[name], profile: profiles[kind], rotation: roll, start, end }))) {
             if (id < 0) continue;
             const { position: [x, y], tangent: [tx, ty] } = way.at(v * way.length), part = parts[id], at = part.at(u * part.length);
             const place = ([side, up]) => [-ty * side, tx * side, up], [side, up] = turn(at.position), out = place(turn([at.tangent[1], -at.tangent[0]]));
@@ -568,7 +570,7 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
         r#"
         const smooth = { straight: 0, wave: 0, circle: 0, spiral: 0, pair: 0 };
         const found = [], line = ({ id, u }) => id + " " + u, numbers = ({ position, normal, v }) => [...position, ...normal, 1000 * v];
-        for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["miter"] : ["miter", "round", "bevel"]) {
+        for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["Sharp"] : ["Sharp", "Round", "Cut"]) {
           const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft }, { join })), line), way = d.measure(path.contours[0]);
           for (const [key, points] of whole) whole.set(key, points.map(numbers));
           for (const [start, end] of [[0, 0.07], [0, 0.312], [0, 0.65], [0, 0.999], [0.24, 0.8], [0.5, 1]]) {
@@ -619,7 +621,7 @@ async fn a_closed_path_joins_its_own_end() {
         let inputs = json!({"path":shapes["ways"][way],"profile":shapes["profiles"]["round"]});
         bench.make("sweep", inputs, config)
     };
-    let ring = tube("circle", json!({"divisions":16}));
+    let ring = tube("circle", json!({"curveSteps":16}));
     ring.check("ring", true, false);
     assert_eq!(ring.ids(), [0]);
     let next = |face: &Face, k: usize| face.neighbors[k].unwrap();
@@ -640,10 +642,10 @@ async fn a_closed_path_joins_its_own_end() {
         );
     }
     for (way, join) in [
-        ("frame", "miter"),
-        ("frame", "round"),
-        ("frame", "bevel"),
-        ("early", "miter"),
+        ("frame", "Sharp"),
+        ("frame", "Round"),
+        ("frame", "Cut"),
+        ("early", "Sharp"),
     ] {
         let what = format!("{way} {join}");
         let solid = tube(way, json!({"join":join}));
@@ -680,7 +682,7 @@ async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path()
     for (way, line) in shapes["ways"].as_object().unwrap() {
         let folded = !["uturn", "short", "dot", "soft", "bow", "slit"].contains(&way.as_str());
         turn += 1;
-        for join in ["miter", "round", "bevel"] {
+        for join in ["Sharp", "Round", "Cut"] {
             for profile in ["round", "bar"] {
                 turn += 1;
                 let mut config = match turn % 3 {
@@ -693,7 +695,7 @@ async fn bends_that_are_tighter_than_the_profile_stay_closed_and_near_the_path()
                 let inputs = json!({"path":line,"profile":shapes[profile]});
                 let solid = bench.make("sweep", inputs, config);
                 solid.check(&what, true, folded);
-                let limit = if join == "miter" { 10. } else { 1. };
+                let limit = if join == "Sharp" { 10. } else { 1. };
                 let knots = line["contours"][0]["knots"].as_array().unwrap();
                 let far = |k: usize| {
                     let sizes = knots.iter().map(|knot| {
@@ -721,7 +723,7 @@ async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
         for (const [name, path] of Object.entries({ ...tight, bend: ways.bend, zigzag: ways.zigzag, wave: ways.wave, frame: ways.frame })) {
           if (["scribble", "back", "waves"].includes(name)) continue;
           const [contour] = path.contours, way = d.measure(contour), n = 600, line = Array.from({ length: n + 1 }, (_, i) => way.at(i / n * way.length));
-          const points = columns(run(sweep, { path, profile: profiles.round }, { join: "round" })).map(({ position }) => position);
+          const points = columns(run(sweep, { path, profile: profiles.round }, { join: "Round" })).map(({ position }) => position);
           const low = [0, 1, 2].map(k => min(...points.map(at => at[k])) - 6), high = [0, 1, 2].map(k => max(...points.map(at => at[k])) + 6);
           let inside = 0, outside = 0, faults = 0;
           for (let i = 0; i < 160; i++) {
@@ -848,7 +850,7 @@ async fn faces_and_coordinates_keep_their_identity() {
             assert_eq!(b.position[2], a.position[2].signum() * (depth / 2.) as f32);
         }
     }
-    let fine = plate(json!({"depth":20,"divisions":32}));
+    let fine = plate(json!({"depth":20,"curveSteps":32}));
     assert!(fine.vertices.len() > first.vertices.len());
     assert_eq!(first.ids(), fine.ids());
     for (a, b) in first.faces.iter().zip(&fine.faces) {
@@ -905,7 +907,7 @@ async fn faces_and_coordinates_keep_their_identity() {
 
     let mut rolled = |roll: i32| -> Vec<_> {
         let (way, profile) = (&shapes["ways"]["bend"], &shapes["profiles"]["round"]);
-        let inputs = json!({"path":way,"profile":profile,"roll":roll});
+        let inputs = json!({"path":way,"profile":profile,"rotation":roll});
         let solid = bench.make("sweep", inputs, json!({}));
         let places = solid.vertices.iter().map(|v| bits(v.position));
         places.zip(names(&solid)).collect()
@@ -1093,7 +1095,7 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
         ("extrude", json!({"path":square,"depth":10})),
         (
             "sweep",
-            json!({"path":wave,"profile":round,"roll":0,"start":0,"end":1}),
+            json!({"path":wave,"profile":round,"rotation":0,"start":0,"end":1}),
         ),
     ] {
         for missing in inputs.as_object().unwrap().keys() {
@@ -1143,8 +1145,8 @@ async fn paths_without_an_area_or_a_length_leave_an_empty_surface() {
     }
     for (kind, bad) in [
         ("extrude", json!({"view":[0, 91]})),
-        ("sweep", json!({"join":"Sharp"})),
-        ("sweep", json!({"roll":null})),
+        ("sweep", json!({"join":"Bevel"})),
+        ("sweep", json!({"rotation":null})),
     ] {
         assert!(bench.result(kind, json!({}), bad.clone()).is_err(), "{bad}");
     }
@@ -1315,27 +1317,27 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
     assert_ne!(mesh(&hand), whole);
     let start = hand.place("pullStart").unwrap();
     for (end, roll) in [(0.3, 0.), (0.9, 45.), (0., 0.)] {
-        hand.set(json!({"end":end,"roll":roll,"start":0}));
+        hand.set(json!({"end":end,"rotation":roll,"start":0}));
         assert_eq!(hand.place("pullStart").unwrap(), start);
     }
 
     let mut turn = |config: Value, by: [f64; 2], shift| {
         hand.set(config);
-        hand.drag("turnDie", [0.9, 0.5], by, shift)["roll"].clone()
+        hand.drag("turnDie", [0.9, 0.5], by, shift)["rotation"].clone()
     };
-    assert_eq!(turn(json!({"roll":0}), [-0.4, -0.4], false), 90);
-    assert_eq!(turn(json!({"roll":20.5}), [-0.4, 0.4], false), -69);
-    assert_eq!(turn(json!({"roll":720}), [-0.4, -0.4], false), 810);
-    assert_eq!(turn(json!({"roll":0}), [0., -0.1], true), 15);
+    assert_eq!(turn(json!({"rotation":0}), [-0.4, -0.4], false), 90);
+    assert_eq!(turn(json!({"rotation":20.5}), [-0.4, 0.4], false), -69);
+    assert_eq!(turn(json!({"rotation":720}), [-0.4, -0.4], false), 810);
+    assert_eq!(turn(json!({"rotation":0}), [0., -0.1], true), 15);
 
     for turns in [2., -2.] {
-        hand.set(json!({"roll":0}));
+        hand.set(json!({"rotation":0}));
         let around: Vec<_> = (1..=9)
             .map(|step| f64::from(step) * turns * PI / 4.5)
             .map(|angle| [0.4 * angle.cos() - 0.4, -0.4 * angle.sin()])
             .collect();
         let patch = hand.slide("turnDie", [0.9, 0.5], &around, false);
-        assert_eq!(patch["roll"], 360. * turns);
+        assert_eq!(patch["rotation"], 360. * turns);
     }
 
     let mut inputs = inputs;
@@ -1367,7 +1369,7 @@ async fn both_faces_draw_whatever_arrives() {
           extrude: { ...outlines, saw: saw(700, 200), far, none: path(), line: ways.wave, tiny: d.transform(outlines.plate, [1e-9, 0, 0, 1e-9, 0, 0]) },
           sweep: {
             ...Object.fromEntries(Object.entries(ways).map(([name, path]) => [name, { path, profile: profiles.pipe }])),
-            back: { path: path(d.polyline([[-200, 0], [200, 0], [-78, 0]])), profile: profiles.ribbon, roll: 90 },
+            back: { path: path(d.polyline([[-200, 0], [200, 0], [-78, 0]])), profile: profiles.ribbon, rotation: 90 },
             eight: { path: ways.wave, profile: d.transform(outlines.curl, [0.2, 0, 0, 0.2, 0, 0]) },
             saw: { path: ways.circle, profile: saw(300, 60) }, dense: { path: saw(450, 200), profile: profiles.pipe },
             comb: { path: ways.circle, profile: path(d.polyline([...Array.from({ length: 80 }, (_, i) => [2 * i - 80, i % 2 ? 100 : -60]), [80, -100], [-80, -100]], true)) },
@@ -1488,7 +1490,7 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
     let mut read = |name: &str| -> Value {
         let graph: Graph = serde_json::from_value(json!({
             "nodes": [
-                {"id": "model", "kind": "model", "config": {"path": folder.path().join(name)}},
+                {"id": "model", "kind": "model", "config": {"file": folder.path().join(name)}},
                 {"id": "parts", "kind": "parts"},
             ],
             "connections": [{"from": {"node": "model", "port": "objects"}, "to": {"node": "parts", "port": "objects"}}],
@@ -1593,14 +1595,14 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
     let mut parts = |looped: bool| -> Value {
         let graph: Graph = serde_json::from_value(json!({
             "nodes": [
-                {"id": "model", "kind": "model", "config": {"path": path}},
+                {"id": "model", "kind": "model", "config": {"file": path}},
                 {"id": "time", "kind": "time"},
                 {"id": "animation", "kind": "animation", "config": {"loop": looped}},
                 {"id": "parts", "kind": "parts"},
             ],
             "connections": [
                 {"from": {"node": "model", "port": "objects"}, "to": {"node": "animation", "port": "objects"}},
-                {"from": {"node": "time", "port": "time"}, "to": {"node": "animation", "port": "position"}},
+                {"from": {"node": "time", "port": "time"}, "to": {"node": "animation", "port": "time"}},
                 {"from": {"node": "animation", "port": "objects"}, "to": {"node": "parts", "port": "objects"}},
             ],
         }))

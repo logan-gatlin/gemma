@@ -1,0 +1,52 @@
+{
+  "main": "join",
+  "node": "Join Text",
+  "about": "Replace every place of one text with another. Write the old one in Split Text, the new one in Join Text",
+  "tags": [
+    "find and replace",
+    "substitute",
+    "swap",
+    "change words",
+    "remove",
+    "string"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "join",
+          "kind": "@gemma/basics#join-text",
+          "config": {
+            "mark": "new"
+          }
+        },
+        {
+          "id": "split",
+          "kind": "@gemma/basics#split-text",
+          "config": {
+            "at": "Mark",
+            "mark": "old"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "split",
+            "port": "parts"
+          },
+          "to": {
+            "node": "join",
+            "port": "parts"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "join": [0, 0],
+        "split": [-440, 0]
+      }
+    }
+  }
+}

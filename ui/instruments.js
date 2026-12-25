@@ -268,7 +268,7 @@ const instruments = (() => {
   }
   const slideFader = (at, { dx, shift }) => clamp(at + dx * track.width / track.w * (shift ? 0.1 : 1));
 
-  const edge = 10, grounds = {
+  const edge = paneEdge, grounds = {
     glass: { cut: well, ink: mint, quiet: low, axes: axisGlow, marks: ["#48605e", low], needle: mint },
     paper: { cut: slip, ink, quiet: legend, axes: axisInk, marks: ["#aca892", "#47463c"], needle: "#d83a26" },
   };
@@ -325,7 +325,7 @@ const instruments = (() => {
     const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, hint, press } = look;
     const typed = hint !== undefined, shown = value ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
     const ground = grounds[live ? "glass" : "paper"], color = value == null && note ? low : inkOf(value, live);
-    const long = labelSize * prints.measure(label), above = width >= fieldSize.width && long > width / 2 - edge, tag = above ? 0 : Math.min(long, width / 2 - edge);
+    const tag = Math.min(labelWidth(label), labelRoom(width));
     const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - (press && field ? 34 : edge);
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
     const { children: layers = [], ...face } = gp.canvas(({ draw }) => {
@@ -348,7 +348,7 @@ const instruments = (() => {
         drag: { ...ui.slide(field.binding, { min: span[0], max: span[1], step: field.rules.step ?? (look.format === "integer" ? 1 : (span[1] - span[0]) / 100) }), path: field.path },
       });
     }
-    return { type: "surface", width, height, grow: true, ...(above && { label }), ...(look.unused && { unused: true }), root: { ...face, ...text, children } };
+    return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...face, ...text, children } };
   }
   function ledger(edits, width, height, { strip, rules, paint }) {
     const touched = "#292e3212", sheet = face(width, height, p => {
@@ -381,10 +381,6 @@ const instruments = (() => {
     return face(width, height, ({ cross }) => cross(width / 2, height / 2, legend))
       .size(width, height).rounded(3).hover({ bg: "#292e3212" }).cursor("pointer").onPress(press);
   }
-  function bank(binding, options, { label, labels = options[0] === false ? ["Off", "On"] : options, color = amber, width, value, locked = false } = {}) {
-    const strip = { options, labels, color, wrap: false, ...(label && { label }), ...(width && { width }) };
-    return binding?.type === "action" ? select({ ...strip, action: binding, locked }, value, locked) : ui.select(binding, strip);
-  }
   function springKeys(keys, { width = fieldSize.width, height = 34 } = {}) {
     const bed = gp.row().sizeFull().padding(keyPadding).gap(1).rounded(keyBedRadius).bg("#202628").overflowHidden();
     for (const [action, label, locked] of keys) {
@@ -402,46 +398,9 @@ const instruments = (() => {
     }
     return ui.fill({ width, height }, bed);
   }
-  function sheets(context, binding, groups, { width = fieldSize.width, columns = 2, color = amber } = {}) {
-    const caption = groups[0].label ? 21 : 0, pitch = 27, rows = Math.max(...groups.map(({ options }) => Math.ceil(options.length / columns)));
-    const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, cell = (bed - 2 * keyPadding) / columns;
-    const height = caption + rows * pitch + 2 * keyPadding, left = i => i * (bed + spacing.normal);
-    const driven = context.ports[binding]?.connected ?? false, value = sample(context, binding);
-    const board = gp.div().sizeFull().relative().child(face(width, height, ({ draw, path }) => {
-      groups.forEach(({ options }, g) => {
-        const x = left(g), y = caption, h = height - caption, inner = corners.control;
-        draw.rect(x, y, bed, h, { radius: keyBedRadius, fill: "#202628" });
-        plate(draw, x + keyPadding, y + keyPadding, bed - 2 * keyPadding, h - 2 * keyPadding, inner, driven);
-        let rules = "";
-        for (let i = 0; i < options.length; i++) {
-          const cx = x + keyPadding + (i % columns) * cell, cy = y + keyPadding + Math.floor(i / columns) * pitch;
-          if (i % columns) rules += `M${cx} ${cy + 7}v${pitch - 14}`;
-          if (i >= columns) rules += `M${cx + 9} ${cy}h${cell - 18}`;
-        }
-        path(rules, driven ? dim : "#8c897780", 1);
-      });
-    }).absolute().inset(0));
-    let frame = null;
-    groups.forEach(({ label, options }, g) => {
-      if (label) board.child(gp.row().absolute().left(left(g)).top(0).size(bed, 16).justifyCenter()
-        .child(gp.text(label).truncate().fontSize(13).weight(600).color(legend)));
-      options.forEach(([name, print], i) => {
-        const x = left(g) + keyPadding + (i % columns) * cell, y = caption + keyPadding + Math.floor(i / columns) * pitch;
-        if (name === value) frame = [x, y];
-        board.child(gp.row().absolute().left(x).top(y).size(cell, pitch).justifyCenter()
-          .cursor("pointer").hover({ bg: gp.fade(amber, 0.2) }).onPress(ui.set(binding, name))
-          .child(gp.text(print).fontSize(13).weight(600).color(!driven ? ink : name === value ? mint : low)));
-      });
-    });
-    if (frame) board.child(gp.div().absolute()
-      .left(travel(binding + ".x", frame[0])).top(travel(binding + ".y", frame[1])).size(cell, pitch)
-      .child(choiceFrame(color, driven)));
-    const plates = ui.fixed(width, height, board);
-    return context.ports[binding] ? ui.ports(plates, { input: binding, at: (caption + height) / 2 / height }) : plates;
-  }
 
   return Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, magnifier, colorHex: hexColor,
-    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, bank, springKeys, sendLamp, sheets, fader, slideFader, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
+    face, painted, portCap, screen, pane, inkOf, inlay, ledger, mount, formatNumber, encoder, addInput, crossKey, springKeys, sendLamp, fader, slideFader, gauge, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, opacityFace: colors.opacity, opacityAt: colors.slide, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, ...pictures(), ...reels(), ...pianos(), ...prints,
   });
 })();

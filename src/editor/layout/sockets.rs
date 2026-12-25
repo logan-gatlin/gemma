@@ -69,18 +69,17 @@ impl Sockets {
         };
         let mut widget = widget;
         while let Widget::Ports {
-            input,
-            output,
-            at,
+            ends,
             widget: child,
-            ..
         } = widget
         {
-            add(
-                input.as_deref(),
-                output.as_deref(),
-                at.map_or(Line::Control, Line::Fraction),
-            );
+            for end in ends {
+                add(
+                    end.input.as_deref(),
+                    end.output.as_deref(),
+                    end.at.map_or(Line::Control, Line::Fraction),
+                );
+            }
             widget = child;
         }
         if let Widget::Surface(s) = widget {

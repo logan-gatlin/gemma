@@ -3,8 +3,9 @@ import { bounds as pathBounds, path, transform as moved } from "./knots.js";
 import { dash, outline } from "./stroke.js";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
+export const caps = ["Flat", "Round", "Square"], joins = ["Sharp", "Round", "Cut"];
 const paint = union(vector(4), struct({
-  gradient: choice("linear", "radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
+  gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(vector(5)),
 }, "gradient"));
 const type = struct({
   layers: array(struct({
@@ -12,7 +13,7 @@ const type = struct({
     fill: optional(paint),
     stroke: optional(struct({
       paint, width: number(), offset: number(), dash: array(number()),
-      cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"),
+      cap: choice(...caps), join: choice(...joins),
     })),
   })),
 }, "drawing");
@@ -41,7 +42,7 @@ function repaint(paint, matrix) {
   const [a, b, c, d, e, f] = matrix;
   const at = ([x, y]) => [a * x + c * y + e, b * x + d * y + f];
   const from = at(paint.from), [ux, uy] = [paint.to[0] - paint.from[0], paint.to[1] - paint.from[1]];
-  if (paint.gradient === "radial") {
+  if (paint.gradient === "Radial") {
     const scale = sqrt(abs(a * d - b * c)), length = hypot(a * ux + c * uy, b * ux + d * uy);
     const reach = length ? scale * hypot(ux, uy) / length : 0;
     return { ...paint, from, to: [from[0] + (a * ux + c * uy) * reach, from[1] + (b * ux + d * uy) * reach] };
@@ -73,7 +74,7 @@ export function transform(value, matrix) {
   };
 }
 
-const reach = { butt: 0, round: 1, square: Math.SQRT2 };
+const reach = { Flat: 0, Round: 1, Square: Math.SQRT2 };
 
 export function bounds(value) {
   if (value.contours) return pathBounds(value);
@@ -197,6 +198,7 @@ export function recall(path) {
   };
 }
 
+const svg = { Flat: "butt", Round: "round", Square: "square", Sharp: "miter", Cut: "bevel" };
 const channel = n => round(255 * max(0, min(1, n)));
 const color = paint => `rgb(${channel(paint[0])},${channel(paint[1])},${channel(paint[2])})`;
 
@@ -213,7 +215,7 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
         return [at, ...(k ? colorAt(paint.stops, at) : fades && !stop[4] ? [...next.slice(1, 4), 0] : stop.slice(1))];
       });
     }).map(([at, ...c]) => `<stop offset="${at}" stop-color="${color(c)}" stop-opacity="${c[3]}"/>`).join("");
-    const kind = paint.gradient, r = hypot(x2 - x1, y2 - y1);
+    const kind = paint.gradient.toLowerCase(), r = hypot(x2 - x1, y2 - y1);
     defs.push(`<${kind}Gradient id="${key}" gradientUnits="userSpaceOnUse" ${kind === "radial"
       ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);
     return `${name}="url(#${key})"`;
@@ -237,7 +239,7 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
       const long = typeof line === "string";
       const shape = long ? line : see(`outline ${pen} ${cut}`, () => data(outline(line, { width, cap, join }, 0.1 / scale), digits));
       if (long) text += `<path d="${shape}" fill="none" ${use(stroke.paint, "stroke")} stroke-width="${width}"` +
-        ` stroke-linecap="${cap}" stroke-linejoin="${join}" stroke-miterlimit="10"/>`;
+        ` stroke-linecap="${svg[cap]}" stroke-linejoin="${svg[join]}" stroke-miterlimit="10"/>`;
       else if (shape) text += `<path d="${shape}" ${use(stroke.paint, "fill")}/>`;
     }
     return text;

@@ -219,9 +219,9 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "one.value > sum.in0",
             "later.value > sum.in1",
             "sum.total > later.value",
-            "clock.value > high.a",
+            "clock.elapsed > high.a",
             "one.value > high.b",
-            "high.value > count.count",
+            "high.result > count.signal",
         ],
         json!([]),
     );
@@ -234,10 +234,10 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "g/in.back > sum.in1",
             "sum.total > g/out.total",
             "g.total > later.value",
-            "clock.value > g.time",
+            "clock.elapsed > g.time",
             "g/in.time > high.a",
             "g/in.one > high.b",
-            "high.value > count.count",
+            "high.result > count.signal",
         ],
         json!([{"id": "g", "name": "G", "members": ["sum", "high", "count"],
             "inputs": ["one", "back", "time"], "outputs": ["total"]}]),
@@ -260,7 +260,7 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
         assert_eq!(live.results(), plain.results(), "at {at} ms");
         live.update(graph).unwrap();
     }
-    assert_eq!(live.results()["count"]["value"], 1);
+    assert_eq!(live.results()["count"]["total"], 1);
     assert!(live.results()["sum"]["total"].as_f64().unwrap() > 400.);
 }
 

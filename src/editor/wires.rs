@@ -454,12 +454,12 @@ impl WirePath {
         length / self.scale
     }
 
-    fn trail(&self, covers: &[(&WirePath, lyon_geom::Box2D<f32>)]) -> Trail {
+    fn trail(&self, covers: &[Rc<Self>]) -> Trail {
         let own = self.bounds();
         let mut hidden = vec![];
         let mut over = vec![];
-        for (cover, area) in covers.iter().filter(|(_, area)| area.intersects(&own)) {
-            let radius = cover.shade();
+        for cover in covers {
+            let (radius, area) = (cover.shade(), cover.area());
             over.clear();
             cover.segments(|line| {
                 let area = line.bounding_box().inflate(radius, radius);
@@ -506,8 +506,8 @@ impl WirePath {
         }
     }
 
-    fn cover(&self) -> (&Self, lyon_geom::Box2D<f32>) {
-        (self, self.bounds().inflate(self.shade(), self.shade()))
+    fn area(&self) -> lyon_geom::Box2D<f32> {
+        self.bounds().inflate(self.shade(), self.shade())
     }
 
     fn shade(&self) -> f32 {
@@ -597,6 +597,15 @@ pub(super) struct Trail {
     layers: f32,
 }
 
+impl Trail {
+    const NONE: Self = Self {
+        points: vec![],
+        step: 1.,
+        width: 0.,
+        layers: 1.,
+    };
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Route {
     from: Pos,
@@ -633,7 +642,7 @@ impl Routes {
 #[derive(Default)]
 pub(super) struct Lights {
     routes: Vec<(Rc<WirePath>, bool)>,
-    trails: Vec<Rc<Trail>>,
+    trails: Vec<(Vec<Rc<WirePath>>, Rc<Trail>)>,
 }
 
 impl Lights {
@@ -646,27 +655,37 @@ impl Lights {
         if known && pairs.all(|((path, lit), new)| Rc::ptr_eq(path, new.0) && *lit == new.1) {
             return;
         }
-        let covers: Vec<_> = routes.clone().map(|(path, _)| path.cover()).collect();
-        self.trails = (1..)
-            .zip(routes.clone())
-            .map(|(above, (path, lit))| {
-                Rc::new(if lit {
-                    path.trail(&covers[above..])
-                } else {
-                    Trail {
-                        points: vec![],
-                        step: 1.,
-                        width: 0.,
-                        layers: 1.,
-                    }
-                })
-            })
+        let old = std::mem::take(&mut self.routes).into_iter();
+        let old = old.zip(std::mem::take(&mut self.trails));
+        let mut old: HashMap<_, _> = old
+            .filter(|((_, lit), _)| *lit)
+            .map(|((path, _), trail)| (Rc::as_ptr(&path), (path, trail)))
             .collect();
-        self.routes = routes.map(|(path, lit)| (path.clone(), lit)).collect();
+        let covers = routes.clone().map(|(path, _)| (path, path.area()));
+        let covers: Vec<_> = covers.collect();
+        for (above, (path, lit)) in (1..).zip(routes) {
+            let mut over = vec![];
+            if lit {
+                let own = path.bounds();
+                let near = covers[above..].iter();
+                let near = near.filter(|(_, area)| area.intersects(&own));
+                over.extend(near.map(|(cover, _)| Rc::clone(cover)));
+            }
+            let kept = old.remove(&Rc::as_ptr(path)).filter(|(_, (before, _))| {
+                before.len() == over.len()
+                    && before.iter().zip(&over).all(|(a, b)| Rc::ptr_eq(a, b))
+            });
+            let trail = kept.map_or_else(
+                || Rc::new(if lit { path.trail(&over) } else { Trail::NONE }),
+                |(_, (_, trail))| trail,
+            );
+            self.trails.push((over, trail));
+            self.routes.push((path.clone(), lit));
+        }
     }
 
     pub fn along(&self, wire: usize) -> Rc<Trail> {
-        self.trails[wire].clone()
+        self.trails[wire].1.clone()
     }
 }
 
@@ -799,14 +818,16 @@ impl Editor {
 
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {
         let radius = 4. + cable::RADIUS * self.camera.scale();
+        let at = self.camera.unproject(pointer);
         let pointer = pointer - self.camera.pan;
-        self.worker
-            .snapshot
-            .graph
-            .connections
+        let connections = &self.worker.snapshot.graph.connections;
+        self.plan()
+            .cables
             .iter()
             .rev()
-            .filter(|wire| self.here(&wire.to.node) && !self.lifted(wire))
+            .filter(|cable| cable.reach.dilate(Plan::MARGIN).contains(&at))
+            .map(|cable| &connections[cable.wire])
+            .filter(|wire| !self.lifted(wire))
             .filter_map(|wire| {
                 self.wire_path(wire)
                     .hit_distance(pointer, radius)
@@ -861,6 +882,13 @@ mod tests {
             let head = cable::Head::straight(pos(x, y));
             let path = WirePath::to_head(source, head, lane, 1.);
             check_tangents(&path, source, head.shoulder);
+            let lane = point(px(0.), lane.unwrap_or_default());
+            let ends = Bounds::from_corners(
+                source.min(&head.shoulder).min(&lane),
+                source.max(&head.shoulder).max(&lane),
+            );
+            let around = ends.dilate(Plan::MARGIN * 0.5);
+            assert!(path.points.iter().all(|at| around.contains(&(*at).into())));
             for (angle, sign) in [(path.outlet, out_sign), (path.plug, in_sign)] {
                 if sign == 0. {
                     assert_eq!(angle, 0.);
@@ -1123,8 +1151,8 @@ mod tests {
             WirePath::new(pos(90., 160.), pos(260., -40.), None, 1.),
             WirePath::new(pos(300., 60.), pos(150., 80.), Some(px(20.)), 1.).raised(1.),
         ];
-        let covers = over.each_ref().map(WirePath::cover);
-        let (seen, trail) = (under.trail(&[]), under.trail(&covers));
+        let over = over.map(Rc::new);
+        let (seen, trail) = (under.trail(&[]), under.trail(&over));
         for (at, shown) in seen.points.iter().zip(&trail.points) {
             let distance = |path: &WirePath| path.hit_distance(at.unwrap(), 1000.).unwrap();
             let clear = over.iter().map(|path| distance(path) - path.shade());

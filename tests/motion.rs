@@ -63,7 +63,7 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
             .execute(
                 "stagger",
                 &values(json!({})),
-                &values(json!({"elapsed":elapsed,"elements":[1, 1, 1, 1, 1]})),
+                &values(json!({"time":elapsed,"list":[1, 1, 1, 1, 1]})),
             )
             .unwrap()
     };
@@ -74,7 +74,7 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
             .map(|i| clamp((elapsed - 40. * f64::from(i)) / 300.))
             .collect();
         close(&out["progress"], &expected);
-        assert!((out["total"].as_f64().unwrap() - 0.46).abs() < 1e-12);
+        assert!((out["totalDuration"].as_f64().unwrap() - 0.46).abs() < 1e-12);
     }
     assert_eq!(at(0.)["progress"], json!([0, 0, 0, 0, 0]));
     assert_eq!(at(0.46)["progress"], json!([1, 1, 1, 1, 1]));
@@ -86,16 +86,16 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
 async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
     let mut engine = library(&["stagger"]).await;
     let mut starts = |settings: Value, count: usize| {
-        let mut config = values(json!({"offset":100,"duration":100}));
+        let mut config = values(json!({"delay":100,"duration":100}));
         config.extend(values(settings));
-        let mut inputs = values(json!({"elapsed":0,"elements":vec![0; count]}));
+        let mut inputs = values(json!({"time":0,"list":vec![0; count]}));
         let total = {
             let out = engine.execute("stagger", &config, &inputs).unwrap();
-            out["total"].as_f64().unwrap()
+            out["totalDuration"].as_f64().unwrap()
         };
         let mut delays = vec![f64::NAN; 0];
         for tick in 0..=(total / 10.) as i32 {
-            inputs.insert("elapsed".into(), json!(tick * 10));
+            inputs.insert("time".into(), json!(tick * 10));
             let out = engine.execute("stagger", &config, &inputs).unwrap();
             let progress: Vec<f64> = serde_json::from_value(out["progress"].clone()).unwrap();
             delays.resize(progress.len(), f64::NAN);
@@ -115,12 +115,12 @@ async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
         (from("Center"), vec![200., 100., 0., 100., 200.]),
         (from("Edges"), vec![0., 100., 100., 0.]),
         (from("Edges"), vec![0., 100., 200., 100., 0.]),
-        (json!({"offset":-100}), vec![400., 300., 200., 100., 0.]),
+        (json!({"delay":-100}), vec![400., 300., 200., 100., 0.]),
         (
-            json!({"offset":-100,"from":"Center"}),
+            json!({"delay":-100,"from":"Center"}),
             vec![0., 100., 200., 100., 0.],
         ),
-        (json!({"offset":0}), vec![0., 0., 0.]),
+        (json!({"delay":0}), vec![0., 0., 0.]),
         (from("First"), vec![0.]),
         (from("Center"), vec![0.]),
     ] {
@@ -140,19 +140,19 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
         let out = engine
             .execute("stagger", &values(config), &values(inputs))
             .unwrap();
-        json!([out["progress"], out["total"]])
+        json!([out["progress"], out["totalDuration"]])
     };
     for from in ["First", "Center", "Edges", "Last"] {
         for by in ["Order", "Distance"] {
             let config = json!({"by":by,"from":from});
-            assert_eq!(run(config.clone(), json!({"elements":[]})), json!([[], 0]));
+            assert_eq!(run(config.clone(), json!({"list":[]})), json!([[], 0]));
             assert_eq!(
-                run(config, json!({"elements":[[3, 4]],"elapsed":0.15})),
+                run(config, json!({"list":[[3, 4]],"time":0.15})),
                 json!([[0.5], 0.3])
             );
         }
     }
-    let row = |count: usize| json!({"elements":vec![1; count]});
+    let row = |count: usize| json!({"list":vec![1; count]});
     for duration in [0, -50] {
         for (elapsed, on) in [
             (-0.001, [0, 0, 0]),
@@ -162,29 +162,27 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
             (0.08, [1, 1, 1]),
         ] {
             let mut inputs = row(3);
-            inputs["elapsed"] = json!(elapsed);
+            inputs["time"] = json!(elapsed);
             let config = json!({"duration":duration});
             assert_eq!(run(config, inputs), json!([on, 0.08]));
         }
     }
     assert_eq!(run(json!({}), json!({})), json!([null, null]));
     for (key, total) in [
-        ("elapsed", json!(0.16 + 0.3)),
-        ("offset", Value::Null),
+        ("time", json!(0.16 + 0.3)),
+        ("delay", Value::Null),
         ("duration", Value::Null),
-        ("by", Value::Null),
-        ("from", Value::Null),
     ] {
         let mut inputs = row(5);
         inputs[key] = Value::Null;
         assert_eq!(run(json!({}), inputs), json!([null, total]), "{key}");
     }
-    assert_eq!(run(json!({"offset":1e308}), row(5)), json!([null, null]));
-    for offset in [0.1, 0.7, 33.3, 1e-9] {
+    assert_eq!(run(json!({"delay":1e308}), row(5)), json!([null, null]));
+    for delay in [0.1, 0.7, 33.3, 1e-9] {
         for duration in [0.1, 0.3, 16.7] {
-            let settings = json!({"offset":offset,"duration":duration});
+            let settings = json!({"delay":delay,"duration":duration});
             let mut inputs = row(7);
-            inputs["elapsed"] = run(settings.clone(), inputs.clone())[1].clone();
+            inputs["time"] = run(settings.clone(), inputs.clone())[1].clone();
             assert_eq!(run(settings, inputs)[0], json!([1, 1, 1, 1, 1, 1, 1]));
         }
     }
@@ -194,12 +192,12 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
 async fn distance_uses_points_numbers_and_records_and_order_can_group() {
     let mut engine = library(&["stagger"]).await;
     let mut run = |config: Value, elements: Value| {
-        let mut settings = values(json!({"by":"Distance","offset":100,"duration":100}));
+        let mut settings = values(json!({"by":"Distance","delay":100,"duration":100}));
         settings.extend(values(config));
-        let elapsed = settings.swap_remove("elapsed");
-        let inputs = values(json!({"elapsed":elapsed,"elements":elements}));
+        let elapsed = settings.swap_remove("time");
+        let inputs = values(json!({"time":elapsed,"list":elements}));
         let out = engine.execute("stagger", &settings, &inputs).unwrap();
-        (out["progress"].clone(), out["total"].clone())
+        (out["progress"].clone(), out["totalDuration"].clone())
     };
     let grid: Vec<_> = (0..25)
         .map(|i| [f64::from(i % 5) - 2., f64::from(i / 5) - 2.])
@@ -209,7 +207,7 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
             .iter()
             .map(|[x, y]| clamp((elapsed - 100. * x.hypot(*y)) / 100.))
             .collect();
-        let settings = json!({"from":"Center","elapsed":elapsed});
+        let settings = json!({"from":"Center","time":elapsed});
         let (progress, total) = run(settings.clone(), json!(grid));
         close(&progress, &expected);
         assert!((total.as_f64().unwrap() - 100. * (8f64.sqrt() + 1.)).abs() < 1e-9);
@@ -219,11 +217,11 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
             .collect();
         close(&run(settings, json!(boxes)).0, &expected);
     }
-    let at = |from: &str| json!({"from":from,"elapsed":150});
+    let at = |from: &str| json!({"from":from,"time":150});
     assert_eq!(run(at("First"), json!([2, 3, 2.5])).0, json!([1, 0.5, 1]));
     assert_eq!(run(at("Last"), json!([2, 3, 2])).0, json!([1, 0.5, 1]));
     let (progress, total) = run(
-        json!({"from":"Center","elapsed":0.001}),
+        json!({"from":"Center","time":0.001}),
         json!([
             [0, 0],
             [1, 0],
@@ -248,7 +246,7 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
     assert!(total.as_f64().unwrap() > 100.);
     let word = |order: f64| json!({"order":order,"char":"a"});
     let words = json!([word(0.), word(0.), word(1.), word(1.), word(2.)]);
-    let by_order = |elapsed: u32| json!({"by":"Order","elapsed":elapsed});
+    let by_order = |elapsed: u32| json!({"by":"Order","time":elapsed});
     assert_eq!(run(by_order(150), words).0, json!([1, 1, 0.5, 0.5, 0]));
     assert_eq!(run(by_order(150), json!([9, 9, 9])).0, json!([1, 0.5, 0]));
     for (config, elements) in [
@@ -265,10 +263,10 @@ async fn distance_uses_points_numbers_and_records_and_order_can_group() {
 async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
     let mut engine = library(&["falloff"]).await;
     let mut run = |config: Value, places: Value| {
-        let mut settings = values(json!({"reach":1,"soft":2}));
+        let mut settings = values(json!({"reach":1,"softness":2}));
         settings.extend(values(config));
         let mut weigh = |place: &Value| {
-            let inputs = values(json!({"element":place}));
+            let inputs = values(json!({"place":place}));
             engine.execute("falloff", &settings, &inputs).unwrap()["weight"].clone()
         };
         places
@@ -294,7 +292,7 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         &[0., 0.5, 1., 0.75, 0.5, 0., 0.],
     );
     for soft in [0, -1] {
-        let hard = json!({"soft":soft});
+        let hard = json!({"softness":soft});
         close(&run(hard, row.clone()), &[1., 1., 1., 0., 0., 0., 0.]);
     }
     let unborn = json!({"shape":"Circle","reach":-1});
@@ -303,13 +301,13 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
         &[0.5, 0.25, 0.],
     );
     let corners = json!([[0, 1], [0, 1.000001], [-7, 1], [0, -3], [0, 3]]);
-    let up = run(json!({"angle":90,"soft":0}), corners.clone());
+    let up = run(json!({"rotation":90,"softness":0}), corners.clone());
     assert_eq!(up, json!([1, 0, 1, 1, 0]));
-    let down = run(json!({"angle":-90,"soft":0,"reach":-1}), corners);
+    let down = run(json!({"rotation":-90,"softness":0,"reach":-1}), corners);
     assert_eq!(down, json!([1, 1, 1, 0, 1]));
     let half = 0.5f64.sqrt();
     close(
-        &run(json!({"angle":45}), json!([[1, 1], [2, 0], [2, 2]])),
+        &run(json!({"rotation":45}), json!([[1, 1], [2, 0], [2, 2]])),
         &[
             1. - (2. * half - 1.) / 2.,
             1. - (2. * half - 1.) / 2.,
@@ -342,15 +340,15 @@ async fn a_falloff_measures_from_lines_planes_circles_and_spheres() {
 async fn a_falloff_without_a_needed_value_is_silent() {
     let mut engine = library(&["falloff"]).await;
     let mut run = |shape: &str, missing: Value| {
-        let mut inputs = values(json!({"element":[1, 0]}));
+        let mut inputs = values(json!({"place":[1, 0]}));
         inputs.extend(values(missing));
         let config = values(json!({"shape":shape}));
         engine.execute("falloff", &config, &inputs).unwrap()["weight"].clone()
     };
-    for key in ["element", "center", "reach", "soft", "shape", "mode"] {
+    for key in ["place", "center", "reach", "softness"] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null, "{key}");
     }
-    for key in ["angle", "tilt"] {
+    for key in ["rotation", "tilt"] {
         assert_eq!(run("Line", json!({(key):null})), Value::Null);
         assert_eq!(run("Circle", json!({(key):null})), json!(1));
     }
@@ -358,8 +356,8 @@ async fn a_falloff_without_a_needed_value_is_silent() {
 
 #[tokio::test]
 async fn a_pulse_keeps_its_place_when_the_rate_changes() {
-    let engine = library(&["pulse"]).await;
-    let mut graph = graph(json!([{"id":"p","kind":"pulse"}]), &[]);
+    let engine = library(&["oscillator"]).await;
+    let mut graph = graph(json!([{"id":"p","kind":"oscillator"}]), &[]);
     graph.simulation_hz = 1000;
     let mut live = engine.live(&graph).unwrap();
     let mut look = |rate: Value, ms: u64| {
@@ -399,7 +397,7 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
         live.refresh_at(&["t".into()], Duration::from_millis(ms + 1))
             .unwrap();
         assert!(live.errors().is_empty(), "{:?}", live.errors());
-        ["beat", "bar", "length"].map(|port| live.results()["t"][port].as_f64().unwrap())
+        ["beat", "bar", "beatDuration"].map(|port| live.results()["t"][port].as_f64().unwrap())
     };
     for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
         act(&mut graph, ms, "tap", json!({}));

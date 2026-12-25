@@ -77,7 +77,7 @@ export function field(input) {
   return { ...input, options };
 }
 
-function read(code, { rules, tools, results, place, most }) {
+function read(code, { rules, tools, results, place, most, lacks }) {
   const inputs = [], outputs = [], starts = new Map();
   let fault = null, spot, title;
   const blame = (words, line, at) => {
@@ -115,7 +115,8 @@ function read(code, { rules, tools, results, place, most }) {
     const { input, rest } = line, i = bound.indexOf(input);
     return (i < 0 ? "" : place(i, pictures.length, arrays.length) + " ") + input.text + rest;
   }).join("\n");
-  const settings = inputs.filter(input => !bound.includes(input));
+  const settings = inputs.filter(input => !bound.includes(input)), lack = lacks?.(body, inputs);
+  if (lack) blame(lack.text, lack.line, lack.place);
   const initialize = [...settings.map(({ name, type }) => `${name} = ${types[type].set?.(name) ?? "settings." + name};`),
     ...arrays.map(({ name }) => `${name}Count = i32(settings.${name}Count);`)].join(" ") + " ";
   return {
@@ -133,8 +134,8 @@ const colors = [["toScreen(color)", "Its screen colors, from 0 to 1"], ["toLight
 const paints = `fn toScreen(color: vec4f) -> vec4f { return vec4f(displayRGB(color.rgb / max(color.a, 1e-5)), color.a); }
 fn toLight(color: vec4f) -> vec4f { return vec4f(linearRGB(color.rgb) * color.a, color.a); }`;
 
-export function language({ taken, tools, results, hint, words, place, most = { pictures: 16, lists: 8 } }) {
-  const known = new Map(), setup = { rules: rulesOf(taken, results), tools: tools + "\n" + paints, results, place, most };
+export function language({ taken, tools, results, hint, words, place, most = { pictures: 16, lists: 8 }, lacks }) {
+  const known = new Map(), setup = { rules: rulesOf(taken, results), tools: tools + "\n" + paints, results, place, most, lacks };
   const help = [...heads, ...results ? [["output glow: picture;", "One more output"]] : [], ...kinds, ...words, ...colors];
   function program(code) {
     if (known.size === 64 && !known.has(code)) known.delete(known.keys().next().value);
@@ -188,7 +189,7 @@ export function row(context, { name, type, value: start, options, parts = types[
     const { value } = port;
     return ui.readout(type in lists ? value && String(value.length) : instruments.extent(value, type in levels) ?? start?.toString());
   }
-  if (type === "bool") return instruments.bank(name, [false, true]);
+  if (type === "bool") return ui.select(name);
   if (type === "color") return instruments.colorField(context, name, { width: 264 });
   return parts ? ui.row(parts.map((label, i) => ui.number(name, { ...options, path: [i], label })), { gap: "joined" }) : ui.number(name, options);
 }

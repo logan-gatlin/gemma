@@ -10,8 +10,9 @@ function laid(list, shape) {
 }
 
 function wagon({ draw }, x, y, w, h, color) {
+  const rim = Math.min(0.7, w / 4);
   draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });
-  draw.rect(x + 0.7, y - h / 2 + 0.7, w - 1.4, h - 1.4, { radius: 3.4, fill: gp.linear(instruments.tint(color, 0.2), instruments.tint(color, -0.25)) });
+  draw.rect(x + rim, y - h / 2 + 0.7, w - 2 * rim, h - 1.4, { radius: 3.4, fill: gp.linear(instruments.tint(color, 0.2), instruments.tint(color, -0.25)) });
 }
 
 function goodsOn(list, x, y, room, height, wide) {
@@ -35,15 +36,15 @@ function face(lists, kind) {
   });
   const cars = lists.map((list, i) => ({ list, color: jackets[i % jackets.length] })).filter(({ list }) => list?.length);
   if (ready && cars.length) {
-    const room = width - 12 - (cars.length - 1) * 7, least = Math.min(18, room / cars.length), spare = room - least * cars.length;
+    const gap = Math.min(7, 80 / cars.length), room = width - 12 - (cars.length - 1) * gap, least = Math.min(18, room / cars.length), spare = room - least * cars.length;
     const wide = Math.min(chip, (room - cars.length * 6) / total - 4);
     let x = 6;
     cars.forEach(({ list, color }, i) => {
       const w = wide >= 0.5 * chip ? list.length * (wide + 4) + 4 : least + spare * list.length / total;
-      wagons.push([x, end, w, 30, color, i]);
+      wagons.push([x, end, w, 30, color, i && gap]);
       if (wide >= 0.5 * chip) labels.push(...goodsOn(list, x + 4, end, w, 22, wide).labels);
       else if (w > 8 + 7.5 * String(list.length).length) notes.push([x + w / 2, end + 4.5, String(list.length), "#ffffff"]);
-      x += w + 7;
+      x += w + gap;
     });
   }
   return [tray(width, height, labels, kind, p => {
@@ -51,7 +52,7 @@ function face(lists, kind) {
     p.draw.rect(1, height - strip, width - 2, strip - 1, { fill: "#141b1e" });
     p.rod(3, end + 17, width - 3, end + 17, 3);
     for (const [x, y, w, h, color, coupled] of wagons) {
-      if (coupled) p.rod(x - 8, y + 6, x + 1, y + 6, 4, "brass");
+      if (coupled) p.rod(x - coupled - 1, y + 6, x + 1, y + 6, 4, "brass");
       wagon(p, x, y, w, h, color);
     }
     for (const [x, y, text, color, align = "middle"] of notes) p.text(x, y, text, color, 12, align);
@@ -68,23 +69,23 @@ export default {
     <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
   </svg>`,
   inputs: { list: variadic(array(any())) },
-  labels: { inputs: { list: "List" }, outputs: { value: "Chain" } },
+  labels: { inputs: { list: "List" } },
   outputs({ shapes, connected }) {
     const wired = Object.entries(shapes).map(([name, shape]) => connected.includes(name) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
       `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.first} holds ${inWords(a.type, "many")}`);
     const lengths = wired.filter(Boolean).map(reach);
-    return { value: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
+    return { chain: array(type ?? any(), lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*") };
   },
   execute({ inputs, shapes }) {
     const lists = Object.keys(inputs).map(name => laid(inputs[name], shapes[name])).filter(Boolean);
-    return lists.length ? { value: withGaps(lists.flat()) } : null;
+    return lists.length ? { chain: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {
     const names = Object.keys(ports), first = Object.values(ports).find(({ connected }) => connected);
     const [panel, height, end] = face(names.map(name => laid(ports[name].value, ports[name].shape)), first && flat(first.shape));
     return [ui.column([
-      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(names.map((name, i) => [name, (i + 0.5) * pitch])), { value: end }),
+      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(names.map((name, i) => [name, (i + 0.5) * pitch])), { chain: end }),
       instruments.addInput("list"),
     ])];
   },

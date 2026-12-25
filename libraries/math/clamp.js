@@ -9,14 +9,13 @@ export default {
     <path d="M2 4v10m14-10v10M2 9h14M6 6l-3 3 3 3m6-6 3 3-3 3"/>
   </svg>`,
   inputs: { value: number(), min: input(number(), 0), max: input(number(), 1) },
-  outputs: { value: number() },
-  labels: { outputs: { value: "Result" } },
+  outputs: { result: number() },
   execute({ inputs: { value, min, max } }) {
-    if (value == null || min == null || max == null) return { value: null };
-    return { value: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };
+    if (value == null || min == null || max == null) return { result: null };
+    return { result: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };
   },
   display(context) {
-    const [value, min, max] = ["value", "min", "max"].map(key => instruments.sample(context, key)), result = context.output("value");
+    const [value, min, max] = ["value", "min", "max"].map(key => instruments.sample(context, key)), result = context.output("result");
     const k = Number.isFinite(max - min) ? 1 : 0.5, share = n => min === max ? 0.5 : (n * k - min * k) / (max * k - min * k);
     const [part, given] = [result, value].map(n => n == null || result == null ? null : share(n));
     return [rangePanel(context, { first: "min", last: "max", stops: true }, { value, result, part, given })];

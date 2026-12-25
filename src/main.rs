@@ -2,18 +2,24 @@ mod editor;
 mod export;
 mod fonts;
 mod icons;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/meter.rs"]
+mod meter;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;
 mod profile;
+#[cfg(unix)]
+mod saver;
+mod saving;
 mod shot;
 #[cfg(test)]
 #[path = "../tests/shown/mod.rs"]
 mod shown;
 mod windows;
 
-use editor::Editor;
-use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use editor::{Editor, Tabs};
+use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
     Root, Theme, ThemeMode,
     highlighter::{LanguageConfig, LanguageRegistry},
@@ -29,10 +35,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
         Some("play") => exit(editor::play(words)),
+        #[cfg(unix)]
+        Some("save") => exit(saver::command()),
         Some("windows") => exit(windows::command()),
+        Some("kinds") => {
+            editor::remember();
+            exit(editor::describe_kinds())
+        }
         Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {
-            eprintln!("Usage: gemma [play | profile | export | shot | windows]");
+            eprintln!("Usage: gemma [play | profile | export | shot | windows | kinds]");
             exit(2)
         }
     };
@@ -106,11 +118,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             move |window, cx| {
                 window.set_window_title("Gemma");
-                let editor = cx.new(|cx| match scenes {
-                    Some(scenes) => Editor::filming(scenes, window, cx),
-                    None => Editor::new(window, cx),
-                });
-                cx.new(|cx| Root::new(editor, window, cx))
+                let view: AnyView = match scenes {
+                    Some(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
+                    None => cx.new(|cx| Tabs::new(window, cx)).into(),
+                };
+                cx.new(|cx| Root::new(view, window, cx))
             },
         );
         cx.spawn(async move |_| {

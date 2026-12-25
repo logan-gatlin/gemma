@@ -1,5 +1,6 @@
 use super::{Sample, kernel::WIDEST, matroska::Matroska, mixer::LOUDEST, opus::Opus};
 use film_length::{edits, picture_seconds, readable, reason};
+use gemma_shared::Stamp;
 use std::{
     collections::HashMap,
     fs::File,
@@ -9,7 +10,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, Weak},
     thread,
-    time::SystemTime,
 };
 use symphonia::core::{
     codecs::audio::{AudioCodecParameters, AudioDecoder, well_known::CODEC_ID_OPUS},
@@ -358,7 +358,7 @@ pub struct Recording {
     shelf: Mutex<Shelf>,
 }
 
-type Stamp = (PathBuf, Option<SystemTime>, u64);
+type Version = (PathBuf, Stamp);
 type Job = (Weak<Recording>, u32);
 
 struct Readers {
@@ -402,10 +402,9 @@ fn readers() -> &'static Readers {
 
 impl Recording {
     pub fn open(path: &Path) -> Result<Arc<Self>, String> {
-        static OPEN: LazyLock<Mutex<HashMap<Stamp, Weak<Recording>>>> =
+        static OPEN: LazyLock<Mutex<HashMap<Version, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
-        let about = readable(path)?;
-        let stamp = (path.to_owned(), about.modified().ok(), about.len());
+        let stamp = (path.to_owned(), Stamp::new(&readable(path)?));
         if let Some(known) = lock(&OPEN).get(&stamp).and_then(Weak::upgrade) {
             return Ok(known);
         }

@@ -47,12 +47,12 @@ function scope(history, input, output, mode) {
 }
 
 export function detector(name, shape, fires, description, icon, mode = "change") {
+  const port = mode === "change" ? "value" : "signal";
   return {
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
     stateful: true,
-    inputs: { value: shape, duration: input(number(), 0.1) },
-    outputs: { value: boolean() },
-    labels: { inputs: mode === "change" ? {} : { value: "Signal" }, outputs: { value: "Pulse" } },
+    inputs: { [port]: shape, duration: input(number(), 0.1) },
+    outputs: { pulse: boolean() },
     execute(context) {
       const { inputs, previous, changed, tick, ticksFor, saveState, recordTrace, rest } = context;
       let until = previous?.state ?? 0;
@@ -62,11 +62,11 @@ export function detector(name, shape, fires, description, icon, mode = "change")
       }
       const high = tick < until;
       if (!high) rest();
-      if (!previous || changed("value") || previous.outputs.value !== high) recordTrace?.(inputs.value, high);
-      return { value: high };
+      if (!previous || changed(port) || previous.outputs.pulse !== high) recordTrace?.(inputs[port], high);
+      return { pulse: high };
     },
     display: context => [
-      instruments.mount(scope(context.trace, context.ports.value.value, context.output("value"), mode), { value: came }, { value: went }),
+      instruments.mount(scope(context.trace, context.ports[port].value, context.output("pulse"), mode), { [port]: came }, { pulse: went }),
       ui.number("duration", { format: "duration", min: 0.001 }),
     ],
   };

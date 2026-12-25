@@ -12,12 +12,11 @@ export default {
   tags: ["mouse", "cursor", "position", "click", "hover", "input"],
   config: { position: [0, 0] },
   validate: { position: value => Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) },
-  outputs: { position: vector(2), size: vector(2), pressed: boolean() },
-  labels: { outputs: { size: "Window size" } },
+  outputs: { position: vector(2), windowSize: vector(2), pressed: boolean() },
   connect({ watch, emit }) {
-    watch("Pointer", ([x, y, pressed, ...size]) => emit({ position: [x, y], size, pressed }));
+    watch("Pointer", ([x, y, pressed, ...windowSize]) => emit({ position: [x, y], windowSize, pressed }));
   },
-  execute: ({ config, arrived }) => arrived ?? { position: config.position, size: screen, pressed: false },
+  execute: ({ config, arrived }) => arrived ?? { position: config.position, windowSize: screen, pressed: false },
   actions: {
     move: ({ x, y }) => ({
       position: [(x - 0.5) * width, height / 2 - y * (height + foot)].map((n, i) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i])),
@@ -25,7 +24,7 @@ export default {
   },
   display({ config, output }) {
     const [x, y] = output("position") ?? config.position, pressed = output("pressed");
-    const size = output("size") ?? screen;
+    const size = output("windowSize") ?? screen;
     const at = [width / 2 + clamp(x / size[0], -0.5, 0.5) * field[0], height / 2 - clamp(y / size[1], -0.5, 0.5) * field[1]];
     const pad = instruments.face(width, height + foot, p => {
       p.well(0, 0, width, height + foot);
@@ -41,7 +40,7 @@ export default {
     const row = (output, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
     return [
       ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"))), { output: "position" }),
-      row("size", p => {
+      row("windowSize", p => {
         p.well(0, 0, width, 26);
         p.text(width / 2, 17.5, size.map(Math.round).join(" × "), low, 12, "middle");
       }),

@@ -42,20 +42,19 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
     <circle cx="10.4" cy="3.4" r="1.7"/><path d="M9.6 6.6 7.4 10.4l3 2 .4 3.6M7.6 10.8 5 13.4 2.6 13M9.4 6.8 6 7 4.4 9M9.8 7l2 2.4 2.8-.2"/>
   </svg>`,
-  inputs: { objects: array(union(thing, literal(null))), animation: input(string(), ""), position: role("optional", number()), loop: input(boolean(), true) },
+  inputs: { objects: array(union(thing, literal(null))), animation: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
   config: { view: home, top: 0 },
   view: ["top"],
   validate: { view: angles, top: value => Number.isInteger(value) && value >= 0 },
-  outputs: ({ shapes }) => ({ objects: shapes.objects, length: number() }),
-  labels: { inputs: { position: "Time" } },
+  outputs: ({ shapes }) => ({ objects: shapes.objects, duration: number() }),
   pixels: [],
-  execute({ inputs: { objects, animation, position, loop }, connected, config: { view }, report }) {
-    const at = connected.includes("position") ? position : now();
+  execute({ inputs: { objects, animation, time, loop }, connected, config: { view }, report }) {
+    const at = connected.includes("time") ? time : now();
     if (!objects || [animation, at, loop].includes(null)) return null;
     const all = animationsOf(objects), name = animation || all.keys().next().value;
     const things = played(objects, name, at, loop);
     report(() => portrait(things.filter(Boolean), view, { box: boxOf(objects, name) }));
-    return { objects: things, length: all.get(name) ?? null };
+    return { objects: things, duration: all.get(name) ?? null };
   },
   actions: {
     look: lookAround,
@@ -64,7 +63,7 @@ export default {
   display(context) {
     const { config, ports, report, error } = context, { mint, low, ivory, amber } = instruments;
     const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
-    const loop = instruments.sample(context, "loop"), time = ports.position.connected ? ports.position.value : now(), longest = max(...found.map(([, seconds]) => seconds));
+    const loop = instruments.sample(context, "loop"), time = ports.time.connected ? ports.time.value : now(), longest = max(...found.map(([, seconds]) => seconds));
     const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
     const all = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(config.top, most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
     const paper = instruments.face(width, glass, p => {
@@ -88,8 +87,8 @@ export default {
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(0).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most)));
     return [ui.column([
       instruments.mount(solidScreen(report, { error }), { objects: height / 2 }, { objects: height / 2 }),
-      instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, position: glass / 2 + 23 }, { length: glass / 2 }),
-      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"], width }),
+      instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, time: glass / 2 + 23 }, { duration: glass / 2 }),
+      ui.select("loop", { labels: ["Once", "Loop"], width }),
     ])];
   },
 };

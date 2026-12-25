@@ -2036,6 +2036,7 @@ dependencies = [
 name = "gemma"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "ashpd 0.14.3",
  "core-graphics 0.25.0",
  "cpal",
@@ -2096,6 +2097,7 @@ dependencies = [
  "ffmpeg-sys-next",
  "film-length",
  "gemma",
+ "gemma-shared",
  "libc",
  "serde",
  "serde_json",
@@ -2305,8 +2307,6 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92c8921628e3982138048a3f759d156040a440ca299c99977a8472e4c311035c"
 dependencies = [
  "accesskit",
  "anyhow",

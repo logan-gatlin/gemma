@@ -9,10 +9,11 @@ pub enum Command {
     Open,
     Save,
     SaveAs,
+    Close,
 }
 
 impl Command {
-    pub const ALL: [Self; 4] = [Self::New, Self::Open, Self::Save, Self::SaveAs];
+    pub const ALL: [Self; 5] = [Self::New, Self::Open, Self::Save, Self::SaveAs, Self::Close];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -20,6 +21,7 @@ impl Command {
             Self::Open => "Open…",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
+            Self::Close => "Close project",
         }
     }
 
@@ -29,6 +31,7 @@ impl Command {
             Self::Open => "Ctrl+O",
             Self::Save => "Ctrl+S",
             Self::SaveAs => "Ctrl+Shift+S",
+            Self::Close => "Ctrl+W",
         }
     }
 
@@ -46,6 +49,7 @@ impl Command {
             ("o", false) => Some(Self::Open),
             ("s", false) => Some(Self::Save),
             ("s", true) => Some(Self::SaveAs),
+            ("w", false) => Some(Self::Close),
             _ => None,
         }
     }
@@ -66,13 +70,14 @@ pub enum Errand {
     Save,
     File,
     Folder,
+    Target,
     Picture,
     Film,
 }
 
 impl Errand {
     pub fn saves(self) -> bool {
-        matches!(self, Self::Save | Self::Picture | Self::Film)
+        matches!(self, Self::Save | Self::Target | Self::Picture | Self::Film)
     }
 
     pub fn exports(self) -> bool {
@@ -214,8 +219,9 @@ pub enum Next {
     Written,
     Failed(Trouble),
     AskCode,
+    Leave,
     Exit(Exit),
-    CloseWindow,
+    Close,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,6 +283,9 @@ impl Flow {
     }
 
     pub fn begin(&mut self, command: Command) -> Next {
+        if command == Command::Close {
+            return Next::Leave;
+        }
         let saves = matches!(command, Command::Save | Command::SaveAs);
         if self.busy() || self.homeless && saves {
             return Next::Nothing;
@@ -338,6 +347,7 @@ impl Flow {
                 Next::Browse
             }
             Command::SaveAs => self.choose(Errand::Save),
+            Command::Close => Next::Leave,
         }
     }
 
@@ -448,7 +458,7 @@ impl Flow {
                 given,
             })
         } else {
-            Next::CloseWindow
+            Next::Close
         }
     }
 
@@ -542,7 +552,7 @@ impl Flow {
                 })
             }
             (Way::Agree, Question::Discard { path, .. }) => self.open_now(path, true),
-            (Way::Agree, Question::Close { .. } | Question::Hurry { .. }) => Next::CloseWindow,
+            (Way::Agree, Question::Close { .. } | Question::Hurry { .. }) => Next::Close,
             (Way::Keep(command), question) => {
                 self.then = match question {
                     Question::Discard { path, .. } => Some(Then::Open(path)),
@@ -607,7 +617,7 @@ mod tests {
             "alt-s",
             "ctrl-alt-s",
             "ctrl-shift-o",
-            "ctrl-w",
+            "ctrl-shift-w",
         ] {
             assert_eq!(pressed(other), None, "{other}");
         }
@@ -841,7 +851,7 @@ mod tests {
         fn follow(&mut self, next: Next) {
             match next {
                 Next::Exit(exit) => return self.exit(exit),
-                Next::CloseWindow => self.closed = true,
+                Next::Close => self.closed = true,
                 Next::Failed(trouble) => self.trouble = Some(trouble),
                 Next::AskCode => {
                     assert_eq!(self.flow.step, Step::Rest, "a panel hides the question");
@@ -857,6 +867,7 @@ mod tests {
                 Next::Nothing
                 | Next::Browse
                 | Next::Make
+                | Next::Leave
                 | Next::Send(_)
                 | Next::Choose(_)
                 | Next::Written => {}

@@ -1,8 +1,6 @@
 export default (api) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, awake, begin, tidy } = api;
-  const MAX_QUEUED = 65536;
-  const MAX_BYTES = 128 * 1024 * 1024;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, items, each, holds, awake, begin, tidy, crowded } = api;
 
   function tickAt(time, hz) {
     const nearest = Math.round(time * hz);
@@ -36,7 +34,7 @@ export default (api) => {
       this.bytes = prior?.bytes ?? 0;
     }
 
-    get full() { return this.size >= MAX_QUEUED || this.bytes >= MAX_BYTES; }
+    get full() { return crowded(this.size, this.bytes); }
 
     writable(tick) {
       const key = tick % BUCKETS;
@@ -158,6 +156,8 @@ export default (api) => {
     });
   }
 
+  const deepOf = ({ spread }, name) => spread.filter(ports => ports.includes(name)).length;
+
   return class Simulation {
     static tickAt = tickAt;
 
@@ -215,7 +215,7 @@ export default (api) => {
           });
           if (preview?.inputs && old.def.execute === step.def.execute) {
             const inputs = Object.fromEntries(Object.entries(preview.inputs).map(([name, value]) =>
-              [name, sameValue(old.shapes[name], step.shapes[name]) ? value : null]));
+              [name, sameValue(old.shapes[name], step.shapes[name]) && deepOf(old, name) === deepOf(step, name) ? value : null]));
             state.previews.set(step.id, { ...goesOn ? carried(preview) : empty, inputs });
           }
           if (cache && (step.def.connect ? holds(step) : goesOn)) {

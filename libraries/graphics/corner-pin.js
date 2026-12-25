@@ -3,7 +3,7 @@ import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
 import { resample, taps } from "./resample.js";
 
-const code = count => taps("clear", count) + `fn draw(at: vec2f) -> vec4f {
+const code = count => taps("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let p = vec3f(at - settings.middle, 1);
   var cover = 1.0;
   for (var i = 0; i < 4; i++) { cover *= saturate(dot(settings.edges[i].xyz, p) + 0.5); }

@@ -367,8 +367,8 @@ function hand({ data, place }, bytes, line, row, height) {
     else for (let y = 0; y < height; y++) data.set(bytes.subarray(y * row, y * row + line), y * line);
     return;
   }
-  if (row !== line) for (let y = 1; y < height; y++) bytes.copyWithin(y * line, y * row, y * row + line);
   const { file, at, size, last } = place;
+  if (size < row * height) for (let y = 1; y < height; y++) bytes.copyWithin(y * line, y * row, y * row + line);
   for (let done = 0; done < size;) done += writeSync(file, bytes, done, size - done, at + done);
   if (last) writeSync(file, Int32Array.of(last.value), 0, 4, last.at);
 }

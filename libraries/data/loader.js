@@ -96,7 +96,7 @@ function shed(kept) {
   }
 }
 
-async function answer({ source, every, again }) {
+async function answer({ source, every, again, exporting }) {
   if (!sources.has(source)) sources.set(source, { text: null, at: null, trouble: null, since: null, tries: 0, wait: 0, asked: -Infinity, kept: -Infinity, etag: null, modified: null });
   const entry = sources.get(source), web = isAddress(source), left = () => entry.asked + 1000 * pause(entry, every) - Date.now();
   entry.used = Date.now();
@@ -104,7 +104,7 @@ async function answer({ source, every, again }) {
   else if (entry.loading || left() <= 0 || again && Date.now() - entry.asked > soon) {
     if (entry.text === null) Object.assign(entry, recall(source));
     entry.loading ??= load(entry, source).finally(() => { entry.loading = null; });
-    await (entry.text !== null && entry.asked === -Infinity ? Promise.race([entry.loading, Bun.sleep(hurry)]) : entry.loading);
+    await (!exporting && entry.text !== null && entry.asked === -Infinity ? Promise.race([entry.loading, Bun.sleep(hurry)]) : entry.loading);
   }
   shed(entry);
   const { text, at, trouble, since } = entry, next = left() / 1000;

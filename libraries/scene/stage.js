@@ -1,7 +1,7 @@
 import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
 import { orbit } from "./orbit.js";
 import {
-  axisFree, coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
+  coordinates, drags, free, hold, neighbors, shrink, sizeFor, sizes, snap, whole, windowHeight, wound, zoomKeys,
 } from "./table.js";
 
 const square = 26, width = 270, height = 7 * instruments.jack - 34, middle = [width / 2, height / 2 - 6], reach = [4, 3, 4];
@@ -18,7 +18,6 @@ const around = ([from, to], degrees) => {
   const angle = degrees * Math.PI / 180;
   return plus(times(from, Math.cos(angle)), to, Math.sin(angle));
 };
-const loose = (connected, i) => [0, 1, 2].slice(i).every(j => axisFree(connected, "rotation", j));
 
 const parts = {
   resize({ start, dx, dy, data: { axis, lever } }) {
@@ -93,9 +92,9 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
   const board = gp.div().sizeFull().relative().child(room.absolute().left(0).top(0).size(width, height));
   if (present) {
     const [x, y] = px(hub), foot = px([hub[0], 0, hub[2]]);
-    const hoops = gimbal(rotation), turns = [0, 1, 2].map(i => loose(connected, i));
+    const hoops = gimbal(rotation), turns = free(connected, "rotation");
     const beads = hoops.map((hoop, i) => plus([x, y], project(around(hoop, rotation[i])), ring));
-    const [slides, lifts, sinks] = [0, 1, 2].map(i => axisFree(connected, "position", i));
+    const slides = free(connected, "position");
 
     const uniform = typeof scale === "number" ? [scale, scale, scale] : scale, k = shrink(uniform, largest);
     const basis = transforms.from({ rotation });
@@ -156,22 +155,22 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
         draw.circle(cx, cy, r + 1.4, { fill: "#0c1517" });
         draw.circle(cx, cy, r, { fill: on ? linear(instruments.tint(color, 0.45), color) : linear("#dfe4e5", "#8d999c") });
       };
-      beads.forEach((at, i) => bead(at, 5.6, axisGlow[i], turns[i]));
-      bead(foot, 4.6, "#b7c1c3", slides || sinks);
-      p.disc(x, y, 6.5, slides || lifts ? "brass" : "steel");
+      beads.forEach((at, i) => bead(at, 5.6, axisGlow[i], turns));
+      bead(foot, 4.6, "#b7c1c3", slides);
+      p.disc(x, y, 6.5, slides ? "brass" : "steel");
     };
     const grips = inside(), handle = ([cx, cy], side, cursor, action) => {
       const grip = gp.div().absolute().left(cx - 3 - side / 2).top(cy - 3 - side / 2).size(side);
       grips.child(action ? grip.cursor(cursor).onDrag(ui.action(action)) : hold(grip, "rotation"));
     };
-    if (slides || sinks) grips.child(gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("floor " + size)));
+    if (slides) grips.child(gp.div().absolute().inset(0).cursor("grab").onDrag(ui.action("floor " + size)));
     if (free(connected, "scale")) for (const { axis, center: [cx, cy], lever } of tags) {
       grips.child(gp.div().absolute().left(cx - 20).top(cy - 13).size(34, 20).cursor("grab")
         .onDrag(ui.action("resize", { axis, lever })));
     }
-    if (slides || sinks) handle(foot, 24, "grab", "push " + size);
-    beads.forEach((at, i) => handle(at, 24, "grab", turns[i] && ["tilt", "swivel", "roll"][i]));
-    if (slides || lifts) handle([x, y], 26, "grab", "lift " + size);
+    if (slides) handle(foot, 24, "grab", "push " + size);
+    beads.forEach((at, i) => handle(at, 24, "grab", turns && ["tilt", "swivel", "roll"][i]));
+    if (slides) handle([x, y], 26, "grab", "lift " + size);
     board.child(inside().child(instruments.face(width, height, hang).absolute().left(-3).top(-3).size(width, height)));
     board.child(frame.absolute().inset(0)).child(grips);
   } else board.child(frame.absolute().inset(0));

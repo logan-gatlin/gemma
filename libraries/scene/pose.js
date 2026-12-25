@@ -13,10 +13,10 @@ import { glass } from "./rows.js";
 
 const { ceil, floor, hypot, log10, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
-const settings = ["amount", "move", "turn", "scale", "color", "opacity"];
+const settings = ["strength", "move", "rotation", "scale", "color", "opacity"];
 
 const drawingsOf = given => Array.isArray(given) ? given : [given];
-const changeOf = ({ move, turn, scale, color, opacity }) => placeOf({ position: move, rotation: turn, scale, color, opacity });
+const changeOf = ({ move, rotation, scale, color, opacity }) => placeOf({ position: move, rotation, scale, color, opacity });
 const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
 const isDrawn = shape => kindsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
@@ -31,15 +31,15 @@ const posed = (piece, { position, transform, color, opacity }) => ({
   ...piece, position: piece.position.map((n, axis) => n + position[axis]), drawing: { layers: drawnAt(piece.drawing, transform, color, opacity) },
 });
 
-function arrange({ elements, amount, ...change }, drawn) {
-  const list = drawn ? drawingsOf(elements) : placesOf(elements), { length } = list, by = changeOf(change);
-  const shares = Array.isArray(amount) ? Float64Array.from(amount) : new Array(length).fill(amount);
+function arrange({ items, strength, ...change }, drawn) {
+  const list = drawn ? drawingsOf(items) : placesOf(items), { length } = list, by = changeOf(change);
+  const shares = Array.isArray(strength) ? Float64Array.from(strength) : new Array(length).fill(strength);
   if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
   const parts = new Map(), partAt = share => parts.get(share) ?? parts.set(share, turned(part(by, share))).get(share);
-  const from = piecesOf(elements), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
-  return { shares, by, from, drawing: assemble(to), elements: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
+  const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
+  return { shares, by, from, drawing: assemble(to), items: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
 
 const boxAround = points => [0, 1].map(axis => points.reduce(([low, high], p) => [min(low, p[axis]), max(high, p[axis])], [Infinity, -Infinity]));
@@ -74,20 +74,20 @@ const bars = (amounts, wide, tall) => glass(draw => {
   if (d) draw.path(d, { fill: instruments.mint });
 });
 
-function flat({ from, by, drawing, fault }, amount, { preview, locked }) {
+function flat({ from, by, drawing, fault }, strength, { preview, locked }) {
   const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1), note = fault ?? (!last && "—");
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
     if (from) hairline(p, outlineOf(from), at, sheet);
-    if (!from || !Array.isArray(amount)) return;
+    if (!from || !Array.isArray(strength)) return;
     const rows = new Map(boxes.map(({ y }) => [y, Infinity]));
     for (const { y, box } of boxes) rows.set(y, min(rows.get(y), y + box[1]));
     const track = share => boxes.map(({ x, y, box: [left, , right] }, i) => {
       const [x0, y0] = at.at([x + left, rows.get(y)]), long = ((right - left) * at.scale * share(i)).toFixed(2);
       return `M${x0.toFixed(2)} ${(y0 + 4).toFixed(2)}h${long}v2.6h${-long}Z`;
     }).join("");
-    if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, amount[i]))), { fill: "#3fae88" });
+    if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => max(0, min(1, strength[i]))), { fill: "#3fae88" });
   };
   return board({ ...sheet, note, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
     if (preview) p.veil({ ground: instruments.paper });
@@ -127,10 +127,10 @@ export default {
     <path d="M2 10.5H7V15.5H2Z"/><path d="M11.4 2 16 5.2 12.8 9.8 8.2 6.6Z" fill="currentColor"/><path d="M9.5 13.5h6M13.2 11.2l2.3 2.3-2.3 2.3" stroke-linecap="round"/>
   </svg>`,
   inputs: {
-    elements: union(drawing(), array(union(drawing(), piece)), spots, array(point)),
-    amount: input(union(number(), array(union(number(), literal(null)))), 1),
+    items: union(drawing(), array(union(drawing(), piece)), spots, array(point)),
+    strength: input(union(number(), array(union(number(), literal(null)))), 1),
     move: input(union(vector(2), vector(3)), [0, 0, 0]),
-    turn: input(union(number(), vector(3)), [0, 0, 0]),
+    rotation: input(union(number(), vector(3)), [0, 0, 0]),
     scale: input(union(number(), vector(2), vector(3)), [1, 1, 1]),
     color: role("override", color()),
     opacity: input(number(), 1),
@@ -138,28 +138,27 @@ export default {
   config: { view: home, color: null },
   validate: {
     color: union(color(), literal(null)),
-    amount: value => typeof value === "number", move: value => value.length === 3,
-    turn: value => value.length === 3, scale: value => value.length === 3,
+    strength: value => typeof value === "number", move: value => value.length === 3,
+    rotation: value => value.length === 3, scale: value => value.length === 3,
     view: angles,
   },
-  outputs({ shapes: { elements }, connected }) {
-    if (!connected.includes("elements")) return { drawing: drawing(), elements: pieces() };
-    if (elements.fields?.layers) return { drawing: drawing() };
-    const drawn = isDrawn(elements), kinds = drawn ? kindsOf(elements) : [struct({ ...Object.assign({}, ...kindsOf(elements).map(kind => kind.fields)), ...whole }, "place")];
-    return { ...(drawn && { drawing: drawing() }), elements: array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(elements)) };
+  outputs({ shapes: { items }, connected }) {
+    if (!connected.includes("items")) return { drawing: drawing(), items: pieces() };
+    if (items.fields?.layers) return { drawing: drawing() };
+    const drawn = isDrawn(items), kinds = drawn ? kindsOf(items) : [struct({ ...Object.assign({}, ...kindsOf(items).map(kind => kind.fields)), ...whole }, "place")];
+    return { ...(drawn && { drawing: drawing() }), items: array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)) };
   },
-  labels: { inputs: { elements: "Items", amount: "Strength" }, outputs: { elements: "Items" } },
   pixels: [],
   execute({ inputs, shapes, connected, config, report }) {
-    if (["elements", ...settings].some(key => inputs[key] == null && (key !== "color" || connected.includes(key)))) return null;
-    const drawn = isDrawn(shapes.elements), made = arrange(inputs, drawn), { fault, places, elements, drawing } = made;
-    if (!drawn) report(() => solid(made, inputs.elements, config.view));
-    return fault ? null : places ? { elements: places } : inputs.elements.layers ? { drawing } : { drawing, elements };
+    if (["items", ...settings].some(key => inputs[key] == null && (key !== "color" || connected.includes(key)))) return null;
+    const drawn = isDrawn(shapes.items), made = arrange(inputs, drawn), { fault, places, items, drawing } = made;
+    if (!drawn) report(() => solid(made, inputs.items, config.view));
+    return fault ? null : places ? { items: places } : inputs.items.layers ? { drawing } : { drawing, items };
   },
   actions: {
     look: lookAround,
     move({ start, inputs, connected, dx, dy, shift }) {
-      const given = connected.includes("elements") ? inputs.elements : specimen();
+      const given = connected.includes("items") ? inputs.items : specimen();
       const values = Object.fromEntries(settings.map(key => [key, connected.includes(key) ? inputs[key] : start[key]]));
       if (!given || !dx && !dy || settings.some(key => values[key] === null)) return {};
       const from = piecesOf(given), { at } = stage(from, changeOf(values)), own = from.at(-1)?.position ?? [0, 0], reach = 22 / at.scale, way = shift ? 0.1 : 1;
@@ -171,27 +170,27 @@ export default {
     },
   },
   display(context) {
-    const { ports, report, error } = context, preview = !ports.elements.connected, given = preview ? specimen() : ports.elements.value;
-    const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { amount } = values;
-    const drawn = preview || isDrawn(ports.elements.shape), missing = !given || settings.some(key => ports[key].connected && values[key] === null);
-    const made = missing || !drawn ? {} : arrange({ ...values, elements: given }, drawn);
+    const { ports, report, error } = context, preview = !ports.items.connected, given = preview ? specimen() : ports.items.value;
+    const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { strength } = values;
+    const drawn = preview || isDrawn(ports.items.shape), missing = !given || settings.some(key => ports[key].connected && values[key] === null);
+    const made = missing || !drawn ? {} : arrange({ ...values, items: given }, drawn);
     const count = (kind, one) => drawn && given.every(kind) && plural(given.length, one);
     const told = preview || !given ? null : given.layers ? "Drawing"
       : count(item => item?.text !== undefined, "text piece") || count(item => item?.layers || item?.drawing, "drawing") || plural(given.length, "place");
     const axes = ["X", "Y", "Z"], used = !preview && drawn ? 2 : 3;
     return [ui.row([
       ui.column([
-        ui.ports(ui.readout(told, { width: wide }), { input: "elements" }),
-        Array.isArray(amount) ? ui.ports(ui.fixed(wide, 28, bars(amount, wide, 28)), { input: "amount" })
-          : ui.number("amount", { format: "percentage", span: [0, 1] }),
+        ui.ports(ui.readout(told, { width: wide }), { input: "items" }),
+        Array.isArray(strength) ? ui.ports(ui.fixed(wide, 28, bars(strength, wide, 28)), { input: "strength" })
+          : ui.number("strength", { format: "percentage", span: [0, 1] }),
         ui.vector("move", axes, { step: 1, used }),
-        ui.vector("turn", axes, { unit: "°", step: 1, from: Number.isFinite(values.turn) ? [0, 0, values.turn] : [] }),
+        ui.vector("rotation", axes, { unit: "°", step: 1, from: Number.isFinite(values.rotation) ? [0, 0, values.rotation] : [] }),
         ui.vector("scale", axes, { step: 0.01, used }),
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
-      instruments.mount(drawn ? flat(made, amount, { preview, locked: ports.move.connected }) : solidScreen(report, { error }),
-        {}, ports.elements.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, elements: (height + instruments.jack) / 2 } : { elements: height / 2 }),
+      instruments.mount(drawn ? flat(made, strength, { preview, locked: ports.move.connected }) : solidScreen(report, { error }),
+        {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
     ], { gap: "section", align: "start" })];
   },
 };

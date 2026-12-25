@@ -643,8 +643,8 @@ fn a_stateful_node_repeats_nothing_until_its_trigger_changes() {
 fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let lab = Lab::within(LONG);
     let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: 'any', n: number() },
-        async execute({ inputs, signal }) {
-            log(inputs.n);
+        async execute({ inputs, signal, exporting }) {
+            log(exporting && inputs.n);
             if (inputs.n < 0) throw Error('negative');
             if (inputs.n === 0) await new Promise(() => {});
             await Bun.sleep(5);
@@ -1037,7 +1037,7 @@ fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
     let lab = Lab::within(Duration::from_millis(200));
     let source = "export default { config: { ends: false }, outputs: { picture: texture() },
         execute: ({ config }) => ({ picture: createTexture({ width: 1, height: 1 },
-            () => { while (!config.ends); return new Uint8Array(4); }) }) }";
+            () => { while (!config.ends) Bun.sleepSync(1); return new Uint8Array(4); }) }) }";
     let job = "export default { inputs: { picture: texture() }, outputs: { size: number() },
         async execute({ inputs: { picture } }) {
             return picture && { size: readBuffer(picture).length };
@@ -1085,8 +1085,8 @@ fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replac
     let list =
         "export default { outputs: { all: array(number()) }, execute: () => ({ all: [4, 5] }) }";
     let job = "export default { config: { ends: true }, inputs: { x: number() }, outputs: { n: number() },
-        async execute({ inputs: { x }, config: { ends }, again }) {
-            log((again ? 'again' : 'first') + x);
+        async execute({ inputs: { x }, config: { ends }, again, exporting }) {
+            log((exporting || (again ? 'again' : 'first')) + x);
             if (!ends) await Promise.withResolvers().promise;
             return { n: x };
         } }";
@@ -1486,11 +1486,12 @@ fn threads_share_a_worker_that_outlives_them() {
     fs::write(
         lab.path("shared.js"),
         format!(
-            "{log} log('+');
+            "import {{ clamp }} from '@gemma/core';
+            {log} log('+');
             function listen(port) {{
                 port.onmessage = ({{ data }}) => {{
                     if (data.port) return listen(data.port);
-                    Atomics.store(data.cell, 0, 7 * data.n);
+                    Atomics.store(data.cell, 0, clamp(7 * data.n, 0, 700));
                     Atomics.notify(data.cell, 0);
                 }};
                 port.addEventListener('close', () => log('closed'));

@@ -21,7 +21,7 @@ async fn engine() -> Engine {
 
 fn sample(engine: &mut Engine, keys: &Value, position: f64) -> Option<f64> {
     let config = Values::from([("keys".into(), keys.clone()), ("selected".into(), json!(0))]);
-    let inputs = Values::from([("position".into(), json!(position))]);
+    let inputs = Values::from([("progress".into(), json!(position))]);
     engine.execute("curve", &config, &inputs).unwrap()["value"].as_f64()
 }
 
@@ -42,8 +42,8 @@ fn mixed() -> Value {
     json!([
         {"at":0,"value":0},
         {"at":0.3,"value":1.1,"in":[-0.12,-0.2],"out":[0.12,0.2]},
-        {"at":0.6,"value":0.6,"shape":"hold"},
-        {"at":0.8,"value":0.2,"shape":"linear"},
+        {"at":0.6,"value":0.6,"shape":"Hold"},
+        {"at":0.8,"value":0.2,"shape":"Linear"},
         {"at":1,"value":1}
     ])
 }
@@ -60,7 +60,7 @@ impl Bench {
                 {"id":"n","kind":"number","config":{"value":0.45}},
                 {"id":"k","kind":"curve","config":{"keys":keys,"selected":selected}}
             ],
-            "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"k","port":"position"}}]
+            "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"k","port":"progress"}}]
         }))
         .unwrap();
         let engine = engine().await;
@@ -349,23 +349,23 @@ async fn shift_can_link_and_release_handles_during_one_drag_even_on_saved_curves
 async fn the_strips_and_keys_serve_the_chosen_key() {
     let mut engine = engine().await;
     let mut bench = Bench::new(mixed(), 1).await;
-    for (x, shape, middle) in [
-        (0., "hold", 1.1),
-        (0.3, "linear", 0.85),
-        (0.5, "bezier", 0.85),
-        (0.7, "bezier", 0.6625),
-        (1., "bezier", 0.56875),
+    for (form, shape, middle) in [
+        ("Hold", "Hold", 1.1),
+        ("Linear", "Linear", 0.85),
+        ("Smooth", "Bezier", 0.85),
+        ("Settle", "Bezier", 0.6625),
+        ("Overshoot", "Bezier", 0.56875),
     ] {
-        bench.act("shape", json!({"x":x}));
+        bench.act("shape", json!({"data":form}));
         assert_eq!(bench.keys()[1]["shape"], shape);
         let found = sample(&mut engine, &bench.keys(), 0.45).unwrap();
-        assert!((found - middle).abs() < 1e-9, "{x}: {found}");
+        assert!((found - middle).abs() < 1e-9, "{form}: {found}");
     }
-    assert_eq!(bench.act("shape", json!({"x":1})), json!({}));
-    bench.act("shape", json!({"x":0.5}));
+    assert_eq!(bench.act("shape", json!({"data":"Overshoot"})), json!({}));
+    bench.act("shape", json!({"data":"Smooth"}));
     bench.press(1., 1.);
-    bench.act("shape", json!({"x":0}));
-    assert_eq!(bench.keys()[3]["shape"], "hold");
+    bench.act("shape", json!({"data":"Hold"}));
+    assert_eq!(bench.keys()[3]["shape"], "Hold");
     bench.press(0.6, 0.6);
     bench.drag((0.474, 0.6), (0.474, 0.85), true);
     assert_eq!(bench.keys()[2]["in"], json!([-0.126, 0.25]));
@@ -520,13 +520,7 @@ async fn the_bead_stands_on_the_wire_and_no_state_moves_the_card() {
             .get("widget")
             .or_else(|| widget.get("face"))
             .unwrap_or(widget);
-        json!([
-            widget["input"],
-            widget["output"],
-            widget["at"],
-            slot["width"],
-            slot["height"]
-        ])
+        json!([widget["ends"], slot["width"], slot["height"]])
     }
     let mut layout = None;
     let mut bench = Bench::new(mixed(), 0).await;
@@ -597,7 +591,7 @@ async fn an_edited_curve_survives_saving_and_reopening() {
     let mut bench = Bench::new(mixed(), 0).await;
     bench.drag((0.3, 1.1), (0.25, 0.9), false);
     bench.press(0.9, 0.6);
-    bench.act("shape", json!({"x":1}));
+    bench.act("shape", json!({"data":"Overshoot"}));
     let text = serde_json::to_string(&bench.graph).unwrap();
     let graph: Graph = serde_json::from_str(&text).unwrap();
     let engine = engine().await;
@@ -624,19 +618,19 @@ async fn remap_scales_a_unit_input_and_preserves_overshoot() {
         (-0.5, 0., 100., -50.),
     ] {
         let config = Values::from([("toLow".into(), json!(low)), ("toHigh".into(), json!(high))]);
-        let inputs = Values::from([("value".into(), json!(value))]);
+        let inputs = Values::from([("progress".into(), json!(value))]);
         let output = engine
             .execute("linear-interpolate", &config, &inputs)
             .unwrap();
-        assert_eq!(output["value"].as_f64(), Some(expected));
+        assert_eq!(output["result"].as_f64(), Some(expected));
     }
-    for name in ["value", "toLow", "toHigh"] {
-        let mut inputs = Values::from([("value".into(), json!(0.5))]);
+    for name in ["progress", "toLow", "toHigh"] {
+        let mut inputs = Values::from([("progress".into(), json!(0.5))]);
         inputs.insert(name.into(), Value::Null);
         let output = engine
             .execute("linear-interpolate", &Values::new(), &inputs)
             .unwrap();
-        assert!(output["value"].is_null());
+        assert!(output["result"].is_null());
     }
 }
 
@@ -654,6 +648,6 @@ async fn range_places_a_value_between_two_ends() {
         let config = Values::from([("low".into(), json!(low)), ("high".into(), json!(high))]);
         let inputs = Values::from([("value".into(), json!(value))]);
         let output = engine.execute("range", &config, &inputs).unwrap();
-        assert_eq!(output["value"].as_f64(), expected);
+        assert_eq!(output["progress"].as_f64(), expected);
     }
 }

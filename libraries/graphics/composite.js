@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, texture, ui } from "@gemma/core";
+import { choice, input, number, texture, ui } from "@gemma/core";
 import { monitors } from "./monitor.js";
 import { pass } from "./pass.js";
 import { laid } from "./pixels.js";
@@ -40,12 +40,14 @@ export default {
   </svg>`,
   inputs: {
     foreground: texture(), background: texture(),
-    opacity: input(number(), 1), mode: input(choice(...modes), "Over"),
+    opacity: input(number(), 1),
   },
+  config: { mode: "Over" },
+  validate: { mode: choice(...modes) },
   outputs: { image: texture() },
-  execute({ inputs: { foreground, background, opacity, mode } }) {
+  execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
-    if (opacity === null || mode === null) return null;
+    if (opacity === null) return null;
     const { width, height } = (background ?? foreground).texture;
     return { image: pass({ width, height, images: [foreground, background], code: code(mode),
       settings: { size: [width, height], opacity: Math.max(0, Math.min(1, opacity)) } }) };
@@ -55,7 +57,7 @@ export default {
     return [
       monitors(context, { foreground: foreground.value, background: background.value }),
       ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
-      ui.select("mode", { options: modes, color: instruments.amber }),
+      ui.select("mode", { options: modes }),
     ];
   },
 };

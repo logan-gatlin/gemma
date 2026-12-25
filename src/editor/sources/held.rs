@@ -62,8 +62,12 @@ pub struct Gemma {
 impl Gemma {
     pub fn around(root: &Path, used: &mut BTreeSet<PathBuf>) -> Option<Self> {
         let shipped = gemma::project::libraries().and_then(Path::parent);
-        let base = [Some(root), shipped].into_iter().flatten();
-        let base = base.clone().find(|dir| dir.join("src/bun.js").is_file())?;
+        let base = [Some(root), shipped].into_iter().flatten().find(|dir| {
+            let program = dir.join("src/bun.js");
+            let there = program.is_file();
+            used.insert(program);
+            there
+        })?;
         let mut code = Code::new();
         for folder in ["src", "ui"] {
             scripts(base, Path::new(folder), &mut code, used);

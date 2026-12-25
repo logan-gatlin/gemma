@@ -20,8 +20,9 @@ Draw nodes with the real editor and save a picture of each state.
   gemma shot [NODE]... [OPTIONS]
 
 NODE is a node's file name (button), its full id (@gemma/basics#button) or, if
-only one node has it, its title. Without any, every node is drawn. The states
-come from shots.json next to a package's package.json, or from nodes/shots.json.
+only one node has it, its title. The states come from shots.json next to a
+package's package.json, or from nodes/shots.json. Without any NODE, every node is
+drawn, and only sheet.png and the pictures that something is wrong with are kept.
 
   --state NAME       only this state (may be repeated)
   --set KEY=JSON     draw one custom state with this setting
@@ -182,7 +183,10 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     let out = out
         .canonicalize()
         .map_err(|e| format!("{}: {e}", out.display()))?;
-    let scenes = gallery.scenes(&options, &out)?;
+    let whole = options.nodes.is_empty();
+    let room = tempfile::tempdir().map_err(|e| format!("Cannot make a folder: {e}"))?;
+    let folder = if whole { room.path() } else { &out };
+    let scenes = gallery.scenes(&options, folder)?;
     let driver = &software_vulkan().ok_or(
         "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux).",
     )?;
@@ -227,22 +231,28 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         .ok()
         .and_then(|dir| Some(out.strip_prefix(dir).ok()?.to_owned()))
         .unwrap_or_else(|| out.clone());
-    let mut good = true;
     for take in &takes {
-        let file = shown.join(format!("{}.png", take.name));
+        if whole && take.problems.is_empty() {
+            continue;
+        }
+        if whole && take.size.is_some() {
+            let kept = file(&out, &take.name);
+            fs::copy(file(folder, &take.name), &kept)
+                .map_err(|e| format!("{}: {e}", kept.display()))?;
+        }
+        let file = file(&shown, &take.name);
         match take.size {
             Some((width, height)) => println!("{}  {width}x{height}", file.display()),
             None => println!("{}  not drawn", file.display()),
         }
         for problem in &take.problems {
-            good = false;
             println!("  {}", problem.trim_end().replace('\n', "\n  "));
         }
     }
     let drawn: Vec<_> = takes.iter().filter(|take| take.size.is_some()).collect();
     if drawn.len() > 1 {
         let names: Vec<_> = drawn.iter().map(|take| take.name.as_str()).collect();
-        sheet::save(&out, &names)?;
+        sheet::save(folder, &names, &out)?;
         println!(
             "{}  all {} together",
             shown.join("sheet.png").display(),
@@ -255,7 +265,7 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         let (count, names) = (failed.len(), failed.join(", "));
         println!("{count} of {} have problems: {names}", takes.len());
     }
-    Ok(good)
+    Ok(failed.is_empty())
 }
 
 struct Set<'a> {

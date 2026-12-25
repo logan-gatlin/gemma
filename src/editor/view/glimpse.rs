@@ -5,16 +5,21 @@ use super::{
 };
 use crate::editor::workspace::Workspace;
 use gpui::RenderImage;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use svgtypes::SimplePathSegment as Segment;
 
 const SHEET: (f32, f32) = (400., 250.);
 const MARGIN: f32 = 24.;
 const LARGEST: f32 = 0.7;
-const LEAST: f32 = 0.02;
 const DEEPEST: usize = 8;
 const BADGE: f32 = 56.;
 const LEAST_BADGE: f32 = 5.;
+const UNKNOWN: u32 = 0x85bfff;
+
+static DIAMOND: LazyLock<Option<Arc<RenderImage>>> = LazyLock::new(|| {
+    let icon = r#"<svg viewBox="0 0 18 18"><path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>"#;
+    crate::icons::node(icon, UNKNOWN).ok()
+});
 
 struct Face {
     size: gpui::Size<Pixels>,
@@ -86,19 +91,24 @@ impl Glimpse {
         };
         let extents: Vec<_> = cards.iter().map(extent).collect();
         let sheet = Bounds::new(Pos::default(), size(px(SHEET.0), px(SHEET.1)));
-        let view = Camera::overlooking(&extents, sheet.inset(px(MARGIN)), LEAST, LARGEST)?;
+        let all = extents.iter().copied().reduce(|a, b| a.union(&b))?;
+        let view = Camera::framing(all, sheet.inset(px(MARGIN)), LARGEST);
         let plates: Vec<_> = cards
             .iter()
             .zip(&extents)
             .map(|((_, kind), extent)| {
-                let face = kind.and_then(|kind| faces.0.get(kind));
+                let (band, icon) = match kind.map(|kind| faces.0.get(kind)) {
+                    Some(Some(face)) => (face.accent, Some(face.icon.clone())),
+                    Some(None) => (UNKNOWN, DIAMOND.clone()),
+                    None => (IVORY, None),
+                };
                 Plate {
                     bounds: Bounds::new(
                         view.project(extent.origin),
                         view.project_size(extent.size),
                     ),
-                    band: Some(face.map_or(IVORY, |face| face.accent)),
-                    icon: face.map(|face| face.icon.clone()),
+                    band: Some(band),
+                    icon,
                     trouble: None,
                 }
             })
@@ -285,25 +295,17 @@ mod tests {
             .unwrap()
         };
         let sheet = Bounds::new(Pos::default(), size(px(SHEET.0), px(SHEET.1)));
-        let near = serde_json::json!({"a": [0, 0], "b": [900, 40], "c": [0, 600]});
+        let near = serde_json::json!({"a": [0, 0], "b": [900, 40], "c": [40000, 600]});
         let all = map(near.clone(), serde_json::json!([]));
         assert_eq!(all.plates.len(), 3);
         for plate in &all.plates {
             assert!(sheet.contains(&plate.bounds.origin));
             assert!(sheet.contains(&plate.bounds.bottom_right()));
+            assert!(plate.icon.is_some());
         }
         let group = |members: &[&str]| serde_json::json!([{"id": "g", "name": "G", "members": members, "inputs": [], "outputs": []}]);
         assert_eq!(map(near.clone(), group(&["a", "b", "c"])).plates.len(), 3);
         assert_eq!(map(near, group(&["a", "b"])).plates.len(), 2);
-        let far = map(
-            serde_json::json!({"a": [1e30, 0], "b": [900, 40], "c": [0, 600]}),
-            serde_json::json!([]),
-        );
-        let seen = far
-            .plates
-            .iter()
-            .filter(|plate| plate.bounds.intersects(&sheet));
-        assert_eq!(seen.count(), 2);
         let empty = serde_json::json!({"graph": {"nodes": [], "connections": []}});
         assert!(glimpse(empty).is_none());
     }

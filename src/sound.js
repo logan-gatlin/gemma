@@ -228,6 +228,11 @@ export default (api) => {
     return tap.heard ??= Object.freeze({ rate: tap.rate, samples: tap.ring.subarray(tap.at, tap.at + 2 * HELD) });
   }
 
+  function record(sound, tick, key, hear) {
+    listen(sound, tick);
+    (taps.get(inside.get(sound)).users ??= new Map()).set(key, hear);
+  }
+
   function receive(rate, numbers, blocks) {
     if (!numbers?.length) return;
     const byNumber = new Map(taps.values().map(tap => [tap.voice.number, tap]));
@@ -235,6 +240,7 @@ export default (api) => {
       const tap = byNumber.get(number);
       if (!tap) return;
       const block = blocks[i], news = new Float32Array(block.buffer, block.byteOffset, block.byteLength / 4).slice(-2 * HELD);
+      tap.users?.forEach((hear, key) => hear(rate, block) || tap.users.delete(key));
       [tap.rate, tap.heard] = [rate, undefined];
       const { ring } = tap;
       for (const sample of news) {
@@ -250,5 +256,5 @@ export default (api) => {
     loose = true;
   }
 
-  return { isSound, enter, spot, place, begin, create, describe, open, learn, wants, move, opening, follows, collect, listen, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+  return { isSound, enter, spot, place, begin, create, describe, open, learn, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
 };

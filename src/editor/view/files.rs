@@ -29,6 +29,7 @@ pub(super) const TOP: f32 = ADD_INSET + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
 const SIDE: f32 = 200.;
 const PATIENCE: Duration = Duration::from_millis(300);
+const LONG: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Status {
@@ -52,8 +53,9 @@ pub(super) enum FileEvent {
     Moved,
     Send(Request),
     Failed(Trouble),
+    Leave,
     Exit(Exit),
-    CloseWindow,
+    Close,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -70,6 +72,8 @@ pub(in crate::editor) struct FileBar {
     making: Option<Task<()>>,
     fresh: Option<PathBuf>,
     said: Option<Task<()>>,
+    wait: Option<Task<()>>,
+    long: bool,
     title: String,
 }
 
@@ -132,8 +136,25 @@ impl FileBar {
         self.flow.open()
     }
 
-    pub(super) fn update(&mut self, status: Status, window: &mut Window) {
+    fn mind(&mut self, cx: &mut Context<Self>) {
+        let waits = self.status.loading || self.flow.step == Step::Making || self.opening();
+        if !waits {
+            self.wait = None;
+            self.long = false;
+        } else if self.wait.is_none() {
+            self.wait = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LONG).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.long = true;
+                    cx.notify();
+                });
+            }));
+        }
+    }
+
+    pub(super) fn update(&mut self, status: Status, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_status(status);
+        self.mind(cx);
         let title = if self.flow.homeless {
             "Gemma".into()
         } else {
@@ -219,7 +240,7 @@ impl FileBar {
         }
         let next = self.leave(risk, exit);
         let verdict = match next {
-            Next::CloseWindow => return Verdict::Close,
+            Next::Close => return Verdict::Close,
             Next::AskCode => Verdict::AskCode,
             _ => Verdict::Wait,
         };
@@ -253,7 +274,8 @@ impl FileBar {
         match next {
             Next::Nothing | Next::AskCode => {}
             Next::Exit(exit) => cx.emit(FileEvent::Exit(exit)),
-            Next::CloseWindow => cx.emit(FileEvent::CloseWindow),
+            Next::Leave => cx.emit(FileEvent::Leave),
+            Next::Close => cx.emit(FileEvent::Close),
             Next::Browse => cx.emit(FileEvent::Browse),
             Next::Make => {
                 let made = cx.background_spawn(async { home::begin() });
@@ -288,6 +310,7 @@ impl FileBar {
             cx.background_spawn(async move { home::sweep(&fresh) })
                 .detach();
         }
+        self.mind(cx);
         cx.emit(FileEvent::Moved);
         cx.notify();
     }
@@ -352,11 +375,12 @@ impl FileBar {
     pub(super) fn state(&self, cx: &Context<Self>) -> Option<Div> {
         let opening = |path: &Path| (format!("Opening {}", names::known(path)), MUTED);
         let (text, color) = match &self.flow.step {
+            Step::Making | Step::Running(Request::Open { .. }) if !self.long => return None,
             Step::Making => ("Making a project".into(), MUTED),
             Step::Running(Request::Open { path, .. }) => opening(path),
             Step::Running(_) => ("Saving".into(), MUTED),
             _ if self.said.is_some() => ("Saved".into(), MINT),
-            _ if self.status.loading => opening(&self.status.path),
+            _ if self.status.loading && self.long => opening(&self.status.path),
             _ => return None,
         };
         let text = one_line(div())
@@ -435,9 +459,9 @@ impl FileBar {
     }
 
     fn question(&self, question: &Question, at: Way, cx: &Context<Self>) -> Div {
-        const CLOSE: &str = "Close Gemma and lose changes?";
         const CODE: &str = "The code editor has changes that are not applied.";
         let present = names::known(&self.status.path);
+        let close = format!("Close {present} and lose changes?");
         let lost = |reason: &str| format!("{present} does not hold your last changes. {reason}");
         let exports = self.flow.errand().is_some_and(Errand::exports);
         let thing = if exports { "file" } else { "project" };
@@ -471,7 +495,7 @@ impl FileBar {
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";
                 let name = film.map_or("the film", |name| name);
-                let title = format!("Close Gemma and stop saving {name}?");
+                let title = format!("Close {present} and stop saving {name}?");
                 let note = "What is done so far would be lost.".into();
                 (title, vec![note], "Stop and close")
             }
@@ -487,7 +511,7 @@ impl FileBar {
                 let code = code.then(|| CODE.into());
                 let file = file.as_ref().map(|(reason, _)| lost(reason));
                 let notes = code.into_iter().chain(file).chain(rolls);
-                (CLOSE.into(), notes.chain(refused).collect(), "Lose changes")
+                (close, notes.chain(refused).collect(), "Lose changes")
             }
             Question::Hurry { request, code } => {
                 let name = match request {
@@ -497,7 +521,7 @@ impl FileBar {
                 let note = format!("Your last changes are still being saved to {name}.");
                 let code = code.then(|| CODE.into());
                 (
-                    CLOSE.into(),
+                    close,
                     code.into_iter().chain([note]).chain(rolls).collect(),
                     "Lose changes",
                 )

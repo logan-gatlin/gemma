@@ -5,13 +5,13 @@ const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
 const ordered = ([near, far]) => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 
 function barrel(context, settings) {
-  const key = settings.projection === "Orthographic" ? "height" : "angle";
-  const active = settings[key], locked = context.ports[key].connected || !settings.projection;
+  const key = settings.projection === "Orthographic" ? "orthoHeight" : "viewAngle";
+  const active = settings[key], locked = context.ports[key].connected;
   const ring = instruments.face(ringWidth, 66, p => {
     const { draw, line, text } = p, mid = ringWidth / 2;
     p.opening(0, 0, ringWidth, 66);
     draw.rect(4, 4, ringWidth - 8, 58, { fill: gp.linear("#20292d", "#475157") });
-    const angle = key === "angle", step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5));
+    const angle = key === "viewAngle", step = angle ? 10 : gp.roundUp(Math.max(0.1, active / 5));
     const index = (active ?? 0) / step;
     for (let i = -14; i <= 14; i++) {
       const tick = Math.floor(index * 5) + i, n = tick * step / 5;
@@ -31,8 +31,8 @@ function barrel(context, settings) {
   });
   if (!locked) ring.cursor("ew-resize").onDrag(ui.action("focus", { key }));
   const window = { width: fields, height: 33 };
-  return ui.row([ui.column([ui.number("angle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
-    ui.number("height", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
+  return ui.row([ui.column([ui.number("viewAngle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
+    ui.number("orthoHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 export default {
@@ -44,44 +44,44 @@ export default {
     <circle cx="9" cy="9" r="7.5"/><circle cx="9" cy="9" r="4.5"/><path d="M6.5 9a2.5 2.5 0 0 1 2.5-2.5"/>
   </svg>`,
   inputs: {
-    projection: input(choice(...lenses), lenses[0]),
-    angle: input(number(), optics.angle),
-    height: input(number(), optics.height),
+    viewAngle: input(number(), optics.angle),
+    orthoHeight: input(number(), optics.height),
     frame: input(vector(2), optics.frame),
-    clip: input(vector(2), optics.clip),
+    clipping: input(vector(2), optics.clip),
   },
-  when: { angle: { projection: "Perspective" }, height: { projection: "Orthographic" } },
+  config: { projection: lenses[0] },
+  validate: { projection: choice(...lenses) },
+  when: { viewAngle: { projection: "Perspective" }, orthoHeight: { projection: "Orthographic" } },
   outputs: { lens: lensShape },
-  labels: { inputs: { angle: "View angle", height: "Ortho height", clip: "Clipping" } },
   execute({ inputs, config }) {
-    const { projection, frame, clip } = inputs, flat = projection === "Orthographic";
-    const angle = flat ? config.angle : inputs.angle, height = flat ? inputs.height : config.height;
-    if ([projection, angle, height, frame, clip].includes(null)) return null;
+    const { frame, clipping } = inputs, { projection } = config, flat = projection === "Orthographic";
+    const angle = flat ? config.viewAngle : inputs.viewAngle, height = flat ? inputs.orthoHeight : config.orthoHeight;
+    if ([angle, height, frame, clipping].includes(null)) return null;
     return { lens: {
       projection, angle: clamp(angle, 1, 179), height: Math.max(0.1, height),
-      frame: frame.map(n => Math.max(0.001, n)), clip: ordered(clip),
+      frame: frame.map(n => Math.max(0.001, n)), clip: ordered(clipping),
     } };
   },
   actions: {
     focus({ start, data: { key }, dx, shift }) {
       if (!dx) return {};
       const travel = dx * ringWidth / (75 * 0.55) / (shift ? 10 : 1);
-      if (key === "angle") return { angle: clamp(Math.round((start.angle - travel * 10) * 10) / 10, 1, 179) };
-      return { height: Math.max(0.1, Number((start.height - travel * gp.roundUp(start.height / 5)).toPrecision(5))) };
+      if (key === "viewAngle") return { viewAngle: clamp(Math.round((start.viewAngle - travel * 10) * 10) / 10, 1, 179) };
+      return { orthoHeight: Math.max(0.1, Number((start.orthoHeight - travel * gp.roundUp(start.orthoHeight / 5)).toPrecision(5))) };
     },
   },
   display(context) {
-    const [near, far] = ordered(instruments.sample(context, "clip") ?? optics.clip);
+    const [near, far] = ordered(instruments.sample(context, "clipping") ?? optics.clip);
     const read = key => instruments.sample(context, key);
-    const settings = { projection: read("projection"), angle: read("angle"), height: read("height") };
+    const settings = { projection: context.config.projection, viewAngle: read("viewAngle"), orthoHeight: read("orthoHeight") };
     return [
-      instruments.bank("projection", lenses),
+      ui.select("projection", { options: lenses }),
       ui.ports(barrel(context, settings), { output: "lens" }),
       ui.vector("frame", ["Width", "Height"], { min: 0.001, step: 1 }),
       ui.ports(ui.row([
-        ui.number("clip", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 1 }),
-        ui.number("clip", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 1 }),
-      ], { gap: "joined" }), { input: "clip" }),
+        ui.number("clipping", { path: [0], label: "Near", min: least, max: Math.max(least, far * (1 - 1e-9)), step: 1 }),
+        ui.number("clipping", { path: [1], label: "Far", min: near * (1 + 1e-9), step: 1 }),
+      ], { gap: "joined" }), { input: "clipping" }),
     ];
   },
 };

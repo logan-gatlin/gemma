@@ -1,5 +1,5 @@
 import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
-import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, strip, view } from "./board.js";
+import { board, grip, hairline, paper, picture, pin, rescale, settle, squareRule, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./gradient.js";
@@ -53,9 +53,8 @@ export default {
     tracking: input(number(), 0),
     color: input(color(), [0, 0, 0]),
   },
-  outputs: { drawing: drawing(), path: path(), elements: pieces() },
-  labels: { outputs: { elements: "Text pieces" } },
-  config: { weight: "Regular", align: "Center", unit: "Characters", square: 100 },
+  outputs: { drawing: drawing(), path: path(), textPieces: pieces() },
+  config: { weight: "Regular", align: "Center", unit: "Letters", square: 100 },
   view: ["square"],
   validate: {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,
@@ -64,7 +63,7 @@ export default {
   execute({ inputs, config: { align, weight, unit } }) {
     if (inputs.color === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;
     const fill = rgba(inputs.color), elements = cut(typeset({ ...inputs, align, weight }), unit, fill), path = tidied(silhouette(elements));
-    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, elements };
+    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements };
   },
   actions: {
     rescale,
@@ -113,10 +112,10 @@ export default {
         ui.ports(instruments.colorField(context, "color"), { input: "color" }),
       ]),
       ui.column([
-        instruments.mount(face, {}, { drawing: middle - instruments.jack, path: middle, elements: middle + instruments.jack }),
-        strip("Weight", "weight", weights),
-        strip("Align", "align", ["Left", "Center", "Right"]),
-        strip("Split by", "unit", { Characters: "Letters", Words: "Words", Lines: "Lines" }),
+        instruments.mount(face, {}, { drawing: middle - instruments.jack, path: middle, textPieces: middle + instruments.jack }),
+        ui.select("weight", { options: weights, label: "Weight" }),
+        ui.select("align", { options: ["Left", "Center", "Right"], label: "Align" }),
+        ui.select("unit", { options: Object.keys(units), label: "Split by" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

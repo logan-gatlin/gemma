@@ -4,18 +4,15 @@ import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
 
 const shapes = {
-  line: { print: "Line", outline: line },
-  rectangle: { print: "Rect", outline: rectangle },
-  ellipse: { print: "Oval", outline: ellipse },
-  polygon: { print: "Poly", outline: polygon },
+  Line: line, Rectangle: rectangle, Ellipse: ellipse, Polygon: polygon,
 };
 const names = Object.keys(shapes), accent = "#6db8ff";
 const size = { width: 212, height: 110 };
 const settled = (config, shift, values) => Object.fromEntries(Object.entries(values)
   .map(([key, value]) => [key, Array.isArray(value) ? value.map(n => settle(n, config.square, shift)) : settle(value, config.square, shift)]));
 
-function draw(values) {
-  return Object.values(values).includes(null) ? null : { contours: [shapes[values.shape].outline(values)] };
+function draw(shape, values) {
+  return Object.values(values).includes(null) ? null : { contours: [shapes[shape](values)] };
 }
 
 function travel({ config, dx, dy, shift }, r = 11) {
@@ -47,22 +44,20 @@ export default {
     <circle cx="6.4" cy="6.4" r="4.6" stroke="#6db8ff"/><path d="M7.5 9.5H16V16H7.5Z" stroke="#ffd27a"/>
   </svg>`,
   inputs: {
-    shape: input(choice(...names), "rectangle"),
     position: input(vector(2), [0, 0]),
     width: input(number(), 400),
     height: input(number(), 300),
-    corner: input(number(), 0),
+    cornerRadius: input(number(), 0),
     sides: input(number(), 6),
   },
-  when: { corner: { shape: ["rectangle", "polygon"] }, sides: { shape: "polygon" } },
+  when: { cornerRadius: { shape: ["Rectangle", "Polygon"] }, sides: { shape: "Polygon" } },
   outputs: { path: path() },
-  labels: { inputs: { corner: "Corner radius" } },
-  config: { square: 100 },
+  config: { shape: "Rectangle", square: 100 },
   view: ["square"],
-  validate: { square: squareRule },
+  validate: { shape: choice(...names), square: squareRule },
   pixels: false,
-  execute({ inputs }) {
-    const path = draw(inputs);
+  execute({ inputs, config: { shape } }) {
+    const path = draw(shape, inputs);
     return path && { path };
   },
   actions: {
@@ -79,14 +74,14 @@ export default {
     last: pull(1),
   },
   display(context) {
-    const { config, ports } = context, locked = key => ports[key].connected;
+    const { config, ports } = context, { shape } = config, locked = key => ports[key].connected;
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const path = context.output("path") ?? draw(values), at = view({ ...size, square: config.square });
-    const { shape } = values, pins = [];
+    const path = context.output("path") ?? draw(shape, values), at = view({ ...size, square: config.square });
+    const pins = [];
     if (path) {
       const [x, y] = values.position, w = values.width / 2, h = values.height / 2;
       const sized = locked("width") && locked("height");
-      if (shape === "line") pins.push({ at: [x - w, y - h], action: "first", locked: sized }, { at: [x + w, y + h], action: "last", locked: sized });
+      if (shape === "Line") pins.push({ at: [x - w, y - h], action: "first", locked: sized }, { at: [x + w, y + h], action: "last", locked: sized });
       else pins.push({ at: [x + Math.abs(w), y - Math.abs(h)], action: "resize", locked: sized });
       pins.push({ at: [x, y], action: "move", locked: locked("position"), cross: true });
     }
@@ -94,7 +89,7 @@ export default {
       .filter(({ at: [x, y] }) => x > -6 && x < size.width + 6 && y > -6 && y < size.height + 6);
     const face = board({ ...size, square: config.square, keys: "rescale", note: !path && "—" }, p => {
       outline(p, path, at, size, accent);
-      if (shape === "ellipse" || shape === "polygon") {
+      if (shape === "Ellipse" || shape === "Polygon") {
         const [x, y] = values.position, w = Math.abs(values.width / 2), h = Math.abs(values.height / 2);
         for (const box of clip([[x - w, y - h], [x + w, y - h], [x + w, y + h], [x - w, y + h]].map(at.at), size, true))
           p.path(gp.trail(box, true), "#5d6a6e70", 0.8);
@@ -103,12 +98,12 @@ export default {
     }, shown.filter(pin => !pin.locked).map(({ at, action }) => grip(at, action)));
     return [
       ui.ports(face, { output: "path" }),
-      instruments.bank("shape", names, { labels: names.map(name => shapes[name].print) }),
+      ui.select("shape", { options: names }),
       ui.column([
         ui.vector("position", ["X", "Y"], { step: 10 }),
         ui.number("width", { step: 10 }),
         ui.number("height", { step: 10 }),
-        ui.number("corner", { step: 5, min: 0 }),
+        ui.number("cornerRadius", { step: 5, min: 0 }),
         ui.number("sides", { format: "integer", min: 3, max: maxSides }),
       ]),
     ];

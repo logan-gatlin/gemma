@@ -45,9 +45,9 @@ export function resample(image, [width, height], { start = [0, 0], length = [wid
 
 const held = "return clamp(i, vec2i(0), size - 1);";
 const folds = {
-  clear: held, held,
-  repeated: "return (i % size + size) % size;",
-  mirrored: "let k = (i % (2 * size) + 2 * size) % (2 * size); return min(k, 2 * size - 1 - k);",
+  Clear: held, Held: held,
+  Repeated: "return (i % size + size) % size;",
+  Mirrored: "let k = (i % (2 * size) + 2 * size) % (2 * size); return min(k, 2 * size - 1 - k);",
 };
 export const edgeKinds = Object.keys(folds);
 export const taps = (edges, images = 1) => `${kernels}fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[edges]} }

@@ -26,7 +26,7 @@ function scope(pass, frequency, resonance, free, sounding) {
     p.well(0, 0, width, height);
     p.line(rim, zero, width - rim, zero, grid, 1);
     axis(p, rim, foot, span);
-    if (pass === null || frequency === null || resonance === null) return;
+    if (frequency === null || resonance === null) return;
     const at = clamp(place(max(1, frequency))), around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
     const steps = [...Array.from({ length: 90 }, (_, i) => i / 89), ...around.filter(t => t >= 0 && t <= 1)].sort((a, b) => a - b);
     const tall = steps.map(t => heightOf(gain(pass, pitch(t), frequency, resonance))), silent = i => !(tall[i] < foot);
@@ -46,10 +46,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 8.5h4.4c2 0 2.6-4.5 4-4.5 2 0 2.4 7 6 11"/>
   </svg>`,
-  inputs: { sound: sound(), frequency: input(number(), 1000), resonance: input(number(), 0.7), pass: input(choice(...names), "Low") },
+  inputs: { sound: sound(), frequency: input(number(), 1000), resonance: input(number(), 0.7) },
+  config: { pass: "Low" },
+  validate: { pass: choice(...names) },
   outputs: { sound: sound() },
-  execute({ inputs: { sound, frequency, resonance, pass } }) {
-    if (sound === null || frequency === null || resonance === null || pass === null) return null;
+  execute({ inputs: { sound, frequency, resonance }, config: { pass } }) {
+    if (sound === null || frequency === null || resonance === null) return null;
     return { sound: createSound("filter", { pass: pass.toLowerCase(), from: sound, frequency, resonance: clamp(resonance, least, most) }) };
   },
   actions: {
@@ -63,7 +65,7 @@ export default {
     },
   },
   display(context) {
-    const { ports } = context, [frequency, resonance, pass] = ["frequency", "resonance", "pass"].map(key => instruments.sample(context, key));
+    const { ports, config: { pass } } = context, [frequency, resonance] = ["frequency", "resonance"].map(key => instruments.sample(context, key));
     const free = !(ports.frequency.connected && ports.resonance.connected);
     const face = scope(pass, frequency, resonance === null ? null : clamp(resonance, least, most), free, ports.sound.value !== null);
     if (free) face.cursor("grab").onDrag(ui.action("bend"));
@@ -71,7 +73,7 @@ export default {
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
       ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
       ui.number("resonance", { min: least, max: most, step: 0.1 }),
-      instruments.bank("pass", names),
+      ui.select("pass", { options: names }),
     ];
   },
 };

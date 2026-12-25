@@ -18,6 +18,7 @@ mod motion;
 mod packages;
 mod parts;
 mod placement;
+mod plan;
 mod playback;
 mod profiling;
 mod project_preview;
@@ -27,6 +28,7 @@ mod sources;
 mod speaker;
 mod stash;
 mod surface;
+mod tabs;
 mod trace;
 mod typing;
 mod view;
@@ -35,15 +37,16 @@ mod wires;
 mod worker;
 mod workspace;
 mod wrap;
-pub use disk::{FULL, develop, plain, stage};
+pub use disk::{FULL, blank, plain, stage};
 use layout::CardLayout;
 use placement::GroupMove;
+use plan::{Plan, Tracked};
 use view::Change;
 use wires::{PortLayout, WirePath};
 
 use crate::shot::Scene;
 use document::{NEW_PORT, TOO_FEW};
-use futures::{StreamExt, channel::mpsc::UnboundedReceiver};
+use futures::{FutureExt as _, StreamExt, channel::mpsc::UnboundedReceiver};
 use gemma::{Connection, Endpoint, ui_metrics::PORT_RADIUS, words};
 use gpui::{
     Bounds, Context, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -55,6 +58,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
 };
+pub use tabs::Tabs;
 pub use worker::play;
 use worker::{Edit, Edited, Reply, Worker};
 
@@ -93,6 +97,13 @@ impl Camera {
 
     fn unproject(self, screen: Pos) -> Pos {
         (screen - self.pan) / self.scale()
+    }
+
+    fn unproject_bounds(self, screen: Bounds<Pixels>) -> Bounds<Pixels> {
+        Bounds::from_corners(
+            self.unproject(screen.origin),
+            self.unproject(screen.bottom_right()),
+        )
     }
 
     fn scroll(&mut self, pointer: Pos, scroll: ScrollDelta, [shift, zoom]: [bool; 2], least: f32) {
@@ -312,6 +323,18 @@ pub fn remember() {
     gemma::Kit::shipped();
 }
 
+pub fn describe_kinds() -> i32 {
+    let sources = sources::Paths::bare_home().read();
+    let done = sources.and_then(|sources| catalog::Catalog::describe(&sources));
+    done.map_or_else(
+        |error| {
+            eprintln!("{error}");
+            1
+        },
+        |()| 0,
+    )
+}
+
 pub fn release() {
     sources::release();
 }
@@ -327,19 +350,19 @@ pub fn graph(path: &std::path::Path) -> Result<gemma::Graph, String> {
 pub struct Editor {
     worker: Worker,
     focus: FocusHandle,
-    layouts: HashMap<String, CardLayout>,
+    layouts: Tracked<HashMap<String, CardLayout>>,
     library_layouts: HashMap<String, CardLayout>,
     measure_layout: bool,
     crowded: bool,
     typography: layout::Typography,
-    positions: HashMap<String, Pos>,
+    positions: Tracked<HashMap<String, Pos>>,
     placed: HashMap<String, Pos>,
-    order: Vec<String>,
+    order: Tracked<Vec<String>>,
     selected: HashSet<String>,
     selected_wire: Option<Connection>,
     hovered_wire: Option<Connection>,
     hovered_port: Option<Socket>,
-    port_entered: std::time::Instant,
+    hovered_since: std::time::Instant,
     controls: controls::Controls,
     hands: view::Hands,
     cursor: wrap::Cursor,
@@ -379,21 +402,48 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::serve_profile(cx);
-        motion::ask(cx);
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut editor = Self::with_worker(Worker::start(), window, cx);
         editor.rescan_stash(cx);
-        if editor.file().is_none() {
+        if editor.homeless() {
             editor.browse(window, cx);
         }
         editor
+    }
+
+    fn home(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let editor = Self::with_worker(Worker::start_home(), window, cx);
+        editor.browse(window, cx);
+        editor
+    }
+
+    fn homeless(&self) -> bool {
+        self.file().is_none()
+    }
+
+    fn starting(&self) -> bool {
+        self.worker.starting()
+    }
+
+    fn refocus(&mut self, cx: &mut Context<Self>) {
+        self.authoring.refocus();
+        cx.notify();
+    }
+
+    fn part(&mut self, cx: &mut Context<Self>) -> (std::path::PathBuf, gpui::Task<()>) {
+        let path = self.file().map(std::path::Path::to_owned);
+        self.part_with_picture(cx);
+        let done = cx
+            .background_executor()
+            .spawn(disk::apart(self.worker.leave(true)).map(drop));
+        (path.unwrap_or_default(), done)
     }
 
     pub fn filming(scenes: Vec<Scene>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let film = film::Film::new(scenes);
         let mut editor = Self::with_worker(Worker::start_scene(film.first()), window, cx);
         editor.film = Some(film);
+        editor.focus.focus(window, cx);
         editor.roll(window, cx);
         editor
     }
@@ -404,7 +454,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        focus.focus(window, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.held_key = Default::default();
@@ -444,10 +493,18 @@ impl Editor {
                         editor.show(change, setting && more, window, cx);
                         editor
                             .advance_files(cx)
-                            .map(|arrival| editor.turn_to(*arrival, window, cx))
+                            .map(|arrival| (editor.turn_to(arrival, window, cx), editor.worker.forward()))
                     }) {
                     Ok(None) => (),
-                    Ok(Some(next)) => events = next,
+                    Ok(Some((next, forward))) => {
+                        let mut old = std::mem::replace(&mut events, next);
+                        cx.background_executor().spawn(async move {
+                            while let Some(reply) = old.next().await {
+                                forward(reply);
+                            }
+                        })
+                        .detach();
+                    }
                     Err(_) => return,
                 }
             }
@@ -469,18 +526,18 @@ impl Editor {
             selected_wire: None,
             hovered_wire: None,
             hovered_port: None,
-            port_entered: std::time::Instant::now(),
+            hovered_since: std::time::Instant::now(),
             controls: Default::default(),
             hands: Default::default(),
             cursor: Default::default(),
-            layouts: HashMap::new(),
+            layouts: Default::default(),
             library_layouts: HashMap::new(),
             measure_layout: false,
             crowded: false,
             typography: layout::Typography::new(window),
-            positions: HashMap::new(),
+            positions: Default::default(),
             placed: HashMap::new(),
-            order: Vec::new(),
+            order: Default::default(),
             camera: Camera::default(),
             viewport: Default::default(),
             look: Default::default(),
@@ -598,6 +655,9 @@ impl Editor {
             cx.notify();
             return Change::Nothing;
         }
+        if let Reply::Kinds(kinds) = reply {
+            return self.sketch(*kinds, cx);
+        }
         if let Reply::Learned(target, control) = reply {
             self.learned(&target, control, cx);
             return Change::Nothing;
@@ -644,6 +704,7 @@ impl Editor {
             return change;
         }
         let mut change = self.effect(&reply);
+        let sketched = self.worker.sketched();
         let first_run = matches!(
             reply,
             Reply::Ready {
@@ -652,6 +713,15 @@ impl Editor {
             }
         );
         let restored = match &mut reply {
+            Reply::Ready {
+                workspace: Err(_), ..
+            }
+            | Reply::Failed(_)
+                if sketched =>
+            {
+                Some(workspace::Layout::default())
+            }
+            Reply::Ready { .. } if sketched => None,
             Reply::Ready {
                 workspace: Ok(layout),
                 ..
@@ -680,9 +750,10 @@ impl Editor {
                 self.controls.closed.extend(shut.cloned());
             }
         }
+        let early = matches!(reply, Reply::Ready { .. }) && std::mem::take(&mut self.look.early);
         let save = match &reply {
             Reply::Edited(edited) => edited.layout.is_none() && edited.error.is_none(),
-            _ => first_run,
+            _ => first_run || early,
         };
         let library_changed = match &reply {
             Reply::Edited(edited) => edited.library.is_some(),
@@ -819,7 +890,7 @@ impl Editor {
                 self.picker = None;
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
-            for places in [&mut self.positions, &mut self.placed] {
+            for places in [&mut *self.positions, &mut self.placed] {
                 places.retain(|id, _| snapshot.interfaces.contains_key(id));
             }
             let open = self.levels.groups().next_back();
@@ -886,25 +957,9 @@ impl Editor {
             self.picture_later(cx);
         }
         if library_changed {
-            self.tray.restale();
-            self.library_layouts
-                .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
-            for (kind, t) in &self.worker.library {
-                if !t.listed || self.library_layouts.contains_key(kind) {
-                    continue;
-                }
-                let layout = CardLayout::measured(
-                    &t.interface,
-                    &t.display.widgets,
-                    &t.metadata.name,
-                    &|label, role| self.typography.width(label, role),
-                );
-                self.measure_layout |= layout.needs_measurement();
-                self.library_layouts.insert(kind.clone(), layout);
-            }
-            self.meet_faces();
+            self.meet_library();
         }
-        let refresh_ports = edited || restored.is_some();
+        let refresh_ports = edited || restored.is_some() || sketched;
         if let Some(layout) = restored {
             self.restore_layout(layout);
             if let Some(former) = former {
@@ -964,6 +1019,45 @@ impl Editor {
             self.canvas.owe(groups.into_iter().chain(changed));
         }
         change
+    }
+
+    fn sketch(&mut self, kinds: catalog::Kinds, cx: &mut Context<Self>) -> Change {
+        if !self.worker.starting() {
+            return Change::Nothing;
+        }
+        let layout = self.worker.sketch(kinds);
+        self.meet_library();
+        if let Some(layout) = layout {
+            self.look.early = false;
+            let former = self.before_file();
+            self.restore_layout(layout);
+            self.record_file(former);
+        }
+        self.check_levels();
+        self.relayout();
+        self.update_hover();
+        cx.notify();
+        Change::All
+    }
+
+    fn meet_library(&mut self) {
+        self.tray.restale();
+        self.library_layouts
+            .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
+        for (kind, t) in &self.worker.library {
+            if !t.listed || self.library_layouts.contains_key(kind) {
+                continue;
+            }
+            let layout = CardLayout::measured(
+                &t.interface,
+                &t.display.widgets,
+                &t.metadata.name,
+                &|label, role| self.typography.width(label, role),
+            );
+            self.measure_layout |= layout.needs_measurement();
+            self.library_layouts.insert(kind.clone(), layout);
+        }
+        self.meet_faces();
     }
 
     fn relayout(&mut self) {
@@ -1056,12 +1150,14 @@ impl Editor {
     }
 
     fn node_at(&self, p: Pos) -> Option<(&str, Option<Socket>)> {
-        for id in self.order.iter().rev().filter(|id| self.here(id)) {
-            let local = p - self.positions[id];
-            let card = self.card_data(id);
-            if !card.layout.footprint().contains(&local) {
+        let plan = self.plan();
+        for placed in plan.cards.iter().rev() {
+            if !placed.footprint.contains(&p) {
                 continue;
             }
+            let id = &self.order[placed.card];
+            let local = p - self.positions[id];
+            let card = self.card_data(id);
             let spec = card.spec;
             let layout = &card.layout.ports;
             for (input, ports) in [(true, &spec.inputs), (false, &spec.outputs)] {
@@ -1396,8 +1492,10 @@ impl Editor {
             }
         }
         let changed_port = self.hovered_port != port;
+        if changed_port || self.hovered_wire != wire {
+            self.hovered_since = std::time::Instant::now();
+        }
         if changed_port {
-            self.port_entered = std::time::Instant::now();
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }

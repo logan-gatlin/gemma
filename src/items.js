@@ -1,6 +1,6 @@
 export default (api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, join, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
+  const { lists: { isPacked, isHoled, pack, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   const scalars = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks = [];
@@ -134,13 +134,21 @@ export default (api) => {
   const readerOf = list => isPacked(list) ? { columns: list.columns, read: list.layout.read } : { columns: list, read: at };
 
   function sweeperOf(ports, shared, names, keeps) {
-    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", "recall", "keep", "chosen", `
+    return new Function("execute", "context", "draft", "lists", "shared", "outs", "from", "count", "before", "placeOf", "again", "spot", "fault", "told", "recall", "keep", "chosen", "past", "carry", "rested", `
       ${all(ports, k => `const { columns: c${k}, layout: { read: read${k}, same: same${k} } } = lists[${k}], p${k} = before?.[${k}].columns;`)}
       ${all(shared, (k, name) => `const s${k} = shared[${name}];`)}
-      ${all(names, k => `const { columns: o${k}, layout: { write: write${k} } } = outs[${k}];`)}
+      ${all(names, k => `const { columns: o${k}, layout: { write: write${k}, move: move${k} } } = outs[${k}], q${k} = past?.[${k}].columns;`)}
       for (let i = from; i < count; i++) {
         const place = ${keeps ? "" : "before === null ? -1 : "}placeOf(i);
-        let value = ${keeps ? "before !== null && " : ""}place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")} ? again(i, place) : undefined;
+        let value;
+        if (${keeps ? "before !== null && " : ""}place >= 0 && ${ports.map((_, k) => `same${k}(c${k}, i, p${k}, place)`).join(" && ")}) {
+          if (past === null) value = again(i, place);
+          else ${keeps ? "if (rested[place]) " : ""}{
+            ${all(names, k => `if (!move${k}(o${k}, i, q${k}, place)) outs[${k}].skip(i);`)}
+            ${keeps ? "carry(i, place);" : ""}
+            continue;
+          }
+        }
         if (value === undefined) {
           spot(i);
           const inputs = { ${all(ports, (k, name) => `${name}: read${k}(c${k}, i),`)} ${all(shared, (k, name) => `${name}: s${k},`)} };
@@ -181,7 +189,7 @@ export default (api) => {
       const ids = arrived === undefined ? old.ids : idsOf(ports, inputs, old?.ids);
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port] ?? null);
       const places = placesOf(ids, old) ?? (def.background && !keeps && !ids && old ? movesOf(lists, before) : null);
-      const reusable = !def.speaker && !def.drives && !draft.fresh && old?.by === signature &&
+      const reusable = !def.speaker && !def.drives && !def.saves && !draft.fresh && old?.by === signature &&
         shared.every(name => sameValue(inputs[name], previous.inputs[name]));
       const columns = names.map(() => new Array(count)), past = names.map(name => previous?.outputs[name] ?? null);
       const kept = keeps ? new Array(count) : null, rests = def.everyTick ? new Array(count) : null;
@@ -198,7 +206,7 @@ export default (api) => {
       const looks = draft.drawn;
       draft.drawn = undefined;
       const blank = () => ({ inputs: null, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, exporting: draft.exporting, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
       const only = blank();
 
       function reuse(i, place) {
@@ -276,13 +284,18 @@ export default (api) => {
         const outs = kinds.map(kind => grow(kind, count));
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
         const alike = reusable && lists.every(({ layout }, k) => layout === before[k]?.layout) ? before : null;
-        const own = new Array(count);
+        const easy = alike && !looks && !old.passing.length && !earlier.size && !waited.size && !spoken.size && past.every((list, k) => isPacked(list) && list.layout === kinds[k]);
+        const own = new Array(count), were = old?.items ? place => old.items[place].state : place => at(old.states, place);
         for (let i = 0; keeps && i < from; i++) own[i] = kept[i]?.state ?? null;
         function keep(i) {
           const { state } = only;
           own[i] = state;
           rests[i] = only.rest;
           if (state !== null && only.mould === undefined) only.mould = layoutFor(state) ?? null;
+        }
+        function carry(i, place) {
+          own[i] = were(place);
+          rests[i] = true;
         }
         function again(i, place) {
           if (!reuse(i, place)) return;
@@ -300,7 +313,7 @@ export default (api) => {
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
         sweeper ??= sweeperOf(ports, shared, names, keeps);
-        const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell, recall, keep, chosen);
+        const to = sweeper(def.execute, step.swift(clock, only), only, lists, given, outs, from, count, alike, placeOf, again, i => spot(depth, ids ? ids[i] : i), fault, tell, recall, keep, chosen, easy ? past : null, carry, old?.rests);
         if (!settle()) spoiled();
         if (only.point) draft.point = only.point;
         if (to === count) {
@@ -405,7 +418,7 @@ export default (api) => {
         const name = parts[i], value = inputs[name];
         if (!simple || typeof value === "object") inputs[name] = part(name, value);
       }
-      return run(draft.inputs = join(step.def, inputs, step.wired), clock, previous, draft);
+      return run(draft.inputs = Object.freeze(inputs), clock, previous, draft);
     };
     return step.spread.reduceRight((run, ports, depth) => level(step, ports, depth, run, fits), leaf);
   }
@@ -451,12 +464,10 @@ export default (api) => {
     [{ values: inputs, path: [], node }]);
   }
 
-  const given = (step, values) => join(step.def, { ...values }, step.wired);
-
   function everything(step, inputs, value, item, node) {
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
-    const each = inner || step.def.all.some(name => step.def.compounds.has(name))
-      ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values: given(step, values), path })) : null;
+    const each = inner
+      ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values, path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     const mild = (name, list) => step.unsure.has(name) && step.parts.has(name)
       ? gather(Array.from({ length: list.length }, (_, i) => mend(step, name, at(list, i)))) : list;
@@ -484,7 +495,7 @@ export default (api) => {
     });
     for (const name of step.parts) values[name] = mend(step, name, values[name]);
     const all = step.def.all.length ? everything(step, ...whole, item, root) : undefined;
-    return { inputs: join(step.def, values, step.wired), value, item, all, delayWindow: node?.state?.window };
+    return { inputs: Object.freeze(values), value, item, all, delayWindow: node?.state?.window };
   }
 
   function toldBy(step, state) {
@@ -500,7 +511,7 @@ export default (api) => {
   const rows = (step, inputs) => runs(step, inputs, (ports, values) => countOf(step, ports, values) ?? 0)
     .map(({ values }) => {
       for (const name of step.unsure) if (step.parts.has(name)) values[name] = fitted(step, name, values[name]);
-      return given(step, values);
+      return Object.freeze({ ...values });
     });
 
   return {

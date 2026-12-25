@@ -628,13 +628,13 @@ pub(in crate::editor) mod tests {
         }
 
         fn path(&self, id: &str) -> String {
-            let path = &self.doc.live.interfaces()[id].config["path"];
+            let path = &self.doc.live.interfaces()[id].config["file"];
             path.as_str().unwrap().to_owned()
         }
     }
 
     fn picture(path: &str) -> Value {
-        json!({"nodes":[{"id":"a", "kind":"image", "config":{"path":path}}]})
+        json!({"nodes":[{"id":"a", "kind":"image", "config":{"file":path}}]})
     }
 
     fn put(path: &Path, text: &str) {
@@ -652,7 +652,7 @@ pub(in crate::editor) mod tests {
         assert_eq!(fs::read(place.join("files/sun.png")).unwrap(), b"sun");
         assert_eq!(fs::read(place.join(PICTURE)).unwrap(), b"png");
         let text = fs::read_to_string(place.join(FILE)).unwrap();
-        assert!(text.contains("\"path\": \"files/sun.png\""), "{text}");
+        assert!(text.contains("\"file\": \"files/sun.png\""), "{text}");
         fs::remove_dir_all(desk.root.join("art")).unwrap();
 
         put(&desk.root.join("assets/Sun.png"), "another sun");
@@ -679,7 +679,7 @@ pub(in crate::editor) mod tests {
         setup.workspace.anchor_files(&desk.root);
         let place = desk.save("Address", setup, false).unwrap();
         let text = fs::read_to_string(place.join(FILE)).unwrap();
-        assert!(text.contains("\"path\": \"https://a.b/c.png\""), "{text}");
+        assert!(text.contains("\"file\": \"https://a.b/c.png\""), "{text}");
     }
 
     #[test]
@@ -692,7 +692,7 @@ pub(in crate::editor) mod tests {
             let setup = Setup::read(&place).unwrap();
             let whole = desk.root.join(path);
             let config = &setup.workspace.graph.nodes[0].config;
-            assert_eq!(config["path"], whole.to_str().unwrap());
+            assert_eq!(config["file"], whole.to_str().unwrap());
             assert!(!place.join(FILES).exists());
         }
         let mut graph: Graph =
@@ -703,7 +703,7 @@ pub(in crate::editor) mod tests {
             &desk.root,
         )
         .unwrap();
-        assert_eq!(graph.nodes[0].config["path"], "files/../../../secret.txt");
+        assert_eq!(graph.nodes[0].config["file"], "files/../../../secret.txt");
     }
 
     #[test]
@@ -806,7 +806,7 @@ pub(in crate::editor) mod tests {
                 {"id":"n", "kind":"number", "config":{"value":3}},
                 {"id":"m", "kind":"mix"}],
             "connections":[
-                {"from":{"node":"n", "port":"value"}, "to":{"node":"m", "port":"in0"}}]});
+                {"from":{"node":"n", "port":"value"}, "to":{"node":"m", "port":"color0"}}]});
         let place = desk.save("Old", desk.setup(graph, "m"), false).unwrap();
         let text = fs::read_to_string(place.join(FILE)).unwrap();
         let text = text.replace("\"value\": 3", "\"value\": 3, \"old\": 1");

@@ -16,25 +16,25 @@
   },
   "control-out": {
     "bend": {"config": {"kind": "Pitch bend", "value": -0.4, "device": "FluidSynth"}},
-    "sending": {"lit": true, "config": {"knob": 74, "value": 0.62, "device": "FluidSynth"}},
-    "wired": {"inputs": {"value": 0.7, "knob": 74, "channel": 2}}
+    "sending": {"lit": true, "config": {"number": 74, "value": 0.62, "device": "FluidSynth"}},
+    "wired": {"inputs": {"value": 0.7, "number": 74, "channel": 2}}
   },
   "serial": {
-    "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.5}},
-    "sending": {"lit": true, "config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"send": 0.75}}
+    "board": {"config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"value": 0.5}},
+    "sending": {"lit": true, "config": {"device": "Arduino Uno", "speed": 115200}, "inputs": {"value": 0.75}}
   },
   "osc": {
     "wired": {"inputs": {"address": "/title", "port": 8001}}
   },
   "osc-out": {
     "number": {"lit": true, "inputs": {"value": 0.42}, "config": {"address": "/synth/cutoff"}},
-    "list": {"config": {"host": "192.168.1.20"}, "inputs": {"value": {"node": "@gemma/basics#list", "inputs": {"in0": 0.2, "in1": 0.75, "in2": 1}}}},
+    "list": {"config": {"sendTo": "192.168.1.20"}, "inputs": {"value": {"node": "@gemma/basics#list", "inputs": {"in0": 0.2, "in1": 0.75, "in2": 1}}}},
     "wired": {"inputs": {"value": "Hello", "address": "/title", "port": 8001}}
   },
   "lights": {
     "few": {"lit": true, "inputs": {"levels": {"node": "@gemma/basics#list", "inputs": {"in0": 0.1, "in1": 1, "in2": 0.6, "in3": 0.3, "in4": 0, "in5": 0.8}}}},
-    "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"duration": 2}, "inputs": {"elapsed": 3, "elements": {"node": "@gemma/scene#distribute", "port": "elements", "config": {"layout": "Line", "count": 120}}}}}},
-    "wired": {"inputs": {"host": "10.0.0.40", "universe": 3}}
+    "many": {"inputs": {"levels": {"node": "@gemma/motion#stagger", "port": "progress", "config": {"duration": 2}, "inputs": {"time": 3, "list": {"node": "@gemma/scene#distribute", "port": "places", "config": {"layout": "Line", "count": 120}}}}}},
+    "wired": {"inputs": {"sendTo": "10.0.0.40", "universe": 3}}
   },
   "pointer": {
     "corner": {"config": {"position": [760, 320]}}

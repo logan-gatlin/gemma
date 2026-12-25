@@ -55,7 +55,7 @@ function walk(s, tolerance, step) {
   return ways.map((stations, i) => ({ stations, plain: false, knot: !i }));
 }
 
-export function rings(contour, { width, cap = "butt", join = "miter" }, tolerance = 0.1) {
+export function rings(contour, { width, cap = "Flat", join = "Sharp" }, tolerance = 0.1) {
   const h = width / 2, { closed } = contour;
   if (!(h > 0)) return [];
   const fine = tolerance / 2, step = max(1e-3, 2 * acos(max(0, 1 - min(fine / h, 1))));
@@ -66,9 +66,9 @@ export function rings(contour, { width, cap = "butt", join = "miter" }, toleranc
   };
   const ways = segments(contour).filter(s => !still(s)).flatMap(s => walk(s, fine, step));
   if (!ways.length) {
-    if (!contour.knots.length || cap === "butt") return [];
+    if (!contour.knots.length || cap === "Flat") return [];
     const [x, y] = contour.knots[0];
-    return [cap === "round" ? [[x + h, y], ...arc(x, y, 0, 2 * PI)] : [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]];
+    return [cap === "Round" ? [[x + h, y], ...arc(x, y, 0, 2 * PI)] : [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]]];
   }
   const tip = ([x, y, dx, dy], side) => [x - side * dy * h, y + side * dx * h];
 
@@ -106,8 +106,8 @@ export function rings(contour, { width, cap = "butt", join = "miter" }, toleranc
       if (!corner) pieces.push({ side, ends: [tip(one.end, side), ...round(), tip(two.start, side)], pivots: [[x, y]] });
       return [[x, y]];
     }
-    const miter = corner && join === "miter" && 1 + dot >= 2 / miterLimit ** 2;
-    const points = miter ? [meet] : !corner || join === "round" ? round() : [];
+    const miter = corner && join === "Sharp" && 1 + dot >= 2 / miterLimit ** 2;
+    const points = miter ? [meet] : !corner || join === "Round" ? round() : [];
     if (one.last < 0) points.unshift(tip(one.end, side));
     if (two.first < 0) points.push(tip(two.start, side));
     if (miter && one.plain) one.points.pop();
@@ -122,8 +122,8 @@ export function rings(contour, { width, cap = "butt", join = "miter" }, toleranc
     if (!closed && last.last < 0) ring.push(tip(last.end, side));
     return ring;
   }
-  const finish = ([x, y, dx, dy]) => cap === "round" ? arc(x, y, atan2(-dx, dy), PI)
-    : cap === "square" ? [[x + (dy + dx) * h, y + (dy - dx) * h], [x + (dx - dy) * h, y + (dy + dx) * h]] : [];
+  const finish = ([x, y, dx, dy]) => cap === "Round" ? arc(x, y, atan2(-dx, dy), PI)
+    : cap === "Square" ? [[x + (dy + dx) * h, y + (dy - dx) * h], [x + (dx - dy) * h, y + (dy + dx) * h]] : [];
 
   const right = edge(-1), left = edge(1).reverse(), [x, y, dx, dy] = ways[0].stations[0];
   const outer = closed ? [right, left] : [[...right, ...finish(ways.at(-1).stations.at(-1)), ...left, ...finish([x, y, -dx, -dy])]];

@@ -45,6 +45,8 @@ async fn probe(code: &str) -> Value {
         import instance from "{ROOT}/libraries/scene/instance.js";
         import pose from "{ROOT}/libraries/scene/pose.js";
         import {{ connected }} from "{ROOT}/libraries/scene/connect.js";
+        import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
+        import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
         import mesh from "{ROOT}/libraries/scene/mesh.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
@@ -55,7 +57,7 @@ async fn probe(code: &str) -> Value {
             const made = copies.copied(original, elements, held);
             return made.fault ?? made.copies;
         }};
-        const posed = (item, values) => pose.execute({{ inputs: {{ ...fresh(pose), ...values }}, shapes: {{ elements: types.array(item) }}, connected: Object.keys(values), report() {{}} }});
+        const posed = (item, values) => pose.execute({{ inputs: {{ ...fresh(pose), ...values }}, shapes: {{ items: types.array(item) }}, connected: Object.keys(values), report() {{}} }});
         const area = (...points) => ({{ layers: [{{ path: {{ contours: [g.polyline(points, true)] }}, fill: [0, 0, 0, 1] }}] }});
         const knots = ({{ path }}) => g.joined(path).contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", ...sizes }} = {{}}) => mesh.execute({{
@@ -123,7 +125,7 @@ fn each(elements: &Value, key: &str) -> Value {
 
 fn distribute(engine: &mut Engine, config: Value, inputs: Value) -> Value {
     let out = engine.execute("distribute", &values(config), &values(inputs));
-    out.unwrap()["elements"].clone()
+    out.unwrap()["places"].clone()
 }
 
 #[tokio::test]
@@ -148,7 +150,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
     let even = make(json!({"layout":"Line","count":4,"spacing":[30, 7],"position":[10, 20, 30]}));
     let expected = json!([[-35, 20, 30], [-5, 20, 30], [25, 20, 30], [55, 20, 30]]);
     assert_eq!(each(&even, "position"), expected);
-    let up = make(json!({"layout":"Line","count":3,"angle":90,"spacing":[100, 100]}));
+    let up = make(json!({"layout":"Line","count":3,"rotation":90,"spacing":[100, 100]}));
     assert_eq!(
         each(&up, "position"),
         json!([[0, -100, 0], [0, 0, 0], [0, 100, 0]])
@@ -185,7 +187,7 @@ async fn every_layout_is_exact_and_centered_on_its_position() {
         json!(["0,0", "1,0", "2,0", "0,1", "1,1", "2,1"])
     );
     assert_eq!(each(&grid, "order"), json!([0, 1, 2, 3, 4, 5]));
-    let turned = make(json!({"count":2,"rows":2,"spacing":[10, 40],"angle":-90}));
+    let turned = make(json!({"count":2,"rows":2,"spacing":[10, 40],"rotation":-90}));
     let clockwise = json!([[20, 5, 0], [20, -5, 0], [-20, 5, 0], [-20, -5, 0]]);
     assert_eq!(each(&turned, "position"), clockwise);
     let upright = make(json!({"layout":"Ring","count":3,"turn":"Upright"}));
@@ -200,7 +202,7 @@ async fn a_floor_is_the_wall_laid_on_its_back() {
     let result = probe(
         r#"
         for (const layout of ["Line", "Ring", "Grid"]) for (const angle of [0, 33, 90, -120]) {
-            const values = { layout, angle, count: 5, rows: 3, spacing: [2, 3], radius: 4 };
+            const values = { layout, rotation: angle, count: 5, rows: 3, spacing: [2, 3], radius: 4 };
             const wall = make(values), floor = make({ ...values, plane: "Floor", position: [1, 7, -2] });
             floor.forEach(({ id, order, index, position, rotation }, i) => {
                 const [x, y] = wall[i].position;
@@ -212,7 +214,7 @@ async fn a_floor_is_the_wall_laid_on_its_back() {
             });
         }
         for (const count of [1, 2, 3, 7, 24]) for (const angle of [0, 45, 100]) for (const [plane, side] of [["Wall", [0, 1, 0]], ["Floor", [0, 0, 1]]])
-            for (const { position, rotation } of make({ layout: "Ring", count, angle, plane, radius: 5 }))
+            for (const { position, rotation } of make({ layout: "Ring", count, rotation: angle, plane, radius: 5 }))
                 expect(near(turned(rotation, side), position.map(n => n / 5)), plane, count, angle, position);
         "#,
     )
@@ -254,7 +256,7 @@ async fn copies_on_a_path_take_equal_steps_and_face_forward() {
             const [ahead, out] = [[1, 0, 0], [0, 1, 0]].map(v => turned(rotation, v)), top = turned(ring[i].rotation, [0, 1, 0]);
             expect(near(out, top.map(n => -n), 0.01) && near(ahead[0] * out[1] - ahead[1] * out[0], 1), i);
         });
-        const flat = make({ layout: "Path", guide: s, count: 4, plane: "Floor", position: [9, 9, 9], angle: 77, radius: 3 }), wall = make({ layout: "Path", guide: s, count: 4 });
+        const flat = make({ layout: "Path", guide: s, count: 4, plane: "Floor", position: [9, 9, 9], rotation: 77, radius: 3 }), wall = make({ layout: "Path", guide: s, count: 4 });
         flat.forEach(({ position }, i) => expect(near(position, [wall[i].position[0], 0, -wall[i].position[1]])));
         "#,
     )
@@ -297,9 +299,9 @@ async fn an_id_belongs_to_a_place_in_the_layout() {
             for (const [id, { order }] of old) expect(now.has(id) && (few.rows || now.get(id).order === order), id);
             expect(now.size === (many.rows ?? 1) * many.count, now.size);
         }
-        const [a, b] = [idsOf({ count: 4, rows: 4 }), idsOf({ count: 9, rows: 6, angle: 30, spacing: 12 })];
+        const [a, b] = [idsOf({ count: 4, rows: 4 }), idsOf({ count: 9, rows: 6, rotation: 30, spacing: 12 })];
         for (const grid of [a, b]) expect(grid.get("2,3").order === grid.get("1,3").order + 1);
-        expect([...idsOf({ count: 4 }).keys()].join() === [...idsOf({ count: 4, angle: 9, position: [1, 2, 3], plane: "Floor" }).keys()].join());
+        expect([...idsOf({ count: 4 }).keys()].join() === [...idsOf({ count: 4, rotation: 9, position: [1, 2, 3], plane: "Floor" }).keys()].join());
         "#,
     )
     .await;
@@ -413,6 +415,60 @@ async fn near_points_are_joined_once_and_only_within_the_distance() {
 }
 
 #[tokio::test]
+async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
+    probe(
+        r#"
+        const count = 900, reach = 14, points = make({ layout: "Scatter", guide: solid(), count }).map(({ position }) => position.map(n => 100 * n));
+        const speeds = points.map((_, i) => [i % 7, i % 5, i % 3]), motion = Float32Array.from(speeds.flatMap(speed => [...speed, 0, 0]));
+        const source = "input reach: f32 = 50;\nfn meet(p: Particle, other: Particle) -> vec3f { return other.velocity - p.velocity + other.position; }";
+        const found = pushed(Float32Array.from(points.flat()), motion, [{ source, numbers: [reach, 0, 0, 0], images: [], lists: [] }], count, 1).read();
+        let met = 0;
+        points.forEach((here, i) => {
+            const others = points.map((there, j) => [j, hypot(...minus(here, there))]).filter(([j, far]) => j !== i && far < reach);
+            if (points.some((there, j) => j !== i && abs(hypot(...minus(here, there)) - reach) < 1e-3)) return;
+            met += others.length;
+            const push = [0, 1, 2].map(k => others.reduce((sum, [j]) => sum + speeds[j][k] - speeds[i][k] + points[j][k], 0) / max(1, others.length));
+            expect(push.every((n, k) => abs(speeds[i][k] + n - found[5 * i + k]) < 1e-2), i, others.length, push);
+        });
+        expect(met > 3000, met);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
+    probe(
+        r#"
+        const span = 200, way = (id, tick) => [tick * tick / 100, 10 * id, tick];
+        let state = bare, lines, now = 0, last = 0, first = 0;
+        for (let i = 0; now < 300; i++) {
+            const ticks = i && 1 + (i % 3 === 2), ids = [4, 7, 9, 12].filter(id => id !== 7 || now + ticks <= 250).filter(id => id !== 12 || now + ticks >= 280);
+            now += ticks;
+            if (ids.includes(7)) last = now;
+            if (ids.includes(12)) first ||= now;
+            const points = types.createPoints({ position: types.vector(3), id: types.number() }, { position: ids.flatMap(id => way(id, now)), id: ids }, ids.length);
+            ({ state, lines } = trailed(points, state, { span, width: 1, ticks }));
+        }
+        const { points, links } = lines, position = readBuffer(points, "position"), scale = readBuffer(points, "scale");
+        const pieces = points.length / 4;
+        expect(Number.isInteger(pieces) && pieces > 90, points.length);
+        [4, 9, 12, 7].forEach((id, row) => {
+            const dead = id === 7 ? now - last : 0;
+            for (let k = 0; k < pieces; k++) {
+                const at = row * pieces + k, age = max(dead, span * (1 - scale[at])), place = way(id, id === 12 ? max(first, now - age) : now - age);
+                expect(k || age === dead, id, age, dead);
+                if (age > dead) expect(place.every((n, i) => abs(n - position[3 * at + i]) < 0.02), id, k, age, place, position.slice(3 * at, 3 * at + 3));
+            }
+        });
+        const [one, two] = ["from", "to"].map(name => readBuffer(links, name));
+        expect(one.every((n, i) => two[i] === n + 1 && two[i] % pieces) && one.length === 4 * (pieces - 1));
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
     probe(
         r#"
@@ -433,25 +489,25 @@ async fn a_pose_goes_as_far_as_its_strength() {
     probe(
         r#"
         const place = types.struct({ position: types.vector(3) }), way = v => transforms.from({ rotation: v });
-        const at = (own, values) => items(posed(place, { elements: [own], amount: [1], ...values }).elements)[0];
+        const at = (own, values) => items(posed(place, { items: [own], strength: [1], ...values }).items)[0];
         const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5 };
-        const half = at(wall, { amount: [0.5], move: [2, 4, 0], turn: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0], opacity: 0.5 });
+        const half = at(wall, { strength: [0.5], move: [2, 4, 0], rotation: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0], opacity: 0.5 });
         expect(near(half.position, [1, 4, 2]) && near(half.scale, [4, 3, 2]) && half.opacity === 0.375, half);
         expect(near(half.color, [2 / 3, 0, 1 / 3, 0.75]), half.color);
         for (const [own, turn] of [[[20, 30, 40], [50, -60, 70]], [[0, 90, 0], [0, 0, 45]], [[10, 20, 0], [0, 180, 30]], [[0, 0, 0], [5, 6, 7]]]) {
-            const whole = way(at({ position: [0, 0, 0], rotation: own }, { turn }).rotation), both = transforms.join(way(own), way(turn));
+            const whole = way(at({ position: [0, 0, 0], rotation: own }, { rotation: turn }).rotation), both = transforms.join(way(own), way(turn));
             for (const axis of ["x", "y", "z"]) expect(near(whole[axis], both[axis]), own, turn);
         }
-        const steps = items(posed(place, { elements: [0, 0, 0, 0], amount: [0, 1, 1.5, -1], move: [10, 0, 0], scale: 0, opacity: 0 }).elements);
+        const steps = items(posed(place, { items: [0, 0, 0, 0], strength: [0, 1, 1.5, -1], move: [10, 0, 0], scale: 0, opacity: 0 }).items);
         expect(near(steps.map(({ position: [x] }) => x), [0, 10, 15, -10]) && near(steps.map(({ scale: [x] }) => x), [1, 0, 0, 2]));
         expect(near(steps.map(({ opacity }) => opacity), [1, 0, 0, 1]));
 
         const box = area([0, 0], [20, 0], [20, 10]), piece = { position: [100, 50], drawing: box, text: "A" };
-        const { elements: [turned], drawing } = posed(types.struct({ position: types.vector(2), drawing: g.drawing() }),
-            { elements: [piece], amount: 1, move: [5, 6, 0], turn: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
+        const { items: [turned], drawing } = posed(types.struct({ position: types.vector(2), drawing: g.drawing() }),
+            { items: [piece], strength: 1, move: [5, 6, 0], rotation: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
         expect(near(turned.position, [105, 56]) && turned.text === "A" && near(knots(turned.drawing.layers[0])[2], [-20, 40]) && near(knots(drawing.layers[0])[2], [85, 96]), turned);
         expect(near(turned.drawing.layers[0].fill, [1, 1, 1, 0.5]));
-        const [large] = posed(g.drawing(), { elements: [box], scale: 3 }).elements;
+        const [large] = posed(g.drawing(), { items: [box], scale: 3 }).items;
         expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
         "#,
     )
@@ -462,8 +518,8 @@ async fn a_pose_goes_as_far_as_its_strength() {
 async fn color_and_opacity_of_a_place_change_its_copy() {
     probe(
         r#"
-        const fade = { gradient: "linear", from: [0, 0], to: [10, 0], stops: [[0, 0, 0, 0, 1], [1, 1, 1, 1, 0.5]] };
-        const stroke = { paint: fade, width: 2, offset: 1, dash: [3], cap: "round", join: "miter" };
+        const fade = { gradient: "Linear", from: [0, 0], to: [10, 0], stops: [[0, 0, 0, 0, 1], [1, 1, 1, 1, 0.5]] };
+        const stroke = { paint: fade, width: 2, offset: 1, dash: [3], cap: "Round", join: "Sharp" };
         const original = { layers: [{ path: { contours: [g.polyline([[0, 0], [10, 0], [10, 10]], true)] }, fill: [0.2, 0.4, 0.6, 0.5], stroke }] };
         const shown = (...places) => spread({ original, elements: places.map(place => ({ position: 0, ...place })) }).layers;
         expect(JSON.stringify(shown({})) === JSON.stringify(original.layers), shown({}));
@@ -522,11 +578,11 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
 async fn a_turn_of_the_view_makes_no_other_copies() {
     probe(
         r#"
-        const inputs = { ...fresh(instance), original: solid(), elements: [[0, 0, 0], [2, 0, 0]] };
+        const inputs = { ...fresh(instance), original: solid(), places: [[0, 0, 0], [2, 0, 0]] };
         const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...instance.config, ...config }, connected: Object.keys(inputs), report() {} }).copies;
         const first = run();
         expect(run({}, { view: [10, 20] }) === first);
-        for (const other of [run({ elements: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
+        for (const other of [run({ places: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
             expect(other !== first && other.resourceId !== first.resourceId);
         "#,
     )
@@ -561,7 +617,7 @@ async fn the_outside_of_a_copied_mesh_stays_outside() {
         const { position, normal } = columns(spread({ original: solid(), elements: [{ position: 0, scale: [1, 0, 1], rotation: [0, 0, 90] }] }));
         for (let i = 0; i < 36; i++) expect(near(position[3 * i], 0, 1e-6) && near(hypot(...row(normal, i)), 1, 1e-6), i, row(normal, i));
 
-        const ring = make({ layout: "Ring", plane: "Floor", count: 7, radius: 5, angle: 20 }), original = solid(), { face } = columns(original);
+        const ring = make({ layout: "Ring", plane: "Floor", count: 7, radius: 5, rotation: 20 }), original = solid(), { face } = columns(original);
         const around = columns(spread({ original, elements: ring }));
         ring.forEach(({ position }, k) => {
             const front = 36 * k + face.indexOf(0);
@@ -701,7 +757,7 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
 async fn a_missing_value_leaves_no_copies() {
     let mut engine = library().await;
     let drawing = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]]}]},"fill":[1, 1, 1, 1]}]});
-    let all = json!({"original":drawing,"elements":[[1, 2], [3, 4]]});
+    let all = json!({"original":drawing,"places":[[1, 2], [3, 4]]});
     let mut copies = |inputs: &Value| {
         let out = engine.execute("instance", &Values::new(), &values(inputs.clone()));
         out.unwrap()["copies"].clone()
@@ -728,33 +784,42 @@ async fn a_missing_value_leaves_no_copies() {
 
 #[tokio::test]
 async fn equal_instances_do_not_share_their_faults() {
+    let source = format!(
+        r#"import {{ createMesh, mesh, union, vector }} from "@gemma/core";
+        import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.js";
+        import {{ spots }} from "{ROOT}/libraries/scene/places.js";
+        const path = {{ contours: [polyline([[0, 0], [1, 0], [0, 1]], true)] }}, corners = {{ position: vector(3) }};
+        const triangle = createMesh(corners, {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }});
+        const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
+        export default {{
+            config: {{ slow: false }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
+            execute: ({{ config: {{ slow }} }}) => ({{
+                original: slow ? heavy : triangle, places: Array.from({{ length: slow ? 10_000 : 3 }}, (_, i) => ({{ position: [5 * i, 0, 0] }})),
+            }}),
+        }};"#
+    );
     for busy in ["a", "b"] {
-        let limit = Duration::from_millis(300);
-        let engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
-        let mut engine = prepare(engine).await;
-        let heavy = format!(
-            r#"import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.js";
-            const path = {{ contours: [polyline([[0, 0], [1, 0], [0, 1]], true)] }};
-            export default {{ outputs: {{ drawing: drawing() }},
-                execute: () => ({{ drawing: {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }} }}) }};"#
-        );
-        engine.register("heavy", heavy).await.unwrap();
-        let scene = |overload: bool| {
+        let limit = Duration::from_millis(150);
+        let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
+        for (kind, source) in [
+            ("source", source.clone()),
+            ("instance", library_node("instance")),
+        ] {
+            engine.register(kind, source).await.unwrap();
+        }
+        let scene = |slow: bool| {
             let nodes = json!([
-                {"id":"box","kind":"mesh","config":{"divisions":1}},
-                {"id":"heavy","kind":"heavy"},
-                {"id":"row","kind":"distribute","config":{"layout":"Line","count":3,"spacing":[5, 5]}},
-                {"id":"all","kind":"distribute","config":{"count":100,"rows":100}},
+                {"id":"of-a","kind":"source","config":{"slow":slow && busy == "a"}},
+                {"id":"of-b","kind":"source","config":{"slow":slow && busy == "b"}},
                 {"id":"a","kind":"instance"},
                 {"id":"b","kind":"instance"},
             ]);
-            let mut wires = vec![];
-            for (original, elements) in [("a:original", "a:elements"), ("b:original", "b:elements")]
-            {
-                let more = overload && original.starts_with(busy);
-                wires.push((if more { "heavy:drawing" } else { "box:mesh" }, original));
-                wires.push((if more { "all:elements" } else { "row:elements" }, elements));
-            }
+            let wires = [
+                ("of-a:original", "a:original"),
+                ("of-a:places", "a:places"),
+                ("of-b:original", "b:original"),
+                ("of-b:places", "b:places"),
+            ];
             graph(nodes, &wires)
         };
         let ids = ["a", "b"].map(String::from);

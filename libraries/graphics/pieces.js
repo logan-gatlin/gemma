@@ -14,7 +14,7 @@ const tidy = n => round(n * 1e6) / 1e6 || 0;
 export const tidied = ({ contours }) => ({ contours: contours.map(({ closed, knots }) => ({ closed, knots: knots.map(knot => knot.map(tidy)) })) });
 const placed = ({ position: [x, y], drawing }) => transform(drawing, [1, 0, 0, 1, x, y]).layers;
 
-export const units = { Characters: "character", Words: "word", Lines: "line" };
+export const units = { Letters: "character", Words: "word", Lines: "line" };
 
 export const groups = (letters, by) => [...Map.groupBy(letters, letter => letter[units[by]]).values()];
 
@@ -52,4 +52,4 @@ export function assemble(elements) {
 let example;
 export const specimen = () => example ??= cut(typeset({
   text: "Aa Bb\nCc Dd", size: 168, weight: "Medium", align: "Center", position: [0, 0], tracking: 0, leading: 1.25,
-}), "Characters", [0.12, 0.16, 0.16, 1]);
+}), "Letters", [0.12, 0.16, 0.16, 1]);

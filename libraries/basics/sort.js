@@ -1,5 +1,5 @@
 import { any, array, boolean, choice, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, number, role, string, ui, union, withGaps } from "@gemma/core";
-import { example, jackets } from "./lists.js";
+import { cord, cordColors, example } from "./lists.js";
 
 const ways = ["Rising", "Falling"], ranks = { boolean: 0, number: 1, string: 2 };
 const texts = new Intl.Collator("en", { numeric: true });
@@ -44,7 +44,7 @@ function bars({ draw, line }, { levels, ends }, order, base, color) {
 const { jack } = instruments, rows = { list: 21, by: 21 + jack, sorted: 129, order: 129 + jack }, height = 143 + jack;
 
 function face({ list, kind, by, wired, order, way, preview }) {
-  const { mint, low, tray, caption, travel } = instruments, colors = jackets.map(color => instruments.tint(color, 0.18));
+  const { mint, low, tray, caption, travel } = instruments;
   const count = list?.length ?? 0, chips = count <= few, keyed = wired && chips;
   const from = chips ? keyed ? 32 + jack : 38 : 52, to = chips ? 112 : 100;
   const room = (width - 2 * edge) / Math.max(count, 1), pitch = chips ? Math.min(66, room) : room;
@@ -66,16 +66,16 @@ function face({ list, kind, by, wired, order, way, preview }) {
       bars(p, scale, null, 50, "#7f9599");
       bars(p, scale, order, 146, mint);
     }
-    const drawn = Math.min(count, 48), middle = (from + to) / 2;
+    const drawn = Math.min(count, 48);
     const cords = Array.from({ length: drawn }, (_, k) => {
-      const i = Math.floor((k + 0.5) * count / drawn), [a, b] = [place(order[i]), chips ? ends[i] : place(i)].map(x => x.toFixed(2));
-      return `M${a} ${from}C${a} ${middle + 4} ${b} ${middle - 4} ${b} ${to}`;
+      const i = Math.floor((k + 0.5) * count / drawn);
+      return cord(place(order[i]), chips ? ends[i] : place(i), from, to);
     });
     if (chips) {
       p.path(cords.join(""), "#00000070", 5.4);
-      cords.forEach((cord, i) => p.path(cord, colors[order[i] % colors.length], 3.4));
+      cords.forEach((line, i) => p.path(line, cordColors[order[i] % cordColors.length], 3.4));
     } else p.path(cords.join(""), mint + "48", 1);
-    if (chips) order.forEach((at, i) => p.text(ends[i], rows.order + 4, String(at), colors[at % colors.length], 13));
+    if (chips) order.forEach((at, i) => p.text(ends[i], rows.order + 4, String(at), cordColors[at % cordColors.length], 13));
     else {
       const names = order.slice(0, 12).map(String);
       let line = names[0];
@@ -98,22 +98,21 @@ export default {
   config: { way: "Rising" },
   validate: { way: choice(...ways) },
   inputs: { list: array(any()), by: role("optional", array(union(number(), string(), boolean(), literal(null)))) },
-  outputs: ({ shapes }) => ({ list: mapLength(shapes.list, n => n), order: array(number(), lengthOf(shapes.list)) }),
-  labels: { outputs: { list: "Sorted" } },
+  outputs: ({ shapes }) => ({ sorted: mapLength(shapes.list, n => n), order: array(number(), lengthOf(shapes.list)) }),
   execute({ inputs: { list, by }, config, connected }) {
     const keys = connected.includes("by") ? by : list;
     if (!list || !keys || !keys.every(key => key === null || sortable(key))) return null;
     mustMatch(["List", "By"], list, keys);
     const order = orderOf(keys, config.way);
-    return { list: withGaps(order.map(i => list[i])), order };
+    return { sorted: withGaps(order.map(i => list[i])), order };
   },
   display(context) {
     const { ports: { list, by }, config: { way } } = context, preview = !list.connected && !by.connected;
     const shown = preview ? { list: example, kind: number(), order: orderOf(example, way) } : { list: list.value, kind: itemOf(list.shape), order: context.output("order") };
     const panel = face({ ...shown, by: by.connected ? by.value : null, wired: by.connected, way, preview });
     return [
-      instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { list: rows.sorted, order: rows.order }, { by: "optional" }),
-      instruments.bank("way", ways),
+      instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { sorted: rows.sorted, order: rows.order }, { by: "optional" }),
+      ui.select("way", { options: ways }),
     ];
   },
 };

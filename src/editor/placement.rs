@@ -246,7 +246,7 @@ impl Editor {
         self.crowded = false;
         let routes = &self.worker.snapshot.routes;
         let mut canvases: HashMap<_, Vec<_>> = HashMap::new();
-        for id in &self.order {
+        for id in self.order.iter() {
             if let (Some(at), Some(layout)) = (self.positions.get(id), self.layouts.get(id)) {
                 let cards = canvases.entry(routes.home(id)).or_default();
                 cards.push((id.clone(), Spot::of(layout, *at)));

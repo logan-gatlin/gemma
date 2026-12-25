@@ -5,6 +5,9 @@ use std::{
 };
 use tempfile::{Builder, NamedTempFile};
 
+mod stamp;
+pub use stamp::{Stamp, Watched};
+
 pub fn make() -> Result<NamedTempFile> {
     let memory = Path::new("/dev/shm");
     let mut name = Builder::new();

@@ -12,18 +12,17 @@ export default {
   accent: "#ffb45c",
   name: "OSC Out", description: "Send values to other programs and devices",
   tags: ["osc", "network", "udp", "touchosc", "message", "send", "remote", "ableton", "resolume", "output"],
-  inputs: { value: array(union(one, array(one))), address: input(string(), "/value"), host, port: portInput(9000) },
-  labels: { inputs: { host: "Send to" } },
+  inputs: { value: array(union(one, array(one))), address: input(string(), "/value"), sendTo: host, port: portInput(9000) },
   outputs: {},
   connect(node) {
     const send = sender(node);
-    return async ({ inputs: { value, address, host, port } }) => {
+    return async ({ inputs: { value, address, sendTo: host, port } }) => {
       if ([value, address, host, port].includes(null)) return;
       const packet = message(slashed(address), value);
       if (packet && await send([packet], port, host)) node.sent();
     };
   },
-  display({ ports: { value, host } }) {
+  display({ ports: { value, sendTo: host } }) {
     return [
       ui.ports(plate(value.value == null ? [] : [words(value.value)], { across: 242 }), { input: "value" }),
       ui.textLine("address"),

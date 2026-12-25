@@ -1,0 +1,28 @@
+{
+  "main": "force",
+  "node": "Force",
+  "about": "Push particles apart, away from the ones near them",
+  "tags": [
+    "repel",
+    "relax",
+    "separate",
+    "collide",
+    "spacing",
+    "neighbors"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "force",
+          "kind": "@gemma/scene#force",
+          "config": {
+            "source": "name Spread;\ninput reach: f32 = 40, 1 to 500;\ninput strength: f32 = 1000, 0 to 5000;\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  let way = p.position - other.position;\n  let far = max(length(way), 0.001);\n  return strength * (1 - far / reach) * way / far;\n}",
+            "square": 20
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

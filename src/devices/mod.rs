@@ -461,6 +461,8 @@ impl Drop for Owner {
     }
 }
 
+pub const POINTER: &str = "Pointer";
+
 impl Devices {
     pub fn new(real: bool) -> Self {
         let shared = Arc::default();

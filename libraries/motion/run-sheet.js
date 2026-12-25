@@ -44,7 +44,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
       if (filled > 0) draw.rect(start, y - bar / 2, filled, bar, { radius: Math.min(radius, filled / 2), fill: "#1b9579" });
       if (pitch >= 12) {
         draw.rect(start, y - bar / 2, w, bar, { radius, stroke: "#305e55", strokeWidth: 1 });
-        if (factor && !ports.offset.connected && w > 18) draw.circle(start + 6, y, 2, { fill: "#254d45" });
+        if (factor && !ports.delay.connected && w > 18) draw.circle(start + 6, y, 2, { fill: "#254d45" });
         if (!ports.duration.connected) {
           const edge = Math.max(start + 1, end - 3);
           line(edge, y - bar / 3, edge, y + bar / 3, "#284840", 2);
@@ -76,7 +76,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
         .onDrag(ui.action("adjust", { key, units: w * unit / slope })));
     };
     const cut = Math.max(start + 2, end - 10);
-    grip("offset", start - 7, cut, factor);
+    grip("delay", start - 7, cut, factor);
     grip("duration", cut, end + 8, 1);
   }
   const gauge = 72, split = height - 28, middle = (top + bottom) / 2;
@@ -96,6 +96,6 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     p.number(total, { x: 6, y: split + 14, width: gauge - 14, format: "duration", size: 14, digits: 4, color });
   });
   return ui.row([ui.fixed(width, height, root),
-    ui.ports(ui.ports(ui.fixed(gauge, height, readings), { output: "progress", at: middle / height }), { output: "total", at: (split + 14) / height }),
+    ui.ports(ui.ports(ui.fixed(gauge, height, readings), { output: "progress", at: middle / height }), { output: "totalDuration", at: (split + 14) / height }),
   ], { gap: "tight" });
 }

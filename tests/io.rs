@@ -230,7 +230,7 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
     let draft = r#"
         import {writeFileSync} from "node:fs";
         writeFileSync("started","1");
-        while(true) {}
+        while(true) Bun.sleepSync(1);
         export default {};
     "#;
     let result = interrupt.job(|| stage.register_at("draft", draft, None));

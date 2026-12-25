@@ -81,29 +81,6 @@ impl Camera {
         }
     }
 
-    pub(super) fn overlooking(
-        cards: &[Bounds<Pixels>],
-        area: Bounds<Pixels>,
-        least: f32,
-        most: f32,
-    ) -> Option<Self> {
-        let all = cards.iter().copied().reduce(|a, b| a.union(&b))?;
-        let mut view = Self::framing(all, area, most);
-        if view.scale() < least {
-            let middle = |axis: fn(&Pos) -> Pixels| {
-                let mut centers: Vec<_> = cards.iter().map(|card| axis(&card.center())).collect();
-                centers.sort();
-                centers[centers.len() / 2]
-            };
-            let middle = point(middle(|p| p.x), middle(|p| p.y));
-            view = Self {
-                pan: area.center() - middle * least,
-                log_zoom: least.log2(),
-            };
-        }
-        Some(view)
-    }
-
     pub(super) fn least_zoom(cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> f32 {
         let all = cards.iter().copied().reduce(|a, b| a.union(&b));
         all.map_or(LEAST_ZOOM, |all| {
@@ -436,7 +413,9 @@ impl Editor {
     }
 
     pub(super) fn place_of(&self, id: &str) -> Option<Place<'_>> {
-        self.worker.snapshot.graph.place(id)
+        let snapshot = &self.worker.snapshot;
+        let node = snapshot.node(id).map(Place::Node);
+        node.or_else(|| snapshot.graph.place(id))
     }
 
     pub(super) fn is_panel(&self, id: &str) -> bool {
@@ -460,8 +439,8 @@ impl Editor {
     }
 
     pub(super) fn canvas_bounds(&self) -> Vec<Bounds<Pixels>> {
-        let ids = self.canvas_cards();
-        ids.filter_map(|id| self.card_extent(id)).collect()
+        let plan = self.plan();
+        plan.cards.iter().map(|card| card.extent).collect()
     }
 
     pub(super) fn card_extent(&self, id: &str) -> Option<Bounds<Pixels>> {

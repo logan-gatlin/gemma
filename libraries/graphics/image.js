@@ -6,13 +6,12 @@ const kinds = { filters: [["Images", endings.Images]] };
 
 export default {
   name: "Image",
-  inputs: { path: input(string(), "") },
-  restart: ["path"],
+  inputs: { file: input(string(), "") },
+  restart: ["file"],
   outputs: { image: texture() },
-  labels: { inputs: { path: "File" } },
-  async execute({ inputs: { path }, signal, watchFile }) {
-    if (!path?.trim()) return null;
-    const { data, ...size } = await readImage(watchFile(path), signal, path.trim());
+  async execute({ inputs: { file }, signal, watchFile }) {
+    if (!file?.trim()) return null;
+    const { data, ...size } = await readImage(watchFile(file), signal, file.trim());
     return { image: createTexture(size, data) };
   },
   display(context) {
@@ -20,7 +19,7 @@ export default {
     return [
       instruments.mount(instruments.picturePanel(image,
         { width: 212, height, sized: true, fault: image || busy ? undefined : error }), {}, { image: height / 2 }),
-      ui.textLine("path", { press: ui.file("path", kinds) }),
+      ui.textLine("file", { press: ui.file("file", kinds) }),
     ];
   },
 

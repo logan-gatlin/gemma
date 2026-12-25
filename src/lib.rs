@@ -1,6 +1,9 @@
 mod bun;
 pub mod devices;
 mod graph;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/meter.rs"]
+mod meter;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]
 mod patience;
@@ -252,7 +255,6 @@ fn is_zero(value: &usize) -> bool {
 }
 
 pub type InputGroups = IndexMap<String, Variadic>;
-pub type Components = IndexMap<String, Vec<String>>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -282,8 +284,6 @@ pub struct Interface {
     pub config: Values,
     #[serde(default)]
     pub locals: Values,
-    #[serde(default)]
-    pub components: Components,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: std::collections::BTreeMap<String, Role>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -316,15 +316,11 @@ impl Interface {
     }
 
     pub fn owner(&self, input: bool, port: &str) -> Option<&str> {
-        let part = port.rsplit_once('.').filter(|_| input);
-        let part = part.and_then(|(whole, _)| self.components.get_key_value(whole));
         let is_row = |prefix: &&String| {
             let number = port.strip_prefix(prefix.as_str());
             input && number.is_some_and(|number| number.parse::<u32>().is_ok())
         };
-        let owner = part.map(|(whole, _)| whole);
-        let owner = owner.or_else(|| self.variadic.keys().find(is_row));
-        owner.map(String::as_str)
+        self.variadic.keys().find(is_row).map(String::as_str)
     }
 
     pub fn name(&self, input: bool, port: &str) -> String {

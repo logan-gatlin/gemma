@@ -1,13 +1,13 @@
 import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, union, vector } from "@gemma/core";
 import { spots } from "./places.js";
 
-export const modes = ["Directional", "Ambient", "Point", "Spot"];
 export const lightShape = struct({
-  mode: choice(...modes), toward: vector(3), color: vector(3), intensity: number(),
-  position: optional(vector(3)), angle: optional(number()), shadows: optional(boolean()),
+  color: vector(3), intensity: number(), toward: optional(vector(3)),
+  position: optional(vector(3)), cone: optional(number()), shadows: optional(boolean()),
 }, "light");
-export function lightFrom(around, above) {
-  const [a, b] = [around, above].map(n => n * Math.PI / 180);
+export const isAmbient = light => !light.toward;
+export function lightFrom(rotation, tilt) {
+  const [a, b] = [rotation, tilt].map(n => n * Math.PI / 180);
   return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
 }
 const written = {

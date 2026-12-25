@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, outputs, freezeTree, trace, Retold,
-    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch } = api;
+    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100, TRIFLE = 10;
@@ -355,6 +355,7 @@ export default (api) => {
       do reply = thread.take(); while (reply && "report" in reply);
     }
     release(thread, reply.fatal);
+    for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
     const { value, error, state } = result(run, reply);
     if (error) throw new Retold(error);
     draft.state = state;
@@ -414,7 +415,7 @@ export default (api) => {
       try {
         const { value: [inputs, previous], handles } = unpack(task);
         draft = {
-          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again,
+          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again, exporting: task.patience === "export",
           report(value) {
             if (run !== current) return;
             news = value;
@@ -431,7 +432,7 @@ export default (api) => {
         message = { error: trace(error), passing: error?.passing };
       }
       pictures.rest();
-      if (run === current) end({ ...message, told: draft?.told, until: draft && items.untilOf(draft) });
+      if (run === current) end({ ...message, told: draft?.told, until: draft && items.untilOf(draft), warned: warned.splice(0) });
     };
   }
 

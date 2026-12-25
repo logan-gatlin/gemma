@@ -18,8 +18,9 @@ async fn track(
     value: &str,
     port: &str,
 ) -> Vec<Values> {
+    let shape = if port == "start" { "boolean" } else { "number" };
     let source = format!(
-        "export default {{ outputs: {{ value: number() }}, execute() {{
+        "export default {{ outputs: {{ value: {shape}() }}, execute() {{
             const t = performance.now() / 1000; return {{ value: {value} }}; }} }}"
     );
     let of = FORMULAS.fetch_add(1, Ordering::Relaxed);
@@ -60,7 +61,7 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
             "value",
         )
         .await;
-        let at = |seconds: f64| &run[(seconds * f64::from(hz)) as usize]["value"];
+        let at = |seconds: f64| &run[(seconds * f64::from(hz)) as usize]["result"];
         near(at(1.), 0., "before the jump shows");
         near(at(1.25), 9., "half the rise");
         near(at(1.5), 9.9, "the rise");
@@ -90,9 +91,9 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
                 } else {
                     1. + turn
                 };
-                near(&out["value"], 1. - (-damping * turn).exp() * sway, "swing");
+                near(&out["result"], 1. - (-damping * turn).exp() * sway, "swing");
             }
-            let top = run.iter().map(|out| out["value"].as_f64().unwrap());
+            let top = run.iter().map(|out| out["result"].as_f64().unwrap());
             let top = top.fold(0., f64::max);
             assert!(
                 top <= 1. + bounce + 1e-9 && top > 1. + bounce - 0.02,
@@ -112,8 +113,8 @@ async fn accumulate_adds_a_rate_without_drift() {
             ("t < 1 ? 1e15 : 0.1", 1e15 + 0.3),
         ] {
             let run = track(&mut engine, "accumulate", hz, json!({}), rate, "rate").await;
-            assert_eq!(run[0]["value"], 0);
-            let total = run.last().unwrap()["value"].as_f64().unwrap();
+            assert_eq!(run[0]["total"], 0);
+            let total = run.last().unwrap()["total"].as_f64().unwrap();
             assert!(
                 ((total - expected) / expected).abs() < 3e-16,
                 "{rate} at {hz}: {total}"
@@ -123,12 +124,12 @@ async fn accumulate_adds_a_rate_without_drift() {
 }
 
 #[tokio::test]
-async fn trail_reads_the_past_between_the_ticks() {
+async fn history_reads_the_past_between_the_ticks() {
     let mut engine = Engine::new().unwrap();
     for hz in RATES {
         let run = track(
             &mut engine,
-            "trail",
+            "history",
             hz,
             json!({"duration":0.7,"count":3}),
             "t",
@@ -136,26 +137,31 @@ async fn trail_reads_the_past_between_the_ticks() {
         )
         .await;
         for (tick, expected) in [(hz / 2, [0., 0.15, 0.5]), (4 * hz, [3.3, 3.65, 4.])] {
-            let trail = run[tick as usize]["trail"].as_array().unwrap();
-            for (found, expected) in trail.iter().zip(expected) {
-                near(found, expected, "trail");
+            let history = run[tick as usize]["history"].as_array().unwrap();
+            for (found, expected) in history.iter().zip(expected) {
+                near(found, expected, "history");
             }
         }
     }
 }
 
 #[tokio::test]
-async fn accumulate_and_trail_count_the_ticks_that_a_leap_left_out() {
+async fn accumulate_and_history_count_the_ticks_that_a_leap_left_out() {
     for (kind, port, out, config) in [
-        ("accumulate", "rate", "value", json!({})),
-        ("trail", "value", "trail", json!({"duration":1,"count":3})),
+        ("accumulate", "rate", "total", json!({})),
+        (
+            "history",
+            "value",
+            "history",
+            json!({"duration":1,"count":3}),
+        ),
     ] {
         let mut engine = Engine::new().unwrap();
         let source = "export default { outputs: { t: number(), two: number() },
             execute: () => ({ t: performance.now() / 1000, two: 2 }) }";
         engine.register("source", source).await.unwrap();
         engine.register("node", library_node(kind)).await.unwrap();
-        let from = if kind == "trail" { "t" } else { "two" };
+        let from = if kind == "history" { "t" } else { "two" };
         let graph: Graph = serde_json::from_value(json!({
             "simulation_hz": 120,
             "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":"node","config":config}],
@@ -168,9 +174,9 @@ async fn accumulate_and_trail_count_the_ticks_that_a_leap_left_out() {
         live.leap_to(two).unwrap();
         live.refresh_at(&["node".into()], two).unwrap();
         let found = &live.results()["node"][out];
-        if kind == "trail" {
+        if kind == "history" {
             for (i, expected) in [1., 1.5, 2.].into_iter().enumerate() {
-                near(&found[i], expected, "trail");
+                near(&found[i], expected, "history");
             }
         } else {
             near(found, 4., "total");
@@ -212,4 +218,29 @@ async fn noise_is_even_between_0_and_1_and_has_no_jumps() {
     }
     assert!(far.iter().all(|n| (0. ..=1.).contains(n)));
     assert!(fine.windows(2).all(|pair| (pair[0] - pair[1]).abs() < 0.03));
+}
+
+#[tokio::test]
+async fn an_envelope_passes_its_points_at_the_same_time_at_every_rate() {
+    let mut engine = Engine::new().unwrap();
+    for hz in RATES {
+        let config = json!({"attack":0.5,"decay":0.5,"sustain":0.4,"release":0.5});
+        let start = "t >= 0.5 && t < 2.5";
+        let run = track(&mut engine, "envelope", hz, config, start, "start").await;
+        for (time, value) in [
+            (0.25, 0.),
+            (0.5, 0.),
+            (0.75, 0.5),
+            (1., 1.),
+            (1.25, 0.7),
+            (1.5, 0.4),
+            (2.5, 0.4),
+            (2.75, 0.2),
+            (3., 0.),
+            (4., 0.),
+        ] {
+            let tick = (time * f64::from(hz)) as usize;
+            near(&run[tick]["value"], value, &format!("{hz} Hz at {time}"));
+        }
+    }
 }

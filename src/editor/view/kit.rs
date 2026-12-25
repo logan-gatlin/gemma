@@ -1,5 +1,6 @@
 use super::*;
 pub(super) use gemma::ui_metrics::{AMBER, MINT, RED};
+use gpui::SharedString;
 use gpui_component::input::{Input, InputState};
 
 pub(super) const BG: u32 = 0x101216;
@@ -141,6 +142,30 @@ pub(super) fn answer(button: Div, marked: bool, loses: bool) -> Div {
         .border_1()
         .border_color(rgb(if marked { BLUE } else { LIT }))
         .when(loses, |s| s.text_color(rgb(RED)))
+}
+
+pub(super) const SOON: Duration = Duration::from_millis(250);
+
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let width = (window.viewport_size().width - px(60.)).clamp(px(64.), px(300.));
+        let tip = tip().m_3().max_w(width).text_color(rgb(TEXT));
+        div().child(tip.font_family(fonts::TEXT).child(self.0.clone()))
+    }
+}
+
+pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
+    let text = SharedString::from(text.to_owned());
+    area.id(SharedString::from(id))
+        .on_hover(|inside, window, _| {
+            if !inside {
+                window.refresh();
+            }
+        })
+        .tooltip_show_delay(SOON)
+        .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into())
 }
 
 pub(super) fn tip() -> Div {

@@ -11,7 +11,7 @@ components.GainStrip = ({ max }, { ports, config, accent }) => {
     .onDrag(ui.slide("gain", { min: 0, max, step: 0.05 }));
 
   return ui.column([
-    ui.ports(ui.field(meter, { label: "Gain" }), { input: "gain" }),
+    ui.ports(ui.field(meter), { input: "gain" }),
     ui.readout(ui.output("result"), { label: "Result" }),
   ]);
 };

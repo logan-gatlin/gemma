@@ -11,7 +11,7 @@ function lay(parts, mark) {
   const slips = [], room = width - 14;
   let x = 0, y = 0;
   for (const [i, part] of parts.entries()) {
-    const shown = line(part.slice(0, 80)).trim() || (part && "␣"), w = Math.min(room, Math.max(10, size * instruments.measure(shown) + 13)), tail = glue && i < parts.length - 1 ? wide : 0;
+    const shown = line(part.slice(0, 80)).replaceAll(/^ | $/g, "␣"), w = Math.min(room, Math.max(10, size * instruments.measure(shown) + 13)), tail = glue && i < parts.length - 1 ? wide : 0;
     if (x && x + w + tail > room) [x, y] = [0, y + 1];
     if (y === rows) return { slips, more: true };
     slips.push({ text: shown, x: x + 7, y: 7 + y * row, w });

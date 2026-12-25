@@ -67,4 +67,4 @@ const face = seconds => instruments.face(width, height, p => {
   elapsed(p, seconds);
 });
 
-export const clockFace = seconds => instruments.mount(ui.fixed(width, height, face(seconds)), {}, { value: top + room / 2 });
+export const clockFace = seconds => instruments.mount(ui.fixed(width, height, face(seconds)), {}, { elapsed: top + room / 2 });

@@ -282,6 +282,12 @@ impl Paths {
         })
     }
 
+    pub fn bare_home() -> Self {
+        let folder = dirs::cache_dir().map(|dir| dir.join("gemma/start"));
+        let folder = folder.filter(|dir| fs::create_dir_all(dir).is_ok());
+        folder.map_or_else(Self::local, |root| Self { root })
+    }
+
     pub fn first() -> (Self, Option<PathBuf>) {
         let local = Self::local();
         let own = local.root.join("workspace.json");

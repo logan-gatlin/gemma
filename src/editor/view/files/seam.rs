@@ -2,6 +2,7 @@ use super::*;
 use crate::editor::{
     files::{Operation, Outcome},
     projects::{self, home},
+    tabs::TabEvent,
     view::{menu::Whose, stash::Thing, wall::Escape},
 };
 
@@ -13,14 +14,6 @@ impl Editor {
         let bar = cx.new(|_| FileBar::default());
         cx.observe(&bar, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&bar, window, Self::file_event).detach();
-        let editor = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            editor
-                .update(cx, |this, cx| {
-                    this.asked_to_close(Exit::default(), window, cx)
-                })
-                .unwrap_or(true)
-        });
         bar
     }
 
@@ -55,11 +48,15 @@ impl Editor {
             }
             FileEvent::Exit(exit) => {
                 if self.may_close(exit.clone(), window, cx) {
-                    close(window);
+                    cx.emit(TabEvent::Gone);
                 }
                 return;
             }
-            FileEvent::CloseWindow => return close(window),
+            FileEvent::Leave => {
+                cx.emit(TabEvent::Leaves);
+                return self.close(Exit::default(), window, cx);
+            }
+            FileEvent::Close => return cx.emit(TabEvent::Gone),
             FileEvent::Failed(trouble) => {
                 let bar = bar.read(cx);
                 if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
@@ -121,7 +118,7 @@ impl Editor {
         self.remember_file(cx);
         let outcome = self.files.outcome.take();
         self.file_bar
-            .update(cx, |bar, _| bar.update(status, window));
+            .update(cx, |bar, cx| bar.update(status, window, cx));
         self.settle_strip(cx);
         match outcome {
             Some(Outcome {
@@ -210,7 +207,8 @@ impl Editor {
             let bar = this.file_bar.clone();
             match event {
                 BrowserEvent::Pick(path)
-                    if let Some(Errand::File | Errand::Folder) = bar.read(cx).flow.errand() =>
+                    if let Some(Errand::File | Errand::Folder | Errand::Target) =
+                        bar.read(cx).flow.errand() =>
                 {
                     this.set_file(path.clone(), cx);
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
@@ -247,7 +245,7 @@ impl Editor {
                 };
                 self.browse_files(wish, start, window, cx);
             }
-            Errand::File | Errand::Folder | Errand::Picture | Errand::Film => {}
+            Errand::File | Errand::Folder | Errand::Target | Errand::Picture | Errand::Film => {}
         }
     }
 
@@ -404,6 +402,23 @@ impl Editor {
             .update(cx, |bar, cx| bar.command(Command::Open, window, cx));
     }
 
+    pub(in crate::editor) fn return_to(
+        &mut self,
+        (left, done): (PathBuf, Task<()>),
+        cx: &mut Context<Self>,
+    ) {
+        self.gallery.update(cx, |gallery, cx| {
+            gallery.keep_mark(left);
+            gallery.look_anew(cx);
+            cx.spawn(async move |this, cx| {
+                done.await;
+                let _ = this.update(cx, Gallery::look_anew);
+            })
+            .detach();
+        });
+        self.refocus(cx);
+    }
+
     fn file_status(&self) -> Option<Status> {
         if self.film.is_some() {
             return None;
@@ -435,7 +450,7 @@ impl Editor {
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {
             if let Some(status) = status {
-                bar.update(status, window);
+                bar.update(status, window, cx);
             }
             bar.closing(risk, exit, window, cx)
         });
@@ -448,7 +463,12 @@ impl Editor {
         verdict == Verdict::Close
     }
 
-    fn asked_to_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::editor) fn asked_to_close(
+        &mut self,
+        exit: Exit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.remark = None;
         if matches!(self.drag, Some(Drag::Move(_))) {
             self.save_workspace(cx);
@@ -463,7 +483,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         if self.asked_to_close(exit, window, cx) {
-            close(window);
+            cx.emit(TabEvent::Gone);
         }
     }
 }
@@ -521,11 +541,6 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
         reason: format!("{state} {reason}"),
         ways,
     })
-}
-
-#[allow(clippy::disallowed_methods)]
-fn close(window: &mut Window) {
-    window.remove_window();
 }
 
 #[cfg(test)]
@@ -594,7 +609,9 @@ mod tests {
                 closed: false,
                 failed: None,
             };
-            desk.step().await;
+            while desk.worker.starting() {
+                desk.step().await;
+            }
             desk
         }
 
@@ -687,7 +704,7 @@ mod tests {
                 }
                 Next::Exit(exit) => self.close(exit),
                 Next::AskCode => self.asks_code = true,
-                Next::CloseWindow => self.closed = true,
+                Next::Close => self.closed = true,
                 Next::Failed(trouble) => self.failed = Some(trouble),
                 Next::Nothing => {}
                 next => panic!("{next:?}"),

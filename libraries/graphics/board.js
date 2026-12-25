@@ -171,10 +171,6 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
 }
 
-export const strip = (label, key, prints) => ui.select(key, {
-  options: Array.isArray(prints) ? prints : Object.keys(prints), labels: Object.values(prints), label, color: instruments.amber, wrap: false,
-});
-
 export function hairline({ draw }, path, { matrix }, { width, height }, { stroke = "#1a202366", ...paint } = {}) {
   const contours = [];
   let count = 0;

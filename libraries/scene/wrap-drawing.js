@@ -16,9 +16,9 @@ const sticker = { layers: [
   { path: { contours: [polygon({ width: 77, height: 77, sides: 3 })] }, fill: [1, 0.93, 0.6, 1] },
 ] };
 
-const wrapped = kept((faces, face, u, v, angle, unit, sheet, ...drawings) => {
-  const spot = locate(faces, { face, u, v }), cuts = spot && spread(faces, drawings, spot, { angle, scale: 1 / unit });
-  return spot && { pieces: pieces(faces, cuts), net: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
+const wrapped = kept((faces, face, u, v, rotation, unit, sheet, ...drawings) => {
+  const spot = locate(faces, { face, u, v }), cuts = spot && spread(faces, drawings, spot, { angle: rotation, scale: 1 / unit });
+  return spot && { drawingPieces: pieces(faces, cuts), flatNet: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
 });
 
 const words = (text, color) => instruments.screen(28, p =>
@@ -46,11 +46,10 @@ export default {
     face: input(number(), 0),
     u: input(number(), 0.5),
     v: input(number(), 0.5),
-    angle: input(number(), 0),
+    rotation: input(number(), 0),
     scale: input(number(), 1),
   },
-  outputs: { pieces: Pieces, net: drawing() },
-  labels: { outputs: { pieces: "Drawing pieces", net: "Flat net" } },
+  outputs: { drawingPieces: Pieces, flatNet: drawing() },
   config: { sheet: "Paper", view: home },
   view: ["view"],
   validate: {
@@ -58,41 +57,41 @@ export default {
     view: angles,
   },
   execute({ inputs, config }) {
-    const { mesh, face, u, v, angle, scale } = inputs;
-    if ([mesh, face, u, v, angle, scale].includes(null)) return null;
-    return wrapped(mesh.faces, face, u, v, angle, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
+    const { mesh, face, u, v, rotation, scale } = inputs;
+    if ([mesh, face, u, v, rotation, scale].includes(null)) return null;
+    return wrapped(mesh.faces, face, u, v, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(numbered(inputs, "drawing").map(name => inputs[name])));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports } = context, read = key => instruments.sample(context, key), locked = key => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value, names = numbered(ports, "drawing");
-    const [face, u, v, angle] = ["face", "u", "v", "angle"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
-    const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("pieces");
-    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { pieces: cut, net: context.output("net") }
-      : spot && angle !== null && scale !== null && wrapped(mesh.faces, face, u, v, angle, unit, config.sheet, ...given.length ? given : [sticker]);
+    const [face, u, v, rotation] = ["face", "u", "v", "rotation"].map(read), scale = read("scale"), unit = 1 / Math.max(least, scale ?? 1);
+    const spot = mesh && ![face, u, v].includes(null) ? locate(mesh.faces, { face, u, v }) : null, cut = context.output("drawingPieces");
+    const given = stacked(names.map(name => ports[name].value)), shown = !preview ? { drawingPieces: cut, flatNet: context.output("flatNet") }
+      : spot && rotation !== null && scale !== null && wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker]);
     const jacks = ["mesh", ...names, "drawing"], { jack } = instruments;
     const missing = mesh && !spot && ![face, u, v].includes(null) && "No face " + face;
     return [ui.row([
       ui.column([
-        instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.pieces }),
+        instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.drawingPieces }),
           Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
         ui.column([
           ui.number("face", { format: "integer" }),
-          ui.number("u", { step: 0.01, span: [0, 1] }),
-          ui.number("v", { step: 0.01, span: [0, 1] }),
-          ui.number("angle", { unit: "°", step: 1 }),
+          ui.number("u", { format: "percentage", span: [0, 1] }),
+          ui.number("v", { format: "percentage", span: [0, 1] }),
+          ui.number("rotation", { unit: "°", step: 1 }),
           ui.number("scale", { min: least, step: 0.01 }),
         ]),
       ], { gap: "section" }),
       ui.column([
         mat({
-          preview, mesh, spot, angle, net: shown?.net, unit, bare: config.sheet === "Clear",
-          held: locked("u") && locked("v"), fixed: locked("angle"),
+          preview, mesh, spot, rotation, net: shown?.flatNet, unit, bare: config.sheet === "Clear",
+          held: locked("u") && locked("v"), fixed: locked("rotation"),
         }),
         ui.column([
-          ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "pieces" }),
-          ui.ports(sized(context.output("net") && mesh.faces, unit), { output: "net" }),
-          instruments.bank("sheet", ["Paper", "Clear"], { label: "Backing" }),
+          ui.ports(missing ? words(missing, instruments.amber) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
+          ui.ports(sized(context.output("flatNet") && mesh.faces, unit), { output: "flatNet" }),
+          ui.select("sheet", { options: ["Paper", "Clear"], label: "Backing" }),
         ]),
       ], { gap: "section" }),
     ], { gap: "section", align: "start" })];

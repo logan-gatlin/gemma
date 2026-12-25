@@ -367,3 +367,32 @@ export function read(text, form, names) {
   if (known === "CSV") return csv(text, names);
   throw "This text is neither JSON nor CSV nor XML.";
 }
+
+export function mediaIn(value) {
+  if (value === null || typeof value !== "object") return null;
+  if (Object.hasOwn(value, "resourceId")) return value.texture ? "a picture" : "a shape";
+  if (Object.hasOwn(value, "sound") && Object.hasOwn(value, "voice")) return "a sound";
+  for (const part of Object.values(value)) {
+    const found = mediaIn(part);
+    if (found) return found;
+  }
+  return null;
+}
+
+const wordsOf = value => value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+const cellOf = value => {
+  const words = wordsOf(value);
+  return /[",\n\r]|^\s|\s$/.test(words) ? `"${words.replaceAll('"', '""')}"` : words;
+};
+const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function table(data) {
+  if (typeof data === "string") return data;
+  const items = Array.isArray(data) ? data : [data], names = [...new Set(items.filter(isRecord).flatMap(Object.keys))];
+  const rows = items.map(item => names.length ? names.map(name => isRecord(item) ? item[name] : undefined) : Array.isArray(item) ? item : [item]);
+  return (names.length ? [names, ...rows] : rows).map(row => row.map(cellOf).join(",") + "\n").join("");
+}
+
+export function written(ending, data) {
+  return ending === "csv" ? table(data) : JSON.stringify(data, null, 2) + "\n";
+}

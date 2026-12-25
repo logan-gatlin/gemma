@@ -13,26 +13,25 @@ export default {
   name: "Control Out", description: "Turn a knob of a synthesizer or another program",
   tags: ["midi", "cc", "controller", "fader", "automation", "pitch bend", "aftertouch", "synth", "send", "output"],
   drives: true,
-  config: { device: "" },
-  validate: { device: value => typeof value === "string" },
-  inputs: { value: input(number(), 0), kind: input(choice(...kinds), "Knob"), knob: input(number(), 1), channel: input(number(), 1) },
-  when: { knob: { kind: "Knob" } },
-  labels: { inputs: { kind: "Control", knob: "Number" } },
+  config: { device: "", kind: "Knob" },
+  validate: { device: value => typeof value === "string", kind: choice(...kinds) },
+  inputs: { value: input(number(), 0), number: input(number(), 1), channel: input(number(), 1) },
+  when: { number: { kind: "Knob" } },
   outputs: {},
-  execute({ inputs: { value, kind, knob, channel }, config: { device }, drive }) {
-    if (!device || [value, kind, knob, channel].includes(null)) return {};
+  execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {
+    if (!device || [value, knob, channel].includes(null)) return {};
     drive(towards(part(kind, knob, channel), device), value);
     return {};
   },
   display(context) {
-    const [kind, knob, channel] = ["kind", "knob", "channel"].map(key => instruments.sample(context, key));
+    const { device, kind } = context.config, [knob, channel] = ["number", "channel"].map(key => instruments.sample(context, key));
     const min = kind === "Pitch bend" ? -1 : 0;
     return [
       ui.ports(instruments.encoder(context, "value", { min, max: 1, step: 0.02 }), { input: "value" }),
-      instruments.bank("kind", kinds, { labels: short }),
-      ui.number("knob", { format: "integer", ...knobs }),
+      ui.select("kind", { options: kinds, labels: short }),
+      ui.number("number", { format: "integer", ...knobs }),
       ui.number("channel", { format: "integer", ...channels }),
-      chosen(context.config.device, "midi", part(kind, knob, channel)),
+      chosen(device, "midi", part(kind, knob, channel)),
     ];
   },
 };

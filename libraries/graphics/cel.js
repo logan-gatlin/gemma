@@ -19,19 +19,18 @@ export default {
     drawing: role("optional", variadic(array(union(drawing(), literal(null))))),
     width: input(number(), 1920),
     height: input(number(), 1080),
-    scale: input(number(), 1),
+    resolution: input(number(), 1),
   },
   outputs: { image: texture() },
   labels: { inputs: {
     drawing: (i, count) => count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i,
-    scale: "Resolution",
   } },
   pixels: false,
   execute({ inputs }) {
     const { width, height } = inputs;
-    if ([width, height, inputs.scale].includes(null)) return null;
+    if ([width, height, inputs.resolution].includes(null)) return null;
     const drawings = stacked(numbered(inputs, "drawing").map(name => inputs[name]));
-    const scale = max(leastScale, inputs.scale), pixels = length => max(1, round(length * scale));
+    const scale = max(leastScale, inputs.resolution), pixels = length => max(1, round(length * scale));
     return { image: picture(drawings, { width: pixels(width), height: pixels(height), scale }) };
   },
   display(context) {
@@ -78,8 +77,7 @@ export default {
       ui.column([
         ui.number("width", { format: "integer", min: 1, step: 10 }),
         ui.number("height", { format: "integer", min: 1, step: 10 }),
-        ui.number("scale", { format: "percentage", min: leastScale }),
-        ui.readout(instruments.extent(image), { label: "Pixels" }),
+        ui.number("resolution", { format: "percentage", min: leastScale }),
       ]),
     ];
   },

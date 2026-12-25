@@ -242,7 +242,7 @@ impl Browser {
     fn seeks(&self) -> bool {
         match self.wish.errand {
             Errand::Open | Errand::File => true,
-            Errand::Save | Errand::Picture | Errand::Film => false,
+            Errand::Save | Errand::Target | Errand::Picture | Errand::Film => false,
             Errand::Folder => !self.sieve.query.is_empty(),
         }
     }
@@ -252,7 +252,11 @@ impl Browser {
         self.name = text.to_owned();
         let query = if self.saves() { "" } else { text };
         self.sieve.query = query.to_lowercase();
-        let ending = format!(".{}", self.wish.errand.ending());
+        let ending = match self.wish.errand {
+            Errand::Target => Path::new(text).extension().and_then(|own| own.to_str()),
+            errand => Some(errand.ending()),
+        };
+        let ending = ending.map_or_else(String::new, |ending| format!(".{ending}"));
         let stem = self
             .saves()
             .then(|| text.strip_suffix(&*ending).unwrap_or(text).len());
@@ -841,7 +845,7 @@ impl Browser {
                         }),
                     );
                 let path = names::full(&place.path, user_folder().as_deref());
-                super::super::controls::full_label(line, format!("place {group} {i}"), &path)
+                tipped(line, format!("place {group} {i}"), &path)
             });
             column().children(places)
         });
@@ -937,7 +941,7 @@ impl Browser {
             }),
         );
         let second = match self.wish.errand {
-            Errand::Save | Errand::Picture | Errand::Film => {
+            Errand::Save | Errand::Target | Errand::Picture | Errand::Film => {
                 let folder = self.folder.clone();
                 Some(tool("New folder", false).on_mouse_down(
                     MouseButton::Left,

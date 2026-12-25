@@ -46,31 +46,30 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
   </svg>`,
-  inputs: { path: input(string(), ""), position: role("optional", number()), loop: input(boolean(), true) },
-  outputs: { sound: sound(), length: number() },
-  lasts: "length",
-  labels: { inputs: { path: "File", position: "Time" } },
-  execute({ inputs: { path, position, loop }, connected, openSound, report }) {
+  inputs: { file: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
+  outputs: { sound: sound(), duration: number() },
+  lasts: "duration",
+  execute({ inputs: { file: path, time, loop }, connected, openSound, report }) {
     if (!path?.trim()) return null;
     const file = openSound(path);
     if (!file) return null;
     report(file);
-    const driven = connected.includes("position"), at = driven ? position : now();
+    const driven = connected.includes("time"), at = driven ? time : now();
     return {
       sound: createSound("clip", {
         file: path, position: loop === null ? null : instruments.around(at, file.seconds, loop), ...!driven && loop !== null && { loop },
       }),
-      length: file.seconds,
+      duration: file.seconds,
     };
   },
   display(context) {
-    const { ports, report, error } = context, path = instruments.sample(context, "path"), loop = instruments.sample(context, "loop") === true;
-    const position = ports.position.connected ? ports.position.value : now();
+    const { ports, report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
+    const position = ports.time.connected ? ports.time.value : now();
     const panel = tape(error, path ? report : null, position, loop);
     return [
-      instruments.mount(ui.fixed(width, height, panel), { position: middle }, { sound: middle, length: height - 12 }),
-      ui.textLine("path", { press: ui.file("path", kinds) }),
-      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
+      instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
+      ui.textLine("file", { press: ui.file("file", kinds) }),
+      ui.select("loop", { labels: ["Once", "Loop"] }),
     ];
   },
 };

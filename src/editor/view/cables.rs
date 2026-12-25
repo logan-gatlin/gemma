@@ -287,14 +287,14 @@ impl Fitting {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Face {
     Port,
     Cap(Arc<Drawing>),
     Spare(Option<u32>),
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Jack {
     pub mount: Mount,
     pub center: Pos,

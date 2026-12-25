@@ -4,19 +4,19 @@ export const low = -0.5, high = 1.5;
 export const gap = 0.001;
 const ease = 0.42;
 
-const shapes = ["hold", "linear", "bezier"];
+const shapes = ["Hold", "Linear", "Bezier"];
 const eases = {
-  smooth: {},
-  settle: { out: [1 / 3, 1], in: [-1 / 3, 0] },
-  overshoot: { out: [1 / 3, 1.5], in: [-1 / 3, 0] },
+  Smooth: {},
+  Settle: { out: [1 / 3, 1], in: [-1 / 3, 0] },
+  Overshoot: { out: [1 / 3, 1.5], in: [-1 / 3, 0] },
 };
-export const forms = ["hold", "linear", ...Object.keys(eases)];
-const shapeOf = key => key.shape ?? "bezier";
+export const forms = ["Hold", "Linear", ...Object.keys(eases)];
+const shapeOf = key => key.shape ?? "Bezier";
 const tidy = n => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys) {
   if (keys.length < 2) return "a curve needs two keys";
-  for (const [i, { at, value, in: before, out, shape = "bezier" }] of keys.entries()) {
+  for (const [i, { at, value, in: before, out, shape = "Bezier" }] of keys.entries()) {
     if (!(at >= 0 && at <= 1)) return "keys lie between 0 and 1";
     if (i && !(at > keys[i - 1].at)) return "keys must be in order, each at its own time";
     if (!(value >= low && value <= high)) return `values lie between ${low} and ${high}`;
@@ -29,7 +29,7 @@ export function flaw(keys) {
 
 export function active(keys, i, side) {
   const from = side === "in" ? i - 1 : i;
-  return from >= 0 && from < keys.length - 1 && shapeOf(keys[from]) === "bezier";
+  return from >= 0 && from < keys.length - 1 && shapeOf(keys[from]) === "Bezier";
 }
 
 function pair(keys, i) {
@@ -80,8 +80,8 @@ export function sample(keys, time) {
   let i = 0;
   while (keys[i + 1].at <= time) i++;
   const a = keys[i], b = keys[i + 1], shape = shapeOf(a);
-  if (time === a.at || shape === "hold") return a.value;
-  if (shape === "linear") return a.value + (b.value - a.value) * ((time - a.at) / (b.at - a.at));
+  if (time === a.at || shape === "Hold") return a.value;
+  if (shape === "Linear") return a.value + (b.value - a.value) * ((time - a.at) / (b.at - a.at));
   const bend = bendsOf(keys)[i], s = solve(bend, time), r = 1 - s;
   return r * r * r * bend.p + 3 * r * r * s * bend.q + 3 * r * s * s * bend.u + s * s * s * bend.v;
 }
@@ -140,7 +140,7 @@ export function insert(keys, time) {
     return { keys: next, index };
   }
   const a = next[index - 1], b = next[index], shape = shapeOf(a), key = { at: time, value, shape };
-  if (shape === "bezier") {
+  if (shape === "Bezier") {
     const [p, q, u, v] = points(keys, index - 1), s = solve(bendsOf(keys)[index - 1], time);
     const mix = (m, n) => [m[0] + (n[0] - m[0]) * s, m[1] + (n[1] - m[1]) * s], way = (m, n) => [n[0] - m[0], n[1] - m[1]];
     const pq = mix(p, q), qu = mix(q, u), uv = mix(u, v), left = mix(pq, qu), right = mix(qu, uv), middle = [time, value];
@@ -159,7 +159,7 @@ export function remove(keys, i) {
 
 export function reshape(keys, i, form) {
   const next = copy(keys), a = next[i], b = next[i + 1], arms = eases[form], size = [b.at - a.at, b.value - a.value];
-  a.shape = arms ? "bezier" : form;
+  a.shape = arms ? "Bezier" : form;
   if (!arms) return next;
   for (const [key, side] of [[a, "out"], [b, "in"]]) {
     delete key[side];
@@ -169,11 +169,11 @@ export function reshape(keys, i, form) {
 }
 
 export function formOf(keys, i) {
-  const { shape = "bezier", out } = keys[i], into = keys[i + 1].in;
-  if (shape !== "bezier") return shape;
+  const { shape = "Bezier", out } = keys[i], into = keys[i + 1].in;
+  if (shape !== "Bezier") return shape;
   const near = (a, b) => a?.every((n, axis) => Math.abs(n - b[axis]) < 1e-9);
-  return ["settle", "overshoot"].find(form => {
+  return ["Settle", "Overshoot"].find(form => {
     const set = reshape(keys, i, form);
     return near(out, set[i].out) && near(into, set[i + 1].in);
-  }) ?? "smooth";
+  }) ?? "Smooth";
 }

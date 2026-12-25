@@ -32,18 +32,17 @@ export default {
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
   tags: ["capture", "latch", "sample"],
   stateful: true,
-  inputs: { value: any(), enabled: input(boolean(), false) },
+  inputs: { value: any(), open: input(boolean(), false) },
   outputs: ({ shapes }) => ({ value: shapes.value }),
-  labels: { inputs: { enabled: "Open" } },
   execute({ inputs, connected, previous, rest }) {
     rest();
-    const wasEnabled = connected.includes("enabled") ? previous?.inputs.enabled : previous?.config.enabled;
-    const capture = inputs.enabled && (connected.includes("value") || !wasEnabled);
+    const wasOpen = connected.includes("open") ? previous?.inputs.open : previous?.config.open;
+    const capture = inputs.open && (connected.includes("value") || !wasOpen);
     return { value: capture ? inputs.value : previous?.outputs.value ?? null };
   },
   display(context) {
-    const face = pipe(context, instruments.sample(context, "enabled") === true);
-    if (!context.ports.enabled.connected) face.cursor("pointer").onPress(ui.flip("enabled"));
-    return [instruments.mount(ui.fixed(width, height, face), { value: feed, enabled: valve }, { value: kept })];
+    const face = pipe(context, instruments.sample(context, "open") === true);
+    if (!context.ports.open.connected) face.cursor("pointer").onPress(ui.flip("open"));
+    return [instruments.mount(ui.fixed(width, height, face), { value: feed, open: valve }, { value: kept })];
   },
 };

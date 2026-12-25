@@ -1,13 +1,8 @@
 use futures::channel::oneshot;
-use gemma::Picture;
-use image::{
-    ExtendedColorType, ImageEncoder as _, ImageError,
-    codecs::png::{CompressionType, FilterType, PngEncoder},
-};
+pub(super) use gemma_shared::Stamp;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    fs::{self, Metadata},
-    io::{self, BufWriter, Write as _},
+    fs, io,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
@@ -17,7 +12,6 @@ use tempfile::{NamedTempFile, TempDir};
 
 pub(super) const PATIENCE: Duration = Duration::from_secs(1);
 pub const FULL: &str = "The disk is full";
-const RECENT: Duration = Duration::from_secs(3);
 const SILENCES: usize = 3;
 
 pub(super) const fn pace(time: Duration) -> Duration {
@@ -28,50 +22,9 @@ pub(super) const fn pace(time: Duration) -> Duration {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Stamp {
-    len: u64,
-    modified: Option<SystemTime>,
-    #[cfg(unix)]
-    changed: (i64, i64),
-    #[cfg(unix)]
-    file: (u64, u64),
-}
-
-impl Stamp {
-    pub fn of(path: &Path) -> Option<Self> {
-        fs::metadata(path).ok().map(|data| Self::new(&data))
-    }
-
-    fn new(data: &Metadata) -> Self {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
-        Self {
-            len: data.len(),
-            modified: data.modified().ok(),
-            #[cfg(unix)]
-            changed: (data.ctime(), data.ctime_nsec()),
-            #[cfg(unix)]
-            file: (data.dev(), data.ino()),
-        }
-    }
-
-    pub fn settled(&self, now: SystemTime) -> bool {
-        let old = |time: SystemTime| now.duration_since(time).is_ok_and(|age| age > RECENT);
-        #[cfg(unix)]
-        if !u64::try_from(self.changed.0)
-            .is_ok_and(|seconds| old(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)))
-        {
-            return false;
-        }
-        self.modified.is_some_and(old)
-    }
-}
-
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    #[cfg(unix)]
     if let (Some(a), Some(b)) = (Stamp::of(a), Stamp::of(b))
-        && a.file == b.file
+        && a.same_file(&b)
     {
         return true;
     }
@@ -91,37 +44,12 @@ fn unfinished(mode: u32) -> tempfile::Builder<'static, 'static> {
     options
 }
 
-pub(super) fn blank(folder: &Path) -> io::Result<NamedTempFile> {
+pub fn blank(folder: &Path) -> io::Result<NamedTempFile> {
     unfinished(0o666).tempfile_in(folder).map_err(plain)
 }
 
 pub fn stage(folder: &Path) -> io::Result<TempDir> {
     unfinished(0o777).tempdir_in(folder).map_err(plain)
-}
-
-pub fn develop(picture: &Picture, path: &Path, replace: bool) -> io::Result<()> {
-    let mut file = blank(path.parent().unwrap_or(path))?;
-    let mut paper = BufWriter::new(&mut file);
-    let Picture {
-        width,
-        height,
-        pixels,
-    } = picture;
-    let (small, best) = (CompressionType::Default, FilterType::Adaptive);
-    PngEncoder::new_with_quality(&mut paper, small, best)
-        .write_image(pixels, *width, *height, ExtendedColorType::Rgba8)
-        .map_err(|error| match error {
-            ImageError::IoError(error) => plain(error),
-            error => io::Error::other(error),
-        })?;
-    paper.flush().map_err(plain)?;
-    drop(paper);
-    let kept = if replace {
-        file.persist(path)
-    } else {
-        file.persist_noclobber(path)
-    };
-    kept.map(drop).map_err(|failure| plain(failure.error))
 }
 
 pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {

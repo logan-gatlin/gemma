@@ -295,7 +295,6 @@ async fn composite_says_what_an_empty_input_means() {
             ("foreground", picture.node()),
             ("opacity", nothing("value")),
         ],
-        vec![("foreground", picture.node()), ("mode", nothing("mode"))],
     ] {
         assert_eq!(bench.run(COMPOSITE, json!({}), wires).1, None);
     }

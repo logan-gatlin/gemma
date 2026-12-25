@@ -253,7 +253,7 @@ fn line(points: &[[f64; 2]]) -> Value {
 #[tokio::test]
 async fn the_nodes_find_places_and_make_nothing_up() {
     let mut engine = Engine::new().unwrap();
-    for kind in ["trim-path", "sample-path"] {
+    for kind in ["trim-path", "point-on-path"] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let mut run = |kind: &str, config: Value, inputs: Value| {
@@ -265,7 +265,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         json!({"position":[x,y],"tangent":[0.6,0.8],"normal":[-0.8,0.6],"distance":x.hypot(y),"length":500,
             "transform":{"x":[0.6,0.8],"y":[-0.8,0.6],"origin":[x,y]}})
     };
-    let found = run("sample-path", json!({}), json!({"path":slope}));
+    let found = run("point-on-path", json!({}), json!({"path":slope}));
     close(&found, &place(150., 200.), 1e-9);
     for (at, x, y) in [
         (0., 0., 0.),
@@ -274,7 +274,11 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         (7.5, 300., 400.),
         (-2., 0., 0.),
     ] {
-        let found = run("sample-path", json!({}), json!({"path":slope,"at":at}));
+        let found = run(
+            "point-on-path",
+            json!({}),
+            json!({"path":slope,"progress":at}),
+        );
         close(&found, &place(x, y), 1e-9);
     }
 
@@ -284,7 +288,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
     for (inputs, position, distance, length) in [
         (json!({"path":null}), Value::Null, Value::Null, Value::Null),
         (
-            json!({"path":slope,"at":null}),
+            json!({"path":slope,"progress":null}),
             Value::Null,
             Value::Null,
             json!(500),
@@ -293,7 +297,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         (json!({"path":speck}), json!([7, 8]), json!(0), json!(0)),
         (json!({"path":huge}), Value::Null, Value::Null, Value::Null),
     ] {
-        let found = run("sample-path", json!({}), inputs.clone());
+        let found = run("point-on-path", json!({}), inputs.clone());
         assert_eq!(
             found,
             json!({"position":position,"distance":distance,"length":length,"tangent":null,"normal":null,"transform":null}),
@@ -334,7 +338,7 @@ async fn the_nodes_find_places_and_make_nothing_up() {
         count(run("trim-path", json!({"end":0.4}), json!({"path":two}))),
         1
     );
-    let both = json!({"end":0.4,"contours":"together"});
+    let both = json!({"end":0.4,"contours":"Together"});
     let both = run("trim-path", both, json!({"path":two}));
     close(
         &both["path"]["contours"][1]["knots"][1],
@@ -374,7 +378,7 @@ fn a_node_can_place_beads_at_regular_distances_on_a_path() {
             (
                 "curve",
                 "@gemma/graphics#path",
-                json!({"points":[[0,0],[100,0]],"bends":["sharp","sharp"]}),
+                json!({"points":[[0,0],[100,0]],"bends":["Sharp","Sharp"]}),
             ),
             ("beads", "beads", json!({"gap":30})),
         ],

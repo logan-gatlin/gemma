@@ -3,7 +3,7 @@ import { array, color, gp, instruments, mustMatch, number, numbered, role, ui, v
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
 const carriesAlpha = shape => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
-const seeThrough = ({ shapes, connected }) => numbered(shapes, "in").some(name => connected.includes(name) && carriesAlpha(shapes[name]));
+const seeThrough = ({ shapes, connected }) => numbered(shapes, "color").some(name => connected.includes(name) && carriesAlpha(shapes[name]));
 
 function sharesOf(values, names, weights, wired) {
   if (wired) mustMatch(["Weights", "Color"], weights, names);
@@ -36,11 +36,11 @@ export default {
   name: "Mix",
   config: { weights: {} },
   validate: { weights: weights => Object.values(weights).every(n => Number.isFinite(n) && n >= 0) },
-  inputs: { in: variadic(color()), weights: role("optional", array(number())) },
-  outputs: context => numbered(context.shapes, "in").length ? { mean: color(seeThrough(context) ? 4 : 3) } : {},
-  labels: { inputs: { in: "Color" }, outputs: { mean: "Mixed" } },
+  inputs: { color: variadic(color()), weights: role("optional", array(number())) },
+  outputs: context => numbered(context.shapes, "color").length ? { mixed: color(seeThrough(context) ? 4 : 3) } : {},
+  labels: { inputs: { color: "Color" } },
   execute(context) {
-    const { inputs, config } = context, names = numbered(inputs, "in"), wired = context.connected.includes("weights");
+    const { inputs, config } = context, names = numbered(inputs, "color"), wired = context.connected.includes("weights");
     if (wired && inputs.weights === null) return null;
     const shares = sharesOf(inputs, names, wired ? inputs.weights : config.weights, wired);
     if (shares.every(share => share === null)) return null;
@@ -52,12 +52,12 @@ export default {
       sum[3] += part;
     });
     const [r, g, b, alpha] = sum;
-    if (!seeThrough(context)) return { mean: [r, g, b] };
-    return { mean: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
+    if (!seeThrough(context)) return { mixed: [r, g, b] };
+    return { mixed: [...[r, g, b].map(n => alpha && n / alpha), alpha] };
   },
   actions: {
     fade({ start: { weights }, inputs, data: name, dx, shift }) {
-      const names = numbered(inputs, "in"), shares = sharesOf(inputs, names, weights), at = names.indexOf(name);
+      const names = numbered(inputs, "color"), shares = sharesOf(inputs, names, weights), at = names.indexOf(name);
       if (!dx || shares[at] === null) return {};
       const share = instruments.slideFader(shares[at], { dx, shift }), rest = 1 - shares[at], others = shares.filter(n => n !== null).length - 1;
       return { weights: Object.fromEntries(names.map((other, i) => [other, shares[i] === null ? weights[other] ?? 1
@@ -65,7 +65,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, output, config } = context, names = numbered(ports, "in"), { connected: wired, value: weights } = ports.weights;
+    const { ports, output, config } = context, names = numbered(ports, "color"), { connected: wired, value: weights } = ports.weights;
     const colors = Object.fromEntries(names.map(name => [name, ports[name].value]));
     const fits = !wired || weights?.length === names.length, shares = fits ? sharesOf(colors, names, wired ? weights : config.weights, wired) : [];
     const { formatNumber, colorHex } = instruments, known = shares.filter(share => share != null).length;
@@ -80,8 +80,8 @@ export default {
       }), { input: name });
     });
     return [
-      ui.column([...rows, ui.ports(instruments.fader({}), { input: "in" })], { gap: "joined" }),
-      ui.ports(lamp(names.length ? output("mean") : null), { input: "weights", ...(names.length && { output: "mean" }) }),
+      ui.column([...rows, ui.ports(instruments.fader({}), { input: "color" })], { gap: "joined" }),
+      ui.ports(lamp(names.length ? output("mixed") : null), { input: "weights", ...(names.length && { output: "mixed" }) }),
     ];
   },
   description: "Mix colors by their weights",

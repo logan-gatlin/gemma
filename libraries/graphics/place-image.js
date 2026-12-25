@@ -7,7 +7,7 @@ const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(image0));
   let place = vec2f(dot(settings.across, vec3f(at, 1)), dot(settings.down, vec3f(at, 1)));
   let slope = vec2f(length(settings.across.xy), length(settings.down.xy));
-  let cover = ${edges === "clear" ? "saturate(place / slope + 0.5) - saturate((place - vec2f(size)) / slope + 0.5)" : "vec2f(1)"};
+  let cover = ${edges === "Clear" ? "saturate(place / slope + 0.5) - saturate((place - vec2f(size)) / slope + 0.5)" : "vec2f(1)"};
   if (cover.x * cover.y <= 0.0) { return vec4f(0); }
   return cover.x * cover.y * taps(place, settings.reach);
 }`;
@@ -23,7 +23,7 @@ function place(image, through, edges) {
   const [across, down] = small.map((length, i) => {
     const by = (i ? -1 : 1) * length / size[i], line = [by * back.x[i], -by * back.y[i]];
     const start = by * back.origin[i] - (line[0] * width + line[1] * height) / 2 + length / 2;
-    return [...line, edges === "repeated" || edges === "mirrored" ? start % (2 * length) : start];
+    return [...line, edges === "Repeated" || edges === "Mirrored" ? start % (2 * length) : start];
   });
   const copy = small.some((length, i) => length < size[i]) ? resample(image, small, { filter: "tent" }) : image;
   return pass({ width, height, images: [copy], code: code(edges), settings: { across, down, reach: halved.map(n => 2 ** (n % 1)) } });
@@ -59,10 +59,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
   </svg>`,
-  inputs: { image: texture(), transform: input(transform(2), still), edges: input(choice(...edgeKinds), "clear") },
+  inputs: { image: texture(), transform: input(transform(2), still) },
+  config: { edges: "Clear" },
+  validate: { edges: choice(...edgeKinds) },
   outputs: { image: texture() },
-  execute({ inputs: { image, transform: through, edges } }) {
-    if ([image, through, edges].includes(null)) return null;
+  execute({ inputs: { image, transform: through }, config: { edges } }) {
+    if ([image, through].includes(null)) return null;
     const same = ["x", "y", "origin"].every(key => `${through[key]}` === `${still[key]}`);
     return { image: same ? image : place(image, through, edges) };
   },
@@ -143,7 +145,7 @@ export default {
     });
     return [
       instruments.mount(panel, { image: 50, transform: 120 }, { image: center[1] }),
-      instruments.bank("edges", edgeKinds, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
+      ui.select("edges", { options: edgeKinds }),
     ];
   },
 };

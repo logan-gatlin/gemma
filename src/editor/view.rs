@@ -96,22 +96,16 @@ enum Guise {
 }
 
 impl Editor {
-    fn card(&self, id: &str, cut: Cut, cx: &mut Context<Self>) -> Option<Div> {
+    fn card(&self, id: &str, cut: Cut, cx: &mut Context<Self>) -> Div {
         let data = self.card_data(id);
-        Some(
-            match (self.place_of(id).expect("a card of the graph"), cut) {
-                (Place::Node(node), Cut::Whole) => {
-                    self.render_card(data, &node.kind, Guise::Live, cx)
-                }
-                (Place::Node(node), Cut::Case) => {
-                    self.render_card(data, &node.kind, Guise::Case, cx)
-                }
-                (Place::Node(_), Cut::Face) => self.face(data, cx),
-                (_, Cut::Face) => return None,
-                (Place::Group(group), _) => self.group_card(data, group, cx),
-                (Place::Inlet(_) | Place::Outlet(_), _) => self.panel_card(data, cx),
-            },
-        )
+        match (self.place_of(id).expect("a card of the graph"), cut) {
+            (Place::Node(node), Cut::Whole) => self.render_card(data, &node.kind, Guise::Live, cx),
+            (Place::Node(node), Cut::Case) => self.render_card(data, &node.kind, Guise::Case, cx),
+            (Place::Node(_), Cut::Face) => self.face(data, cx),
+            (_, Cut::Face) => div(),
+            (Place::Group(group), _) => self.group_card(data, group, cx),
+            (Place::Inlet(_) | Place::Outlet(_), _) => self.panel_card(data, cx),
+        }
     }
 
     fn face(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
@@ -220,7 +214,7 @@ impl Editor {
             this.stop_film(cx);
         });
         let area = div().absolute().inset_0();
-        let hint = controls::full_label(area, format!("film:{}", self.spot(id)), "Stop the film");
+        let hint = tipped(area, format!("film:{}", self.spot(id)), "Stop the film");
         instruments::ring(share, self.camera.scale())
             .relative()
             .cursor_pointer()
@@ -319,7 +313,7 @@ impl Editor {
             [true, false].map(|input| self.layouts[id].inner(input) * self.camera.scale());
         let area = div().absolute().top_0().bottom_0().left(left).right(right);
         (self.drag.is_none() && self.wire_source.is_none())
-            .then(|| controls::full_label(area, format!("title:{}", self.spot(id)), name))
+            .then(|| tipped(area, format!("title:{}", self.spot(id)), name))
     }
 
     fn spot(&self, id: &str) -> String {
@@ -546,7 +540,7 @@ impl Editor {
                     let area = div().absolute().inset_0();
                     let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
                     let whole = data.spec.label(legend.input, port).to_owned();
-                    s.child(controls::full_label(area, id, &whole))
+                    s.child(tipped(area, id, &whole))
                 })
                 .when_some(name.filter(|_| editable && quiet), |s, name| {
                     let port = Endpoint {
@@ -678,10 +672,10 @@ impl Editor {
             )
     }
 
-    fn lights(&self, lights: Vec<Light>, cx: &Context<Self>) -> impl IntoElement {
+    fn lights(&self, lights: Vec<Light>, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let editor = cx.weak_entity();
         let pressed = editor.clone();
-        let Camera { pan, .. } = self.camera;
+        let pan = cards::whole(self.camera.pan, window);
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -713,10 +707,11 @@ impl Editor {
 
     fn workspace(
         &self,
-        backdrop: Vec<AnyElement>,
+        backdrop: Div,
         lights: Vec<Light>,
-        cards: Vec<Div>,
+        cards: Vec<AnyElement>,
         moving: cables::Moving,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
@@ -729,8 +724,8 @@ impl Editor {
                 BG
             }))
             .overflow_hidden()
-            .child(div().absolute().size_full().children(backdrop))
-            .child(self.lights(lights, cx))
+            .child(backdrop)
+            .child(self.lights(lights, window, cx))
             .children(cards)
             .child(self.pulse())
             .child(self.held_layer(moving))
@@ -849,35 +844,39 @@ impl Render for Editor {
         }
         self.follow_look(opened, cx);
         let viewport = Bounds::new(Pos::default(), view);
-        let graph = &self.worker.snapshot.graph;
-        let shown =
-            |id: &str| !covered && self.here(id) && self.card_bounds(id).intersects(&viewport);
+        let plan = self.plan();
+        let snapshot = &self.worker.snapshot;
+        let world = self.camera.unproject_bounds(viewport);
+        let shown = plan.cards.iter().filter(|_| !covered);
+        let shown = shown.filter(|card| card.extent.intersects(&world));
+        let shown: Vec<_> = shown.map(|card| &self.order[card.card]).collect();
         let inspecting = self.inspector.as_ref().is_some_and(|id| {
             let definition = self.node_definition(id);
-            shown(id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
+            shown.contains(&id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
         });
-        let nodes = graph.nodes.iter().map(|node| node.id.as_str());
-        let groups = graph.groups.iter().filter(|group| shown(&group.id));
-        let nodes = nodes.filter(|id| shown(id));
-        let insides = &self.worker.snapshot.insides;
-        let ends = groups.flat_map(|group| &insides[&group.id].ends);
-        let nodes = nodes.chain(ends.map(String::as_str));
-        let mut visible: Vec<_> = nodes.map(str::to_owned).collect();
+        let nodes = shown.iter().filter(|id| snapshot.node(id).is_some());
+        let groups = shown.iter().filter_map(|id| snapshot.insides.get(*id));
+        let ends = groups.flat_map(|inside| &inside.ends);
+        let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
         let time = self.animation_time();
         let mut wires = Vec::new();
         let aim = self.target_port();
         let guiding = self.guide_head(aim.as_ref().map(|s| &s.endpoint));
         let mut connections = Connections::new(&self.cables);
-        for wire in &self.worker.snapshot.graph.connections {
-            if covered || !self.here(&wire.to.node) || self.lifted(wire) {
+        let snapshot = &self.worker.snapshot;
+        let near = world.dilate(Plan::MARGIN);
+        let cables = plan.cables.iter().filter(|_| !covered);
+        for cable in cables.filter(|cable| cable.reach.intersects(&near)) {
+            let wire = &snapshot.graph.connections[cable.wire];
+            if self.lifted(wire) {
                 continue;
             }
             let path = self.wire_path(wire);
             connections.outlet(&wire.from, path.outlet);
             connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
             let seen = path.visible_in(viewport - self.camera.pan);
-            let source = self.worker.snapshot.routes.source(&wire.from);
+            let source = snapshot.routes.source(&wire.from);
             wires.push(Wire {
                 to: wire.to.clone(),
                 path,
@@ -885,7 +884,7 @@ impl Render for Editor {
                     live: self.flows(wire),
                     selected: self.selected_wire.as_ref() == Some(wire),
                     hovered: self.hovered_wire.as_ref() == Some(wire),
-                    strands: self.worker.snapshot.lists.carried(&wire.to),
+                    strands: snapshot.lists.carried(&wire.to),
                 },
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
                 seen,
@@ -900,25 +899,25 @@ impl Render for Editor {
         }
         self.canvas
             .routes()
-            .forget(self.worker.snapshot.graph.connections.len());
+            .forget(snapshot.graph.connections.len());
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         if mechanical || guiding || diving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        let label_due = self
-            .hovered_port
-            .as_ref()
-            .and_then(|_| Duration::from_millis(250).checked_sub(self.port_entered.elapsed()));
+        let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();
+        let label_due = SOON
+            .checked_sub(self.hovered_since.elapsed())
+            .filter(|_| hovers);
         self.await_label(label_due, cx);
         self.await_digits(now, cx);
         if wires.iter().any(Wire::shines) {
             self.animate_lights(cx);
         }
-        let backdrop = self.backdrop(&wires, cx);
+        let backdrop = self.backdrop(&wires, window, cx);
         let lights = self.painted(&wires);
         let cards = self.cards(viewport, ports, window, cx);
-        let workspace = self.workspace(backdrop, lights, cards, moving, cx);
+        let workspace = self.workspace(backdrop, lights, cards, moving, window, cx);
         self.sample(visible, cx);
         if !inspecting {
             self.inspector = None;
@@ -1005,9 +1004,6 @@ impl Render for Editor {
                     }
                     "backspace" | "delete" => this.delete(),
                     "escape" => this.escape(cx),
-                    "w" if e.keystroke.modifiers.control || e.keystroke.modifiers.platform => {
-                        this.close(Exit::default(), window, cx)
-                    }
                     _ => return,
                 }
                 cx.notify();
@@ -1015,8 +1011,9 @@ impl Render for Editor {
             .children(first)
             .child(workspace)
             .when(!self.refused(), |s| {
-                let wire = self.hovered_wire.as_ref();
-                let port = !mechanical && label_due.is_none();
+                let due = label_due.is_none();
+                let wire = self.hovered_wire.as_ref().filter(|_| due);
+                let port = !mechanical && due;
                 s.children(port.then(|| self.port_tooltip(view)).flatten())
                     .children(wire.map(|wire| self.wire_tooltip(wire, view)))
             })

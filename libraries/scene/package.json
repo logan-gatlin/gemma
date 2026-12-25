@@ -32,7 +32,9 @@
     "displayName": "Scene",
     "description": "Transform geometry and project it through a camera",
     "nodes": {
-      "light": "./light.js",
+      "ambient-light": "./ambient-light.js",
+      "sun": "./sun.js",
+      "lamp": "./lamp.js",
       "surface-shader": "./surface-shader.js",
       "motion-map": "./motion-map.js",
       "deform": "./deform.js",
@@ -49,6 +51,7 @@
       "wrap-drawing": "./wrap-drawing.js",
       "distribute": "./distribute.js",
       "connect": "./connect.js",
+      "trail": "./trail.js",
       "particles": "./particles.js",
       "force": "./force.js",
       "pose": "./pose.js",
@@ -57,6 +60,7 @@
       "lens": "./lens.js",
       "project-point": "./project-point.js",
       "render": "./render.js",
+      "pick-object": "./pick-object.js",
       "extrude": "./extrude.js",
       "sweep": "./sweep.js"
     }

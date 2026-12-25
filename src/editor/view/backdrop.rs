@@ -1,9 +1,9 @@
 use super::{
-    cards::Slot,
     marks::{Pose, Sheet},
+    print::Print,
     *,
 };
-use gpui::{AnyElement, RenderImage};
+use gpui::RenderImage;
 use std::sync::Arc;
 
 const DOT: f32 = 2.;
@@ -100,30 +100,17 @@ impl Render for Backdrop {
 pub(in crate::editor) struct Cable {
     path: Rc<WirePath>,
     look: Look,
-    pan: Pos,
-    sheet: Option<Rc<Sheet>>,
-}
-
-impl Render for Cable {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let mut draw = || {
-            Sheet::drawn(window, |pen| {
-                self.path.paint(self.look, Pos::default(), pen)
-            })
-        };
-        let sheet = self.sheet.get_or_insert_with(|| draw().into()).clone();
-        let pan = self.pan;
-        canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| sheet.paint(bounds.origin + pan, Pose::STILL, window, cx),
-        )
-        .size_full()
-    }
+    print: Rc<Print>,
 }
 
 impl Editor {
-    pub(super) fn backdrop(&mut self, wires: &[Wire], cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let pan = self.camera.pan;
+    pub(super) fn backdrop(
+        &mut self,
+        wires: &[Wire],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let pan = cards::whole(self.camera.pan, window);
         let mut spacing = GRID * self.camera.scale();
         while spacing < 11. {
             spacing *= 2.;
@@ -141,27 +128,35 @@ impl Editor {
         let same = backdrop.view.update(cx, |backdrop, _| {
             std::mem::replace(&mut backdrop.scenery, scenery) == scenery
         });
-        let mut parts = vec![backdrop.show(same, false)];
+        let dots = backdrop.show(same, false);
         let mut old = std::mem::take(&mut self.canvas.cables);
+        let mut prints = vec![];
         for Wire { to, path, look, .. } in wires.iter().filter(|wire| wire.seen) {
             let kept = old.remove(to);
-            let new = || Cable {
-                path: path.clone(),
-                look: *look,
-                pan,
-                sheet: None,
-            };
-            let mut slot = kept.unwrap_or_else(|| Slot::new(cx.new(|_| new())));
-            let same = slot.view.update(cx, |cable, _| {
-                let drawn = Rc::ptr_eq(&cable.path, path) && cable.look == *look;
-                if !drawn {
-                    *cable = new();
+            let kept = kept.filter(|cable| Rc::ptr_eq(&cable.path, path) && cable.look == *look);
+            let cable = kept.unwrap_or_else(|| {
+                let sheet = Sheet::drawn(window, |pen| path.paint(*look, Pos::default(), pen));
+                Cable {
+                    path: path.clone(),
+                    look: *look,
+                    print: Rc::new(Print::of(sheet)),
                 }
-                drawn && std::mem::replace(&mut cable.pan, pan) == pan
             });
-            parts.push(slot.show(same, false));
-            self.canvas.cables.insert(to.clone(), slot);
+            prints.push(cable.print.clone());
+            self.canvas.cables.insert(to.clone(), cable);
         }
-        parts
+        let cables = canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                for print in prints {
+                    print.paint(bounds.origin + pan, Pose::STILL, window, cx);
+                }
+            },
+        );
+        div()
+            .absolute()
+            .size_full()
+            .child(dots)
+            .child(cables.absolute().size_full())
     }
 }

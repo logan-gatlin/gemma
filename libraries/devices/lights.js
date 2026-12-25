@@ -27,8 +27,7 @@ export default {
   accent: "#ffb45c",
   name: "Lights", description: "Set stage lights and lamps over the network",
   tags: ["art-net", "artnet", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "lighting", "output"],
-  inputs: { levels: array(union(number(), array(number()))), host, universe: input(number(), 0) },
-  labels: { inputs: { host: "Send to" } },
+  inputs: { levels: array(union(number(), array(number()))), sendTo: host, universe: input(number(), 0) },
   outputs: {},
   connect(node) {
     const send = sender(node);
@@ -44,7 +43,7 @@ export default {
       went = await send(packets(frame.levels, frame.universe, sequence), port, frame.host);
     }
     node.signal.addEventListener("abort", () => clearTimeout(timer));
-    return async ({ inputs: { levels, host, universe } }) => {
+    return async ({ inputs: { levels, sendTo: host, universe } }) => {
       if (levels === null || host === null || universe === null) return;
       const first = Math.round(universe);
       frame = { levels: levels.flat(), host, universe: Math.max(universes.min, Math.min(universes.max, first)) };
@@ -76,7 +75,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),
-      sendTo(ports.host.value),
+      sendTo(ports.sendTo.value),
       ui.number("universe", { format: "integer", ...universes }),
     ];
   },

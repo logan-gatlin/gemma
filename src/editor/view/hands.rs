@@ -1,9 +1,8 @@
 use super::{super::controls::Target, *};
-use gemma::devices::Wish;
+use gemma::devices::{POINTER, Wish};
 use gpui::{DispatchPhase, Keystroke, ScrollEvent};
 use serde_json::json;
 
-const POINTER: &str = "Pointer";
 const MOUSE_WHEEL: &str = "Mouse wheel";
 const LINE: f32 = 1. / 60.;
 const BOUNCE: Duration = Duration::from_millis(25);

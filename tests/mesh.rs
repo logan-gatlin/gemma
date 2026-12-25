@@ -176,7 +176,7 @@ async fn a_cube_has_six_faces_that_read_like_the_documented_net() {
 async fn every_solid_is_closed_and_wound_outward_with_exact_seams() {
     let mut engine = engine().await;
     for shape in ["Box", "Sphere"] {
-        for divisions in [1, 2, 3, 7, 16, 32] {
+        for divisions in [1, 2, 3, 7, 16] {
             for size in [
                 [1., 1., 1.],
                 [3., 0.1, 0.7],

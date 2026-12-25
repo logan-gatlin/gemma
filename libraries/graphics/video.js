@@ -13,23 +13,22 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="2" y="3" width="14" height="12" rx="1.6"/><path d="M7.4 6.4v5.2L11.8 9z" fill="currentColor"/>
   </svg>`,
-  inputs: { path: input(string(), ""), position: role("optional", number()), loop: input(boolean(), true) },
-  outputs: { image: texture(), length: number() },
-  labels: { inputs: { path: "File", position: "Time" } },
-  lasts: "length",
-  execute({ inputs: { path, position, loop }, connected, openFilm, report }) {
+  inputs: { file: input(string(), ""), time: role("optional", number()), loop: input(boolean(), true) },
+  outputs: { image: texture(), duration: number() },
+  lasts: "duration",
+  execute({ inputs: { file: path, time, loop }, connected, openFilm, report }) {
     if (!path?.trim()) return null;
     const film = openFilm(path);
     if (!film) return null;
-    const { seconds } = film, at = connected.includes("position") ? position : now();
+    const { seconds } = film, at = connected.includes("time") ? time : now();
     report({ seconds });
     const picture = at === null || loop === null ? null : film.show(instruments.around(at, seconds, loop));
-    return { image: picture && develop(film, picture), length: seconds };
+    return { image: picture && develop(film, picture), duration: seconds };
   },
   display(context) {
-    const { ports, report, error } = context, path = instruments.sample(context, "path"), loop = instruments.sample(context, "loop") === true;
+    const { ports, report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
     const image = context.output("image"), seconds = path && !error ? report?.seconds : undefined;
-    const position = ports.position.connected ? ports.position.value : now(), at = seconds === undefined ? null : instruments.around(position, seconds, loop);
+    const position = ports.time.connected ? ports.time.value : now(), at = seconds === undefined ? null : instruments.around(position, seconds, loop);
     const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
       instruments.reelFoot(p, { width, base: height - 8, seconds, at });
       if (at === null || !(seconds > 0)) return;
@@ -38,9 +37,9 @@ export default {
       if (part) p.line(rim, y, rim + long * part, y, instruments[loop ? "amber" : "mint"], 2);
     } });
     return [
-      instruments.mount(panel, { position: height / 2 }, { image: height / 2, length: height - 12 }),
-      ui.textLine("path", { press: ui.file("path", kinds) }),
-      instruments.bank("loop", [false, true], { labels: ["Once", "Loop"] }),
+      instruments.mount(panel, { time: height / 2 }, { image: height / 2, duration: height - 12 }),
+      ui.textLine("file", { press: ui.file("file", kinds) }),
+      ui.select("loop", { labels: ["Once", "Loop"] }),
     ];
   },
 };

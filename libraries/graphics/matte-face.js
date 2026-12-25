@@ -29,7 +29,7 @@ function hair(from, y, bend, length, reach) {
   return path;
 }
 
-const band = ui.number("edge", { format: "percentage", min: 0, max: 4, width: wide, height: 54, inset: 160, sign(p, { value, color }) {
+const band = ui.number("edgeWidth", { format: "percentage", min: 0, max: 4, width: wide, height: 54, inset: 160, sign(p, { value, color }) {
   const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 18 * Math.min(4, Math.max(0, value)));
   p.draw.rect(left, 5, edge - left, high, { fill: gp.fade(color, 0.3) });
   if (reach) {
@@ -41,10 +41,10 @@ const band = ui.number("edge", { format: "percentage", min: 0, max: 4, width: wi
 
 export function face(context, models) {
   const { ports, busy, report, error, output } = context, { image, mask: rough } = ports;
-  const picture = output("image"), missing = ["image", ...rough.connected ? ["mask"] : [], "edge"].some(key => instruments.sample(context, key) == null);
+  const picture = output("image"), missing = ["image", ...rough.connected ? ["mask"] : [], "edgeWidth"].some(key => instruments.sample(context, key) == null);
   const damaged = [image, rough].map(({ value }) => value && mediaError(value)).find(Boolean);
   const running = busy && !missing && !damaged, idle = !missing && !damaged && !running && !picture;
-  const files = idle ? absent(models, rough.connected, instruments.sample(context, "edge")) : [], failed = idle && error;
+  const files = idle ? absent(models, rough.connected, instruments.sample(context, "edgeWidth")) : [], failed = idle && error;
   const note = files.length ? "Download once, then it works offline" : "—";
   const label = failed ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
   const narrow = wide - (rough.connected ? 2 : 1) * (small.width + gap);

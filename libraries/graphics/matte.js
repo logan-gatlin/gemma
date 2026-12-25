@@ -36,7 +36,7 @@ async function separate(job, signal, report) {
 
 export const absent = (models, masked, edge) => models.missing([...masked ? [] : ["subject"], ...edge > 0 ? ["edges"] : []]);
 
-export async function cutOut({ inputs: { image, mask, edge }, connected, again, signal, report }, models) {
+export async function cutOut({ inputs: { image, mask, edgeWidth: edge }, connected, again, signal, report }, models) {
   if (!image || !mask && connected.includes("mask") || edge === null || !again && absent(models, !!mask, edge).length) return null;
   const picture = pixels(image), size = { width: picture.width, height: picture.height };
   const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size);

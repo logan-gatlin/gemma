@@ -50,11 +50,13 @@ export default () => {
     const first = `c0[i * ${sizeOf(fields[0][1])}]`, text = fields[0][1] < 0;
     const there = loose ? `${first} !== ${text ? null : Infinity}` : text ? `${first} !== undefined` : `${first} === ${first}`;
     const store = `${fits} ${cells.map(([x, place, kind]) => `${place} = ${clean(x, kind, kind === "number" ? "NaN" : "undefined")};`).join(" ")}`, equal = check(([x, place, kind]) => `${x} === ${out(place, kind)}`);
-    const same = ([, place, kind]) => (theirs => kind === "number" ? `Object.is(${place}, ${theirs})` : `${place} === ${theirs}`)(place.replace("c", "d").replace("[i", "[j"));
+    const theirs = place => place.replace("c", "d").replace("[i", "[j");
+    const same = ([, place, kind]) => kind === "number" ? `Object.is(${place}, ${theirs(place)})` : `${place} === ${theirs(place)}`;
     const own = name => `const ${fields.map((_, f) => `${name}${f} = ${name}[${f}]`)};`;
     return new Function("plain", `return {
       read(c, i) { ${own("c")} return ${there} ? ${read} : null; },
       same(c, i, d, j) { ${own("c")} ${own("d")} return ${cells.map(same).join(" && ")}; },
+      move(c, i, d, j) { ${own("c")} ${own("d")} ${cells.map(([, place]) => `${place} = ${theirs(place)};`).join(" ")} return ${there}; },
       copy(x) { ${fits} return ${copy}; },
       write(c, i, x) { ${own("c")} ${store} return true; },
       open(c, length) { ${own("c")} const list = new Array(length); for (let i = 0; i < length; i++) list[i] = ${there} ? ${read} : null; return list; },
@@ -324,14 +326,14 @@ export default () => {
     return list;
   }
 
-  function solid(value) {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value)) return;
-    for (const name in value) solid(value[name]);
-    Object.freeze(value);
+  function freezeTree(value) {
+    if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+    for (const child of Array.isArray(value) ? value : Object.values(value)) freezeTree(child);
+    return Object.freeze(value);
   }
 
   function seal(list) {
-    list.forEach(solid);
+    list.forEach(freezeTree);
     return Object.freeze(mark(list));
   }
   const soles = new WeakMap();
@@ -428,7 +430,7 @@ export default () => {
   }
 
   return {
-    LONG, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
+    LONG, freezeTree, isPacked, isHoled, isNested, bytes, pack, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),

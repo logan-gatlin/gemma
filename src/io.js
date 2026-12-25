@@ -1,9 +1,7 @@
 export default (api) => {
   "use strict";
-  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, outside, wall, lists: { seal, bare } } = api;
+  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, crowded, outside, wall, lists: { seal, bare } } = api;
   const sessions = new Map();
-  const MAX_PENDING = 65536;
-  const MAX_BYTES = 128 * 1024 * 1024;
   const STILL = 500, SLOWEST = 8_000;
   let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
   let connected = [], fresh = new Set(), altered = false;
@@ -105,7 +103,7 @@ export default (api) => {
     if (session.signal.aborted) return;
     session.rows = rows;
     const size = sizeOf(inputs);
-    if (pending >= MAX_PENDING || writing + size > MAX_BYTES) {
+    if (crowded(pending, writing + size)) {
       error(session, "This node could not keep up with its inputs and was stopped. Send it less, then use Reset.");
       return;
     }

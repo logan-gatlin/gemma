@@ -1,25 +1,25 @@
 {
   "math": {
-    "mod": {"config": {"op": "mod"}, "inputs": {"a": 13, "b": 12}},
-    "sqrt": {"config": {"op": "sqrt"}, "inputs": {"a": 16}},
-    "divide-by-zero": {"config": {"op": "divide"}, "inputs": {"a": 5, "b": 0}},
-    "typed": {"config": {"op": "multiply", "b": 2.5}, "inputs": {"a": 5}},
-    "typed-long": {"config": {"op": "add", "b": -1234567.891}, "inputs": {"a": 5}},
-    "one-sound": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
-    "unused-b": {"config": {"op": "round"}, "inputs": {"a": -12.75, "b": 4}},
-    "long": {"config": {"op": "multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
-    "quieter": {"config": {"op": "multiply"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": 0.4}},
-    "mixed": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
-    "no-sound": {"config": {"op": "round"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}},
-    "note": {"config": {"op": "hertz"}, "inputs": {"a": 60}},
-    "sound-and-number": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "b": 2}}
+    "mod": {"config": {"op": "Mod"}, "inputs": {"a": 13, "b": 12}},
+    "sqrt": {"config": {"op": "Root"}, "inputs": {"a": 16}},
+    "divide-by-zero": {"config": {"op": "Divide"}, "inputs": {"a": 5, "b": 0}},
+    "typed": {"config": {"op": "Multiply", "b": 2.5}, "inputs": {"a": 5}},
+    "typed-long": {"config": {"op": "Add", "b": -1234567.891}, "inputs": {"a": 5}},
+    "one-sound": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}},
+    "unused-b": {"config": {"op": "Round"}, "inputs": {"a": -12.75, "b": 4}},
+    "long": {"config": {"op": "Multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
+    "quieter": {"config": {"op": "Multiply"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": 0.4}},
+    "mixed": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}},
+    "no-sound": {"config": {"op": "Round"}, "inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}},
+    "note": {"config": {"op": "Hertz"}, "inputs": {"a": 60}},
+    "sound-and-number": {"inputs": {"a": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "b": 2}}
   },
   "trig": {
-    "wired": {"inputs": {"value": 126}},
-    "cos": {"config": {"function": "cos"}, "inputs": {"value": 30}},
-    "tan": {"config": {"function": "tan"}, "inputs": {"value": 60}},
-    "pole": {"config": {"function": "tan"}, "inputs": {"value": 90}},
-    "list": {"inputs": {"value": {"node": "list", "inputs": {"in0": 30, "in1": 200, "in2": 300}}}}
+    "wired": {"inputs": {"angle": 126}},
+    "cos": {"config": {"op": "Cos"}, "inputs": {"angle": 30}},
+    "tan": {"config": {"op": "Tan"}, "inputs": {"angle": 60}},
+    "pole": {"config": {"op": "Tan"}, "inputs": {"angle": 90}},
+    "list": {"inputs": {"angle": {"node": "list", "inputs": {"in0": 30, "in1": 200, "in2": 300}}}}
   },
   "clamp": {
     "wired": {"inputs": {"value": 0.35}},
@@ -29,15 +29,15 @@
     "long": {"inputs": {"value": -1234567.891}, "config": {"min": -2000000, "max": -0.00001234}}
   },
   "linear-interpolate": {
-    "wired": {"inputs": {"value": 0.35}, "config": {"toLow": -90, "toHigh": 90}},
-    "beyond": {"inputs": {"value": 1.12}, "config": {"toHigh": 100}},
-    "reversed": {"inputs": {"value": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
-    "constant": {"inputs": {"value": 0.5}, "config": {"toLow": 1}},
-    "wired-range": {"inputs": {"value": 0.5, "toLow": -90, "toHigh": 360}},
-    "long": {"inputs": {"value": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
-    "crossfade": {"inputs": {"value": 0.3, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}, "toHigh": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "fade-in": {"inputs": {"value": 0.7, "toHigh": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5},
-    "sound-and-number": {"inputs": {"value": 0.5, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"path": "tests/sounds/beat.opus"}}}, "at": 0.5}
+    "wired": {"inputs": {"progress": 0.35}, "config": {"toLow": -90, "toHigh": 90}},
+    "beyond": {"inputs": {"progress": 1.12}, "config": {"toHigh": 100}},
+    "reversed": {"inputs": {"progress": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
+    "constant": {"inputs": {"progress": 0.5}, "config": {"toLow": 1}},
+    "wired-range": {"inputs": {"progress": 0.5, "toLow": -90, "toHigh": 360}},
+    "long": {"inputs": {"progress": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
+    "crossfade": {"inputs": {"progress": 0.3, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}, "toHigh": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
+    "fade-in": {"inputs": {"progress": 0.7, "toHigh": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}, "at": 0.5},
+    "sound-and-number": {"inputs": {"progress": 0.5, "toLow": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}}, "at": 0.5}
   },
   "compare": {
     "greater": {"inputs": {"a": 3, "b": 2}},

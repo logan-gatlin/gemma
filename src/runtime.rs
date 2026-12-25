@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use indexmap::IndexSet;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use thiserror::Error;
@@ -63,7 +64,7 @@ pub mod ui_metrics {
     pub const MINT: u32 = 0x78edcb;
     pub const AMBER: u32 = 0xffb45c;
     pub const RED: u32 = 0xff6f63;
-    pub const CHECKS: [u32; 2] = [0xe2e6e7, 0xb0b9bc];
+    pub const CHECKS: [u32; 2] = [0x7f878a, 0x6c7477];
 }
 
 enum Pass {
@@ -72,7 +73,7 @@ enum Pass {
     Feedback,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     pub name: String,
     pub name_is_default: bool,
@@ -240,11 +241,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new() -> Result<Self, Error> {
-        Self::with_prelude(embedded_prelude())
-    }
-
-    pub fn with_prelude(prelude: &str) -> Result<Self, Error> {
-        Self::in_project(Path::new("."), prelude, None)
+        Self::in_project(Path::new("."), embedded_prelude(), None)
     }
 
     pub fn for_editor(prelude: &str, timeout: Duration) -> Result<Self, Error> {
@@ -751,6 +748,7 @@ impl Engine {
             interfaces: resolved.interfaces,
             simulation_hz: graph.simulation_hz,
             film: None,
+            warned: IndexSet::new(),
         })
     }
 
@@ -840,6 +838,7 @@ struct Ran {
     values: Option<BTreeMap<String, Values>>,
     beats: Vec<Beat>,
     wants: Vec<PathBuf>,
+    warned: Vec<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
@@ -1444,6 +1443,7 @@ pub struct CompiledGraph<'a> {
     interfaces: Interfaces,
     simulation_hz: u32,
     film: Option<Offline>,
+    warned: IndexSet<(String, String)>,
 }
 
 impl Drop for CompiledGraph<'_> {
@@ -1493,7 +1493,9 @@ impl CompiledGraph<'_> {
                 values,
                 beats,
                 wants,
+                warned,
             } = decode(result.map_err(Error::Execution)?)?;
+            self.warned.extend(warned);
             for beat in beats {
                 let film = self
                     .film
@@ -1514,6 +1516,10 @@ impl CompiledGraph<'_> {
                 learned.map_err(Error::Execution)?;
             }
         }
+    }
+
+    pub fn warned(&mut self) -> IndexSet<(String, String)> {
+        std::mem::take(&mut self.warned)
     }
 
     pub fn sound(&mut self) -> Vec<Sample> {

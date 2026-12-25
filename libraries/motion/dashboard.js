@@ -33,5 +33,5 @@ export function dashboard(rate, sum) {
     p.well(0, gauge + 8, width, height - gauge - 8);
     p.number(sum, { x: 12, y: total, width: width - 24, size: 25, digits: 9, color: mint });
   });
-  return instruments.mount(ui.fixed(width, height, panel), { reset: total }, { value: total });
+  return instruments.mount(ui.fixed(width, height, panel), { reset: total }, { total });
 }

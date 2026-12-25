@@ -6,8 +6,8 @@
       { "id": "mix-3", "kind": "@gemma/graphics#mix" }
     ],
     "connections": [
-      { "from": { "node": "color-1", "port": "color" }, "to": { "node": "mix-3", "port": "in0" } },
-      { "from": { "node": "color-2", "port": "color" }, "to": { "node": "mix-3", "port": "in1" } }
+      { "from": { "node": "color-1", "port": "color" }, "to": { "node": "mix-3", "port": "color0" } },
+      { "from": { "node": "color-2", "port": "color" }, "to": { "node": "mix-3", "port": "color1" } }
     ]
   },
   "layout": {

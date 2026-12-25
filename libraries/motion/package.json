@@ -17,16 +17,17 @@
       "clock": "./clock.js",
       "progress": "./progress.js",
       "curve": "./curve.js",
-      "pulse": "./pulse.js",
+      "oscillator": "./oscillator.js",
       "tempo": "./tempo.js",
       "alarm": "./alarm.js",
       "stagger": "./stagger.js",
       "falloff": "./falloff.js",
       "smooth": "./smooth.js",
       "spring": "./spring.js",
+      "envelope": "./envelope.js",
       "accumulate": "./accumulate.js",
       "noise": "./noise.js",
-      "trail": "./trail.js"
+      "history": "./history.js"
     }
   }
 }

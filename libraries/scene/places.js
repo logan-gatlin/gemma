@@ -90,7 +90,7 @@ function columnFault(places, name) {
   return checked.get(own);
 }
 export const crowd = ({ length }, most = limit) => length > most ? "At most " + most.toLocaleString("en") : undefined;
-export const faultOf = places => columnFault(places, "position") ?? columnFault(places, "scale");
+export const faultOf = places => columnFault(places, "position") ?? (places.columns.scale && columnFault(places, "scale"));
 
 const toward = (n, rest, share) => rest + (n - rest) * share;
 const sized = (n, share) => n < 0 ? toward(n, 1, share) : max(0, toward(n, 1, share));

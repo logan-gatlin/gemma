@@ -7,7 +7,7 @@ const at = (angle, r) => gp.point([x + r * Math.sin(angle), y - r * Math.cos(ang
 const pane = (from, to) => `M${at(from, 77)}A77 77 0 0 1 ${at(to, 77)}L${at(to, 58)}A58 58 0 0 0 ${at(from, 58)}Z`;
 
 const meter = (a, b, result, op) => instruments.face(width, height, p => {
-  const { draw, line, path, text } = p, { linear } = gp, lit = sign => passing[op]?.includes(sign);
+  const { draw, line, path, text } = p, { linear } = gp, lit = sign => passing[op].includes(sign);
   const bezel = (inset, fill, shadow) => draw.rect(inset, inset, 168 - 2 * inset, 96.4 - 2 * inset,
     { radius: 8 - inset, fill, ...(shadow ? { shadow } : {}) });
   bezel(0, "#0a0d0e", p.cast(1.2));
@@ -56,19 +56,20 @@ export default {
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater"],
   inputs: {
-    a: number(), b: input(number(), 0), op: input(choice(...tests), ">"),
+    a: number(), b: input(number(), 0),
   },
-  outputs: { value: boolean() },
-  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
-  execute({ inputs: { a, b, op } }) {
-    if (a === null || b === null || op === null) return null;
-    return { value: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };
+  config: { op: ">" },
+  validate: { op: choice(...tests) },
+  outputs: { result: boolean() },
+  execute({ inputs: { a, b }, config: { op } }) {
+    if (a === null || b === null) return null;
+    return { result: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };
   },
   display(context) {
-    const [a, b, op] = ["a", "b", "op"].map(key => instruments.sample(context, key));
+    const { op } = context.config, [a, b] = ["a", "b"].map(key => instruments.sample(context, key));
     return [
-      instruments.mount(ui.fixed(width, height, meter(a, b, context.output("value"), op)), { a: 49 }, { value: 49 }),
-      instruments.bank("op", tests),
+      instruments.mount(ui.fixed(width, height, meter(a, b, context.output("result"), op)), { a: 49 }, { result: 49 }),
+      ui.select("op", { options: tests }),
       ui.number("b"),
     ];
   },

@@ -1,6 +1,6 @@
 use crate::{
     desk::{Event, Line, Mail},
-    shape::{Facts, ROW, Shape, buffers, pod},
+    shape::{Facts, ROW, Shape, buffers, noted, pod},
 };
 use pipewire::{
     self as pw,
@@ -52,16 +52,7 @@ fn plane(data: &Data, at: usize, more: usize) -> Option<&[u8]> {
 }
 
 fn region(buffer: *mut sys::spa_buffer) -> Option<[usize; 4]> {
-    let region = unsafe {
-        sys::spa_buffer_find_meta_data(
-            buffer,
-            sys::SPA_META_VideoCrop,
-            size_of::<sys::spa_meta_region>(),
-        )
-        .cast::<sys::spa_meta_region>()
-        .as_ref()?
-        .region
-    };
+    let region = noted::<sys::spa_meta_region>(buffer, sys::SPA_META_VideoCrop)?.region;
     let [x, y] = [region.position.x, region.position.y].map(|n| usize::try_from(n).ok());
     let (width, height) = (region.size.width as usize, region.size.height as usize);
     (width > 0 && height > 0).then_some([x?, y?, width, height])

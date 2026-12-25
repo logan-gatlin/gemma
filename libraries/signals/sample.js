@@ -9,7 +9,7 @@ function sheet(end, dx, dy) {
 }
 
 const printer = ({ ports: { value, trigger }, output }) => instruments.face(width, height, p => {
-  const { draw, line } = p, { linear } = gp, stored = output("value");
+  const { draw, line } = p, { linear } = gp, stored = output("stored");
   p.well(0, 0, width, 2 * live);
   const figure = { x: from + 8, width: column - from - 8, size: 22, digits: 10, shape: value.shape };
   p.value(value.value, { ...figure, y: live });
@@ -34,13 +34,12 @@ export default {
   tags: ["capture", "store", "sample and hold", "edge", "memory", "state", "timestamp", "time"],
   stateful: true,
   inputs: { value: any(), trigger: role("required", input(boolean(), false)) },
-  outputs: ({ shapes }) => ({ value: shapes.value }),
-  labels: { outputs: { value: "Stored" } },
+  outputs: ({ shapes }) => ({ stored: shapes.value }),
   execute({ inputs, previous, rises, rest }) {
     rest();
-    return { value: rises("trigger") ? inputs.value : previous?.outputs.value ?? null };
+    return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };
   },
-  display: context => [instruments.mount(ui.fixed(width, height, printer(context)), { value: live, trigger: slip }, { value: slip })],
+  display: context => [instruments.mount(ui.fixed(width, height, printer(context)), { value: live, trigger: slip }, { stored: slip })],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 4h14.4M4.4 4v11.4l1.6-1.5 1.5 1.5L9 13.9l1.5 1.5 1.5-1.5 1.6 1.5V4M7 8.4h4"/>
   </svg>`,

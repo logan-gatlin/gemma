@@ -60,7 +60,7 @@ impl Lab {
         serde_json::from_value(json!({
             "simulation_hz": 1000,
             "nodes": [
-                {"id": "source", "kind": "@gemma/graphics#image", "config": {"path": path}},
+                {"id": "source", "kind": "@gemma/graphics#image", "config": {"file": path}},
             ],
         }))
         .unwrap()
@@ -194,7 +194,7 @@ fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
             ],
             "connections": [{
                 "from": {"node": "paths", "port": "paths"},
-                "to": {"node": "source", "port": "path"},
+                "to": {"node": "source", "port": "file"},
             }],
         }))
         .unwrap()

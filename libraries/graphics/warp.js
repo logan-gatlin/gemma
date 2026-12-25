@@ -14,13 +14,13 @@ const place = `fn place(at: vec2f) -> vec2f {
 }
 `;
 const folds = {
-  clear: "place", held: "place",
-  repeated: "size * fract(place / size)",
-  mirrored: "size * (1.0 - abs(1.0 - 2.0 * fract(0.5 * place / size)))",
+  Clear: "place", Held: "place",
+  Repeated: "size * fract(place / size)",
+  Mirrored: "size * (1.0 - abs(1.0 - 2.0 * fract(0.5 * place / size)))",
 };
 const code = edges => place + taps(edges) + `fn cover(place: vec2f) -> f32 {
   let size = vec2f(textureDimensions(image0));
-  let both = ${edges === "clear" ? "saturate(place + 0.5) * saturate(size - place + 0.5)" : "vec2f(1)"};
+  let both = ${edges === "Clear" ? "saturate(place + 0.5) * saturate(size - place + 0.5)" : "vec2f(1)"};
   return both.x * both.y;
 }
 fn soft(place: vec2f) -> vec4f {
@@ -120,12 +120,12 @@ export default {
   inputs: {
     image: texture(), map: texture(),
     amount: input(union(vector(2), number()), [100, 100]),
-    edges: input(choice(...edgeKinds), "held"),
   },
-  validate: { amount: vector(2) },
+  config: { edges: "Held" },
+  validate: { amount: vector(2), edges: choice(...edgeKinds) },
   outputs: { image: texture() },
-  execute({ inputs: { image, map, amount, edges } }) {
-    if ([image, map, amount, edges].includes(null)) return null;
+  execute({ inputs: { image, map, amount }, config: { edges } }) {
+    if ([image, map, amount].includes(null)) return null;
     const [across, up] = reachOf(map, image.texture, both(amount)), { width, height } = image.texture;
     if (!across && !up) return { image };
     return { image: pass({ width, height, images: [image, pushOf(map)], code: code(edges), settings: { amount: [across, -up] } }) };
@@ -169,7 +169,7 @@ export default {
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
       ui.vector("amount", ["X", "Y"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
-      instruments.bank("edges", edgeKinds, { labels: ["Clear", "Held", "Repeated", "Mirrored"] }),
+      ui.select("edges", { options: edgeKinds }),
     ];
   },
 };

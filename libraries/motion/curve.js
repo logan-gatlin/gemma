@@ -14,7 +14,7 @@ function arms(settings) {
       return { key, side, from: [at, value], to: [at + time, value + level] };
     });
 }
-const stretches = keys => keys.slice(1).map((_, i) => ({ shape: keys[i].shape ?? "bezier", points: curve.points(keys, i) }));
+const stretches = keys => keys.slice(1).map((_, i) => ({ shape: keys[i].shape ?? "Bezier", points: curve.points(keys, i) }));
 
 function grip(settings, press) {
   const { keys } = settings;
@@ -33,11 +33,10 @@ function grip(settings, press) {
 function changes(config, next) {
   return Object.fromEntries(Object.entries(next).filter(([key, value]) => !equalValues(value, config[key])));
 }
-const pick = (options, x) => options[Math.min(options.length - 1, Math.floor(x * options.length))];
 
 export default {
   name: "Curve", accent: "#ffb45c",
-  description: "Drag points to shape a curve that maps position to value",
+  description: "Drag points to shape a curve that maps progress to value",
   tags: ["keyframes", "animation", "animate", "easing", "ease", "envelope", "bezier", "spline", "interpolate", "tween",
     "ramp", "graph", "automation", "overshoot", "settle", "hold", "step", "linear", "key", "point"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -46,20 +45,20 @@ export default {
   </svg>`,
   config: {
     keys: [
-      { at: 0, value: 0, shape: "bezier" },
-      { at: 1, value: 1, shape: "bezier" },
+      { at: 0, value: 0, shape: "Bezier" },
+      { at: 1, value: 1, shape: "Bezier" },
     ],
     selected: 1,
   },
-  inputs: { position: number() },
+  inputs: { progress: number() },
   outputs: { value: number() },
   validate({ config: { keys, selected } }) {
     const reason = curve.flaw(keys);
     if (reason) throw RangeError(reason);
     if (!Number.isInteger(selected) || selected < 0 || selected >= keys.length) throw RangeError("selected must be one of the keys");
   },
-  execute({ inputs: { position }, config: { keys } }) {
-    return { value: position === null ? null : curve.sample(keys, position) };
+  execute({ inputs: { progress }, config: { keys } }) {
+    return { value: progress === null ? null : curve.sample(keys, progress) };
   },
   actions: {
     edit({ config, start, from, dx, dy, shift }) {
@@ -90,8 +89,8 @@ export default {
       const step = shift ? 0.001 : 0.01;
       return changes(config, { keys: curve.move(config.keys, config.selected, [dx * step, dy * step]) });
     },
-    shape({ config, x }) {
-      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), pick(curve.forms, x)) });
+    shape({ config, data }) {
+      return changes(config, { keys: curve.reshape(config.keys, stretchOf(config), data) });
     },
     add({ config }) {
       const { keys } = config, i = stretchOf(config), time = Math.round((keys[i].at + keys[i + 1].at) * 500) / 1000;
@@ -116,12 +115,12 @@ export default {
   display(context) {
     const { config, ports } = context, { keys, selected } = config, stretch = stretchOf(config);
     const [from, to] = curve.span(keys, selected);
-    const position = ports.position.value, value = context.output("value");
+    const progress = ports.progress.value, value = context.output("value");
     return [
       ui.column([
-        board.passage(position, value),
+        board.passage(progress, value),
         board.wireBoard({
-          keys, selected, stretch, stretches: stretches(keys), arms: arms(config), position, value,
+          keys, selected, stretch, stretches: stretches(keys), arms: arms(config), progress, value,
         }, ui.action("edit"), ui.action("remove", { atPointer: true })),
         board.foot(),
       ], { gap: "joined" }),

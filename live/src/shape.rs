@@ -7,6 +7,7 @@ use pipewire::spa::{
     pod::{
         self, ChoiceValue, Object, Pod, Property, PropertyFlags, Value, serialize::PodSerializer,
     },
+    sys,
     utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTypes},
 };
 use serde::Serialize;
@@ -18,6 +19,7 @@ const LARGE: Rectangle = Rectangle {
     height: 1080,
 };
 const WIDEST: u32 = 16384;
+const PLACES: i32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 pub struct Part {
@@ -424,38 +426,86 @@ pub fn screen() -> Vec<u8> {
     )
 }
 
-pub fn buffers(screen: bool) -> Vec<Vec<u8>> {
-    use pipewire::spa::sys;
-    let kinds = 1 << sys::SPA_DATA_MemPtr | 1 << sys::SPA_DATA_MemFd;
+pub fn offered(width: u32, height: u32) -> Vec<u8> {
+    let rate = |num| Fraction { num, denom: 1 };
+    let rates = [60, 60, 120, 50, 30, 25, 24, 15].map(rate);
+    wanted(
+        MediaSubtype::Raw,
+        vec![
+            property(
+                FormatProperties::VideoFormat,
+                Value::Id(Id(VideoFormat::RGBA.as_raw())),
+            ),
+            property(
+                FormatProperties::VideoSize,
+                Value::Rectangle(Rectangle { width, height }),
+            ),
+            property(
+                FormatProperties::VideoFramerate,
+                Value::Choice(ChoiceValue::Fraction(choice(ChoiceEnum::Enum {
+                    default: rates[0],
+                    alternatives: rates[1..].to_vec(),
+                }))),
+            ),
+        ],
+    )
+}
+
+fn room_for(more: Vec<Property>) -> Vec<u8> {
+    packed(Object {
+        type_: SpaTypes::ObjectParamBuffers.as_raw(),
+        id: ParamType::Buffers.as_raw(),
+        properties: more,
+    })
+}
+
+fn memory(kinds: u32) -> Property {
+    let kinds = ChoiceEnum::Flags {
+        default: kinds as i32,
+        flags: vec![],
+    };
+    let kinds = Value::Choice(ChoiceValue::Int(choice(kinds)));
+    Property::new(sys::SPA_PARAM_BUFFERS_dataType, kinds)
+}
+
+pub fn room(size: usize, row: usize) -> Vec<u8> {
     let int = |key, value| Property::new(key, Value::Int(value));
-    let crop = Object {
+    let count = ChoiceEnum::Range {
+        default: PLACES,
+        min: 3,
+        max: 16,
+    };
+    let count = Value::Choice(ChoiceValue::Int(choice(count)));
+    room_for(vec![
+        Property::new(sys::SPA_PARAM_BUFFERS_buffers, count),
+        int(sys::SPA_PARAM_BUFFERS_blocks, 1),
+        int(sys::SPA_PARAM_BUFFERS_size, size as i32),
+        int(sys::SPA_PARAM_BUFFERS_stride, row as i32),
+        memory(1 << sys::SPA_DATA_MemPtr),
+    ])
+}
+
+pub fn note<T>(kind: u32) -> Vec<u8> {
+    packed(Object {
         type_: SpaTypes::ObjectParamMeta.as_raw(),
         id: ParamType::Meta.as_raw(),
         properties: vec![
-            Property::new(
-                sys::SPA_PARAM_META_type,
-                Value::Id(Id(sys::SPA_META_VideoCrop)),
-            ),
-            int(
-                sys::SPA_PARAM_META_size,
-                size_of::<sys::spa_meta_region>() as i32,
-            ),
+            Property::new(sys::SPA_PARAM_META_type, Value::Id(Id(kind))),
+            Property::new(sys::SPA_PARAM_META_size, Value::Int(size_of::<T>() as i32)),
         ],
-    };
-    let plain = Object {
-        type_: SpaTypes::ObjectParamBuffers.as_raw(),
-        id: ParamType::Buffers.as_raw(),
-        properties: vec![Property::new(
-            sys::SPA_PARAM_BUFFERS_dataType,
-            Value::Choice(ChoiceValue::Int(choice(ChoiceEnum::Flags {
-                default: kinds,
-                flags: vec![],
-            }))),
-        )],
-    };
-    let mut all = vec![packed(crop)];
+    })
+}
+
+pub fn noted<T>(buffer: *mut sys::spa_buffer, kind: u32) -> Option<&'static mut T> {
+    let found = unsafe { sys::spa_buffer_find_meta_data(buffer, kind, size_of::<T>()) };
+    unsafe { found.cast::<T>().as_mut() }
+}
+
+pub fn buffers(screen: bool) -> Vec<Vec<u8>> {
+    let mut all = vec![note::<sys::spa_meta_region>(sys::SPA_META_VideoCrop)];
     if screen {
-        all.push(packed(plain));
+        let kinds = 1 << sys::SPA_DATA_MemPtr | 1 << sys::SPA_DATA_MemFd;
+        all.push(room_for(vec![memory(kinds)]));
     }
     all
 }

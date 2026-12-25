@@ -17,12 +17,12 @@ const each = (a, b, of) => typeof a === "number" ? of(a, b) : a.map((n, i) => of
 const finite = value => [value].flat().every(Number.isFinite);
 
 function add(list, way, none) {
-  const running = new Array(list.length), of = ways[way];
+  const soFar = new Array(list.length), of = ways[way];
   let held = null, count = 0, last = way === "Count" ? 0 : way === "Sum" ? none : null;
   for (let i = 0; i < list.length; i++) {
     const value = list[i];
     if (value === null) {
-      running[i] = null;
+      soFar[i] = null;
       continue;
     }
     count++;
@@ -30,36 +30,36 @@ function add(list, way, none) {
       if (!measured(value)) return {};
       held = held === null ? value : each(held, value, of);
     }
-    running[i] = last = !of ? count : way === "Mean" ? each(held, held, n => n / count) : held;
+    soFar[i] = last = !of ? count : way === "Mean" ? each(held, held, n => n / count) : held;
   }
-  return { value: last, running };
+  return { value: last, soFar };
 }
 
 function mix(list, way) {
   const sounds = list.filter(Boolean), level = way === "Mean" ? 1 / sounds.length : 1;
   let held = null, count = 0;
-  const running = list.map(value => {
+  const soFar = list.map(value => {
     if (value === null) return null;
     count++;
     held = held === null ? value : createSound("mix", { from: [held, value] });
     return way === "Mean" ? createSound("mix", { from: [held], levels: [1 / count] }) : held;
   });
-  return { value: sounds.length ? createSound("mix", { from: sounds, levels: sounds.map(() => level) }) : null, running: withGaps(running) };
+  return { value: sounds.length ? createSound("mix", { from: sounds, levels: sounds.map(() => level) }) : null, soFar: withGaps(soFar) };
 }
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
 
-function graph(list, running, way, preview) {
+function graph(list, soFar, way, preview) {
   const { mint } = instruments, count = list?.length;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (!count || !running) return p.note(count ? "Numbers only" : "—");
+    if (!count || !soFar) return p.note(count ? "Numbers only" : "—");
     const columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
-    const parts = Array.isArray(running.find(value => value !== null)) ? running.find(value => value !== null).length : 0;
+    const parts = Array.isArray(soFar.find(value => value !== null)) ? soFar.find(value => value !== null).length : 0;
     const of = (value, part) => value === null ? null : parts ? value[part] : value;
     const stacked = way === "Sum" || way === "Count", dense = stacked && count > 48, tracks = Array.from({ length: parts || 1 }, (_, i) => i);
     let least = 0, most = 0;
-    for (const value of stacked ? running : list) if (value !== null) for (const part of tracks) {
+    for (const value of stacked ? soFar : list) if (value !== null) for (const part of tracks) {
       const n = parts ? value[part] : value;
       least = Math.min(least, n);
       most = Math.max(most, n);
@@ -70,7 +70,7 @@ function graph(list, running, way, preview) {
     for (const part of tracks) {
       let bars = "", trace = "", pen = "M", before = 0;
       for (let k = 0; k < columns; k++) {
-        const i = Math.floor((k + 1) * count / columns) - 1, value = of(list[i], part), now = of(running[i], part), x = Math.round(100 * (edge + k * step)) / 100;
+        const i = Math.floor((k + 1) * count / columns) - 1, value = of(list[i], part), now = of(soFar[i], part), x = Math.round(100 * (edge + k * step)) / 100;
         if (now === null) {
           pen = "M";
           continue;
@@ -82,7 +82,7 @@ function graph(list, running, way, preview) {
       }
       if (bars && !parts) p.draw.path(bars, { fill: dense ? "#5fae9c60" : stacked ? "#5fae9c" : "#58777b" });
       if (trace) p.path(trace, parts ? tones[part] : "#e8f4ee", parts ? 2 : 1.6);
-      const end = of(running.findLast(value => value !== null) ?? null, part);
+      const end = of(soFar.findLast(value => value !== null) ?? null, part);
       if (end === null) continue;
       const level = instruments.travel(`level:${part}`, y(end), 300, way);
       p.line(edge, level, width - 2, level, (parts ? tones[part] : mint) + "90", 1.2);
@@ -119,20 +119,20 @@ export default {
   outputs({ shapes: { list }, config, connected }) {
     const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
     const value = item === sound() || (item.union ?? [item]).every(shape => shape === "number" || shape.items === "number") ? item : number();
-    return { value, running: array(value, lengthOf(list)) };
+    return { value, soFar: array(value, lengthOf(list)) };
   },
-  labels: ({ config }) => ({ outputs: { value: config.way, running: "So far" } }),
+  labels: ({ config }) => ({ outputs: { value: config.way } }),
   execute({ inputs: { list }, config: { way }, shapes }) {
     if (list && itemOf(shapes.list) === sound() && ["Sum", "Mean"].includes(way)) return mix(list, way);
     if (!list) return null;
-    const item = itemOf(shapes.list), { value, running } = add(list, way, item.items ? Array(item.length).fill(0) : 0);
-    if (!running || value !== null && !finite(value)) return null;
-    return { value, running: withGaps(running) };
+    const item = itemOf(shapes.list), { value, soFar } = add(list, way, item.items ? Array(item.length).fill(0) : 0);
+    if (!soFar || value !== null && !finite(value)) return null;
+    return { value, soFar: withGaps(soFar) };
   },
   display(context) {
     const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;
-    const { value, running } = preview ? add(example, way) : { value: context.output("value"), running: context.output("running") };
-    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, running, way, preview);
+    const { value, soFar } = preview ? add(example, way) : { value: context.output("value"), soFar: context.output("soFar") };
+    const mixed = value !== null && isSound(value), panel = mixed ? lanes(list) : graph(list, soFar, way, preview);
     const result = instruments.screen(44, p => {
       if (mixed) p.wave(together(list, way), 12, 22, width - 24, 34, instruments.mint, 2);
       else if (Array.isArray(value)) value.forEach((n, i) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, color: tones[i] }));
@@ -140,10 +140,10 @@ export default {
     }, width);
     return [
       ui.column([
-        instruments.mount(ui.fixed(width, height, panel), { list: height / 2 }, { running: height / 2 }),
+        instruments.mount(ui.fixed(width, height, panel), { list: height / 2 }, { soFar: height / 2 }),
         ui.ports(result, { output: "value" }),
       ], { gap: "joined" }),
-      instruments.bank("way", Object.keys(ways)),
+      ui.select("way", { options: Object.keys(ways) }),
     ];
   },
 };

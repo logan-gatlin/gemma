@@ -40,24 +40,24 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 9h15M4.5 6l-3 3 3 3M13.5 6l3 3-3 3"/><circle cx="9" cy="9" r="2.2" fill="currentColor" stroke="none"/>
   </svg>`,
-  inputs: { sound: sound(), position: input(number(), 0) },
+  inputs: { sound: sound(), pan: input(number(), 0) },
   outputs: { sound: sound() },
-  execute: ({ inputs: { sound, position } }) =>
-    sound === null || position === null ? null : { sound: createSound("pan", { from: sound, position: clamp(position, -1, 1) }) },
+  execute: ({ inputs: { sound, pan } }) =>
+    sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: clamp(pan, -1, 1) }) },
   actions: {
     swing({ start, dx, shift }) {
       if (!dx) return {};
-      const place = sin(PI / 2 * clamp(start.position, -1, 1)) + dx * width / reach * (shift ? 0.1 : 1), position = asin(clamp(place, -1, 1)) * 2 / PI;
-      return { position: Math.abs(position) < 0.02 && !shift ? 0 : Number(position.toFixed(2)) };
+      const place = sin(PI / 2 * clamp(start.pan, -1, 1)) + dx * width / reach * (shift ? 0.1 : 1), pan = asin(clamp(place, -1, 1)) * 2 / PI;
+      return { pan: Math.abs(pan) < 0.02 && !shift ? 0 : Number(pan.toFixed(2)) };
     },
   },
   display(context) {
-    const { ports } = context, held = instruments.sample(context, "position"), free = !ports.position.connected;
+    const { ports } = context, held = instruments.sample(context, "pan"), free = !ports.pan.connected;
     const face = scene(held === null ? null : clamp(held, -1, 1), free, ports.sound.value !== null);
     if (free) face.cursor("ew-resize").onDrag(ui.action("swing"));
     return [
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("position", { min: -1, max: 1, step: 0.01 }),
+      ui.number("pan", { min: -1, max: 1, step: 0.01 }),
     ];
   },
 };

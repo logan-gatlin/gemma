@@ -156,7 +156,10 @@ const inOrder = () => {
   return frame && "painted " + (frame.painted = (frame.painted ?? 0) + 1);
 };
 
-const labelSize = 12, labelGap = 6;
+const labelSize = 12, labelGap = 6, paneEdge = 10, leastValue = 60;
+const labelWidth = label => labelSize * instruments.measure(label);
+const labelRoom = width => Math.max(width / 2 - paneEdge, width - 2 * paneEdge - labelGap - leastValue);
+const paneFor = label => Math.min(2 * (labelWidth(label) + paneEdge), labelWidth(label) + 2 * paneEdge + labelGap + leastValue);
 function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, quiet = instruments.low, space } = {}) {
   draw.text(x, baseline, label, { size: labelSize, color: axes["XYZ".indexOf(label)] ?? quiet, digits: true, ...(space && { maxWidth: space }) });
 }
@@ -164,7 +167,7 @@ function paintLabel(draw, x, baseline, label, { axes = instruments.axisGlow, qui
 function paintNumber({ draw, width, height }, value, options = {}) {
   const { key = inOrder(), format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
     label, unit, digits = 6 } = options;
-  const tag = label ? labelSize * instruments.measure(label) + labelGap : 0, room = whole - tag;
+  const tag = label ? labelWidth(label) + labelGap : 0, room = whole - tag;
   const print = steady(key, value, { format, unit, digits, size, room }), type = print.size;
   const small = unitShare * type, tail = print.unit ? unitGap + small * instruments.measure(print.unit) : 0;
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);

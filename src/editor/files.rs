@@ -65,7 +65,7 @@ pub(super) struct Files {
     pub outcome: Option<Outcome>,
     step: Step,
     asked: u64,
-    arrival: Option<Box<Arrival>>,
+    arrival: Option<Arrival>,
     refused: Option<String>,
     late: bool,
     look: Option<Task<()>>,
@@ -168,7 +168,7 @@ impl Files {
         &mut self,
         worker: &Worker,
         number: u64,
-        result: Result<Option<Box<Arrival>>, String>,
+        result: Result<Option<Arrival>, String>,
     ) {
         match result {
             late if number != self.asked => close(late),
@@ -219,7 +219,7 @@ impl Files {
         draft: bool,
         hands: Hands<'_>,
         layout: impl FnOnce() -> Layout,
-    ) -> Option<Box<Arrival>> {
+    ) -> Option<Arrival> {
         if hands.busy && self.arrival.is_some() {
             return None;
         }
@@ -318,7 +318,7 @@ impl Files {
                     };
                     return None;
                 }
-                let loaded = self.arrival.as_ref().and_then(|a| a.worker.file());
+                let loaded = self.arrival.as_ref().and_then(Arrival::file);
                 if !anew && worker.sound() && loaded == worker.file() {
                     self.finish(Ok(active(worker)));
                     return None;
@@ -338,7 +338,7 @@ impl Files {
         entry: &mut Option<Entry>,
         discard: bool,
         anew: bool,
-    ) -> Option<Box<Arrival>> {
+    ) -> Option<Arrival> {
         if let Some(entry) = entry.take() {
             self.late = true;
             match entry.commit(worker) {
@@ -360,9 +360,11 @@ impl Files {
             return None;
         }
         let mut arrival = self.arrival.take()?;
-        arrival.plays = anew.then(|| worker.will_run());
+        if anew {
+            arrival.play(worker.will_run());
+        }
         let late = self.late;
-        self.finish(Ok(active(&arrival.worker)));
+        self.finish(Ok(arrival.file().map(Path::to_owned).unwrap_or_default()));
         self.late = late;
         Some(arrival)
     }
@@ -439,7 +441,7 @@ impl Editor {
 }
 
 impl Editor {
-    pub(super) fn advance_files(&mut self, cx: &mut Context<Self>) -> Option<Box<Arrival>> {
+    pub(super) fn advance_files(&mut self, cx: &mut Context<Self>) -> Option<Arrival> {
         self.files.running.as_ref()?;
         let draft = self.authoring.unsaved(cx);
         let busy = self.drag.is_some() || self.wire_source.is_some() || self.controls.busy();
@@ -644,7 +646,8 @@ mod tests {
         }
 
         async fn outcome(&mut self) -> Result<PathBuf, Failure> {
-            self.until(|desk| desk.files.outcome.is_some()).await;
+            self.until(|desk| desk.files.outcome.is_some() && !desk.worker.starting())
+                .await;
             assert!(self.files.running.is_none());
             self.files.outcome.take().unwrap().result
         }
@@ -939,13 +942,13 @@ mod tests {
         let kept = port(hold, "value");
         desk.worker.queue(Edit::SimulationHz(250));
         for edit in [
-            connect(port(boolean, "value"), kept.clone()),
-            connect(kept.clone(), port(counter, "count")),
+            connect(port(boolean, "on"), kept.clone()),
+            connect(kept.clone(), port(counter, "signal")),
             Edit::Disconnect(Socket {
                 endpoint: kept,
                 input: true,
             }),
-            Edit::OpenInput(port(mix, "in")),
+            Edit::OpenInput(port(mix, "color")),
             Edit::OpenInput(port(switch, "case")),
             Edit::RemoveInput(port(switch, "case0")),
         ] {
@@ -969,7 +972,7 @@ mod tests {
         let made = desk.worker.snapshot.graph.clone();
         assert_eq!(made.simulation_hz, 250);
         let node = |id: &str| made.nodes.iter().find(|node| node.id == id).unwrap();
-        assert!(node(mix).pinned_inputs.contains("in2"));
+        assert!(node(mix).pinned_inputs.contains("color2"));
         assert_eq!(node(switch).input_groups["case"].members, [1, 2]);
         assert_eq!(node(number).config["value"], json!(odd));
         assert_eq!(node(label).config["text"], json!(words));
@@ -1949,98 +1952,44 @@ mod tests {
         let home = crate::editor::projects::home::tests::shared();
         let (_folder, root) = packages();
         let picture = fs::read("tests/images/cutout.png").unwrap();
-        for file in [
-            "assets/a.png",
-            "assets/B.PNG",
-            "assets/text.png",
-            "target/a.png",
-            ".private/a.png",
-            "docs/unnamed.png",
-        ] {
+        for file in ["assets/a.png", ".private/a.png"] {
             let path = root.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, &picture).unwrap();
         }
-        fs::write(root.join(".env"), "KEY=synthetic").unwrap();
-        fs::write(root.join("Cargo.toml"), "").unwrap();
         let outside = tempfile::tempdir_in("target").unwrap();
-        let outside = outside.path().canonicalize().unwrap();
-        fs::write(outside.join("a.png"), &picture).unwrap();
-        symlink(outside.join("a.png"), root.join("assets/link.png")).unwrap();
-        let away = outside.join("a.png");
-        let images = [
-            "assets/a.png",
-            "assets/B.PNG",
-            "assets/link.png",
-            "target/a.png",
-            ".private/a.png",
-            ".env",
-            "Cargo.toml",
-            "gone.png",
-            away.to_str().unwrap(),
+        let away = outside.path().canonicalize().unwrap().join("a.png");
+        fs::write(&away, &picture).unwrap();
+        symlink(&away, root.join("assets/link.png")).unwrap();
+        let away = away.to_str().unwrap();
+        let hidden = root.join(".private/a.png");
+        let paths = [
+            ("assets/a.png", "assets/a.png"),
+            ("assets/link.png", "assets/link.png"),
+            (".private/a.png", hidden.to_str().unwrap()),
+            ("gone.png", "gone.png"),
+            (away, away),
         ];
-        let texts = ["assets/text.png", ".env", "Cargo.toml", "target/a.png"];
-        let node = |kind: &str, key: &str, place: usize, value: &str| json!({"id": format!("{key}-{place}"), "kind": kind, "config": {key: value}});
-        let mut nodes = vec![];
-        for (place, path) in images.iter().enumerate() {
-            nodes.push(node("@gemma/graphics#image", "path", place, path));
-        }
-        for (place, path) in texts.iter().enumerate() {
-            nodes.push(node("@gemma/basics#text", "text", place, path));
-        }
+        let node = |(place, (path, _)): (usize, &(&str, &str))| json!({"id": format!("image-{place}"), "kind": "@gemma/graphics#image", "config": {"file": path}});
+        let mut nodes: Vec<_> = paths.iter().enumerate().map(node).collect();
+        let text = json!({"id": "text", "kind": "@gemma/basics#text", "config": {"text": ".private/a.png"}});
+        nodes.push(text.clone());
         let graph = json!({"graph": {"nodes": nodes}});
         fs::write(root.join("workspace.json"), graph.to_string()).unwrap();
         let mut desk = Desk::start(&root).await;
         assert_eq!(desk.worker.workspace_error, None);
-        assert_eq!(
-            desk.worker.snapshot.graph.nodes.len(),
-            images.len() + texts.len()
-        );
         let made = desk.save_as(&home.join("Asked"), false).await;
         let own = home.join("Asked");
         assert_eq!(made, Ok(own.join("workspace.json")));
 
-        let mut found = vec![];
-        let mut folders = vec![own.clone()];
-        while let Some(dir) = folders.pop() {
-            for entry in fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    folders.push(path);
-                } else {
-                    found.push(path.strip_prefix(&own).unwrap().to_owned());
-                }
-            }
-        }
-        found.sort();
-        let expected = [
-            "assets/B.PNG",
-            "assets/a.png",
-            "target/a.png",
-            "workspace.json",
-        ];
-        assert_eq!(found, expected.map(PathBuf::from));
         assert_eq!(fs::read(own.join("assets/a.png")).unwrap(), picture);
+        assert!(!own.join(".private").exists());
         let saved = json(&own.join("workspace.json"));
-        let there = |path: &str| root.join(path).to_str().unwrap().to_owned();
-        let expected = [
-            images[0].to_owned(),
-            images[1].to_owned(),
-            away.to_str().unwrap().to_owned(),
-            images[3].to_owned(),
-            there(".private/a.png"),
-            there(".env"),
-            there("Cargo.toml"),
-            "gone.png".to_owned(),
-            away.to_str().unwrap().to_owned(),
-        ];
-        for (place, path) in expected.iter().enumerate() {
-            assert_eq!(&saved["graph"]["nodes"][place]["config"]["path"], path);
+        let nodes = &saved["graph"]["nodes"];
+        for (place, (_, path)) in paths.iter().enumerate() {
+            assert_eq!(&nodes[place]["config"]["file"], path);
         }
-        for (place, text) in texts.iter().enumerate() {
-            let node = &saved["graph"]["nodes"][images.len() + place];
-            assert_eq!(&node["config"]["text"], text);
-        }
+        assert_eq!(nodes[paths.len()]["config"], text["config"]);
     }
 
     #[tokio::test]

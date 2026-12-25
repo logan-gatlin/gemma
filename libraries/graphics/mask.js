@@ -1,4 +1,4 @@
-import { boolean, choice, input, instruments, mediaError, texture } from "@gemma/core";
+import { boolean, choice, input, instruments, mediaError, texture, ui } from "@gemma/core";
 import { levels, monitors } from "./monitor.js";
 import { pass } from "./pass.js";
 import { channels, laid } from "./pixels.js";
@@ -34,8 +34,8 @@ export default {
     const view = cutter => mediaError(cutter) ? cutter : levels(cutter, (image.value ?? cutter).texture, { ...context.config, invert });
     return [
       monitors(context, { image: image.value, mask: mask.value && view(mask.value) }),
-      instruments.bank("invert", [false, true], { labels: ["Keep", "Cut out"] }),
-      instruments.bank("channel", channels),
+      ui.select("invert", { labels: ["Keep", "Cut out"] }),
+      ui.select("channel", { options: channels }),
     ];
   },
 };

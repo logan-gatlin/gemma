@@ -33,27 +33,27 @@ const steps = {
   },
 };
 
-function schedule({ elements, order, offset, duration, by, from }, editing = false) {
-  if ([elements, offset, duration, by, from].includes(null)) return {};
+function schedule({ elements, order, delay, duration, by, from }, editing = false) {
+  if ([elements, delay, duration].includes(null)) return {};
   if (!elements.length) return { delays: [], length: 0, total: 0 };
   const away = steps[by](elements, from, order), count = elements.length;
   if (typeof away === "string") return { count, fault: away };
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
-  const starts = away.map(n => offset * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
+  const starts = away.map(n => delay * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
   const length = Math.max(0, duration), total = last - first + length;
   if (!Number.isFinite(total)) return { count, fault: "Too large" };
   const delays = starts.map(n => n - first);
   if (!editing) return { delays, length, total };
   const [low, high] = rangeOf(away);
-  const factors = away.map(n => (from === "Edges") !== (offset < 0)
+  const factors = away.map(n => (from === "Edges") !== (delay < 0)
     ? high - n : n - low);
-  if (offset < 0) for (let i = 0; i < factors.length; i++) factors[i] = -factors[i];
+  if (delay < 0) for (let i = 0; i < factors.length; i++) factors[i] = -factors[i];
   return { delays, factors, length, total };
 }
 
-function progressAt(elapsed, delay, length) {
-  if (elapsed >= delay + length) return 1;
-  return elapsed <= delay ? 0 : Math.min(1, (elapsed - delay) / length);
+function progressAt(elapsed, start, length) {
+  if (elapsed >= start + length) return 1;
+  return elapsed <= start ? 0 : Math.min(1, (elapsed - start) / length);
 }
 
 export default {
@@ -64,44 +64,42 @@ export default {
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
   inputs: {
-    elapsed: role("optional", number()),
-    elements: array(any()),
-    offset: input(number(), 0.04),
+    time: role("optional", number()),
+    list: array(any()),
+    delay: input(number(), 0.04),
     duration: input(number(), 0.3),
-    by: input(choice(...measures), "Order"),
-    from: input(choice(...origins), "First"),
   },
-  outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.elements)), total: number() }),
-  labels: { inputs: { elements: "List", by: "Order by", from: "Start from" } },
-  execute({ inputs, connected, column }) {
-    const { offset, duration, by, from } = inputs, order = by === "Order" && column("elements", "order", "number") || undefined;
-    const { delays, length, total = null } = schedule({ elements: order ?? inputs.elements, order, offset, duration, by, from });
-    const elapsed = !delays ? null : connected.includes("elapsed") ? inputs.elapsed : now(total);
-    return { progress: elapsed === null ? null : delays.map(delay => progressAt(elapsed, delay, length)), total };
+  config: { by: "Order", from: "First" },
+  validate: { by: choice(...measures), from: choice(...origins) },
+  outputs: ({ shapes }) => ({ progress: array(number(), lengthOf(shapes.list)), totalDuration: number() }),
+  execute({ inputs, config: { by, from }, connected, column }) {
+    const { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;
+    const { delays, length, total = null } = schedule({ elements: order ?? inputs.list, order, delay, duration, by, from });
+    const elapsed = !delays ? null : connected.includes("time") ? inputs.time : now(total);
+    return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
   },
   actions: { adjust },
   display(context) {
-    const { ports } = context, preview = !ports.elements.connected;
-    const inputs = Object.fromEntries(["elements", "offset", "duration", "by", "from"].map(key => [key, instruments.sample(context, key)]));
-    if (preview) inputs.elements = example;
-    const plan = schedule(inputs, true), { delays, length, total } = plan;
-    const elapsed = ports.elapsed.connected ? ports.elapsed.value : delays ? now(total) : null;
+    const { ports, config: { by, from } } = context, preview = !ports.list.connected;
+    const [delay, duration] = ["delay", "duration"].map(key => instruments.sample(context, key)), elements = preview ? example : ports.list.value;
+    const plan = schedule({ elements, delay, duration, by, from }, true), { delays, length, total } = plan;
+    const elapsed = ports.time.connected ? ports.time.value : delays ? now(total) : null;
     const progress = preview && delays && elapsed !== null
-      ? delays.map(delay => progressAt(elapsed, delay, length)) : context.output("progress");
+      ? delays.map(start => progressAt(elapsed, start, length)) : context.output("progress");
     const sheet = runSheet({ ...plan, elapsed, progress, ports, preview });
-    const window = { width: 92, height: 48 }, time = { ...window, format: "duration" };
+    const window = { width: 92, height: 48 }, seconds = { ...window, format: "duration" };
     return [
       ui.row([
         ui.column([
-          ui.ports(ui.readout(elapsed, time), { input: "elapsed" }),
-          ui.ports(ui.readout(preview ? null : inputs.elements?.length, { ...window, format: "integer" }), { input: "elements" }),
-          ui.number("offset", time),
-          ui.number("duration", { ...time, min: 0 }),
+          ui.ports(ui.readout(elapsed, seconds), { input: "time" }),
+          ui.ports(ui.readout(preview ? null : elements?.length, { ...window, format: "integer" }), { input: "list" }),
+          ui.number("delay", seconds),
+          ui.number("duration", { ...seconds, min: 0 }),
         ], { gap: "joined" }),
         sheet,
       ], { gap: "tight" }),
-      instruments.bank("by", measures),
-      instruments.bank("from", origins),
+      ui.select("by", { options: measures }),
+      ui.select("from", { options: origins }),
     ];
   },
 };

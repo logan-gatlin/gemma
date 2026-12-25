@@ -1,4 +1,5 @@
 use crate::reader::{END, Reader};
+use gemma_shared::Watched;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -12,7 +13,7 @@ use std::{
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 const ROOM: usize = 192 << 20;
@@ -42,13 +43,6 @@ struct Wish {
     at: f64,
     back: bool,
     free: Vec<usize>,
-}
-
-type Stamp = Option<(SystemTime, u64)>;
-
-fn stamp(path: &Path) -> Stamp {
-    let about = path.metadata().ok()?;
-    Some((about.modified().ok()?, about.len()))
 }
 
 struct Line {
@@ -175,8 +169,7 @@ impl Desk {
 }
 
 fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
-    let first = stamp(path);
-    let (mut newest, mut checked) = (first, Instant::now());
+    let (mut file, mut checked) = (Watched::new(path), Instant::now());
     let mut desk = match Desk::open(path, ring) {
         Ok(desk) => {
             line.say(json!({
@@ -208,11 +201,9 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
         }
         if checked.elapsed() >= CHECK {
             checked = Instant::now();
-            let now = stamp(path);
-            if now == newest && now != first {
+            if file.changed(path) {
                 return line.say(json!({ "changed": true }));
             }
-            newest = now;
         }
         let step = desk.as_mut().map_or(Ok(false), |desk| desk.step(line));
         busy = step == Ok(true);

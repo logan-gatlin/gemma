@@ -6,8 +6,7 @@ for (let power = -6; power < 10; power++) for (const n of [1, 2, 5]) sizes.push(
 export const tidy = n => Number(n.toPrecision(12)) || 0;
 export const snap = (n, step) => tidy(Math.round(n / step) * step);
 export const wound = (degrees, near) => degrees + 360 * Math.round((near - degrees) / 360);
-export const free = (connected, key) => !connected.some(name => name === key || name.startsWith(key + "."));
-export const axisFree = (connected, key, i) => !connected.includes(key) && !connected.includes(key + "." + "xyz"[i]);
+export const free = (connected, key) => !connected.includes(key);
 
 export const drags = actions => Object.fromEntries(Object.entries(actions).map(([name, act]) => [name, event => {
   const patch = act(event);
@@ -39,12 +38,10 @@ function cells(p, left, y, parts, options) {
     p.number(value, { x, y: y + windowHeight / 2, width: cell - 12, label: letter, unit, ...options });
   });
 }
-export function coordinates(p, y, values, count, { label, fault } = {}) {
-  const left = label ? 50 : 11;
+export function coordinates(p, y, values, count, fault) {
   p.well(0, y, p.width, windowHeight);
-  if (label) p.text(9, y + 18.5, label, instruments.low, 12, "start");
-  if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - left - 10);
-  cells(p, left, y, Array.from({ length: count }, (_, i) => ["XYZ"[i], values?.[i]]), { size: 16, digits: 6 });
+  if (fault) return p.text(p.width - 10, y + 18.5, fault, instruments.amber, 12, "end", p.width - 21);
+  cells(p, 11, y, Array.from({ length: count }, (_, i) => ["XYZ"[i], values?.[i]]), { size: 16, digits: 6 });
 }
 
 export function whole(p, y, held, solid) {
@@ -106,20 +103,8 @@ export function header(key, width, height) {
   }));
 }
 
-export function rail(context, keys, width, height) {
-  const { jack } = instruments, fields = [];
-  for (const key of keys) {
-    const value = context.config[key];
-    if (!Array.isArray(value)) {
-      fields.push(setting(key, undefined, width, jack));
-      continue;
-    }
-    const axes = value.map((_, i) => key + "." + "xyz"[i]), tall = axes.some(axis => context.ports[axis]) ? jack : height;
-    fields.push(ui.ports(header(key, width, tall), { input: key }));
-    axes.forEach((axis, i) => {
-      const part = setting(key, i, width, tall);
-      fields.push(context.ports[axis] ? ui.ports(part, { input: axis }) : part);
-    });
-  }
-  return ui.column(fields, { gap: "joined" });
-}
+export const rail = (context, keys, width, height) => ui.column(keys.flatMap(key => {
+  const value = context.config[key];
+  if (!Array.isArray(value)) return [setting(key, undefined, width, instruments.jack)];
+  return [ui.ports(header(key, width, height), { input: key }), ...value.map((_, i) => setting(key, i, width, height))];
+}), { gap: "joined" });

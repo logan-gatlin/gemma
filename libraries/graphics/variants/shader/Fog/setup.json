@@ -20,7 +20,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Fog;\ninput image: picture;\ninput depth: map = 0;\ninput start: f32 = 800, 0 to 5000 px;\ninput end: f32 = 2000, 0 to 10000 px;\ninput fog: color = #c3cfd9;\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depth, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
+            "source": "name Fog;\ninput image: picture;\ninput depthMap: map = 0;\ninput start: f32 = 800, 0 to 5000 px;\ninput end: f32 = 2000, 0 to 10000 px;\ninput fog: color = #c3cfd9;\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}"
           }
         },
         {
@@ -43,11 +43,11 @@
         {
           "from": {
             "node": "render",
-            "port": "depth"
+            "port": "depthMap"
           },
           "to": {
             "node": "shader",
-            "port": "depth"
+            "port": "depthMap"
           }
         }
       ]

@@ -7,9 +7,12 @@ use super::{
     *,
 };
 use gemma::profiler;
-use gpui::{AnyElement, App, Entity, StyleRefinement, Task, WeakEntity};
+use gpui::{
+    AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
+    WeakEntity,
+};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -21,25 +24,18 @@ const FRESH: Duration = Duration::from_millis(40);
 const SHARP: Duration = Duration::from_millis(120);
 const STRETCH: f32 = 0.25;
 
-struct Card {
-    editor: WeakEntity<Editor>,
-    id: String,
-    cut: Cut,
-    proof: Proof,
-}
-
-#[derive(Default)]
-struct Jacks {
-    jacks: Vec<Jack>,
-    proof: Proof,
-}
-
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Stand {
     room: gpui::Size<Pixels>,
     scale: f32,
     legend: f32,
     live: bool,
+}
+
+impl Stand {
+    fn size(&self) -> gpui::Size<Pixels> {
+        self.room.map(|v| v * self.scale)
+    }
 }
 
 #[derive(Default)]
@@ -50,13 +46,12 @@ struct Proof {
 }
 
 impl Proof {
-    fn turn(&mut self, clean: bool, stand: Stand, renew: bool) -> bool {
+    fn turn(&mut self, clean: bool, stand: Stand, renew: bool) {
         let old = std::mem::replace(&mut self.stand, stand);
         if !clean || old.room != stand.room {
             self.print.clear();
         }
         self.renew = renew || old.live;
-        clean && old == stand && !(renew && self.strain(stand.scale) > 0.)
     }
 
     fn strain(&self, scale: f32) -> f32 {
@@ -74,24 +69,12 @@ impl Proof {
             .map_or(Duration::ZERO, |print| print.cost())
     }
 
-    fn size(&self) -> gpui::Size<Pixels> {
-        self.stand.room.map(|v| v * self.stand.scale)
-    }
-
     fn show(
         &mut self,
         window: &mut Window,
         make: impl FnOnce(gpui::Size<Pixels>, &mut Window) -> Option<Print>,
-    ) -> Option<gpui::Canvas<()>> {
-        let Stand {
-            scale,
-            legend,
-            live,
-            ..
-        } = self.stand;
-        if live {
-            return None;
-        }
+    ) -> Option<(Rc<Print>, Pose)> {
+        let Stand { scale, legend, .. } = self.stand;
         let still = Pose {
             legend,
             ..Pose::STILL
@@ -100,18 +83,19 @@ impl Proof {
             && let Some((made, print)) = self.print.last(window)
         {
             let growth = scale / made;
-            return Some(print.show(Pose {
+            let pose = Pose {
                 scale: growth,
                 text: growth,
                 whole_text: growth != 1.,
                 ..still
-            }));
+            };
+            return Some((print.clone(), pose));
         }
-        let size = self.size();
+        let size = self.stand.size();
         let print = self
             .print
             .get(scale, window, |_, window| make(size, window))?;
-        Some(print.show(still))
+        Some((print, still))
     }
 }
 
@@ -139,91 +123,142 @@ impl<V: Render> Slot<V> {
     }
 }
 
+#[derive(Default)]
 struct Shown {
     lit: [bool; 4],
-    case: Slot<Card>,
-    face: Slot<Card>,
-    jacks: Slot<Jacks>,
+    jacks: Vec<Jack>,
+    case: Proof,
+    face: Proof,
+    plugs: Proof,
+    live: Option<Slot<Live>>,
 }
 
 impl Shown {
-    fn proofs<'a>(&self, cx: &'a App) -> [&'a Proof; 3] {
-        let [case, face] = [&self.case, &self.face].map(|card| &card.view.read(cx).proof);
-        [case, face, &self.jacks.view.read(cx).proof]
+    fn proofs(&self) -> [&Proof; 3] {
+        [&self.case, &self.face, &self.plugs]
+    }
+
+    fn prints(
+        &mut self,
+        editor: &WeakEntity<Editor>,
+        id: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<[(Rc<Print>, Pose); 3]> {
+        let mut part = |proof: &mut Proof, cut| {
+            proof.show(window, |size, window| {
+                let _span = profiler::node_span("card: print", id);
+                Print::new(size, window, cx, |cx| {
+                    let card = editor.update(cx, |editor, cx| editor.card(id, cut, cx));
+                    Some(place(card.ok()?, Bounds::new(Pos::default(), size)))
+                })
+            })
+        };
+        let case = part(&mut self.case, Cut::Case)?;
+        let face = part(&mut self.face, Cut::Face)?;
+        let (stand, jacks) = (self.plugs.stand, &self.jacks);
+        let plugs = self.plugs.show(window, |size, window| {
+            Print::new(size, window, cx, |_| Some(plugs(jacks, stand)))
+        })?;
+        Some([case, face, plugs])
     }
 }
 
-struct Turn {
-    id: String,
-    until: Instant,
-    cost: Duration,
+fn plugs(jacks: &[Jack], stand: Stand) -> Div {
+    let jacks = jacks.iter().map(|jack| jack.draw(stand.scale));
+    place(div(), Bounds::new(Pos::default(), stand.size())).children(jacks)
 }
 
-impl Render for Card {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (editor, id, cut) = (&self.editor, &self.id, self.cut);
-        let print = self.proof.show(window, |size, window| {
-            let _span = profiler::node_span("card: print", id);
-            Print::new(size, window, cx, |cx| {
-                let card = editor.update(cx, |editor, cx| editor.card(id, cut, cx));
-                Some(place(card.ok()??, Bounds::new(Pos::default(), size)))
-            })
-        });
-        if let Some(print) = print {
-            let cover = (cut == Cut::Case)
-                .then(|| self.editor.update(cx, |_, cx| Editor::cover(cx)).ok())
-                .flatten();
-            return div()
-                .size_full()
-                .children(cover.map(|cover| cover.size_full()))
-                .child(print.absolute().inset_0());
-        }
-        let build = profiler::node_span("card: build", &self.id);
-        let cut = if self.proof.stand.live {
-            Cut::Whole
-        } else {
-            cut
-        };
-        let card = self
-            .editor
-            .update(cx, |editor, cx| editor.card(&self.id, cut, cx));
+struct Live {
+    editor: WeakEntity<Editor>,
+    id: String,
+    stand: Stand,
+    jacks: Vec<Jack>,
+}
+
+impl Live {
+    fn draw(&self, cx: &mut App) -> Div {
+        let (id, size) = (&self.id, self.stand.size());
+        let build = profiler::node_span("card: build", id);
+        let card = (self.editor).update(cx, |editor, cx| editor.card(id, Cut::Whole, cx));
         drop(build);
         let paint = Rc::new(Cell::new(None));
         let begin = profiler::recording().map(|_| {
-            let (paint, id) = (paint.clone(), self.id.clone());
+            let (paint, id) = (paint.clone(), id.clone());
             canvas(
                 |_, _, _| (),
                 move |_, _, _, _| paint.set(profiler::node_span("card: paint", &id)),
             )
             .absolute()
         });
+        let card = card.map(|card| place(card, Bounds::new(Pos::default(), size)));
         div()
-            .size_full()
+            .w(size.width)
+            .h(size.height)
             .children(begin)
-            .children(card.ok().flatten().map(|card| {
-                let bounds = Bounds::new(Pos::default(), self.proof.size());
-                place(card, bounds)
-            }))
+            .children(card.ok())
             .child(canvas(|_, _, _| (), move |_, _, _, _| drop(paint.take())))
+            .child(plugs(&self.jacks, self.stand))
     }
 }
 
-impl Render for Jacks {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (jacks, size) = (&self.jacks, self.proof.size());
-        let scale = self.proof.stand.scale;
-        let draw = || {
-            let jacks = jacks.iter().map(|jack| jack.draw(scale));
-            place(div(), Bounds::new(Pos::default(), size)).children(jacks)
-        };
-        let print = self.proof.show(window, |size, window| {
-            Print::new(size, window, cx, |_| Some(draw()))
-        });
-        match print {
-            Some(print) => print.into_any_element(),
-            None => draw().into_any_element(),
-        }
+impl Render for Live {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.draw(cx)
     }
+}
+
+struct Spot {
+    id: String,
+    corner: Pos,
+}
+
+enum Drawn {
+    Print(Pos, [(Rc<Print>, Pose); 3]),
+    Element(AnyElement),
+}
+
+fn set(
+    editor: &WeakEntity<Editor>,
+    spots: Vec<Spot>,
+    origin: Pos,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Vec<Drawn>, Vec<Hitbox>) {
+    let mut covers = vec![];
+    let cards = editor.update(cx, |editor, _| std::mem::take(&mut editor.canvas.cards));
+    let mut cards = cards.unwrap_or_default();
+    let drawn = spots.into_iter().filter_map(|Spot { id, corner }| {
+        let shown = cards.get_mut(&id)?;
+        let corner = origin + corner;
+        let stand = shown.case.stand;
+        if let Some(prints) = shown.prints(editor, &id, window, cx) {
+            let behavior = HitboxBehavior::BlockMouseExceptScroll;
+            covers.push(window.insert_hitbox(Bounds::new(corner, stand.size()), behavior));
+            return Some(Drawn::Print(corner, prints));
+        }
+        let (editor, jacks) = (editor.clone(), shown.jacks.clone());
+        let key = gpui::SharedString::from(id.clone());
+        let live = Live {
+            editor,
+            id,
+            stand,
+            jacks,
+        };
+        let mut element = live.draw(cx).id(key).into_any_element();
+        let room = stand.size().map(AvailableSpace::Definite);
+        element.prepaint_as_root(corner, room, window, cx);
+        Some(Drawn::Element(element))
+    });
+    let drawn = drawn.collect();
+    let _ = editor.update(cx, |editor, _| editor.canvas.cards = cards);
+    (drawn, covers)
+}
+
+struct Turn {
+    id: String,
+    until: Instant,
+    cost: Duration,
 }
 
 struct Pulse;
@@ -255,8 +290,9 @@ pub(in crate::editor) struct Canvas {
     pub(in crate::editor) sent: Sent,
     dark: Option<Task<()>>,
     routes: Routes,
+    plan: RefCell<Rc<Plan>>,
     pub(super) backdrop: Slot<Backdrop>,
-    pub(super) cables: HashMap<Endpoint, Slot<Cable>>,
+    pub(super) cables: HashMap<Endpoint, Cable>,
 }
 
 impl Canvas {
@@ -288,6 +324,7 @@ impl Canvas {
             sent: Sent::default(),
             dark: None,
             routes: Routes::default(),
+            plan: Default::default(),
             cables: HashMap::new(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
         }
@@ -310,6 +347,10 @@ impl Canvas {
 
     pub fn routes(&self) -> &Routes {
         &self.routes
+    }
+
+    pub fn plan(&self) -> &RefCell<Rc<Plan>> {
+        &self.plan
     }
 
     pub fn owe(&mut self, ids: impl IntoIterator<Item = String>) {
@@ -541,37 +582,27 @@ impl Editor {
         mut ports: HashMap<String, Ports>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
-        let pixels = window.scale_factor();
-        let whole = |at: Pixels| {
-            let at = f32::from(at) * pixels;
-            px((at.abs() - 0.5).ceil().copysign(at) / pixels)
-        };
+    ) -> Vec<AnyElement> {
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
+        let pan = whole(self.camera.pan, window);
         let still = std::mem::replace(&mut self.canvas.scale, scale) == scale;
         let least = if still { 0. } else { STRETCH };
         let now = Instant::now();
         let since = self.canvas.strained.filter(|_| still).unwrap_or(now);
-        let turns = self.turns(&old, least, now, since + SHARP, cx);
+        let turns = self.turns(&old, least, now, since + SHARP);
         let mut stale = std::mem::take(&mut self.canvas.stale);
         let mut strained = false;
-        let mut cards = vec![];
+        let (mut cards, mut spots) = (vec![], vec![]);
         let mut touched = vec![];
         let flying = self.in_flight().map(str::to_owned);
-        let (routes, open) = (
-            &self.worker.snapshot.routes,
-            self.levels.groups().next_back(),
-        );
-        for id in self.order.iter().filter(|id| routes.home(id) == open) {
-            if flying.as_ref() == Some(id) {
+        let near = self.camera.unproject_bounds(viewport).dilate(Plan::MARGIN);
+        for card in &self.plan().cards {
+            let id = &self.order[card.card];
+            if !card.extent.intersects(&near) && !self.in_use(id) || flying.as_ref() == Some(id) {
                 continue;
             }
             let bounds = self.card_bounds(id);
-            let reach = px(160. * scale);
-            if !bounds.dilate(reach).intersects(&viewport) && !self.in_use(id) {
-                continue;
-            }
             let lit = [
                 self.marks(id, || bounds),
                 self.beckons(id),
@@ -589,23 +620,7 @@ impl Editor {
                 touched.push(id.clone());
             }
             let new = !old.contains_key(id);
-            let mut shown = old.remove(id).unwrap_or_else(|| {
-                let editor = cx.weak_entity();
-                let card = |cut, cx: &mut Context<Self>| {
-                    Slot::new(cx.new(|_| Card {
-                        editor: editor.clone(),
-                        id: id.clone(),
-                        cut,
-                        proof: Proof::default(),
-                    }))
-                };
-                Shown {
-                    lit,
-                    case: card(Cut::Case, cx),
-                    face: card(Cut::Face, cx),
-                    jacks: Slot::new(cx.new(|_| Jacks::default())),
-                }
-            });
+            let mut shown = old.remove(id).unwrap_or_default();
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
             let renew = turns.contains(id);
@@ -619,27 +634,46 @@ impl Editor {
                 }
             }
             let clean = std::mem::replace(&mut shown.lit, lit) == lit && !owed;
-            let mut turn = |proof: &mut Proof, clean| {
-                let same = proof.turn(clean, stand, renew);
+            let same = shown.jacks == jacks;
+            let before = shown.case.stand;
+            for (proof, clean) in [
+                (&mut shown.case, clean),
+                (&mut shown.face, !worn),
+                (&mut shown.plugs, same),
+            ] {
+                proof.turn(clean, stand, renew);
                 strained |= proof.strained();
-                same
-            };
-            let same = clean && !(live && worn);
-            let case = (shown.case.view).update(cx, |card, _| turn(&mut card.proof, same));
-            let face = (shown.face.view).update(cx, |card, _| turn(&mut card.proof, !worn));
-            let jacks = shown.jacks.view.update(cx, |old, _| {
-                let clean = old.jacks == jacks;
-                old.jacks = jacks;
-                turn(&mut old.proof, clean)
-            });
-            cards.push(
-                place(div(), Bounds::new(bounds.origin.map(whole), bounds.size))
-                    .child(shown.case.show(case, live))
-                    .children((!live).then(|| shown.face.show(face, live)))
-                    .child(shown.jacks.show(jacks, live)),
-            );
+            }
+            shown.jacks = jacks;
+            let corner = pan + whole(bounds.origin - self.camera.pan, window);
+            if live {
+                cards.push(Self::printed(std::mem::take(&mut spots), cx));
+                let same = clean && !worn && same && before == stand && shown.live.is_some();
+                let slot = shown.live.get_or_insert_with(|| {
+                    let editor = cx.weak_entity();
+                    Slot::new(cx.new(|_| Live {
+                        editor,
+                        id: id.clone(),
+                        stand,
+                        jacks: vec![],
+                    }))
+                });
+                slot.view.update(cx, |view, _| {
+                    view.stand = stand;
+                    view.jacks.clone_from(&shown.jacks);
+                });
+                let spot = place(div(), Bounds::new(corner, bounds.size));
+                cards.push(spot.child(slot.show(same, true)).into_any_element());
+            } else {
+                shown.live = None;
+                spots.push(Spot {
+                    id: id.clone(),
+                    corner,
+                });
+            }
             self.canvas.cards.insert(id.clone(), shown);
         }
+        cards.push(Self::printed(spots, cx));
         self.canvas.owed.clear();
         self.canvas.touched = touched;
         self.canvas.strained = strained.then_some(since);
@@ -657,10 +691,9 @@ impl Editor {
         least: f32,
         now: Instant,
         sharp: Instant,
-        cx: &App,
     ) -> HashSet<String> {
         let turn = |(id, shown): (&String, &Shown)| {
-            let proofs = shown.proofs(cx);
+            let proofs = shown.proofs();
             let fresh = self.canvas.stale.get(id).map(|since| *since + FRESH);
             let strained = proofs
                 .iter()
@@ -707,26 +740,59 @@ impl Editor {
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
         let old = &self.canvas.touched;
-        let cards = self.order.iter().filter(|id| self.here(id));
+        let at = self.camera.unproject(self.pointer);
+        let plan = self.plan();
+        let cards = plan.cards.iter().map(|card| (card, &self.order[card.card]));
         cards
-            .filter(|id| self.touches(id) || self.in_use(id))
-            .any(|id| !old.contains(id))
+            .filter(|(card, id)| card.footprint.contains(&at) || self.in_use(id))
+            .any(|(_, id)| !old.contains(id))
     }
 
-    fn cover(cx: &mut Context<Self>) -> Div {
-        div()
-            .block_mouse_except_scroll()
-            .on_mouse_move(cx.listener(Self::hover))
-            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+    fn printed(spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
+        let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
+        let prints = canvas(
+            move |bounds, window, cx| set(&editor, spots, bounds.origin, window, cx),
+            move |_, (drawn, covers), window, cx| {
+                for drawn in drawn {
+                    match drawn {
+                        Drawn::Print(corner, prints) => {
+                            for (print, pose) in prints {
+                                print.paint(corner, pose, window, cx);
+                            }
+                        }
+                        Drawn::Element(mut element) => element.paint(window, cx),
+                    }
+                }
+                Self::cover(covered, covers, window);
+            },
+        );
+        prints.absolute().size_full().into_any_element()
+    }
+
+    fn cover(editor: WeakEntity<Self>, covers: Vec<Hitbox>, window: &mut Window) {
+        let covers: Rc<[Hitbox]> = covers.into();
+        let over = move |window: &Window| covers.iter().any(|cover| cover.is_hovered(window));
+        let (this, covered) = (editor.clone(), over.clone());
+        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+            if phase.bubble() && covered(window) {
+                let _ = this.update(cx, |this, cx| this.hover(e, window, cx));
+            }
+        });
+        window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+            if !phase.capture() || !over(window) {
+                return;
+            }
+            let _ = editor.update(cx, |this, cx| {
                 this.pointer = e.position;
                 this.redraw(cx);
-                cx.stop_propagation();
-                let press = gpui::PlatformInput::MouseDown(e.clone());
-                window.defer(cx, |window, cx| {
-                    window.draw(cx).clear(cx);
-                    window.dispatch_event(press, cx);
-                });
-            }))
+            });
+            cx.stop_propagation();
+            let press = gpui::PlatformInput::MouseDown(e.clone());
+            window.defer(cx, |window, cx| {
+                window.draw(cx).clear(cx);
+                window.dispatch_event(press, cx);
+            });
+        });
     }
 
     fn in_use(&self, id: &str) -> bool {
@@ -745,6 +811,14 @@ impl Editor {
     pub(super) fn pulse(&self) -> impl IntoElement + use<> {
         self.canvas.pulse.clone()
     }
+}
+
+pub(super) fn whole(at: Pos, window: &Window) -> Pos {
+    let pixels = window.scale_factor();
+    at.map(|v| {
+        let v = f32::from(v) * pixels;
+        px((v.abs() - 0.5).ceil().copysign(v) / pixels)
+    })
 }
 
 pub(super) fn place(part: Div, bounds: Bounds<Pixels>) -> Div {

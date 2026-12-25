@@ -71,10 +71,10 @@ function place(data, at, { x, y, z = up, origin }, eye, { core: [cx, cy, cz], ha
 }
 
 function finish(data, at, { soft, art, around, closed, columns, spots, each, line = [], middle, reach }, material, index) {
-  const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness, metal } = material ?? {};
+  const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness = 1, metal = 0 } = material ?? {};
   data[at + 3] = index + 1;
-  data[at + 7] = roughness == null ? -1 : max(0.045, min(1, roughness));
-  data[at + 11] = clamp(metal ?? 0);
+  data[at + 7] = max(0.045, min(1, roughness));
+  data[at + 11] = clamp(metal);
   data[at + 15] = marks.soft * soft + marks.art * !!art + marks.around * !!around + marks.closed * closed + marks.repeat * !!material?.repeat;
   data[at + 19] = clamp(tint[3] ?? 1);
   for (let k = 0; k < 3; k++) {

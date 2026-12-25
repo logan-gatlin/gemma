@@ -44,6 +44,6 @@ export function countdown({ output }) {
   return instruments.screen(height, p => {
     if (left === null) digits(p, "  :  :  .   ", off);
     else digits(p, clock(Math.round(left * 1000)), instruments.mint);
-    bell(p, output("value"));
+    bell(p, output("ringing"));
   }, width);
 }

@@ -141,7 +141,7 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
             ]),
             &[("t:transform", "a:transform"), ("points:value", "a:point")],
         );
-        engine.compile(&g).unwrap().run().unwrap()["a"]["value"].clone()
+        engine.compile(&g).unwrap().run().unwrap()["a"]["result"].clone()
     };
     let by = json!({"position":[10,20],"rotation":90,"scale":[2,1]});
     let to = |kind: &str, points: Value| (kind.to_string(), points);
@@ -156,25 +156,29 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
         (to("Normal", json!([0, 7])), json!([-1, 0])),
         (to("Normal", json!([0, 0])), json!([0, 0])),
     ] {
-        assert_eq!(run(&kind, "World", points, by.clone()), expected, "{kind}");
+        assert_eq!(
+            run(&kind, "To world", points, by.clone()),
+            expected,
+            "{kind}"
+        );
     }
     let by = json!({"position":[1,2,3],"rotation":[20,-50,110],"scale":[3,-0.5,1],"pivot":[0,1,0]});
-    let along = numbers(&run("Direction", "World", json!([1, 2, 0]), by.clone()));
-    let out = numbers(&run("Normal", "World", json!([2, -1, 0]), by.clone()));
+    let along = numbers(&run("Direction", "To world", json!([1, 2, 0]), by.clone()));
+    let out = numbers(&run("Normal", "To world", json!([2, -1, 0]), by.clone()));
     let dot = |a: &[f64], b: &[f64]| -> f64 { a.iter().zip(b).map(|(a, b)| a * b).sum() };
     assert!(dot(&along, &out).abs() < 1e-12);
     assert!((dot(&out, &out) - 1.).abs() < 1e-12);
     let points = json!([[1, 2, 3], [-4, 0.5, 6]]);
     for kind in ["Point", "Direction"] {
-        let there = run(kind, "World", points.clone(), by.clone());
-        close(&run(kind, "Local", there, by.clone()), points.clone());
+        let there = run(kind, "To world", points.clone(), by.clone());
+        close(&run(kind, "To local", there, by.clone()), points.clone());
     }
     let flat = json!({"scale":[1,0]});
     assert_eq!(
-        run("Point", "World", json!([3, 4]), flat.clone()),
+        run("Point", "To world", json!([3, 4]), flat.clone()),
         json!([3, 0])
     );
-    assert_eq!(run("Point", "Local", json!([3, 4]), flat), Value::Null);
+    assert_eq!(run("Point", "To local", json!([3, 4]), flat), Value::Null);
     let shapes = engine
         .check(&graph(
             json!([
@@ -186,7 +190,7 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
         ))
         .unwrap();
     assert_eq!(
-        json!(shapes["a"].outputs["value"]),
+        json!(shapes["a"].outputs["result"]),
         json!({"items":{"items":"number","length":3,"vector":true},"length":2})
     );
 }
@@ -227,12 +231,13 @@ async fn parent_follows_only_what_its_switches_choose() {
 }
 
 #[tokio::test]
-async fn cables_drive_whole_vectors_single_axes_and_even_scales() {
+async fn cables_drive_whole_vectors_and_even_scales() {
     let mut engine = library().await;
     let nodes = |extra: Value| {
         let mut nodes = json!([
             {"id":"t","kind":"transform","config":{"position":[1,2],"scale":[3,4]}},
-            {"id":"solid","kind":"transform-3d","config":{"rotation":[90,0,0]}},
+            {"id":"solid","kind":"transform-3d"},
+            {"id":"xyz","kind":"points","config":{"value":[90,2,0]}},
             {"id":"n","kind":"number","config":{"value":2}}
         ]);
         nodes.as_array_mut().unwrap().push(extra);
@@ -244,7 +249,7 @@ async fn cables_drive_whole_vectors_single_axes_and_even_scales() {
         &[
             ("xy:value", "t:position"),
             ("n:value", "t:scale"),
-            ("n:value", "solid:rotation.y"),
+            ("xyz:value", "solid:rotation"),
             ("n:value", "solid:scale"),
         ],
     );
@@ -290,7 +295,7 @@ async fn settings_survive_saving_and_wrong_ones_are_refused() {
         ),
         (
             "apply-transform",
-            json!({"kind":"Normal","to":"Local","point":[1,2,3]}),
+            json!({"kind":"Normal","to":"To local","point":[1,2,3]}),
         ),
     ];
     for (kind, config) in settings {

@@ -12,10 +12,10 @@ function runs(stretches) {
   let run = [[edge, first[1]], first];
   for (const { shape, points } of stretches) {
     const [a, b, c, d] = points.map(place);
-    if (shape === "hold") {
+    if (shape === "Hold") {
       done.push([...run, [d[0], a[1]]]);
       run = [d];
-    } else if (shape === "linear") run.push(d);
+    } else if (shape === "Linear") run.push(d);
     else {
       const steps = Math.max(6, Math.ceil((Math.abs(d[0] - a[0]) + Math.abs(d[1] - a[1])) / 5));
       for (let i = 1; i <= steps; i++) {
@@ -51,7 +51,7 @@ function beads(stretches) {
   return places;
 }
 
-const hair = position => Math.max(edge + 5, Math.min(width - edge - 5, left + time * position));
+const hair = progress => Math.max(edge + 5, Math.min(width - edge - 5, left + time * progress));
 
 const sheet = () => instruments.face(width, height, ({ draw, path, text }) => {
   draw.rect(0, 0, width, height, { fill: frame });
@@ -74,23 +74,23 @@ const sheet = () => instruments.face(width, height, ({ draw, path, text }) => {
   text(width - label, zero + 16, "1", ink, 11);
 });
 
-const wire = ({ pins, stretch, stretches, arms, position }) => instruments.face(width, height, ({ path }) => {
+const wire = ({ pins, stretch, stretches, arms, progress }) => instruments.face(width, height, ({ path }) => {
   let chosen = "", others = `M${edge} ${pins[0][1]}H${pins[0][0]}M${gp.point(pins.at(-1))}H${width - edge}`, steps = "";
   stretches.forEach(({ shape, points }, i) => {
     const [a, b, c, d] = points.map(place);
-    const piece = "M" + gp.point(a) + (shape === "hold" ? `H${d[0]}` : shape === "linear" ? "L" + gp.point(d) : "C" + [b, c, d].map(gp.point).join(" "));
+    const piece = "M" + gp.point(a) + (shape === "Hold" ? `H${d[0]}` : shape === "Linear" ? "L" + gp.point(d) : "C" + [b, c, d].map(gp.point).join(" "));
     if (i === stretch) chosen = piece;
     else others += piece;
-    if (shape === "hold") for (let y = Math.min(a[1], d[1]) + 4; y < Math.max(a[1], d[1]) - 3; y += 5) steps += `M${gp.point([d[0], y])}v1.5`;
+    if (shape === "Hold") for (let y = Math.min(a[1], d[1]) + 4; y < Math.max(a[1], d[1]) - 3; y += 5) steps += `M${gp.point([d[0], y])}v1.5`;
   });
   if (steps) path(steps, "#455e4f", 1.3);
   for (const { from, to } of arms) path(gp.trail([from, to].map(place)), "#53695a", 1.4);
   path(others, ink, 1.6);
   path(chosen, ink, 3.8);
-  if (Number.isFinite(position)) path(`M${hair(position)} 0V${height}`, "#a13729", 1.2);
+  if (Number.isFinite(progress)) path(`M${hair(progress)} 0V${height}`, "#a13729", 1.2);
 });
 
-const works = ({ pins, selected, arms, position, value }) => instruments.face(width, height, ({ draw }) => {
+const works = ({ pins, selected, arms, progress, value }) => instruments.face(width, height, ({ draw }) => {
   for (const { to } of arms) {
     const [x, y] = place(to);
     draw.rect(x - 4, y - 4, 8, 8, { fill: lcd, stroke: ink, strokeWidth: 1.6 });
@@ -99,8 +99,8 @@ const works = ({ pins, selected, arms, position, value }) => instruments.face(wi
     if (i === selected) draw.circle(x, y, 9, { fill: lcd, stroke: ink, strokeWidth: 2 });
     draw.circle(x, y, 5.7, { fill: ink, stroke: lcd, strokeWidth: 1 });
   });
-  if (Number.isFinite(position) && Number.isFinite(value)) {
-    const [x, y] = [hair(position), place([0, value])[1]];
+  if (Number.isFinite(progress) && Number.isFinite(value)) {
+    const [x, y] = [hair(progress), place([0, value])[1]];
     draw.circle(x, y, 4.8, { fill: "#6d1509" });
     draw.circle(x, y, 3.8, { fill: "#de492e" });
   }
@@ -119,7 +119,7 @@ export function wireBoard({ keys, ...shown }, action, rightPress) {
     .children(pins.map(at => spot(at, 11, "grab", "#24463838"))));
 }
 
-export function passage(position, value) {
+export function passage(progress, value) {
   const height = 36, middle = width / 2;
   return ui.ports(ui.fixed(width, height, instruments.face(width, height, p => {
     const { draw } = p, { linear } = gp;
@@ -130,9 +130,9 @@ export function passage(position, value) {
     draw.rect(rim, height - 1, width - 2 * rim, 1, { fill: ink });
     p.path(`M${middle - 6} 21h12m-5 -5l5 5l-5 5`, ink, 1.5);
     const figure = { y: 21, width: middle - 33, size: 16, color: ink };
-    p.number(position, { ...figure, x: 14 });
+    p.number(progress, { ...figure, x: 14 });
     p.number(value, { ...figure, x: middle + 19 });
-  })), { input: "position", output: "value", at: 21 / height });
+  })), { input: "progress", output: "value", at: 21 / height });
 }
 
 export const foot = () => ui.fixed(width, 8, instruments.painted(width, 8, ({ draw }) =>

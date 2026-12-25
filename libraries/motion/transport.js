@@ -12,7 +12,7 @@ const looks = {
   },
 };
 
-function key(port, down, width) {
+export function key(port, down, width) {
   const { marks, ink, side, ...states } = looks[port], [light, dark, edge] = states[down ? "down" : "up"], { linear } = gp;
   const cap = instruments.face(width, height, ({ draw }) => {
     const y = instruments.travel(port, down ? 5 : 2, down ? 85 : 215);

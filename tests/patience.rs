@@ -44,12 +44,18 @@ pub fn until<A: Answer>(mut ask: impl FnMut() -> A) -> A::Found {
     }
 }
 
+fn spend(ms: u64) -> Duration {
+    #[cfg(target_os = "linux")]
+    crate::meter::pause(ms);
+    Duration::from_millis(ms)
+}
+
 pub fn again() {
     sleep(Duration::from_millis(1));
 }
 
 pub fn pause(ms: u64) {
-    sleep(Duration::from_millis(ms));
+    sleep(spend(ms));
 }
 
 #[track_caller]
@@ -58,7 +64,7 @@ pub fn arrives<T>(from: &Receiver<T>) -> T {
 }
 
 pub fn stays_quiet<T>(from: &Receiver<T>, ms: u64) -> bool {
-    from.recv_timeout(Duration::from_millis(ms)).err() == Some(RecvTimeoutError::Timeout)
+    from.recv_timeout(spend(ms)).err() == Some(RecvTimeoutError::Timeout)
 }
 
 pub async fn soon<T>(work: impl Future<Output = T>) -> T {
@@ -66,7 +72,7 @@ pub async fn soon<T>(work: impl Future<Output = T>) -> T {
 }
 
 pub async fn rests<T>(work: impl Future<Output = T>, ms: u64) -> bool {
-    timeout(Duration::from_millis(ms), work).await.is_err()
+    timeout(spend(ms), work).await.is_err()
 }
 
 pub async fn poll<T>(work: impl Future<Output = T>) -> Option<T> {

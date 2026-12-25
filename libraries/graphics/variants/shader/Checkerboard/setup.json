@@ -18,7 +18,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Checkerboard;\ninput one: color = #ffffff;\ninput two: color = #1d2228;\ninput square: f32 = 120, 1 to 1000 px;\ninput position: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let width = max(square, 1);\n  let p = (fromMiddle(at) - position) / width;\n  let side = clamp((abs(fract(p / 2) - 0.5) - 0.25) * 4 * width, vec2f(-1), vec2f(1));\n  return mix(two, one, 0.5 + 0.5 * side.x * side.y);\n}"
+            "source": "name Checkerboard;\ninput firstColor: color = #ffffff;\ninput secondColor: color = #1d2228;\ninput square: f32 = 120, 1 to 1000 px;\ninput position: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let width = max(square, 1);\n  let p = (fromMiddle(at) - position) / width;\n  let side = clamp((abs(fract(p / 2) - 0.5) - 0.25) * 4 * width, vec2f(-1), vec2f(1));\n  return mix(secondColor, firstColor, 0.5 + 0.5 * side.x * side.y);\n}"
           }
         }
       ],

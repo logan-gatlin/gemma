@@ -12,22 +12,61 @@ export default (api) => {
     return words.toString("utf8", 0, readSync(file, words, 0, LAST_WORDS, start)).trim().split("\n").at(-1);
   }
 
-  return ({ name, program, alone, missing, broken, tries = Infinity, blank, awake = () => true }) => {
+  function start(program, words = [], options = {}) {
+    const files = [];
+    try {
+      files.push(sharing.hidden(), sharing.hidden());
+      const [said, ring] = files, child = Bun.spawn([program, ...words], { ...options, stdio: ["ignore", "ignore", said, "pipe", ring] });
+      child.unref();
+      return { child, said, ring, pipe: child.stdio[3], rest: "", text: new TextDecoder() };
+    } catch (error) {
+      files.forEach(file => closeSync(file));
+      throw Object.assign(error, { alone: files.length === 2 });
+    }
+  }
+
+  function post(pipe, bytes) {
+    const late = wall() + PATIENCE;
+    for (let at = 0; at < bytes.length;) {
+      try {
+        at += writeSync(pipe, bytes, at);
+      } catch (error) {
+        if (error.code !== "EAGAIN") return true;
+        if (wall() > late) return false;
+        pause();
+      }
+    }
+    return true;
+  }
+
+  function hear(channel) {
+    let over = false;
+    while (!over) {
+      let count = 0;
+      try {
+        count = readSync(channel.pipe, letter);
+      } catch (error) {
+        if (error.code === "EAGAIN") break;
+      }
+      if (count) channel.rest += channel.text.decode(letter.subarray(0, count), { stream: true });
+      over = !count;
+    }
+    const lines = channel.rest.split("\n");
+    channel.rest = lines.pop();
+    return over && !lines.length ? null : lines.map(line => JSON.parse(line));
+  }
+
+  const makeReaders = ({ name, program, alone, missing, broken, tries = Infinity, blank, awake = () => true }) => {
     const readers = new Map();
     let turns = 0;
 
     function open(reader) {
-      Object.assign(reader, { turn: ++turns, greeted: false, rest: "", text: new TextDecoder() });
-      const files = [];
+      Object.assign(reader, { turn: ++turns, greeted: false });
       try {
-        files.push(sharing.hidden(), sharing.hidden());
-        const [said, ring] = files, child = Bun.spawn([program], { stdio: ["ignore", "ignore", said, "pipe", ring] });
-        child.unref();
-        Object.assign(reader, { child, said, ring, pipe: child.stdio[3] });
+        Object.assign(reader, start(program));
         tell(reader, { open: reader.what });
       } catch (error) {
-        files.forEach(file => closeSync(file));
-        Object.assign(reader, { error: files.length < 2 ? error.message : alone, until: Infinity });
+        Object.assign(reader, { error: error.alone ? alone : error.message, until: Infinity });
       }
     }
 
@@ -38,23 +77,23 @@ export default (api) => {
     }
 
     function clear(reader) {
-      if (reader.ring !== undefined) closeSync(reader.ring);
-      return Object.assign(reader, { child: undefined, said: undefined, pipe: undefined, ring: undefined, error: null, until: 0, ...blank() });
+      const { ring } = reader;
+      Object.assign(reader, { child: undefined, said: undefined, pipe: undefined, ring: undefined, error: null, until: 0, ...blank(reader) });
+      if (ring !== undefined) closeSync(ring);
+      return reader;
     }
 
     function close(reader) {
-      if (reader.pipe !== undefined) {
-        tell(reader, { close: null });
-        const { child, said, pipe } = reader;
-        setTimeout(end, AGAIN, { child, said, pipe }).unref();
-      }
+      tell(reader, { close: null });
+      const { child, said, pipe } = reader;
       clear(reader);
+      if (child) setTimeout(end, AGAIN, { child, said, pipe }).unref();
     }
 
     function crash(reader) {
-      const { greeted, said } = reader, words = lastWords(said), crashes = ++reader.crashes;
-      end(reader);
+      const { greeted, child, said, pipe } = reader, words = lastWords(said), crashes = ++reader.crashes;
       clear(reader);
+      end({ child, said, pipe });
       if (!greeted && /librar/i.test(words)) Object.assign(reader, { error: missing, until: Infinity });
       else if (crashes > 1) Object.assign(reader, { error: words ? `${broken} (${words})` : broken, until: crashes < tries ? wall() + AGAIN : Infinity });
       return reader.error ? [{ error: reader.error }] : [];
@@ -62,40 +101,21 @@ export default (api) => {
 
     function tell(reader, order) {
       if (reader.pipe === undefined) return;
-      const bytes = Buffer.from(JSON.stringify({ [name]: reader.turn, ...order }) + "\n"), late = wall() + PATIENCE;
-      for (let at = 0; at < bytes.length;) {
-        try {
-          at += writeSync(reader.pipe, bytes, at);
-        } catch (error) {
-          if (error.code !== "EAGAIN") return;
-          if (wall() > late) return reader.child.kill("SIGKILL");
-          pause();
-        }
-      }
+      if (!post(reader.pipe, Buffer.from(JSON.stringify({ [name]: reader.turn, ...order }) + "\n"))) reader.child.kill("SIGKILL");
     }
 
     function listen(reader) {
-      for (;;) {
-        let count = 0;
-        try {
-          count = readSync(reader.pipe, letter);
-        } catch (error) {
-          if (error.code === "EAGAIN") break;
-        }
-        if (!count) return crash(reader);
-        reader.greeted = true;
-        reader.rest += reader.text.decode(letter.subarray(0, count), { stream: true });
-      }
-      const lines = reader.rest.split("\n");
-      reader.rest = lines.pop();
-      return lines.map(line => JSON.parse(line));
+      const lines = hear(reader);
+      if (!lines) return crash(reader);
+      reader.greeted ||= lines.length > 0;
+      return lines;
     }
 
     function wake(reader) {
       if (reader.pipe === undefined && awake() && wall() >= reader.until) open(reader);
     }
 
-    function hear() {
+    function hearAll() {
       const news = [];
       for (const reader of readers.values()) {
         wake(reader);
@@ -138,6 +158,8 @@ export default (api) => {
       readers.clear();
     }
 
-    return { readers, close, tell, hear, load, use, flush, reset, pause };
+    return { readers, close, tell, hear: hearAll, load, use, flush, reset, pause };
   };
+
+  return { makeReaders, channel: { open: start, post, hear, lastWords } };
 };

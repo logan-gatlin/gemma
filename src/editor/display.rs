@@ -1,7 +1,7 @@
 use super::{
     layout::PREVIEW_ROWS,
     parts::Part,
-    surface::{Primitive, Surface},
+    surface::{Anchor, Primitive, Surface},
 };
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
@@ -46,8 +46,6 @@ pub(super) fn legible(text: &str) -> (String, Rc<[usize]>) {
 pub struct Display {
     pub widgets: Vec<Widget>,
     pub driven: Values,
-    pub masked: HashMap<String, Vec<bool>>,
-    pub merged: Values,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
     pub busy: bool,
@@ -92,7 +90,6 @@ impl Display {
     pub fn effective<'a>(&'a self, key: &str, config: &'a Values) -> &'a Value {
         self.driven
             .get(key)
-            .or_else(|| self.merged.get(key))
             .or_else(|| config.get(key))
             .unwrap_or(&Value::Null)
     }
@@ -222,10 +219,7 @@ pub enum Widget {
     },
     Ports {
         widget: Box<Widget>,
-        input: Option<String>,
-        output: Option<String>,
-        at: Option<f32>,
-        role: Option<gemma::Role>,
+        ends: Vec<Anchor>,
     },
     Row {
         children: Vec<Widget>,
@@ -352,17 +346,15 @@ impl Widget {
     pub fn unused(&self, spec: &gemma::Interface) -> bool {
         let mut inner = self;
         let mut ports = 0;
-        while let Self::Ports {
-            widget,
-            input,
-            output,
-            ..
-        } = inner
-        {
-            if output.is_some() || input.as_ref().is_some_and(|key| !spec.unused.contains(key)) {
+        while let Self::Ports { widget, ends } = inner {
+            let used = |end: &Anchor| {
+                let input = end.input.as_ref();
+                end.output.is_some() || input.is_some_and(|key| !spec.unused.contains(key))
+            };
+            if ends.iter().any(used) {
                 return false;
             }
-            ports += 1;
+            ports += ends.len();
             inner = widget;
         }
         ports > 0
@@ -381,12 +373,11 @@ impl Widget {
 
     fn role(&self, port: &str) -> Option<gemma::Role> {
         match self {
-            Self::Ports {
-                input: Some(input),
-                role: Some(role),
-                ..
-            } if input == port => Some(*role),
-            Self::Ports { widget, .. } => widget.role(port),
+            Self::Ports { widget, ends } => {
+                let mut ends = ends.iter();
+                let end = ends.find(|end| end.input.as_deref() == Some(port));
+                end.and_then(|end| end.role).or_else(|| widget.role(port))
+            }
             Self::Surface(s) => {
                 let mut found = None;
                 s.root.visit(&mut |part| {
@@ -423,27 +414,14 @@ impl Widget {
                 a.width == b.width
                     && a.height == b.height
                     && a.grow == b.grow
-                    && a.key_bank() == b.key_bank()
-                    && a.label == b.label
                     && ((!a.root.has_anchors() && !b.root.has_anchors())
                         || a.root.same_layout(&b.root))
             }
-            (
-                Ports {
-                    widget: a,
-                    input: ai,
-                    output: ao,
-                    at: ap,
-                    ..
-                },
-                Ports {
-                    widget: b,
-                    input: bi,
-                    output: bo,
-                    at: bp,
-                    ..
-                },
-            ) => ai == bi && ao == bo && ap == bp && a.same_layout(b),
+            (Ports { widget: a, ends: x }, Ports { widget: b, ends: y }) => {
+                x.len() == y.len()
+                    && x.iter().zip(y).all(|(a, b)| a.same_place(b))
+                    && a.same_layout(b)
+            }
             (
                 Row {
                     children: a,

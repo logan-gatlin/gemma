@@ -18,6 +18,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use shelf::{Page, Shelf};
@@ -115,7 +116,8 @@ fn could_not_save(error: std::io::Error) -> String {
     format!("Could not save. {error}")
 }
 
-pub(super) const BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+const NO_ICON: &str = r#"<svg viewBox="0 0 1 1"></svg>"#;
+pub(super) const BUDGET: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub(super) struct Checks {
     files: Option<Arc<Sources>>,
@@ -141,6 +143,23 @@ impl Checks {
 }
 
 impl NodeKind {
+    fn unknown(stem: &str) -> Self {
+        let metadata = Metadata {
+            name: split(stem).1.into(),
+            ..Metadata::default()
+        };
+        Self {
+            stem: stem.into(),
+            icon: crate::icons::node(NO_ICON, 0).expect("an empty icon"),
+            metadata,
+            source: "".into(),
+            rejected: None,
+            listed: false,
+            interface: Interface::default(),
+            display: Arc::default(),
+        }
+    }
+
     pub(super) fn runnable(&self) -> &str {
         self.rejected.as_ref().map_or(&self.source, |r| &r.runnable)
     }
@@ -362,6 +381,50 @@ impl Search {
 
 pub type Library = BTreeMap<String, Arc<NodeKind>>;
 
+const SHOWING: Duration = Duration::from_millis(200);
+
+pub struct Kinds {
+    pub library: Library,
+    pub port_cap: Arc<Drawing>,
+    pub project: Arc<Project>,
+}
+
+impl Kinds {
+    pub fn meet(&mut self, graph: &gemma::Graph) {
+        for node in &graph.nodes {
+            let unknown = || Arc::new(NodeKind::unknown(&node.kind));
+            self.library
+                .entry(node.kind.clone())
+                .or_insert_with(unknown);
+        }
+    }
+
+    pub fn interfaces(&self, graph: &gemma::Graph) -> gemma::Interfaces {
+        let nodes = graph.nodes.iter().map(|node| {
+            let mut spec = self.library[&node.kind].interface.clone();
+            let config = node.config.iter();
+            spec.config
+                .extend(config.map(|(key, value)| (key.clone(), value.clone())));
+            (&*node.id, spec)
+        });
+        let mut nodes: BTreeMap<_, _> = nodes.collect();
+        for wire in &graph.connections {
+            if let Some(from) = nodes.get_mut(&*wire.from.node) {
+                let port = from.outputs.entry(wire.from.port.clone());
+                port.or_insert(gemma::Shape::Any);
+            }
+            if let Some(to) = nodes.get_mut(&*wire.to.node) {
+                let port = to.inputs.entry(wire.to.port.clone());
+                port.or_insert(gemma::Shape::Any);
+            }
+        }
+        let nodes = nodes.into_iter();
+        nodes
+            .map(|(id, spec)| (id.to_owned(), Arc::new(spec)))
+            .collect()
+    }
+}
+
 fn port_cap(live: &mut gemma::LiveGraph) -> Result<Arc<Drawing>, String> {
     shelf::drawn(&live.port_cap().map_err(|e| format!("ui: {e}"))?)
 }
@@ -375,13 +438,42 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub fn describe(sources: &Sources) -> Result<(), String> {
+        let known = Shelf::new(sources, gemma::SHIPPED_CORE).recalled();
+        let shipped = sources.nodes.keys().filter(|stem| sources.ships(stem));
+        if known.is_some_and(|(library, _)| library.len() == shipped.count()) {
+            return Ok(());
+        }
+        Self::open(sources.clone()).map(drop)
+    }
+
     pub fn open(sources: Sources) -> Result<(Document, Self), String> {
+        Self::open_showing(sources, |_| {})
+    }
+
+    pub fn open_showing(
+        sources: Sources,
+        show: impl Fn(Kinds),
+    ) -> Result<(Document, Self), String> {
+        let kinds = |(library, port_cap): (&Library, &Arc<Drawing>)| Kinds {
+            library: library.clone(),
+            port_cap: port_cap.clone(),
+            project: sources.project.clone(),
+        };
+        if let Some((library, port_cap)) = Shelf::new(&sources, gemma::SHIPPED_CORE).recalled() {
+            show(kinds((&library, &port_cap)));
+        }
         let live = sources.engine()?;
         let mut shelf = Shelf::new(&sources, live.core());
         let port_cap = shelf.port_cap()?;
         let mut entries = Library::new();
+        let mut shown = Instant::now();
         for (kind, source) in &sources.nodes {
             entries.insert(kind.clone(), shelf.node(kind, source)?);
+            if shown.elapsed() > SHOWING {
+                show(kinds((&entries, &port_cap)));
+                shown = Instant::now();
+            }
         }
         shelf.keep();
         let doc = Document::new(live);
@@ -1188,7 +1280,7 @@ mod tests {
         doc.live.refresh(&ids).unwrap();
         assert_eq!(doc.live.results()[&id].len(), 2);
         assert!(doc.live.results()[&id].values().all(|v| v.is_null()));
-        assert_eq!(doc.live.results()["mix-3"]["mean"][0], 0.6);
+        assert_eq!(doc.live.results()["mix-3"]["mixed"][0], 0.6);
         files.nodes.insert(
             "broken".into(),
             r#"export default {
@@ -1479,7 +1571,7 @@ mod tests {
         let third = doc.add(&kind).unwrap();
         doc.live.refresh(&["mix-3".into(), third.clone()]).unwrap();
         assert_eq!(
-            doc.live.results()["mix-3"]["mean"],
+            doc.live.results()["mix-3"]["mixed"],
             serde_json::json!([0, 1, 0])
         );
         assert_eq!(

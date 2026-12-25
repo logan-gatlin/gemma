@@ -44,10 +44,10 @@ async fn held_start_repeats_until_release_then_finishes_the_current_pass() {
                 {"id":"go","kind":"toggle"},
                 {"id":"p","kind":"progress","config":{"duration":0.1}}
             ]),
-            &[("go", "value", "p", "start")],
+            &[("go", "on", "p", "start")],
         );
         let (source, key) = if cable {
-            (0, "value")
+            (0, "on")
         } else {
             (1, "startPressed")
         };

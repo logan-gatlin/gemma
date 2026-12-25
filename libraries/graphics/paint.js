@@ -1,6 +1,6 @@
 import { array, choice, color, gp, input, instruments, literal, number, numbered, plural, role, ui, union, variadic, vector } from "@gemma/core";
-import { board, clip, glass, picture, rescale, slats, squareRule, strip, view } from "./board.js";
-import { bounds, drawing, recall } from "./drawing.js";
+import { board, clip, glass, picture, rescale, slats, squareRule, view } from "./board.js";
+import { bounds, caps, drawing, joins, recall } from "./drawing.js";
 import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
@@ -13,14 +13,14 @@ const parts = n => round(1000 * n) / 1000;
 const closed = path => path?.contours.some(contour => contour.closed && contour.knots.length > 1) ?? false;
 
 function rod(config, path) {
-  const [left, bottom, right, top] = recall(path)("box", bounds), [x0, y0, x1, y1] = config[config.gradient];
+  const [left, bottom, right, top] = recall(path)("box", bounds), [x0, y0, x1, y1] = config[config.gradient.toLowerCase()];
   const half = [(right - left) / 2, (top - bottom) / 2];
   const place = (x, y) => [left + half[0] * (1 + x), bottom + half[1] * (1 + y)];
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
 function painted(path, config, values) {
-  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, width, dash, offset } = values;
+  const layer = { path }, used = numbered(values, "fill").filter(name => values[name] !== null), { stroke, width, dash, dashOffset: offset } = values;
   if (used.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, used);
     layer.fill = { gradient: config.gradient, from, to, stops: used.map((name, i) => [at[i], ...rgba(values[name])]) };
@@ -53,19 +53,18 @@ export default {
     stroke: input(color(), [0, 0, 0]),
     width: input(number(), 8),
     dash: input(vector(2), [0, 0]),
-    offset: input(number(), 0),
+    dashOffset: input(number(), 0),
   },
   outputs: { drawing: drawing() },
-  labels: { inputs: { offset: "Dash offset" } },
   config: {
-    fill: [], gradient: "linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
-    cap: "butt", join: "miter", square: 100,
+    fill: [], gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {},
+    cap: "Flat", join: "Sharp", square: 100,
   },
   view: ["square"],
   validate: {
-    fill: array(union(color(), literal(null))), gradient: choice("linear", "radial"), linear: vector(4), radial: vector(4),
+    fill: array(union(color(), literal(null))), gradient: choice("Linear", "Radial"), linear: vector(4), radial: vector(4),
     stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1),
-    cap: choice("butt", "round", "square"), join: choice("miter", "round", "bevel"), square: squareRule,
+    cap: choice(...caps), join: choice(...joins), square: squareRule,
   },
   pixels: false,
   execute({ inputs, config }) {
@@ -94,23 +93,23 @@ export default {
         const t = stops[held] + (square && forward / square);
         return { stops: { ...start.stops, [used[held]]: parts(max(stops[held - 1], min(stops[held + 1], t))) } };
       }
-      const ends = [...start[start.gradient]], k = held ? 2 : 0;
+      const line = start.gradient.toLowerCase(), ends = [...start[line]], k = held ? 2 : 0;
       for (const axis of [0, 1]) {
         const reach = half[axis] * scale;
         if (!reach) continue;
         const value = ends[k + axis] + (axis ? -1 : 1) * travel[axis] / reach;
         const stop = shift ? undefined : [-1, 0, 1].find(n => abs(value - n) * reach < 4), moved = (stop ?? parts(value)) - ends[k + axis];
         ends[k + axis] += moved;
-        if (!held && start.gradient === "radial") ends[2 + axis] += moved;
+        if (!held && line === "radial") ends[2 + axis] += moved;
       }
-      return { [start.gradient]: ends.map(parts) };
+      return { [line]: ends.map(parts) };
     },
   },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value, names = numbered(ports, "fill");
     const size = { ...sheet, square: config.square }, { at, scale } = view(size);
     const colors = names.map(name => ports[name].value && rgba(ports[name].value)), used = names.filter((_, i) => colors[i]);
-    const values = Object.fromEntries([...names, "stroke", "width", "dash", "offset"].map(key => [key, ports[key].value]));
+    const values = Object.fromEntries([...names, "stroke", "width", "dash", "dashOffset"].map(key => [key, ports[key].value]));
     const result = preview ? painted(path, config, values) : context.output("drawing");
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const beads = [];
@@ -129,7 +128,7 @@ export default {
       if (preview) p.veil({ ground: "#e2e6e7" });
       if (!graded) return;
       const [a, b] = ends, radius = hypot(b[0] - a[0], b[1] - a[1]);
-      if (config.gradient === "radial" && max(abs(a[0]), abs(a[1]), radius) < 1e5) p.draw.circle(...a, radius, { stroke: "#1a202390", strokeWidth: 1 });
+      if (config.gradient === "Radial" && max(abs(a[0]), abs(a[1]), radius) < 1e5) p.draw.circle(...a, radius, { stroke: "#1a202390", strokeWidth: 1 });
       for (const [[x0, y0], [x1, y1]] of clip([a, b], sheet)) p.rod(x0, y0, x1, y1, 3.4);
       for (const { place, color, end } of [...beads].sort((a, b) => a.end - b.end)) drop(p, place, color, end ? 7.5 : 6);
     }, graded ? [
@@ -144,13 +143,13 @@ export default {
         ui.ports(instruments.colorField(context, "stroke"), { input: "stroke" }),
         ui.number("width", { min: 0, step: 1 }),
         ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),
-        ui.number("offset", { step: 5 }),
+        ui.number("dashOffset", { step: 5 }),
       ]),
       ui.column([
         ui.ports(face, { output: "drawing" }),
-        strip("Gradient", "gradient", { linear: "Linear", radial: "Radial" }),
-        strip("Ends", "cap", { butt: "Flat", round: "Round", square: "Square" }),
-        strip("Corners", "join", { miter: "Sharp", round: "Round", bevel: "Cut" }),
+        ui.select("gradient", { options: ["Linear", "Radial"], label: "Gradient" }),
+        ui.select("cap", { options: caps, label: "Ends" }),
+        ui.select("join", { options: joins, label: "Corners" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

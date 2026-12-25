@@ -1,8 +1,15 @@
-import { members } from "@gemma/core";
+import { instruments, members } from "@gemma/core";
 
 export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
 
 export const example = [3, 1, 2];
+
+export const cordColors = jackets.map(color => instruments.tint(color, 0.18));
+
+export function cord(a, b, from, to) {
+  const middle = (from + to) / 2, [start, end] = [a, b].map(x => x.toFixed(2));
+  return `M${start} ${from}C${start} ${middle + 4} ${end} ${middle - 4} ${end} ${to}`;
+}
 
 const isObject = x => x !== null && typeof x === "object";
 const isLength = x => x === "*" || typeof x === "number";

@@ -37,14 +37,10 @@ function rocker() {
   return ui.fixed(size, size, board);
 }
 
-const labels = { hold: "Hold", linear: "Linear", smooth: "Smooth", settle: "Settle", overshoot: "Overshoot" };
-
 export function keypad({ keys }, stretch) {
   const gutter = 12, key = { width: full - size - gutter, height: (size - gutter) / 2 };
   return ui.column([
-    instruments.bank(ui.action("shape"), forms, {
-      value: formOf(keys, stretch), labels: forms.map(form => labels[form]), width: full,
-    }),
+    ui.select("keys", { options: forms, from: formOf(keys, stretch), action: "shape", width: full }),
     ui.row([ui.column([
       instruments.springKeys([["add", "Add point"]], key),
       instruments.springKeys([["remove", "Remove point", keys.length <= 2]], key),

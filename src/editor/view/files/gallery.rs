@@ -129,6 +129,11 @@ impl Gallery {
         self.look(current, cx);
     }
 
+    pub(in crate::editor::view) fn look_anew(&mut self, cx: &mut Context<Self>) {
+        self.visit += 1;
+        self.look(None, cx);
+    }
+
     pub(in crate::editor::view) fn look(
         &mut self,
         current: Option<PathBuf>,

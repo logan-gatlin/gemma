@@ -10,7 +10,7 @@ const ways = {
   },
   Words: text => text.match(/\S+/g) ?? [],
   Letters: text => Array.from(letters.segment(text), ({ segment }) => segment),
-  Mark: (text, mark) => !text ? [] : mark ? text.split(mark.trim() || mark).map(part => part.trim()) : [text],
+  Mark: (text, mark) => !text ? [] : mark ? text.split(mark) : [text],
 };
 
 export default {
@@ -34,7 +34,7 @@ export default {
       slips(p, parts.slice(0, 200), { top: bar + 4, preview, count: parts.length });
     });
     return [
-      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), instruments.bank("at", Object.keys(ways), { label: "At", width })], { gap: "normal" }),
+      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), ui.select("at", { options: Object.keys(ways), label: "At", width })], { gap: "normal" }),
       ui.textLine("mark"),
     ];
   },

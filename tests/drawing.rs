@@ -18,7 +18,7 @@ async fn library(code: &str) -> Value {
                 return part + (px * y - x * py) / 2;
             }}, 0), 0);
         const single = contour => ({{ contours: [contour] }});
-        const black = [0, 0, 0, 1], plain = {{ paint: black, width: 1, cap: "butt", join: "miter", dash: [], offset: 0 }};
+        const black = [0, 0, 0, 1], plain = {{ paint: black, width: 1, cap: "Flat", join: "Sharp", dash: [], offset: 0 }};
         const stroked = (path, stroke) => ({{ layers: [{{ path, stroke: {{ ...plain, ...stroke }} }}] }});
         const filled = (path, fill = black) => ({{ layers: [{{ path, fill }}] }});
         const pixel = (bytes, width, x, y) => Array.from(bytes.slice(4 * (y * width + x), 4 * (y * width + x) + 4));
@@ -215,8 +215,8 @@ async fn every_shape_has_its_measures_and_runs_counterclockwise() {
             line: shape("line"),
             rectangle: shape("rectangle"),
             mirrored: shape("rectangle", { width: -400 }),
-            rounded: shape("rectangle", { corner: 50 }),
-            pill: shape("rectangle", { corner: 1e9 }),
+            rounded: shape("rectangle", { cornerRadius: 50 }),
+            pill: shape("rectangle", { cornerRadius: 1e9 }),
             ellipse: shape("ellipse"),
             hexagon: shape("polygon", { sides: 6 }),
             triangle: shape("polygon", { sides: 2.2 }),
@@ -277,16 +277,16 @@ async fn a_stroke_covers_what_its_pen_covers() {
         const area = (path, stroke, options = size) => covered(stroked(path, { width: 40, ...stroke }), options);
         const square = d.pixels([stroked(single(d.rectangle({ width: 200, height: 200 })), { width: 40 })], size);
         const eight = single(d.polyline([[-100, -100], [100, 100], [100, -100], [-100, 100]], true));
-        const tones = new Set(d.pixels([stroked(eight, { width: 40, paint: [0, 0, 0, 0.5], join: "round" })], size).filter((_, i) => i % 4 === 3));
-        const edge = d.outline(line, { width: 40, cap: "square", join: "miter" });
+        const tones = new Set(d.pixels([stroked(eight, { width: 40, paint: [0, 0, 0, 0.5], join: "Round" })], size).filter((_, i) => i % 4 === 3));
+        const edge = d.outline(line, { width: 40, cap: "Square", join: "Sharp" });
         return {
-            caps: ["butt", "square", "round"].map(cap => area(line, { cap })),
-            joins: ["miter", "bevel", "round"].map(join => area(angle, { join })),
-            limit: area(sharp, { join: "miter" }) - area(sharp, { join: "bevel" }),
+            caps: ["Flat", "Square", "Round"].map(cap => area(line, { cap })),
+            joins: ["Sharp", "Cut", "Round"].map(join => area(angle, { join })),
+            limit: area(sharp, { join: "Sharp" }) - area(sharp, { join: "Cut" }),
             ring: [area(single(d.rectangle({ width: 200, height: 200 }))), pixel(square, 400, 200, 200), pixel(square, 400, 100, 200)],
             circle: area(single(d.ellipse({ width: 200, height: 200 }))),
             twice: area(line, {}, { width: 800, height: 800, scale: 2 }),
-            dot: ["butt", "square", "round"].map(cap => area(single(d.polyline([[0, 0]])), { cap })),
+            dot: ["Flat", "Square", "Round"].map(cap => area(single(d.polyline([[0, 0]])), { cap })),
             thin: area(line, { width: 0.1 }),
             none: [area(line, { width: 0 }), area(line, { width: -5 })],
             middle: pixel(d.pixels([stroked(eight, { width: 40, paint: [0, 0, 0, 0.5] })], size), 400, 200, 200),
@@ -331,7 +331,7 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
         const random = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
         const pick = list => list[Math.floor(random(0, list.length))];
         const place = () => [random(-14, 14), random(-10, 10)], places = () => Array.from({ length: pick([2, 3, 4, 5]) }, place);
-        const box = () => ({ position: place(), width: random(0, 24), height: random(0, 18), corner: pick([0, 3]) });
+        const box = () => ({ position: place(), width: random(0, 24), height: random(0, 18), cornerRadius: pick([0, 3]) });
         const contour = () => pick([
             () => d.polyline(places(), pick([true, false])),
             () => d.through(places(), pick([true, false])),
@@ -344,8 +344,8 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
             const h = width / 2, parts = [], more = [], moment = (s, t) => [...d.pointAt(s, t), d.tangentAt(s, t)];
             const sides = d.segments(contour).filter(s => s.some((n, i) => n !== s[i % 2]));
             const add = ([x, y], covers) => more.push(([qx, qy]) => covers([qx - x, qy - y]));
-            const end = (point, t) => cap !== "butt" && add(point, v => dot(v, t) >= 0 &&
-                (cap === "round" ? hypot(...v) <= h : dot(v, t) <= h && abs(cross(v, t)) <= h));
+            const end = (point, t) => cap !== "Flat" && add(point, v => dot(v, t) >= 0 &&
+                (cap === "Round" ? hypot(...v) <= h : dot(v, t) <= h && abs(cross(v, t)) <= h));
             if (!sides.length) for (const point of contour.knots.slice(0, 1)) end(point, [1, 0]), end(point, [-1, 0]);
             sides.forEach((s, i) => {
                 for (let k = 0; k < 40; k++) parts.push([moment(s, k / 40), moment(s, (k + 1) / 40)]);
@@ -353,8 +353,8 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
                 const from = moment(sides.at(i - 1), 1), to = moment(s, 0), a = from[2], b = to[2];
                 if (dot(a, b) >= 0.9995) return parts.push([from, to]);
                 const middle = [a[0] - b[0], a[1] - b[1]], half = Math.sqrt((1 + dot(a, b)) / 2);
-                add(s, v => dot(v, a) >= 0 && dot(v, b) <= 0 && (join === "round" ? hypot(...v) <= h
-                    : join === "miter" && half >= 0.1 ? abs(cross(v, a)) <= h && abs(cross(v, b)) <= h
+                add(s, v => dot(v, a) >= 0 && dot(v, b) <= 0 && (join === "Round" ? hypot(...v) <= h
+                    : join === "Sharp" && half >= 0.1 ? abs(cross(v, a)) <= h && abs(cross(v, b)) <= h
                     : dot(v, middle) <= h * half * hypot(...middle)));
             });
             if (sides.length && !contour.closed) end(sides[0], moment(sides[0], 0)[2].map(n => -n)), end(sides.at(-1).slice(6), moment(sides.at(-1), 1)[2]);
@@ -365,7 +365,7 @@ async fn an_image_shows_every_place_that_a_pen_passes_and_no_other() {
         let painted = 0;
         for (let round = 0; round < 80; round++) {
             const path = { contours: Array.from({ length: pick([1, 1, 2]) }, contour) };
-            const style = { width: pick([1, 4, 16]) * random(0.5, 1.5), cap: pick(["butt", "round", "square"]), join: pick(["miter", "round", "bevel"]),
+            const style = { width: pick([1, 4, 16]) * random(0.5, 1.5), cap: pick(["Flat", "Round", "Square"]), join: pick(["Sharp", "Round", "Cut"]),
                 dash: pick([[], [], [5, 3], [0, 4], [2]]), offset: random(-5, 20) };
             const lines = d.dash(path, style.dash, style.offset).contours, pens = lines.map(line => pen(line, style)), h = style.width / 2;
             const parts = pens.flatMap(pen => pen.parts), more = pens.flatMap(pen => pen.more);
@@ -466,8 +466,8 @@ async fn the_box_of_a_drawing_has_room_for_all_of_its_paint() {
             circle: single(d.ellipse({ width: 200, height: 140 })),
             dot: single(d.polyline([[10, 20]])),
         };
-        const styles = [20, 90].flatMap(width => ["butt", "round", "square"].flatMap(cap =>
-            ["miter", "round", "bevel"].map(join => ({ width, cap, join }))));
+        const styles = [20, 90].flatMap(width => ["Flat", "Round", "Square"].flatMap(cap =>
+            ["Sharp", "Round", "Cut"].map(join => ({ width, cap, join }))));
         const wrong = [];
         for (const [name, path] of Object.entries(paths)) for (const style of styles) {
             const drawing = stroked(path, style), box = d.bounds(drawing), paint = extent(drawing);
@@ -482,8 +482,8 @@ async fn the_box_of_a_drawing_has_room_for_all_of_its_paint() {
         const { diamond, line } = paths, wide = { width: 20 };
         return {
             wrong: wrong.slice(0, 3),
-            joins: ["miter", "round", "bevel"].map(join => d.bounds(stroked(diamond, { ...wide, join }))[2]),
-            caps: ["butt", "round", "square"].map(cap => d.bounds(stroked(line, { ...wide, cap }))[2]),
+            joins: ["Sharp", "Round", "Cut"].map(join => d.bounds(stroked(diamond, { ...wide, join }))[2]),
+            caps: ["Flat", "Round", "Square"].map(cap => d.bounds(stroked(line, { ...wide, cap }))[2]),
             none: [d.bounds(filled(line)), d.bounds(stroked(line, { width: 0 })), d.bounds({ layers: [] }), d.bounds({ layers: [{ path: diamond }] })],
             layers: d.bounds({ layers: [...filled(diamond).layers, ...stroked(line, wide).layers] }),
         };"#,
@@ -506,7 +506,7 @@ async fn dashes_keep_their_place_and_go_round_the_start_of_an_outline() {
         const line = single(d.polyline([[0, 0], [100, 0]])), square = single(d.rectangle({ width: 100, height: 100 }));
         const along = (pattern, offset) => d.dash(line, pattern, offset).contours.map(({ knots }) => [knots[0][0], knots.at(-1)[0]]);
         const size = { width: 300, height: 100, center: [100, 0] };
-        const dots = d.pixels([stroked(line, { width: 20, dash: [0, 40], cap: "round" })], size);
+        const dots = d.pixels([stroked(line, { width: 20, dash: [0, 40], cap: "Round" })], size);
         return {
             plain: along([30, 20], 0),
             forward: along([30, 20], 10),
@@ -552,15 +552,15 @@ async fn colors_mix_by_opacity_and_follow_a_moved_drawing() {
         r#"
         const red = [1, 0, 0, 1], blue = [0, 0, 1, 1], clear = [0, 1, 0, 0];
         const square = single(d.rectangle({ width: 100, height: 100 })), size = { width: 100, height: 100 };
-        const linear = { gradient: "linear", from: [-50, 0], to: [50, 0], stops: [[0, ...red], [1, ...blue]] };
+        const linear = { gradient: "Linear", from: [-50, 0], to: [50, 0], stops: [[0, ...red], [1, ...blue]] };
         const across = d.pixels([filled(square, linear)], size);
         const short = d.pixels([filled(square, { ...linear, from: [-20, 0], to: [20, 0] })], size);
-        const radial = d.pixels([filled(square, { gradient: "radial", from: [0, 0], to: [0, 40], stops: [[0, ...red], [0.5, ...blue], [1, ...clear]] })], size);
+        const radial = d.pixels([filled(square, { gradient: "Radial", from: [0, 0], to: [0, 40], stops: [[0, ...red], [0.5, ...blue], [1, ...clear]] })], size);
         const fade = d.pixels([filled(square, { ...linear, stops: [[0, ...red], [1, ...clear]] })], size);
         const path = single(d.ellipse({ width: 60, height: 40 }));
         const drawing = { layers: [{
             path, fill: { ...linear, from: [-30, -20], to: [10, 20] },
-            stroke: { ...plain, width: 6, dash: [9, 5], offset: 2, paint: { gradient: "radial", from: [0, 5], to: [30, 5], stops: linear.stops } },
+            stroke: { ...plain, width: 6, dash: [9, 5], offset: 2, paint: { gradient: "Radial", from: [0, 5], to: [30, 5], stops: linear.stops } },
         }] };
         const large = { width: 200, height: 200 }, a = d.pixels([drawing], { ...large, scale: 2 });
         const b = d.pixels([d.transform(drawing, [2, 0, 0, 2, 0, 0])], large), c = d.pixels([d.transform(drawing, [2, 0, 0, 2, 30, -40])], { ...large, center: [30, -40] });
@@ -634,22 +634,22 @@ async fn pictures_agree_with_another_renderer_and_with_the_face_of_a_node() {
         const curve = single({ closed: false, knots: [d.knot([-60, -30], [0, 0], [20, 90]), d.knot([0, 0], [-10, 40], [10, -40]), d.knot([60, 30], [-20, -90])] });
         const star = single(d.polyline([[0, 50], [30, -40], [-48, 16], [48, 16], [-30, -40]], true));
         const donut = { contours: [d.ellipse({ width: 100, height: 100 }), ...d.reverse(single(d.ellipse({ width: 50, height: 60 }))).contours] };
-        const fade = { gradient: "linear", from: [-50, -20], to: [40, 30], stops: [[0, 1, 0.5, 0, 1], [0.4, 0.2, 0.9, 0.4, 0.6], [1, 0.1, 0.2, 1, 0]] };
-        const glow = { gradient: "radial", from: [-10, 10], to: [40, 10], stops: [[0, 1, 1, 1, 1], [1, 0.3, 0, 0.5, 1]] };
+        const fade = { gradient: "Linear", from: [-50, -20], to: [40, 30], stops: [[0, 1, 0.5, 0, 1], [0.4, 0.2, 0.9, 0.4, 0.6], [1, 0.1, 0.2, 1, 0]] };
+        const glow = { gradient: "Radial", from: [-10, 10], to: [40, 10], stops: [[0, 1, 1, 1, 1], [1, 0.3, 0, 0.5, 1]] };
         const drawings = {
             star: filled(star, [0.9, 0.2, 0.3, 1]),
             donut: filled(donut, fade),
-            glow: filled(single(d.polygon({ width: 110, height: 100, sides: 5, corner: 14 })), glow),
-            curve: stroked(curve, { width: 9, paint: [0.1, 0.3, 0.8, 0.7], cap: "round" }),
-            joins: stroked(star, { width: 6, join: "miter" }),
-            bevel: stroked(single(d.rectangle({ width: 90, height: 60 })), { width: 20, join: "bevel", paint: glow }),
+            glow: filled(single(d.polygon({ width: 110, height: 100, sides: 5, cornerRadius: 14 })), glow),
+            curve: stroked(curve, { width: 9, paint: [0.1, 0.3, 0.8, 0.7], cap: "Round" }),
+            joins: stroked(star, { width: 6, join: "Sharp" }),
+            bevel: stroked(single(d.rectangle({ width: 90, height: 60 })), { width: 20, join: "Cut", paint: glow }),
             dashes: stroked(single(d.polyline([[-70, -20], [70, -20], [70, 40]])), { width: 8, dash: [18, 12], offset: 5 }),
             dots: stroked({ contours: [d.polyline([[-40, 10]]), d.polyline([[30, -20], [30, -20]]), d.polyline([[-60, -40], [60, -40]])] },
-                { width: 24, cap: "round", dash: [4, 40], offset: 20, paint: [0.2, 0.4, 0.9, 0.5] }),
-            square: stroked(single({ closed: true, knots: [d.knot([10, 5])] }), { width: 30, cap: "square", paint: glow }),
+                { width: 24, cap: "Round", dash: [4, 40], offset: 20, paint: [0.2, 0.4, 0.9, 0.5] }),
+            square: stroked(single({ closed: true, knots: [d.knot([10, 5])] }), { width: 30, cap: "Square", paint: glow }),
             tight: stroked({ contours: [d.ellipse({ position: [-40, 0], width: 14, height: 14 }),
                 { closed: false, knots: [d.knot([20, -30], [0, 0], [10, 90]), d.knot([50, -30], [-10, 90])] }] }, { width: 44, paint: fade }),
-            long: stroked(single(d.polyline(Array.from({ length: 700 }, (_, i) => [i / 5 - 70, 40 * Math.sin(i / 50)]))), { width: 7, join: "round", cap: "round" }),
+            long: stroked(single(d.polyline(Array.from({ length: 700 }, (_, i) => [i / 5 - 70, 40 * Math.sin(i / 50)]))), { width: 7, join: "Round", cap: "Round" }),
             zigzag: stroked(single(d.polyline(Array.from({ length: 600 }, (_, i) => [i / 5 - 60, i % 40 < 20 ? 2 * (i % 40) - 20 : 60 - 2 * (i % 40)]))), { width: 5, paint: glow }),
         };
         return Object.fromEntries(Object.entries(drawings).map(([name, drawing]) => [name, {
@@ -689,8 +689,8 @@ async fn a_face_never_shows_the_outline_of_another_path_or_pen() {
             if (value && typeof value === "object") Object.values(value).forEach(freeze), Object.freeze(value);
             return value;
         };
-        const fade = to => ({ gradient: "linear", from: [0, 0], to: [to, 0], stops: [[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]] });
-        const wrong = [], pen = { paint: black, width: 3, cap: "round", join: "miter", dash: [12, 9], offset: 0 };
+        const fade = to => ({ gradient: "Linear", from: [0, 0], to: [to, 0], stops: [[0, 1, 0, 0, 1], [1, 0, 0, 1, 1]] });
+        const wrong = [], pen = { paint: black, width: 3, cap: "Round", join: "Sharp", dash: [12, 9], offset: 0 };
         const show = (path, { fill = black, stroke, scale = 1 }) =>
             [...d.markup({ layers: [{ path, fill, stroke }] }, { width: 160, height: 120, scale }).matchAll(/ d="(.*?)"/g)].map(match => match[1]);
         const wanted = (path, { stroke, scale = 1 }) => {
@@ -706,7 +706,7 @@ async fn a_face_never_shows_the_outline_of_another_path_or_pen() {
         const wave = end => ({ contours: [0, 1].map(row => ({ closed: true, knots: Array.from({ length: 260 }, (_, i) =>
             [i + (row && i === 259 ? end : 0), 20 * row + 9 * Math.sin(i), 1, 0, -1, 0]) })) });
         const paths = [wave(0), wave(1), { contours: wave(0).contours.slice(1) }, { contours: [d.rectangle({ width: 90, height: 60 })] }];
-        const pens = [pen, { ...pen, width: 4 }, { ...pen, cap: "butt" }, { ...pen, join: "bevel" }, { ...pen, dash: [12, 8] },
+        const pens = [pen, { ...pen, width: 4 }, { ...pen, cap: "Flat" }, { ...pen, join: "Cut" }, { ...pen, dash: [12, 8] },
             { ...pen, offset: 3 }, { ...pen, dash: [] }, { ...pen, paint: fade(50) }];
         const right = Map.groupBy([0.2, 2].flatMap(scale => paths.flatMap(path => pens.slice(scale < 1 ? -4 : 0).map(stroke => ({ scale, path, stroke })))), style => wanted(style.path, style));
         for (let turn = 0; turn < 2; turn++) for (const [text, [{ scale, path, stroke }]] of right)
@@ -787,12 +787,12 @@ async fn odd_values_still_give_a_picture() {
         const tones = {};
         for (const [name, contour] of Object.entries(paths))
             for (const [i, width] of [1e-300, 1, far, most].entries())
-                for (const [k, [cap, join, dash]] of [["butt", "miter", []], ["round", "round", [0, 1e-3]], ["square", "bevel", [far, far]], ["butt", "round", [1e-300, 1e-300]]].entries()) {
+                for (const [k, [cap, join, dash]] of [["Flat", "Sharp", []], ["Round", "Round", [0, 1e-3]], ["Square", "Cut", [far, far]], ["Flat", "Round", [1e-300, 1e-300]]].entries()) {
                     if (name === "loop" && width > 1) continue;
                     const drawing = { layers: [{ path: single(contour), fill: [1, 0, 0, 1], stroke: { ...plain, width, cap, join, dash } }] };
                     const scale = [1e-9, 1, 1e9][(i + k) % 3], bytes = d.pixels([drawing], { ...size, scale });
                     if (bytes.length !== 16 * 16 * 4) throw Error(name);
-                    if (width === 1 && join === "miter") tones[name] = pixel(bytes, 16, 8, 8);
+                    if (width === 1 && join === "Sharp") tones[name] = pixel(bytes, 16, 8, 8);
                 }
         return tones;"#,
     )
@@ -888,7 +888,7 @@ async fn a_cel_stacks_its_drawings_and_scales_without_a_change_of_place() {
     assert_eq!(at(&picture, 100, 70, 50), [255, 0, 0, 255]);
 
     let mut half = size.clone();
-    half["scale"] = json!(0.5);
+    half["resolution"] = json!(0.5);
     live.update(&graph(half, &both)).unwrap();
     live.refresh(&ids).unwrap();
     assert_eq!(
@@ -1013,7 +1013,7 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     let shut = hand.pull("resize", STILL, [-900., 0.], false);
     assert_eq!(shut, json!({"width":0, "height":350}));
 
-    let line = json!({"shape":"line","position":[0,0],"width":400,"height":300});
+    let line = json!({"shape":"Line","position":[0,0],"width":400,"height":300});
     let ends = |hand: &Hand| {
         let knots = hand.output("path")["contours"][0]["knots"].clone();
         json!([0, 1].map(|i| [knots[i][0].clone(), knots[i][1].clone()]))
@@ -1077,7 +1077,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!(grown["points"][4], json!([600, 0]));
     assert_eq!(
         grown["bends"],
-        json!(["auto", "auto", "auto", "auto", "auto"])
+        json!(["Auto", "Auto", "Auto", "Auto", "Auto"])
     );
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":3}));
@@ -1085,20 +1085,20 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!(added["selected"], 2);
     close(&added["points"][2], &json!([0, 0]), 0.1);
     assert_eq!(added["points"].as_array().unwrap().len(), 5);
-    let corners = json!(["sharp", "sharp", "sharp", "sharp"]);
+    let corners = json!(["Sharp", "Sharp", "Sharp", "Sharp"]);
     hand.set(json!({"points":start,"bends":corners,"handles":[],"selected":3}));
     let added = hand.pull("draw", [-200., 6.], STILL, false);
     close(&added["points"][1], &json!([-197, 3]), 0.1);
-    assert_eq!(added["bends"][1], "sharp");
+    assert_eq!(added["bends"][1], "Sharp");
     let grown = hand.pull("draw", [0., 300.], STILL, false);
     assert_eq!(grown["bends"].as_array().unwrap().len(), 6);
-    assert_eq!(grown["bends"][2], "sharp");
-    let arch = json!({"points":[[-300,0],[300,0]],"bends":["free","smooth"],
+    assert_eq!(grown["bends"][2], "Sharp");
+    let arch = json!({"points":[[-300,0],[300,0]],"bends":["Free","Smooth"],
         "handles":[[0,0,100,300],[-200,150,0,0]],"selected":0});
     hand.set(arch.clone());
     let before = hand.output("path").clone();
     let added = hand.pull("draw", [-60., 168.], STILL, false);
-    assert_eq!(added["bends"], json!(["free", "smooth", "smooth"]));
+    assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
     let after = hand.output("path");
     let drift = library(&format!(
         "const [a, b] = [{before}, {after}].map(path => d.measure(path.contours[0]));
@@ -1113,14 +1113,14 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":1}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
     let bent = hand.pull("draw", [x + ox, y + oy], [30., 60.], false);
-    assert_eq!(bent["bends"], json!(["auto", "smooth"]));
+    assert_eq!(bent["bends"], json!(["Auto", "Smooth"]));
     assert_eq!(bent["handles"][0], Value::Null);
     let [nx, ny, nix, niy, nox, noy] = knot(&hand, 1);
     assert_eq!([nx, ny], [x, y]);
     assert!((nox - ox - 30.).abs() <= 2.5 && (noy - oy - 60.).abs() <= 2.5);
     assert!((nix * noy - niy * nox).abs() < 1e-6 && nix * nox + niy * noy < 0.);
     assert!((nix.hypot(niy) - ix.hypot(iy)).abs() < 1e-6);
-    hand.set(json!({"bends":["auto", "free"]}));
+    hand.set(json!({"bends":["Auto", "Free"]}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
     hand.pull("draw", [x + ix, y + iy], [-50., 50.], false);
     let [.., nix, niy, nox, noy] = knot(&hand, 1);
@@ -1128,15 +1128,15 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert_eq!([nox, noy], [ox, oy]);
 
     let square = json!([[-200, -200], [200, -200], [200, 200], [-200, 200]]);
-    hand.set(json!({"points":square,"bends":corners,"handles":[],"selected":1,"ends":"closed"}));
+    hand.set(json!({"points":square,"bends":corners,"handles":[],"selected":1,"ends":"Closed"}));
     let added = hand.pull("draw", [-400., 0.], STILL, false);
     assert_eq!(added["selected"], 4);
     assert_eq!(added["points"][4], json!([-400, 0]));
-    hand.set(json!({"bends":["sharp","auto","free","sharp","auto"],"handles":[null,null,[1,2,3,4]],"selected":1}));
+    hand.set(json!({"bends":["Sharp","Auto","Free","Sharp","Auto"],"handles":[null,null,[1,2,3,4]],"selected":1}));
     let press = json!({"gesture":"press","x":0.5,"y":0.5});
     let removed = hand.act("remove", press.clone());
     assert_eq!(removed["selected"], 0);
-    assert_eq!(removed["bends"], json!(["sharp", "free", "sharp", "auto"]));
+    assert_eq!(removed["bends"], json!(["Sharp", "Free", "Sharp", "Auto"]));
     assert_eq!(removed["handles"], json!([null, [1, 2, 3, 4], null, null]));
     for left in (0..4).rev() {
         let removed = hand.act("remove", press.clone());
@@ -1150,7 +1150,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
 
 #[tokio::test]
 async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
-    let mut graph = json!({"nodes":[{"id":"n","kind":"path","config":{"bends":["auto","free"],"handles":[null,[-80,0,0,120]],"selected":3}},{"id":"list","kind":"list"}],"connections":[]});
+    let mut graph = json!({"nodes":[{"id":"n","kind":"path","config":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}},{"id":"list","kind":"list"}],"connections":[]});
     for (i, [x, y]) in [[-400, 0], [0, 200], [400, 0]].into_iter().enumerate() {
         let [pair, a, b] = ["p", "x", "y"].map(|name| format!("{name}{i}"));
         let nodes = graph["nodes"].as_array_mut().unwrap();
@@ -1202,7 +1202,7 @@ async fn a_gradient_is_set_on_the_picture() {
     let fill = |hand: &Hand| hand.output("drawing")["layers"][0]["fill"].clone();
     assert_eq!(
         fill(&hand),
-        json!({"gradient":"linear","from":[-200,0],"to":[200,0],
+        json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
     let moved = hand.pull("grade", [195., 5.], [-100., 75.], false);
@@ -1234,7 +1234,7 @@ async fn a_gradient_is_set_on_the_picture() {
         hand.pull("grade", [0., -120.], [50., 50.], false),
         json!({})
     );
-    hand.set(json!({"gradient":"radial"}));
+    hand.set(json!({"gradient":"Radial"}));
     let round = hand.pull("grade", [0., 0.], [-50., 30.], false);
     assert_eq!(round, json!({"radial":[-0.25, 0.2, 0.75, 0.2]}));
 
@@ -1246,13 +1246,13 @@ async fn a_gradient_is_set_on_the_picture() {
         hand.pull("grade", [195., 5.], [-100., 75.], false),
         json!({})
     );
-    flat["nodes"][1]["config"] = json!({"shape":"line"});
+    flat["nodes"][1]["config"] = json!({"shape":"Line"});
     let hand = Hand::new(&kinds, flat, [264., 154., 0.22]).await;
     assert_eq!(fill(&hand), Value::Null);
     let stroke = &hand.output("drawing")["layers"][0]["stroke"];
     assert_eq!(
         *stroke,
-        json!({"paint":[0,0,0,1],"width":8,"offset":0,"dash":[],"cap":"butt","join":"miter"})
+        json!({"paint":[0,0,0,1],"width":8,"offset":0,"dash":[],"cap":"Flat","join":"Sharp"})
     );
 }
 

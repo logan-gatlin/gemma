@@ -22,7 +22,7 @@ impl CardLayout {
             pending: vec![],
             original: None,
         };
-        let heading = width(title, Type::Title).min(px(MAX_CAPTION));
+        let heading = width(title, Type::Title).min(px(MAX_TITLE));
         let body = heading.max(px(if window { FIELD } else { 0. }));
         let all = [card.ports.inputs.len(), card.ports.outputs.len()].map(|n| (0..n).collect());
         let [inputs, outputs]: [Vec<usize>; 2] = all;
@@ -41,8 +41,7 @@ impl CardLayout {
         card.ports.width = size.width.into();
         card.bounds.size = size;
         card.header.size = gpui::size(size.width, px(HEADER));
-        let advance = |text: &str| width(text, Type::Title);
-        card.short_title = (advance(title) > body).then(|| ellipsize(title, body, advance));
+        card.short_title = short_title(title, body, width);
         card
     }
 

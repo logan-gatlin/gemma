@@ -401,7 +401,7 @@ impl Plan<'_> {
                 inputs: IndexMap::new(),
             };
             let feed = match source {
-                Source::Boolean(on) => basic("@gemma/basics#toggle", "value", json!(on)),
+                Source::Boolean(on) => basic("@gemma/basics#toggle", "on", json!(on)),
                 Source::Number(n) => basic("@gemma/basics#number", "value", json!(n)),
                 Source::Text(text) => basic("@gemma/basics#text", "text", json!(text)),
                 Source::Color(rgb) => Feed {
@@ -446,21 +446,32 @@ mod tests {
     }
 
     #[test]
-    fn every_saved_state_is_a_valid_graph() {
+    fn every_saved_state_and_shipped_variant_is_a_valid_graph() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let gallery = gallery();
         let scenes = gallery
             .scenes(&Options::default(), Path::new("out"))
             .unwrap();
         assert!(scenes.len() > gallery.entries.len());
-        let graphs = scenes.iter().map(|scene| {
-            let mut workspace: Value = serde_json::from_str(&scene.workspace).unwrap();
-            serde_json::from_value::<Graph>(workspace["graph"].take()).unwrap()
-        });
+        let read = |mut workspace: Value| -> Graph {
+            serde_json::from_value(workspace["graph"].take()).unwrap()
+        };
+        let graphs = scenes
+            .iter()
+            .map(|scene| read(serde_json::from_str(&scene.workspace).unwrap()));
         let graphs: Vec<_> = graphs.collect();
+        let setups = root.join("libraries/*/variants/*/*/setup.json");
+        let variants = glob::glob(setups.to_str().unwrap()).unwrap().map(|path| {
+            let path = path.unwrap();
+            let mut setup: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            (path, read(setup["workspace"].take()))
+        });
+        let variants: Vec<_> = variants.collect();
+        assert!(!variants.is_empty());
         let every = Graph {
             nodes: graphs
                 .iter()
+                .chain(variants.iter().map(|(_, graph)| graph))
                 .flat_map(|graph| graph.nodes.clone())
                 .collect(),
             ..Graph::default()
@@ -475,6 +486,17 @@ mod tests {
             project.nodes.insert(own_kind(&scene.name), file);
         }
         let mut engine = project.engine(&every).unwrap();
+        for (path, graph) in variants {
+            let interfaces = engine
+                .check(&graph)
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            for node in &graph.nodes {
+                for key in node.config.keys() {
+                    let known = &interfaces[&node.id].config;
+                    assert!(known.contains_key(key), "{}: {key}", path.display());
+                }
+            }
+        }
         for (scene, graph) in scenes.iter().zip(graphs) {
             let interfaces = engine
                 .check(&graph)
@@ -504,8 +526,8 @@ mod tests {
     #[test]
     fn sources_can_have_sources() {
         let state: State = serde_json::from_value(json!({"inputs": {
-            "count": {"node": "compare", "inputs": {"a": {"node": "trig", "inputs": {
-                "value": {"node": "clock"}}}, "b": 0}},
+            "signal": {"node": "compare", "inputs": {"a": {"node": "trig", "inputs": {
+                "angle": {"node": "clock"}}}, "b": 0}},
             "reset": false,
         }}))
         .unwrap();

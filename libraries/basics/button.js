@@ -29,10 +29,9 @@ export default {
   name: "Button", description: "True while the button is pressed",
   tags: ["gate", "trigger", "manual"],
   config: { pressed: false },
-  outputs: { value: boolean() },
-  labels: { outputs: { value: "Pressed" } },
-  execute: ({ config }) => ({ value: config.pressed }),
+  outputs: { pressed: boolean() },
+  execute: ({ config }) => ({ pressed: config.pressed }),
   display({ config }) {
-    return [ui.ports(ui.fixed(size, size, plunger(config.pressed).cursor("pointer").onPress(ui.hold("pressed"))), { output: "value" })];
+    return [ui.ports(ui.fixed(size, size, plunger(config.pressed).cursor("pointer").onPress(ui.hold("pressed"))), { output: "pressed" })];
   },
 };

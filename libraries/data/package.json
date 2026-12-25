@@ -12,7 +12,7 @@
   },
   "gemma": {
     "displayName": "Data",
-    "description": "Read texts and files, and take values out of them",
+    "description": "Read and write files, and take values out of them",
     "nodes": {
       "date": "./date.js",
       "folder": "./folder.js",
@@ -20,6 +20,7 @@
       "parse": "./parse.js",
       "pick": "./pick.js",
       "record": "./record.js",
+      "save": "./save.js",
       "table": "./table.js"
     }
   }

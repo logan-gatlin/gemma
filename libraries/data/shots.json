@@ -10,13 +10,13 @@
     "list": {"inputs": {"date": {"node": "list", "inputs": {"in0": "2026-12-24", "in1": "2026-12-31", "in2": "2027-01-06"}}}}
   },
   "folder": {
-    "pictures": {"config": {"path": "tests/images", "kind": "Images"}},
-    "all": {"config": {"path": "."}},
-    "none": {"config": {"path": "tests/sounds", "kind": "Images"}},
-    "gone": {"error": "There is no such folder", "config": {"path": "no/such/folder"}},
-    "file": {"error": "This is a file, not a folder", "config": {"path": "package.json"}},
-    "wired": {"inputs": {"path": "libraries/basics"}, "config": {"kind": "Texts"}},
-    "list": {"inputs": {"path": {"node": "list", "inputs": {"in0": "tests/sounds", "in1": "tests/images"}}}}
+    "pictures": {"config": {"folder": "tests/images", "kind": "Images"}},
+    "all": {"config": {"folder": "."}},
+    "none": {"config": {"folder": "tests/sounds", "kind": "Images"}},
+    "gone": {"error": "There is no such folder", "config": {"folder": "no/such/folder"}},
+    "file": {"error": "This is a file, not a folder", "config": {"folder": "package.json"}},
+    "wired": {"inputs": {"folder": "libraries/basics"}, "config": {"kind": "Texts"}},
+    "list": {"inputs": {"folder": {"node": "list", "inputs": {"in0": "tests/sounds", "in1": "tests/images"}}}}
   },
   "load": {
     "file": {"config": {"from": "package.json"}},
@@ -49,15 +49,22 @@
     "long": {"config": {"place": ["a very long name of a part of the data that goes on", "the next one is also not short"], "picks": [{"port": "the last name in this row is the longest one of them all", "path": ["a very long name of a part of the data that goes on", "the next one is also not short", "the last name in this row is the longest one of them all"], "type": "string", "lists": 0}]}, "inputs": {"data": {"node": "parse", "port": "data", "inputs": {"text": "{\"a very long name of a part of the data that goes on\":{\"the next one is also not short\":{\"the last name in this row is the longest one of them all\":\"and its value is a sentence that also does not want to end\",\"x\":1}}}"}}}},
     "single": {"inputs": {"data": {"node": "parse", "port": "data", "inputs": {"text": "12.5"}}}},
     "empty": {"inputs": {"data": {"node": "parse", "port": "data", "inputs": {"text": "[]"}}}},
-    "many": {"config": {"top": 98765, "picks": [{"port": "value 98766", "path": [98766], "type": "number", "lists": 0}]}, "inputs": {"data": {"node": "total", "port": "running", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"samples": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
+    "many": {"config": {"top": 98765, "picks": [{"port": "value 98766", "path": [98766], "type": "number", "lists": 0}]}, "inputs": {"data": {"node": "total", "port": "soFar", "config": {"way": "Count"}, "inputs": {"list": {"node": "repeat", "port": "repeated", "config": {"copies": 50000}, "inputs": {"list": {"node": "list", "inputs": {"in0": 0, "in1": 0}}}}}}}},
     "waiting": {"config": {"picks": [{"port": "city", "path": ["city"], "type": "string", "lists": 0}]}}
   },
   "record": {
     "typed": {"config": {"fields": [{"id": 0, "name": "city", "text": "Lisbon"}, {"id": 1, "name": "temperature", "text": "17,4"}, {"id": 2, "name": "rain", "text": "false"}, {"id": 3, "name": "country", "text": ""}]}},
-    "wired": {"config": {"fields": [{"id": 0, "name": "city", "text": ""}, {"id": 1, "name": "place", "text": "typed before"}, {"id": 2, "name": "picture", "text": ""}, {"id": 3, "name": "tint", "text": ""}, {"id": 4, "name": "nothing", "text": ""}]}, "inputs": {"field0": "Lisbon", "field1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 38.7, "in1": -9.1}}, "field2": {"node": "image", "port": "image", "config": {"path": "tests/images/figure.png"}}, "field3": {"node": "color", "port": "color"}, "field4": {"node": "load", "port": "text"}}},
+    "wired": {"config": {"fields": [{"id": 0, "name": "city", "text": ""}, {"id": 1, "name": "place", "text": "typed before"}, {"id": 2, "name": "picture", "text": ""}, {"id": 3, "name": "tint", "text": ""}, {"id": 4, "name": "nothing", "text": ""}]}, "inputs": {"field0": "Lisbon", "field1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 38.7, "in1": -9.1}}, "field2": {"node": "image", "port": "image", "config": {"file": "tests/images/figure.png"}}, "field3": {"node": "color", "port": "color"}, "field4": {"node": "load", "port": "text"}}},
     "list": {"config": {"fields": [{"id": 0, "name": "city", "text": ""}, {"id": 1, "name": "temperature", "text": ""}, {"id": 2, "name": "year", "text": "2026"}]}, "inputs": {"field0": {"node": "list", "inputs": {"in0": "Lisbon", "in1": "Oslo", "in2": "Quito"}}, "field1": {"node": "list", "inputs": {"in0": 17.4, "in1": -3.2, "in2": 12}}}},
     "names": {"config": {"fields": [{"id": 0, "name": "city", "text": "Lisbon"}, {"id": 1, "name": "city", "text": "Oslo"}, {"id": 2, "name": "", "text": "12"}, {"id": 3, "name": "a very long name of a value", "text": "a text that is much longer than its place"}]}},
     "none": {"config": {"fields": []}}
+  },
+  "save": {
+    "film": {"config": {"file": "take.mp4"}},
+    "picture": {"config": {"file": "/home/me/Pictures/exhibition/spring poster.png"}, "inputs": {"image": {"node": "image", "port": "image", "config": {"file": "tests/images/figure.png"}}}},
+    "sound": {"config": {"file": "take.wav"}, "inputs": {"sound": {"node": "@gemma/sound#tone", "port": "sound"}}},
+    "table": {"config": {"file": "rows.csv"}, "inputs": {"data": {"node": "table", "port": "data"}}},
+    "wired": {"inputs": {"file": "take.mp4", "save": true}}
   },
   "table": {
     "filled": {"config": {"table": {"names": ["city", "temperature", "rain", "country"], "rows": [["Lisbon", "17.4", "false", "Portugal"], ["Oslo", "-3.2", "false", "Norway"], ["Quito", "12", "true", "Ecuador"], ["Hanoi", "", "true", "Vietnam"]]}}},

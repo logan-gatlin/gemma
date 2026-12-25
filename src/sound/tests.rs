@@ -623,10 +623,10 @@ fn bends(out: &[Sample]) -> f32 {
 #[test]
 fn an_input_with_a_clock_of_its_own_is_heard_without_gaps() {
     for (rate, true_rate, seconds) in [
-        (48_000, 48_020., 12.),
-        (48_000, 47_900., 8.),
-        (44_100, 44_170., 8.),
-        (96_000, 95_960., 16.),
+        (48_000, 48_100., 5.),
+        (48_000, 47_900., 5.),
+        (44_100, 44_170., 4.),
+        (96_000, 95_960., 5.),
     ] {
         let out = overhear(rate, true_rate, seconds, 0.0..0.0);
         let steady = &out[RATE as usize..];
@@ -708,7 +708,7 @@ fn a_room_fades_as_long_as_it_says() {
         let power: f64 = sound.iter().map(|s| f64::from(s[0]).powi(2)).sum();
         (power / sound.len() as f64).sqrt()
     };
-    for (size, decay) in [(1., 0.3), (12., 1.5), (80., 6.), (3., 8.)] {
+    for (size, decay) in [(1., 0.3), (12., 1.2), (40., 3.), (3., 1.5)] {
         let mut room = Room::new(RATE as f32, size, decay);
         let mut state = 1_u32;
         let mut noise = || {

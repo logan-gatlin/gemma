@@ -14,20 +14,20 @@ export default {
   </svg>`,
   config: { source: standard.source },
   inputs: ({ config }) => program(config.source).ports,
-  outputs: { shader: shaderShape },
-  labels: ({ config }) => ({ title: program(config.source).title, outputs: { shader: "Surface shader" } }),
+  outputs: { surfaceShader: shaderShape },
+  labels: ({ config }) => ({ title: program(config.source).title }),
   check: { source: text => judge(text, shaded) },
   execute({ config, inputs }) {
     const { source } = config, made = program(source);
     if (made.fault) throw made.fault;
     const given = feed(made, inputs);
-    return given && { shader: {
+    return given && { surfaceShader: {
       source, numbers: Array.from(pack(given.settings).numbers),
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },
   display: context => [
-    ui.ports(page(), { output: "shader" }),
+    ui.ports(page(), { output: "surfaceShader" }),
     ...program(context.config.source).inputs.map(field => ui.ports(row(context, field), { input: field.name })),
   ],
 };

@@ -1,13 +1,8 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
+import { cacheFolder } from "@gemma/core";
 
-const caches = {
-  darwin: () => join(homedir(), "Library", "Caches"),
-  win32: () => process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
-}[process.platform] ?? (() => isAbsolute(process.env.XDG_CACHE_HOME ?? "") ? process.env.XDG_CACHE_HOME : join(homedir(), ".cache"));
-
-const most = { files: 200, bytes: 200e6 }, folder = () => join(caches(), "gemma", "texts");
+const most = { files: 200, bytes: 200e6 }, folder = () => cacheFolder("texts");
 const fileOf = source => join(folder(), new Bun.CryptoHasher("sha256").update(source).digest("hex"));
 
 export function recall(source) {

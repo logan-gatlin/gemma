@@ -11,12 +11,13 @@ pub(in crate::editor) struct Remark {
     cards: Vec<String>,
     ways: Vec<Command>,
     end: Option<Task<()>>,
+    refused: bool,
     step: Option<u64>,
 }
 
 impl Remark {
     pub fn refusal(&self) -> Option<&str> {
-        self.end.is_none().then_some(&self.note.text)
+        self.refused.then_some(&self.note.text)
     }
 }
 
@@ -41,8 +42,16 @@ impl Editor {
             cards,
             ways: vec![],
             end: None,
+            refused: true,
             step: None,
         });
+    }
+
+    pub(in crate::editor) fn warn(&mut self, warning: Refusal) {
+        self.refuse_at(None, warning);
+        if let Some(remark) = &mut self.remark {
+            remark.refused = false;
+        }
     }
 
     pub(super) fn offer(&mut self, refusal: String, ways: Vec<Command>) {
@@ -70,6 +79,7 @@ impl Editor {
             cards: vec![],
             ways: vec![],
             end: Some(end),
+            refused: false,
             step: self.history.last(),
         });
     }
@@ -124,7 +134,7 @@ impl Editor {
 
     fn note(&self, cx: &mut Context<Self>) -> Option<Div> {
         let remark = self.remark.as_ref()?;
-        let ink = remark.refusal().map_or(TEXT, |_| AMBER);
+        let ink = if remark.end.is_none() { AMBER } else { TEXT };
         let lasts = remark.note.trashed.is_some();
         let undo = lasts.then(|| {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);

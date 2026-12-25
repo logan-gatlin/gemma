@@ -156,21 +156,24 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         doc.set(
             "mix-3",
-            Values::from([("weights".into(), json!({"in0":3, "in1":1}))]),
+            Values::from([("weights".into(), json!({"color0":3, "color1":1}))]),
         )
         .unwrap();
-        let mean = sampled(&mut doc, "mix-3", "mean");
+        let mean = sampled(&mut doc, "mix-3", "mixed");
         let before = doc.graph.clone();
         let (clip, feeds) = cut(&doc, &["mix-3", "color-1"], false);
-        assert_eq!(wires(&clip), ["color-1.color > mix-3.in0"]);
-        assert_eq!(clip.nodes[1].config["weights"], json!({"in0":3, "in1":1}));
+        assert_eq!(wires(&clip), ["color-1.color > mix-3.color0"]);
+        assert_eq!(
+            clip.nodes[1].config["weights"],
+            json!({"color0":3, "color1":1})
+        );
         assert!(feeds.is_empty());
         let ids = doc.paste(clip, None, feeds).unwrap();
         assert_eq!(ids["color-1"], "color-4");
         assert_eq!(ids["mix-3"], "mix-5");
         assert_eq!(doc.graph.nodes[..3], before.nodes);
         assert_eq!(doc.graph.connections[..2], before.connections);
-        assert_eq!(sampled(&mut doc, "mix-5", "mean"), json!([1, 0.35, 0.25]));
+        assert_eq!(sampled(&mut doc, "mix-5", "mixed"), json!([1, 0.35, 0.25]));
 
         let (clip, feeds) = cut(&doc, &["mix-3"], true);
         assert!(clip.connections.is_empty());
@@ -178,7 +181,7 @@ mod tests {
         assert_eq!(feeds.len(), 2);
         let ids = doc.paste(clip.clone(), None, feeds.clone()).unwrap();
         assert_eq!(ids["mix-3"], "mix-6");
-        assert_eq!(sampled(&mut doc, "mix-6", "mean"), mean);
+        assert_eq!(sampled(&mut doc, "mix-6", "mixed"), mean);
 
         doc.delete(&HashSet::from(["color-2".into()])).unwrap();
         doc.paste(clip, None, feeds).unwrap();
@@ -186,7 +189,7 @@ mod tests {
             .into_iter()
             .filter(|wire| wire.contains("mix-7"))
             .collect();
-        assert_eq!(fed, ["color-1.color > mix-7.in0"]);
+        assert_eq!(fed, ["color-1.color > mix-7.color0"]);
     }
 
     #[tokio::test]
@@ -212,8 +215,8 @@ mod tests {
         assert_eq!(doc.graph.group(&ids[&inner]).unwrap().name, "Blend");
         let new = ids["mix-3"].clone();
         assert_eq!(
-            sampled(&mut doc, &new, "mean"),
-            sampled(&mut doc, "mix-3", "mean")
+            sampled(&mut doc, &new, "mixed"),
+            sampled(&mut doc, "mix-3", "mixed")
         );
 
         let (clip, feeds) = cut(&doc, &[&inner], true);
@@ -243,7 +246,7 @@ mod tests {
         let mut broken = clip;
         broken.connections.push(Connection {
             from: port("color-1", "color"),
-            to: port("mix-3", "in5"),
+            to: port("mix-3", "color5"),
         });
         assert!(doc.paste(broken, None, vec![]).is_err());
         assert_eq!(doc.graph, known);
@@ -260,8 +263,8 @@ mod tests {
         let hold = doc.add("hold").unwrap();
         let counter = doc.add("counter").unwrap();
         let output = port(&hold, "value");
-        doc.connect(port(&source, "value"), output.clone()).unwrap();
-        doc.connect(output.clone(), port(&counter, "count"))
+        doc.connect(port(&source, "on"), output.clone()).unwrap();
+        doc.connect(output.clone(), port(&counter, "signal"))
             .unwrap();
         doc.disconnect(&output, true).unwrap();
         assert_eq!(
@@ -270,7 +273,7 @@ mod tests {
         );
         let (clip, _) = cut(&doc, &[&hold, &counter], false);
         let ids = doc.paste(clip.clone(), None, vec![]).unwrap();
-        let wire = format!("{}.value > {}.count", ids[&hold], ids[&counter]);
+        let wire = format!("{}.value > {}.signal", ids[&hold], ids[&counter]);
         assert!(wires(&doc.graph).contains(&wire));
         let mut elsewhere = Document::demo().await.unwrap();
         elsewhere.paste(clip, None, vec![]).unwrap();

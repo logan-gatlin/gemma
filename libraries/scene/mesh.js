@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, number, ui } from "@gemma/core";
 import { angles, home } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
 import { stepsOf, Surface } from "./surface.js";
@@ -39,7 +39,7 @@ export default {
       : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions, finest));
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
-      instruments.bank("shape", shapes),
+      ui.select("shape", { options: shapes }),
       ...dimensions.map(key => ui.number(key, { min: 0, step: 1 })),
       ui.number("divisions", { format: "integer", min: 1, max: finest, span: [1, 32] }),
     ];

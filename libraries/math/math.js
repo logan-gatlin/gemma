@@ -6,28 +6,28 @@ function modulo(a, b) {
 }
 
 const pairs = {
-  add: { print: "+", of: (a, b) => a + b },
-  subtract: { print: "−", of: (a, b) => a - b },
-  multiply: { print: "×", of: (a, b) => a * b },
-  divide: { print: "÷", of: (a, b) => a / b, fault: (a, b) => b === 0 && "B must not be 0" },
-  mod: { print: "mod", of: modulo, fault: (a, b) => b === 0 && "B must not be 0" },
-  power: {
+  Add: { print: "+", of: (a, b) => a + b },
+  Subtract: { print: "−", of: (a, b) => a - b },
+  Multiply: { print: "×", of: (a, b) => a * b },
+  Divide: { print: "÷", of: (a, b) => a / b, fault: (a, b) => b === 0 && "B must not be 0" },
+  Mod: { print: "Mod", of: modulo, fault: (a, b) => b === 0 && "B must not be 0" },
+  Power: {
     print: "Aᴮ", sign: "^", of: (a, b) => a ** b,
     fault: (a, b) => a === 0 && b < 0 ? "A must not be 0" : a < 0 && !Number.isInteger(b) && "B must be whole",
   },
-  min: { print: "min", of: Math.min },
-  max: { print: "max", of: Math.max },
+  Min: { print: "Min", of: Math.min },
+  Max: { print: "Max", of: Math.max },
 };
 const singles = {
-  negate: { print: "−A", sign: "−", of: a => -a },
-  abs: { print: "abs", of: Math.abs },
-  floor: { print: "floor", of: Math.floor },
-  ceil: { print: "ceil", of: Math.ceil },
-  round: { print: "round", of: Math.round },
-  sqrt: { print: "√A", sign: "√", of: Math.sqrt, fault: a => a < 0 && "A must be 0 or more" },
-  exp: { print: "eᴬ", sign: "e^", of: Math.exp },
-  ln: { print: "ln", of: Math.log, fault: a => a <= 0 && "A must be above 0" },
-  hertz: { print: "♪→Hz", sign: "♪", of: note => 440 * 2 ** ((note - 69) / 12) },
+  Negate: { print: "−A", sign: "−", of: a => -a },
+  Abs: { print: "Abs", of: Math.abs },
+  Floor: { print: "Floor", of: Math.floor },
+  Ceil: { print: "Ceil", of: Math.ceil },
+  Round: { print: "Round", of: Math.round },
+  Root: { print: "√A", sign: "√", of: Math.sqrt, fault: a => a < 0 && "A must be 0 or more" },
+  Exp: { print: "eᴬ", sign: "e^", of: Math.exp },
+  Ln: { print: "Ln", of: Math.log, fault: a => a <= 0 && "A must be above 0" },
+  Hertz: { print: "♪→Hz", sign: "♪", of: note => 440 * 2 ** ((note - 69) / 12) },
 };
 const operations = { ...pairs, ...singles }, names = Object.keys(operations);
 const unary = op => Object.hasOwn(singles, op);
@@ -40,15 +40,15 @@ const both = levels => (...parts) => {
 };
 const louder = (a, level) => ({ kind: "mix", from: [a], levels: [level] });
 const sounding = {
-  add: both([1, 1]),
-  subtract: both([1, -1]),
-  multiply: (a, b) => isSound(a) && isSound(b) ? { kind: "product", from: [a, b] } : isSound(a) ? louder(a, b) : louder(b, a),
-  divide: (a, b) => isSound(b) ? { fault: "B must be a number" } : b === 0 ? { fault: "B must not be 0" } : louder(a, 1 / b),
-  negate: a => louder(a, -1),
+  Add: both([1, 1]),
+  Subtract: both([1, -1]),
+  Multiply: (a, b) => isSound(a) && isSound(b) ? { kind: "product", from: [a, b] } : isSound(a) ? louder(a, b) : louder(b, a),
+  Divide: (a, b) => isSound(b) ? { fault: "B must be a number" } : b === 0 ? { fault: "B must not be 0" } : louder(a, 1 / b),
+  Negate: a => louder(a, -1),
 };
 
 function calculate(op, a, b) {
-  if (op == null || a == null || (!unary(op) && b == null)) return { value: null };
+  if (a == null || (!unary(op) && b == null)) return { value: null };
   if (isSound(a) || !unary(op) && isSound(b)) return { value: null, ...sounding[op]?.(a, b) ?? { fault: "Not for a sound" } };
   const { of, fault } = operations[op], reason = fault?.(a, b);
   if (reason) return { value: null, fault: reason };
@@ -92,31 +92,29 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
-  inputs: { a: union(number(), sound()), b: input(union(number(), sound()), 0), op: input(choice(...names), "add") },
+  inputs: { a: union(number(), sound()), b: input(union(number(), sound()), 0)},
+  config: { op: "Add" },
+  validate: { op: choice(...names) },
   when: { b: { op: Object.keys(pairs) } },
   outputs({ shapes, connected }) {
     const kinds = ["a", "b"].filter(key => connected.includes(key)).map(key => members(shapes[key])), may = kind => kinds.flat().includes(kind);
-    if (kinds.some(kind => kind.every(shape => shape === sound()))) return { value: sound() };
-    return { value: may(any()) ? any() : may(sound()) ? union(number(), sound()) : number() };
+    if (kinds.some(kind => kind.every(shape => shape === sound()))) return { result: sound() };
+    return { result: may(any()) ? any() : may(sound()) ? union(number(), sound()) : number() };
   },
-  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
-  execute({ inputs: { a, b, op } }) {
+  execute({ inputs: { a, b }, config: { op } }) {
     const { value, kind, from, levels } = calculate(op, a, b);
-    return { value: kind ? createSound(kind, { from, levels }) : value };
+    return { result: kind ? createSound(kind, { from, levels }) : value };
   },
   display(context) {
-    const op = instruments.sample(context, "op"), { print, sign = print } = operations[op] ?? {};
-    const { ports } = context, a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
+    const { ports, config: { op } } = context, { print, sign = print } = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
     const { kind, fault } = calculate(op, a, b), wave = value => isSound(value) ? instruments.ripple(value) : () => value;
     const mixed = kind && (([x, y]) => t => operations[op].of(x(t), y(t)))([wave(a), wave(b)]);
-    const strip = group => Object.entries(group).map(([name, { print }]) => [name, print]);
+    const keys = (label, group) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
     return [
       instruments.mount(register({
-        a, b, sign, alone, typed: !ports.b.connected, result: mixed ?? context.output("value"), fault,
-      }), { a: first, b: second }, { value: total }),
-      instruments.sheets(context, "op", [
-        { label: "A and B", options: strip(pairs) }, { label: "A only", options: strip(singles) },
-      ]),
+        a, b, sign, alone, typed: !ports.b.connected, result: mixed ?? context.output("result"), fault,
+      }), { a: first, b: second }, { result: total }),
+      ui.select("op", { groups: [keys("A and B", pairs), keys("A only", singles)] }),
     ];
   },
 };

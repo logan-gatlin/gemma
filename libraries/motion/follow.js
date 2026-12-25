@@ -15,11 +15,11 @@ export function follow({ inputs, previous, tick, simulationHz, saveState, record
   const least = 1e-12 * Math.max(1, Math.abs(target));
   if (!Number.isFinite(gap + speed) || Math.abs(gap) < least && Math.abs(speed) < least) gap = speed = 0;
   const value = target + gap;
-  const moving = !last || previous.inputs.value !== inputs.value || previous.outputs.value !== value;
+  const moving = !last || previous.inputs.value !== inputs.value || previous.outputs.result !== value;
   saveState({ gap, speed, moving });
   if (!moving && !gap && !speed) rest();
   if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(target, value);
-  return { value };
+  return { result: value };
 }
 
 const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;
@@ -32,7 +32,7 @@ export function scaleOf(low, high) {
 }
 
 export function chase({ trace, ports, output }) {
-  const target = ports.value.value, value = output("value");
+  const target = ports.value.value, value = output("result");
   const live = target !== null && value !== null, end = live ? [Number(target), value] : null;
   const { mint, amber, travel, screen, dim } = instruments;
   const { now: time, span, points } = trace ?? { now: 0, span: 4, points: [] };
@@ -56,7 +56,7 @@ export function chase({ trace, ports, output }) {
     p.trace(path(1), mint, 2.4);
     p.draw.circle(now, y(end[0]), 3, { fill: amber });
     p.draw.circle(now, y(value), 4.4, { fill: mint });
-  }, width), { input: "value", output: "value" });
+  }, width), { input: "value", output: "result" });
 }
 
 export function bent(key, rules, paint) {

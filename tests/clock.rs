@@ -270,7 +270,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             {"id":"lever","kind":"toggle"},{"id":"n","kind":"sometimes"},
             {"id":"after","kind":"after"},{"id":"still","kind":"still"}
         ]),
-        &[["lever", "value", "n", "on"], ["n", "now", "after", "x"]],
+        &[["lever", "on", "n", "on"], ["n", "now", "after", "x"]],
     );
     let ids = ["n", "after", "still"].map(str::to_owned);
     let mut live = engine.live(&g).unwrap();
@@ -292,14 +292,14 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
     };
     assert_eq!(run(&mut live, &g, 10), (-1, [1, 1, 1], false));
     assert_eq!(run(&mut live, &g, 20), (-1, [1, 1, 1], false));
-    g.nodes[0].config.insert("value".into(), json!(true));
+    g.nodes[0].config.insert("on".into(), json!(true));
     let (now, calls, awake) = run(&mut live, &g, 40);
     assert_eq!((now, awake), (40, true));
     assert_eq!(calls, [21, 21, 1]);
-    g.nodes[0].config.insert("value".into(), json!(false));
+    g.nodes[0].config.insert("on".into(), json!(false));
     assert_eq!(run(&mut live, &g, 50), (-1, [22, 22, 1], false));
     assert_eq!(run(&mut live, &g, 90), (-1, [22, 22, 1], false));
-    g.nodes[0].config.insert("value".into(), json!(true));
+    g.nodes[0].config.insert("on".into(), json!(true));
     assert_eq!(run(&mut live, &g, 91), (91, [23, 23, 1], true));
 }
 
@@ -388,11 +388,11 @@ async fn traces_scroll_in_whole_ticks() {
     let mut g = graph(
         10,
         json!([{"id":"lever","kind":"toggle"},{"id":"n","kind":"rising-edge"}]),
-        &[["lever", "value", "n", "value"]],
+        &[["lever", "on", "n", "signal"]],
     );
     let mut live = engine.live(&g).unwrap();
     live.advance_to(Duration::from_secs(1), 100).unwrap();
-    g.nodes[0].config.insert("value".into(), json!(true));
+    g.nodes[0].config.insert("on".into(), json!(true));
     live.update(&g).unwrap();
     live.advance_to(Duration::from_secs(2), 100).unwrap();
     let mut presenter = Presenter::default();
@@ -705,7 +705,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
             "waits",
             r#"export default {
         outputs: {now: number()},
-        execute() { while (performance.now() < 50); return {now: performance.now()}; },
+        execute() { while (performance.now() < 50) Bun.sleepSync(1); return {now: performance.now()}; },
     }"#,
         )
         .await

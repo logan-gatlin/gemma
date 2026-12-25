@@ -69,11 +69,11 @@ function goods() {
 
   function on(p) {
     const { draw } = p;
-    function picture(image, x, y, width, height, { align = "middle", opacity, backed } = {}) {
+    function picture(image, x, y, width, height, { align = "middle", opacity = 1, backed } = {}) {
       const { format, ...size } = image.texture, scale = Math.min(width / size.width, height / size.height);
       const [w, h] = [size.width, size.height].map(n => Math.max(1, n * scale));
       const left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align], top = y + (height - h) / 2;
-      if (backed && format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)));
+      if (backed && format.startsWith("rgba")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
       draw.image(image, left, top, w, h, { opacity });
     }
 
@@ -135,7 +135,7 @@ function goods() {
           continue;
         }
         p.draw.rect(...box, { radius: 3, fill: pale(card), shadow });
-        if (pictured(value)) p.picture(value, x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4, { opacity });
+        if (pictured(value)) p.picture(value, x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4, { opacity, backed: true });
         else if (heard(value)) p.wave(ripple(value), x - w / 2 + 4, y, w - 8, 0.8 * h, pale(print), 1.2);
         else {
           const [name, size] = written.get(item);

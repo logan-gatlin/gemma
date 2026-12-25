@@ -16,17 +16,17 @@ function dateOf(value) {
 function partsOf(date) {
   if (isNaN(date)) throw "This number is no date. A date is a number of seconds since 1970.";
   return {
-    weekday: days[date.getDay()], day: date.getDate(), month: date.getMonth() + 1, name: months[date.getMonth()], year: date.getFullYear(),
+    weekday: days[date.getDay()], day: date.getDate(), month: date.getMonth() + 1, monthName: months[date.getMonth()], year: date.getFullYear(),
     hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds(), time: Math.floor(date / 1000),
   };
 }
 
 const two = n => String(n).padStart(2, "0");
-const keys = ["weekday", "day", "month", "name", "year", "hour", "minute", "second", "time"];
+const keys = ["weekday", "day", "month", "monthName", "year", "hour", "minute", "second", "time"];
 const width = 236, row = instruments.jack, height = keys.length * row, middle = width / 2, leaf = 5 * row - 5, band = row - 5, watch = leaf + 10;
 
 const calendar = known => instruments.face(width, height, p => {
-  const { draw } = p, { mint, dim, ink, legend } = instruments, { weekday, day, name, year, hour, minute, second } = known ?? {};
+  const { draw } = p, { mint, dim, ink, legend } = instruments, { weekday, day, monthName, year, hour, minute, second } = known ?? {};
   for (const [i, drop] of [6, 3, 0].entries()) draw.rect(i, 3 + drop, width - 2 * i, leaf - 9, { radius: 4, fill: "#e4ddc8", stroke: "#b9b19a", strokeWidth: 0.6, ...(i === 0 && { shadow: p.cast(1.6) }) });
   draw.rect(2, 3, width - 4, leaf - 9, { radius: 4, fill: gp.linear("#fdfbf0", "#efe9d6") });
   draw.rect(2, 3, width - 4, band, { radius: 4, fill: gp.linear("#d5594b", "#b23f33") });
@@ -35,7 +35,7 @@ const calendar = known => instruments.face(width, height, p => {
   p.text(middle, 0.5 * row + 8, known ? weekday : "—", "#fff6ee", 19, "middle", width - 24);
   p.text(middle, 2 * row + (known ? 43 : 15), known ? String(day) : "—", known ? ink : "#a9a28e", known ? 112 : 42, "middle", width - 16);
   if (known) {
-    p.text(middle, 3.5 * row + 11, name, ink, 28, "middle", width - 24);
+    p.text(middle, 3.5 * row + 11, monthName, ink, 28, "middle", width - 24);
     p.text(middle, 4.5 * row + 3, String(year), legend, 19, "middle", width - 24);
   }
   p.well(0, watch, width, height - watch);
@@ -47,8 +47,8 @@ const calendar = known => instruments.face(width, height, p => {
 export default {
   name: "Date",
   inputs: { date: role("override", union(string(), number())) },
-  outputs: { weekday: string(), day: number(), month: number(), name: string(), year: number(), hour: number(), minute: number(), second: number(), time: number() },
-  labels: { outputs: { name: "Month name", time: "Seconds since 1970" } },
+  outputs: { weekday: string(), day: number(), month: number(), monthName: string(), year: number(), hour: number(), minute: number(), second: number(), time: number() },
+  labels: { outputs: { time: "Seconds since 1970" } },
   execute({ inputs: { date }, connected, realTime }) {
     if (!connected.includes("date")) return partsOf(new Date(realTime()));
     return date === null || date === "" ? null : partsOf(dateOf(date));

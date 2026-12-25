@@ -42,7 +42,7 @@ const CLOCK: &str =
 const WORK: &str = "let runs = 0;
 export default {
     config: { runs: 0 }, inputs: { n: number() }, outputs: { n: number() },
-    execute({ inputs: { n } }) { runs++; if (n > 1000) for (;;); return { n }; },
+    execute({ inputs: { n } }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; },
     actions: { count: () => ({ runs }) },
 };";
 
@@ -213,7 +213,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
     wires.extend([("bad.image", "dark.p0"), ("p1.image", "dark.p1")]);
     let ink = "export default { config: { on: false }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
-            if (config.on) for (;;); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
+            if (config.on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
     let sum = "export default {
         inputs: Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['p' + i, texture()])),
         outputs: { n: number() },
@@ -240,7 +240,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
         graph(nodes, &[("n.n", "view.n")])
     };
     let view = "export default { inputs: { n: number() },
-        display({ ports }) { if (ports.n.value > 1000) for (;;); return [ui.field(gp.text(String(ports.n.value)))]; } };";
+        display({ ports }) { if (ports.n.value > 1000) for (;;) Bun.sleepSync(1); return [ui.field(gp.text(String(ports.n.value)))]; } };";
     let mut live = live(100, &[("value", VALUE), ("view", view)], &with(5));
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {
@@ -291,8 +291,8 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
         let slow = "export default { config: { on: true }, inputs: { n: number() },
             outputs: { n: number(), image: texture() },
             execute({ inputs: { n }, config: { on } }) {
-                if (on && n === 4) for (;;);
-                return { n, image: createTexture({ width: 1, height: 1 }, () => { if (on) for (;;); throw Error('no'); }) };
+                if (on && n === 4) for (;;) Bun.sleepSync(1);
+                return { n, image: createTexture({ width: 1, height: 1 }, () => { if (on) for (;;) Bun.sleepSync(1); throw Error('no'); }) };
             } };";
         let kinds = [("tally", tally), ("later", later), ("slow", slow)];
         let mut live = live(100, &kinds, &graph(nodes, &wires));

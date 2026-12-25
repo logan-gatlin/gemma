@@ -34,9 +34,9 @@ export function rounded(points, radius = 0) {
 export const line = ({ position: [x, y] = [0, 0], width, height }) =>
   polyline([[x - width / 2, y - height / 2], [x + width / 2, y + height / 2]]);
 
-export function rectangle({ position: [x, y] = [0, 0], width, height, corner = 0 }) {
+export function rectangle({ position: [x, y] = [0, 0], width, height, cornerRadius = 0 }) {
   const w = abs(width) / 2, h = abs(height) / 2;
-  return rounded([[x + w, y + h], [x - w, y + h], [x - w, y - h], [x + w, y - h]], corner);
+  return rounded([[x + w, y + h], [x - w, y + h], [x - w, y - h], [x + w, y - h]], cornerRadius);
 }
 
 export function ellipse({ position: [x, y] = [0, 0], width, height }) {
@@ -48,12 +48,12 @@ export function ellipse({ position: [x, y] = [0, 0], width, height }) {
 }
 
 export const maxSides = 1000;
-export function polygon({ position: [x, y] = [0, 0], width, height, sides, corner = 0 }) {
+export function polygon({ position: [x, y] = [0, 0], width, height, sides, cornerRadius = 0 }) {
   const w = abs(width) / 2, h = abs(height) / 2, n = max(3, min(maxSides, Math.round(sides)));
   return rounded(Array.from({ length: n }, (_, i) => {
     const angle = PI / 2 + 2 * PI * i / n;
     return [x + w * cos(angle), y + h * sin(angle)];
-  }), corner);
+  }), cornerRadius);
 }
 
 export function through(points, closed = false, handles = []) {

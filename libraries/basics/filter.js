@@ -60,18 +60,17 @@ export default {
     <path d="M2 3h14l-5.4 6.4v5.2l-3.2-1.8V9.4z"/>
   </svg>`,
   inputs: { list: array(any()), keep: role("optional", array(union(boolean(), literal(null)))) },
-  outputs: ({ shapes }) => ({ list: array(itemOf(shapes.list)) }),
-  labels: { outputs: { list: "Kept" } },
+  outputs: ({ shapes }) => ({ kept: array(itemOf(shapes.list)) }),
   execute({ inputs: { list, keep }, connected }) {
     const wired = connected.includes("keep");
     if (!list || wired && !keep) return null;
     if (wired) mustMatch(["List", "Keep"], list, keep);
     const passes = kept(list, keep);
-    return { list: list.filter((_, i) => passes(i)) };
+    return { kept: list.filter((_, i) => passes(i)) };
   },
   display({ ports }) {
     const { list, keep } = ports, preview = !list.connected && !keep.connected;
     const panel = face(preview ? [3, null, 2] : list.value, preview ? number() : itemOf(list.shape), keep.value, keep.connected, preview);
-    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { list: rows.list }, { keep: "optional" })];
+    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { kept: rows.list }, { keep: "optional" })];
   },
 };

@@ -60,35 +60,34 @@ function printer(list, kind, copies, fault, preview) {
 
 export default {
   name: "Repeat",
-  inputs: { samples: array(any()), copies: input(number(), 2) },
+  inputs: { list: array(any()), copies: input(number(), 2) },
   outputs: ({ shapes, config, connected }) => ({
-    repeated: connected.includes("samples")
-      ? mapLength(shapes.samples, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies)))
+    repeated: connected.includes("list")
+      ? mapLength(shapes.list, n => connected.includes("copies") ? "*" : outputLength(n, countOf(config.copies)))
       : array(number()),
   }),
-  execute({ inputs: { samples, copies: given } }) {
-    if (samples === null || given === null) return null;
+  execute({ inputs: { list, copies: given } }) {
+    if (list === null || given === null) return null;
     const copies = countOf(given);
-    if (copies === 1) return { repeated: samples };
-    const size = outputLength(samples.length, copies);
+    if (copies === 1) return { repeated: list };
+    const size = outputLength(list.length, copies);
     if (size === "*") return null;
     const repeated = new Array(size);
-    for (let i = 0; i < samples.length; ++i)
-      repeated.fill(samples[i], i * copies, (i + 1) * copies);
+    for (let i = 0; i < list.length; ++i)
+      repeated.fill(list[i], i * copies, (i + 1) * copies);
     return { repeated: withGaps(repeated) };
   },
   display(context) {
-    const { ports } = context, preview = !ports.samples.connected;
-    const samples = preview ? example : ports.samples.value, kind = preview ? number() : itemOf(ports.samples.shape);
+    const { ports } = context, preview = !ports.list.connected;
+    const list = preview ? example : ports.list.value, kind = preview ? number() : itemOf(ports.list.shape);
     const given = instruments.sample(context, "copies"), copies = given === null ? null : countOf(given);
-    const fault = samples && copies && outputLength(samples.length, copies) === "*" ? "Too many copies" : null;
+    const fault = list && copies && outputLength(list.length, copies) === "*" ? "Too many copies" : null;
     return [
-      instruments.mount(ui.fixed(width, height, printer(copies && samples, kind, copies, fault, preview)), { samples: rows.list }, { repeated: rows.tape }),
+      instruments.mount(ui.fixed(width, height, printer(copies && list, kind, copies, fault, preview)), { list: rows.list }, { repeated: rows.tape }),
       ui.number("copies", { format: "integer", ...bounds }),
     ];
   },
 
-  labels: { inputs: { samples: "List" } },
   description: "Repeat each item of a list",
   tags: ["array", "vector", "copy", "duplicate", "samples"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7">

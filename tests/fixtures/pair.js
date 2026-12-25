@@ -1,4 +1,4 @@
-import { choice, input, instruments, number, ui } from "@gemma/core";
+import { choice, input, number, ui } from "@gemma/core";
 
 export default {
   name: "Pair",
@@ -15,7 +15,7 @@ export default {
     return [
       ui.number("a"),
       ui.number("b"),
-      instruments.bank("mode", ["Add", "Subtract"]),
+      ui.select("mode", { options: ["Add", "Subtract"] }),
       ui.readout(ui.output("result"), { label: "Result" }),
     ];
   },

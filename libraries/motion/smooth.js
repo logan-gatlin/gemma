@@ -13,8 +13,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { value: followed, rise: input(number(), 0.3), fall: input(number(), 0.3) },
-  outputs: { value: number() },
-  labels: { outputs: { value: "Result" } },
+  outputs: { result: number() },
   execute: context => follow(context, ({ gap }, shift) => {
     const { inputs: { rise, fall }, delta } = context, time = gap => gap < 0 ? rise : fall;
     const rest = gap * left(delta, time(gap)) + shift;

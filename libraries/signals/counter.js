@@ -8,16 +8,15 @@ export default {
   name: "Counter", description: "Count how often a signal turns on, until reset",
   tags: ["add", "rise", "count", "reset"],
   stateful: true,
-  inputs: { count: boolean(), reset: role("optional", input(boolean(), false)) },
-  outputs: { value: number() },
-  labels: { outputs: { value: "Total" } },
+  inputs: { signal: boolean(), reset: role("optional", input(boolean(), false)) },
+  outputs: { total: number() },
   execute({ inputs, previous, rises, rest }) {
     rest();
-    const count = previous?.outputs.value ?? 0;
-    return { value: inputs.reset ? 0 : count + (rises("count") ? 1 : 0) };
+    const count = previous?.outputs.total ?? 0;
+    return { total: inputs.reset ? 0 : count + (rises("signal") ? 1 : 0) };
   },
   display({ output }) {
-    const total = ui.readout(output("value"), { width: 166, height: 72, size: 38, format: "integer" });
-    return [instruments.mount(total, { count: 14, reset: 14 + instruments.jack }, { value: 36 })];
+    const total = ui.readout(output("total"), { width: 166, height: 72, size: 38, format: "integer" });
+    return [instruments.mount(total, { signal: 14, reset: 14 + instruments.jack }, { total: 36 })];
   },
 };

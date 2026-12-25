@@ -5,7 +5,6 @@ use super::{
 use crate::editor::{
     controls::{Controls, Field, Gesture, Input, Target},
     display::{Display, legible},
-    layout::KeyRows,
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
 };
@@ -76,7 +75,6 @@ pub(super) struct Tree<'a> {
     pub display: &'a Display,
     pub scale: f32,
     pub measuring: Option<Locations>,
-    pub key_rows: Option<&'a KeyRows>,
     pub armed: bool,
     pub controls: Option<&'a Controls>,
     pub sent: Option<&'a super::cards::Sent>,
@@ -85,35 +83,6 @@ pub(super) struct Tree<'a> {
 impl Tree<'_> {
     pub fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
         let slot = column().size_full().overflow_hidden();
-        if let Some(keys) = self.key_rows {
-            return slot
-                .gap(keys.gap * self.scale)
-                .children(keys.beds().map(|bed| {
-                    let mut group = div();
-                    *group.style() = root.style.project(self.scale);
-                    group
-                        .w(bed.width * self.scale)
-                        .h(bed.height * self.scale)
-                        .flex_none()
-                        .flex_col()
-                        .children(
-                            root.children[bed.keys.clone()]
-                                .chunks(bed.columns)
-                                .enumerate()
-                                .map(|(r, parts)| {
-                                    row()
-                                        .w_full()
-                                        .flex_1()
-                                        .min_h_0()
-                                        .gap(keys.gap * self.scale)
-                                        .children(parts.iter().enumerate().map(|(c, key)| {
-                                            let i = bed.keys.start + r * bed.columns + c;
-                                            self.element(key, false, &format!("{path}.{i}"), cx)
-                                        }))
-                                }),
-                        )
-                }));
-        }
         slot.child(self.element(root, true, path, cx))
     }
 
@@ -165,13 +134,7 @@ impl Tree<'_> {
             let shown = part.text.as_deref().unwrap_or_default();
             el = Editor::typed(el, *written, shown, scale, cx);
         } else if let Some(text) = &part.text {
-            el = if let Some(short) = self.key_rows.and_then(|keys| keys.short_labels.get(text)) {
-                el.child(controls::full_label(
-                    div().child(short.clone()),
-                    format!("key:{path}"),
-                    text,
-                ))
-            } else if edit.is_some() {
+            el = if edit.is_some() {
                 el.child(legible(text).0)
             } else {
                 el.child(text.clone())
@@ -312,6 +275,10 @@ impl Tree<'_> {
                         this.choose_folder(target.clone(), window, cx);
                         return;
                     }
+                    if let Press::Target { endings, .. } = &action {
+                        this.choose_target(target.clone(), endings, window, cx);
+                        return;
+                    }
                     if let Press::Learn { wish, .. } = &action {
                         this.learn(target.clone(), wish.clone(), cx);
                         return;
@@ -336,6 +303,7 @@ impl Tree<'_> {
                         }
                         Press::File { .. }
                         | Press::Folder { .. }
+                        | Press::Target { .. }
                         | Press::Remove { .. }
                         | Press::Device { .. }
                         | Press::Learn { .. }
@@ -417,7 +385,6 @@ fn measure(
         display,
         scale: 1.,
         measuring: Some(locations.clone()),
-        key_rows: None,
         armed: false,
         sent: None,
         controls: None,
@@ -446,7 +413,7 @@ impl Editor {
             return;
         }
         let mut changed = false;
-        for (id, layout) in &mut self.layouts {
+        for (id, layout) in self.layouts.iter_mut() {
             if let Some(display) = self.worker.previews.displays.get(id) {
                 let interface = &self.worker.snapshot.interfaces[id];
                 if layout.resolve_nested(interface, |root, size| {

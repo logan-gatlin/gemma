@@ -17,15 +17,14 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { rate: input(number(), 1), reset: role("optional", boolean()) },
-  outputs: { value: number() },
-  labels: { outputs: { value: "Total" } },
+  outputs: { total: number() },
   execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
     if (reset || !rate) rest();
     let { rate: before = 0, ...state } = previous?.state ?? { sum: 0, rest: 0 };
     if (reset || previous?.inputs.reset) state = { sum: 0, rest: 0 };
     else if (previous) state = add(state, before * Math.round(delta * simulationHz));
     saveState({ ...state, rate: rate ?? 0 });
-    return { value: (state.sum + state.rest) / simulationHz };
+    return { total: (state.sum + state.rest) / simulationHz };
   },
-  display: context => [ui.number("rate", { unit: "/s" }), dashboard(instruments.sample(context, "rate"), context.output("value"))],
+  display: context => [ui.number("rate", { unit: "/s" }), dashboard(instruments.sample(context, "rate"), context.output("total"))],
 };

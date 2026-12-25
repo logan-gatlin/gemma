@@ -1,22 +1,21 @@
 import { choice, clamp, input, instruments, number, plural, ui, vectors } from "@gemma/core";
 import { stepsOf, Surface } from "./surface.js";
 import { angles, home } from "./orbit.js";
-import { knot, path, rectangle } from "@gemma/graphics";
+import { joins, knot, path, rectangle } from "@gemma/graphics";
 import { grasp, lookAround, solidGlass } from "./solid-view.js";
 import { kept, rails, sections, sweep } from "./solids.js";
 import { die, dieFace, guides, lookAt, paintSweep } from "./sweep-view.js";
 import { fits } from "./trace.js";
 
 const { PI, abs, atan2, floor, hypot, log10, max, min, round } = Math;
-const joins = { miter: "Sharp", round: "Round", bevel: "Cut" };
 
 const bend = { contours: [{ closed: false, knots: [
   knot([-180, -80]), knot([-40, -80], [0, 0], [0, 105]), knot([100, 80], [-95, 0]), knot([180, 80]),
 ] }] };
-const dieShape = { contours: [rectangle({ width: 54, height: 36, corner: 7 })] };
+const dieShape = { contours: [rectangle({ width: 54, height: 36, cornerRadius: 7 })] };
 const empty = connected => !connected.includes("path") && !connected.includes("profile");
-const solids = kept((profile, path, divisions, join, start, end, roll) =>
-  sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), roll), 2);
+const solids = kept((profile, path, divisions, join, start, end, rotation) =>
+  sweep(sections(profile, divisions, true), rails(path, divisions, join, start, end), rotation), 2);
 
 function faultOf(path, profile) {
   if (!path) return "Too large";
@@ -28,7 +27,7 @@ const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
   const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : inputs;
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
-  const { at, right, up } = lookAt({ ...start, divisions: inputs.divisions }, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
+  const { at, right, up } = lookAt({ ...start, curveSteps: inputs.curveSteps }, path, profile), spot = share => at([...way.at(share * way.length).position, 0]);
   const ends = { start: clamp(inputs.start ?? 0), end: clamp(inputs.end ?? 1) }, travel = [dx, dy].map(n => n * grasp * (shift ? 0.1 : 1));
 
   const spots = { start: spot(ends.start), end: spot(ends.end) };
@@ -58,8 +57,8 @@ const slide = name => ({ start, config, connected, inputs, dx, dy, shift }) => {
 function turnDie({ start, config, from, dx, dy, shift }) {
   const [x, y] = [from.x - 0.5, 0.5 - from.y], [a, b] = [x + dx, y - dy], step = shift ? 15 : 1;
   if (!dx && !dy || hypot(a, b) < 0.05) return {};
-  const turn = atan2(b * x - a * y, a * x + b * y) * 180 / PI, roll = round((start.roll + turn) / step) * step;
-  return { roll: roll + 360 * round((config.roll - roll) / 360) };
+  const turn = atan2(b * x - a * y, a * x + b * y) * 180 / PI, rotation = round((start.rotation + turn) / step) * step;
+  return { rotation: rotation + 360 * round((config.rotation - rotation) / 360) };
 }
 
 export default {
@@ -73,25 +72,24 @@ export default {
   </svg>`,
   inputs: {
     path: path(), profile: path(),
-    roll: input(number(), 0), start: input(number(), 0), end: input(number(), 1), divisions: input(number(), 8),
+    rotation: input(number(), 0), start: input(number(), 0), end: input(number(), 1), curveSteps: input(number(), 8),
   },
   outputs: { mesh: Surface },
-  labels: { inputs: { divisions: "Curve steps" } },
-  config: { join: "miter", view: home },
+  config: { join: "Sharp", view: home },
   view: ["view"],
-  validate: { join: choice(...Object.keys(joins)), view: angles },
+  validate: { join: choice(...joins), view: angles },
   execute({ inputs, config: { join } }) {
     if (Object.values(inputs).includes(null)) return null;
-    const { path, profile, roll, start, end, divisions } = inputs;
-    return { mesh: solids(profile, path, stepsOf(divisions), join, clamp(start), clamp(end), roll) };
+    const { path, profile, rotation, start, end, curveSteps } = inputs;
+    return { mesh: solids(profile, path, stepsOf(curveSteps), join, clamp(start), clamp(end), rotation) };
   },
   actions: { look: lookAround, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {
     const { ports } = context, preview = !ports.path.connected && !ports.profile.connected;
-    const config = { ...context.config, divisions: instruments.sample(context, "divisions") };
+    const config = { ...context.config, curveSteps: instruments.sample(context, "curveSteps") };
     const [path, profile] = preview ? [bend, dieShape] : ["path", "profile"].map(key => ports[key].value).map(path => path && fits(path) ? path : null);
-    const [roll, start, end] = ["roll", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
-    const values = { path, profile, roll, start: share(start), end: share(end) };
+    const [rotation, start, end] = ["rotation", "start", "end"].map(key => instruments.sample(context, key)), share = n => n === null ? null : clamp(n);
+    const values = { path, profile, rotation, start: share(start), end: share(end) };
     const note = preview || ports.path.value ? faultOf(path, profile) : "—";
     const look = note ? null : lookAt(config, path, profile), handles = [];
     if (look && !Object.values(values).includes(null)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]]) {
@@ -107,13 +105,13 @@ export default {
         ui.column([
           ui.ports(ui.readout(!profile || preview ? null : profile.contours.length === 1
             ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
-          ui.number("roll", { unit: "°", step: 1 }),
+          ui.number("rotation", { unit: "°", step: 1 }),
         ], { gap: "tight" }),
-        ui.fixed(die, die, dieFace(config, profile, roll, ports.roll.connected).cursor("grab").onDrag(ui.action("turnDie"))),
+        ui.fixed(die, die, dieFace(config, profile, rotation, ports.rotation.connected).cursor("grab").onDrag(ui.action("turnDie"))),
       ]),
       ...["start", "end"].map(key => ui.number(key, { format: "percentage", min: 0, max: 1, span: [0, 1] })),
-      ui.number("divisions", { format: "integer", min: 1, max: 32, span: [1, 32] }),
-      instruments.bank("join", Object.keys(joins), { label: "Corners", labels: Object.values(joins) }),
+      ui.number("curveSteps", { format: "integer", min: 1, max: 32, span: [1, 32] }),
+      ui.select("join", { options: joins, label: "Corners" }),
     ];
   },
 };

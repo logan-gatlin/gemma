@@ -33,6 +33,21 @@ impl Editor {
         self.choose_for(target, wish, window, cx);
     }
 
+    pub(in crate::editor::view) fn choose_target(
+        &mut self,
+        target: Target,
+        endings: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let wish = Wish {
+            errand: Errand::Target,
+            kind: "Targets".into(),
+            endings: endings.to_vec(),
+        };
+        self.choose_for(target, wish, window, cx);
+    }
+
     fn choose_for(
         &mut self,
         target: Target,
@@ -53,6 +68,10 @@ impl Editor {
             let known = projects::folders(&kind);
             match errand {
                 Errand::Folder => Start::at(inside(&root, &current, known), String::new()),
+                Errand::Target => Start::at(
+                    aimed(&root, &current, known),
+                    names::name(Path::new(&current)),
+                ),
                 _ => {
                     let (folder, name) = beside(&root, &current, known);
                     Start::at(folder, name)
@@ -104,6 +123,14 @@ fn beside(root: &Path, current: &str, known: Vec<PathBuf>) -> (PathBuf, String) 
     (folder.to_owned(), names::name(Path::new(current)))
 }
 
+fn aimed(root: &Path, current: &str, known: Vec<PathBuf>) -> PathBuf {
+    let present = (!current.is_empty()).then(|| root.join(current));
+    let near = present.iter().filter_map(|path| path.parent());
+    let mut folders = near.chain(known.iter().map(PathBuf::as_path));
+    let folder = folders.find(|dir| is_folder(dir));
+    folder.unwrap_or(root).to_owned()
+}
+
 fn inside(root: &Path, current: &str, known: Vec<PathBuf>) -> PathBuf {
     let present = (!current.is_empty()).then(|| root.join(current));
     let mut folders = present.into_iter().chain(known);
@@ -133,7 +160,13 @@ mod tests {
         );
         assert_eq!(beside(root, "", vec![]).0, root);
         let folder = |current| inside(root, current, known.to_vec());
-        assert_eq!([folder("assets"), folder("gone")], [assets, last]);
+        assert_eq!(
+            [folder("assets"), folder("gone")],
+            [assets.clone(), last.clone()]
+        );
         assert_eq!(inside(root, "", vec![]), root);
+        let folder = |current| aimed(root, current, known.to_vec());
+        assert_eq!(folder("assets/new.png"), assets);
+        assert_eq!([folder("new.png"), folder("")], [root.to_owned(), last]);
     }
 }

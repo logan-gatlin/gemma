@@ -6,7 +6,7 @@ import { capId, carry, kept, rails, rolled, sections, tracks, wallId } from "./s
 
 const { PI, abs, cos, hypot, max, min, sin } = Math;
 const finest = 8, mostCells = 3000, closest = 3;
-const shown = ({ divisions }) => min(stepsOf(divisions) ?? finest, finest);
+const shown = ({ curveSteps }) => min(stepsOf(curveSteps) ?? finest, finest);
 
 export const guides = kept(path => path.contours.map(measure).find(way => way.length > 0));
 
@@ -66,8 +66,8 @@ function tube(section, turned, rail, track, { at, toward }) {
   };
 }
 
-function tubes(steps, { join }, { path, profile, roll, start, end }, look) {
-  const section = sections(profile, steps, true), turned = rolled(section, roll), lines = tracks(path, steps);
+function tubes(steps, { join }, { path, profile, rotation, start, end }, look) {
+  const section = sections(profile, steps, true), turned = rolled(section, rotation), lines = tracks(path, steps);
   const found = rails(path, steps, join, start, end).map(rail => tube(section, turned, rail, lines[rail.tube], look));
   const strips = section.walls.reduce((sum, { stops }) => sum + stops.length - 1, 0);
   return strips * found.reduce((sum, { bands }) => sum + bands.length, 0) <= mostCells ? found : null;
@@ -76,10 +76,10 @@ function tubes(steps, { join }, { path, profile, roll, start, end }, look) {
 const flat = ({ at }, lines) => thinned(lines.map(points => points.map(({ x, y }) => at([x, y, 0])))).map(gp.trail).join("");
 
 export function paintSweep(p, look, config, values) {
-  const { path, profile, roll, start, end } = values;
+  const { path, profile, rotation, start, end } = values;
   const whole = tracks(path, 16).filter(({ length }) => length).map(({ sides }) => sides.flatMap(({ stops }) => stops));
   p.path(flat(look, whole), gp.fade(instruments.low, 0.6), 1.2);
-  if ([profile, roll, start, end].includes(null)) return;
+  if ([profile, rotation, start, end].includes(null)) return;
   const fewest = tubes(1, config, values, look);
   for (let steps = shown(config); fewest && steps; steps >>= 1) {
     const found = steps > 1 ? tubes(steps, config, values, look) : fewest;
@@ -90,7 +90,7 @@ export function paintSweep(p, look, config, values) {
 
 export const die = 61;
 const middle = die / 2, seat = 23, hole = 17.5;
-export function dieFace(config, profile, roll, locked) {
+export function dieFace(config, profile, rotation, locked) {
   const { x, y, caps, walls } = profile ? profiles(profile, config) : { x: [], y: [], caps: [], walls: [] };
   return instruments.face(die, die, p => {
     const { draw, path, disc } = p;
@@ -99,14 +99,14 @@ export function dieFace(config, profile, roll, locked) {
     path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 26 : 28, 15 * i)])).join(""), "#4d585c", 1);
     draw.circle(middle, middle, seat, { fill: "#20272a" });
     disc(middle, middle, seat - 1, locked ? "steel" : "brass", { shadow: false });
-    if (roll === null) return;
-    const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(roll * PI / 180) * scale);
+    if (rotation === null) return;
+    const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(rotation * PI / 180) * scale);
     const at = point => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];
     const cut = thinned(caps.flatMap(rimsOf).map(loop => loop.map(at))).map(loop => gp.trail(loop, true)).join("");
     if (cut) draw.path(cut, { fill: "#0e1416", stroke: "#fff6dc90", strokeWidth: 0.8 });
     const slits = thinned(walls.filter(wall => wall.open).map(({ stops }) => stops.map(stop => at(stop.point)))).map(gp.trail).join("");
     if (slits) path(slits, "#fff6dc90", 4), path(slits, "#0e1416", 2.6);
     if (cut || slits) draw.circle(middle, middle, 1.5, { fill: instruments.mint });
-    path(gp.trail([on(seat - 4.2, roll), on(seat - 1.6, roll)]), "#d8402c", 2.4);
+    path(gp.trail([on(seat - 4.2, rotation), on(seat - 1.6, rotation)]), "#d8402c", 2.4);
   });
 }

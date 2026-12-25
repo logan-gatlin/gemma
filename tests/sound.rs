@@ -436,13 +436,13 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
 fn a_level_counts_only_what_lies_between_its_pitches() {
     let source = r#"
         import { number } from "@gemma/core";
-        import level from "ROOT/libraries/sound/level.js";
+        import level from "ROOT/libraries/sound/sound-level.js";
         import spectrum from "ROOT/libraries/sound/spectrum.js";
         const wave = i => 0.5 * Math.sin(2 * Math.PI * 100 * i / 48000) + 0.25 * Math.sin(2 * Math.PI * 2000 * i / 48000);
         const heard = { rate: 48000, samples: Float32Array.from({ length: 16384 }, (_, i) => wave(i >> 1)) };
         const run = (node, inputs) => node.execute({ inputs: { sound: {}, ...inputs }, listen: () => heard, report() {} });
         const between = (low, high) => run(level, { low, high }).level;
-        const { levels } = run(spectrum, { count: 10 });
+        const { levels } = run(spectrum, { bands: 10 });
         export default {
             outputs: { bass: number(), treble: number(), turned: number(), rest: number(), all: number(), bands: number() },
             execute: () => ({ bass: between(20, 500), treble: between(500, 20000), turned: between(500, 20), rest: between(300, 1000),

@@ -13,9 +13,9 @@ fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
         let graph = json!({
             "nodes":[
                 {"id":"c", "kind":"color", "config":{"hue":hue}},
-                {"id":"m", "kind":"mix", "config":{"weights":{"in0":weight}}}],
+                {"id":"m", "kind":"mix", "config":{"weights":{"color0":weight}}}],
             "connections":[
-                {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"in1"}}]});
+                {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"color1"}}]});
         let workspace = json!({"graph":graph});
         let saved = json!({"node":"Mix", "main":"m", "workspace":workspace});
         let place = folder.join("Variants/Mix").join(name);
@@ -328,7 +328,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
         scrub: None,
     });
     press!(wire([&one, "value"], [&two, "a"]));
-    press!(Edit::OpenInput(port("mix-3", "in")));
+    press!(Edit::OpenInput(port("mix-3", "color")));
     press!(Edit::SimulationHz(250));
     desk.move_card(&two, pos(66., -22.));
     pictures.push(desk.picture());

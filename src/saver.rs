@@ -1,0 +1,318 @@
+use crate::editor::{FULL, blank, stage};
+use crate::saving::{Failure, Film, Reel, Taken, Wave, develop, folder, put};
+use gemma::{Interrupt, Picture, sound::Sample};
+use image::{
+    DynamicImage, RgbaImage,
+    imageops::{self, FilterType},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::File,
+    io::{self, BufRead as _, BufReader, Read as _, Write as _},
+    os::fd::FromRawFd as _,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
+use tempfile::TempDir;
+
+const FPS: u32 = 60;
+const USUAL: u32 = 48_000;
+const APART: f64 = 0.25;
+const NEAR: f64 = 0.9;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Order {
+    Open(PathBuf),
+    Picture(Option<Place>, f64),
+    Sound { size: usize, rate: u32, time: f64 },
+    Text(usize),
+    Finish(f64),
+}
+
+#[derive(Deserialize)]
+struct Place {
+    slot: u32,
+    at: u64,
+    width: u32,
+    height: u32,
+}
+
+enum Piece {
+    Order(Order),
+    Sound(Vec<Sample>, u32, f64),
+    Text(Vec<u8>),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "lowercase")]
+enum News {
+    Free(u32),
+    Saved(PathBuf),
+    Error(String),
+}
+
+fn tell(mut pipe: &File, news: &News) {
+    if let Ok(mut line) = serde_json::to_vec(news) {
+        line.push(b'\n');
+        let _ = pipe.write_all(&line);
+    }
+}
+
+pub fn command() -> i32 {
+    let [pipe, ring] = [3, 4].map(|file| unsafe { File::from_raw_fd(file) });
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::nice(10);
+    }
+    let Ok(orders) = pipe.try_clone() else {
+        return 1;
+    };
+    let (send, pieces) = mpsc::channel();
+    thread::spawn(move || {
+        let mut orders = BufReader::new(orders);
+        while let Ok(Some(piece)) = listen(&mut orders) {
+            let last = matches!(piece, Piece::Order(Order::Finish(_)));
+            if send.send(piece).is_err() || last {
+                return;
+            }
+        }
+    });
+    let Ok(Piece::Order(Order::Open(file))) = pieces.recv() else {
+        return 1;
+    };
+    let made = save(&file, &pieces, &ring, |news| tell(&pipe, &news));
+    match made {
+        Ok(Some(path)) => tell(&pipe, &News::Saved(path)),
+        Ok(None) => tell(&pipe, &News::Error("There was nothing to save.".into())),
+        Err(error) => tell(&pipe, &News::Error(sentence(&*error, &file))),
+    }
+    0
+}
+
+fn listen(orders: &mut BufReader<File>) -> io::Result<Option<Piece>> {
+    let mut line = String::new();
+    if orders.read_line(&mut line)? == 0 {
+        return Ok(None);
+    }
+    let mut bytes = |size| {
+        let mut bytes = vec![0; size];
+        orders.read_exact(&mut bytes).map(|()| bytes)
+    };
+    Ok(Some(match serde_json::from_str(&line)? {
+        Order::Sound { size, rate, time } => {
+            let bytes = bytes(size)?;
+            let numbers = bytes.as_chunks::<8>().0.iter().map(|frame| {
+                let [left, right] = [0, 4].map(|at| frame[at..at + 4].try_into());
+                [left, right].map(|side| side.map_or(0., f32::from_le_bytes))
+            });
+            Piece::Sound(numbers.collect(), rate, time)
+        }
+        Order::Text(size) => Piece::Text(bytes(size)?),
+        order => Piece::Order(order),
+    }))
+}
+
+fn sentence(error: &(dyn std::error::Error + 'static), file: &Path) -> String {
+    let folder = file.parent().unwrap_or(file).display();
+    let kind = error.downcast_ref::<io::Error>().map(io::Error::kind);
+    match kind {
+        Some(io::ErrorKind::StorageFull) => format!("{FULL}."),
+        Some(io::ErrorKind::NotFound) => format!("The folder {folder} is gone."),
+        Some(io::ErrorKind::PermissionDenied) => format!("You may not write in {folder}."),
+        Some(io::ErrorKind::ReadOnlyFilesystem) => format!("Nothing can be written in {folder}."),
+        _ => {
+            let said = error.to_string();
+            let end = if said.ends_with(['.', '!', '?', ')']) {
+                ""
+            } else {
+                "."
+            };
+            format!("{said}{end}")
+        }
+    }
+}
+
+fn save(
+    file: &Path,
+    pieces: &mpsc::Receiver<Piece>,
+    ring: &File,
+    tell: impl Fn(News),
+) -> Result<Option<PathBuf>, Failure> {
+    let place = folder(file)?;
+    let ending = file.extension().unwrap_or_default().to_ascii_lowercase();
+    let look = |place: &Place| -> io::Result<Picture> {
+        let (width, height) = (place.width, place.height);
+        let size = 4 * width as usize * height as usize;
+        let pixels = gemma_shared::read(ring, place.at, size)?;
+        tell(News::Free(place.slot));
+        Ok(Picture {
+            width,
+            height,
+            pixels,
+        })
+    };
+    match ending.to_str() {
+        Some("mp4") => {
+            let mut film = Shoot::new(stage(place)?)?;
+            for piece in pieces {
+                match piece {
+                    Piece::Order(Order::Picture(taken, time)) => {
+                        film.see(taken.map(|taken| look(&taken)).transpose()?, time)?;
+                    }
+                    Piece::Sound(sound, rate, time) => {
+                        film.ear
+                            .hear(&sound, rate, time, |sound| film.reel.record(sound))?;
+                    }
+                    Piece::Order(Order::Finish(time)) => {
+                        film.wait(time.max(1. / f64::from(FPS)))?
+                    }
+                    _ => {}
+                }
+            }
+            film.reel.film.rate = film.ear.rate();
+            let (path, _) = film.reel.develop(file, Taken::Next)?;
+            Ok(Some(path))
+        }
+        Some("wav") => {
+            let mut wave = Wave::new(place)?;
+            let mut ear = Ear::default();
+            for piece in pieces {
+                if let Piece::Sound(sound, rate, time) = piece {
+                    ear.hear(&sound, rate, time, |sound| Ok(wave.write(sound)?))?;
+                }
+            }
+            Ok(Some(wave.finish(ear.rate(), file, Taken::Next)?))
+        }
+        _ => {
+            for piece in pieces {
+                match piece {
+                    Piece::Order(Order::Picture(Some(taken), _)) => {
+                        return Ok(Some(develop(&look(&taken)?, file, Taken::Next)?));
+                    }
+                    Piece::Text(text) => {
+                        let mut page = blank(place)?;
+                        page.write_all(&text)?;
+                        return Ok(Some(put(page.into_temp_path(), file, Taken::Next)?));
+                    }
+                    _ => {}
+                }
+            }
+            Ok(None)
+        }
+    }
+}
+
+struct Shoot {
+    reel: Reel,
+    ear: Ear,
+    made: u32,
+    _stage: TempDir,
+}
+
+impl Shoot {
+    fn new(stage: TempDir) -> Result<Self, Failure> {
+        let film = Film {
+            fps: FPS,
+            size: None,
+            rate: USUAL,
+            effort: "veryfast",
+        };
+        let reel = Reel::new(film, &Interrupt::default(), stage.path(), Duration::ZERO)?;
+        Ok(Self {
+            reel,
+            ear: Ear::default(),
+            made: 0,
+            _stage: stage,
+        })
+    }
+
+    fn wait(&mut self, time: f64) -> Result<(), Failure> {
+        while f64::from(self.made) < (time * f64::from(FPS)).round() {
+            self.reel.hold()?;
+            self.made += 1;
+        }
+        Ok(())
+    }
+
+    fn see(&mut self, taken: Option<Picture>, time: f64) -> Result<(), Failure> {
+        let taken = match (taken, self.reel.size()) {
+            (Some(taken), Some(size)) if size != (taken.width, taken.height) => {
+                Some(fitted(taken, size)?)
+            }
+            (taken, _) => taken,
+        };
+        let ahead = f64::from(self.made) - time * f64::from(FPS);
+        if ahead > NEAR {
+            return self.reel.change(taken, time);
+        }
+        if ahead < -NEAR {
+            self.wait(time)?;
+        }
+        self.made += 1;
+        self.reel.expose(taken, time)
+    }
+}
+
+fn fitted(taken: Picture, (width, height): (u32, u32)) -> Result<Picture, Failure> {
+    let print = RgbaImage::from_raw(taken.width, taken.height, taken.pixels);
+    let print = DynamicImage::from(print.ok_or("This picture is not complete.")?);
+    let print = print.resize(width, height, FilterType::Triangle);
+    let mut paper = RgbaImage::new(width, height);
+    let [x, y] = [width - print.width(), height - print.height()].map(|room| i64::from(room / 2));
+    imageops::replace(&mut paper, &print, x, y);
+    Ok(Picture {
+        width,
+        height,
+        pixels: paper.into_raw(),
+    })
+}
+
+#[derive(Default)]
+struct Ear {
+    rate: Option<u32>,
+    heard: usize,
+}
+
+impl Ear {
+    fn rate(&self) -> u32 {
+        self.rate.unwrap_or(USUAL)
+    }
+
+    fn hear(
+        &mut self,
+        sound: &[Sample],
+        rate: u32,
+        time: f64,
+        mut write: impl FnMut(&[Sample]) -> Result<(), Failure>,
+    ) -> Result<(), Failure> {
+        let own = *self.rate.get_or_insert(rate);
+        let turned = (rate != own).then(|| paced(sound, f64::from(rate) / f64::from(own)));
+        let sound = turned.as_deref().unwrap_or(sound);
+        let due = (time * f64::from(own)) as usize;
+        let late = due.saturating_sub(self.heard + sound.len());
+        if late > (APART * f64::from(own)) as usize {
+            write(&vec![[0.; 2]; late])?;
+            self.heard += late;
+        }
+        self.heard += sound.len();
+        write(sound)
+    }
+}
+
+fn paced(sound: &[Sample], step: f64) -> Vec<Sample> {
+    let count = (sound.len() as f64 / step).round() as usize;
+    let at = |i: usize| sound[i.min(sound.len() - 1)];
+    let made = (0..count).map(|i| {
+        let place = i as f64 * step;
+        let (a, b, part) = (
+            at(place as usize),
+            at(place as usize + 1),
+            place.fract() as f32,
+        );
+        [0, 1].map(|side| a[side] + (b[side] - a[side]) * part)
+    });
+    made.collect()
+}

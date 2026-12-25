@@ -1,17 +1,16 @@
 use super::clip::{Recording, Survey};
+use gemma_shared::Watched;
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 const CHECK: Duration = Duration::from_secs(1);
 const SLICE: Duration = Duration::from_millis(60);
-
-type Stamp = Option<(SystemTime, u64)>;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Fact {
@@ -38,27 +37,20 @@ impl Fact {
 }
 
 struct Seen {
-    stamp: Stamp,
-    newest: Stamp,
+    watched: Watched,
     fact: Fact,
     survey: Option<Survey>,
 }
 
-fn stamp(file: &Path) -> Stamp {
-    let about = file.metadata().ok()?;
-    Some((about.modified().ok()?, about.len()))
-}
-
 impl Seen {
     fn new(file: &Path, turn: u32) -> Self {
-        let stamp = stamp(file);
+        let watched = Watched::new(file);
         let fact = Fact::new(file);
         let survey = Recording::open(file)
             .ok()
             .and_then(|recording| Survey::new(file, recording.frames).ok());
         Self {
-            stamp,
-            newest: stamp,
+            watched,
             fact: Fact {
                 turn,
                 whole: survey.is_none(),
@@ -81,11 +73,6 @@ impl Seen {
                 self.survey = None;
             }
         }
-    }
-
-    fn is_new(&mut self) -> bool {
-        let now = stamp(&self.fact.file);
-        now == std::mem::replace(&mut self.newest, now) && now != self.stamp
     }
 }
 
@@ -170,7 +157,7 @@ fn watch(wanted: &Receiver<Vec<PathBuf>>, news: &Sender<Fact>) {
         if checked.elapsed() >= CHECK {
             checked = Instant::now();
             for (path, seen) in &mut files {
-                if seen.is_new() {
+                if seen.watched.changed(path) {
                     *seen = Seen::new(path, seen.fact.turn + 1);
                     let _ = news.send(seen.fact.clone());
                 }

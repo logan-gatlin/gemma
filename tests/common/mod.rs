@@ -6,7 +6,7 @@ const RELAY: &str = "export default {
     execute: ({ forward }) => forward('value'),
 }";
 const TINT: &str = "export default {
-    inputs: { color: input({ components: ['r', 'g', 'b'] }, [0, 0, 0]) }, outputs: { color: color(3) },
+    inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) },
     execute: ({ forward }) => forward('color'),
 }";
 const FIXED: &str = "export default {

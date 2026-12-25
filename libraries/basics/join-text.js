@@ -29,7 +29,7 @@ export default {
       p.text(10, tray + 23.5, text === null ? "—" : line(text.slice(0, 80)), preview || text === null ? dim : mint, 13, "start", width - 20);
     });
     return [
-      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), instruments.bank("with", [...Object.keys(marks), "Mark"], { label: "With", width })], { gap: "normal" }),
+      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), ui.select("with", { options: [...Object.keys(marks), "Mark"], label: "With", width })], { gap: "normal" }),
       ui.textLine("mark"),
     ];
   },

@@ -99,7 +99,7 @@ impl Authoring {
         self.packages.open
     }
 
-    pub(super) fn refocus(&mut self) {
+    pub(in crate::editor) fn refocus(&mut self) {
         self.restore = true;
     }
 
@@ -266,13 +266,7 @@ impl Editor {
     }
 
     pub(super) fn node_kind(&self, id: &str) -> Option<&str> {
-        self.worker
-            .snapshot
-            .graph
-            .nodes
-            .iter()
-            .find(|node| node.id == id)
-            .map(|node| node.kind.as_str())
+        Some(&self.worker.snapshot.node(id)?.kind)
     }
 
     pub(super) fn node_title(&self, id: &str) -> Option<String> {

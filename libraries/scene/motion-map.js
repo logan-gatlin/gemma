@@ -11,7 +11,7 @@ const code = `struct View {
 }
 @group(0) @binding(0) var<storage, read> view: View;
 @group(0) @binding(1) var motion: texture_storage_2d<rg32float, write>;
-@group(0) @binding(2) var known: texture_storage_2d<r32float, write>;
+@group(0) @binding(2) var seenBefore: texture_storage_2d<r32float, write>;
 @group(0) @binding(3) var depth: texture_2d<f32>;
 @group(0) @binding(4) var ids: texture_2d<f32>;
 @group(0) @binding(5) var oldDepth: texture_2d<f32>;
@@ -40,7 +40,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= size)) { return; }
   let found = vectorAt(vec2i(id.xy), vec2f(size));
   textureStore(motion, id.xy, vec4f(found.xy, 0, 0));
-  textureStore(known, id.xy, vec4f(found.z));
+  textureStore(seenBefore, id.xy, vec4f(found.z));
 }`;
 
 const size = { width: 266, height: 154 };
@@ -56,7 +56,7 @@ function mapToLast(object, old) {
   return inverse ? transforms.matrix(transforms.join(solid(old.placement), inverse)) : zero;
 }
 
-const known = ({ camera, mesh, depth, ids }) => !!(camera && mesh && depth && ids);
+const known = ({ camera, objects, depthMap, objectMap }) => !!(camera && objects && depthMap && objectMap);
 const alike = (a, b) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
 const follows = (a, b) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
 
@@ -69,28 +69,27 @@ export default {
     <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
   </svg>`,
   stateful: true,
-  pixels: ["motion"],
-  inputs: { camera: cameraShape, mesh: thingsShape, depth: texture(), ids: texture(), reset: role("optional", boolean()) },
-  labels: { inputs: { depth: "Depth map", ids: "Object map" }, outputs: { motion: "Motion map", known: "Seen before" } },
-  outputs: { motion: texture(), known: texture() },
+  pixels: ["motionMap"],
+  inputs: { camera: cameraShape, objects: thingsShape, depthMap: texture(), objectMap: texture(), reset: role("optional", boolean()) },
+  outputs: { motionMap: texture(), seenBefore: texture() },
   execute({ inputs, connected, previous, changed, rest }) {
-    const { camera, mesh, depth, ids, reset } = inputs;
+    const { camera, objects, depthMap: depth, objectMap: ids, reset } = inputs;
     if (previous && !Object.keys(inputs).some(changed)) rest();
     if (!known(inputs) || connected.includes("reset") && reset == null) return null;
     if (!mapFits(camera, depth.texture) || !alike(depth, ids)) throw "Both maps must be drawn through this camera, in one size.";
-    const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depth) && follows(camera, before.camera);
-    const last = reuse ? before : inputs, things = listOf(mesh), old = listOf(last.mesh);
+    const before = previous?.inputs, reuse = !!before && known(before) && !reset && alike(depth, before.depthMap) && follows(camera, before.camera);
+    const last = reuse ? before : inputs, things = listOf(objects), old = listOf(last.objects);
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
     const data = new Float32Array([...last.camera.matrix, ...last.camera.eye, Number(reuse), ...last.camera.forward, Number(camera.angle > 0),
       ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
       ...(things.length ? things.flatMap((thing, i) => mapToLast(thing, old[i])) : zero)]);
     const { width, height } = depth.texture;
-    return compute({ width, height, code, buffers: [data], targets: { motion: "rg32f", known: "r32f" },
-      images: [depth, ids, last.depth, last.ids].map(levelsOf) });
+    return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
+      images: [depth, ids, last.depthMap, last.objectMap].map(levelsOf) });
   },
   display({ ports, output, error }) {
     const map = key => ui.ports(ui.readout(instruments.extent(ports[key].value, true)), { input: key });
-    const motion = output("motion"), fault = motion ? mediaError(motion) : error;
+    const motion = output("motionMap"), fault = motion ? mediaError(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
         finder(p, ports.camera.value, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
@@ -98,9 +97,9 @@ export default {
         p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
       }));
     return [
-      instruments.mount(screen, { camera: 77 - instruments.jack / 2, mesh: 77 + instruments.jack / 2 }, { motion: 77 }),
-      ui.column([map("depth"), map("ids"), ui.readout(ui.input("reset")),
-        ui.ports(ui.readout(instruments.extent(output("known"))), { output: "known" })]),
+      instruments.mount(screen, { camera: 77 - instruments.jack / 2, objects: 77 + instruments.jack / 2 }, { motionMap: 77 }),
+      ui.column([map("depthMap"), map("objectMap"), ui.readout(ui.input("reset")),
+        ui.ports(ui.readout(instruments.extent(output("seenBefore"))), { output: "seenBefore" })]),
     ];
   },
 };

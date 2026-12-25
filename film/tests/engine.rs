@@ -67,7 +67,7 @@ fn every_film_shows_its_own_colors() {
     let source = format!("export {{ default }} from {library:?};");
     engine.register_at("video", &source, None).unwrap();
     for name in ["blue-601.mp4", "blue-709.mp4", "blue-2020.mkv"] {
-        let nodes = json!([{ "id": "video", "kind": "video", "config": { "path": film(name) } }]);
+        let nodes = json!([{ "id": "video", "kind": "video", "config": { "file": film(name) } }]);
         let mut plan = engine.compile(&graph(&nodes)).unwrap();
         plan.run_at(Duration::ZERO).unwrap();
         let picture = match plan.read_buffer("video", "image", None) {

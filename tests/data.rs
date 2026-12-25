@@ -156,7 +156,7 @@ async fn load_keeps_the_last_text_folder_sorts_by_numbers_table_and_record_take_
         {"id": "record", "kind": "record"},
         {"id": "load", "kind": "load", "config": {"from": address, "every": 1}},
         {"id": "gone", "kind": "load", "config": {"from": gone}},
-        {"id": "folder", "kind": "folder", "config": {"path": place.path(), "kind": "Images"}},
+        {"id": "folder", "kind": "folder", "config": {"folder": place.path(), "kind": "Images"}},
     ], "connections": [
         {"from": {"node": "folder", "port": "files"}, "to": {"node": "record", "port": "field1"}},
     ]}))

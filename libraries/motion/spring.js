@@ -25,8 +25,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { value: followed, duration: input(number(), 0.5), bounce: input(number(), 0.3) },
-  outputs: { value: number() },
-  labels: { outputs: { value: "Result" } },
+  outputs: { result: number() },
   execute: context => follow(context, (state, shift) => {
     const { inputs: { duration, bounce }, delta } = context, next = swing(state, bounce, delta / duration);
     return duration > 0 ? { gap: next.gap + shift, speed: next.speed } : null;

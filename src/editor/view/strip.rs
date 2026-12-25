@@ -77,7 +77,7 @@ impl Editor {
             .child(symbol("menu.svg", px(16.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
-                s.child(controls::full_label(area, "menu".into(), "Menu (F10)"))
+                s.child(tipped(area, "menu".into(), "Menu (F10)"))
             })
             .on_mouse_down(MouseButton::Left, cx.listener(open));
         let status = &self.worker.status;
@@ -129,7 +129,7 @@ impl Editor {
             .cursor_pointer()
             .hover(|s| s.bg(rgb(LIT)))
             .child(symbol("play.svg", px(13.), TEXT))
-            .child(controls::full_label(
+            .child(tipped(
                 div().absolute().inset_0(),
                 "resume".into(),
                 "Play (Space)",

@@ -5,7 +5,7 @@ import { nearest, path, pointAt, segments, split, still, straight, tangentAt } f
 
 const { hypot, max } = Math;
 const paper = { width: 308, height: 198 }, accent = "#b18cff";
-const bends = { sharp: "Sharp", auto: "Auto", smooth: "Smooth", free: "Free" };
+const shapes = ["Sharp", "Auto", "Smooth", "Free"];
 const maxPins = 60;
 
 function level([ix, iy, ox, oy]) {
@@ -16,18 +16,18 @@ function level([ix, iy, ox, oy]) {
   return [-x / length * a, -y / length * a, x / length * b, y / length * b];
 }
 
-const manual = ({ bends, handles }, i) => (bends[i] === "smooth" || bends[i] === "free") && handles[i];
+const manual = ({ bends, handles }, i) => (bends[i] === "Smooth" || bends[i] === "Free") && handles[i];
 
 function curve(config, points) {
-  const contour = through(points, config.ends === "closed", points.map((_, i) => {
-    if (config.bends[i] === "sharp") return [[0, 0], [0, 0]];
+  const contour = through(points, config.ends === "Closed", points.map((_, i) => {
+    if (config.bends[i] === "Sharp") return [[0, 0], [0, 0]];
     const own = manual(config, i);
     if (!own) return null;
-    const [ix, iy, ox, oy] = config.bends[i] === "smooth" ? level(own) : own;
+    const [ix, iy, ox, oy] = config.bends[i] === "Smooth" ? level(own) : own;
     return [[ix, iy], [ox, oy]];
   }));
   contour.knots.forEach((knot, i) => {
-    if (!["smooth", "free"].includes(config.bends[i]) || manual(config, i)) return;
+    if (!["Smooth", "Free"].includes(config.bends[i]) || manual(config, i)) return;
     for (const { side, next } of arms(contour, i)) {
       if (knot[2 + 2 * side] || knot[3 + 2 * side]) continue;
       for (const axis of [0, 1]) knot[2 + 2 * side + axis] = (contour.knots[next][axis] - knot[axis]) / 3;
@@ -58,7 +58,7 @@ function grab({ bends, selected }, contour, place, { at, from, scale }) {
     if (distance < near) near = distance, held = found;
   };
   contour.knots.forEach((knot, index) => consider(knot, { index }));
-  if (bends[selected] !== "sharp")
+  if (bends[selected] !== "Sharp")
     for (const { side } of arms(contour, selected)) consider(tip(contour.knots[selected], side), { side });
   if (near < 11) return held;
   const on = nearest(contour, from(place));
@@ -79,11 +79,11 @@ export default {
   </svg>`,
   inputs: { points: input(array(union(vector(2), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]]) },
   outputs: { path: path() },
-  config: { bends: [], handles: [], selected: 3, ends: "open", square: 100 },
+  config: { bends: [], handles: [], selected: 3, ends: "Open", square: 100 },
   view: ["selected", "square"],
   validate: {
-    bends: array(choice(...Object.keys(bends))), handles: array(union(vector(4), literal(null))),
-    selected: integer({ min: 0 }), ends: choice("open", "closed"), square: squareRule,
+    bends: array(choice(...shapes)), handles: array(union(vector(4), literal(null))),
+    selected: integer({ min: 0 }), ends: choice("Open", "Closed"), square: squareRule,
   },
   pixels: false,
   execute({ inputs: { points }, config }) {
@@ -107,14 +107,14 @@ export default {
       if (held.side !== undefined) {
         if (!moved) return {};
         const i = start.selected, set = contour.knots[i].slice(2), k = 2 * held.side, other = 2 - k;
-        const bend = start.bends[i] === "free" ? "free" : "smooth", length = hypot(set[other], set[other + 1]);
+        const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
         [set[k], set[k + 1]] = travel([set[k], set[k + 1]]);
         const pull = hypot(set[k], set[k + 1]);
-        if (bend === "smooth" && pull) {
+        if (bend === "Smooth" && pull) {
           const share = arms(contour, i).length < 2 ? 1 : length / pull;
           set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
         }
-        return { bends: replaced(event.start.bends, order[i], bend, "auto"), handles: replaced(event.start.handles, order[i], set, null) };
+        return { bends: replaced(event.start.bends, order[i], bend, "Auto"), handles: replaced(event.start.handles, order[i], set, null) };
       }
       if (held.index !== undefined) {
         const i = held.index;
@@ -122,7 +122,7 @@ export default {
       }
       if (wired) return {};
 
-      const lists = { bends: filled(start.bends, n, "auto"), handles: filled(start.handles, n, null) };
+      const lists = { bends: filled(start.bends, n, "Auto"), handles: filled(start.handles, n, null) };
       const insert = (i, point, bend, set = null) => ({
         selected: i, points: points.toSpliced(i, 0, point),
         bends: lists.bends.toSpliced(i, 0, bend), handles: lists.handles.toSpliced(i, 0, set),
@@ -130,24 +130,25 @@ export default {
       const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
       if (!on) {
         const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
-        return insert(first ? 0 : n, travel(at.from(place)), start.bends[end] === "sharp" ? "sharp" : "auto");
+        return insert(first ? 0 : n, travel(at.from(place)), start.bends[end] === "Sharp" ? "Sharp" : "Auto");
       }
       const a = on.side, b = (a + 1) % n, side = segments(contour)[a], [left, right] = split(side, on.t);
-      const fixed = i => lists.bends[i] === "sharp" || manual(start, i);
+      const fixed = i => lists.bends[i] === "Sharp" || manual(start, i);
       if (manual(start, a)) lists.handles[a] = [...contour.knots[a].slice(2, 4), left[2] - left[0], left[3] - left[1]];
       if (manual(start, b)) lists.handles[b] = [right[4] - right[6], right[5] - right[7], ...contour.knots[b].slice(4)];
       const near = held.on ? left.slice(6).map(value => settle(value, start.square / 100)) : at.from(place);
       const point = moved || !held.on ? travel(near) : near;
-      if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "auto");
-      if (straight(side)) return insert(a + 1, point, "sharp");
-      return insert(a + 1, point, "smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);
+      if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "Auto");
+      if (straight(side)) return insert(a + 1, point, "Sharp");
+      return insert(a + 1, point, "Smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);
     },
+    bend: ({ config: { bends, selected }, data }) => ({ bends: replaced(bends, selected, data, "Auto") }),
     remove({ config, connected }) {
       const { points, bends, handles, selected } = config, n = points.length;
       if (connected.includes("points") || !points[selected]) return {};
       return {
         selected: max(0, selected - 1), points: points.toSpliced(selected, 1),
-        bends: filled(bends, n, "auto").toSpliced(selected, 1), handles: filled(handles, n, null).toSpliced(selected, 1),
+        bends: filled(bends, n, "Auto").toSpliced(selected, 1), handles: filled(handles, n, null).toSpliced(selected, 1),
       };
     },
   },
@@ -157,7 +158,7 @@ export default {
     const path = context.output("path") ?? draw(own, points), contour = path.contours[0];
     const at = view({ ...paper, square: config.square }), chosen = points[selected] !== undefined;
     const inside = ([x, y]) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
-    const hands = contour && own.bends[selected] !== "sharp"
+    const hands = contour && own.bends[selected] !== "Sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
     const pins = points.map((point, i) => [at.at(point), i])
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
@@ -191,11 +192,9 @@ export default {
     const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected, axis], label, step: 10 }));
     return [
       ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
-      ui.select("bends", {
-        options: Object.keys(bends), labels: Object.values(bends), color: instruments.amber, wrap: false, index: config.selected, missing: "auto",
-      }),
+      ui.select("bends", { options: shapes, from: config.bends[config.selected] ?? "Auto", action: "bend", unused: !chosen }),
       ui.row([...place, instruments.springKeys([["remove", "Remove", wired || !chosen]], { width: 82 })]),
-      instruments.bank("ends", ["open", "closed"], { labels: ["Open", "Closed"] }),
+      ui.select("ends", { options: ["Open", "Closed"] }),
     ];
   },
 };

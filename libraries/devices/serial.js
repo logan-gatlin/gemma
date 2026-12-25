@@ -16,7 +16,7 @@ export default {
   drives: true,
   config: { device: "" },
   validate: { device: value => typeof value === "string" },
-  inputs: { send: role("optional", array(union(one, array(one)))), speed: input(number(), 9600) },
+  inputs: { value: role("optional", array(union(one, array(one)))), speed: input(number(), 9600) },
   outputs: { value: any() },
   connect({ config, watch, emit }) {
     const { device } = config;
@@ -29,17 +29,17 @@ export default {
       stop = next ? watch(next, value => emit({ value })) : undefined;
     };
   },
-  execute({ inputs: { send = null, speed }, config: { device }, arrived, drive }) {
-    if (device && speed !== null && send !== null) drive(towards(line(speed), device), spelled(send).replace(/[\r\n]+/g, " "));
+  execute({ inputs: { value = null, speed }, config: { device }, arrived, drive }) {
+    if (device && speed !== null && value !== null) drive(towards(line(speed), device), spelled(value).replace(/[\r\n]+/g, " "));
     return arrived ?? { value: null };
   },
-  display({ config, output, ports: { send, speed } }) {
-    const value = output("value") ?? null, sent = send.value ?? null;
+  display({ config, output, ports }) {
+    const value = output("value") ?? null, sent = ports.value.value ?? null;
     const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
     return [
-      ui.ports(plate(said), { input: "send", output: "value" }),
+      ui.ports(plate(said), { input: "value", output: "value" }),
       ui.number("speed", { format: "integer", min: 50, max: 4000000 }),
-      chosen(config.device, "serial", line(speed.value)),
+      chosen(config.device, "serial", line(ports.speed.value)),
     ];
   },
 };

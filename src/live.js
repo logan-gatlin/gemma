@@ -1,11 +1,9 @@
 export default (api) => {
   "use strict";
-  const { fail, freezeTree, place, program, makeReaders, useDevice } = api;
+  const { fail, freezeTree, place, viewer, makeReaders, useDevice } = api;
   let playing = false;
   const { readers, close, tell, hear, load, use, flush, reset } = makeReaders({
-    name: "live", program, awake: () => playing, blank: () => ({ fresh: false }),
-    missing: "PipeWire was not found on this computer",
-    alone: "Gemma's program for cameras and screens, gemma-live, is missing",
+    ...viewer, awake: () => playing, blank: () => ({ fresh: false }),
     broken: "This device makes the program that reads it crash",
   });
 

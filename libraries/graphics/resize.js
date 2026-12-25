@@ -1,12 +1,13 @@
 import { choice, gp, input, instruments, mediaError, texture, ui, union, vector } from "@gemma/core";
+import { remoteOf } from "./pass.js";
 import { pixels, resample, widest } from "./resample.js";
 
 const { abs, max, min, round } = Math;
-const modes = ["whole", "fill", "stretch", "keep"];
+const modes = ["Whole", "Fill", "Stretch", "Keep"];
 
 function placed([width, height], [w, h], mode, align) {
-  const by = mode === "whole" ? min(w / width, h / height) : mode === "fill" ? max(w / width, h / height) : 1;
-  const size = mode === "stretch" ? [w, h] : [width, height].map(n => max(1, round(n * by)));
+  const by = mode === "Whole" ? min(w / width, h / height) : mode === "Fill" ? max(w / width, h / height) : 1;
+  const size = mode === "Stretch" ? [w, h] : [width, height].map(n => max(1, round(n * by)));
   const room = [w - size[0], h - size[1]], side = align.map((n, i) => (1 + (i ? -1 : 1) * max(-1, min(1, n))) / 2);
   return { size, room, start: room.map((n, i) => round(n * side[i])) };
 }
@@ -15,6 +16,8 @@ export function resized(image, wanted, fit, align) {
   const old = pixels(image), { size: length, start } = placed(old, wanted, fit, align);
   return `${old}` === `${wanted}` && `${old}` === `${length}` ? image : resample(image, wanted, { start, length });
 }
+
+export const shownWhole = (image, size) => remoteOf(resized(image, size, "Whole", [0, 0]));
 
 const width = 266, height = 154, rim = 12;
 function stage(old, size, mode, align) {
@@ -37,19 +40,19 @@ export default {
   inputs: {
     image: texture(),
     size: input(union(vector(2), texture()), [1920, 1080]),
-    fit: input(choice(...modes), "whole"),
     align: input(vector(2), [0, 0]),
   },
-  when: { align: { fit: ["whole", "fill", "keep"] } },
-  validate: { size: vector(2) },
+  config: { fit: "Whole" },
+  when: { align: { fit: ["Whole", "Fill", "Keep"] } },
+  validate: { size: vector(2), fit: choice(...modes) },
   outputs: { image: texture() },
-  execute({ inputs: { image, size, fit, align } }) {
-    return [image, size, fit, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
+  execute({ inputs: { image, size, align }, config: { fit } }) {
+    return [image, size, align].includes(null) ? null : { image: resized(image, pixels(size), fit, align) };
   },
   actions: {
     move({ start, inputs, dx, dy, shift }) {
-      const { image, size, fit } = inputs;
-      if ([image, size, fit].includes(null) || !dx && !dy) return {};
+      const { image, size } = inputs, { fit } = start;
+      if ([image, size].includes(null) || !dx && !dy) return {};
       const { scale, room } = stage(pixels(image), pixels(size), fit, start.align);
       const align = [dx * width, -dy * height].map((travel, i) => {
         if (!room[i]) return start.align[i];
@@ -61,10 +64,10 @@ export default {
     },
   },
   display(context) {
-    const { ports, output } = context, image = ports.image.value, result = output("image");
-    const [size, fit, align] = ["size", "fit", "align"].map(key => instruments.sample(context, key));
-    const whole = image && size && fit && align && stage(pixels(image), pixels(size), fit, align);
-    const free = whole && fit !== "stretch" && whole.room.some(Boolean) && !ports.align.connected;
+    const { ports, output, config: { fit } } = context, image = ports.image.value, result = output("image");
+    const [size, align] = ["size", "align"].map(key => instruments.sample(context, key));
+    const whole = image && size && align && stage(pixels(image), pixels(size), fit, align);
+    const free = whole && fit !== "Stretch" && whole.room.some(Boolean) && !ports.align.connected;
     const face = instruments.picturePanel(null, {
       note: whole ? "" : "—",
       fault: result && mediaError(result),
@@ -85,7 +88,7 @@ export default {
       ui.ports(face, { input: "image", output: "image" }),
       size?.texture ? ui.ports(ui.readout(instruments.extent(size)), { input: "size" })
         : ui.vector("size", ["Width", "Height"], { step: 1, min: 1, max: widest }),
-      instruments.bank("fit", modes, { labels: ["Whole", "Fill", "Stretch", "Keep"] }),
+      ui.select("fit", { options: modes }),
       ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
     ];
   },

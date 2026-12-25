@@ -524,7 +524,7 @@ impl Bun {
             "file":scripts.program()?,
             "libraries":scripts.libraries,
             "apart":scripts.apart,
-            "programs":{"film": program("gemma-film"), "live": program("gemma-live")},
+            "programs":{"film": program("gemma-film"), "live": program("gemma-live"), "save": program("gemma")},
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,
             "prelude":prelude,
             "ui":toolkit(ui),

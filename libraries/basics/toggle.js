@@ -4,7 +4,7 @@ const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
 const joint = Math.sqrt(ball * ball - radius * radius), opening = Math.sqrt(ball * ball - seat * seat);
 
 function lever(on) {
-  const { linear } = gp, tilt = instruments.travel("value", on ? -1 : 1) * Math.PI / 4;
+  const { linear } = gp, tilt = instruments.travel("on", on ? -1 : 1) * Math.PI / 4;
   const rise = Math.cos(tilt), run = Math.sin(tilt), axis = s => c + s * run;
   const root = axis(joint), end = axis(length), ry = radius * rise;
   const top = Math.min(root, end) - ry, height = Math.abs(end - root) + 2 * ry;
@@ -64,12 +64,11 @@ export default {
   </svg>`,
   accent: "#82bfff",
   name: "Toggle",
-  config: { value: false },
-  outputs: { value: boolean() },
-  labels: { outputs: { value: "On" } },
-  execute: ({ config }) => ({ value: config.value }),
+  config: { on: false },
+  outputs: { on: boolean() },
+  execute: ({ config }) => ({ on: config.on }),
   display({ config }) {
-    return [ui.ports(ui.fixed(size, size, lever(config.value).cursor("grab").onDrag(ui.flick("value"))), { output: "value" })];
+    return [ui.ports(ui.fixed(size, size, lever(config.on).cursor("grab").onDrag(ui.flick("on"))), { output: "on" })];
   },
   description: "Switch between true and false", tags: ["logic", "toggle", "switch"],
 };

@@ -38,7 +38,7 @@ function scope(kind, hz) {
   const { mint, low, grid } = instruments;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    if (kind === null || kind !== "Noise" && hz === null) return void p.note("—");
+    if (kind !== "Noise" && hz === null) return void p.note("—");
     const points = trail(kind, lengthOf(hz)).map(point => point.split(" ").map(Number)).map(([x, y]) => `${rim + x} ${middle + y}`);
     p.line(rim, middle, width - rim, middle, grid, 1);
     p.trace("M" + points.join("L"), mint, 1.6);
@@ -53,12 +53,14 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.6 9c2.4-7.6 4.9-7.6 7.4 0s5 7.6 7.4 0"/>
   </svg>`,
-  inputs: { frequency: input(number(), 440), wave: input(choice(...kinds), "Sine") },
+  inputs: { frequency: input(number(), 440) },
+  config: { wave: "Sine" },
+  validate: { wave: choice(...kinds) },
   when: { frequency: { wave: Object.keys(waves) } },
   outputs: { sound: sound() },
-  execute({ inputs: { frequency, wave } }) {
+  execute({ inputs: { frequency }, config: { wave } }) {
     if (wave === "Noise") return { sound: createSound("noise") };
-    return wave === null || frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase(), frequency }) };
+    return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase(), frequency }) };
   },
   actions: {
     play({ start, from, dx, dy }) {
@@ -67,14 +69,14 @@ export default {
     },
   },
   display(context) {
-    const { ports } = context, [hz, wave] = ["frequency", "wave"].map(key => instruments.sample(context, key));
-    const wired = ports.frequency.connected, steady = wave !== null && wave !== "Noise";
+    const { ports, config: { wave } } = context, hz = instruments.sample(context, "frequency");
+    const wired = ports.frequency.connected, steady = wave !== "Noise";
     const keys = instruments.piano(width, new Set(steady && hz >= 1 ? [noteOf(hz)] : []), { ink: instruments[wired ? "mint" : "amber"], play: steady && !wired && ui.action("play"), idle: !steady });
     return [
       instruments.mount(ui.fixed(width, height, scope(wave, hz)), {}, { sound: middle }),
       keys,
       ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
-      instruments.bank("wave", kinds),
+      ui.select("wave", { options: kinds }),
     ];
   },
 };

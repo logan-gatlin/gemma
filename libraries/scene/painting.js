@@ -2,6 +2,7 @@ import { vectors } from "@gemma/core";
 import { draw, drawn as looks, isThere, onTheirWay } from "@gemma/graphics/pass.js";
 import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";
+import { isAmbient } from "./shapes.js";
 import { drawn, shadowsOf, sceneView } from "./shadows.js";
 import { arrange, lit } from "./things.js";
 import { once } from "./surface.js";
@@ -9,21 +10,22 @@ import { depthMatrix, scaleAt } from "./view.js";
 import { gather, measuring } from "./wgsl.js";
 
 const { cos, max, min, PI } = Math;
-const farthest = (2 - 2 ** -23) * 2 ** 127, nearest = 1e-12, brightness = 400 ** 2;
+export const farthest = (2 - 2 ** -23) * 2 ** 127;
+const nearest = 1e-12, brightness = 400 ** 2;
 
 function lampsOf(lamps, firsts, eye) {
   const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));
   lamps.forEach((lamp, i) => {
-    const { mode, toward, color, intensity, position, angle } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
+    const { toward = [0, 0, 0], color, intensity, position, cone = 360 } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
-      ...toward, Number(mode === "Ambient"), ...color.map(lit), position ? intensity * brightness : intensity,
-      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), angle ? cos(angle * PI / 360) : -1, first, count, 0,
+      ...toward, Number(isAmbient(lamp)), ...color.map(lit), position ? intensity * brightness : intensity,
+      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), cos(cone * PI / 360), first, count, 0,
     ], 16 * i);
   });
   return data;
 }
 
-function matrixOf(camera, { span: [low, high], guessed }) {
+export function matrixOf(camera, { span: [low, high], guessed }) {
   const { near, far, eye, angle } = camera;
   if (angle) return depthMatrix(camera, eye, max(near, nearest), high > far ? far : Infinity);
   const pad = low <= high ? (high - low) * (guessed ? 1 : 1e-3) + 1e-6 * high : 0, start = max(near, low - pad), end = min(far, high + pad);
@@ -33,7 +35,7 @@ function matrixOf(camera, { span: [low, high], guessed }) {
 const stored = once(numbers => Float32Array.from(numbers));
 
 const picturesOf = ({ image, environment, shader } = {}) => [image, environment, ...shader?.images.map(({ picture }) => picture) ?? []].filter(Boolean);
-function arrived(objects) {
+export function arrived(objects) {
   const waits = onTheirWay(objects.flatMap(thing => picturesOf(thing?.material)));
   if (!waits.size) return objects;
   return objects.map((thing, i) => {
@@ -43,7 +45,7 @@ function arrived(objects) {
   });
 }
 
-const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
+export const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
 export function paint(camera, size, things, lamps, shader) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth));
@@ -66,7 +68,7 @@ export function paint(camera, size, things, lamps, shader) {
   });
   const solids = scene.parts.filter(part => !part.clear);
   const maps = () => draw({
-    ...shared, images: solids.map(({ art }) => art), targets: { depth: "r32f", ids: "r32f" }, codes: [measuring], sheet: null, samples: 1,
+    ...shared, images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
     parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i, null], solid: stageOf(part, "gemmaMeasure") })),
   });

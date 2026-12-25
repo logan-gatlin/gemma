@@ -6,7 +6,7 @@ use super::{
 };
 use crate::editor::{
     controls::{Input, Target},
-    layout::{LEGEND_SIZE, VALUE_PAD},
+    layout::VALUE_PAD,
 };
 use gemma::{NodeGroup, Place};
 
@@ -159,7 +159,7 @@ impl Editor {
             .when(quiet, |s| {
                 let hint = format!("inside:{}", self.spot(&group.id));
                 let area = div().absolute().inset_0();
-                s.child(controls::full_label(area, hint, "Double-click to open"))
+                s.child(tipped(area, hint, "Double-click to open"))
             })
     }
 
@@ -290,7 +290,7 @@ impl Editor {
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(LIT)))
                 .child(symbol("back.svg", px(13.), TEXT))
-                .child(controls::full_label(
+                .child(tipped(
                     div().absolute().inset_0(),
                     "back".into(),
                     "Back (Esc)",
@@ -330,7 +330,7 @@ impl Editor {
             crumb.style().flex_shrink = Some(if depth == 0 { 0. } else { 20. });
             trail = trail.child(crumb).child(slash());
         }
-        let field = self.name_field(&Target::new(current, ""), LEGEND_SIZE, 1., cx);
+        let field = self.name_field(&Target::new(current, ""), 13., 1., cx);
         let rename = current.clone();
         let here = field.map(|field| field.w(px(180.))).unwrap_or_else(|| {
             row()

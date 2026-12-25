@@ -53,7 +53,7 @@ export default {
     const { config, ports, output } = context, { inputs, outputs, pictures, fault } = program(config.source), [lead, ...rest] = inputs;
     const main = lead?.type === "picture" ? lead.name : null, image = output("image");
     const size = instruments.sample(context, "size"), wired = ports.size.connected, first = pictures.map(({ name }) => ports[name].value).find(Boolean);
-    const strip = instruments.bank("resize", [false, true], { labels: [instruments.extent(first), "Own size"] });
+    const strip = ui.select("resize", { labels: [instruments.extent(first), "Own size"] });
     const face = () => size?.texture ? ui.readout(instruments.extent(size)) : row(context, measure);
     return [
       ui.ports(instruments.picturePanel(image, { fault: fault ?? undefined }), { ...main && { input: main }, output: "image" }),

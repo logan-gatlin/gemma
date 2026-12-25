@@ -15,7 +15,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Twirl;\ninput image: picture;\ninput turn: f32 = 180, -720 to 720 °;\ninput radius: f32 = 500, 1 to 2000 px;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let near = saturate(1 - length(p) / max(radius, 1));\n  let a = -radians(turn) * near * near;\n  let back = vec2f(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y);\n  return look(image, toPixel(center + back));\n}"
+            "source": "name Twirl;\ninput image: picture;\ninput rotation: f32 = 180, -720 to 720 °;\ninput radius: f32 = 500, 1 to 2000 px;\ninput center: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = fromMiddle(at) - center;\n  let near = saturate(1 - length(p) / max(radius, 1));\n  let a = -radians(rotation) * near * near;\n  let back = vec2f(cos(a) * p.x - sin(a) * p.y, sin(a) * p.x + cos(a) * p.y);\n  return look(image, toPixel(center + back));\n}"
           }
         }
       ],

@@ -1,0 +1,90 @@
+{
+  "main": "math",
+  "node": "Math",
+  "about": "How far two vectors point the same way: their numbers multiplied in pairs and added up. The result comes out of Total",
+  "tags": [
+    "scalar product",
+    "inner product",
+    "angle",
+    "between directions",
+    "projection",
+    "cosine",
+    "similarity",
+    "facing",
+    "vector"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "math",
+          "kind": "@gemma/math#math",
+          "config": {
+            "op": "Multiply"
+          }
+        },
+        {
+          "id": "places",
+          "kind": "@gemma/basics#number-series",
+          "config": {
+            "from": 0,
+            "to": 2,
+            "count": 3
+          }
+        },
+        {
+          "id": "item",
+          "kind": "@gemma/basics#item",
+          "config": {}
+        },
+        {
+          "id": "total",
+          "kind": "@gemma/basics#total",
+          "config": {
+            "way": "Sum"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": "math",
+            "port": "result"
+          },
+          "to": {
+            "node": "item",
+            "port": "list"
+          }
+        },
+        {
+          "from": {
+            "node": "places",
+            "port": "numbers"
+          },
+          "to": {
+            "node": "item",
+            "port": "index"
+          }
+        },
+        {
+          "from": {
+            "node": "item",
+            "port": "item"
+          },
+          "to": {
+            "node": "total",
+            "port": "list"
+          }
+        }
+      ]
+    },
+    "layout": {
+      "positions": {
+        "math": [0, 0],
+        "places": [0, 440],
+        "item": [440, 0],
+        "total": [880, 0]
+      }
+    }
+  }
+}

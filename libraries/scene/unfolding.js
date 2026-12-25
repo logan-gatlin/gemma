@@ -84,7 +84,7 @@ const blank = memo(faces => {
     if (known.unit === unit) return known;
     const grow = [unit, 0, 0, unit, 0, 0], pen = unit * max(...size) / 400 || 1;
     const large = lines => lines.map(points => points.map(p => at(grow, p)));
-    const stroke = (contours, width, dash = []) => ({ path: { contours }, stroke: { paint: ink, width, offset: 0, dash, cap: "round", join: "round" } });
+    const stroke = (contours, width, dash = []) => ({ path: { contours }, stroke: { paint: ink, width, offset: 0, dash, cap: "Round", join: "Round" } });
     const edge = large(outlines).map(points => polyline(points, true)), alike = Map.groupBy(large(folds), fold => rhythm(fold, pen)[0].toPrecision(6));
     return Object.assign(known, {
       unit, places: places.map(place => chain(grow, place)),

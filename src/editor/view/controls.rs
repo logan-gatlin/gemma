@@ -1,9 +1,7 @@
 use super::*;
 use crate::editor::controls::{ControlDrag, Entry, Field, Gesture, Input, Move, Target};
 use crate::editor::display::{Language, Page, Widget, legible};
-use crate::editor::layout::{
-    CAPTION_LINE, CONTROL_HEIGHT, GAP, LEGEND_SIZE, TIGHT_GAP, WidgetLayout, field_label,
-};
+use crate::editor::layout::WidgetLayout;
 use gpui::{ContentMask, ShapedLine};
 use std::{
     cell::{Cell, RefCell},
@@ -11,8 +9,6 @@ use std::{
     rc::Rc,
 };
 use unicode_segmentation::UnicodeSegmentation;
-
-use instruments::LEGEND;
 
 gpui::actions!(gemma, [NextField, PreviousField]);
 pub(super) const TYPING_CONTEXT: &str = "GemmaTyping";
@@ -96,31 +92,6 @@ fn drag_with_handle(
                 .bottom(inset.height),
         )
         .on_mouse_down(button, cx.listener(press))
-}
-
-fn field_row(layout: &WidgetLayout, name: Div, value: Div, height: Pixels, scale: f32) -> Div {
-    let field = row().h(height * scale).flex_none();
-    if layout.caption.is_some() {
-        column()
-            .child(
-                row()
-                    .h(layout.caption_height() * scale)
-                    .justify_center()
-                    .child(
-                        name.w_full()
-                            .line_height(px(CAPTION_LINE * scale))
-                            .whitespace_nowrap(),
-                    ),
-            )
-            .child(field.child(value))
-    } else {
-        field
-            .when_some(layout.label_width, |row, width| {
-                row.gap(px(TIGHT_GAP * scale))
-                    .child(name.w(width * scale).flex_none().truncate())
-            })
-            .child(value)
-    }
 }
 
 fn typed_line(
@@ -368,34 +339,6 @@ impl Editor {
     }
 }
 
-pub(super) fn full_label(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
-    let text = gpui::SharedString::from(text.to_owned());
-    area.id(gpui::SharedString::from(id))
-        .on_hover(|inside, window, _| {
-            if !inside {
-                window.refresh();
-            }
-        })
-        .tooltip(move |window, cx| {
-            let text = text.clone();
-            gpui_component::tooltip::Tooltip::element(move |window, _| {
-                let width = (window.viewport_size().width - px(60.)).clamp(px(64.), px(300.));
-                div().max_w(width).child(text.clone())
-            })
-            .bg(rgb(PANEL))
-            .border_color(rgb(EDGE))
-            .text_color(rgb(TEXT))
-            .text_size(px(12.))
-            .build(window, cx)
-        })
-}
-
-fn field_name(text: &str, scale: f32) -> Div {
-    label(text)
-        .text_color(rgb(LEGEND))
-        .text_size(px(LEGEND_SIZE * scale))
-}
-
 fn locked_field(element: Div, cx: &mut Context<Editor>) -> Div {
     let cover = Editor::part_of_canvas(div().absolute().inset_0(), cx);
     element.child(cover.cursor(CursorStyle::OperationNotAllowed))
@@ -455,10 +398,11 @@ impl Editor {
         }
         let display = card.display.expect("widget has a display");
         let scale = self.camera.scale();
-        let u = |n| px(n * scale);
         let config = &card.spec.config;
-        let bounds = layout.bounds;
-        let stack = || column().gap(u(GAP));
+        let bounds = Bounds::new(
+            layout.bounds.origin * scale,
+            layout.bounds.size.map(|n| n * scale),
+        );
         let driven = widget.binding().and_then(|key| display.driven.get(key));
         let content = match widget {
             Ports { widget, .. } => {
@@ -469,7 +413,6 @@ impl Editor {
                 display,
                 scale,
                 measuring: None,
-                key_rows: layout.key_rows.as_deref(),
                 armed: self
                     .controls
                     .learning
@@ -503,51 +446,12 @@ impl Editor {
                 cx,
             ),
         };
-        let label = field_label(widget);
-        let content = if let Some(label) = label {
-            let name = field_name(layout.caption.as_deref().unwrap_or(label), scale);
-            let (content, height) = if let Surface(s) = widget {
-                let size = layout.surface_bounds(Pos::default(), s).size;
-                (
-                    content.w(size.width * scale).h_full().flex_none(),
-                    size.height,
-                )
-            } else {
-                (content, px(CONTROL_HEIGHT))
-            };
-            stack().child(field_row(layout, name, content, height, scale))
-        } else {
-            content
-        };
         let interactive = !matches!(widget,Surface(s) if !s.root.interactive())
             && !matches!(widget, Row { .. } | Column { .. });
         let id = card.id.to_string();
-        let mut element = column()
-            .absolute()
-            .left(bounds.origin.x * scale)
-            .top(bounds.origin.y * scale)
-            .w(bounds.size.width * scale)
-            .h(bounds.size.height * scale)
-            .child(content.size_full().flex_none());
-        if layout.clipped_label
-            && self.drag.is_none()
-            && self.wire_source.is_none()
-            && let Some(text) = field_label(widget)
-        {
-            let width = layout.label_width.unwrap_or(bounds.size.width);
-            let area =
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w(width * scale)
-                    .h(if layout.caption.is_some() {
-                        layout.caption_height() * scale
-                    } else {
-                        u(CONTROL_HEIGHT)
-                    });
-            element = element.child(full_label(area, format!("legend:{path}"), text));
-        }
+        let placed =
+            |part: Div| super::cards::place(column(), bounds).child(part.size_full().flex_none());
+        let element = placed(content);
         if !interactive {
             return element;
         }
@@ -562,21 +466,8 @@ impl Editor {
                     }
             );
             if value.is_null() && !drawn {
-                return locked_field(
-                    column()
-                        .absolute()
-                        .left(bounds.origin.x * scale)
-                        .top(bounds.origin.y * scale)
-                        .w(bounds.size.width * scale)
-                        .h(bounds.size.height * scale)
-                        .child(
-                            instruments::readout(scale)
-                                .size_full()
-                                .justify_center()
-                                .child("—"),
-                        ),
-                    cx,
-                );
+                let unknown = instruments::readout(scale).justify_center().child("—");
+                return locked_field(placed(unknown), cx);
             }
             return locked_field(element, cx);
         }

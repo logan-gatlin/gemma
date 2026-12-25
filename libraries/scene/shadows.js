@@ -12,13 +12,14 @@ const samePlace = (a, b) => a === b || !!a && !!b && ["origin", "x", "y", "z"].e
 const sameThing = (a, b) => a === b || !!a && !!b && (a.geometry ?? a) === (b.geometry ?? b) && samePlace(a.placement, b.placement) &&
   a.material?.image === b.material?.image && a.material?.tint[3] === b.material?.tint[3];
 
+const isRound = ({ cone }) => cone > 170;
 function viewsOf(lamp, center, radius, size) {
-  const point = lamp.mode === "Point", eye = lamp.position ?? plus(center, lamp.toward, 2 * radius);
-  const far = 1.01 * (radius + hypot(...minus(center, eye))), near = far * 1e-5, reach = point ? size / (size + rim) : 1;
-  return (point ? sides : [times(lamp.toward, -1)]).map(axis => {
+  const around = isRound(lamp), eye = lamp.position ?? plus(center, lamp.toward, 2 * radius);
+  const far = 1.01 * (radius + hypot(...minus(center, eye))), near = far * 1e-5, reach = around ? size / (size + rim) : 1;
+  return (around ? sides : [times(lamp.toward, -1)]).map(axis => {
     const camera = createCamera({
-      eye, target: plus(eye, axis), up: [0, 1, 0], frame: [size, size], clip: [near, far],
-      lens: lamp.position ? "Perspective" : "Orthographic", angle: point ? 360 / PI * atan(1 / reach) : lamp.angle, height: radius * 2.01,
+      position: eye, target: plus(eye, axis), up: [0, 1, 0], frame: [size, size], clip: [near, far],
+      lens: lamp.position ? "Perspective" : "Orthographic", angle: around ? 360 / PI * atan(1 / reach) : lamp.cone, height: radius * 2.01,
     });
     return { camera, near, far, reach, pixel: (camera.angle ? 2 * tan(camera.angle * PI / 360) : camera.height) / size };
   });
@@ -32,7 +33,7 @@ export const drawn = ({ vertex, columns, width, count, instances, first, spots, 
 
 function cast(objects, { parts, things, low, high }, lamps, eye) {
   const center = plus(eye, mix(low, high, 0.5)), radius = max(0.1, hypot(...minus(high, low)) / 2);
-  const total = lamps.reduce((sum, { mode }) => sum + (mode === "Point" ? sides.length : 1), 0);
+  const total = lamps.reduce((sum, lamp) => sum + (isRound(lamp) ? sides.length : 1), 0);
   const across = ceil(sqrt(total)), size = min(total > 4 ? 1024 : 2048, 2 ** floor(log2(most / across)));
   const sheet = { width: across * size, height: ceil(total / across) * size };
   const views = lamps.flatMap(lamp => viewsOf(lamp, center, radius, size))
@@ -54,16 +55,16 @@ function castFor(objects, scene, lamps, eye) {
 }
 
 export function shadowsOf(objects, scene, lamps, eye) {
-  const casting = scene.parts.length ? lamps.filter(({ shadows, mode }) => shadows && mode !== "Ambient") : [];
+  const casting = scene.parts.length ? lamps.filter(({ shadows }) => shadows) : [];
   if (!casting.length) return { sheet: null, sights: none, firsts: new Map() };
-  const { views, shadows } = castFor(objects, scene, casting.map(({ mode, toward, position, angle }) => ({ mode, toward, position, angle })), eye);
+  const { views, shadows } = castFor(objects, scene, casting.map(({ toward, position, cone }) => ({ toward, position, cone })), eye);
   const sights = new Float32Array(new SharedArrayBuffer(112 * views.length)), firsts = new Map();
   views.forEach(({ camera, near, far, reach, pixel, area: [x, y, size] }, i) => sights.set([
     ...depthMatrix(camera, eye, near, far), ...minus(camera.eye, eye), pixel, ...camera.forward, Number(camera.angle > 0), x, y, size, reach,
   ], 28 * i));
   let first = 0;
   for (const lamp of casting) {
-    const count = lamp.mode === "Point" ? sides.length : 1;
+    const count = isRound(lamp) ? sides.length : 1;
     firsts.set(lamp, [first, count]);
     first += count;
   }

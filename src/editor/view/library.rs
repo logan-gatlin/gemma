@@ -948,7 +948,7 @@ impl Editor {
             )
             .when(!open, |s| {
                 let area = div().absolute().inset_0();
-                s.child(controls::full_label(
+                s.child(tipped(
                     area,
                     "add".into(),
                     "Library (Tab) · Replace (Shift+Tab)",

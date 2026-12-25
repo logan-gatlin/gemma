@@ -13,16 +13,18 @@ pub struct Starved {
 struct Times {
     ran: u64,
     late: u64,
+    turns: u64,
     ready: bool,
 }
 
 fn times(thread: &fs::DirEntry) -> Option<(String, Times)> {
     let read = |name| fs::read_to_string(thread.path().join(name)).ok();
     let (times, stat) = (read("schedstat")?, read("stat")?);
-    let mut times = times.split(' ').map_while(|time| time.parse().ok());
+    let mut times = times.split_whitespace().map_while(|time| time.parse().ok());
     let times = Times {
         ran: times.next()?,
         late: times.next()?,
+        turns: times.next()?,
         ready: stat.rsplit_once(") ")?.1.starts_with('R'),
     };
     Some((thread.file_name().into_string().ok()?, times))
@@ -40,7 +42,7 @@ impl Starved {
             .map_or(0, |then| (now - then).as_nanos() as u64);
         let more = threads.iter().filter_map(|(id, times)| {
             let old = self.threads.get(id)?;
-            Some(if times.ready {
+            Some(if times.ready && times.turns == old.turns {
                 passed.saturating_sub(times.ran.saturating_sub(old.ran))
             } else {
                 times.late.saturating_sub(old.late)

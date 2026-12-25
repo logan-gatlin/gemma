@@ -1,5 +1,5 @@
 use super::{
-    marks::{Dim, Line, Pen, Pose, Sheet, Stamp},
+    marks::{Dim, Line, Pen, Pose, Sheet, Stamp, Tape},
     *,
 };
 use crate::editor::surface::Drawing;
@@ -10,7 +10,7 @@ use gpui::{
     TextStyleRefinement, Visibility,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -502,8 +502,8 @@ impl<K: PartialEq> Keep<K> {
 pub(super) struct Print {
     bounds: Bounds<Pixels>,
     sheet: Sheet,
-    making: Duration,
-    painting: Cell<Duration>,
+    tape: RefCell<Option<(Tape, Pos, f32)>>,
+    cost: Cell<Duration>,
 }
 
 impl Print {
@@ -528,16 +528,22 @@ impl Print {
             sheet: Sheet::default(),
         };
         press.add(whole, None, None, 1., window)?;
-        Some(Self {
-            bounds: press.sheet.reach(),
-            sheet: press.sheet,
-            making: start.elapsed(),
-            painting: Cell::default(),
-        })
+        let print = Self::of(press.sheet);
+        print.cost.set(start.elapsed());
+        Some(print)
+    }
+
+    pub(super) fn of(sheet: Sheet) -> Self {
+        Self {
+            bounds: sheet.reach(),
+            sheet,
+            tape: RefCell::default(),
+            cost: Cell::default(),
+        }
     }
 
     pub(super) fn cost(&self) -> Duration {
-        self.making + self.painting.get()
+        self.cost.get()
     }
 
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
@@ -549,17 +555,42 @@ impl Print {
         .size_full()
     }
 
-    fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
+    pub(super) fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
         let corner = corner + pose.shift;
         let bounds = Bounds::new(
             corner + self.bounds.origin * pose.scale,
             self.bounds.size.map(|v| v * pose.scale),
         );
-        if bounds.intersects(&window.content_mask().bounds) {
-            let start = Instant::now();
-            self.sheet.paint(corner, pose, window, cx);
-            self.painting.set(start.elapsed());
+        if !bounds.intersects(&window.content_mask().bounds) {
+            return;
         }
+        let pixels = window.scale_factor();
+        let whole = |v: Pixels| {
+            let v = f32::from(v) * pixels;
+            (v - v.round()).abs() < 1e-3
+        };
+        let still = (pose.scale, pose.text, pose.glow) == (1., 1., 1.);
+        if still && whole(corner.x) && whole(corner.y) {
+            let mut kept = self.tape.borrow_mut();
+            let (tape, place, legend) = kept.get_or_insert_with(|| {
+                let start = Instant::now();
+                let outside = bounds.origin.map(|v| f32::from(-v) * pixels);
+                let place = corner + outside.map(|v| px(v.ceil().max(0.) / pixels));
+                let tape = self.sheet.record(place, pose, window, cx);
+                self.cost.set(self.cost.get() + start.elapsed());
+                (tape, place, pose.legend)
+            });
+            if *legend == pose.legend {
+                if !self
+                    .sheet
+                    .play(tape, corner - *place, corner, pose, window, cx)
+                {
+                    *kept = None;
+                }
+                return;
+            }
+        }
+        self.sheet.paint(corner, pose, window, cx);
     }
 }
 

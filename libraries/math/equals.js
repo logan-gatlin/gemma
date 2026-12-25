@@ -33,8 +33,7 @@ export default {
   name: "Equals", description: "Test whether two values match",
   tags: ["equal", "compare", "choice", "condition", "empty", "has value"],
   inputs: { a: one(), b: one() },
-  outputs: { value: boolean() },
-  labels: { outputs: { value: "Result" } },
-  execute: ({ inputs: { a, b } }) => ({ value: equalValues(a, b) }),
-  display: context => [instruments.mount(ui.fixed(width, height, lamps(context.output("value"))), { a, b }, { value: y })],
+  outputs: { result: boolean() },
+  execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),
+  display: context => [instruments.mount(ui.fixed(width, height, lamps(context.output("result"))), { a, b }, { result: y })],
 };

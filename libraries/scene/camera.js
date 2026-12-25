@@ -3,27 +3,27 @@ import { box, crop, finder, finderSize } from "./panels.js";
 import { aim, cameraFault, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
 const { ink } = instruments, { dot, minus, unit } = vectors;
-const places = ["eye", "target"], plain = { projection: lenses[0], ...optics };
+const places = ["position", "target"], plain = { projection: lenses[0], ...optics };
 const { width, height: glass } = finderSize;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, throwOf = half - 14;
-const titles = { eye: "Eye", target: "Target" }, jacks = { eye: 18, target: 18 + instruments.jack };
-const rods = { eye: heights + 18, target: heights + 48 }, grip = 28;
+const titles = { position: "Position", target: "Target" }, jacks = { position: 18, target: 18 + instruments.jack };
+const rods = { position: heights + 18, target: heights + 48 }, grip = 28;
 const closest = 0.1;
 
 
 function settingsOf(config, inputs, connected) {
   const read = key => connected.includes(key) ? inputs[key] : config[key];
-  const position = read("eye"), pose = position?.origin ? position : null;
-  const eye = pose ? pose.origin : position, up = pose ? pose.y : [0, 1, 0];
+  const given = read("position"), pose = given?.origin ? given : null;
+  const position = pose ? pose.origin : given, up = pose ? pose.y : [0, 1, 0];
   const oriented = !!pose && !connected.includes("target");
   let target = read("target");
-  if (oriented) target = minus(eye, unit(pose.z) ?? pose.z);
+  if (oriented) target = minus(position, unit(pose.z) ?? pose.z);
   const lens = connected.includes("lens") ? inputs.lens : plain;
-  return { ...lens, lens: lens?.projection, eye, target, up, oriented };
+  return { ...lens, lens: lens?.projection, position, target, up, oriented };
 }
 
 function fit(settings) {
-  const points = settings.oriented ? ["eye"] : places;
+  const points = settings.oriented ? ["position"] : places;
   return gp.roundUp(Math.max(closest, ...points.flatMap(key => (settings[key] ?? []).map(Math.abs))));
 }
 
@@ -49,17 +49,17 @@ function zoom(factor) {
 }
 
 function orbit({ start, inputs, connected, dx, dy }) {
-  if (connected.includes("eye")) return {};
-  const { eye, target, up } = settingsOf(start, inputs, connected);
+  if (connected.includes("position")) return {};
+  const { position, target, up } = settingsOf(start, inputs, connected);
   if (!target) return {};
-  const offset = minus(eye, target), distance = Math.hypot(...offset);
+  const offset = minus(position, target), distance = Math.hypot(...offset);
   if (!distance) return {};
   const { right, up: ahead } = aim([0, 0, 0], up, [0, 0, -1]);
   const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI;
   const limit = 89.5 * Math.PI / 180;
   const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2, -limit, limit);
   const flat = distance * Math.cos(height), snap = 10 ** (Math.floor(Math.log10(distance)) - 3);
-  return { eye: target.map((n, i) => {
+  return { position: target.map((n, i) => {
     const place = n + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i];
     return Number((Math.round(place / snap) * snap).toPrecision(10));
   }) };
@@ -97,7 +97,7 @@ function rider(p, x, y, key, driven) {
   draw.rect(x - 13, y - 7, 26, 14, { radius: 3, fill: carbon(driven), stroke: edging(driven), strokeWidth: 0.8, shadow: p.cast(1.6) });
   line(x - 12, y, x - 6, y, light, 1.4);
   line(x + 6, y, x + 12, y, light, 1.4);
-  if (key === "eye") draw.circle(x, y, 3.2, { stroke: light, strokeWidth: 1.4 });
+  if (key === "position") draw.circle(x, y, 3.2, { stroke: light, strokeWidth: 1.4 });
   else p.path(`M${x - 3.6} ${y}h7.2M${x} ${y - 3.6}v7.2`, light, 1.4);
 }
 
@@ -162,7 +162,7 @@ function table(settings, camera, config, connected) {
     if (!place || (settings.oriented && key === "target")) continue;
     const name = titles[key];
     handle(center[0] + px(place[0]), center[1] + px(place[2]), key, "move" + name,
-      (p, c, driven) => key === "eye" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
+      (p, c, driven) => key === "position" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
     handle(rods[key], half - px(place[1]), key, "raise" + name, (p, c, driven) => rider(p, c, c, key, driven));
   }
   [["wider", -1, true], ["closer", 1, reach > least]].forEach(([action, sign, free], i) => {
@@ -179,8 +179,8 @@ function table(settings, camera, config, connected) {
 }
 
 function readout(settings) {
-  const { eye, target } = settings;
-  const distance = eye && target ? Math.hypot(...minus(eye, target)) : null;
+  const { position, target } = settings;
+  const distance = position && target ? Math.hypot(...minus(position, target)) : null;
   const display = instruments.face(width, 34, p => {
     const { low, mint } = instruments, flat = settings.lens !== "Perspective", size = lensFault(settings) ? null : flat ? settings.height : settings.angle;
     p.well(0, 0, width, 34);
@@ -202,22 +202,21 @@ export default {
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
   inputs: ({ config }) => ({
-    eye: input(union(vector(3), transform(3)), config.eye),
+    position: input(union(vector(3), transform(3)), config.position),
     target: input(vector(3), config.target),
     lens: role("override", lensShape),
   }),
   config: { ...stand, reach: 1000 },
   view: ["reach"],
-  validate: { eye: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
+  validate: { position: vector(3), target: vector(3), reach: n => Number.isFinite(n) && n > 0 },
   outputs: { camera: cameraShape },
-  labels: { inputs: { eye: "Position" } },
   execute({ inputs, config, connected }) {
     const camera = createCamera(settingsOf(config, inputs, connected));
     return camera && { camera };
   },
   actions: {
     orbit,
-    moveEye: slide("eye", [0, 2]), raiseEye: slide("eye", [1]),
+    movePosition: slide("position", [0, 2]), raisePosition: slide("position", [1]),
     moveTarget: slide("target", [0, 2]), raiseTarget: slide("target", [1]),
     wider: zoom(1.5), closer: zoom(1 / 3),
   },
@@ -236,7 +235,7 @@ export default {
       if (plumb) p.line(...plumb[0], ...plumb[1], instruments.amber + "90", 1.2);
       p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, instruments.amber, 1.6);
     });
-    const turned = connected.includes("eye");
+    const turned = connected.includes("position");
     if (turned || !camera) view.cursor("OperationNotAllowed").onPress(ui.action("orbit"));
     else view.cursor("grab").onDrag(ui.action("orbit"));
 

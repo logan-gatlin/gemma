@@ -8,7 +8,7 @@ const film = ({ ports: { value }, output }) => instruments.face(width, height, p
   let tear = "";
   for (let dash = 15; dash < height - 15; dash += 5) tear += `M${width / 2} ${dash}v2.4`;
   p.path(tear, "#a39d89", 1);
-  for (const [x, frame] of [[12, value.value], [116, output("value")]])
+  for (const [x, frame] of [[12, value.value], [116, output("previous")]])
     p.value(frame, { x, y, width: 80, size: 20, color: "#2b2822", shape: value.shape });
   p.lip(0, 0, width, height, { ends: 14 });
 });
@@ -23,11 +23,10 @@ export default {
   tags: ["last", "before", "earlier", "old", "past", "history", "memory", "change", "difference", "delta"],
   stateful: true,
   inputs: { value: any() },
-  outputs: ({ shapes }) => ({ value: shapes.value }),
-  labels: { outputs: { value: "Previous" } },
+  outputs: ({ shapes }) => ({ previous: shapes.value }),
   execute({ previous, changed, rest }) {
     rest();
-    return { value: changed("value") ? previous.inputs.value : previous?.outputs.value ?? null };
+    return { previous: changed("value") ? previous.inputs.value : previous?.outputs.previous ?? null };
   },
-  display: context => [instruments.mount(ui.fixed(width, height, film(context)), { value: y }, { value: y })],
+  display: context => [instruments.mount(ui.fixed(width, height, film(context)), { value: y }, { previous: y })],
 };

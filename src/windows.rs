@@ -1,5 +1,23 @@
 #[cfg(target_os = "linux")]
 mod desk;
+#[cfg(target_os = "linux")]
+mod direct;
+#[cfg(not(target_os = "linux"))]
+mod direct {
+    use super::pages::Map;
+    use std::{fs::File, sync::Arc};
+
+    pub fn open(
+        _: &wgpu::Adapter,
+        _: &wgpu::DeviceDescriptor,
+    ) -> Option<(wgpu::Device, wgpu::Queue)> {
+        None
+    }
+
+    pub fn lend(_: &wgpu::Device, _: &Arc<Map>, _: &File) -> Option<wgpu::Buffer> {
+        None
+    }
+}
 mod pages;
 mod paint;
 
@@ -18,6 +36,7 @@ use std::{
 use winit::platform::wayland::{ActiveEventLoopExtWayland, WindowAttributesWayland};
 use winit::{
     application::ApplicationHandler,
+    dpi::PhysicalPosition,
     event::{ButtonSource, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key, NamedKey},
@@ -27,7 +46,6 @@ use winit::{
 
 const LOOK: Duration = Duration::from_secs(1);
 const REST: Duration = Duration::from_secs(2);
-const TWICE: Duration = Duration::from_millis(400);
 
 pub type Place = [f64; 4];
 pub type Wanted = BTreeMap<String, Option<PathBuf>>;
@@ -60,6 +78,11 @@ pub enum Word {
         height: u32,
     },
     Missed(String),
+    Pointed {
+        at: [f64; 2],
+        size: [f64; 2],
+        pressed: bool,
+    },
     Closed(String),
     Escaped(String),
 }
@@ -125,11 +148,37 @@ struct Shown {
     window: Arc<dyn Window>,
     link: Arc<Link>,
     rests: Option<Instant>,
-    pressed: Option<Instant>,
+    pointer: [f64; 2],
+    pressed: bool,
+}
+
+impl Shown {
+    fn point(&mut self, to: PhysicalPosition<f64>, pressed: bool) {
+        (self.pointer, self.pressed) = ([to.x, to.y], pressed);
+        let room = self.window.surface_size();
+        let room = [room.width, room.height].map(f64::from);
+        let picture = *self
+            .link
+            .picture
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let (at, size) = placed(self.pointer, room, picture);
+        say(&Word::Pointed { at, size, pressed });
+    }
+}
+
+fn placed([x, y]: [f64; 2], room: [f64; 2], picture: Option<[f64; 2]>) -> ([f64; 2], [f64; 2]) {
+    let size = picture.unwrap_or(room);
+    let scale = (room[0] / size[0]).min(room[1] / size[1]);
+    let at = [x - room[0] / 2., room[1] / 2. - y];
+    (at.map(|n| n / scale), size)
 }
 
 impl Drop for Shown {
     fn drop(&mut self) {
+        if self.pressed {
+            self.point(self.pointer.into(), false);
+        }
         self.awake = None;
         self.link.closed.store(true, Relaxed);
     }
@@ -274,6 +323,7 @@ impl Windows {
         }
         let window: Arc<dyn Window> = events.create_window(look)?.into();
         window.set_cursor_visible(false);
+        window.focus_window();
         let gpu = match &self.gpu {
             Some(gpu) => gpu.clone(),
             None => Arc::new(Gpu::new(events.owned_display_handle(), window.clone())?),
@@ -292,7 +342,8 @@ impl Windows {
             window,
             link,
             rests: None,
-            pressed: None,
+            pointer: [0., 0.],
+            pressed: false,
         };
         self.shown.insert(monitor, shown);
         Ok(())
@@ -344,7 +395,12 @@ impl ApplicationHandler for Windows {
             {
                 Word::Escaped
             }
-            WindowEvent::PointerMoved { .. } => {
+            WindowEvent::PointerMoved {
+                position,
+                primary: true,
+                ..
+            } => {
+                shown.point(position, shown.pressed);
                 if shown.rests.is_none() {
                     shown.window.set_cursor_visible(true);
                 }
@@ -352,16 +408,18 @@ impl ApplicationHandler for Windows {
                 return;
             }
             WindowEvent::PointerButton {
-                state: ElementState::Pressed,
+                state,
+                position,
+                primary: true,
                 button: ButtonSource::Mouse(MouseButton::Left) | ButtonSource::Touch { .. },
                 ..
             } => {
-                shown.window.focus_window();
-                let before = shown.pressed.replace(Instant::now());
-                if before.is_none_or(|before| before.elapsed() >= TWICE) {
-                    return;
+                let pressed = state == ElementState::Pressed;
+                if pressed {
+                    shown.window.focus_window();
                 }
-                Word::Closed
+                shown.point(position, pressed);
+                return;
             }
             WindowEvent::RedrawRequested => {
                 shown.link.uncovered.store(true, Relaxed);
@@ -372,6 +430,20 @@ impl ApplicationHandler for Windows {
         let monitor = monitor.clone();
         self.close(monitor, word);
     }
+}
+
+#[test]
+fn the_mouse_counts_in_pixels_of_the_picture() {
+    let room = [1920., 1080.];
+    assert_eq!(
+        placed([0., 0.], room, None),
+        ([-960., 540.], [1920., 1080.])
+    );
+    let square = Some([540., 540.]);
+    assert_eq!(
+        placed([1500., 1080.], room, square),
+        ([270., -270.], [540., 540.])
+    );
 }
 
 #[test]

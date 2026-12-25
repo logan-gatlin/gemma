@@ -27,20 +27,8 @@ fn card(title: &str, widgets: Value) -> CardLayout {
     CardLayout::measured(&spec, &widgets, title, &width)
 }
 
-fn wide(label: &str, width: usize) -> Value {
-    json!({"type":"surface", "width":width, "height":28, "grow":true, "label":label, "root":{}})
-}
-
-fn field(label: &str) -> Value {
-    wide(label, 212)
-}
-
-fn bank(labels: &[&str], label: &str, width: usize) -> Value {
-    json!({
-        "type":"surface", "width":width, "height":34, "grow":true, "label":label,
-        "keys":{"labels":labels,"gap":1,"inset":2},
-        "root":{"children":vec![json!({});labels.len()]}
-    })
+fn field() -> Value {
+    json!({"type":"surface", "width":212, "height":28, "grow":true, "root":{}})
 }
 
 #[test]
@@ -61,66 +49,8 @@ fn titles_reserve_their_ink_and_fixed_faces_keep_their_center() {
 }
 
 #[test]
-fn a_bank_reserves_the_longest_caption_at_both_sides_of_a_wrap() {
-    let labels = ["iii", "WWWWW", "iii", "iii", "iii", "iii", "iii"];
-    let minimum = f32::from(width("WWWWW", Type::Key)) as usize + 16;
-    let full = minimum * labels.len() + labels.len() - 1 + 4;
-    let mut previous = f32::MAX;
-    for room in 116..=full + 5 {
-        let card = card(
-            "",
-            json!([bank(&labels, "", room), {"type":"surface","width":116,"height":28,"grow":true,"root":{}}]),
-        );
-        let item = &card.widgets[0];
-        let total = f32::from(item.bounds.size.height);
-        assert!(total <= previous, "more room must never add rows at {room}");
-        previous = total;
-        assert_eq!(total == 34., room >= full);
-        assert!(card.widgets[1].bounds.top() > item.bounds.bottom());
-        if let Some(keys) = &item.key_rows {
-            let mut seen = Vec::new();
-            let mut size: Option<f32> = None;
-            for bed in keys.beds() {
-                seen.extend(bed.keys);
-                let button =
-                    (f32::from(bed.width) - 4. - (bed.columns - 1) as f32) / bed.columns as f32;
-                assert!((button - *size.get_or_insert(button)).abs() < 0.001);
-                assert!(button >= minimum as f32 - 0.001);
-                assert!(bed.width <= item.bounds.size.width + px(0.001));
-            }
-            assert_eq!(seen, (0..labels.len()).collect::<Vec<_>>());
-        }
-    }
-}
-
-#[test]
-fn form_controls_use_one_edge_without_starving_a_narrow_cell() {
-    let sheet = card(
-        "",
-        json!([
-            field("Rate"),
-            bank(&["Wet","Dry","Both"], "Blend", 212),
-            wide("Sync", 260),
-            {"type":"row","children":[wide("A", 76), wide("B", 76)]},
-            field("WWWWWW")
-        ]),
-    );
-    let widgets = &sheet.widgets;
-    let a = &widgets[3].children[0];
-    for cell in &widgets[..3] {
-        assert_eq!(
-            cell.bounds.left() + cell.value_left(),
-            widgets[3].bounds.left() + a.value_left()
-        );
-    }
-    assert!(a.value_width() >= px(76.));
-    assert!(widgets[4].caption.is_some());
-    assert_eq!(widgets[4].value_width(), widgets[4].bounds.size.width);
-}
-
-#[test]
 fn empty_groups_cost_no_space_and_sections_are_further_apart_than_peers() {
-    let field = field("");
+    let field = field();
     let blank = json!({"type":"row","children":[{"type":"column","children":[]}]});
     let plain = card("", json!([field, field]));
     let padded = card("", json!([blank, field, blank, field, blank]));
@@ -147,9 +77,9 @@ fn narrow_contacts_keep_their_own_jacks_and_only_request_needed_clearance() {
         let dot = json!({"type":"surface","width":32,"height":h,"root":{}});
         let widgets: Vec<Widget> = serde_json::from_value(json!([
             {"type":"column","gap":0,"children":[
-                {"type":"ports","input":"i","at":0.8,"widget":dot},
-                {"type":"ports","output":"k","widget":dot},
-                {"type":"ports","input":"j","at":0.2,"widget":dot},
+                {"type":"ports","ends":[{"input":"i","at":0.8}],"widget":dot},
+                {"type":"ports","ends":[{"output":"k"}],"widget":dot},
+                {"type":"ports","ends":[{"input":"j","at":0.2}],"widget":dot},
             ]}
         ]))
         .unwrap();
@@ -181,8 +111,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
           outputs:{d:number()},
           display:()=>[
             ui.row([ui.number("a"), ui.number("b")]),
-            ui.ports(ui.column([ui.field(gp.div(), {
-              label:"The accumulated duration of the active interval"})]), {output:"d"})
+            ui.ports(ui.column([ui.field(gp.div())]), {output:"d"})
           ]
         }
     "#,
@@ -200,33 +129,8 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
         let center = pair.bounds.top() + item.bounds.bottom() - px(CONTROL_HEIGHT * 0.5);
         assert_eq!(card.ports.offset(true, i).y, center);
     }
-    let long = &card.widgets[1].children[0];
-    let label = long.caption.as_ref().unwrap();
-    assert!(label.lines().count() > 1);
-    assert_eq!(
-        label.replace('\n', " "),
-        "The accumulated duration of the active interval"
-    );
-    for line in label.lines() {
-        assert!(width(line, Type::Legend) <= long.bounds.size.width);
-    }
     let center = card.widgets[1].bounds.bottom() - px(CONTROL_HEIGHT * 0.5);
     assert_eq!(card.ports.offset(false, 0).y, center);
-}
-
-#[test]
-fn changing_a_sample_or_a_key_color_keeps_the_card_but_changing_a_caption_remeasures_it() {
-    let widget = |v: Value| serde_json::from_value::<Widget>(v).unwrap();
-    let selector = bank(&["Short", "Longer"], "Mode", 212);
-    let mut current = selector.clone();
-    current["root"]["children"][1]["text"] = json!("selected");
-    let original = widget(selector);
-    assert!(original.same_layout(&widget(current.clone())));
-    current["label"] = json!("Operation");
-    assert!(!original.same_layout(&widget(current.clone())));
-    current["label"] = json!("Mode");
-    current["keys"]["labels"][0] = json!("Different");
-    assert!(!original.same_layout(&widget(current)));
 }
 
 #[tokio::test]
@@ -279,21 +183,6 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
 }
 
 #[test]
-fn wrapped_captions_use_the_second_line_without_stranding_the_last_word() {
-    let label = "Time before the next sample is accepted";
-    let form = card("", json!([field(label)]));
-    let field = &form.widgets[0];
-    let caption = field.caption.as_ref().unwrap();
-    let (first, second) = caption.split_once('\n').unwrap();
-    assert_eq!(format!("{first} {second}"), label);
-    assert!(!second.contains('\n'));
-    let a = width(first, Type::Legend);
-    let b = width(second, Type::Legend);
-    assert!(a.max(b) <= field.bounds.size.width);
-    assert!((a - b).abs() <= width("accepted", Type::Legend));
-}
-
-#[test]
 fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
     use unicode_segmentation::UnicodeSegmentation;
     let advance = |s: &str| px(s.graphemes(true).count() as f32);
@@ -305,46 +194,6 @@ fn clipped_text_keeps_graphemes_intact_and_marks_the_omission() {
         "Filter output…"
     );
     let long = "W".repeat(120);
-    let form = card(&long, json!([field(&long)]));
-    for short in [form.short_title.as_ref(), form.widgets[0].caption.as_ref()] {
-        assert!(short.unwrap().ends_with('…'));
-    }
-    assert_eq!(form.widgets[0].caption.as_ref().unwrap().lines().count(), 3);
-    assert!(form.widgets[0].clipped_label);
-}
-
-#[test]
-fn a_long_choice_cannot_make_a_card_unbounded_or_hide_a_distinguishing_suffix() {
-    let start = "group ".repeat(40);
-    let labels = [format!("{start}north"), format!("{start}south")];
-    let result = card("", json!([bank(&[&labels[0], &labels[1]], "Mode", 212)]));
-    let item = &result.widgets[0];
-    assert!(item.value_width() <= px(MAX_CAPTION));
-    let keys = item.key_rows.as_ref().unwrap();
-    for (label, end) in labels.iter().zip(["north", "south"]) {
-        let short = &keys.short_labels[label];
-        assert!(short.starts_with("group"));
-        assert!(short.contains('…'));
-        assert!(short.ends_with(end));
-        assert!(width(short, Type::Key) + px(20.) <= item.value_width());
-    }
-    let wide = card("", json!([bank(&[&labels[0], &labels[1]], "", 5000)]));
-    assert!(wide.widgets[0].key_rows.is_none());
-}
-
-#[test]
-fn a_choice_keeps_the_part_that_distinguishes_it_from_its_neighbors() {
-    let labels = ["North", "South", "West"].map(|place| format!(
-        "Shared library of filters and signal processors in rack {place} connected to the same output bus for every channel"
-    ));
-    let layout = card(
-        "",
-        json!([bank(&labels.each_ref().map(String::as_str), "", 212)]),
-    );
-    let keys = layout.widgets[0].key_rows.as_ref().unwrap();
-    for (label, place) in labels.iter().zip(["North", "South", "West"]) {
-        let caption = &keys.short_labels[label];
-        assert!(caption.contains(place), "{caption}");
-        assert!(width(caption, Type::Key) + px(20.) <= layout.widgets[0].value_width());
-    }
+    let form = card(&long, json!([field()]));
+    assert!(form.short_title.unwrap().ends_with('…'));
 }

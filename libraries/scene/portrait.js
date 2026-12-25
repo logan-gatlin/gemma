@@ -50,10 +50,10 @@ export function portrait(things, view, options) {
   if (!box?.every(([low]) => low < Infinity)) return null;
   const eye = orbit(view), frame = frameOf(box, eye, room), { center, half, scale } = frame, reach = 2 * hypot(...half) || 1;
   const camera = createCamera({
-    eye: plus(center, eye.toward, reach), target: center, up: eye.up, lens: "Orthographic", height: room.height / scale, frame: [room.width, room.height], clip: [reach * 1e-3, 2 * reach],
+    position: plus(center, eye.toward, reach), target: center, up: eye.up, lens: "Orthographic", height: room.height / scale, frame: [room.width, room.height], clip: [reach * 1e-3, 2 * reach],
   });
   const [a, b, c] = light, toward = plus(plus(times(eye.right, a), eye.up, b), eye.toward, c);
-  const lamps = [{ mode: "Directional", toward, color: [1, 1, 1], intensity: 0.75 }, { mode: "Ambient", toward: [0, 0, 0], color: [1, 1, 1], intensity: 0.2 }];
+  const lamps = [{ toward, color: [1, 1, 1], intensity: 0.75 }, { color: [1, 1, 1], intensity: 0.2 }];
   const size = { width: room.width * sharp, height: room.height * sharp };
   const { image } = paint(camera, size, things.map(thing => seen(thing, scale)), lamps, standard);
   return { picture: image, view, ...frame };

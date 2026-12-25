@@ -20,32 +20,7 @@ pub struct Surface {
     #[serde(default)]
     pub unused: bool,
     pub binding: Option<String>,
-    pub keys: Option<KeyBank>,
-    pub label: Option<String>,
     pub root: Arc<Primitive>,
-}
-
-#[derive(Clone, Deserialize, PartialEq)]
-pub struct KeyBank {
-    pub labels: Vec<String>,
-    pub inset: u16,
-    pub gap: u16,
-}
-
-impl Surface {
-    pub fn key_bank(&self) -> Option<&KeyBank> {
-        self.keys.as_ref().filter(|keys| {
-            self.grow
-                && !keys.labels.is_empty()
-                && keys.labels.len() == self.root.children.len()
-                && f32::from(keys.inset) * 2. < self.height
-                && self.root.press.is_none()
-                && self.root.right_press.is_none()
-                && self.root.drag.is_none()
-                && self.root.edit.is_none()
-                && !self.root.has_anchors()
-        })
-    }
 }
 
 fn dimension<'de, D: Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -147,7 +122,7 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    fn same_place(&self, other: &Self) -> bool {
+    pub fn same_place(&self, other: &Self) -> bool {
         self.input == other.input && self.output == other.output && self.at == other.at
     }
 }
@@ -183,6 +158,10 @@ pub enum Press {
     },
     Folder {
         binding: String,
+    },
+    Target {
+        binding: String,
+        endings: Vec<String>,
     },
     Remove {
         input: String,
@@ -223,6 +202,7 @@ impl Press {
             | Self::Device { binding, .. }
             | Self::Window { binding, .. }
             | Self::Folder { binding }
+            | Self::Target { binding, .. }
             | Self::File { binding, .. } => Some(binding),
             Self::Action { .. } | Self::Open { .. } | Self::Remove { .. } => None,
         }

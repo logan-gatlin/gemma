@@ -6,11 +6,11 @@ import { tape, trim } from "./tape.js";
 
 const { abs, max, min } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", keys = ["start", "end", "offset"];
-const orders = { turn: "In turn", together: "Together" };
-const cut = (path, { start, end, offset }, contours) => trim(path, { start, end, offset, together: contours === "together" });
+const orders = ["In turn", "Together"];
+const cut = (path, { start, end, offset }, contours) => trim(path, { start, end, offset, together: contours === "Together" });
 
 function railOf(path, contours) {
-  const line = contours === "together" && path.contours.length > 1
+  const line = contours === "Together" && path.contours.length > 1
     ? path.contours.map(contour => tape({ contours: [contour] })).reduce((a, b) => b.length > a.length ? b : a) : tape(path);
   return line.length > 0 && Number.isFinite(line.length) ? line : null;
 }
@@ -32,9 +32,9 @@ export default {
   </svg>`,
   inputs: { path: path(), start: input(number(), 0), end: input(number(), 1), offset: input(number(), 0) },
   outputs: { path: path() },
-  config: { contours: "turn", square: 100 },
+  config: { contours: "In turn", square: 100 },
   view: ["square"],
-  validate: { contours: choice(...Object.keys(orders)), square: squareRule },
+  validate: { contours: choice(...orders), square: squareRule },
   pixels: false,
   execute({ inputs, config }) {
     if (Object.values(inputs).includes(null)) return null;
@@ -94,9 +94,7 @@ export default {
       ui.number("start", share),
       ui.number("end", share),
       ui.number("offset", { format: "percentage" }),
-      ui.select("contours", {
-        options: Object.keys(orders), labels: Object.values(orders), label: "Contours", color: instruments.amber, wrap: false,
-      }),
+      ui.select("contours", { options: orders, label: "Contours" }),
     ];
   },
 };

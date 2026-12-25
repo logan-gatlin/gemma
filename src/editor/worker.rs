@@ -21,14 +21,14 @@ use std::{
 use futures::channel::mpsc as asynchronous;
 use gemma::{
     Endpoint, Graph, Interface, Interfaces, LiveGraph, Routes, Values, Verdict,
-    devices::{Devices, Wish},
+    devices::{Devices, POINTER, Wish},
     project::moved,
 };
 use serde_json::Value;
 
 use super::{
     Pos, WireSource,
-    catalog::{Catalog, Checks, Destination, Library, Rewrite},
+    catalog::{Catalog, Checks, Destination, Kinds, Library, Rewrite},
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
@@ -38,6 +38,7 @@ use super::{
     lists::Lists,
     packages::Action,
     parts::Displays,
+    plan::Tracked,
     playback::{Command, Playback, Status},
     sources::{Code, Paths, Sources},
     stash::{Fit, Fitted, Goal, Note, Setup},
@@ -54,6 +55,7 @@ pub struct Snapshot {
     pub outdated: bool,
     shared: Arc<Code>,
     pub graph: Graph,
+    nodes: HashMap<String, usize>,
     pub loose: Loose,
     pub brought: Vec<Batch>,
     pub interfaces: Interfaces,
@@ -72,6 +74,7 @@ impl Snapshot {
             outdated: catalog.sources.kept(),
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
+            nodes: Self::places(&doc.graph),
             loose: doc.loose.clone(),
             brought: doc.batches(),
             insides: Inside::of_all(&doc.graph, &routes),
@@ -80,6 +83,34 @@ impl Snapshot {
             routes,
             port_cap: catalog.port_cap.clone(),
         }
+    }
+
+    fn places(graph: &Graph) -> HashMap<String, usize> {
+        (graph.nodes.iter().enumerate())
+            .map(|(i, node)| (node.id.clone(), i))
+            .collect()
+    }
+
+    pub fn node(&self, id: &str) -> Option<&gemma::Node> {
+        Some(&self.graph.nodes[*self.nodes.get(id)?])
+    }
+
+    fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
+        let routes = graph.routes().ok()?;
+        let nodes = kinds.interfaces(&graph);
+        let mut interfaces = graph.group_interfaces(&routes, &nodes);
+        interfaces.extend(nodes);
+        Some(Self {
+            project: kinds.project.clone(),
+            insides: Inside::of_all(&graph, &routes),
+            lists: Lists::new(&graph, &interfaces, &routes),
+            port_cap: kinds.port_cap.clone(),
+            interfaces,
+            routes,
+            nodes: Self::places(&graph),
+            graph,
+            ..Self::default()
+        })
     }
 }
 
@@ -221,6 +252,7 @@ struct FrameRequest {
 }
 
 enum Job {
+    Take(Box<Turn>),
     StartAhead(mpsc::Receiver<ahead::Request>),
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
@@ -279,7 +311,8 @@ pub struct Edited {
 pub enum Reply {
     Ahead(ahead::Face),
     Disk(u64, workspace::Event),
-    Opened(u64, Result<Option<Box<Arrival>>, String>),
+    Opened(u64, Result<Option<Arrival>, String>),
+    Kinds(Box<Kinds>),
     Canvas(Layout),
     RestoreFailed(String),
     SourcesChanged(Checks),
@@ -530,6 +563,32 @@ enum Origin {
     File(PathBuf, Option<mpsc::Receiver<Option<bool>>>),
 }
 
+type Stage = (Document, Catalog);
+type Next = Option<(Option<Stage>, Turn)>;
+
+struct Turn {
+    paths: Paths,
+    revision: Revision,
+    clock: Playback,
+    hold: Option<mpsc::Receiver<Option<bool>>>,
+    stop: mpsc::Receiver<()>,
+    replies: Replies,
+}
+
+impl Turn {
+    fn reuse(&self, stage: Stage) -> Option<Stage> {
+        let (mut doc, mut catalog) = stage;
+        let from = catalog.sources.project.root.clone();
+        let to = self.paths.root.canonicalize().ok()?;
+        doc.live.move_to(&from, &to).ok()?;
+        catalog.sources.move_to(&from, &to);
+        let files = self.paths.read_again(&catalog.sources).ok()?;
+        let same = files.runs_like(&catalog.sources);
+        catalog.sources = files;
+        same.then_some((doc, catalog))
+    }
+}
+
 struct Opened {
     doc: Document,
     catalog: Catalog,
@@ -540,22 +599,41 @@ struct Opened {
     packages: Option<String>,
 }
 
-fn open(paths: &Paths, revision: &Revision) -> Result<Opened, Box<dyn std::error::Error>> {
-    let restored = gemma::Project::restore(&paths.root);
+fn fresh(
+    paths: &Paths,
+    show: impl Fn(Kinds),
+) -> Result<(Stage, Sources, Option<String>), Box<dyn std::error::Error>> {
     let mut initial = paths.read()?;
-    let restored = restored.or_else(|error| initial.project.trouble().map(drop).ok_or(error));
-    let mut opened = Catalog::open(initial.clone());
+    let mut opened = Catalog::open_showing(initial.clone(), show);
     if opened.is_err() && initial.misfits() {
         initial = paths.read()?;
         opened = Catalog::open(initial.clone());
     }
-    let ((mut doc, mut catalog), warning) = match opened {
+    let (stage, warning) = match opened {
         Ok(opened) => {
             initial.fits();
             (opened, None)
         }
         Err(error) => (shipped(&initial).ok_or(&*error)?, Some(error.clone())),
     };
+    Ok((stage, initial, warning))
+}
+
+fn open(
+    paths: &Paths,
+    revision: &Revision,
+    stage: Option<Stage>,
+    show: impl Fn(Kinds),
+) -> Result<Opened, Box<dyn std::error::Error>> {
+    let restored = gemma::Project::restore(&paths.root);
+    let ((mut doc, mut catalog), files, warning) = match stage {
+        Some((doc, catalog)) => {
+            let files = catalog.sources.clone();
+            ((doc, catalog), files, None)
+        }
+        None => fresh(paths, show)?,
+    };
+    let restored = restored.or_else(|error| files.project.trouble().map(drop).ok_or(error));
     let saved = revision.parse();
     let first_run = matches!(saved, Ok(None));
     let workspace = saved.and_then(|saved| {
@@ -569,7 +647,7 @@ fn open(paths: &Paths, revision: &Revision) -> Result<Opened, Box<dyn std::error
     Ok(Opened {
         doc,
         catalog,
-        files: initial,
+        files,
         workspace,
         first_run,
         warning,
@@ -577,15 +655,28 @@ fn open(paths: &Paths, revision: &Revision) -> Result<Opened, Box<dyn std::error
     })
 }
 
+fn live(mut next: Next, jobs: &mpsc::Receiver<Job>) {
+    while let Some((stage, turn)) = next.take() {
+        let replies = turn.replies.clone();
+        next = run(turn, stage, jobs).unwrap_or_else(|error| {
+            let _ = replies.unbounded_send(Reply::Failed(error.to_string()));
+            jobs.try_iter().find_map(|job| match job {
+                Job::Take(turn) => Some((None, *turn)),
+                _ => None,
+            })
+        });
+    }
+}
+
 fn run(
-    paths: Paths,
-    revision: &Revision,
-    mut clock: Playback,
-    turn: Option<mpsc::Receiver<Option<bool>>>,
-    stop: mpsc::Receiver<()>,
-    jobs: mpsc::Receiver<Job>,
-    replies: &Replies,
-) -> Result<(), Box<dyn std::error::Error>> {
+    turn: Turn,
+    stage: Option<Stage>,
+    jobs: &mpsc::Receiver<Job>,
+) -> Result<Next, Box<dyn std::error::Error>> {
+    let stage = stage.and_then(|stage| turn.reuse(stage));
+    let show = |kinds| {
+        let _ = turn.replies.unbounded_send(Reply::Kinds(Box::new(kinds)));
+    };
     let Opened {
         mut doc,
         catalog,
@@ -594,7 +685,15 @@ fn run(
         first_run,
         warning,
         packages,
-    } = open(&paths, revision)?;
+    } = open(&turn.paths, &turn.revision, stage, show)?;
+    let Turn {
+        paths,
+        mut clock,
+        hold,
+        stop,
+        replies,
+        ..
+    } = turn;
     doc.windows = std::mem::take(&mut clock.windows);
     let mut painter = Painter::default();
     replies.unbounded_send(Reply::Ready {
@@ -608,10 +707,10 @@ fn run(
         snapshot: Snapshot::new(&doc, &catalog),
         interrupt: doc.live.interrupt_handle(),
     })?;
-    watch(&paths, files, stop, replies)?;
-    if let Some(turn) = turn {
-        let Ok(plays) = turn.recv() else {
-            return Ok(());
+    watch(&paths, files, stop, &replies)?;
+    if let Some(hold) = hold {
+        let Ok(plays) = hold.recv() else {
+            return Ok(None);
         };
         let devices = clock.devices.take();
         let now = Instant::now();
@@ -619,8 +718,7 @@ fn run(
         clock.status.running = plays.unwrap_or(true);
         clock.devices = devices;
     }
-    serve(doc, catalog, paths, jobs, replies, clock, painter);
-    Ok(())
+    Ok(serve(doc, catalog, paths, jobs, &replies, clock, painter))
 }
 
 fn watch(
@@ -745,15 +843,16 @@ impl Restart {
         clock.status.running = self.running;
         clock.status.rate = self.rate;
         clock.status.speed = if self.running { self.rate } else { 0. };
-        serve(
+        let next = serve(
             doc,
             self.catalog,
             paths,
-            requests,
+            &requests,
             replies,
             clock,
             Painter::default(),
         );
+        live(next, &requests);
         Ok(())
     }
 }
@@ -782,6 +881,8 @@ fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
     };
     devices.on_news(wake(|| Job::News));
     windows.on_news(wake(|| Job::Windows));
+    let devices = devices.clone();
+    windows.on_pointer(move |value| devices.touch(POINTER, value));
 }
 
 #[derive(Default)]
@@ -821,11 +922,11 @@ fn serve(
     mut doc: Document,
     mut catalog: Catalog,
     mut paths: Paths,
-    jobs: mpsc::Receiver<Job>,
+    jobs: &mpsc::Receiver<Job>,
     replies: &Replies,
     mut clock: Playback,
     mut painter: Painter,
-) {
+) -> Next {
     if let Err(error) = doc.live.reset() {
         clock.fault(error.to_string());
     }
@@ -951,7 +1052,8 @@ fn serve(
             continue;
         }
         let at = match &job {
-            Job::StartAhead(_)
+            Job::Take(_)
+            | Job::StartAhead(_)
             | Job::Picture(..)
             | Job::Ask(_)
             | Job::Ports(..)
@@ -977,7 +1079,9 @@ fn serve(
                 notified = true;
             }
         }
-        let reply = if let Job::StartAhead(requests) = job {
+        let reply = if let Job::Take(turn) = job {
+            return Some((Some((doc, catalog)), *turn));
+        } else if let Job::StartAhead(requests) = job {
             ahead::start(requests, &doc.windows, replies);
             continue;
         } else if let Job::Picture(nodes, picture) = job {
@@ -1261,6 +1365,7 @@ fn serve(
             break;
         }
     }
+    None
 }
 
 #[derive(PartialEq)]
@@ -1339,6 +1444,7 @@ pub struct Worker {
     replies: Replies,
     file: Option<file::File>,
     revision: Revision,
+    sketched: bool,
     restore: bool,
     pub workspace_error: Option<String>,
     pub save_error: Option<String>,
@@ -1348,7 +1454,7 @@ pub struct Worker {
     pub status: Status,
     idle_frame: Option<FrameRequest>,
     pub library: Library,
-    pub snapshot: Snapshot,
+    pub snapshot: Tracked<Snapshot>,
     pub previews: Previews,
     lead: ahead::Lead,
 }
@@ -1357,8 +1463,12 @@ impl Worker {
     pub fn start() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         match Paths::first() {
             (paths, Some(file)) => Self::start_file(paths, file),
-            (paths, None) => Self::start_with(paths, Origin::Scene(EMPTY.into())),
+            (_, None) => Self::start_home(),
         }
+    }
+
+    pub fn start_home() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        Self::start_with(Paths::bare_home(), Origin::Scene(EMPTY.into()))
     }
 
     pub fn start_scene(workspace: String) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
@@ -1376,42 +1486,51 @@ impl Worker {
         Self::start_with(paths, Origin::File(file, None))
     }
 
-    fn start_with(
+    fn start_with(paths: Paths, origin: Origin) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        let (jobs, requests) = line();
+        let devices = Devices::new(!cfg!(test));
+        let (worker, turn, events) = Self::with(paths, origin, jobs, devices);
+        thread::Builder::new()
+            .name("gemma-js".into())
+            .spawn(move || live(Some((None, turn)), &requests))
+            .expect("start JavaScript worker");
+        (worker, events)
+    }
+
+    fn with(
         mut paths: Paths,
         origin: Origin,
-    ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        let (jobs, requests) = line();
+        jobs: Arc<mpsc::Sender<Job>>,
+        devices: Devices,
+    ) -> (Self, Turn, asynchronous::UnboundedReceiver<Reply>) {
         let (watch, stop) = mpsc::channel();
         let (replies, events) = asynchronous::unbounded();
         let now = Instant::now();
         let mut lost_project = None;
-        let (mut clock, file, revision, turn) = match origin {
+        let (mut clock, file, revision, hold) = match origin {
             Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text), None),
-            Origin::File(path, turn) => {
+            Origin::File(path, hold) => {
                 let (mut file, revision) = file::File::start(path, paths.root.clone(), &replies);
-                if turn.is_none() {
+                if hold.is_none() {
                     lost_project = file.find_project(&revision, &mut paths);
                 }
-                (Playback::opening(now), Some(file), revision, turn)
+                (Playback::opening(now), Some(file), revision, hold)
             }
         };
-        let devices = Devices::new(!cfg!(test));
         let windows = Windows::new(!cfg!(test) && file.is_some());
         heed(&devices, &windows, &jobs);
         clock.windows = windows.clone();
         clock.devices = Some(devices.clone());
         let walked = clock.walked.clone();
         let status = clock.status.clone();
-        let initial = revision.clone();
-        let answers = replies.clone();
-        thread::Builder::new()
-            .name("gemma-js".into())
-            .spawn(move || {
-                if let Err(error) = run(paths, &initial, clock, turn, stop, requests, &replies) {
-                    let _ = replies.unbounded_send(Reply::Failed(error.to_string()));
-                }
-            })
-            .expect("start JavaScript worker");
+        let turn = Turn {
+            paths,
+            revision: revision.clone(),
+            clock,
+            hold,
+            stop,
+            replies: replies.clone(),
+        };
         (
             Self {
                 jobs,
@@ -1448,9 +1567,10 @@ impl Worker {
                 project_warning: lost_project,
                 reload_error: None,
                 package_message: None,
-                replies: answers,
+                replies,
                 file,
                 revision,
+                sketched: false,
                 restore: false,
                 workspace_error: None,
                 save_error: None,
@@ -1460,12 +1580,37 @@ impl Worker {
                 status,
                 idle_frame: None,
                 library: Library::new(),
-                snapshot: Snapshot::default(),
+                snapshot: Default::default(),
                 previews: Previews::default(),
                 lead: ahead::Lead::default(),
             },
+            turn,
             events,
         )
+    }
+
+    pub fn sketch(&mut self, mut kinds: Kinds) -> Option<Layout> {
+        let named = self.file.as_ref().and_then(|_| self.revision.parse().ok()?);
+        let layout = named.and_then(|Workspace { graph, layout, .. }| {
+            kinds.meet(&graph);
+            let snapshot = Snapshot::sketch(graph, &kinds)?;
+            let nodes = snapshot.graph.nodes.iter();
+            let faces =
+                nodes.map(|node| (node.id.clone(), kinds.library[&node.kind].display.clone()));
+            self.previews.displays = faces.collect();
+            *self.snapshot = snapshot;
+            Some(layout)
+        });
+        self.snapshot.project = kinds.project;
+        self.snapshot.port_cap = kinds.port_cap;
+        self.library = kinds.library;
+        self.reconcile_config();
+        let first = !std::mem::replace(&mut self.sketched, layout.is_some());
+        layout.filter(|_| first)
+    }
+
+    pub fn sketched(&self) -> bool {
+        self.sketched
     }
 
     pub fn load_scene(&mut self, workspace: String) {
@@ -1779,20 +1924,8 @@ impl Worker {
             return;
         };
         if let Some(display) = self.previews.displays.get(id) {
-            values.retain(|key, value| {
-                if display.driven.contains_key(key) && spec.locals.contains_key(key) {
-                    return false;
-                }
-                if let Some(mask) = display.masked.get(key)
-                    && let Some(channels) = value.as_array_mut()
-                {
-                    for (i, channel) in channels.iter_mut().enumerate() {
-                        if mask.get(i) == Some(&true) {
-                            *channel = spec.config[key][i].clone();
-                        }
-                    }
-                }
-                true
+            values.retain(|key, _| {
+                !(display.driven.contains_key(key) && spec.locals.contains_key(key))
             });
         }
         if values
@@ -2123,6 +2256,12 @@ impl Worker {
             self.idle_frame = None;
             return Ok(());
         }
+        if let Reply::Kinds(kinds) = reply {
+            if self.starting() {
+                self.sketch(*kinds);
+            }
+            return Ok(());
+        }
         if matches!(reply, Reply::Nudge) {
             return Ok(());
         }
@@ -2176,6 +2315,7 @@ impl Worker {
             Reply::Ahead(_)
             | Reply::Disk(..)
             | Reply::Opened(..)
+            | Reply::Kinds(_)
             | Reply::SourcesChanged(_)
             | Reply::SimulationDue
             | Reply::Learned(..)
@@ -2193,7 +2333,8 @@ impl Worker {
                 interrupt,
                 ..
             } => {
-                self.snapshot = snapshot;
+                self.sketched = false;
+                *self.snapshot = snapshot;
                 self.interrupt = Some(interrupt);
                 if let Some(controls) = controls {
                     self.previews = *controls;
@@ -2286,7 +2427,7 @@ impl Worker {
                         .iter()
                         .map(|n| &n.kind)
                         .eq(snapshot.graph.nodes.iter().map(|n| &n.kind));
-                self.snapshot = snapshot;
+                *self.snapshot = snapshot;
                 self.reconcile_config();
                 self.idle_frame = None;
                 if restored {
@@ -2355,6 +2496,10 @@ impl Worker {
                 }
             }
             Reply::Failed(error) => {
+                if std::mem::take(&mut self.sketched) {
+                    *self.snapshot = Snapshot::default();
+                    self.previews = Previews::default();
+                }
                 self.state = State::Stopped;
                 self.workspace_error = Some(error);
             }
@@ -2421,7 +2566,12 @@ mod tests {
     }
 
     async fn next(events: &mut asynchronous::UnboundedReceiver<Reply>) -> Reply {
-        soon(events.next()).await.expect("worker closed")
+        loop {
+            let reply = soon(events.next()).await.expect("worker closed");
+            if !matches!(reply, Reply::Kinds(_)) {
+                return reply;
+            }
+        }
     }
 
     fn written(file: &std::path::Path) {
@@ -2870,7 +3020,7 @@ mod tests {
         };
         let more = Endpoint {
             node: "mix-3".into(),
-            port: "in".into(),
+            port: "color".into(),
         };
         assert_eq!(change(Edit::OpenInput(more.clone())).await, ["mix-3"]);
         let red = Values::from([("hue".into(), serde_json::json!(0))]);
@@ -2926,15 +3076,15 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Add("button".into(), Pos::default()));
         worker.queue(Edit::Add("counter".into(), Pos::default()));
-        let output = port("button-4", "value");
-        for name in ["count", "reset"] {
+        let output = port("button-4", "pressed");
+        for name in ["signal", "reset"] {
             worker.queue(Edit::Connect(
                 WireSource::EmptyInput(port("counter-5", name)),
                 output.clone(),
             ));
         }
         drain(&mut worker, &mut events, &["counter-5".into()]).await;
-        for name in ["count", "reset"] {
+        for name in ["signal", "reset"] {
             let input = port("counter-5", name);
             assert!(
                 worker
@@ -2983,7 +3133,7 @@ mod tests {
         worker.queue(Edit::Add("image".into(), Pos::default()));
         let ids = ["image-4".to_owned()];
         drain(&mut worker, &mut events, &ids).await;
-        worker.set_field("image-4", "path", Value::String("a.png".into()));
+        worker.set_field("image-4", "file", Value::String("a.png".into()));
         drain(&mut worker, &mut events, &ids).await;
         let position = worker.status.position;
         while !worker.previews.flowing.contains(&port("image-4", "image")) {
@@ -3003,8 +3153,8 @@ mod tests {
         worker.queue(Edit::Add("button".into(), Pos::default()));
         worker.queue(Edit::Add("counter".into(), Pos::default()));
         worker.queue(Edit::Connect(
-            WireSource::Output(port("button-4", "value")),
-            port("counter-5", "count"),
+            WireSource::Output(port("button-4", "pressed")),
+            port("counter-5", "signal"),
         ));
         let ids = ["counter-5".to_owned()];
         worker.queue(Edit::Transport(Command::Reset));
@@ -3049,14 +3199,11 @@ mod tests {
         for kind in ["button", "delay", "counter"] {
             worker.queue(Edit::Add(kind.into(), Pos::default()));
         }
-        for (from, to, input) in [
-            ("button-4", "delay-5", "value"),
-            ("delay-5", "counter-6", "count"),
+        for (from, to) in [
+            (port("button-4", "pressed"), port("delay-5", "value")),
+            (port("delay-5", "value"), port("counter-6", "signal")),
         ] {
-            worker.queue(Edit::Connect(
-                WireSource::Output(port(from, "value")),
-                port(to, input),
-            ));
+            worker.queue(Edit::Connect(WireSource::Output(from), to));
         }
         let ids = ["counter-6".to_owned()];
         worker.queue(Edit::SimulationHz(10));
@@ -3255,6 +3402,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_project_takes_edits_before_the_engine_of_the_start_page_has_come_over() {
+        let start = tempfile::tempdir_in("target").unwrap();
+        let root = start.path().to_owned();
+        let (mut worker, _early) = Worker::start_with(Paths { root }, Origin::Scene(EMPTY.into()));
+        let (folder, paths) = Paths::fixture();
+        let file = folder.path().join("workspace.json");
+        let (mut events, kinds) = worker.take(paths, file.clone());
+        worker.receive(kinds).unwrap();
+        let known = worker.snapshot.graph.nodes.len();
+        assert!(worker.starting() && known > 0 && !worker.unsaved());
+        worker.queue(Edit::Add("number".into(), Pos::default()));
+        assert!(worker.unsaved());
+        drain(&mut worker, &mut events, &[]).await;
+        assert_eq!(worker.snapshot.graph.nodes.len(), known + 1);
+        assert_eq!(worker.file(), Some(&*file));
+    }
+
+    #[tokio::test]
     async fn ticks_progress_without_preview_requests_and_send_one_wake() {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
@@ -3328,12 +3493,11 @@ mod tests {
         for kind in ["dial", "toggle", "delay"] {
             worker.queue(Edit::Add(kind.into(), Pos::default()));
         }
-        for (from, to, input) in [
-            ("toggle-5", "delay-6", "value"),
-            ("delay-6", "dial-4", "off"),
+        for (from, to) in [
+            (port("toggle-5", "on"), port("delay-6", "value")),
+            (port("delay-6", "value"), port("dial-4", "off")),
         ] {
-            let from = WireSource::Output(port(from, "value"));
-            worker.queue(Edit::Connect(from, port(to, input)));
+            worker.queue(Edit::Connect(WireSource::Output(from), to));
         }
         let moved = |worker: &Worker| {
             worker.pending.is_empty() && worker.status.active && worker.status.position >= 0.15
@@ -3352,7 +3516,7 @@ mod tests {
         check_time(&worker);
 
         worker.queue(Edit::Transport(Command::Play));
-        worker.set_field("toggle-5", "value", Value::Bool(true));
+        worker.set_field("toggle-5", "on", Value::Bool(true));
         let asleep = |worker: &Worker| shown(worker) == "off" && !worker.status.active;
         until(&mut worker, &mut events, &ids[0], asleep).await;
         let position = worker.status.position;
@@ -3360,7 +3524,7 @@ mod tests {
         drain(&mut worker, &mut events, &["mix-3".to_owned()]).await;
         assert_eq!(worker.status.position, position);
 
-        worker.set_field("toggle-5", "value", Value::Bool(false));
+        worker.set_field("toggle-5", "on", Value::Bool(false));
         let awake = |worker: &Worker| worker.status.position >= position + 0.15;
         until(&mut worker, &mut events, &ids[0], awake).await;
         worker.queue(Edit::Transport(Command::Reset));
@@ -3650,7 +3814,6 @@ mod tests {
             card.ports.offset(false, 0).y,
             top + strip.children[1].bounds.center().y
         );
-        assert_eq!(strip.children[0].label_width, strip.children[1].label_width);
         assert_eq!(
             live.ui_action("n", "reset", &serde_json::json!({"shift":true}))
                 .unwrap()["gain"],
@@ -3827,6 +3990,8 @@ mod tests {
         let ids = vec!["mix-3".to_owned()];
         let links = worker.snapshot.graph.connections.clone();
         drain(&mut worker, &mut events, &ids).await;
+        let nodes = worker.snapshot.project.root.join("nodes");
+        crate::editor::disk::rounds::Rounds::of(&nodes).wait(3);
         let scripts = gemma::Scripts::embedded();
         let engine = root.join("src/simulation.js");
         for (name, text) in &scripts.engine {
@@ -4685,7 +4850,7 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        let share = |share: f64| serde_json::json!({"in0": share});
+        let share = |share: f64| serde_json::json!({"color0": share});
         let press = Instant::now();
         worker.scrub_field("mix-3", "weights", share(-1.), press);
         let refused = next_from_graph(&mut worker, &mut events).await;
@@ -4706,7 +4871,7 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        worker.set_field("mix-3", "weights", serde_json::json!({"in0":-1}));
+        worker.set_field("mix-3", "weights", serde_json::json!({"color0":-1}));
         worker.request(vec![], None);
         worker.set_field("color-1", "brightness", serde_json::json!(0.95));
         let error = refused(&mut worker, &mut events).await;

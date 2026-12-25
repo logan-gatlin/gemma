@@ -8,7 +8,7 @@ import { fits } from "./trace.js";
 
 const { ceil, floor, hypot, log, log10, max, min, round } = Math;
 
-const example = { contours: [polygon({ width: 255, height: 255, sides: 6, corner: 18 })] };
+const example = { contours: [polygon({ width: 255, height: 255, sides: 6, cornerRadius: 18 })] };
 const solids = kept(extrude, 2);
 const shown = divisions => min(stepsOf(divisions) ?? 16, 16);
 
@@ -55,7 +55,7 @@ function measured({ path, text }, { back, front, beside, ends }, free) {
 
 const pull = side => ({ start, inputs, connected, dx, dy, shift }) => {
   const path = connected.includes("path") ? inputs.path : example;
-  const box = path && sections(path, shown(inputs.divisions)).box, axis = box && along(lookAt(start.view, box, start.depth));
+  const box = path && sections(path, shown(inputs.curveSteps)).box, axis = box && along(lookAt(start.view, box, start.depth));
   if (!axis || !dx && !dy) return {};
   const travel = (dx * axis.way[0] + dy * axis.way[1]) * grasp / axis.unit * (shift ? 0.1 : 1);
   const step = 10 ** floor(log10((shift ? 0.2 : 2) / axis.unit));
@@ -70,23 +70,22 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
-  inputs: { path: path(), depth: input(number(), 100), divisions: input(number(), 16) },
+  inputs: { path: path(), depth: input(number(), 100), curveSteps: input(number(), 16) },
   outputs: { mesh: Surface },
-  labels: { inputs: { divisions: "Curve steps" } },
   config: { view: home },
   view: ["view"],
   validate: { view: angles },
   execute({ inputs }) {
     if (Object.values(inputs).includes(null)) return null;
-    const { path, depth, divisions } = inputs;
-    return { mesh: solids(sections(path, stepsOf(divisions)), max(0, depth)) };
+    const { path, depth, curveSteps } = inputs;
+    return { mesh: solids(sections(path, stepsOf(curveSteps)), max(0, depth)) };
   },
   actions: { look: lookAround, pullBack: pull(-1), pullFront: pull(1) },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected;
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
     const depth = instruments.sample(context, "depth");
-    const drawn = path && sections(path, shown(instruments.sample(context, "divisions")));
+    const drawn = path && sections(path, shown(instruments.sample(context, "curveSteps")));
     const note = given && depth !== null ? faultOf(path, drawn) : "—";
     const look = !note && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
@@ -105,7 +104,7 @@ export default {
     return [
       glass,
       ui.number("depth", { min: 0, step: 10 }),
-      ui.number("divisions", { format: "integer", min: 1, max: 32, span: [1, 32] }),
+      ui.number("curveSteps", { format: "integer", min: 1, max: 32, span: [1, 32] }),
     ];
   },
 };

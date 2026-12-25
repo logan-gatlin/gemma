@@ -18,12 +18,11 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2 15V8M5.5 15V3M9 15V6.5M12.5 15v-4.5M16 15v-2"/>
   </svg>`,
-  inputs: { sound: sound(), count: input(number(), 32) },
+  inputs: { sound: sound(), bands: input(number(), 32) },
   outputs: { levels: array(number()) },
-  labels: { inputs: { count: "Bands" } },
-  execute({ inputs: { sound, count }, listen }) {
+  execute({ inputs: { sound, bands }, listen }) {
     const heard = listen(sound);
-    return heard && count !== null ? { levels: levels(heard, edgesOf(countOf(count))) } : null;
+    return heard && bands !== null ? { levels: levels(heard, edgesOf(countOf(bands))) } : null;
   },
   display(context) {
     const { output } = context, list = output("levels");
@@ -41,7 +40,7 @@ export default {
     });
     return [
       ui.ports(ui.fixed(width, height, panel), { input: "sound", output: "levels" }),
-      ui.number("count", { format: "integer", min: 1, max: most }),
+      ui.number("bands", { format: "integer", min: 1, max: most }),
     ];
   },
 };

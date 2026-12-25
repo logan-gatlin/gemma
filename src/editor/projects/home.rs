@@ -6,7 +6,6 @@ use crate::editor::{
     stash::{self, Refusal, Trashed, discard},
     workspace::{EMPTY, Workspace},
 };
-use gemma::Graph;
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -45,24 +44,13 @@ pub fn root(file: &Path) -> Option<PathBuf> {
     Some(found.unwrap_or(&real).to_owned())
 }
 
-fn is_gemma(root: &Path) -> bool {
-    root.join("libraries/core/package.json").is_file()
-}
-
 pub fn suggest(file: &Path) -> Option<PathBuf> {
     let folder = folder()?;
-    let mut around = file.ancestors().skip(1);
-    let gemma = around.find(|dir| is_gemma(dir));
     let stands = file.parent().is_some_and(Path::is_dir);
-    if gemma.is_none() && stands && !file.starts_with(&folder) {
+    if stands && !file.starts_with(&folder) {
         return None;
     }
-    let name = if gemma == file.parent() {
-        UNTITLED.into()
-    } else {
-        title(file)
-    };
-    free(&folder, &name).ok()
+    free(&folder, &title(file)).ok()
 }
 
 fn free(folder: &Path, name: &str) -> io::Result<PathBuf> {
@@ -249,11 +237,7 @@ pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
     folder.join(file).canonicalize()
 }
 
-pub fn portable(graph: &Graph, root: &Path) -> bool {
-    if is_gemma(root) {
-        let mut packages = graph.nodes.iter().filter_map(|n| n.kind.split_once('#'));
-        return packages.all(|(package, _)| package.starts_with("@gemma/"));
-    }
+pub fn portable(root: &Path) -> bool {
     let root = root.canonicalize();
     !folder().is_some_and(|home| root.is_ok_and(|root| home.starts_with(root)))
 }
@@ -287,19 +271,6 @@ pub fn copy(
         let mut copy = Copy::new(root);
         if !root.is_dir() {
             copy.recall(code, stage)?;
-        } else if is_gemma(root) {
-            for part in ["nodes", "modules"] {
-                let (from, to) = (copy.root.join(part), stage.join(part));
-                if !from.is_dir() {
-                    continue;
-                }
-                let real = from.canonicalize()?;
-                if real.starts_with(&copy.root) {
-                    copy.folder(&real, &to)?;
-                } else {
-                    copy.link(&from, &to)?;
-                }
-            }
         } else {
             copy.all(stage)?;
         }
@@ -659,24 +630,18 @@ pub(in crate::editor) mod tests {
         assert_eq!(names, ["assets", "nodes", "other", "package.json", USUAL]);
         assert_eq!(fs::read(new.join(USUAL)).unwrap(), text.as_bytes());
 
-        put(old.join("libraries/core/package.json"), "{}");
-        let new = top.join("newer");
-        let place = (&*new, Path::new(USUAL));
-        copy(&old, place, &Code::new(), |carry| {
-            for path in ["assets/a.png", "night.json/..", "gone.png", USUAL, ""] {
-                assert_eq!(carry(path, true)?, path);
-            }
-            let cover = old.join("other/cover.png");
-            assert_eq!(carry("other/cover.png", false)?, cover.to_str().unwrap());
-            let other = old.join("other");
-            assert_eq!(carry("other", false)?, other.to_str().unwrap());
-            Ok("new".into())
-        })
+        copy(
+            &old,
+            (&top.join("newer"), Path::new(USUAL)),
+            &Code::new(),
+            |carry| {
+                for path in ["assets/a.png", "night.json/..", "gone.png", USUAL, ""] {
+                    assert_eq!(carry(path, true)?, path);
+                }
+                Ok("new".into())
+            },
+        )
         .unwrap();
-        assert_eq!(fs::read(new.join(USUAL)).unwrap(), b"new");
-        assert!(!new.join("other").exists());
-        assert!(new.join("assets/a.png").is_file() && new.join("nodes/a.js").is_file());
-        assert!(!new.join("package.json").exists() && !new.join("libraries").exists());
     }
 
     #[cfg(unix)]
@@ -835,7 +800,7 @@ pub(in crate::editor) mod tests {
     #[test]
     fn a_project_around_the_projects_folder_is_not_copied_into_it() {
         let around = shared().parent().unwrap();
-        assert!(!portable(&Graph::default(), around));
-        assert!(portable(&Graph::default(), &around.join("debug")));
+        assert!(!portable(around));
+        assert!(portable(&around.join("debug")));
     }
 }

@@ -1,11 +1,9 @@
 use super::*;
-use crate::editor::surface::KeyBank;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Role {
     Field,
     Display,
-    Selector,
     Section,
     Nothing,
 }
@@ -20,8 +18,6 @@ pub(super) enum Flow {
 struct Track {
     width: Pixels,
     grow: bool,
-    label: Pixels,
-    value: Pixels,
 }
 
 pub(super) struct Tracks {
@@ -43,13 +39,6 @@ impl Tracks {
             let column = &mut columns[i % n];
             column.width = column.width.max(item.bounds.size.width);
             column.grow |= item.stretch && item.bounds.size.width > px(0.);
-            if let Some(label) = item.label_width.filter(|&w| w <= px(MAX_INLINE)) {
-                column.label = column.label.max(label);
-                column.value = column.value.max(item.min_value);
-                column.width = column
-                    .width
-                    .max(column.label + px(TIGHT_GAP) + column.value);
-            }
         }
         Self {
             columns,
@@ -236,124 +225,8 @@ impl WidgetLayout {
     }
 
     pub(super) fn place(&mut self, measure: &Measure<'_>) {
-        if let Some(keys) = self.keys.take() {
-            keys.place(self, measure);
-        }
-        self.fit_caption(measure);
         if let Some(tracks) = self.tracks.take() {
             tracks.place(self, measure);
         }
-    }
-}
-
-pub(super) struct KeyFit {
-    count: usize,
-    min_width: Pixels,
-    inset: Pixels,
-    gap: Pixels,
-    long_labels: Vec<String>,
-}
-
-const KEY_TEXT_PAD: f32 = 8.;
-
-impl KeyFit {
-    pub fn measure(keys: &KeyBank, measure: &Measure<'_>) -> Self {
-        let inset = px(f32::from(keys.inset));
-        let mut min_width = px(32.);
-        let mut long_labels = vec![];
-        for label in &keys.labels {
-            let width = (measure.width)(label, Type::Key) + px(2. * KEY_TEXT_PAD);
-            min_width = min_width.max(width);
-            if width + inset * 2. > px(MAX_CAPTION) {
-                long_labels.push(label.clone());
-            }
-        }
-        Self {
-            count: keys.labels.len(),
-            min_width,
-            inset,
-            gap: px(f32::from(keys.gap)),
-            long_labels,
-        }
-    }
-
-    pub fn width(&self) -> Pixels {
-        (self.min_width + self.inset * 2.).min(px(MAX_CAPTION))
-    }
-
-    fn place(self, item: &mut WidgetLayout, measure: &Measure<'_>) {
-        let inside = item.value_width() - self.inset * 2.;
-        let fit = ((inside + self.gap) / (self.min_width + self.gap)).floor() as usize;
-        let rows = self.count.div_ceil(fit.max(1));
-        if rows == 1 && fit > 0 {
-            return;
-        }
-        let rows = if !self.count.is_multiple_of(rows)
-            && self.count.is_multiple_of(rows + 1)
-            && self.count / (rows + 1) >= 2
-        {
-            rows + 1
-        } else {
-            rows
-        };
-        let columns = self.count.div_ceil(rows);
-        let short_labels = if fit == 0 {
-            let room = inside - px(2. * KEY_TEXT_PAD);
-            labels::short_keys(self.long_labels, room, |s| (measure.width)(s, Type::Key))
-        } else {
-            HashMap::new()
-        };
-        let keys = KeyRows {
-            count: self.count,
-            columns,
-            gap: self.gap,
-            pitch: (inside + self.gap) / columns as f32,
-            height: item.bounds.size.height,
-            inset: self.inset,
-            short_labels,
-        };
-        item.bounds.size.height = keys
-            .beds()
-            .fold(-self.gap, |total, bed| total + self.gap + bed.height);
-        item.key_rows = Some(Box::new(keys));
-    }
-}
-
-pub(in crate::editor) struct KeyRows {
-    count: usize,
-    columns: usize,
-    pub gap: Pixels,
-    pitch: Pixels,
-    height: Pixels,
-    inset: Pixels,
-    pub short_labels: HashMap<String, String>,
-}
-
-pub(in crate::editor) struct KeyBed {
-    pub keys: std::ops::Range<usize>,
-    pub columns: usize,
-    pub width: Pixels,
-    pub height: Pixels,
-}
-
-impl KeyRows {
-    pub fn beds(&self) -> impl Iterator<Item = KeyBed> {
-        let complete = self.count / self.columns * self.columns;
-        [0..complete, complete..self.count]
-            .into_iter()
-            .filter(|r| !r.is_empty())
-            .map(move |keys| {
-                let columns = self.columns.min(keys.len());
-                let rows = keys.len() / columns;
-                let inner = self.height - self.inset * 2.;
-                let width = self.pitch * columns as f32 - self.gap + self.inset * 2.;
-                let height = self.height + (inner + self.gap) * (rows - 1) as f32;
-                KeyBed {
-                    keys,
-                    columns,
-                    width,
-                    height,
-                }
-            })
     }
 }

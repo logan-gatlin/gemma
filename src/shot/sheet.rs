@@ -23,9 +23,9 @@ fn arrange(sizes: &[(u32, u32)], width: u32) -> (Vec<(u32, u32)>, (u32, u32)) {
     (spots, (widest, y + tallest + LABEL + GAP))
 }
 
-pub fn save(dir: &Path, names: &[&str]) -> Result<(), String> {
+pub fn save(from: &Path, names: &[&str], to: &Path) -> Result<(), String> {
     let load = |name: &&str| {
-        let path = super::file(dir, name);
+        let path = super::file(from, name);
         image::open(&path)
             .map(|image| image.into_rgb8())
             .map_err(|e| format!("{}: {e}", path.display()))
@@ -54,7 +54,7 @@ pub fn save(dir: &Path, names: &[&str]) -> Result<(), String> {
         write(&mut sheet, name, x, y);
         imageops::replace(&mut sheet, image, x.into(), (y + LABEL).into());
     }
-    let path = dir.join("sheet.png");
+    let path = to.join("sheet.png");
     sheet
         .save(&path)
         .map_err(|e| format!("{}: {e}", path.display()))

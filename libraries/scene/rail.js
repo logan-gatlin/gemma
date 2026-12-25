@@ -17,7 +17,7 @@ export function rail({ closed, length, sides }, { join, steps, from = 0, to = le
     const both = (inside, outside) => inner > 0 ? { left: inside, right: outside } : { left: outside, right: inside };
     const ring = way => ({ x: one.x, y: one.y, v: one.v, ...both([0, 0], way) });
     const turn = (ring, inside, outside) => add(ring, { ...both([...inside, 1], outside), inner });
-    if (join === "round") {
+    if (join === "Round") {
       const count = max(2, ceil(abs(angle) / (2 * PI / steps) - 1e-6));
       let before = one.left;
       for (let i = 1; i <= count; i++) {
@@ -27,7 +27,7 @@ export function rail({ closed, length, sides }, { join, steps, from = 0, to = le
       }
       return;
     }
-    const sharp = join === "miter" && lean >= 1 / miterLimit, flat = [middle, middle, lean];
+    const sharp = join === "Sharp" && lean >= 1 / miterLimit, flat = [middle, middle, lean];
     turn(ring(middle.map(n => sharp ? n / lean : n * lean)), [one.left, middle], sharp ? [one.left, one.left, 1] : flat);
     turn(two, [middle, two.left], sharp ? [two.left, two.left, 1] : flat);
   }

@@ -38,17 +38,17 @@ function face(list, kind, value, position, preview) {
 
 export default {
   name: "Find", accent: "#8fc7ff",
-  description: "Tell at which position a list has a value",
-  tags: ["index", "position", "search", "where", "contains", "includes", "lookup", "match", "array", "list"],
+  description: "Tell at which index a list has a value",
+  tags: ["position", "search", "where", "contains", "includes", "lookup", "match", "array", "list"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="7.6" cy="7.6" r="5.2"/><path d="M11.6 11.6l4.4 4.4M7.6 5.4v4.4M6.4 6.2l1.2-.8"/>
   </svg>`,
   inputs: { list: array(any()), value: one() },
-  outputs: { position: number() },
-  execute: ({ inputs: { list, value } }) => ({ position: find(list, value) }),
+  outputs: { index: number() },
+  execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),
   display({ ports, output }) {
     const { list, value } = ports, preview = !list.connected && !value.connected;
-    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value, itemOf(list.shape), value.value, output("position"));
-    return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { position: slot })];
+    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value, itemOf(list.shape), value.value, output("index"));
+    return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { index: slot })];
   },
 };

@@ -30,6 +30,7 @@
       "screen": "./screen.js",
       "video": "./video.js",
       "video-input": "./video-input.js",
+      "virtual-webcam": "./virtual-webcam.js",
       "composite": "./composite.js",
       "mask": "./mask.js",
       "remove-background": "./remove-background.js",
@@ -51,7 +52,7 @@
       "paint": "./paint.js",
       "cel": "./cel.js",
       "trim-path": "./trim-path.js",
-      "sample-path": "./sample-path.js",
+      "point-on-path": "./point-on-path.js",
       "text-layout": "./text-layout.js",
       "pick-text": "./pick-text.js"
     }

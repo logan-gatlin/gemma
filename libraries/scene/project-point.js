@@ -134,24 +134,23 @@ export default {
   </svg>`,
   inputs: {
     camera: cameraShape,
-    point: place,
+    place,
     depthMap: role("optional", texture()),
     tolerance: input(number(), 0),
   },
   when: { tolerance: { depthMap: true } },
-  outputs: { position: vector(2), depth: number(), visible: boolean() },
-  all: ["point", "visible"],
-  labels: { inputs: { point: "Place", depthMap: "Depth map" }, outputs: { position: "Screen" } },
+  outputs: { screen: vector(2), depth: number(), visible: boolean() },
+  all: ["place", "visible"],
   execute({ inputs, connected }) {
-    const { camera } = inputs, point = positionOf(inputs.point), mapped = connected.includes("depthMap");
+    const { camera } = inputs, point = positionOf(inputs.place), mapped = connected.includes("depthMap");
     if (camera === null || point === null) return null;
     const clear = isClear(inputs, mapped), { position, depth, state } = survey({ ...inputs, point }, mapped && clear);
-    return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
+    return { screen: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
   display({ config, ports, output, item }) {
     const mapped = ports.depthMap.connected;
     const inputs = {
-      camera: ports.camera.value, point: positionOf(ports.point.value), depthMap: ports.depthMap.value,
+      camera: ports.camera.value, point: positionOf(ports.place.value), depthMap: ports.depthMap.value,
       tolerance: ports.tolerance.connected ? ports.tolerance.value : config.tolerance,
     };
     const { camera, point, depthMap } = inputs, ready = camera !== null && point !== null;
@@ -163,15 +162,15 @@ export default {
         view => mapped && clear && relief(p, inputs, view));
       if (!camera) return;
       const visible = output.all("visible");
-      const others = ports.point.all.map((place, i) => [positionOf(place), visible[i]]).filter(([point], i) => point && i !== item);
+      const others = ports.place.all.map((place, i) => [positionOf(place), visible[i]]).filter(([point], i) => point && i !== item);
       mark(p, camera, others.map(([point, visible]) => judged(camera, point, visible)), 1);
       if (seen) mark(p, camera, [seen], 1.35);
       if (seen && others.length) ring(p, camera, seen);
     }));
     const results = instruments.face(width, 3 * line, p => register(p, camera, seen, verdict));
     return [
-      instruments.mount(view, { camera: (glass - line) / 2, point: (glass + line) / 2 }),
-      instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
+      instruments.mount(view, { camera: (glass - line) / 2, place: (glass + line) / 2 }),
+      instruments.mount(ui.fixed(width, 3 * line, results), {}, { screen: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
         ui.ports(ui.readout(instruments.extent(depthMap, true)), { input: "depthMap" }),
         ui.number("tolerance", { min: 0 }),

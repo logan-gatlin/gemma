@@ -1,0 +1,28 @@
+{
+  "main": "force",
+  "node": "Force",
+  "about": "Let particles take on the speed of the ones near them, like thick smoke",
+  "tags": [
+    "viscosity",
+    "smooth",
+    "fluid",
+    "align",
+    "neighbors",
+    "average"
+  ],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {
+          "id": "force",
+          "kind": "@gemma/scene#force",
+          "config": {
+            "source": "name Thicken;\ninput reach: f32 = 50, 1 to 500;\ninput strength: f32 = 5, 0 to 50;\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  return strength * (other.velocity - p.velocity);\n}",
+            "square": 20
+          }
+        }
+      ],
+      "connections": []
+    }
+  }
+}

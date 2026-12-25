@@ -1,4 +1,5 @@
 use crate::{
+    beam::{Beam, Wish},
     eye::Eye,
     shape::{Offer, best, offers, screen},
     share::{self, Screen},
@@ -17,6 +18,7 @@ use pipewire::{
     spa::{param::ParamType, pod::deserialize::PodDeserializer, utils::result::AsyncSeq},
     types::ObjectType,
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     cell::RefCell,
@@ -230,8 +232,43 @@ impl Link {
     }
 }
 
+struct Cast {
+    line: Line,
+    wish: Wish,
+    beam: Option<Beam>,
+    again: Instant,
+    told: Option<&'static str>,
+}
+
+impl Cast {
+    fn light(&mut self, link: Option<&Link>, mail: &Mail) {
+        let now = Instant::now();
+        if let Some(beam) = &self.beam {
+            beam.nudge();
+        } else if now >= self.again {
+            self.again = now + PAUSE;
+            let core = link.map(|link| &link.core);
+            self.beam =
+                core.and_then(|core| Beam::open(core, &self.wish, self.line.clone(), mail).ok());
+            let news = if self.beam.is_some() { "" } else { SILENT };
+            if self.told != Some(news) {
+                self.told = Some(news);
+                self.line.say(json!({ "error": news }));
+            }
+        }
+    }
+
+    fn patience(&self) -> Option<Duration> {
+        match &self.beam {
+            Some(beam) => beam.patience(),
+            None => Some(PAUSE / 4),
+        }
+    }
+}
+
 struct Desk {
     views: BTreeMap<u64, View>,
+    casts: BTreeMap<u64, Cast>,
     link: Option<Link>,
     retry: Instant,
     context: ContextRc,
@@ -253,7 +290,8 @@ fn camera() -> PropertiesBox {
 
 impl Desk {
     fn link(&mut self) {
-        if self.link.is_none() && !self.views.is_empty() && Instant::now() >= self.retry {
+        let idle = self.views.is_empty() && self.casts.is_empty();
+        if self.link.is_none() && !idle && Instant::now() >= self.retry {
             self.retry = Instant::now() + PAUSE;
             self.link = Link::new(&self.context, &self.mail).ok();
         }
@@ -261,6 +299,9 @@ impl Desk {
 
     fn look(&mut self) {
         self.link();
+        for cast in self.casts.values_mut() {
+            cast.light(self.link.as_ref(), &self.mail);
+        }
         let now = Instant::now();
         let names = self
             .link
@@ -294,12 +335,36 @@ impl Desk {
         let Some(live) = order["live"].as_u64() else {
             return;
         };
-        if let Some(device) = order["open"].as_str() {
-            let line = Line {
-                live,
-                pipe: self.pipe.clone(),
-                ring: self.ring.clone(),
+        let line = Line {
+            live,
+            pipe: self.pipe.clone(),
+            ring: self.ring.clone(),
+        };
+        if let Ok(wish) = Wish::deserialize(&order["open"]) {
+            if let Some(cast) = self.casts.get_mut(&live)
+                && cast.wish.name == wish.name
+            {
+                if let Some(beam) = &cast.beam {
+                    beam.resize(&wish);
+                }
+                cast.wish = wish;
+                return;
+            }
+            let cast = Cast {
+                line,
+                wish,
+                beam: None,
+                again: Instant::now(),
+                told: None,
             };
+            self.casts.insert(live, cast);
+        } else if let Some(cast) = self.casts.get(&live) {
+            if order.get("close").is_some() {
+                self.casts.remove(&live);
+            } else if let Some(beam) = &cast.beam {
+                beam.hear(&order);
+            }
+        } else if let Some(device) = order["open"].as_str() {
             let key = device
                 .split_once('#')
                 .filter(|(kind, _)| matches!(*kind, "Screen" | "Window"));
@@ -462,9 +527,15 @@ impl Desk {
                         view.step = Step::Away;
                     }
                 }
+                for cast in self.casts.values_mut() {
+                    (cast.beam, cast.again) = (None, Instant::now());
+                }
                 self.link = None;
             }
             Event::Lost(live) => {
+                if let Some(cast) = self.casts.get_mut(&live) {
+                    cast.beam = None;
+                }
                 let Some(view) = self.views.get_mut(&live) else {
                     return true;
                 };
@@ -490,11 +561,9 @@ impl Desk {
             Step::Away => self.link.is_none(),
             _ => false,
         });
-        if waits {
-            Timeout::Finite(PAUSE / 4)
-        } else {
-            Timeout::Infinite
-        }
+        let casts = self.casts.values().filter_map(Cast::patience);
+        let waits = casts.chain(waits.then_some(PAUSE / 4)).min();
+        waits.map_or(Timeout::Infinite, Timeout::Finite)
     }
 }
 
@@ -518,6 +587,7 @@ pub fn serve() {
     });
     let mut desk = Desk {
         views: BTreeMap::new(),
+        casts: BTreeMap::new(),
         link: None,
         retry: Instant::now(),
         context,

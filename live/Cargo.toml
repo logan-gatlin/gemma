@@ -10,7 +10,7 @@ ashpd = { version = "0.14", default-features = false, features = ["async-io", "s
 dirs = "7"
 futures = "0.3"
 libc = "0.2"
-pipewire = "0.10"
+pipewire = { version = "0.10", features = ["v0_3_34"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"

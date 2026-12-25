@@ -24,8 +24,8 @@ fn mixer() -> (Engine, Graph) {
             {"id":"cool","kind":"@gemma/graphics#color","config":{"hue":240}}
         ],
         "connections": [
-            wire("warm","color","blend","in0"),
-            wire("cool","color","blend","in1")
+            wire("warm","color","blend","color0"),
+            wire("cool","color","blend","color1")
         ]
     }));
     (shipped().engine(&graph).unwrap(), graph)
@@ -85,7 +85,7 @@ async fn vector_validates_lengths_at_the_call_site() {
 #[tokio::test]
 async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
     let (mut engine, _) = mixer();
-    let config = Values::from([("weights".into(), json!({"in0":3, "in1":1}))]);
+    let config = Values::from([("weights".into(), json!({"color0":3, "color1":1}))]);
     for (left, right, expected) in [
         (
             json!([1, 0, 0, 0]),
@@ -104,11 +104,11 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
         ),
         (json!([1, 0, 0]), json!([0, 0, 1]), json!([0.75, 0, 0.25])),
     ] {
-        let inputs = Values::from([("in0".into(), left), ("in1".into(), right)]);
+        let inputs = Values::from([("color0".into(), left), ("color1".into(), right)]);
         let result = engine
             .execute("@gemma/graphics#mix", &config, &inputs)
             .unwrap();
-        assert_eq!(result["mean"], expected);
+        assert_eq!(result["mixed"], expected);
     }
 }
 
@@ -563,21 +563,21 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
     let (mut engine, _) = mixer();
     let config = Values::new();
     let mut inputs = Values::from([
-        ("in0".into(), json!([0, 1, 0])),
-        ("in1".into(), json!([1, 1, 0])),
+        ("color0".into(), json!([0, 1, 0])),
+        ("color1".into(), json!([1, 1, 0])),
     ]);
     assert_eq!(
         engine
             .execute("@gemma/graphics#mix", &config, &inputs)
-            .unwrap()["mean"],
+            .unwrap()["mixed"],
         json!([0.5, 1, 0])
     );
-    inputs.insert("in1".into(), json!([0, "wrong", 0]));
+    inputs.insert("color1".into(), json!([0, "wrong", 0]));
     let error = engine
         .execute("@gemma/graphics#mix", &config, &inputs)
         .unwrap_err()
         .to_string();
-    assert!(error.contains("outputs.mean[1]"), "{error}");
+    assert!(error.contains("outputs.mixed[1]"), "{error}");
     engine
         .register(
             "wrong",
@@ -602,10 +602,12 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
     let mut many = graph.clone();
     many.connections = (0..12)
         .rev()
-        .map(|i| serde_json::from_value(wire("cool", "color", "blend", &format!("in{i}"))).unwrap())
+        .map(|i| {
+            serde_json::from_value(wire("cool", "color", "blend", &format!("color{i}"))).unwrap()
+        })
         .collect();
     let checked = engine.check(&many).unwrap();
-    let expected: Vec<_> = (0..12).map(|i| format!("in{i}")).collect();
+    let expected: Vec<_> = (0..12).map(|i| format!("color{i}")).collect();
     assert!(
         checked["blend"]
             .inputs
@@ -797,7 +799,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             {"id":"p","kind":"pass"}, {"id":"c","kind":"@gemma/graphics#color","config":{"hue":0}}
         ],
         "connections": [
-            wire("p","y","r","samples")
+            wire("p","y","r","list")
         ]
     }));
     let open = engine.check(&g).unwrap();
@@ -1358,8 +1360,8 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
         "simulation_hz": 1000,
         "nodes": [{"id":"s","kind":"source"}, {"id":"b","kind":"bad"},
                   {"id":"r","kind":"repeat"}, {"id":"good","kind":"repeat"}],
-        "connections": [wire("s","samples","b","samples"),wire("b","out","r","samples"),
-                        wire("s","samples","good","samples")]
+        "connections": [wire("s","samples","b","samples"),wire("b","out","r","list"),
+                        wire("s","samples","good","list")]
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["r".into(), "good".into()];
@@ -1378,7 +1380,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
 async fn open_sinks_also_demand_their_hidden_inputs() {
     let mut engine = Engine::new().unwrap();
     engine
-        .register("pulse", library_node("pulse"))
+        .register("oscillator", library_node("oscillator"))
         .await
         .unwrap();
     engine
@@ -1393,7 +1395,7 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
         .await
         .unwrap();
     let mut g = graph(json!({
-        "nodes": [{"id":"p","kind":"pulse"}, {"id":"s","kind":"sink"}],
+        "nodes": [{"id":"p","kind":"oscillator"}, {"id":"s","kind":"sink"}],
         "connections": [wire("p","value","s","a")]
     }));
     let mut live = engine.live(&g).unwrap();
@@ -1542,9 +1544,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             .map(|(i, port)| json!({"from":{"node":"s","port":port},"to":{"node":"l","port":format!("in{i}")}}))
             .collect();
         if repeated {
-            wires.push(
-                json!({"from":{"node":"l","port":"value"},"to":{"node":"r","port":"samples"}}),
-            );
+            wires.push(json!({"from":{"node":"l","port":"value"},"to":{"node":"r","port":"list"}}));
         }
         serde_json::from_value(json!({"nodes":[
             {"id":"s","kind":"s"},{"id":"l","kind":"list"},{"id":"r","kind":"repeat"}
@@ -1635,38 +1635,6 @@ async fn a_list_holds_the_type_of_its_first_cable() {
 
 #[tokio::test]
 async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "list",
-            r#"export default {
-              inputs: { value: input({ components: "*" }, [0, 0, 0]) },
-              outputs: ({ shapes: { value } }) => ({ value }),
-              execute: ({ forward }) => forward("value"),
-            }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = single("list");
-    let mut plan = engine.live(&g).unwrap();
-    for value in [json!([]), json!([-1.25, 1.5]), json!([0, 1, 2, 3])] {
-        g.nodes[0].config.insert("value".into(), value.clone());
-        plan.update(&g).unwrap();
-        plan.refresh(&["n".into()]).unwrap();
-        assert_eq!(plan.results()["n"]["value"], value);
-        assert_eq!(
-            plan.interfaces()["n"].outputs["value"],
-            Shape::Array {
-                length: ArrayLength::Fixed(value.as_array().unwrap().len() as u32),
-                items: Box::new(Shape::Number),
-                vector: true,
-                points: false,
-                name: None,
-            }
-        );
-    }
-    drop(plan);
-
     let mut engine = Engine::new().unwrap();
     let source = r#"
         const v = [0.5];
@@ -1774,7 +1742,7 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
     let g = graph(json!({
         "simulation_hz": 1000,
         "nodes":[{"id":"s","kind":"source"},{"id":"r","kind":"repeat"},{"id":"n","kind":"read"}],
-        "connections":[wire("s","samples","r","samples"),wire("r","repeated","n","x"),wire("s","active","n","active")]
+        "connections":[wire("s","samples","r","list"),wire("r","repeated","n","x"),wire("s","active","n","active")]
     }));
     let expected = [
         json!({"n":-1,"active":null}),
@@ -1828,7 +1796,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
             r#"export default {
           config:{plain:"On", note:"Hi"},
           inputs:{
-            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input({ components: ["x","y"] },[1,2]),
+            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input(vector(2),[1,2]),
             rows:input(number(),3), extra:number(),
           },
           when:{
@@ -1858,20 +1826,20 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         ),
         (
             json!({"kind":"Grid"}),
-            vec!["radius", "at.x", "extra"],
-            "at at.x at.y extra note radius",
+            vec!["radius", "extra"],
+            "at extra note radius",
             [2, 1, 0],
         ),
         (
             json!({"kind":"Ring"}),
-            vec!["guide", "at.x"],
-            "at at.x at.y extra note rows",
+            vec!["guide"],
+            "at extra note rows",
             [2, 1, 0],
         ),
         (
             json!({"kind":"Spiral"}),
             vec!["extra"],
-            "at at.x at.y note radius rows",
+            "at note radius rows",
             [2, 1, 9],
         ),
         (json!({}), vec!["kind"], "note", [2, 1, 0]),
@@ -1891,9 +1859,9 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         let spec = &live.interfaces()["n"];
         let names: Vec<_> = spec.unused.iter().map(String::as_str).collect();
         assert_eq!(names.join(" "), unused, "{config} {cabled:?}");
-        assert_eq!(spec.inputs.len(), 8);
+        assert_eq!(spec.inputs.len(), 6);
         let shown = &look(&mut live, &["n".into()], None).displays["n"];
-        assert_eq!(shown["widgets"].as_array().unwrap().len(), 4, "{shown}");
+        assert_eq!(shown["widgets"].as_array().unwrap().len(), 2, "{shown}");
         let sum: Vec<_> = live.results()["n"]["value"]
             .as_array()
             .unwrap()
@@ -2224,8 +2192,8 @@ async fn a_widget_can_align_both_ports() {
     let frame = look(&mut live, &["n".into()], None);
     let display = &frame.displays["n"];
     let widget = &display["widgets"][0];
-    assert_eq!(widget["input"], "x");
-    assert_eq!(widget["output"], "x");
+    assert_eq!(widget["ends"][0]["input"], "x");
+    assert_eq!(widget["ends"][0]["output"], "x");
 }
 
 #[tokio::test]
@@ -2324,7 +2292,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
             .iter()
             .map(|w| w["type"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["textEditor", "number", "select"]
+        ["textLine", "number", "select"]
     );
 }
 
@@ -2349,14 +2317,14 @@ async fn trig_is_exact_at_quarter_turns_and_empty_at_poles() {
     engine.register("trig", library_node("trig")).await.unwrap();
     let root = 3_f64.sqrt();
     for (name, at_thirty, quadrants) in [
-        ("sin", 0.5, [Some(0.), Some(1.), Some(0.), Some(-1.)]),
-        ("cos", root / 2., [Some(1.), Some(0.), Some(-1.), Some(0.)]),
-        ("tan", 1. / root, [Some(0.), None, Some(0.), None]),
+        ("Sin", 0.5, [Some(0.), Some(1.), Some(0.), Some(-1.)]),
+        ("Cos", root / 2., [Some(1.), Some(0.), Some(-1.), Some(0.)]),
+        ("Tan", 1. / root, [Some(0.), None, Some(0.), None]),
     ] {
-        let config = Values::from([("function".into(), json!(name))]);
+        let config = Values::from([("op".into(), json!(name))]);
         let mut sample = |value: f64| {
-            let inputs = Values::from([("value".into(), json!(value))]);
-            engine.execute("trig", &config, &inputs).unwrap()["value"].as_f64()
+            let inputs = Values::from([("angle".into(), json!(value))]);
+            engine.execute("trig", &config, &inputs).unwrap()["result"].as_f64()
         };
         assert!((sample(30.).unwrap() - at_thirty).abs() < 1e-12, "{name}");
         for n in -4_i32..=5 {
@@ -2374,92 +2342,87 @@ async fn math_takes_one_or_two_operands_and_has_no_result_outside_its_domain() {
         let config = Values::from_iter(op.map(|op| ("op".into(), json!(op))));
         let mut inputs = Values::from([("a".into(), a), ("b".into(), b)]);
         inputs.retain(|_, value| !value.is_null());
-        let value = engine.execute("math", &config, &inputs).unwrap()["value"].clone();
+        let value = engine.execute("math", &config, &inputs).unwrap()["result"].clone();
         assert!(value.as_f64() != Some(0.) || value.as_f64().unwrap().is_sign_positive());
         value.as_f64()
     };
     assert_eq!(run(None, json!(2), json!(3)), Some(5.));
     for (op, a, b, expected) in [
-        ("add", 1e308, 1e308, None),
-        ("subtract", 2., 5., Some(-3.)),
-        ("subtract", 5., 2., Some(3.)),
-        ("multiply", -0.5, 4., Some(-2.)),
-        ("multiply", -1., 0., Some(0.)),
-        ("divide", 1., 4., Some(0.25)),
-        ("divide", 4., 1., Some(4.)),
-        ("divide", 0., 5., Some(0.)),
-        ("divide", 5., 0., None),
-        ("divide", 0., 0., None),
-        ("divide", 1e200, 1e-200, None),
-        ("power", 2., 10., Some(1024.)),
-        ("power", 10., 2., Some(100.)),
-        ("power", 0., 0., Some(1.)),
-        ("power", 0., -1., None),
-        ("power", 4., 0.5, Some(2.)),
-        ("power", -2., 3., Some(-8.)),
-        ("power", -8., 1. / 3., None),
-        ("power", 10., 400., None),
-        ("power", 10., -400., Some(0.)),
-        ("min", -2., 3., Some(-2.)),
-        ("max", -2., 3., Some(3.)),
-        ("mod", 0., 8., Some(0.)),
-        ("mod", 8., 8., Some(0.)),
-        ("mod", 9., 8., Some(1.)),
-        ("mod", -1., 3., Some(2.)),
-        ("mod", 50., 1., Some(0.)),
-        ("mod", -0.25, 3., Some(2.75)),
-        ("mod", 9007199254740991., 9007199254740990., Some(1.)),
-        ("mod", 1e200, 2e200, Some(1e200)),
-        ("mod", 1e-200, 2., Some(1e-200)),
-        ("mod", -1e-200, 2., Some(0.)),
-        ("mod", 5.5, 2.5, Some(0.5)),
-        ("mod", 1., -3., Some(-2.)),
-        ("mod", -1., -3., Some(-1.)),
-        ("mod", 6., -3., Some(0.)),
-        ("mod", 1., 0., None),
+        ("Add", 1e308, 1e308, None),
+        ("Subtract", 2., 5., Some(-3.)),
+        ("Subtract", 5., 2., Some(3.)),
+        ("Multiply", -0.5, 4., Some(-2.)),
+        ("Multiply", -1., 0., Some(0.)),
+        ("Divide", 1., 4., Some(0.25)),
+        ("Divide", 4., 1., Some(4.)),
+        ("Divide", 0., 5., Some(0.)),
+        ("Divide", 5., 0., None),
+        ("Divide", 0., 0., None),
+        ("Divide", 1e200, 1e-200, None),
+        ("Power", 2., 10., Some(1024.)),
+        ("Power", 10., 2., Some(100.)),
+        ("Power", 0., 0., Some(1.)),
+        ("Power", 0., -1., None),
+        ("Power", 4., 0.5, Some(2.)),
+        ("Power", -2., 3., Some(-8.)),
+        ("Power", -8., 1. / 3., None),
+        ("Power", 10., 400., None),
+        ("Power", 10., -400., Some(0.)),
+        ("Min", -2., 3., Some(-2.)),
+        ("Max", -2., 3., Some(3.)),
+        ("Mod", 0., 8., Some(0.)),
+        ("Mod", 8., 8., Some(0.)),
+        ("Mod", 9., 8., Some(1.)),
+        ("Mod", -1., 3., Some(2.)),
+        ("Mod", 50., 1., Some(0.)),
+        ("Mod", -0.25, 3., Some(2.75)),
+        ("Mod", 9007199254740991., 9007199254740990., Some(1.)),
+        ("Mod", 1e200, 2e200, Some(1e200)),
+        ("Mod", 1e-200, 2., Some(1e-200)),
+        ("Mod", -1e-200, 2., Some(0.)),
+        ("Mod", 5.5, 2.5, Some(0.5)),
+        ("Mod", 1., -3., Some(-2.)),
+        ("Mod", -1., -3., Some(-1.)),
+        ("Mod", 6., -3., Some(0.)),
+        ("Mod", 1., 0., None),
     ] {
         assert_eq!(run(Some(op), json!(a), json!(b)), expected, "{a} {op} {b}");
         assert_eq!(run(Some(op), Value::Null, json!(b)), None, "null {op} {b}");
     }
     for (op, a, expected) in [
-        ("negate", 3., Some(-3.)),
-        ("negate", 0., Some(0.)),
-        ("abs", -3.5, Some(3.5)),
-        ("floor", -2.5, Some(-3.)),
-        ("ceil", 2.1, Some(3.)),
-        ("ceil", -0.5, Some(0.)),
-        ("round", 2.5, Some(3.)),
-        ("round", -2.5, Some(-2.)),
-        ("round", -0.4, Some(0.)),
-        ("round", 0.49999999999999994, Some(0.)),
-        ("sqrt", 2.25, Some(1.5)),
-        ("sqrt", 0., Some(0.)),
-        ("sqrt", -1., None),
-        ("exp", 0., Some(1.)),
-        ("exp", 1000., None),
-        ("ln", 1., Some(0.)),
-        ("ln", 0., None),
-        ("ln", -1., None),
+        ("Negate", 3., Some(-3.)),
+        ("Negate", 0., Some(0.)),
+        ("Abs", -3.5, Some(3.5)),
+        ("Floor", -2.5, Some(-3.)),
+        ("Ceil", 2.1, Some(3.)),
+        ("Ceil", -0.5, Some(0.)),
+        ("Round", 2.5, Some(3.)),
+        ("Round", -2.5, Some(-2.)),
+        ("Round", -0.4, Some(0.)),
+        ("Round", 0.49999999999999994, Some(0.)),
+        ("Root", 2.25, Some(1.5)),
+        ("Root", 0., Some(0.)),
+        ("Root", -1., None),
+        ("Exp", 0., Some(1.)),
+        ("Exp", 1000., None),
+        ("Ln", 1., Some(0.)),
+        ("Ln", 0., None),
+        ("Ln", -1., None),
     ] {
         for b in [Value::Null, json!(0), json!(7)] {
             assert_eq!(run(Some(op), json!(a), b), expected, "{op} {a}");
         }
         assert_eq!(run(Some(op), Value::Null, json!(7)), None, "{op} null");
     }
-    let empty = Values::from([("op".into(), Value::Null), ("a".into(), json!(1))]);
-    assert!(
-        engine.execute("math", &Values::new(), &empty).unwrap()["value"].is_null(),
-        "a wired operation without a value"
-    );
     for op in [json!("cosh"), json!("toString"), Value::Null] {
         let config = Values::from([("op".into(), op)]);
         assert!(engine.resolve("math", &config).is_err());
     }
-    for op in ["add", "sqrt"] {
+    for op in ["Add", "Root"] {
         let config = Values::from([("op".into(), json!(op))]);
         let spec = engine.resolve("math", &config).unwrap();
-        assert_eq!(spec.inputs.keys().collect::<Vec<_>>(), ["a", "b", "op"]);
-        assert_eq!(spec.unused.contains("b"), op == "sqrt");
+        assert_eq!(spec.inputs.keys().collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(spec.unused.contains("b"), op == "Root");
         assert_eq!(spec.config["op"], op);
     }
 }
@@ -2712,8 +2675,8 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
     for i in 0..3 {
         assert_eq!(widgets[i]["type"], "readout");
     }
-    assert_eq!(widgets[3]["output"], "b");
-    assert_eq!(widgets[4]["children"][0]["output"], "c");
+    assert_eq!(widgets[3]["ends"][0]["output"], "b");
+    assert_eq!(widgets[4]["children"][0]["ends"][0]["output"], "c");
 }
 
 async fn counted() -> (Engine, Graph) {

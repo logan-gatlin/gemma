@@ -1,0 +1,63 @@
+import { array, createPoints, input, number, plural, ui, union, vector } from "@gemma/core";
+import { lookAround, solidScreen } from "./copies-screen.js";
+import { angles, home } from "./orbit.js";
+import { spot, spots } from "./places.js";
+import { portrait, width } from "./portrait.js";
+import { linesShape } from "./shapes.js";
+import { bare, trailed } from "./tails.js";
+
+const { cos, max, min, sin } = Math, longest = 60, few = 48, tails = 5;
+const nobody = createPoints({ position: vector(3) }, { position: [] }, 0);
+
+function sample(duration, width) {
+  const places = Array.from({ length: few * tails }, (_, i) => {
+    const tail = Math.floor(i / few), back = i % few / (few - 1), turn = 1.7 * tail - min(6, 4 * max(0, duration)) * back, far = 70 + 34 * tail;
+    return [far * cos(turn), 70 * sin(1.3 * tail + turn), far * sin(turn), 1 - back];
+  });
+  const from = Array.from({ length: places.length }, (_, i) => i).filter(i => (i + 1) % few);
+  return {
+    points: createPoints({ position: vector(3), scale: number() }, { position: places.flatMap(place => place.slice(0, 3)), scale: places.map(place => place[3]) }, places.length),
+    links: createPoints({ from: number(), to: number() }, { from, to: from.map(i => i + 1) }, from.length), width: max(0, width),
+  };
+}
+
+export default {
+  name: "Trail",
+  description: "Draw a line behind every moving point, along the way it came",
+  tags: ["trails", "tail", "path", "motion trail", "comet", "streak", "echo", "light painting", "particle trail", "ribbon", "line", "points", "sop", "pop", "3d"],
+  accent: "#8fd0c0",
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
+    <path d="M2 15.5c1.4-.4 2.6-1 3.7-1.8" stroke-width=".9" stroke-opacity=".5"/><path d="M5.7 13.7c2-1.4 3-3.3 4.2-5.2" stroke-width="1.7" stroke-opacity=".75"/>
+    <path d="M9.9 8.5c.8-1.3 1.7-2.4 3-3.2" stroke-width="2.6"/><circle cx="13.6" cy="4.8" r="2.4" fill="currentColor" stroke="none"/>
+  </svg>`,
+  stateful: true,
+  pixels: [],
+  inputs: { points: union(spots, array(spot)), duration: input(number(), 0.5), width: input(number(), 5) },
+  config: { view: home },
+  validate: { view: angles },
+  outputs: { lines: linesShape },
+  execute({ inputs: { points, duration, width }, config: { view }, connected, previous, saveState, delta, simulationHz, report, rest }) {
+    if (duration === null || width === null || !connected.includes("points")) {
+      saveState(null);
+      if (duration !== null && width !== null) report(() => portrait([sample(duration, width)], view));
+      rest();
+      return null;
+    }
+    const span = max(0, min(longest, duration)) * simulationHz, state = previous?.state ?? bare;
+    const { lines, fault, state: next } = trailed(span ? points ?? nobody : nobody, state, { span, width: max(0, width), ticks: Math.round(delta * simulationHz) });
+    saveState(next);
+    report(() => fault ? { fault } : portrait([lines], view));
+    if (!points && !lines?.points.length) rest();
+    return lines ? { lines } : null;
+  },
+  actions: { look: lookAround },
+  display(context) {
+    const { ports: { points }, report, error } = context;
+    return [ui.column([
+      ui.ports(ui.readout(points.value && plural(points.value.length, "point"), { width }), { input: "points" }),
+      ui.ports(solidScreen(report, { preview: !points.connected, error }), { output: "lines" }),
+      ui.number("duration", { format: "duration", min: 0, max: longest }),
+      ui.number("width", { min: 0, step: 0.1 }),
+    ])];
+  },
+};

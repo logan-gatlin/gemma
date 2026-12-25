@@ -1,8 +1,7 @@
-import { array, choice, createPoints, input, instruments, number, plural, ui, union } from "@gemma/core";
-import { columnOf } from "@gemma/graphics/pass.js";
+import { array, choice, createPoints, input, number, plural, ui, union } from "@gemma/core";
 import { luck } from "./chance.js";
 import { lookAround, solidScreen } from "./copies-screen.js";
-import { floats, onlyDots } from "./dots.js";
+import { onlyDots, tableOf } from "./dots.js";
 import { pairs } from "./near.js";
 import { angles, home } from "./orbit.js";
 import { faultOf, placesOf, spot, spots } from "./places.js";
@@ -20,12 +19,12 @@ function chain(length) {
 }
 
 export function connected(elements, { mode, distance, width }) {
-  const places = placesOf(elements), fault = faultOf(places), { length } = places;
+  const places = Array.isArray(elements) ? placesOf(elements) : onlyDots(elements), fault = faultOf(places), { length } = places;
   if (fault) return { fault };
   const near = mode === "Near" && distance > 0 && length > 1;
   if (near && length > most) return { fault: `At most ${most.toLocaleString("en")} points` };
-  const links = near ? createPoints({ ...link, opacity: number() }, pairs(floats(columnOf(places, "position")), distance)) : chain(mode === "Near" ? 0 : max(0, length - 1));
-  return { lines: { points: onlyDots(Array.isArray(elements) ? places : elements), links, width: max(0, width) } };
+  const links = near ? createPoints({ ...link, opacity: number() }, pairs(tableOf(places).position, distance)) : chain(mode === "Near" ? 0 : max(0, length - 1));
+  return { lines: { points: places, links, width: max(0, width) } };
 }
 
 export default {
@@ -57,7 +56,7 @@ export default {
     return [ui.column([
       ui.ports(ui.readout(points.value && plural(points.value.length, "point"), { width }), { input: "points" }),
       ui.ports(solidScreen(report, { preview: !points.connected, error }), { output: "lines" }),
-      instruments.bank("mode", modes),
+      ui.select("mode", { options: modes }),
       ui.number("distance", { min: 0, step: 1 }),
       ui.number("width", { min: 0, step: 0.1 }),
     ])];

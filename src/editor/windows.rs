@@ -16,6 +16,7 @@ use std::{
 const SOON: Duration = Duration::from_secs(5);
 
 type Wake = Box<dyn Fn() + Send>;
+type Point = Box<dyn Fn(Value) + Send>;
 
 #[derive(Clone, Copy, Serialize)]
 struct Size {
@@ -58,6 +59,7 @@ struct State {
     monitors: Vec<Monitor>,
     open: BTreeMap<String, Open>,
     wake: Option<Wake>,
+    point: Option<Point>,
     show: Option<Show>,
 }
 
@@ -154,6 +156,12 @@ impl State {
                     open.asks_anew = true;
                 }
             }
+            Word::Pointed { at, size, pressed } => {
+                if let Some(point) = &self.point {
+                    point(json!([at[0], at[1], pressed, size[0], size[1]]));
+                }
+                return;
+            }
             Word::Closed(monitor) => self.close(&monitor),
             Word::Escaped(monitor) => {
                 self.close(&monitor);
@@ -202,6 +210,10 @@ impl Windows {
 
     pub fn on_news(&self, wake: impl Fn() + Send + 'static) {
         self.state().wake = Some(Box::new(wake));
+    }
+
+    pub fn on_pointer(&self, point: impl Fn(Value) + Send + 'static) {
+        self.state().point = Some(Box::new(point));
     }
 
     pub fn press(&self, node: &str, monitor: &str) {

@@ -3,7 +3,7 @@ import { place, positionOf } from "./elements.js";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
 const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"];
-const settings = ["shape", "mode", "center", "reach", "soft"];
+const settings = ["center", "reach", "softness", "rotation", "tilt"];
 
 const places = new WeakMap();
 function placesOf(elements) {
@@ -11,21 +11,21 @@ function placesOf(elements) {
   return places.get(elements);
 }
 
-function fieldOf(values) {
-  const { shape, mode, center, reach, soft, angle, tilt } = values, line = shape === "Line";
-  if (shape === null || mode === null || center === null || reach === null || soft === null || line && (angle === null || tilt === null)) return null;
+function fieldOf(values, { shape, mode }) {
+  const { center, reach, softness, rotation, tilt } = values, line = shape === "Line";
+  if (center === null || reach === null || softness === null || line && (rotation === null || tilt === null)) return null;
   return {
-    center: positionOf(center), reach, soft: Math.max(0, soft),
-    normal: line ? directionOf(angle, tilt) : null, edge: mode === "Edge",
+    center: positionOf(center), reach, soft: Math.max(0, softness),
+    normal: line ? directionOf(rotation, tilt) : null, edge: mode === "Edge",
   };
 }
 
 let given = {}, field = null;
-function sameField(values) {
-  const { shape, mode, center, reach, soft, angle, tilt } = values;
-  if (given.center !== center || given.reach !== reach || given.soft !== soft || given.angle !== angle || given.tilt !== tilt || given.shape !== shape || given.mode !== mode) {
-    given = { shape, mode, center, reach, soft, angle, tilt };
-    field = fieldOf(values);
+function sameField(values, config) {
+  const { shape, mode } = config, { center, reach, softness, rotation, tilt } = values;
+  if (given.center !== center || given.reach !== reach || given.softness !== softness || given.rotation !== rotation || given.tilt !== tilt || given.shape !== shape || given.mode !== mode) {
+    given = { shape, mode, center, reach, softness, rotation, tilt };
+    field = fieldOf(values, config);
   }
   return field;
 }
@@ -45,13 +45,13 @@ const signs = {
     path(edge ? "M18 11V27" : "M6 12H18V27", color, 1.8);
     path(span(6, 18), color, 1.3);
   },
-  soft({ draw, path }, color, edge) {
+  softness({ draw, path }, color, edge) {
     draw.path(edge ? "M18 12L29 27H7Z" : "M18 12L29 27H18Z", { fill: color + "80" });
     path(edge ? "M18 12V27" : "M6 12H18V27", color + "70", 1.4);
     path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color, 1.8);
     path(span(18, 29), color, 1.3);
   },
-  angle({ path }, color) {
+  rotation({ path }, color) {
     path("M9 29H26M9 29L22 15", color, 1.6);
     path("M19 29A10 10 0 0 0 15.8 21.7", color, 1.2);
   },
@@ -71,46 +71,46 @@ export default {
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
   inputs: {
-    element: place,
+    place,
     center: input(union(vector(2), vector(3)), [0, 0, 0]),
-    reach: input(number(), 200), soft: input(number(), 200),
-    angle: input(number(), 0), tilt: input(number(), 0),
-    shape: input(choice(...shapes), "Line"), mode: input(choice(...modes), "Fill"),
+    reach: input(number(), 200), softness: input(number(), 200),
+    rotation: input(number(), 0), tilt: input(number(), 0),
   },
-  when: { angle: { shape: "Line" }, tilt: { shape: "Line" } },
+  config: { shape: "Line", mode: "Fill" },
+  validate: { shape: choice(...shapes), mode: choice(...modes) },
+  when: { rotation: { shape: "Line" }, tilt: { shape: "Line" } },
   outputs: { weight: number() },
-  labels: { inputs: { element: "Place", soft: "Softness", tilt: "Tilt to Z" } },
-  execute({ inputs }) {
-    const field = sameField(inputs), { element } = inputs;
-    return { weight: field && element && weightAt(field, element.position ?? element) };
+  execute({ inputs, config }) {
+    const field = sameField(inputs, config), { place } = inputs;
+    return { weight: field && place && weightAt(field, place.position ?? place) };
   },
-  all: ["element", "weight"],
+  all: ["place", "weight"],
   actions: { center: pullCenter, front: pullFront, soften: pullSoft },
   display(context) {
-    const values = Object.fromEntries([...settings, "angle", "tilt"].map(key => [key, instruments.sample(context, key)]));
-    const element = context.ports.element.value, spot = element?.position ?? element, elements = context.ports.element.all, places = placesOf(elements);
-    const free = key => !context.ports[key].connected, line = values.shape === "Line";
-    const field = fieldOf(values);
+    const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { shape, mode } = context.config;
+    const place = context.ports.place.value, spot = place?.position ?? place, places = placesOf(context.ports.place.all);
+    const free = key => !context.ports[key].connected, line = shape === "Line";
+    const field = fieldOf(values, context.config);
     const scope = radar({
       field, places, weights: context.output.all("weight"), chosen: context.item,
-      fault: element !== null && !places[context.item] ? "No position" : undefined,
+      fault: place !== null && !places[context.item] ? "No position" : undefined,
       weightAt: at => weightAt(field, at),
-      free: { soft: free("soft"), center: free("center"), reach: free("reach"), angle: line && free("angle") && free("tilt") },
+      free: { soft: free("softness"), center: free("center"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
     });
     const rail = 91, h = radar.height / 5;
     const setting = (key, rules) => ui.number(key, { step: 1, ...rules, width: rail, height: h, inset: 32,
-      sign: (p, { color }) => signs[key](p, color, values.mode === "Edge") });
+      sign: (p, { color }) => signs[key](p, color, mode === "Edge") });
     const sidebar = ui.column([
-      ui.ports(ui.readout(spot?.[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "element" }),
-      setting("reach"), setting("soft", { min: 0 }), setting("angle", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
+      ui.ports(ui.readout(spot?.[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "place" }),
+      setting("reach"), setting("softness", { min: 0 }), setting("rotation", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
     ], { gap: "joined" });
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
         ui.vector("center", ["X", "Y", "Z"], { step: 1 }),
       ], { gap: "tight" }),
-      instruments.bank("shape", shapes),
-      instruments.bank("mode", modes),
+      ui.select("shape", { options: shapes }),
+      ui.select("mode", { options: modes }),
     ];
   },
 };

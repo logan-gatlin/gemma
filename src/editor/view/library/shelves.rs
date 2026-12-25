@@ -650,8 +650,8 @@ mod tests {
         (
             "@gemma/data",
             "Data",
-            "Read texts and files, and take values out of them",
-            "Folder folder, Load load, Parse parse, Pick pick, Record record, Table table",
+            "Read and write files, and take values out of them",
+            "Folder folder, Load load, Parse parse, Pick pick, Record record, Save save, Table table",
         ),
         (
             "@gemma/math",
@@ -672,8 +672,8 @@ mod tests {
             "Motion",
             "Drive animation and timing",
             "Accumulate accumulate, Alarm alarm, Clock clock, Curve curve, Falloff falloff, \
-             Noise noise, Progress progress, Pulse pulse, Smooth smooth, Spring spring, \
-             Stagger stagger, Trail trail",
+             History history, Noise noise, Oscillator oscillator, Progress progress, Smooth smooth, Spring spring, \
+             Stagger stagger",
         ),
         (
             "@gemma/devices",
@@ -687,26 +687,26 @@ mod tests {
             "Graphics",
             "Draw paths, mix colors and composite images",
             "Cel cel, Color color, Composite composite, Image image, \
-             Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, \
-             Remove Background remove-background, Sample Path sample-path, Shader shader, Shape shape, \
+             Mask mask, Mix mix, Paint paint, Path path, Pick Text pick-text, Point on Path point-on-path, \
+             Remove Background remove-background, Shader shader, Shape shape, \
              Text Layout text-layout, Trim Path trim-path",
         ),
         (
             "@gemma/scene",
             "Scene",
             "Transform geometry and project it through a camera",
-            "Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
-             Deform deform, Distribute distribute, Extrude extrude, Instance instance, Lens lens, \
-             Light light, Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, Pose pose, \
-             Project Point project-point, Render render, Surface Shader surface-shader, Sweep sweep, \
+            "Ambient Light ambient-light, Apply Transform apply-transform, Attach to Surface attach-to-surface, Camera camera, \
+             Deform deform, Distribute distribute, Extrude extrude, Instance instance, Lamp lamp, Lens lens, \
+             Material material, Mesh mesh, Motion Map motion-map, Object object, Parent parent, Pose pose, \
+             Project Point project-point, Render render, Sun sun, Surface Shader surface-shader, Sweep sweep, \
              Transform transform, Transform 3D transform-3d, Wrap Drawing wrap-drawing",
         ),
         (
             "@gemma/sound",
             "Sound",
             "Play, mix and measure sound",
-            "Echo echo, Level level, Pan pan, Room room, Sound sound, Sound Filter sound-filter, Sound Input sound-input, \
-             Sound Mix sound-mix, Speaker speaker, Spectrum spectrum, Tone tone, Waveform waveform",
+            "Echo echo, Pan pan, Room room, Sound sound, Sound Filter sound-filter, Sound Input sound-input, \
+             Sound Level sound-level, Sound Mix sound-mix, Speaker speaker, Spectrum spectrum, Tone tone, Waveform waveform",
         ),
     ];
 

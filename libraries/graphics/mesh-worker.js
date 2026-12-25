@@ -1,6 +1,6 @@
 const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float32", 4], ["float32x3", 12]], tints = 4, wires = 6;
 const [node, least, most] = [16, 2 ** 18, 2 ** 23], format = "depth32float";
-const { ceil, log2, max, min } = Math, kits = new WeakMap(), serials = new WeakMap();
+const { ceil, floor, log2, max, min } = Math, kits = new WeakMap(), serials = new WeakMap();
 let serial = 0, room = least;
 
 function kitOf({ device, flags, smoothly }) {
@@ -114,11 +114,15 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   const tables = job.tables.map(id => ({ buffer: stored(id) })), cast = pictures.get(inputs[job.sheet])?.item;
   const order = orderOf(kit, card, parts.reduce((end, { first, instances, copied }) => max(end, first + (copied ? 1 : instances)), 0)), scenes = [];
   for (const { values, area } of views) scenes.push({ area, scene: group(kit.view, [await numbers(batch, values), ...tables, ...kit.samplers, cast ? face(cast.thing) : kit.open, kit.tiled]) });
+  function within([x, y, w, h]) {
+    const left = max(0, floor(x)), top = max(0, floor(y));
+    return [left, top, min(width, ceil(x + w)) - left, min(height, ceil(y + h)) - top];
+  }
   function run(pass, steps, [x, y, w, h] = [0, 0, width, height]) {
     for (const { area, scene } of scenes) {
       pass.setBindGroup(0, scene);
       if (area) pass.setViewport(...area, 0, 1);
-      pass.setScissorRect(...(area ?? [x, y, w, h]));
+      pass.setScissorRect(...(area ? within(area) : [x, y, w, h]));
       let last;
       for (const { pipe, skin, own, args, buffers, count, instances, first, copied } of steps) {
         if (pipe !== last) pass.setPipeline(last = pipe);

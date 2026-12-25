@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 const WEIGHTS: [(&str, u32); 3] = [("Regular", 400), ("Medium", 500), ("Bold", 700)];
-const UNITS: [&str; 3] = ["Characters", "Words", "Lines"];
+const UNITS: [&str; 3] = ["Letters", "Words", "Lines"];
 
 async fn library(kinds: &[&str]) -> Engine {
     let mut engine = Engine::new().unwrap();
@@ -174,7 +174,7 @@ async fn spacing_and_baselines_come_from_the_font() {
             settings[key] = value.clone();
         }
         let out = run(&mut engine, "text-layout", settings, json!({"text":text}));
-        each(&out["elements"], "position")
+        each(&out["textPieces"], "position")
     };
     let none = json!({});
     close(
@@ -257,12 +257,12 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
             json!({"text":text}),
         );
         (
-            out["elements"].clone(),
+            out["textPieces"].clone(),
             out["drawing"].clone(),
             out["path"].clone(),
         )
     };
-    let (letters, drawing, path) = cut("Characters");
+    let (letters, drawing, path) = cut("Letters");
     let characters: String = list(&letters)
         .iter()
         .map(|e| e["text"].as_str().unwrap())
@@ -325,7 +325,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 async fn a_character_is_what_a_reader_sees_as_one() {
     let mut engine = library(&["text-layout"]).await;
     let mut set = |text: &str| run(&mut engine, "text-layout", json!({}), json!({"text":text}));
-    let texts = |out: &Value| each(&out["elements"], "text");
+    let texts = |out: &Value| each(&out["textPieces"], "text");
     let [one, two] = ["Caf\u{e9}", "Cafe\u{301}"].map(&mut set);
     assert_eq!(texts(&two), json!(["C", "a", "f", "e\u{301}"]));
     assert_eq!(one["drawing"], two["drawing"]);
@@ -335,7 +335,7 @@ async fn a_character_is_what_a_reader_sees_as_one() {
     );
     let boxes = set("👨‍👩‍👧🇫🇷字한");
     assert_eq!(texts(&boxes), json!(["👨‍👩‍👧", "🇫🇷", "字", "한"]));
-    let drawings = each(&boxes["elements"], "drawing");
+    let drawings = each(&boxes["textPieces"], "drawing");
     for drawing in list(&drawings) {
         assert_eq!(*drawing, drawings[0]);
         assert_eq!(list(&drawing["layers"][0]["path"]["contours"]).len(), 2);
@@ -354,12 +354,12 @@ async fn a_character_is_what_a_reader_sees_as_one() {
     ] {
         let with = set(&format!("A{hidden}V{hidden}"));
         assert_eq!(with["drawing"], plain["drawing"], "{hidden:?}");
-        assert_eq!(list(&with["elements"]).len(), 2);
+        assert_eq!(list(&with["textPieces"]).len(), 2);
     }
     let wide = set("a\u{3000}b");
     assert_eq!(texts(&wide), json!(["a", "b"]));
     let gap = |out: &Value| {
-        let at = |i: usize| out["elements"][i]["position"][0].as_f64().unwrap();
+        let at = |i: usize| out["textPieces"][i]["position"][0].as_f64().unwrap();
         at(1) - at(0)
     };
     assert!((gap(&wide) - gap(&set("ab")) - 160.).abs() < 1e-6);
@@ -378,7 +378,7 @@ async fn a_character_is_what_a_reader_sees_as_one() {
 #[tokio::test]
 async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
     let mut engine = library(&["text-layout"]).await;
-    let blank = json!({"drawing":{"layers":[]},"path":{"contours":[]},"elements":[]});
+    let blank = json!({"drawing":{"layers":[]},"path":{"contours":[]},"textPieces":[]});
     for text in ["", " ", " \n\t\n", "\u{200b}", "\r\n"] {
         for unit in UNITS {
             let config = json!({"unit":unit});
@@ -386,7 +386,7 @@ async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
             assert_eq!(out, blank, "{text:?}");
         }
     }
-    let nothing = json!({"drawing":null,"path":null,"elements":null});
+    let nothing = json!({"drawing":null,"path":null,"textPieces":null});
     for key in ["text", "position", "size", "leading", "tracking", "color"] {
         let mut inputs = json!({"text":"Hi"});
         inputs[key] = Value::Null;
@@ -400,7 +400,7 @@ async fn a_range_picks_letters_words_or_lines() {
     let mut engine = library(&["text-layout", "pick-text"]).await;
     let mut cut = |unit: &str| {
         let inputs = json!({"text":"one two\nthree"});
-        run(&mut engine, "text-layout", json!({"unit":unit}), inputs)["elements"].clone()
+        run(&mut engine, "text-layout", json!({"unit":unit}), inputs)["textPieces"].clone()
     };
     let [letters, words, lines] = UNITS.map(&mut cut);
     let mut pick = |elements: &Value, by: &str, first: f64, count: f64| {
@@ -409,9 +409,9 @@ async fn a_range_picks_letters_words_or_lines() {
             &mut engine,
             "pick-text",
             config,
-            json!({"elements":elements}),
+            json!({"textPieces":elements}),
         );
-        let [picked, rest] = ["picked", "rest"].map(|port| each(&out[port], "order"));
+        let [picked, rest] = ["pickedPieces", "restPieces"].map(|port| each(&out[port], "order"));
         assert_eq!(
             list(&picked).len() + list(&rest).len(),
             list(elements).len()
@@ -424,10 +424,10 @@ async fn a_range_picks_letters_words_or_lines() {
         picked
     };
     for (by, first, count, expected) in [
-        ("Characters", 1., 3., json!([1, 2, 3])),
-        ("Characters", 10., 5., json!([10])),
-        ("Characters", -2., 3., json!([0])),
-        ("Characters", 1.9, 1.9, json!([1])),
+        ("Letters", 1., 3., json!([1, 2, 3])),
+        ("Letters", 10., 5., json!([10])),
+        ("Letters", -2., 3., json!([0])),
+        ("Letters", 1.9, 1.9, json!([1])),
         ("Words", 1., 1., json!([3, 4, 5])),
         ("Words", 1., 2., json!([3, 4, 5, 6, 7, 8, 9, 10])),
         ("Lines", 0., 1., json!([0, 1, 2, 3, 4, 5])),
@@ -438,7 +438,7 @@ async fn a_range_picks_letters_words_or_lines() {
         let picked = pick(&letters, by, first, count);
         assert_eq!(picked, expected, "{by} {first} {count}");
     }
-    assert_eq!(pick(&words, "Characters", 4., 3.), json!([1, 2]));
+    assert_eq!(pick(&words, "Letters", 4., 3.), json!([1, 2]));
     assert_eq!(pick(&words, "Lines", 0., 1.), json!([0, 1]));
     assert_eq!(pick(&lines, "Words", 1., 1.), json!([0]));
 }
@@ -502,9 +502,9 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
             outputs: { same: any(), places: any(), rows: any(), font: any() },
             execute() {
                 const layout = typeset({ text: "AV\n\tH", position: [0, 0], size: 1000, leading: 1, tracking: 0, align: "Left", weight: "Regular" });
-                const elements = cut(layout, "Characters", [0, 0, 0, 1]), face = font("Regular"), H = face.glyph("H");
+                const elements = cut(layout, "Letters", [0, 0, 0, 1]), face = font("Regular"), H = face.glyph("H");
                 return {
-                    same: { drawing: { layers: [{ path: joined(assemble(elements).layers[0].path), fill: [0, 0, 0, 1] }] }, path: silhouette(elements), elements },
+                    same: { drawing: { layers: [{ path: joined(assemble(elements).layers[0].path), fill: [0, 0, 0, 1] }] }, path: silhouette(elements), textPieces: elements },
                     places: layout.letters.map(({ x, y, width }) => [x, y, width]),
                     rows: layout.rows.map(({ y, left, right }) => [y, left, right]),
                     font: [face.em, face.capHeight, face.width(H), face.outline(H).contours.length],
@@ -531,11 +531,11 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
         ]),
         &[
             ("text", "text", "layout", "text"),
-            ("layout", "elements", "float", "elements"),
+            ("layout", "textPieces", "float", "elements"),
         ],
     );
     let out = engine.compile(&graph).unwrap().run().unwrap();
-    for port in ["drawing", "path", "elements"] {
+    for port in ["drawing", "path", "textPieces"] {
         assert_eq!(out["made"]["same"][port], out["layout"][port], "{port}");
     }
     let places = json!([[0, 143, 639], [599, 143, 600], [1040, -857, 741]]);
@@ -543,7 +543,7 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     let rows = json!([[143, 0, 1199], [-857, 0, 1781]]);
     close(&out["made"]["rows"], &rows, 1e-6);
     assert_eq!(out["made"]["font"], json!([1000, 714, 741, 1]));
-    for (i, element) in list(&out["layout"]["elements"]).iter().enumerate() {
+    for (i, element) in list(&out["layout"]["textPieces"]).iter().enumerate() {
         let [x, y] = [0, 1].map(|axis| element["position"][axis].as_f64().unwrap());
         let floating = json!([x, y + 20. * (0.5 + x / 100.).sin()]);
         close(&out["float"]["elements"][i]["position"], &floating, 1e-9);
@@ -568,7 +568,7 @@ async fn settings_outside_their_choices_are_refused() {
         ),
         ("text-layout", json!({"text":"Hi"}), "unit", json!("Glyphs")),
         ("text-layout", json!({"text":"Hi"}), "square", json!(0)),
-        ("pick-text", json!({"elements":[]}), "by", json!("Glyphs")),
+        ("pick-text", json!({"textPieces":[]}), "by", json!("Glyphs")),
     ] {
         let config = values(json!({(key):wrong}));
         let error = engine

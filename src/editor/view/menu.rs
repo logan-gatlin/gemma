@@ -719,7 +719,7 @@ impl Editor {
                 part.relative()
                     .w(px(34.))
                     .child(symbol(icon, px(15.), if able { TEXT } else { DIM }))
-                    .child(controls::full_label(area, hint.clone(), &hint))
+                    .child(tipped(area, hint.clone(), &hint))
             }
             None => part
                 .px(px(7.))

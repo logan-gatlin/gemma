@@ -13,7 +13,7 @@ import { sizes } from "./table.js";
 
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
 const paper = { width: 264, height: 242 }, accent = "#8fd0c0", ink = "#2b6a5e";
-const keys = ["count", "rows", "spacing", "radius", "angle", "position", "seed"];
+const keys = ["count", "rows", "spacing", "radius", "rotation", "position", "seed"];
 const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 
 const flatten = { Wall: ([x, y]) => [x, y], Floor: ([x, , z]) => [x, -z] };
@@ -45,12 +45,12 @@ function scalesOf(extent, wired) {
 }
 
 const steps = n => max(0, floor(n) - 1) / 2;
-function armOf(kind, { count, rows, items, spacing, radius, angle }) {
-  if (kind === "Ring") return floor(count) > 0 ? spin(angle, [radius, 0]) : null;
+function armOf(kind, { count, rows, items, spacing, radius, rotation }) {
+  if (kind === "Ring") return floor(count) > 0 ? spin(rotation, [radius, 0]) : null;
   if (!(total(kind, { count, rows, items }) > 1)) return null;
-  return spin(angle, [steps(count) * (spacing[0] ?? spacing), kind === "Grid" ? -steps(rows) * (spacing[1] ?? spacing) : 0]);
+  return spin(rotation, [steps(count) * (spacing[0] ?? spacing), kind === "Grid" ? -steps(rows) * (spacing[1] ?? spacing) : 0]);
 }
-const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "angle"])
+const held = (kind, connected) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "rotation"])
   .every(key => connected.includes(key));
 
 const side = 22;
@@ -90,16 +90,16 @@ const actions = {
     });
     const [columns, rows] = [steps(now.count), steps(now.rows)], next = {};
     if (kind === "Grid") {
-      const [x, y] = spin(-now.angle, to), [across, down] = start.spacing;
+      const [x, y] = spin(-now.rotation, to), [across, down] = start.spacing;
       next.spacing = [columns ? x / columns : across, rows ? -y / rows : down];
     } else {
       const length = kind === "Ring" ? now.radius : now.spacing[0] ?? now.spacing, sign = length < 0 ? -1 : 1;
-      if (!connected.includes("angle")) {
+      if (!connected.includes("rotation")) {
         const degrees = atan2(sign * to[1], sign * to[0]) * 180 / PI, corner = 45 * round(degrees / 45), whole = shift ? 10 : 1;
         const near = !shift && abs(degrees - corner) < 2.5 ? corner : round(degrees * whole) / whole;
-        next.angle = near + 360 * round((start.angle - near) / 360);
+        next.rotation = near + 360 * round((start.rotation - near) / 360);
       }
-      const [along] = spin(-(next.angle ?? now.angle), to);
+      const [along] = spin(-(next.rotation ?? now.rotation), to);
       if (kind === "Ring") next.radius = along;
       else next.spacing = [along / columns, start.spacing[1]];
     }
@@ -186,14 +186,14 @@ export default {
     count: input(number(), 5),
     rows: input(number(), 5),
     radius: input(number(), 200),
-    angle: input(number(), 0),
+    rotation: input(number(), 0),
     spacing: input(union(number(), vector(2)), [120, 120]),
     position: input(union(vector(2), vector(3)), [0, 0, 0]),
     seed: input(number(), 0),
   },
   when: {
     guide: { layout: guidedBy }, count: [{ layout: "Grid" }, { items: false }], rows: { layout: "Grid", items: false }, radius: { layout: "Ring" }, spacing: { layout: ["Line", "Grid"] },
-    angle: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] }, seed: { layout: "Scatter" },
+    rotation: { layout: ["Line", "Ring", "Grid"] }, position: { layout: ["Line", "Ring", "Grid"] }, seed: { layout: "Scatter" },
   },
   config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100, view: home },
   view: ["square"],
@@ -201,16 +201,16 @@ export default {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
     spacing: Array.isArray, position: value => value.length === 3,
   },
-  labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" }, outputs: { elements: "Places" } }),
+  labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" } }),
   outputs({ config, connected }) {
     const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
-    return { elements: array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*") };
+    return { places: array(element, known && total(config.layout, config) <= limit ? total(config.layout, config) : "*") };
   },
   pixels: [],
   execute({ inputs: { items, ...inputs }, config: { view, ...config }, connected, report }) {
     const { guide } = inputs, { places, fault } = arrange({ ...config, ...inputs, ...connected.includes("items") && { items } });
     if (config.layout === "Scatter" && guide && solidsOf(guide)) report(() => fault ? { fault } : covered(solidsOf(guide), places, view));
-    return places ? { elements: places } : null;
+    return places ? { places } : null;
   },
   actions,
   display(context) {
@@ -277,24 +277,23 @@ export default {
     }, pins.filter(({ locked }) => !locked).map(({ at: [x, y], action }) => gp.div().absolute().left(x - side / 2).top(y - side / 2)
       .size(side).cursor("grab").onDrag(ui.action(action, { square }))));
 
-    const strip = (label, key, options, unused) => ui.select(key, { options, label, unused, color: instruments.amber, wrap: false });
     return [ui.row([
       ui.column([
-        ui.select("layout", { options: layouts, wrap: false, color: instruments.amber }),
+        ui.select("layout", { options: layouts }),
         ui.ports(ui.readout(guide && nameOf(guide), { width: 254 }), { input: "guide" }),
         ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(made.length, "place")}` : "")), { input: "items" }),
         ui.number("count", { format: "integer", min: 0, max: limit }),
         ui.number("rows", { format: "integer", min: 0, max: limit }),
         ui.number("radius"),
-        ui.number("angle", { unit: "°", step: 1 }),
+        ui.number("rotation", { unit: "°", step: 1 }),
         ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 1, used: layout === "Grid" ? 2 : 1 }),
         ui.vector("position", ["X", "Y", "Z"], { step: 1, from: values.position?.length === 2 ? originOf(values.position, plane) : [] }),
         ui.number("seed", { format: "integer" }),
       ]),
       ui.column([
-        ui.ports(face, { output: "elements" }),
-        strip("Plane", "plane", planeNames, solid && config.turn === "Upright"),
-        strip("Turn", "turn", ["Follow", "Upright"], scattered && !!guide && !solid),
+        ui.ports(face, { output: "places" }),
+        ui.select("plane", { options: planeNames, label: "Plane", unused: solid && config.turn === "Upright" }),
+        ui.select("turn", { options: ["Follow", "Upright"], label: "Turn", unused: scattered && !!guide && !solid }),
       ]),
     ], { gap: "section", align: "start" })];
   },

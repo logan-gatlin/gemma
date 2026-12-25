@@ -75,7 +75,7 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
         json!([{"id":"repeat","kind":"repeat"},{"id":"d","kind":"delay"}]),
         &[
             ("repeat", "repeated", "d", "value"),
-            ("d", "value", "repeat", "samples"),
+            ("d", "value", "repeat", "list"),
         ],
     );
     assert_eq!(
@@ -91,12 +91,12 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
         &[
             ("x", "value", "a", "case0"),
             ("y", "value", "a", "case1"),
-            ("a", "value", "d", "value"),
+            ("a", "selected", "d", "value"),
             ("d", "value", "a", "case2"),
         ],
     );
     assert!(matches!(
-        engine.check(&choice).unwrap()["a"].outputs["value"],
+        engine.check(&choice).unwrap()["a"].outputs["selected"],
         Shape::Union { .. }
     ));
 }
@@ -156,7 +156,7 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
             ("limit", "y", "delay", "value"),
             ("delay", "value", "limit", "x"),
             ("limit", "y", "previous", "value"),
-            ("previous", "value", "ticks", "x"),
+            ("previous", "previous", "ticks", "x"),
         ],
     );
     let ids = ["limit", "previous", "ticks"].map(String::from);
@@ -253,7 +253,7 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
         &[
             ("a", "v", "and", "a"),
             ("b", "v", "and", "b"),
-            ("and", "value", "sink", "value"),
+            ("and", "result", "sink", "value"),
         ],
     );
     for _ in 0..2 {
@@ -289,10 +289,10 @@ async fn delay_processes_every_sample_at_2khz_even_for_slow_consumers() {
         &[
             ("a", "value", "and", "a"),
             ("b", "value", "and", "b"),
-            ("and", "value", "wait", "value"),
-            ("wait", "value", "c", "count"),
+            ("and", "result", "wait", "value"),
+            ("wait", "value", "c", "signal"),
             ("wait", "value", "time", "trigger"),
-            ("clock", "value", "time", "value"),
+            ("clock", "elapsed", "time", "value"),
         ],
     );
     g.simulation_hz = 2_000;
@@ -305,8 +305,8 @@ async fn delay_processes_every_sample_at_2khz_even_for_slow_consumers() {
     );
     let observed = plan.run_at(ms(12)).unwrap();
     assert_eq!(observed["wait"]["value"], false);
-    assert_eq!(observed["c"]["value"], 1);
-    assert_eq!(observed["time"]["value"], 0.0115);
+    assert_eq!(observed["c"]["total"], 1);
+    assert_eq!(observed["time"]["stored"], 0.0115);
     drop(plan);
     let slow = engine.compile(&g).unwrap().run_at(ms(12)).unwrap();
     assert_eq!(slow, observed);
@@ -323,8 +323,8 @@ async fn delay_processes_every_sample_at_2khz_even_for_slow_consumers() {
     assert_eq!(steps, 25);
     live.refresh_at(&["c".into(), "time".into()], ms(12))
         .unwrap();
-    assert_eq!(live.results()["time"]["value"], 0.0115);
-    assert_eq!(live.results()["c"]["value"], 1);
+    assert_eq!(live.results()["time"]["stored"], 0.0115);
+    assert_eq!(live.results()["c"]["total"], 1);
 }
 
 #[tokio::test]
@@ -343,14 +343,14 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
         &[
             ("seed", "value", "initial", "case1"),
             ("delay", "value", "initial", "case0"),
-            ("initial", "value", "plus", "n"),
+            ("initial", "selected", "plus", "n"),
             ("plus", "v", "delay", "value"),
         ],
     );
     for _ in 0..2 {
         let mut plan = engine.compile(&g).unwrap();
         let start = plan.run_at(ms(0)).unwrap();
-        assert_eq!(start["initial"]["value"], 10);
+        assert_eq!(start["initial"]["selected"], 10);
         assert_eq!(start["delay"]["value"], Value::Null);
         assert_eq!(plan.run_at(ms(999)).unwrap()["delay"]["value"], 109);
         assert_eq!(plan.run_at(ms(1000)).unwrap()["delay"]["value"], 110);
@@ -377,13 +377,13 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
 #[tokio::test]
 async fn an_alarm_rings_after_its_time_and_repeats_while_start_is_held() {
     let engine = library(&["alarm"]).await;
-    let config = json!({"duration":0.005,"ring":0.002,"startPressed":true});
+    let config = json!({"duration":0.005,"ringDuration":0.002,"startPressed":true});
     let mut g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
     let mut live = engine.live(&g).unwrap();
     let mut rings = |g: &Graph, at| {
         live.update(g).unwrap();
         live.refresh_at(&["a".into()], ms(at)).unwrap();
-        live.results()["a"]["value"] == true
+        live.results()["a"]["ringing"] == true
     };
     let held = [0, 4, 5, 6, 7, 10].map(|at| rings(&g, at));
     assert_eq!(held, [false, false, true, true, false, true]);
@@ -399,14 +399,14 @@ async fn an_alarm_rings_after_its_time_and_repeats_while_start_is_held() {
 #[tokio::test]
 async fn an_alarm_that_was_due_in_a_leap_rings_once() {
     let engine = library(&["alarm"]).await;
-    let config = json!({"duration":0.005,"ring":0.002,"startPressed":true});
+    let config = json!({"duration":0.005,"ringDuration":0.002,"startPressed":true});
     let g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(3), 10).unwrap();
     live.leap_to(ms(100)).unwrap();
     let rings = [100, 101, 102, 104, 105].map(|at| {
         live.refresh_at(&["a".into()], ms(at)).unwrap();
-        live.results()["a"]["value"] == true
+        live.results()["a"]["ringing"] == true
     });
     assert_eq!(rings, [true, true, false, false, true]);
 }
@@ -499,17 +499,17 @@ async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
     let engine = library(&["toggle", "delay", "logic", "counter"]).await;
     let mut g = graph(
         json!([
-            {"id":"before","kind":"toggle","config":{"value":true}},
-            {"id":"after","kind":"toggle","config":{"value":true}},
+            {"id":"before","kind":"toggle","config":{"on":true}},
+            {"id":"after","kind":"toggle","config":{"on":true}},
             {"id":"delayed","kind":"delay","config":{"delay":0.01}},
             {"id":"and","kind":"logic"},
             {"id":"counter","kind":"counter"}
         ]),
         &[
-            ("before", "value", "and", "a"),
-            ("after", "value", "delayed", "value"),
+            ("before", "on", "and", "a"),
+            ("after", "on", "delayed", "value"),
             ("delayed", "value", "and", "b"),
-            ("and", "value", "counter", "count"),
+            ("and", "result", "counter", "signal"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -519,7 +519,7 @@ async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
     assert_eq!(p.time, 0.009);
     assert_eq!(p.next, Some(0.01));
     assert_eq!(p.queued, 1);
-    g.nodes[0].config.insert("value".into(), json!(false));
+    g.nodes[0].config.insert("on".into(), json!(false));
     live.update(&g).unwrap();
     let p = live.advance_to(ms(10), 1).unwrap();
     assert_eq!(p.queued, 0);
@@ -527,8 +527,8 @@ async fn external_input_and_delay_delivery_are_read_on_the_same_tick() {
     let ids = ["counter", "and", "delayed"].map(str::to_owned);
     live.refresh_at(&ids, ms(10)).unwrap();
     assert_eq!(live.results()["delayed"]["value"], true);
-    assert_eq!(live.results()["and"]["value"], false);
-    assert_eq!(live.results()["counter"]["value"], 0);
+    assert_eq!(live.results()["and"]["result"], false);
+    assert_eq!(live.results()["counter"]["total"], 0);
 }
 
 #[tokio::test]
@@ -696,8 +696,8 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
             {"id":"count","kind":"counter"}
         ]),
         &[
-            ("button", "value", "wait", "value"),
-            ("wait", "value", "count", "count"),
+            ("button", "pressed", "wait", "value"),
+            ("wait", "value", "count", "signal"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -719,7 +719,7 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
     assert_eq!(rest.steps, 9);
     live.refresh_at(&["count".into(), "wait".into()], ms(10))
         .unwrap();
-    assert_eq!(live.results()["count"]["value"], 0);
+    assert_eq!(live.results()["count"]["total"], 0);
     assert_eq!(live.results()["wait"]["value"], false);
 }
 
@@ -740,7 +740,7 @@ async fn independent_edges_that_arrive_together_through_delays_are_atomic() {
             ("b", "value", "right", "value"),
             ("left", "value", "and", "a"),
             ("right", "value", "and", "b"),
-            ("and", "value", "count", "count"),
+            ("and", "result", "count", "signal"),
         ],
     );
     for _ in 0..2 {
@@ -749,7 +749,7 @@ async fn independent_edges_that_arrive_together_through_delays_are_atomic() {
         let values = plan.run_at(ms(3)).unwrap();
         assert_eq!(values["left"]["value"], false);
         assert_eq!(values["right"]["value"], true);
-        assert_eq!(values["count"]["value"], 0);
+        assert_eq!(values["count"]["total"], 0);
         drop(plan);
         g.nodes.reverse();
     }
@@ -1069,7 +1069,7 @@ async fn a_sub_tick_window_opens_only_if_a_tick_lands_in_it() {
             {"id":"pulse","kind":"test-window","config":{"start":0.000005,"width":0.003}},
             {"id":"count","kind":"counter"}
         ]),
-        &[("pulse", "value", "count", "count")],
+        &[("pulse", "value", "count", "signal")],
     );
     for (hz, seen) in [(1000, false), (1_000_000, true)] {
         g.simulation_hz = hz;
@@ -1077,7 +1077,7 @@ async fn a_sub_tick_window_opens_only_if_a_tick_lands_in_it() {
         for us in [4, 5, 6, 7, 8, 1000, 6] {
             let sample = plan.run_at(Duration::from_micros(us)).unwrap();
             assert_eq!(sample["pulse"]["value"], seen && (5..8).contains(&us));
-            assert_eq!(sample["count"]["value"], i32::from(seen && us >= 5));
+            assert_eq!(sample["count"]["total"], i32::from(seen && us >= 5));
         }
     }
 }
@@ -1091,13 +1091,13 @@ async fn a_hidden_counter_keeps_time_when_the_requested_outputs_change() {
             {"id":"c","kind":"counter"},
             {"id":"n","kind":"number"}
         ]),
-        &[("window", "value", "c", "count")],
+        &[("window", "value", "c", "signal")],
     );
     let mut live = engine.live(&g).unwrap();
     live.refresh_at(&["n".into()], ms(100)).unwrap();
     assert_eq!(live.results().len(), 1);
     live.refresh_at(&["c".into()], ms(100)).unwrap();
-    assert_eq!(live.results()["c"]["value"], 1);
+    assert_eq!(live.results()["c"]["total"], 1);
 }
 
 #[tokio::test]
@@ -1110,7 +1110,7 @@ async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
         config:{blocked:true}, outputs:{time:number()},
         execute({config}) {
             const time = performance.now();
-            if (time > 0 && config.blocked) while (true) {}
+            if (time > 0 && config.blocked) while (true) Bun.sleepSync(1);
             return {time};
         }
     }"#,
@@ -1153,28 +1153,28 @@ fn narrow_window() -> Graph {
             {"id":"previous","kind":"previous"},
             {"id":"transport","kind":"delay","config":{"delay":0.002}},
             {"id":"kick","kind":"compare","config":{"op":"<"}},
-            {"id":"exact","kind":"alarm","config":{"duration":0.039,"ring":0.002}},
+            {"id":"exact","kind":"alarm","config":{"duration":0.039,"ringDuration":0.002}},
             {"id":"edges","kind":"counter"},
             {"id":"rise","kind":"sample"}
         ]),
         &[
-            ("clock", "value", "a", "a"),
-            ("clock", "value", "b", "a"),
+            ("clock", "elapsed", "a", "a"),
+            ("clock", "elapsed", "b", "a"),
             ("from", "value", "a", "b"),
             ("to", "value", "b", "b"),
-            ("a", "value", "signal", "a"),
-            ("b", "value", "signal", "b"),
-            ("signal", "value", "n", "count"),
-            ("signal", "value", "capture", "trigger"),
-            ("clock", "value", "capture", "value"),
-            ("clock", "value", "previous", "value"),
-            ("clock", "value", "transport", "value"),
-            ("clock", "value", "kick", "a"),
+            ("a", "result", "signal", "a"),
+            ("b", "result", "signal", "b"),
+            ("signal", "result", "n", "signal"),
+            ("signal", "result", "capture", "trigger"),
+            ("clock", "elapsed", "capture", "value"),
+            ("clock", "elapsed", "previous", "value"),
+            ("clock", "elapsed", "transport", "value"),
+            ("clock", "elapsed", "kick", "a"),
             ("from", "value", "kick", "b"),
-            ("kick", "value", "exact", "start"),
-            ("exact", "value", "edges", "count"),
-            ("exact", "value", "rise", "trigger"),
-            ("clock", "value", "rise", "value"),
+            ("kick", "result", "exact", "start"),
+            ("exact", "ringing", "edges", "signal"),
+            ("exact", "ringing", "rise", "trigger"),
+            ("clock", "elapsed", "rise", "value"),
         ],
     )
 }
@@ -1196,16 +1196,16 @@ async fn shutter_times_do_not_change_history() {
     g.connections
         .retain(|wire| !other.contains(&wire.to.node.as_str()));
     let reference = engine.compile(&g).unwrap().run_at(ms(1000)).unwrap();
-    assert_eq!(reference["n"]["value"], 1);
+    assert_eq!(reference["n"]["total"], 1);
     for (num, den) in [(24, 1), (25, 1), (30, 1), (60, 1), (30000, 1001), (240, 1)] {
         let mut plan = engine.compile(&g).unwrap();
         for i in 0..=num / den {
             let t = Duration::from_secs_f64(f64::from(i * den) / f64::from(num));
             let sample = plan.run_at(t).unwrap();
             if t == ms(40) {
-                assert_eq!(sample["signal"]["value"], true);
-                assert_eq!(sample["clock"]["value"], 0.04);
-                assert_eq!(sample["previous"]["value"], 0.039);
+                assert_eq!(sample["signal"]["result"], true);
+                assert_eq!(sample["clock"]["elapsed"], 0.04);
+                assert_eq!(sample["previous"]["previous"], 0.039);
             }
         }
         assert_eq!(plan.run_at(ms(1000)).unwrap(), reference, "{num}/{den} fps");
@@ -1218,17 +1218,17 @@ async fn unrelated_delays_and_windows_do_not_change_the_sample_clock() {
     let g = narrow_window();
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(ms(40)).unwrap();
-    assert_eq!(sample["signal"]["value"], true);
-    assert_eq!(sample["exact"]["value"], true);
-    assert_eq!(sample["n"]["value"], 1);
-    assert_eq!(sample["clock"]["value"], 0.04);
-    assert_eq!(sample["capture"]["value"], 0.039);
-    assert_eq!(sample["edges"]["value"], 1);
-    assert_eq!(sample["rise"]["value"], 0.039);
+    assert_eq!(sample["signal"]["result"], true);
+    assert_eq!(sample["exact"]["ringing"], true);
+    assert_eq!(sample["n"]["total"], 1);
+    assert_eq!(sample["clock"]["elapsed"], 0.04);
+    assert_eq!(sample["capture"]["stored"], 0.039);
+    assert_eq!(sample["edges"]["total"], 1);
+    assert_eq!(sample["rise"]["stored"], 0.039);
     assert_eq!(sample["transport"]["value"], 0.038);
     let end = plan.run_at(ms(1000)).unwrap();
-    assert_eq!(end["n"]["value"], 1);
-    assert_eq!(end["previous"]["value"], 0.999);
+    assert_eq!(end["n"]["total"], 1);
+    assert_eq!(end["previous"]["previous"], 0.999);
 }
 
 #[tokio::test]
@@ -1252,7 +1252,7 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
         json!([
             {"id":"t","kind":"clock"}, {"id":"draw","kind":"draw"}
         ]),
-        &[("t", "value", "draw", "x")],
+        &[("t", "elapsed", "draw", "x")],
     );
     let mut plan = engine.compile(&g).unwrap();
     for t in [36000000, 5, 36000001, 0, 17, 17] {
@@ -1264,7 +1264,7 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
         .push(serde_json::from_value(json!({"id":"history","kind":"previous"})).unwrap());
     g.connections.push(
         serde_json::from_value(json!({
-            "from":{"node":"t","port":"value"},"to":{"node":"history","port":"value"}
+            "from":{"node":"t","port":"elapsed"},"to":{"node":"history","port":"value"}
         }))
         .unwrap(),
     );
@@ -1278,7 +1278,7 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
     );
     assert_eq!(plan.run_at(ms(20)).unwrap(), start);
     let end = plan.run_at(ms(42)).unwrap();
-    assert_eq!(end["history"]["value"], 0.041);
+    assert_eq!(end["history"]["previous"], 0.041);
     assert!(plan.run_at(ms(40)).is_err());
     assert_eq!(plan.run_at(ms(42)).unwrap(), end);
 }
@@ -1309,7 +1309,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
     let mut live = engine.live(&g).unwrap();
     live.refresh_at(&ids, ms(40)).unwrap();
     let shown = live.results().clone();
-    assert_eq!(shown["signal"]["value"], true);
+    assert_eq!(shown["signal"]["result"], true);
     assert_eq!(
         shown["probe"],
         serde_json::from_value::<gemma::Values>(
@@ -1317,7 +1317,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         )
         .unwrap()
     );
-    let endpoint = serde_json::from_value(json!({"node":"clock","port":"value"})).unwrap();
+    let endpoint = serde_json::from_value(json!({"node":"clock","port":"elapsed"})).unwrap();
     for _ in 0..4 {
         live.refresh_at(&ids, ms(40)).unwrap();
         assert_eq!(live.results(), &shown);
@@ -1326,7 +1326,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         assert_eq!(view.displays["probe"]["widgets"][0]["root"]["text"], "0.04");
     }
     let w = g.nodes.iter_mut().find(|n| n.id == "exact").unwrap();
-    w.config.insert("ring".into(), json!(0.0025));
+    w.config.insert("ringDuration".into(), json!(0.0025));
     live.update(&g).unwrap();
     live.refresh_at(&ids, ms(40)).unwrap();
     assert_eq!(live.results(), &shown);
@@ -1364,7 +1364,7 @@ async fn a_stateful_integrator_accounts_for_each_microsecond_once() {
         ]),
         &[
             ("gate", "value", "clock", "gate"),
-            ("button", "value", "clock", "pressed"),
+            ("button", "pressed", "clock", "pressed"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -1427,15 +1427,15 @@ async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() 
         {"id":"bit","kind":"sample"},{"id":"delayed","kind":"sample"}
         ]),
         &[
-            ("time", "value", "clock", "value"),
-            ("time", "value", "direct", "value"),
+            ("time", "elapsed", "clock", "value"),
+            ("time", "elapsed", "direct", "value"),
             ("window", "value", "direct", "trigger"),
             ("window", "value", "via", "trigger"),
             ("scale", "v", "alias", "value"),
             ("window", "value", "alias", "trigger"),
             ("window", "value", "bit", "trigger"),
             ("scale", "v", "h", "value"),
-            ("window", "value", "h", "enabled"),
+            ("window", "value", "h", "open"),
             ("window", "value", "delayed", "trigger"),
             ("clock", "value", "scale", "x"),
             ("clock", "value", "zero", "value"),
@@ -1443,22 +1443,22 @@ async fn direct_forwarded_transformed_and_delayed_clocks_sample_the_same_tick() 
             ("clock", "value", "late", "value"),
             ("late", "value", "delayed", "value"),
             ("scale", "brief", "bit", "value"),
-            ("scale", "brief", "n", "count"),
+            ("scale", "brief", "n", "signal"),
             ("scale", "v", "before", "value"),
         ],
     );
     let mut plan = engine.compile(&g).unwrap();
     for t in [100, 40, 39, 40, 41, 100] {
         let values = plan.run_at(ms(t)).unwrap();
-        assert_eq!(values["direct"]["value"], 0.039);
-        assert_eq!(values["via"]["value"], 0.039);
-        assert_eq!(values["alias"]["value"], 0.078);
+        assert_eq!(values["direct"]["stored"], 0.039);
+        assert_eq!(values["via"]["stored"], 0.039);
+        assert_eq!(values["alias"]["stored"], 0.078);
         assert_eq!(values["h"]["value"], if t == 39 { 0.078 } else { 0.08 });
-        assert_eq!(values["bit"]["value"], true);
-        assert_eq!(values["n"]["value"], 1);
-        assert_eq!(values["delayed"]["value"], 0.037);
+        assert_eq!(values["bit"]["stored"], true);
+        assert_eq!(values["n"]["total"], 1);
+        assert_eq!(values["delayed"]["stored"], 0.037);
         if t == 40 {
-            assert_eq!(values["before"]["value"], 0.078);
+            assert_eq!(values["before"]["previous"], 0.078);
         }
     }
 }
@@ -1692,7 +1692,7 @@ async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
         &[
             ("s", "v", "d", "value"),
             ("s", "width", "d", "delay"),
-            ("d", "value", "c", "count"),
+            ("d", "value", "c", "signal"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -1706,7 +1706,7 @@ async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
             live.results()["d"]["value"],
             if i < 3 { Value::Null } else { json!(false) }
         );
-        assert_eq!(live.results()["c"]["value"], 0);
+        assert_eq!(live.results()["c"]["total"], 0);
     }
 }
 
@@ -1720,7 +1720,7 @@ async fn a_wired_zero_delay_passes_through_even_during_off_grid_reads() {
             {"id":"d","kind":"delay"}
         ]),
         &[
-            ("clock", "value", "d", "value"),
+            ("clock", "elapsed", "d", "value"),
             ("width", "value", "d", "delay"),
         ],
     );

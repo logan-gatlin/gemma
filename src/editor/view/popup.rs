@@ -169,7 +169,6 @@ impl Editor {
             display: &self.worker.previews.displays[&target.node],
             scale: 1.,
             measuring: None,
-            key_rows: None,
             armed: false,
             controls: Some(&self.controls),
             sent: None,

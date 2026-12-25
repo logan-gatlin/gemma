@@ -5,7 +5,7 @@ export const lenses = ["Perspective", "Orthographic"];
 export const lensShape = struct({
   projection: choice(...lenses), angle: number(), height: number(), frame: vector(2), clip: vector(2),
 }, "lens");
-export const stand = { eye: [500, 400, 700], target: [0, 0, 0] };
+export const stand = { position: [500, 400, 700], target: [0, 0, 0] };
 export const optics = { angle: 40, height: 600, frame: [1920, 1080], clip: [10, 100_000] };
 const positivePair = pair => Array.isArray(pair) && pair.length === 2 && pair.every(n => Number.isFinite(n) && n > 0);
 
@@ -41,19 +41,21 @@ export function lensFault({ lens, angle, height, frame, clip }) {
 }
 
 export function cameraFault(settings) {
-  const { eye, target, up } = settings;
-  return eye && target && aim(eye, target, up) ? lensFault(settings) : "Position is on target";
+  const { position, target, up } = settings;
+  return position && target && aim(position, target, up) ? lensFault(settings) : "Position is on target";
 }
 
 export function createCamera(settings) {
   if (cameraFault(settings)) return null;
-  const { eye, target, up, lens, frame, clip: [near, far] } = settings;
-  const pose = aim(eye, target, up), perspective = lens === "Perspective";
+  const { position, target, up, lens, frame, clip: [near, far] } = settings;
+  const pose = aim(position, target, up), perspective = lens === "Perspective";
   const angle = perspective ? settings.angle : 0;
   const height = perspective ? 2 * pose.distance * tangent(angle) : settings.height;
-  const camera = { lens, eye, ...pose, angle, height, frame, near, far };
+  const camera = { lens, eye: position, ...pose, angle, height, frame, near, far };
   return { ...camera, matrix: matrixOf(camera) };
 }
+
+export const plain = createCamera({ ...stand, up: [0, 1, 0], lens: lenses[0], ...optics });
 
 function matrixOf({ eye, right, up, forward, angle, height, frame, near, far }) {
   const half = angle ? tangent(angle) : height / 2, aspect = frame[0] / frame[1];

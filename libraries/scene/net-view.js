@@ -44,10 +44,10 @@ export const actions = {
     return Object.fromEntries(["u", "v"].flatMap((key, i) => free.includes(key) ? [[key, moved[i]]] : []));
   },
   turn(drag) {
-    const { mesh, spot, angle } = start(drag);
-    if (!spot || angle === null || !drag.dx && !drag.dy) return {};
+    const { mesh, spot, rotation } = start(drag);
+    if (!spot || rotation === null || !drag.dx && !drag.dy) return {};
     const { ways } = planted(mesh.faces, spot, arrange(mesh.faces));
-    return turn(drag, ways, pointer(ways, angle));
+    return turn(drag, ways, pointer(ways, rotation));
   },
 };
 function pointer(ways, angle) {
@@ -61,7 +61,7 @@ function ruler({ path, text }, scale) {
   text(end + 7, y + 4, instruments.formatNumber("default", long).text, ink, 12, "start");
 }
 
-export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed }) {
+export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixed }) {
   const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = paint => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
@@ -84,7 +84,7 @@ export function mat({ preview, mesh, spot, angle, net, unit, bare, held, fixed }
       .child(gp.svg(`<svg viewBox="0 0 ${width} ${height}">${markup(art, { width, height, scale: sheet.scale / unit })}</svg>`, { width, height })
         .absolute().left(-1).top(-1).size(width, height)));
     const place = spot && planted(faces, spot, sheet), [x, y] = place ? sheet.px(place.foot) : [];
-    const tip = place && !spot.lost && angle !== null ? pointer(place.ways, angle) : null, end = tip && [x + tip[0], y - tip[1]];
+    const tip = place && !spot.lost && rotation !== null ? pointer(place.ways, rotation) : null, end = tip && [x + tip[0], y - tip[1]];
     board.child(layer(p => {
       const { draw, path } = p, ink = bare ? "#eaf5ee" : "#263034";
       const dashes = sheet.folds.map(edge => edge.map(sheet.px)).flatMap(edge => dash({ contours: [polyline(edge)] }, rhythm(edge, 1)).contours);

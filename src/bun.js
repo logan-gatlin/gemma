@@ -1,12 +1,15 @@
 import * as shipped from "../libraries/core/index.js";
 import background from "./background.js";
+import cameras from "./cameras.js";
 import clock from "./clock.js";
+import doors from "./doors.js";
 import film from "./film.js";
 import helper from "./helper.js";
 import io from "./io.js";
 import items from "./items.js";
 import lists from "./lists.js";
 import live from "./live.js";
+import saver from "./saver.js";
 import nodes from "./nodes.js";
 import pages from "./pages.js";
 import pictures from "./pictures.js";
@@ -159,7 +162,7 @@ function report(operation, start) {
   write("p" + JSON.stringify([operation, ms, [...probe.nodes.values()]]) + "\n");
   probe.nodes.clear();
 }
-const stampOf = about => about ? [about.mtimeMs, about.size, about.ino].join() : "";
+const stampOf = about => about ? [about.mtimeMs, about.ctimeMs, about.size, about.ino].join() : "";
 const disk = {
   stamp(path) {
     try { return stampOf(statSync(path)); } catch { return ""; }
@@ -189,10 +192,10 @@ function starvation() {
 function timesOf(thread) {
   try {
     const [stat, times] = ["stat", "schedstat"].map(name => readFileSync(`/proc/self/task/${thread}/${name}`, "latin1"));
-    const [ran, late] = times.split(" ").map(ns => ns / 1e6);
-    return { ran, late, ready: stat[stat.lastIndexOf(")") + 2] === "R" };
+    const [ran, late, turns] = times.split(" ").map(Number);
+    return { ran: ran / 1e6, late: late / 1e6, turns, ready: stat[stat.lastIndexOf(")") + 2] === "R" };
   } catch {
-    return { ran: 0, late: 0, ready: false };
+    return { ran: 0, late: 0, turns: 0, ready: false };
   }
 }
 
@@ -210,9 +213,9 @@ function starving(threads) {
   let old = look(), then = wall();
   return () => {
     const times = look(), now = wall();
-    const starved = times.entries().map(([id, { ran, late, ready }]) => {
-      const last = old.get(id) ?? { ran: 0, late: 0 };
-      return ready ? now - then - (ran - last.ran) : late - last.late;
+    const starved = times.entries().map(([id, { ran, late, turns, ready }]) => {
+      const last = old.get(id) ?? { ran: 0, late: 0, turns: 0 };
+      return ready && turns === last.turns ? now - then - (ran - last.ran) : late - last.late;
     });
     const most = Math.max(0, ...starved);
     [old, then] = [times, now];
@@ -267,11 +270,17 @@ function run(fn, own) {
   }
 }
 
+function helperAt(url) {
+  const core = ours ? libraries && join(libraries, "core", "index.js") : Bun.resolveSync("@gemma/core", process.cwd());
+  const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core$/ }, () => ({ path: ${JSON.stringify(core)} })); } });`;
+  return new Worker(url, { preload: core ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
+}
+
 const helpers = new Map();
 function connect({ connect: url, port }) {
   let worker = helpers.get(url);
   if (!worker) {
-    helpers.set(url, worker = new Worker(url));
+    helpers.set(url, worker = helperAt(url));
     worker.addEventListener("close", () => helpers.delete(url));
     worker.unref();
   }
@@ -334,7 +343,7 @@ async function handle(request) {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
-        simulation, io, background, items, sound, helper, film, live, pages, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
+        simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, lists: lists(), toolkit, toolkitText, pictures: pictures(totalmem() / 4),
         watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
@@ -366,7 +375,7 @@ async function handle(request) {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "draw", "buffer", "picture", "paintSnapshot", "paintAhead"].includes(op);
+  const own = ["advance", "play", "refresh", "draw", "buffer", "picture", "paintSnapshot", "paintAhead", "windows"].includes(op);
   return run(() => dispatch(request), own);
 }
 
@@ -440,6 +449,7 @@ function send(kind, block) {
 }
 
 async function serve() {
+  globalThis[Symbol.for("gemma.connect")] = helperAt;
   for await (const [line, blocks] of requests()) {
     const start = wall();
     let operation = "?";

@@ -36,7 +36,7 @@ function gradient({ gradient, from, to, stops }, { width, height, scale, center 
     if (channel(color[3])) color.forEach((n, c) => { bytes[4 * i + c] = channel(n); });
   }
   return {
-    colors, words, x, y, round: gradient === "radial", ray: square ? last / sqrt(square) : 0,
+    colors, words, x, y, round: gradient === "Radial", ray: square ? last / sqrt(square) : 0,
     dx: square ? dx * last / square : 0, dy: square ? dy * last / square : 0,
     opaque: stops.length > 0 && stops.every(stop => stop[4] >= 1),
   };

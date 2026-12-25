@@ -19,6 +19,7 @@ struct GemmaLine {
   @location(9) @interpolate(flat) after: vec4f,
   @location(10) @interpolate(flat) thing: u32,
   @location(11) @interpolate(flat) fine: u32,
+  @location(12) @interpolate(flat) row: u32,
 }
 fn gemmaFade(i: u32) -> f32 { return saturate(gemmaFades[min(i, arrayLength(&gemmaFades) - 1u)]); }
 fn gemmaLink(t: GemmaThing, i: u32) -> vec2u {
@@ -97,6 +98,7 @@ fn gemmaBeside(t: GemmaThing, i: u32, here: vec4f, near: f32) -> vec4f {
   if (span.y < 1.0) { line.after = vec4f(0, 0, 0, 2); }
   else if (right.x != right.y && right.x == link.y) { line.after = gemmaBeside(t, right.y, b, near); }
   line.thing = thing;
+  line.row = row;
   line.fine = u32(2.0 * min(line.radii.x, line.radii.y) < ${fine});
   let reach = max(line.radii.x, line.radii.y) + 1.0;
   let long = distance(from_.xy, to_.xy);

@@ -261,7 +261,7 @@ export function pullFront({ dx, dy, data }) {
     normal[through] = rise;
     const degrees = n => Math.round(n * 180 / Math.PI) || 0;
     next.tilt = degrees(Math.asin(Math.max(-1, Math.min(1, normal[2]))));
-    if (Math.hypot(normal[0], normal[1]) > 1e-9) next.angle = degrees(Math.atan2(normal[1], normal[0]));
+    if (Math.hypot(normal[0], normal[1]) > 1e-9) next.rotation = degrees(Math.atan2(normal[1], normal[0]));
   }
   return next;
 }
@@ -270,6 +270,6 @@ export function pullSoft({ start, dx, dy, data }) {
   const { world, direction, outer, reach, below, slope, round } = data;
   const travel = dot([dx, -dy], direction) * world;
   if (!travel) return {};
-  const next = round ? Math.hypot(Math.max(0, outer + travel), below) - reach : start.soft + travel * slope;
-  return { soft: Math.max(0, settle(next, world)) };
+  const next = round ? Math.hypot(Math.max(0, outer + travel), below) - reach : start.softness + travel * slope;
+  return { softness: Math.max(0, settle(next, world)) };
 }

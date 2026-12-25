@@ -28,22 +28,21 @@ export default {
     <path d="M3 1.8h8L15 5.8V16.2H3ZM11 1.8v4h4M9 7.6l3.2 1.8v3.4L9 14.6l-3.2-1.8V9.4ZM5.8 9.4 9 11.2l3.2-1.8M9 11.2v3.4"/>
   </svg>`,
   stateful: true,
-  restart: ["path"],
+  restart: ["file"],
   config: { view: home },
   validate: { view: angles },
-  inputs: { path: input(string(), "") },
+  inputs: { file: input(string(), "") },
   outputs: { objects: array(part) },
   pixels: [],
-  labels: { inputs: { path: "File" } },
-  async execute({ inputs: { path }, config: { view }, previous, again, changed, signal, watchFile, saveState, report }) {
-    if (!path?.trim()) return null;
+  async execute({ inputs: { file }, config: { view }, previous, again, changed, signal, watchFile, saveState, report }) {
+    if (!file?.trim()) return null;
     let { files, lacks } = previous?.state ?? {}, objects = previous?.outputs.objects;
-    const seen = files && await Promise.all(files.map(([file]) => stampOf(file)));
-    if (again || changed("path") || !objects || seen.some((stamp, i) => stamp !== files[i][1])) {
-      const read = await readModel(path, signal, watchFile);
+    const seen = files && await Promise.all(files.map(([path]) => stampOf(path)));
+    if (again || changed("file") || !objects || seen.some((stamp, i) => stamp !== files[i][1])) {
+      const read = await readModel(file, signal, watchFile);
       ({ files, lacks, objects } = read);
       held = { files: files.join(), objects };
-    } else files.forEach(([file]) => watchFile(file));
+    } else files.forEach(([path]) => watchFile(path));
     if (held?.files !== files.join()) held = { files: files.join(), objects };
     saveState({ files, lacks });
     const about = { lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + geometry.vertices / 3, 0) };
@@ -77,7 +76,7 @@ export default {
     if (seen) panel.cursor("grab").onDrag(ui.action("look"));
     return [
       ui.ports(ui.fixed(width, height, panel), { output: "objects" }),
-      ui.textLine("path", { press: ui.file("path", kinds) }),
+      ui.textLine("file", { press: ui.file("file", kinds) }),
     ];
   },
 };

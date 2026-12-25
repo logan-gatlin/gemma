@@ -36,31 +36,31 @@ function face(list, kind, position, taken, result, driven, preview) {
 
 export default {
   name: "Item", accent: "#8fc7ff",
-  description: "Take the item at a position out of a list",
-  tags: ["index", "element", "pick", "select", "choose", "get", "nth", "lookup", "slice", "reorder", "shuffle", "array", "list", "red", "green", "blue", "rgb", "channel", "separate xyz"],
+  description: "Take one item out of a list by its index",
+  tags: ["position", "element", "pick", "select", "choose", "get", "nth", "lookup", "slice", "reorder", "shuffle", "array", "list", "red", "green", "blue", "rgb", "channel", "separate xyz"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11h3.6v4.6H1.8zM12.6 11h3.6v4.6h-3.6z"/><path d="M6.6 2.4h4.8v5.4H6.6z" fill="currentColor"/>
   </svg>`,
-  inputs: { list: union(vector(), array(any())), position: input(number(), 0) },
-  all: ["position"],
+  inputs: { list: union(vector(), array(any())), index: input(number(), 0) },
+  all: ["index"],
   outputs: ({ shapes }) => ({ item: itemOf(shapes.list) }),
-  execute: ({ inputs: { list, position } }) => ({ item: at(list, position) }),
+  execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {
     roll({ start, inputs, connected, dx }) {
       const list = connected.includes("list") ? inputs.list : example;
-      if (!list?.length || connected.includes("position")) return {};
-      return { position: Math.max(0, Math.min(list.length - 1, Math.round(start.position - dx * width / pitchOf(list)))) };
+      if (!list?.length || connected.includes("index")) return {};
+      return { index: Math.max(0, Math.min(list.length - 1, Math.round(start.index - dx * width / pitchOf(list)))) };
     },
   },
   display(context) {
-    const { list, position } = context.ports, value = instruments.sample(context, "position"), free = !position.connected;
-    const taken = new Set((free ? [value] : position.all).filter(n => n !== null).map(Math.floor));
+    const { list, index } = context.ports, value = instruments.sample(context, "index"), free = !index.connected;
+    const taken = new Set((free ? [value] : index.all).filter(n => n !== null).map(Math.floor));
     const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.output("item")] : [example, number(), at(example, value)];
     const row = face(values, kind, value, taken, item, !free, !list.connected);
     if (free) row.cursor("ew-resize").onDrag(ui.action("roll"));
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),
-      ui.number("position", { format: "integer", step: 1 }),
+      ui.number("index", { format: "integer", step: 1 }),
     ];
   },
 };

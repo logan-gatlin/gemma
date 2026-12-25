@@ -2,7 +2,6 @@ import { gp, input, instruments, number, ui } from "@gemma/core";
 
 const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86, plate = 58;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
-const untapped = { count: 0, last: 0, sum: 0, lean: 0 };
 const now = () => performance.now() / 1000;
 const wrap = (n, size) => (Math.round(n * 1e9) / 1e9 % size + size) % size;
 const barOf = beats => Math.max(1, Math.min(longest, Math.round(beats)));
@@ -61,45 +60,38 @@ export default {
     <path d="M6.4 2h5.2l3 14H3.4zM4.4 11.6h9.2M9 11.4L14.6 4"/>
   </svg>`,
   stateful: true,
-  config: { first: 0, taps: untapped },
-  inputs: { tempo: input(number(), 120), beats: input(number(), 4) },
-  outputs: { beat: number(), bar: number(), length: number() },
-  labels: { inputs: { beats: "Beats per bar" }, outputs: { length: "Beat length" } },
-  execute({ inputs: { tempo, beats }, config: { first }, connected, previous, saveState }) {
-    if (tempo === null || beats === null) return null;
-    const at = now(), wired = connected.includes("tempo"), old = previous?.state, known = wired && old?.first === first;
+  config: { first: 0, taps: { count: 0, last: 0, sum: 0, lean: 0, tempo: 0 } },
+  inputs: { tempo: input(number(), 120), beatsPerBar: input(number(), 4) },
+  outputs: { beat: number(), bar: number(), beatDuration: number() },
+  execute({ inputs: { tempo, beatsPerBar }, config: { first }, previous, saveState }) {
+    if (tempo === null || beatsPerBar === null) return null;
+    const at = now(), old = previous?.state, known = old?.first === first;
     const count = known ? old.count + (at - old.at) * old.tempo / 60 : (at - first) * tempo / 60;
-    if (!wired) saveState(null);
-    else if (!known || old.tempo !== tempo) saveState({ first, tempo, at, count });
-    return { beat: wrap(count, 1), bar: wrap(count, barOf(beats)), length: tempo > 0 ? 60 / tempo : null };
-  },
-  edited({ before, config: { tempo } }) {
-    if (tempo === before.tempo) return {};
-    const at = now();
-    return { first: at - (at - before.first) * before.tempo / tempo, taps: untapped };
+    if (!known || old.tempo !== tempo) saveState({ first, tempo, at, count });
+    return { beat: wrap(count, 1), bar: wrap(count, barOf(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null };
   },
   actions: {
-    tap({ config: { taps }, connected }) {
+    tap({ config: { taps, tempo: set }, connected }) {
       const at = now(), since = at - taps.last;
-      if (!taps.count || since < 0 || since > pause) return { first: at, taps: { count: 1, last: at, sum: at, lean: 0 } };
+      if (!taps.count || taps.tempo !== set || since < 0 || since > pause) return { first: at, taps: { count: 1, last: at, sum: at, lean: 0, tempo: set } };
       if (!since) return {};
       const n = taps.count + 1, sum = taps.sum + at, lean = taps.lean + taps.count * at, middle = taps.count / 2;
-      const next = { count: n, last: at, sum, lean };
+      const next = { count: n, last: at, sum, lean, tempo: set };
       if (connected.includes("tempo")) return { taps: next };
       const measured = Math.max(slowest, Math.min(fastest, 5 * n * (n * n - 1) / (lean - middle * sum)));
       const whole = Math.round(measured), unsure = measured ** 2 / (600 * n ** 1.5);
       const tempo = Math.abs(measured - whole) < unsure ? whole : Number(measured.toFixed(1));
-      return { first: sum / n - middle * 60 / tempo, taps: next, tempo };
+      return { first: sum / n - middle * 60 / tempo, taps: { ...next, tempo }, tempo };
     },
   },
   display(context) {
-    const beats = instruments.sample(context, "beats"), [beat, bar, length] = ["beat", "bar", "length"].map(key => context.output(key));
+    const beats = instruments.sample(context, "beatsPerBar"), [beat, bar, length] = ["beat", "bar", "beatDuration"].map(key => context.output(key));
     return [
       instruments.mount(ui.fixed(width, height, measure(beat, bar, length, beats === null ? null : barOf(beats))), {},
-        { length: 17, beat: 55, bar: shelf + 9 }),
+        { beatDuration: 17, beat: 55, bar: shelf + 9 }),
       pad(beat),
       instruments.encoder(context, "tempo", { min: slowest, max: fastest, step: 1, unit: "BPM" }),
-      ui.number("beats", { min: 1, max: longest, format: "integer" }),
+      ui.number("beatsPerBar", { min: 1, max: longest, format: "integer" }),
     ];
   },
 };

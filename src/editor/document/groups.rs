@@ -399,14 +399,14 @@ mod tests {
     async fn a_group_gets_a_port_for_each_source_and_result() {
         let mut doc = Document::demo().await.unwrap();
         let reader = doc.add("mix").unwrap();
-        doc.connect(port("mix-3", "mean"), port(&reader, "in"))
+        doc.connect(port("mix-3", "mixed"), port(&reader, "color"))
             .unwrap();
-        doc.connect(port("color-1", "color"), port("mix-3", "in"))
+        doc.connect(port("color-1", "color"), port("mix-3", "color"))
             .unwrap();
         let hold = doc.add("hold").unwrap();
         doc.connect(port("color-1", "color"), port(&hold, "value"))
             .unwrap();
-        let before = (doc.graph.clone(), result(&mut doc, &reader, "mean"));
+        let before = (doc.graph.clone(), result(&mut doc, &reader, "mixed"));
 
         assert_ne!(before.1, Value::Null);
 
@@ -420,16 +420,16 @@ mod tests {
             [
                 "color-1.color > group-6.Color",
                 "color-2.color > group-6.Color 2",
-                "group-6.Mixed > mix-4.in0",
-                "group-6/in.Color 2 > mix-3.in1",
+                "group-6.Mixed > mix-4.color0",
+                "group-6/in.Color 2 > mix-3.color1",
                 "group-6/in.Color > hold-5.value",
-                "group-6/in.Color > mix-3.in0",
-                "group-6/in.Color > mix-3.in2",
+                "group-6/in.Color > mix-3.color0",
+                "group-6/in.Color > mix-3.color2",
                 "hold-5.value > group-6/out.Value",
-                "mix-3.mean > group-6/out.Mixed",
+                "mix-3.mixed > group-6/out.Mixed",
             ]
         );
-        assert_eq!(result(&mut doc, &reader, "mean"), before.1);
+        assert_eq!(result(&mut doc, &reader, "mixed"), before.1);
 
         doc.ungroup(&id).unwrap();
         let mut expected = Document::demo().await.unwrap();
@@ -437,17 +437,17 @@ mod tests {
         assert_eq!(wires(&doc), wires(&expected));
         assert_eq!(doc.graph.nodes, expected.graph.nodes);
         assert!(doc.graph.groups.is_empty());
-        assert_eq!(result(&mut doc, &reader, "mean"), before.1);
+        assert_eq!(result(&mut doc, &reader, "mixed"), before.1);
     }
 
     #[tokio::test]
     async fn what_nobody_uses_yet_is_a_port_too() {
         let mut doc = Document::demo().await.unwrap();
-        let color = result(&mut doc, "mix-3", "mean");
+        let color = result(&mut doc, "mix-3", "mixed");
         let whole = group_of(&mut doc, ["color-1", "color-2", "mix-3"]);
         assert_eq!(
             wires(&doc).last().unwrap(),
-            "mix-3.mean > group-4/out.Mixed"
+            "mix-3.mixed > group-4/out.Mixed"
         );
         let group = doc.graph.group(&whole).unwrap();
         assert!(group.inputs.is_empty() && group.outputs == ["Mixed"]);
@@ -466,10 +466,10 @@ mod tests {
         assert_eq!(group.outputs, ["Result", "Selected"]);
         doc.connect(port(&two, "value"), port(&id, "A")).unwrap();
         set(&mut doc, &two, "value", json!(3));
-        assert_eq!(result(&mut doc, &compare, "value"), json!(true));
+        assert_eq!(result(&mut doc, &compare, "result"), json!(true));
         doc.connect(port(&whole, "Mixed"), port(&id, "Case 0"))
             .unwrap();
-        assert_eq!(result(&mut doc, &switch, "value"), color);
+        assert_eq!(result(&mut doc, &switch, "selected"), color);
     }
 
     #[tokio::test]
@@ -484,7 +484,7 @@ mod tests {
                 input: true,
             },
             Socket {
-                endpoint: port(&id, "value"),
+                endpoint: port(&id, "result"),
                 input: false,
             },
         ];
@@ -503,7 +503,7 @@ mod tests {
     async fn the_inside_can_change_like_any_other_canvas() {
         let mut doc = Document::demo().await.unwrap();
         let reader = doc.add("mix").unwrap();
-        doc.connect(port("mix-3", "mean"), port(&reader, "in"))
+        doc.connect(port("mix-3", "mixed"), port(&reader, "color"))
             .unwrap();
         let id = group_of(&mut doc, ["color-2", "mix-3"]);
         let (inlet, outlet) = (format!("{id}/in"), format!("{id}/out"));
@@ -512,35 +512,35 @@ mod tests {
         assert!(doc.add_to(Some("lost"), "color").is_err());
 
         set(&mut doc, &blue, "hue", json!(240));
-        doc.connect(port(&blue, "color"), port("mix-3", "in1"))
+        doc.connect(port(&blue, "color"), port("mix-3", "color1"))
             .unwrap();
         doc.delete(&["color-2".to_owned()].into()).unwrap();
         let mix = doc.swap("mix-3", "mix").unwrap();
         assert_eq!(members(&doc, &id), [mix.as_str(), &blue]);
         let kept = [
             format!("color-1.color > {id}.Color"),
-            format!("{blue}.color > {mix}.in1"),
-            format!("{id}.Mixed > {reader}.in0"),
-            format!("{inlet}.Color > {mix}.in0"),
-            format!("{mix}.mean > {outlet}.Mixed"),
+            format!("{blue}.color > {mix}.color1"),
+            format!("{id}.Mixed > {reader}.color0"),
+            format!("{inlet}.Color > {mix}.color0"),
+            format!("{mix}.mixed > {outlet}.Mixed"),
         ];
         assert_eq!(wires(&doc), kept);
         set(&mut doc, "color-1", "hue", json!(0));
         set(&mut doc, "color-1", "saturation", json!(1));
-        assert_eq!(result(&mut doc, &reader, "mean"), json!([0.5, 0, 0.5]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0.5, 0, 0.5]));
 
         let list = doc.swap("color-1", "color").unwrap();
         doc.delete(&[list].into()).unwrap();
-        assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0, 1]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0, 1]));
         let green = doc.add("color").unwrap();
         set(&mut doc, &green, "hue", json!(120));
         doc.connect(port(&green, "color"), port(&id, "Color"))
             .unwrap();
-        assert_eq!(result(&mut doc, &reader, "mean"), json!([0, 0.5, 0.5]));
+        assert_eq!(result(&mut doc, &reader, "mixed"), json!([0, 0.5, 0.5]));
 
         let before = wires(&doc);
         assert!(
-            doc.connect(port(&green, "color"), port(&mix, "in"))
+            doc.connect(port(&green, "color"), port(&mix, "color"))
                 .is_err()
         );
         assert!(doc.group(&[green.clone(), mix.clone()], &[]).is_err());
@@ -568,8 +568,8 @@ mod tests {
         assert_eq!(names(&doc), ["Color, Color 2, Input", "Mixed, Output"]);
 
         let free = |panel: &str| port(panel, NEW_PORT);
-        doc.connect(free(&inlet), port("mix-3", "in")).unwrap();
-        doc.connect(port("mix-3", "mean"), free(&outlet)).unwrap();
+        doc.connect(free(&inlet), port("mix-3", "color")).unwrap();
+        doc.connect(port("mix-3", "mixed"), free(&outlet)).unwrap();
         doc.connect(free(&inlet), free(&outlet)).unwrap();
         assert_eq!(
             names(&doc),
@@ -609,11 +609,11 @@ mod tests {
                 format!("color-1.color > {id}.Warm color"),
                 format!("color-2.color > {id}.Color 2"),
                 format!("{id}.Out > {sink}.value"),
-                format!("{inlet}.Color 2 > mix-3.in1"),
-                format!("{inlet}.Color 3 > mix-3.in2"),
-                format!("{inlet}.Warm color > mix-3.in0"),
-                format!("mix-3.mean > {outlet}.Mixed"),
-                format!("mix-3.mean > {outlet}.Out"),
+                format!("{inlet}.Color 2 > mix-3.color1"),
+                format!("{inlet}.Color 3 > mix-3.color2"),
+                format!("{inlet}.Warm color > mix-3.color0"),
+                format!("mix-3.mixed > {outlet}.Mixed"),
+                format!("mix-3.mixed > {outlet}.Out"),
             ]
         );
         doc.rename_group(&id, " Warm  mix ").unwrap();
@@ -623,16 +623,16 @@ mod tests {
         doc.remove_port(&port(&inlet, "Warm color")).unwrap();
         doc.remove_port(&port(&inlet, "Color 3")).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in1"]
+            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            ["color1"]
         );
         doc.remove_port(&port(&outlet, "Out")).unwrap();
         assert_eq!(
             wires(&doc),
             [
                 format!("color-2.color > {id}.Color 2"),
-                format!("{inlet}.Color 2 > mix-3.in1"),
-                format!("mix-3.mean > {outlet}.Mixed"),
+                format!("{inlet}.Color 2 > mix-3.color1"),
+                format!("mix-3.mixed > {outlet}.Mixed"),
             ]
         );
     }
@@ -641,7 +641,7 @@ mod tests {
     async fn groups_nest_and_come_apart_in_any_order() {
         let mut doc = Document::demo().await.unwrap();
         let (hold, list) = (doc.add("hold").unwrap(), doc.add("list").unwrap());
-        doc.connect(port("mix-3", "mean"), port(&hold, "value"))
+        doc.connect(port("mix-3", "mixed"), port(&hold, "value"))
             .unwrap();
         doc.connect(port(&hold, "value"), port(&list, "in"))
             .unwrap();
@@ -696,14 +696,14 @@ mod tests {
         doc.connect(port(&id, "Input"), port(&hold, "value"))
             .unwrap();
         let open = doc.add_port(&outlet).unwrap();
-        doc.connect(port(&id, &open.port), port("mix-3", "in"))
+        doc.connect(port(&id, &open.port), port("mix-3", "color"))
             .unwrap();
         doc.ungroup(&id).unwrap();
         assert!(wires(&doc).contains(&through));
         assert_eq!(doc.graph.connections.len(), 3);
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in0", "in1"]
+            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            ["color0", "color1"]
         );
     }
 
@@ -711,9 +711,9 @@ mod tests {
     async fn a_cable_that_moves_away_takes_what_depended_on_it_through_a_group() {
         let mut doc = Document::demo().await.unwrap();
         let (mix, hold) = (doc.add("mix").unwrap(), doc.add("hold").unwrap());
-        doc.connect(port("color-1", "color"), port(&mix, "in"))
+        doc.connect(port("color-1", "color"), port(&mix, "color"))
             .unwrap();
-        doc.connect(port(&mix, "mean"), port(&hold, "value"))
+        doc.connect(port(&mix, "mixed"), port(&hold, "value"))
             .unwrap();
         let id = group_left_with(&mut doc, &mix);
         let (inlet, outlet) = (format!("{id}/in"), format!("{id}/out"));

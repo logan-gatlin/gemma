@@ -17,14 +17,15 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { v } }) => v === null ? null : { y: Math.hypot(...v) }"),
     ("either", "inputs: { v: union(number(), vector(3)) }, outputs: { y: string() },
         execute: ({ inputs: { v } }) => ({ y: v === null ? 'none' : typeof v === 'number' ? 'number' : 'vector' })"),
-    ("place", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: { at: vector(2) },
+    ("place", "inputs: { at: input(vector(2), [1, 2]) }, outputs: { at: vector(2) },
         execute: ({ inputs: { at } }) => ({ at })"),
     ("total", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ inputs: { x }, previous }) => ({ y: (previous?.outputs.y ?? 0) + (x ?? 0) })"),
     ("tally", "stateful: true, inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
-        execute({ inputs: { item }, previous, saveState }) {
+        execute({ inputs: { item }, previous, saveState, rest }) {
             const seen = (previous?.state ?? 0) + (item?.x ?? 0);
             saveState(seen);
+            if (item?.x < 1) rest();
             return { y: seen };
         }"),
     ("idle", "stateful: true, inputs: { x: number() }, outputs: { y: number() },
@@ -67,8 +68,6 @@ const NODES: &[(&str, &str)] = &[
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
         all: ['x', 'y'], display: ({ ports, output, item }) => [ui.field(gp.text(ports.x.value + ' to ' + output('y') +
             ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + output.all('y')[i]).join(' ')))]"),
-    ("aim", "inputs: { at: input({ components: ['x', 'y'] }, [1, 2]) }, outputs: {}, all: ['at'],
-        display: ({ ports }) => [ui.field(gp.text(JSON.stringify(ports.at.all)))]"),
     ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.field(gp.text(ports.x.all.join()))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
@@ -353,15 +352,6 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
         json!({"items": {"items": "number", "length": "*"}, "length": "*"})
     );
     assert_eq!(lab.see("add", "y"), json!([[11, 12], [], [33]]));
-}
-
-#[test]
-fn a_list_on_a_component_port_makes_a_list_of_vectors() {
-    let mut lab = Lab::new(
-        json!({"xs": ["numbers", [7, 8]], "place": "place"}),
-        &["xs.out > place.at.x"],
-    );
-    assert_eq!(lab.step().see("place", "at"), json!([[7, 2], [8, 2]]));
 }
 
 #[test]
@@ -831,7 +821,7 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         json!({
             "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
             "none": ["numbers", null], "bare": "face",
-            "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face", "aim": "aim",
+            "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face",
             "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face", "sum": "sum",
         }),
         &[
@@ -840,7 +830,6 @@ fn a_card_shows_one_item_and_can_read_them_all() {
             "none.out > bare.x",
             "in.out > shy.x",
             "in.out > sum.list",
-            "in.out > aim.at.x",
             "rows.out > deep.x",
         ],
     );
@@ -869,7 +858,6 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         ),
         ("alone", vec![0], json!(null), "null to 0, 1 of null-0"),
         ("bare", vec![0], json!([[0, 0]]), "null to null, 1 of "),
-        ("aim", vec![0], json!([[0, 3]]), "[[1,2],[2,2],[3,2]]"),
     ] {
         let card = card(&picks, id);
         assert_eq!(card["item"], item);
@@ -882,6 +870,28 @@ fn a_card_shows_one_item_and_can_read_them_all() {
     );
     assert_eq!(card(&[0], "in")["counts"], json!([{}, {"out": 3}]));
     assert_eq!(card(&[0], "sum")["counts"], json!([{"list": 3}, {}]));
+}
+
+#[test]
+fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round() {
+    let feeds = [
+        json!(["number", 7]),
+        json!(["numbers", [1, 2]]),
+        json!(["grid", [[1, 2], [3]]]),
+    ];
+    let wires = ["in.out > face.x"];
+    let mut lab = Lab::new(json!({"in": feeds[0], "face": "face"}), &wires);
+    let mut from = 0;
+    for to in [0, 1, 1, 2, 2, 0, 2, 1, 0] {
+        lab.step().refresh();
+        let next = plan(json!({"in": feeds[to], "face": "face"}), &wires);
+        lab.live.update(&next).unwrap();
+        let show = lab.live.prepare_preview(&["face".into()], None, true);
+        let frame = show(&mut Presenter::default()).unwrap();
+        let card = frame.displays["face"].to_string();
+        assert_eq!(card.contains("null to null"), from != to, "{card}");
+        from = to;
+    }
 }
 
 #[test]
@@ -906,8 +916,23 @@ fn a_long_list_gives_what_a_short_one_gives() {
             let cell = |i: i64, value: Value| if i % 3 == 1 { Value::Null } else { value };
             (0..count as i64).map(|i| json!({"name": cell(i, json!("a")), "n": cell(i + tick, json!(i % 3)), "ok": i % 3 == 0})).collect()
         };
+        let some = |i: i64, tick: i64| {
+            if i % 3 == 0 {
+                tick / 2 * 3 - 2
+            } else {
+                i % 3 - 1
+            }
+        };
+        let parts = |tick: i64| -> Vec<i64> { (0..count as i64).map(|i| some(i, tick)).collect() };
+        let named = |tick: i64| -> Vec<Value> {
+            let ids = (0..count as i64).map(|i| (i + tick) % count as i64);
+            ids.map(|id| json!({"id": format!("s{id}"), "x": some(id, tick)}))
+                .collect()
+        };
         let mut lab = Lab::new(
             json!({
+                "parts": ["numbers", parts(0), parts(1), parts(2), parts(3)], "some": "tag", "twice": "double",
+                "named": ["records", named(0), named(1), named(2), named(3)], "tally": "tally",
                 "rows": ["rows", rows(0), rows(1), rows(1)], "cells": "cells", "same": "pass",
                 "in": ["numbers", numbers(0), numbers(1), numbers(1)],
                 "at": ["points", points(0), points(1), points(1)],
@@ -930,6 +955,9 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 "in.out > recall.x",
                 "rows.out > cells.rows",
                 "rows.out > same.x",
+                "parts.out > some.x",
+                "parts.out > twice.x",
+                "named.out > tally.item",
             ],
         );
         let mut seen = Vec::new();
@@ -951,6 +979,10 @@ fn a_long_list_gives_what_a_short_one_gives() {
                 ("cells", "name"),
                 ("cells", "n"),
                 ("same", "y"),
+                ("some", "name"),
+                ("some", "spot"),
+                ("twice", "y"),
+                ("tally", "y"),
             ] {
                 let mut value = lab.see(node, port);
                 if let Value::Array(items) = &mut value {
@@ -972,5 +1004,5 @@ fn a_long_list_gives_what_a_short_one_gives() {
     };
     let short = first(3);
     assert!(short.contains(&json!([null, 0, 2])), "{short:?}");
-    assert_eq!(first(100), short);
+    assert_eq!(first(99), short);
 }

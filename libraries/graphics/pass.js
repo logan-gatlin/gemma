@@ -75,7 +75,7 @@ function start() {
   if (worker || Atomics.load(signals, KIND) < 0) return;
   try {
     const url = new URL("./pass-worker.js", import.meta.url);
-    worker = connect ? connect(url) : new Worker(url);
+    worker = connect(url);
     worker.postMessage({ signals, note, card: budget.card });
     worker.unref();
   } catch (error) {

@@ -292,6 +292,10 @@ impl Shape {
 }
 
 impl Mark {
+    fn is_image(&self) -> bool {
+        matches!(self.stamp, Stamp::Image(..))
+    }
+
     fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
         let left = pose.left(self.dim);
         if left == 0. {
@@ -338,10 +342,11 @@ impl Mark {
                 }
                 let color = line.color.opacity(left);
                 for (at, font, glyph) in &line.glyphs {
+                    let at = place(*at).map(fine);
                     let _ = if glyph.is_emoji {
-                        window.paint_emoji(place(*at), *font, glyph.id, size)
+                        window.paint_emoji(at, *font, glyph.id, size)
                     } else {
-                        window.paint_glyph(place(*at), *font, glyph.id, size, color)
+                        window.paint_glyph(at, *font, glyph.id, size, color)
                     };
                 }
             }
@@ -377,6 +382,29 @@ struct Layer {
     reach: Bounds<Pixels>,
     top: Kind,
 }
+
+impl Layer {
+    fn paint(
+        &self,
+        picks: impl Fn(&Mark) -> bool,
+        corner: Pos,
+        pose: Pose,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let mut marks = self.marks.iter().filter(|mark| picks(mark)).peekable();
+        if marks.peek().is_none() {
+            return;
+        }
+        window.paint_layer(|window| {
+            for mark in marks {
+                mark.paint(corner, pose, window, cx);
+            }
+        });
+    }
+}
+
+pub(in crate::editor) struct Tape(Vec<gpui::Recording>);
 
 #[derive(Default)]
 pub(in crate::editor) struct Sheet {
@@ -471,12 +499,39 @@ impl Sheet {
         cx: &mut App,
     ) {
         for layer in &self.layers {
-            window.paint_layer(|window| {
-                for mark in &layer.marks {
-                    mark.paint(corner, pose, window, cx);
-                }
-            });
+            layer.paint(|_| true, corner, pose, window, cx);
         }
+    }
+
+    pub(in crate::editor) fn record(
+        &self,
+        corner: Pos,
+        pose: Pose,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Tape {
+        let layers = self.layers.iter().map(|layer| {
+            window.record(|window| layer.paint(|mark| !mark.is_image(), corner, pose, window, cx))
+        });
+        Tape(layers.collect())
+    }
+
+    pub(in crate::editor) fn play(
+        &self,
+        tape: &Tape,
+        moved: Pos,
+        corner: Pos,
+        pose: Pose,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let mut fresh = true;
+        for (layer, tape) in self.layers.iter().zip(&tape.0) {
+            let played = window.paint_recording(tape, moved);
+            layer.paint(|mark| !played || mark.is_image(), corner, pose, window, cx);
+            fresh &= played;
+        }
+        fresh
     }
 }
 

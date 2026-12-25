@@ -97,5 +97,5 @@ export function recorder(sample, { color, phase, value, linkage }) {
     .child(gp.div().absolute().left(left + 1).top(1).size(width - 2 - left, height - 2).overflowHidden()
       .child(gp.div().absolute().left(-left - 1).top(-1).size(width, height).child(paper)))
     .child(gp.div().absolute().inset(0).child(works(now, down ? value : valid || !sample ? null : sample(now), down, linkage))));
-  return instruments.mount(slot, { value: middle }, { value: middle });
+  return instruments.mount(slot, { angle: middle }, { result: middle });
 }

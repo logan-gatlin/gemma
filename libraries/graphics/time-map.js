@@ -93,14 +93,14 @@ export default {
     <path d="M7.5 5V2H16V10.5H13M4.7 8V5H13V13.3H10.5" stroke-opacity=".55"/><path d="M2 8H10.3V16H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14C6 14 7 9.5 10.3 9.5"/>
   </svg>`,
   stateful: true,
-  inputs: { image: texture(), map: texture(), length: input(number(), 1) },
+  inputs: { image: texture(), map: texture(), duration: input(number(), 1) },
   outputs: { image: texture() },
-  execute({ inputs: { image, map, length }, tick, simulationHz, previous, saveState, report, rest }) {
+  execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image) return null;
-    const span = max(0, length ?? 0) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
+    const span = max(0, duration ?? 0) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
     const kept = shelve(previous?.state ?? [], image, tick, every, span, room);
     saveState(kept);
-    if (!map || length === null) return null;
+    if (!map || duration === null) return null;
     const shelf = kept[0].until === null ? kept : [{ image, from: tick, until: null }, ...kept];
     report({ kept: kept.length, every: every / simulationHz, sheets: span ? sheets(shelf, tick, span) : [] });
     if (shelf.length > 1 && span) return { image: cut(shelf, map, span, tick) };
@@ -111,14 +111,14 @@ export default {
     stretch({ start, shift, dx, dy }) {
       if (!dx && !dy) return {};
       const pull = 26 * (dx * way[0] + dy * way[1]) / (way[0] ** 2 + way[1] ** 2) * (shift ? 0.1 : 1);
-      const part = max(0, min(1, share(start.length) + pull));
-      return { length: Number(((201 ** part - 1) / 20).toPrecision(shift ? 3 : 2)) };
+      const part = max(0, min(1, share(start.duration) + pull));
+      return { duration: Number(((201 ** part - 1) / 20).toPrecision(shift ? 3 : 2)) };
     },
   },
   display(context) {
     const { ports, output, report } = context, image = ports.image.value, map = ports.map.value, result = output("image");
-    const length = instruments.sample(context, "length"), locked = ports.length.connected, fault = result && mediaError(result);
-    const shown = image && map && length !== null && report, part = shown && share(length);
+    const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = result && mediaError(result);
+    const shown = image && map && duration !== null && report, part = shown && share(duration);
     const scale = shown && min(box.width / image.texture.width, box.height / image.texture.height);
     const [w, h] = shown ? [image.texture.width, image.texture.height].map(n => max(1, n * scale)) : [0, 0];
     const back = age => [box.left + age * part * way[0], box.bottom - h + age * part * way[1]];
@@ -149,7 +149,7 @@ export default {
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
         : ui.fixed(width, well.height, face.children(shown && !locked ? [grip(knob, "stretch", 13)] : [])),
       { image: 56, map: 116 }, { image: well.height / 2 }),
-      ui.number("length", { format: "duration", min: 0 }),
+      ui.number("duration", { format: "duration", min: 0 }),
     ];
   },
 };

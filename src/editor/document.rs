@@ -768,7 +768,7 @@ mod tests {
         doc.connect(port(&kept, "value"), port(&id, "case1"))
             .unwrap();
         let clock = doc.add("clock").unwrap();
-        doc.connect(port(&clock, "value"), port(&id, "case2"))
+        doc.connect(port(&clock, "elapsed"), port(&id, "case2"))
             .unwrap();
         let source = port("color-1", "color");
         doc.connect(source.clone(), add.clone()).unwrap();
@@ -806,7 +806,7 @@ mod tests {
             1
         );
         assert!(!doc.live.refresh(std::slice::from_ref(&id)).unwrap());
-        assert_eq!(doc.live.results()[&id]["value"], 1);
+        assert_eq!(doc.live.results()[&id]["selected"], 1);
     }
 
     #[tokio::test]
@@ -831,7 +831,7 @@ mod tests {
         let add = port(&id, "case");
         doc.remove_input(&port(&id, "case0")).unwrap();
         refresh(&mut doc);
-        assert_eq!(doc.live.results()[&id]["value"], 40);
+        assert_eq!(doc.live.results()[&id]["selected"], 40);
         doc.remove_input(&port(&id, "case3")).unwrap();
         let saved = serde_json::to_string(&doc.graph).unwrap();
         let mut reopened = Document::demo().await.unwrap();
@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(spec.variadic["case"].members, ["case1", "case2", "case4"]);
         assert_eq!(spec.config["index"], "case3");
         refresh(&mut reopened);
-        assert_eq!(reopened.live.results()[&id]["value"], 20);
+        assert_eq!(reopened.live.results()[&id]["selected"], 20);
     }
 
     #[tokio::test]
@@ -852,14 +852,14 @@ mod tests {
         let window = doc.add("alarm").unwrap();
         let to = port(&window, "duration");
         let source = doc.add("clock").unwrap();
-        doc.connect(port(&source, "value"), to.clone()).unwrap();
+        doc.connect(port(&source, "elapsed"), to.clone()).unwrap();
         let replacement = doc.swap(&source, "number").unwrap();
         let wire = doc.graph.connections.iter().find(|c| c.to == to).unwrap();
         assert_eq!(wire.from, port(&replacement, "value"));
         doc.delete(&HashSet::from([replacement])).unwrap();
         assert!(!doc.graph.connections.iter().any(|c| c.to == to));
         doc.live.refresh(std::slice::from_ref(&window)).unwrap();
-        assert_eq!(doc.live.results()[&window]["value"], false);
+        assert_eq!(doc.live.results()[&window]["ringing"], false);
     }
 
     #[tokio::test]
@@ -868,27 +868,27 @@ mod tests {
         let black = doc.add("color").unwrap();
         doc.set(&black, Values::from([("brightness".into(), json!(0))]))
             .unwrap();
-        doc.connect(port(&black, "color"), port("mix-3", "in"))
+        doc.connect(port(&black, "color"), port("mix-3", "color"))
             .unwrap();
         doc.set(
             "mix-3",
-            Values::from([("weights".into(), json!({"in0":1,"in1":99,"in2":3}))]),
+            Values::from([("weights".into(), json!({"color0":1,"color1":99,"color2":3}))]),
         )
         .unwrap();
-        doc.disconnect(&port("mix-3", "in1"), true).unwrap();
+        doc.disconnect(&port("mix-3", "color1"), true).unwrap();
         let spec = &doc.live.interfaces()["mix-3"];
-        assert_eq!(spec.variadic["in"].members, ["in0", "in2"]);
+        assert_eq!(spec.variadic["color"].members, ["color0", "color2"]);
         refresh(&mut doc);
         assert_eq!(
-            doc.live.results()["mix-3"]["mean"],
+            doc.live.results()["mix-3"]["mixed"],
             json!([0.25, 0.0875, 0.0625])
         );
 
-        doc.connect(port("color-2", "color"), port("mix-3", "in"))
+        doc.connect(port("color-2", "color"), port("mix-3", "color"))
             .unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in0", "in2", "in3"]
+            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            ["color0", "color2", "color3"]
         );
         doc.delete(&HashSet::from([black])).unwrap();
     }
@@ -898,23 +898,25 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let vector = doc.add("list").unwrap();
         let empty_mix = doc.add("mix").unwrap();
-        let ghost = port("mix-3", "in");
+        let ghost = port("mix-3", "color");
         let before = doc.graph.connections.clone();
         for output in [port(&vector, "value"), port("mix-3", "missing")] {
             assert!(doc.connect(output, ghost.clone()).is_err());
             assert_eq!(doc.graph.connections, before);
             assert_eq!(
-                doc.live.interfaces()["mix-3"].variadic["in"].members.len(),
+                doc.live.interfaces()["mix-3"].variadic["color"]
+                    .members
+                    .len(),
                 2
             );
         }
-        doc.open_input(port(&empty_mix, "in")).unwrap();
-        doc.connect(port(&empty_mix, "mean"), ghost).unwrap();
+        doc.open_input(port(&empty_mix, "color")).unwrap();
+        doc.connect(port(&empty_mix, "mixed"), ghost).unwrap();
         let ids = ["mix-3".into()];
         doc.live.refresh(&ids).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in0", "in1", "in2"]
+            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            ["color0", "color1", "color2"]
         );
     }
 
@@ -951,7 +953,7 @@ mod tests {
         }
         let wires = doc.graph.connections.clone();
         assert!(
-            doc.connect(port("color-1", "color"), port(&target, "samples"))
+            doc.connect(port("color-1", "color"), port(&target, "list"))
                 .is_err()
         );
         assert!(
@@ -981,7 +983,7 @@ mod tests {
     async fn swapping_a_source_resets_settings_and_keeps_only_compatible_branches() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        doc.connect(port("color-1", "color"), port(&repeat, "samples"))
+        doc.connect(port("color-1", "color"), port(&repeat, "list"))
             .unwrap();
         let vector = doc.swap("color-1", "list").unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
@@ -1001,8 +1003,7 @@ mod tests {
             doc.graph
                 .connections
                 .iter()
-                .any(|wire| wire.from == port(&color, "color")
-                    && wire.to == port(&repeat, "samples"))
+                .any(|wire| wire.from == port(&color, "color") && wire.to == port(&repeat, "list"))
         );
         refresh(&mut doc);
         assert_eq!(
@@ -1010,7 +1011,7 @@ mod tests {
             json!([[1, 0.5, 0], [1, 0.5, 0]])
         );
         assert_eq!(
-            doc.live.results()["mix-3"]["mean"],
+            doc.live.results()["mix-3"]["mixed"],
             doc.live.results()["color-2"]["color"]
         );
     }
@@ -1022,9 +1023,9 @@ mod tests {
         let first = doc.add("repeat").unwrap();
         doc.set(&first, Values::from([("copies".into(), json!(1))]))
             .unwrap();
-        doc.connect(port("mix-3", "mean"), port(&first, "samples"))
+        doc.connect(port("mix-3", "mixed"), port(&first, "list"))
             .unwrap();
-        doc.connect(port(&first, "repeated"), port(&downstream, "in0"))
+        doc.connect(port(&first, "repeated"), port(&downstream, "color0"))
             .unwrap();
         doc.graph
             .connections
@@ -1035,15 +1036,13 @@ mod tests {
             doc.graph
                 .connections
                 .iter()
-                .any(|wire| wire.from == port("color-1", "color")
-                    && wire.to == port(&new, "samples"))
+                .any(|wire| wire.from == port("color-1", "color") && wire.to == port(&new, "list"))
         );
         assert!(
             doc.graph
                 .connections
                 .iter()
-                .any(|wire| wire.from == port(&new, "repeated")
-                    && wire.to == port(&first, "samples"))
+                .any(|wire| wire.from == port(&new, "repeated") && wire.to == port(&first, "list"))
         );
         assert_eq!(
             words::kind(&doc.live.interfaces()[&new].outputs["repeated"]),
@@ -1059,7 +1058,7 @@ mod tests {
     async fn a_swap_gives_a_node_that_lists_its_inputs_a_row_for_each_cable() {
         let mut doc = Document::demo().await.unwrap();
         for id in ["color-1", "color-2"] {
-            let to = port("mix-3", "in");
+            let to = port("mix-3", "color");
             doc.connect(port(id, "color"), to).unwrap();
         }
         let new = doc.swap("mix-3", "switch").unwrap();
@@ -1077,7 +1076,7 @@ mod tests {
         assert!(doc.swap("mix-3", "missing").is_err());
         assert_eq!(serde_json::to_value(&doc.graph).unwrap(), before);
         refresh(&mut doc);
-        assert!(doc.live.results()["mix-3"]["mean"].is_array());
+        assert!(doc.live.results()["mix-3"]["mixed"].is_array());
         assert_eq!(doc.add("color").unwrap(), "color-4");
     }
 
@@ -1085,14 +1084,14 @@ mod tests {
     async fn an_input_disconnects_one_branch_and_an_output_disconnects_all_its_branches() {
         let mut doc = Document::demo().await.unwrap();
         let output = port("color-1", "color");
-        let input = port("mix-3", "in1");
+        let input = port("mix-3", "color1");
         doc.connect(output.clone(), input.clone()).unwrap();
         assert_eq!(doc.graph.connections.len(), 2);
         assert!(doc.graph.connections.iter().all(|c| c.from == output));
 
         doc.disconnect(&input, true).unwrap();
         assert_eq!(doc.graph.connections.len(), 1);
-        assert_eq!(doc.graph.connections[0].to, port("mix-3", "in0"));
+        assert_eq!(doc.graph.connections[0].to, port("mix-3", "color0"));
 
         doc.connect(output.clone(), input).unwrap();
         doc.disconnect(&output, false).unwrap();
@@ -1104,16 +1103,16 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let original = doc.graph.connections[0].clone();
-        doc.connect(original.from.clone(), port("mix-3", "in"))
+        doc.connect(original.from.clone(), port("mix-3", "color"))
             .unwrap();
-        let empty = port(&repeat, "samples");
+        let empty = port(&repeat, "list");
         doc.rewire(original.clone(), empty.clone()).unwrap();
         assert_eq!(doc.graph.connections.len(), 3);
         assert!(
             doc.graph
                 .connections
                 .iter()
-                .any(|w| w.from == original.from && w.to == port("mix-3", "in2"))
+                .any(|w| w.from == original.from && w.to == port("mix-3", "color2"))
         );
         let moved = doc
             .graph
@@ -1123,11 +1122,11 @@ mod tests {
             .unwrap()
             .clone();
         assert_eq!(moved.from, original.from);
-        assert!(doc.rewire(original, port("mix-3", "in1")).is_err());
-        doc.rewire(moved, port("mix-3", "in")).unwrap();
+        assert!(doc.rewire(original, port("mix-3", "color1")).is_err());
+        doc.rewire(moved, port("mix-3", "color")).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["in"].members,
-            ["in1", "in2", "in3"]
+            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            ["color1", "color2", "color3"]
         );
         assert!(!doc.graph.connections.iter().any(|w| w.to == empty));
     }
@@ -1137,7 +1136,7 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         doc.set(
             "mix-3",
-            Values::from([("weights".into(), json!({"in0":3,"in1":1}))]),
+            Values::from([("weights".into(), json!({"color0":3,"color1":1}))]),
         )
         .unwrap();
         let a = doc.graph.connections[0].clone();
@@ -1154,10 +1153,10 @@ mod tests {
         }));
         assert_eq!(
             doc.live.interfaces()["mix-3"].config["weights"],
-            json!({"in0":3,"in1":1})
+            json!({"color0":3,"color1":1})
         );
         refresh(&mut doc);
-        let result = &doc.live.results()["mix-3"]["mean"];
+        let result = &doc.live.results()["mix-3"]["mixed"];
         assert!((result[0].as_f64().unwrap() - 0.4).abs() < 1e-6);
     }
 
@@ -1166,23 +1165,23 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let vector = doc.add("list").unwrap();
-        let target = port(&repeat, "samples");
+        let target = port(&repeat, "list");
         let original = doc.graph.connections[0].clone();
         doc.connect(port(&vector, "value"), target.clone()).unwrap();
         refresh(&mut doc);
         let before = serde_json::to_value(&doc.graph).unwrap();
-        let color = doc.live.results()["mix-3"]["mean"].clone();
+        let color = doc.live.results()["mix-3"]["mixed"].clone();
         assert!(doc.rewire(original.clone(), target.clone()).is_err());
         assert_eq!(serde_json::to_value(&doc.graph).unwrap(), before);
-        assert_eq!(doc.live.results()["mix-3"]["mean"], color);
-        doc.connect(port("mix-3", "mean"), target.clone()).unwrap();
+        assert_eq!(doc.live.results()["mix-3"]["mixed"], color);
+        doc.connect(port("mix-3", "mixed"), target.clone()).unwrap();
         let before = doc.graph.clone();
         let error = doc.rewire(original.clone(), target.clone()).unwrap_err();
         assert_eq!(error.text, "The loop through Mix needs a Delay.");
         assert_eq!(error.cards, ["mix-3"]);
         assert_eq!(doc.graph, before);
         let delay = doc.add("delay").unwrap();
-        doc.connect(port("mix-3", "mean"), port(&delay, "value"))
+        doc.connect(port("mix-3", "mixed"), port(&delay, "value"))
             .unwrap();
         doc.connect(port(&delay, "value"), target.clone()).unwrap();
         doc.rewire(original, target).unwrap();
@@ -1199,7 +1198,7 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let number = doc.add("number").unwrap();
-        doc.connect(port(&number, "value"), port(&repeat, "samples"))
+        doc.connect(port(&number, "value"), port(&repeat, "list"))
             .unwrap();
         refresh(&mut doc);
         assert_eq!(
@@ -1210,7 +1209,7 @@ mod tests {
             2
         );
         let before = serde_json::to_value(&doc.graph).unwrap();
-        let input = port("mix-3", "in1");
+        let input = port("mix-3", "color1");
         let bad = doc
             .connect(port(&repeat, "repeated"), input.clone())
             .unwrap_err();
@@ -1229,7 +1228,7 @@ mod tests {
         assert_eq!(doc.graph.connections.len(), 3);
         refresh(&mut doc);
         assert_eq!(
-            doc.live.results()["mix-3"]["mean"],
+            doc.live.results()["mix-3"]["mixed"],
             doc.live.results()["color-1"]["color"]
         );
     }
@@ -1244,16 +1243,16 @@ mod tests {
         assert!(doc.live.interfaces().is_empty() && doc.graph.connections.is_empty());
         let color = doc.add("color").unwrap();
         let mix = doc.add("mix").unwrap();
-        let rows = &doc.live.interfaces()[&mix].variadic["in"];
+        let rows = &doc.live.interfaces()[&mix].variadic["color"];
         assert!(rows.members.is_empty());
         refresh(&mut doc);
         assert!(doc.live.results().contains_key(&color));
         assert!(doc.live.results()[&mix].is_empty());
-        doc.connect(port(&color, "color"), port(&mix, "in"))
+        doc.connect(port(&color, "color"), port(&mix, "color"))
             .unwrap();
         refresh(&mut doc);
-        assert_eq!(doc.live.results()[&mix]["mean"], json!([1, 0.5, 0]));
-        doc.disconnect(&port(&mix, "in0"), true).unwrap();
+        assert_eq!(doc.live.results()[&mix]["mixed"], json!([1, 0.5, 0]));
+        doc.disconnect(&port(&mix, "color0"), true).unwrap();
         refresh(&mut doc);
         assert!(doc.live.results()[&mix].is_empty());
         assert!(doc.live.results().contains_key(&color));
@@ -1267,9 +1266,9 @@ mod tests {
         let repeat = doc.add("repeat").unwrap();
         doc.set(&repeat, Values::from([("copies".into(), json!(1))]))
             .unwrap();
-        doc.connect(port("color-1", "color"), port(&repeat, "samples"))
+        doc.connect(port("color-1", "color"), port(&repeat, "list"))
             .unwrap();
-        doc.connect(port(&repeat, "repeated"), port("mix-3", "in0"))
+        doc.connect(port(&repeat, "repeated"), port("mix-3", "color0"))
             .unwrap();
         doc.delete(&HashSet::from(["color-1".into()])).unwrap();
         assert_eq!(doc.graph.connections.len(), 1);

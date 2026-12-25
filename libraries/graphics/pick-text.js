@@ -1,14 +1,14 @@
 import { gp, input, choice, instruments, number, ui } from "@gemma/core";
-import { around, blank, board, hairline, picture, strip } from "./board.js";
+import { around, blank, board, hairline, picture } from "./board.js";
 import { bounds, drawing, memo } from "./drawing.js";
 import { assemble, pieces, silhouette, specimen } from "./pieces.js";
 
 const { floor, max, min } = Math;
 const sheet = { width: 340, height: 272 }, accent = "#ffd84a";
-const kinds = { Characters: "Letters", Words: "Words", Lines: "Lines" };
+const kinds = { Letters: "characters", Words: "words", Lines: "lines" };
 
 function split(elements, { first, count }, by) {
-  const from = floor(first), to = from + floor(count) - 1, key = by.toLowerCase();
+  const from = floor(first), to = from + floor(count) - 1, key = kinds[by];
   const { true: picked = [], false: rest = [] } = Object.groupBy(elements, ({ [key]: [a, b] }) => to >= from && a <= to && b >= from);
   return { picked, rest };
 }
@@ -52,31 +52,30 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 12.4H11.6V3.4H2Z" fill="#ffd84a" stroke="none"/><path d="M4.2 10.4 6.8 5.2 9.4 10.4" stroke="#20282b"/><path d="M15 2V14M13 2H17M13 14H17" stroke="#ffd84a"/>
   </svg>`,
-  inputs: { elements: pieces(), first: input(number(), 0), count: input(number(), 1) },
-  outputs: { picked: pieces(), rest: pieces(), drawing: drawing() },
-  labels: { inputs: { elements: "Text pieces" }, outputs: { picked: "Picked pieces", rest: "Rest pieces", drawing: "Rest drawing" } },
+  inputs: { textPieces: pieces(), first: input(number(), 0), count: input(number(), 1) },
+  outputs: { pickedPieces: pieces(), restPieces: pieces(), restDrawing: drawing() },
   config: { by: "Words" },
   validate: { by: choice(...Object.keys(kinds)) },
   pixels: false,
-  execute({ inputs: { elements, ...range }, config: { by } }) {
+  execute({ inputs: { textPieces: elements, ...range }, config: { by } }) {
     if (elements === null || range.first === null || range.count === null) return null;
     const { picked, rest } = split(elements, range, by);
-    return { picked, rest, drawing: assemble(rest) };
+    return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
   },
   actions: {
     pick({ start: { by }, inputs, connected, from, dx, dy }) {
-      const elements = connected.includes("elements") ? inputs.elements : specimen();
+      const elements = connected.includes("textPieces") ? inputs.textPieces : specimen();
       if (!elements?.length) return {};
       const { places, at } = still(elements);
       const [a, b] = [[from.x, from.y], [from.x + dx, from.y + dy]]
-        .map(([x, y]) => elements[nearest(places, at.from([x * sheet.width, y * sheet.height]))][by.toLowerCase()]);
+        .map(([x, y]) => elements[nearest(places, at.from([x * sheet.width, y * sheet.height]))][kinds[by]]);
       const first = min(a[0], b[0]);
       return { first, count: max(a[1], b[1]) - first + 1 };
     },
   },
   display(context) {
-    const { config: { by }, ports } = context, preview = !ports.elements.connected;
-    const elements = preview ? specimen() : ports.elements.value ?? [], range = { first: instruments.sample(context, "first"), count: instruments.sample(context, "count") };
+    const { config: { by }, ports } = context, preview = !ports.textPieces.connected;
+    const elements = preview ? specimen() : ports.textPieces.value ?? [], range = { first: instruments.sample(context, "first"), count: instruments.sample(context, "count") };
     const { places, at, outline, picture } = still(elements), known = range.first !== null && range.count !== null;
     const picked = new Set(known ? split(elements, range, by).picked : []);
     const base = (p, size) => {
@@ -89,10 +88,10 @@ export default {
       if (preview) p.veil({ ground: instruments.paper });
     }, [gp.div().absolute().inset(0).cursor("text").onDrag(ui.action("pick"))]);
     return [ui.column([
-      instruments.mount(face, { elements: sheet.height / 2 }, { picked: sheet.height / 2 - instruments.jack - 12, rest: sheet.height / 2, drawing: sheet.height / 2 + instruments.jack + 12 }),
+      instruments.mount(face, { textPieces: sheet.height / 2 }, { pickedPieces: sheet.height / 2 - instruments.jack - 12, restPieces: sheet.height / 2, restDrawing: sheet.height / 2 + instruments.jack + 12 }),
       ui.number("first", { format: "integer", min: 0 }),
       ui.number("count", { format: "integer", min: 0 }),
-      strip("Pick", "by", kinds),
+      ui.select("by", { options: Object.keys(kinds), label: "Pick" }),
     ])];
   },
 };

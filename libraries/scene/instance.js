@@ -1,4 +1,4 @@
-import { array, choice, instruments, literal, mesh, plural, ui, union, vector } from "@gemma/core";
+import { array, choice, literal, mesh, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
 import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, lookAround, solidScreen } from "./copies-screen.js";
@@ -28,31 +28,30 @@ export default {
   </svg>`,
   inputs: {
     original: union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))),
-    elements: union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))),
+    places: union(spots, array(union(spot, literal(null))), array(union(placement, literal(null)))),
   },
   config: { held: "Origin", view: home },
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: connected.includes("original") ? copiesOf(shapes.original) : drawing() }),
-  labels: { inputs: { original: "Original", elements: "Places" } },
   pixels: [],
-  execute({ inputs: { original, elements }, config: { held, view }, connected, report }) {
+  execute({ inputs: { original, places }, config: { held, view }, connected, report }) {
     if (!connected.length) return report(() => portrait([copied(previewBox(), sampleGrid, held).copies], view)), null;
-    if (!original || !elements) return null;
-    const { copies, fault } = copied(original, elements, held);
+    if (!original || !places) return null;
+    const { copies, fault } = copied(original, places, held);
     report(() => fault ? { fault } : original.layers ? { original } : portrait([copies].flat().filter(Boolean), view));
     return { copies: copies ?? null };
   },
   actions: { look: lookAround },
   display(context) {
-    const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.elements.connected;
+    const { config: { held }, ports, report, error } = context, preview = !ports.original.connected && !ports.places.connected;
     const flat = !!ports.original.shape?.fields?.layers;
     const told = (key, text) => ui.ports(ui.readout(ports[key].value && text(ports[key].value)), { input: key });
     return [ui.column([
       told("original", kindOf),
-      told("elements", list => plural(withoutGaps(list).length, isFrames(list) ? "transform" : "place")),
-      ui.ports(flat ? flatScreen(report?.original ? copied(report.original, ports.elements.value, held) : report ?? {})
+      told("places", list => plural(withoutGaps(list).length, isFrames(list) ? "transform" : "place")),
+      ui.ports(flat ? flatScreen(report?.original ? copied(report.original, ports.places.value, held) : report ?? {})
         : solidScreen(report, { preview, error }), { output: "copies" }),
-      instruments.bank("held", holds, { label: "Held at" }),
+      ui.select("held", { options: holds, label: "Held at" }),
     ])];
   },
 };

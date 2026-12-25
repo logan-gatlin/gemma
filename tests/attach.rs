@@ -160,13 +160,13 @@ async fn paper_shows_the_artwork_as_if_it_was_drawn_there() {
     let result = library(
         r#"
         const circle = r => d.ellipse({ width: 2 * r, height: 2 * r }), hole = r => d.reverse({ contours: [circle(r)] }).contours[0];
-        const gradient = { gradient: "linear", from: [-40, 0], to: [40, 0], stops: [[0, 1, 0.4, 0.2, 1], [1, 0.1, 0.2, 0.9, 1]] };
+        const gradient = { gradient: "Linear", from: [-40, 0], to: [40, 0], stops: [[0, 1, 0.4, 0.2, 1], [1, 0.1, 0.2, 0.9, 1]] };
         const art = [
             { layers: [{ path: { contours: [circle(40), hole(16)] }, fill: gradient }] },
             { layers: [{ path: { contours: [d.polygon({ width: 60, height: 60, sides: 3 })] }, fill: [0, 0.6, 0.3, 0.5],
-                stroke: { paint: [0, 0, 0, 1], width: 5, offset: 3, dash: [14, 9], cap: "round", join: "round" } },
+                stroke: { paint: [0, 0, 0, 1], width: 5, offset: 3, dash: [14, 9], cap: "Round", join: "Round" } },
                 { path: { contours: [d.polyline([[-28, -20], [-28, 26], [20, 26]])] }, fill: [1, 0, 1, 1],
-                stroke: { paint: [0.2, 0.2, 0.9, 1], width: 4, offset: 0, dash: [], cap: "butt", join: "miter" } }] },
+                stroke: { paint: [0.2, 0.2, 0.9, 1], width: 4, offset: 0, dash: [], cap: "Flat", join: "Sharp" } }] },
         ];
         const { faces } = solid(), unit = 100, size = { width: 400, height: 300, scale: 1 };
         const look = drawings => {
@@ -358,13 +358,13 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
         const drag = (action, start, dx, dy, more) => pinned.actions[action]({
             config: start, start, inputs: {}, connected: [], dx: dx / 22, dy: dy / 22, ...more,
         });
-        const front = { face: 0, u: 0.5, v: 0.5, angle: 0, view: [0, 0] }, across = 1.6 * 115 / Math.sqrt(3);
+        const front = { face: 0, u: 0.5, v: 0.5, rotation: 0, view: [0, 0] }, across = 1.6 * 115 / Math.sqrt(3);
         const { mesh } = solid(), wired = { inputs: { mesh, face: 0, v: 0.2 }, connected: ["mesh", "face", "v"] };
         return [
             drag("pin", front, 0.25 * across, -0.3 * across), drag("pin", front, 9 * across, 0),
             drag("pin", { ...front, view: [45, 0] }, across * Math.SQRT2 / 2, 0),
             drag("pin", front, 0.25 * across, -0.3 * across, wired),
-            drag("turn", front, -40, -40), drag("turn", { ...front, angle: 350 }, 0, 30), drag("pin", front, 0, 0),
+            drag("turn", front, -40, -40), drag("turn", { ...front, rotation: 350 }, 0, 30), drag("pin", front, 0, 0),
         ];"#,
     )
     .await;
@@ -375,8 +375,8 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
             {"face": 0, "u": 1, "v": 0.5},
             {"face": 1, "u": 0.5, "v": 0.5},
             {"u": 0.75},
-            {"angle": 90},
-            {"angle": 317},
+            {"rotation": 90},
+            {"rotation": 317},
             {}
         ])
     );

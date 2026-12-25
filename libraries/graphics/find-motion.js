@@ -151,7 +151,7 @@ function levelsOf(image) {
 }
 
 function motionOf(now, before, { width, height }) {
-  const targets = { motion: "rg32f" };
+  const targets = { motionMap: "rg32f" };
   if (!before) return compute({ width, height, code: nothing, targets });
   let found = null;
   for (let i = now.length - 1; i >= 0; i--)
@@ -193,8 +193,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { image: texture() },
-  outputs: { motion: texture() },
-  labels: { outputs: { motion: "Motion map" } },
+  outputs: { motionMap: texture() },
   execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
     if (!image) return null;
     const old = alike(previous?.inputs.image, image) ? previous.state : null;
@@ -210,7 +209,7 @@ export default {
     return motionOf(levels, old?.levels, image.texture);
   },
   display({ ports, output, error }) {
-    const image = ports.image.value, motion = output("motion"), fault = motion ? mediaError(motion) : error;
+    const image = ports.image.value, motion = output("motionMap"), fault = motion ? mediaError(motion) : error;
     const marks = motion && !fault ? arrows(motion) : [];
     return [
       ui.ports(instruments.picturePanel(image, {
@@ -224,7 +223,7 @@ export default {
             if (line) p.path(line, color, width);
           }
         },
-      }), { input: "image", output: "motion" }),
+      }), { input: "image", output: "motionMap" }),
     ];
   },
 };

@@ -41,7 +41,7 @@ export default {
     return text?.trim() ? { data: read(text, config.form, config.names) } : null;
   },
   actions: {
-    title: ({ x }) => ({ names: titles[x < 0.5 ? 2 : 1] }),
+    title: ({ data }) => ({ names: data ? "First row" : "None" }),
   },
   display({ config, ports, output, error }) {
     const preview = !ports.text.connected, text = preview ? examples[config.form] ?? examples.JSON : (ports.text.value ?? "").replace(/^\ufeff/, "");
@@ -63,8 +63,8 @@ export default {
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height, preview && glass));
     return [
       instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
-      instruments.bank("form", ["Auto", ...forms]),
-      ...csv ? [instruments.bank(ui.action("title"), [false, true], { label: "First row", labels: ["Values", "Names"], value: titled })] : [],
+      ui.select("form", { options: ["Auto", ...forms] }),
+      ...csv ? [ui.select("names", { label: "First row", labels: ["Values", "Names"], from: titled, action: "title" })] : [],
     ];
   },
 

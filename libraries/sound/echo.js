@@ -34,31 +34,31 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
     <path d="M2.5 15V3M7 15V6.5M11.5 15V9.8M16 15v-2.4"/>
   </svg>`,
-  inputs: { sound: sound(), time: input(number(), 0.3), feedback: input(number(), 0.5) },
+  inputs: { sound: sound(), delay: input(number(), 0.3), feedback: input(number(), 0.5) },
   outputs: { sound: sound() },
-  execute({ inputs: { sound, time, feedback }, connected }) {
-    if (!connected.includes("sound") || time === null || feedback === null) return null;
+  execute({ inputs: { sound, delay, feedback }, connected }) {
+    if (!connected.includes("sound") || delay === null || feedback === null) return null;
     return { sound: createSound("echo", {
-      from: createSound("mix", { from: sound }), time: clamp(time, shortest, longest), feedback: clamp(feedback, 0, most),
+      from: createSound("mix", { from: sound }), time: clamp(delay, shortest, longest), feedback: clamp(feedback, 0, most),
     }) };
   },
   actions: {
     move({ start, connected, dx, dy, shift }) {
-      const fine = shift ? 0.1 : 1, view = viewOf(start.time, 2);
+      const fine = shift ? 0.1 : 1, view = viewOf(start.delay, 2);
       return {
-        ...dx && !connected.includes("time") && { time: Number(clamp(start.time + dx * width / span * view * fine, 0.01, view).toFixed(3)) },
+        ...dx && !connected.includes("delay") && { delay: Number(clamp(start.delay + dx * width / span * view * fine, 0.01, view).toFixed(3)) },
         ...dy && !connected.includes("feedback") && { feedback: Number(clamp(start.feedback - dy * height / tall * fine, 0, most).toFixed(2)) },
       };
     },
   },
   display(context) {
-    const { ports } = context, [time, feedback] = ["time", "feedback"].map(key => instruments.sample(context, key));
-    const free = !(ports.time.connected && ports.feedback.connected);
-    const face = scope(time === null ? null : clamp(time, shortest, longest), feedback === null ? null : clamp(feedback, 0, most), free, ports.sound.value !== null);
+    const { ports } = context, [delay, feedback] = ["delay", "feedback"].map(key => instruments.sample(context, key));
+    const free = !(ports.delay.connected && ports.feedback.connected);
+    const face = scope(delay === null ? null : clamp(delay, shortest, longest), feedback === null ? null : clamp(feedback, 0, most), free, ports.sound.value !== null);
     if (free) face.cursor("grab").onDrag(ui.action("move"));
     return [
       instruments.mount(ui.fixed(width, height, face), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("time", { format: "duration", min: shortest, max: longest }),
+      ui.number("delay", { format: "duration", min: shortest, max: longest }),
       ui.number("feedback", { format: "percentage", min: 0, max: most }),
     ];
   },

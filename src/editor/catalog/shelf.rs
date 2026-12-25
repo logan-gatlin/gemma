@@ -1,4 +1,4 @@
-use super::{Display, Drawing, NodeKind, Sources};
+use super::{Display, Drawing, Library, NodeKind, Sources};
 use crate::editor::sources::program;
 use gemma::{Interface, LiveGraph, Metadata, Ports};
 use serde::{Deserialize, Serialize};
@@ -172,27 +172,51 @@ impl<'a> Shelf<'a> {
         Ok(cap)
     }
 
-    pub fn node(&mut self, stem: &str, source: &str) -> Result<Arc<NodeKind>, String> {
+    fn recall(&self, stem: &str, source: &str) -> Option<Arc<NodeKind>> {
         let files = self.files;
-        let shared = self.known.clone().filter(|_| files.ships(stem));
-        let mut known = shared.as_deref().map(hold);
-        if let Some(node) = known.as_ref().and_then(|known| known.nodes.get(stem)) {
-            return Ok(node.clone());
+        let shared = self.known.as_ref().filter(|_| files.ships(stem))?;
+        let mut known = hold(shared);
+        if let Some(node) = known.nodes.get(stem) {
+            return Some(node.clone());
         }
-        let page = known
-            .as_mut()
-            .and_then(|known| known.book.nodes.remove(stem));
-        let kept = page.and_then(|page| Some((page.node(source).ok()?, Some(page))));
-        let (node, page) = match kept {
-            Some(kept) => kept,
-            None => NodeKind::stage_page(self.stage()?, files, stem, source)?,
-        };
+        let node = known.book.nodes.get(stem)?.node(source).ok()?;
+        let node = node.with_file(stem, files);
+        node.accepted(files).ok()?;
+        let node = Arc::new(node);
+        known.nodes.insert(stem.into(), node.clone());
+        Some(node)
+    }
+
+    pub fn recalled(&mut self) -> Option<(Library, Arc<Drawing>)> {
+        {
+            let known = hold(self.known.as_ref()?);
+            if known.book.port_cap.is_null() && known.port_cap.is_none() {
+                return None;
+            }
+        }
+        let nodes = self.files.nodes.iter();
+        let nodes = nodes.filter_map(|(kind, source)| {
+            let node = self.recall(kind, source)?;
+            Some((kind.clone(), node))
+        });
+        let library: Library = nodes.collect();
+        (!library.is_empty()).then_some(())?;
+        Some((library, self.port_cap().ok()?))
+    }
+
+    pub fn node(&mut self, stem: &str, source: &str) -> Result<Arc<NodeKind>, String> {
+        if let Some(node) = self.recall(stem, source) {
+            return Ok(node);
+        }
+        let files = self.files;
+        let (node, page) = NodeKind::stage_page(self.stage()?, files, stem, source)?;
         let node = node.with_file(stem, files);
         node.accepted(files)?;
         let node = Arc::new(node);
-        if let Some(known) = &mut known
+        if let Some(known) = self.known.as_ref().filter(|_| files.ships(stem))
             && let Some(page) = page
         {
+            let mut known = hold(known);
             known.nodes.insert(stem.into(), node.clone());
             known.book.nodes.insert(stem.into(), page);
         }

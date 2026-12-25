@@ -24,7 +24,7 @@
       "room": "./room.js",
       "sound-mix": "./sound-mix.js",
       "pan": "./pan.js",
-      "level": "./level.js",
+      "sound-level": "./sound-level.js",
       "spectrum": "./spectrum.js",
       "waveform": "./waveform.js"
     }

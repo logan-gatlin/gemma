@@ -78,14 +78,14 @@ export default {
     index: role("override", union(boolean(), number())),
     case: variadic(any(), { items: "choices", min: 2 }),
   },
-  labels: { inputs: { case: i => String(i) }, outputs: { value: "Selected" } },
+  labels: { inputs: { case: i => String(i) } },
   outputs({ shapes, connected }) {
     const cases = rows(shapes).filter(key => connected.includes(key)).map(key => shapes[key]);
-    return { value: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
+    return { selected: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
   },
   execute({ config, inputs, connected, forward }) {
     const name = selected(rows(inputs), config.index, connected.includes("index"), key => inputs[key]);
-    return name == null ? null : forward(name, "value");
+    return name == null ? null : forward(name, "selected");
   },
   actions: {
     slide({ config, inputNames, connected, y }) {
@@ -109,7 +109,7 @@ export default {
           ...names.map(name => ui.ports(pane(pitch, pitch / 2, ports[name].value, ports[name].shape, name === active), { input: name })),
         ], { gap: "joined" }),
         ui.fixed(track, (names.length + 1) * pitch, slider),
-        ui.ports(pane(2 * pitch, 1.5 * pitch, context.output("value"), ports[active]?.shape), { output: "value", at: 0.75 }),
+        ui.ports(pane(2 * pitch, 1.5 * pitch, context.output("selected"), ports[active]?.shape), { output: "selected", at: 0.75 }),
       ], { gap: "joined", align: "center" }),
       instruments.addInput("case"),
     ];

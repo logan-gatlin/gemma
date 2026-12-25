@@ -1,4 +1,4 @@
-import { boolean, choice, gp, input, instruments, ui } from "@gemma/core";
+import { boolean, choice, gp, instruments, ui } from "@gemma/core";
 
 const ops = ["AND", "OR", "XOR", "NOT"];
 const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
@@ -36,13 +36,11 @@ const gate = ({ a, b, result, op }) => instruments.face(width, height, p => {
   } else if (op === "AND") mark("m-13-13h14a13 13 0 0 1 0 26h-14z");
   else if (curved) mark("m-13-13q21 0 29 13q-8 13-29 13q10-13 0-26z");
   if (op === "XOR") mark("m-18-13q10 13 0 26");
-  if (op != null) {
-    for (const dy of pins) {
-      const back = curved ? (op === "XOR" ? -18 : -13) + 5 * (1 - (dy / 13) ** 2) : -13;
-      line(x - Math.sqrt(lens ** 2 - dy ** 2), y + dy, x + back, y + dy, color, weight);
-    }
-    line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
+  for (const dy of pins) {
+    const back = curved ? (op === "XOR" ? -18 : -13) + 5 * (1 - (dy / 13) ** 2) : -13;
+    line(x - Math.sqrt(lens ** 2 - dy ** 2), y + dy, x + back, y + dy, color, weight);
   }
+  line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
   if (result != null) draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
   p.text(x, y + 25.5, instruments.caption(result), color, 11);
 });
@@ -55,21 +53,22 @@ export default {
   name: "Logic", description: "Combine true and false signals, or invert one",
   tags: ["boolean", "and", "or", "xor", "not"],
   inputs: {
-    a: boolean(), b: boolean(), op: input(choice(...ops), "AND"),
+    a: boolean(), b: boolean(),
   },
+  config: { op: "AND" },
+  validate: { op: choice(...ops) },
   when: { b: { op: ["AND", "OR", "XOR"] } },
-  outputs: { value: boolean() },
-  labels: { inputs: { op: "Operation" }, outputs: { value: "Result" } },
-  execute({ inputs: { a, b, op } }) {
-    if (a === null || op === null || (op !== "NOT" && b === null)) return null;
-    return { value: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };
+  outputs: { result: boolean() },
+  execute({ inputs: { a, b }, config: { op } }) {
+    if (a === null || (op !== "NOT" && b === null)) return null;
+    return { result: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };
   },
   display(context) {
-    const { a, b } = context.ports, op = instruments.sample(context, "op");
-    const lamp = gate({ a: a.value, b: b.value, result: context.output("value"), op });
+    const { ports: { a, b }, config: { op } } = context;
+    const lamp = gate({ a: a.value, b: b.value, result: context.output("result"), op });
     return [
-      instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { value: y }),
-      instruments.bank("op", ops),
+      instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { result: y }),
+      ui.select("op", { options: ops }),
     ];
   },
 };

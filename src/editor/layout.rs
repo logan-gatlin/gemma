@@ -4,25 +4,22 @@ use super::*;
 use crate::fonts;
 use std::sync::Arc;
 
-mod labels;
 mod legends;
 #[cfg(test)]
-pub(super) mod relationships;
-pub(super) use labels::LINE as CAPTION_LINE;
-pub(super) use labels::ellipsize;
+mod relationships;
+mod shorten;
 mod sockets;
 mod terminals;
 mod tracks;
 pub(super) use legends::{Legend, PRINT, SIGN_GAP, Spare};
 use legends::{feet, legends};
+pub(super) use shorten::ellipsize;
+use shorten::short_title;
 use sockets::{Sockets, Span};
-pub(super) use tracks::KeyRows;
-use tracks::{Flow, KeyFit, Role, Tracks};
+use tracks::{Flow, Role, Tracks};
 
 use gemma::ui_metrics::SECTION_GAP;
 pub(super) use gemma::ui_metrics::{CONTROL_HEIGHT, FIELD, GAP, PORT_STEP, TIGHT_GAP};
-pub(super) const LEGEND_SIZE: f32 = 13.;
-pub(super) const COMPACT_LABEL: f32 = 22.;
 pub(super) const VALUE_PAD: f32 = 5.;
 pub(super) const PREVIEW_ROWS: usize = 5;
 pub(super) const PREVIEW_LINE_HEIGHT: f32 = 19.;
@@ -34,8 +31,6 @@ const MIN_BODY: f32 = 116.;
 #[derive(Clone, Copy)]
 pub(super) enum Type {
     Title,
-    Legend,
-    Key,
     Port,
 }
 
@@ -63,17 +58,9 @@ impl Typography {
                 font.weight = FontWeight::BOLD;
                 16.
             }
-            Type::Legend => {
-                font.weight = FontWeight::SEMIBOLD;
-                LEGEND_SIZE
-            }
             Type::Port => {
                 font.weight = FontWeight(PRINT.weight);
                 PRINT.size
-            }
-            Type::Key => {
-                font.weight = FontWeight::BOLD;
-                13.
             }
         };
         self.line(text, size, font)
@@ -101,7 +88,6 @@ impl Typography {
 struct Measure<'a> {
     spec: &'a gemma::Interface,
     feet: &'a [Vec<f32>; 2],
-    width: &'a dyn Fn(&str, Type) -> Pixels,
 }
 
 pub(super) struct CardLayout {
@@ -127,16 +113,10 @@ pub(super) struct TextField {
 pub(super) struct WidgetLayout {
     pub bounds: Bounds<Pixels>,
     pub children: Vec<Self>,
-    pub label_width: Option<Pixels>,
-    min_value: Pixels,
-    pub clipped_label: bool,
-    pub caption: Option<String>,
-    pub key_rows: Option<Box<KeyRows>>,
     axis: Option<Pixels>,
     role: Role,
     stretch: bool,
     tracks: Option<Box<Tracks>>,
-    keys: Option<Box<KeyFit>>,
     sockets: Sockets,
 }
 
@@ -148,28 +128,13 @@ impl WidgetLayout {
             role,
             axis: None,
             tracks: None,
-            keys: None,
-            key_rows: None,
-            label_width: None,
-            min_value: px(0.),
-            caption: None,
-            clipped_label: false,
             children: vec![],
             sockets: Sockets::default(),
         }
     }
 }
 
-const MAX_INLINE: f32 = 76.;
-const MAX_CAPTION: f32 = 318.;
-const MIN_LABEL: f32 = 20.;
-
-pub(super) fn field_label(widget: &Widget) -> Option<&str> {
-    let Widget::Surface(surface) = widget else {
-        return None;
-    };
-    surface.label.as_deref().filter(|label| !label.is_empty())
-}
+const MAX_TITLE: f32 = 318.;
 
 impl Measure<'_> {
     fn widget(&self, widget: &Widget) -> WidgetLayout {
@@ -186,28 +151,7 @@ impl Measure<'_> {
                 } else {
                     Role::Display
                 };
-                let mut item = leaf(s.width, s.height, s.grow, role);
-                item.min_value = px(s.width.min(FIELD - MAX_INLINE - TIGHT_GAP));
-                if let Some(keys) = s.key_bank() {
-                    let fit = KeyFit::measure(keys, self);
-                    item.bounds.size.width = item.bounds.size.width.max(fit.width());
-                    item.min_value = fit.width();
-                    item.keys = Some(Box::new(fit));
-                    item.role = Role::Selector;
-                }
-                if let Some(label) = field_label(widget.content()) {
-                    if !s.grow {
-                        item.min_value = px(s.width);
-                        item.stretch = true;
-                    }
-                    let limit = if s.grow {
-                        MAX_INLINE
-                    } else {
-                        (FIELD - s.width - TIGHT_GAP).max(MAX_INLINE)
-                    };
-                    self.label(&mut item, label, limit);
-                }
-                item
+                leaf(s.width, s.height, s.grow, role)
             }
             TextEditor {
                 language,
@@ -283,19 +227,14 @@ impl CardLayout {
         let legends = legends(spec, None, width);
         let feet = feet(&legends);
         let ports = PortLayout::new(0., feet.clone());
-        let measure = Measure {
-            spec,
-            feet: &feet,
-            width,
-        };
+        let measure = Measure { spec, feet: &feet };
         let mut group = measure.group(widgets, Flow::Column, Packing::default());
-        let title_width = width(title, Type::Title).min(px(MAX_CAPTION));
+        let title_width = width(title, Type::Title).min(px(MAX_TITLE));
         let body_width = group.bounds.size.width.max(px(MIN_BODY)).max(title_width);
         group.stretch = true;
         group.assign(body_width, Align::Center);
-        labels::align_columns(widgets, &mut group.children);
         group.place(&measure);
-        let short_title = measure.shortened(title, body_width, Type::Title);
+        let short_title = short_title(title, body_width, width);
         let mut card = Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
@@ -360,8 +299,8 @@ impl CardLayout {
         item.sockets.install(item, &mut self.ports, origin.y);
         match widget.content() {
             Widget::Surface(s) if s.root.has_anchors() => {
-                self.pending
-                    .push((item.surface_bounds(origin, s), s.root.clone()));
+                let bounds = Bounds::new(origin, item.bounds.size);
+                self.pending.push((bounds, s.root.clone()));
             }
             Widget::TextEditor {
                 binding,
@@ -392,8 +331,8 @@ mod tests {
     use crate::shown::look;
     use serde_json::{Value, json};
 
-    fn window(label: &str) -> Value {
-        json!({"type":"surface","width":212,"height":28,"grow":true,"label":label,"root":{}})
+    fn window() -> Value {
+        json!({"type":"surface","width":212,"height":28,"grow":true,"root":{}})
     }
 
     fn layout(widgets: Value) -> CardLayout {
@@ -429,7 +368,7 @@ mod tests {
             let widgets: Vec<Widget> = names
                 .iter()
                 .map(|&key| {
-                    let row = json!({"type":"ports", (side):key, "widget":window(key)});
+                    let row = json!({"type":"ports", "ends":[{(side):key}], "widget":window()});
                     serde_json::from_value(row).unwrap()
                 })
                 .collect();
@@ -446,7 +385,6 @@ mod tests {
                 assert_eq!(row.bounds.center().y, socket.y);
                 assert_eq!(row.bounds.left(), first.left());
                 assert_eq!(row.bounds.right(), first.right());
-                assert_eq!(row.label_width, Some(px(48.)));
             }
             assert!(!card.needs_measurement());
         }
@@ -463,7 +401,8 @@ mod tests {
         .unwrap();
         let widgets: Vec<Widget> = (0..12)
             .map(|i| {
-                let row = json!({"type":"ports", "input":format!("in{i}"), "widget":window("")});
+                let row =
+                    json!({"type":"ports", "ends":[{"input":format!("in{i}")}], "widget":window()});
                 serde_json::from_value(row).unwrap()
             })
             .collect();
@@ -523,85 +462,14 @@ mod tests {
     }
 
     #[test]
-    fn columns_measure_their_own_legends_and_ignore_captions() {
-        let widgets: Vec<Widget> = serde_json::from_value(json!([{
-            "type":"row", "children":[
-                {"type":"column","children":[
-                    window("Wide"),
-                    {"type":"ports","output":"out","widget":window("iiiiii")},
-                    window("a caption with more letters than fit")
-                ]},
-                {"type":"column","children":[window("i"), window("i")]}
-            ]
-        }]))
-        .unwrap();
-        let spec =
-            serde_json::from_value(json!({"config":{},"inputs":{},"outputs":{"out":"number"}}))
-                .unwrap();
-        let card = CardLayout::measured(&spec, &widgets, "", &|s, _| {
-            px(if s == "Wide" {
-                28.
-            } else {
-                s.len() as f32 * 3.
-            })
-        });
-        let rows = card.widgets[0]
-            .children
-            .iter()
-            .flat_map(|column| &column.children);
-        for (row, width) in rows.zip([Some(28.), Some(28.), None, Some(20.), Some(20.)]) {
-            assert_eq!(row.label_width, width.map(px));
-        }
-    }
-
-    #[test]
-    fn a_long_legend_in_a_stack_cannot_push_the_column_past_its_neighbors() {
-        let field = |label: &str| json!({"type":"surface","width":76,"height":28,"grow":true,"label":label,"root":{}});
-        let widgets: Vec<Widget> = serde_json::from_value(json!([
-            {"type":"row","children":[
-                {"type":"column","children":[field("Tap"),field("Range")]},
-                {"type":"column","children":[field("Ch"),field("In")]}
-            ]},
-            {"type":"column","children":[field("State"),field("Unexpectedly long field name")]}
-        ]))
-        .unwrap();
-        let spec = serde_json::from_value(json!({"config":{},"inputs":{},"outputs":{}})).unwrap();
-        let card = CardLayout::measured(&spec, &widgets, "", &|s, _| px(s.len() as f32 * 7.));
-        let [row, stack] = &card.widgets[..] else {
-            unreachable!()
-        };
-        let edge = |group: &WidgetLayout, i: usize| {
-            let item = &group.children[i];
-            group.bounds.left() + item.bounds.left() + item.label_width.unwrap()
-        };
-        let [left, right] = &row.children[..] else {
-            unreachable!()
-        };
-        assert_eq!(edge(left, 0), edge(left, 1));
-        assert_eq!(row.bounds.left() + edge(left, 0), edge(stack, 0));
-        assert!(stack.children[1].caption.is_some());
-        assert_eq!(stack.children[1].label_width, None);
-        assert_eq!(stack.children[1].bounds.size.width, row.bounds.size.width);
-        assert_eq!(edge(right, 0), edge(right, 1));
-        assert!(edge(left, 0) < left.bounds.size.width * 0.5);
-        assert!(left.children[0].label_width > right.children[0].label_width);
-        assert!(!stack.children[1].clipped_label);
-        assert!(!stack.children[0].clipped_label);
-        let fields = left.children.iter().chain(&right.children);
-        assert!(fields.into_iter().all(|field| !field.clipped_label));
-    }
-
-    #[test]
     fn stacked_signal_traces_line_up_with_their_sockets() {
         let spec: gemma::Interface = serde_json::from_value(json!({
             "config": {}, "inputs": {"x":"boolean"}, "outputs": {"y":"boolean"}
         }))
         .unwrap();
         let widgets: Vec<Widget> = serde_json::from_value(json!([{
-            "type":"ports", "input":"x", "at":0.25, "widget":{
-                "type":"ports", "output":"y", "at":0.75, "widget":{
-                    "type":"surface", "width":212, "height":96, "root":{}
-                }
+            "type":"ports", "ends":[{"input":"x", "at":0.25}, {"output":"y", "at":0.75}], "widget":{
+                "type":"surface", "width":212, "height":96, "root":{}
             }
         }]))
         .unwrap();
@@ -648,8 +516,8 @@ mod tests {
     #[test]
     fn a_wide_sibling_centers_the_square_dial_and_the_port_tracks_its_center() {
         let card = layout(json!([
-            window(""),
-            {"type":"ports", "output":"out", "widget":{"type":"surface","width":116,"height":116,"root":{}}}
+            window(),
+            {"type":"ports","ends":[{"output":"out"}],"widget":{"type":"surface","width":116,"height":116,"root":{}}}
         ]));
         let dial = card.widgets[1].bounds;
         assert_eq!(dial.size, size(px(116.), px(116.)));
@@ -674,7 +542,7 @@ mod tests {
         let card = layout(json!([row]));
         let natural = &card.widgets[0];
         assert_eq!(natural.bounds.size.width, px(116. + 126. + 116. + 2. * GAP));
-        let wide = layout(json!([row, {"type":"row", "children":[window(""), window("")]}]));
+        let wide = layout(json!([row, {"type":"row", "children":[window(), window()]}]));
         let grown = &wide.widgets[0];
         let extra = (grown.bounds.size.width - natural.bounds.size.width) * 0.5;
         assert!(extra > px(0.));
@@ -705,10 +573,10 @@ mod tests {
                     {"type":"surface","width":36,"height":38,"root":{}},
                     {"type":"column","gap":0,"align":"end","children":[
                         {"type":"surface","width":24,"height":12,"root":{}},
-                        {"type":"ports","output":"out","widget":{"type":"surface","width":10,"height":10,"root":{}}}
+                        {"type":"ports","ends":[{"output":"out"}],"widget":{"type":"surface","width":10,"height":10,"root":{}}}
                     ]}
                 ]
-            }, window("")]));
+            }, window()]));
             let row = &card.widgets[0];
             let col = &row.children[1];
             assert_eq!(row.children[0].bounds.left(), px(start));
@@ -728,7 +596,7 @@ mod tests {
         let widgets = json!([
             {"type":"row","children":[
                 {"type":"textEditor","binding":"note"},
-                {"type":"ports","output":"out","widget":{
+                {"type":"ports","ends":[{"output":"out"}],"widget":{
                     "type":"textEditor","binding":"options","label":"Layout","language":"json"
                 }}
             ]},
@@ -803,7 +671,7 @@ mod tests {
                 {"type":"surface","width":50,"height":50,"grow":false,"root":{}},
                 {"type":"column","children":[
                     {"type":"surface","width":45,"height":28,"grow":true,"root":{}},
-                    {"type":"ports","output":"out","widget":{
+                    {"type":"ports","ends":[{"output":"out"}],"widget":{
                         "type":"surface","width":30,"height":20,"grow":false,"root":{}}}
                 ]}
             ]},

@@ -8,16 +8,15 @@ export default {
   tags: ["boolean", "clock", "alarm", "countdown", "timer", "pulse", "window", "loop"],
   stateful: true,
   config: keys.config,
-  inputs: { duration: input(number(), 1), ring: input(number(), 0.1), ...keys.inputs },
-  outputs: { value: boolean(), remaining: number() },
-  labels: { inputs: { ring: "Ring duration" }, outputs: { value: "Ringing", remaining: "Time left" } },
+  inputs: { duration: input(number(), 1), ringDuration: input(number(), 0.1), ...keys.inputs },
+  outputs: { ringing: boolean(), remaining: number() },
   execute(context) {
-    const { inputs: { duration, ring }, previous, tick, simulationHz, ticksFor, saveState, rest } = context;
+    const { inputs: { duration, ringDuration }, previous, tick, simulationHz, ticksFor, saveState, rest } = context;
     const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? { due: null, until: 0 };
     if (reset) {
       if (previous?.state) saveState(null);
       rest();
-      return { value: false, remaining: null };
+      return { ringing: false, remaining: null };
     }
     let { due, until } = prior, ended = due !== null && due <= tick;
     if (ended) due = null;
@@ -25,15 +24,15 @@ export default {
       due = tick + ticksFor(duration);
       if (due === tick) [due, ended] = [null, true];
     }
-    if (ended && ring !== null) until = Math.max(until, tick + Math.max(1, ticksFor(ring)));
+    if (ended && ringDuration !== null) until = Math.max(until, tick + Math.max(1, ticksFor(ringDuration)));
     if (due !== prior.due || until !== prior.until) saveState({ due, until });
     if (due === null && tick >= until) rest();
-    return { value: tick < until, remaining: due === null ? null : (due - tick) / simulationHz };
+    return { ringing: tick < until, remaining: due === null ? null : (due - tick) / simulationHz };
   },
   display: context => [
     ui.ports(countdown(context), { output: "remaining" }),
     ui.number("duration", { format: "duration", min: 0 }),
-    ui.ports(ui.number("ring", { format: "duration", min: 0.001 }), { input: "ring", output: "value" }),
+    ui.ports(ui.number("ringDuration", { format: "duration", min: 0.001 }), { input: "ringDuration", output: "ringing" }),
     keys.display(context, 248),
   ],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

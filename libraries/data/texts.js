@@ -13,6 +13,11 @@ export function decode(bytes, charset) {
 
 export const isAddress = source => /^https?:\/\//i.test(source);
 
+export function shortAddress(source) {
+  const { host, pathname } = new URL(source), path = pathname.length > 1 ? pathname : "";
+  return host + (path.length > 50 ? "/…" + path.slice(-48) : path);
+}
+
 const secret = /(^|[^a-z])(key|apikey|appid|token|secret|pass|password|pwd|auth|sig|signature)$/i;
 
 export function holdsKey(source) {

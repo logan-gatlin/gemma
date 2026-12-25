@@ -1,0 +1,26 @@
+import { input, number, ui, vector } from "@gemma/core";
+import { actions, aimed, beam, panel } from "./light-dial.js";
+import { lightShape } from "./shapes.js";
+
+export default {
+  name: "Lamp",
+  description: "Light a scene from a place, in a cone or to all sides",
+  tags: ["light", "lighting", "point light", "spot light", "spotlight", "bulb", "cone", "shadows"],
+  accent: "#ffcc77",
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6.4 11.6a4.6 4.6 0 1 1 5.2 0v1.6H6.4zM7 15.8h4M9 13v-3.6M7.4 7.6 9 9.4l1.6-1.8"/>
+  </svg>`,
+  inputs: { position: input(vector(3), [0, 300, 300]), cone: input(number(), 55), ...aimed },
+  outputs: { light: lightShape },
+  execute({ inputs }) {
+    if (Object.values(inputs).includes(null)) return null;
+    const { position, cone } = inputs;
+    return { light: { ...beam(inputs), position, cone: Math.max(1, Math.min(360, cone)) } };
+  },
+  actions,
+  display: context => [
+    ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
+    ui.number("cone", { unit: "°", min: 1, max: 360, step: 1 }),
+    ...panel(context),
+  ],
+};

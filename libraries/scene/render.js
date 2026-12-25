@@ -1,18 +1,17 @@
 import { array, choice, glance, instruments, literal, mediaError, plural, role, texture, ui, union } from "@gemma/core";
 import { paint } from "./painting.js";
-import { lightFrom, lightShape, listOf, shaderShape, standard, thingsShape } from "./shapes.js";
-import { cameraShape, createCamera, lenses, mapSize, optics, stand } from "./view.js";
+import { isAmbient, lightFrom, lightShape, listOf, shaderShape, standard, thingsShape } from "./shapes.js";
+import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
-const jacks = ["camera", "mesh", "lights", "shader"];
-const sizes = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
+const jacks = ["camera", "objects", "lights", "surfaceShader"];
+const resolutions = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
 const mostPixels = 7680 * 4320;
 const white = [1, 1, 1];
-const plain = createCamera({ ...stand, up: [0, 1, 0], lens: lenses[0], ...optics });
-const sun = { mode: "Directional", toward: lightFrom(-20, 50), color: white, intensity: 0.85 };
-const sky = { mode: "Ambient", toward: [0, 0, 0], color: white, intensity: 0.15 };
+const sun = { toward: lightFrom(-20, 50), color: white, intensity: 0.85 };
+const sky = { color: white, intensity: 0.15 };
 
-const lit = lights => lights.some(({ mode }) => mode === "Ambient") ? lights : [...lights, sky];
+const lit = lights => lights.some(isAmbient) ? lights : [...lights, sky];
 
 const ranges = new WeakMap();
 function rangeOf(depth, far) {
@@ -38,7 +37,7 @@ function gauge(p, depth, camera) {
   const range = rangeOf(depth, camera.far);
   if (!range) return;
   const [near, far] = range, short = n => instruments.formatNumber("default", n, { digits: 4 }).text;
-  if (near > far) return word("Nothing in view", low);
+  if (near > far) return word("Nothing solid in view", low);
   word(short(near) === short(far) ? short(near) : `${short(near)} to ${short(far)}`, mint);
 }
 
@@ -55,38 +54,37 @@ export default {
   </svg>`,
   inputs: {
     camera: role("override", cameraShape),
-    mesh: thingsShape,
+    objects: thingsShape,
     lights: role("override", array(union(lightShape, literal(null)))),
-    shader: role("override", shaderShape),
+    surfaceShader: role("override", shaderShape),
   },
-  config: { size: "Full" },
-  validate: { size: choice(...Object.keys(sizes)) },
-  outputs: { image: texture(), depth: texture(), ids: texture() },
-  labels: { inputs: { mesh: "Objects", shader: "Surface shader" }, outputs: { depth: "Depth map", ids: "Object map" } },
-  pixels: ["image", "depth"],
+  config: { resolution: "Full" },
+  validate: { resolution: choice(...Object.keys(resolutions)) },
+  outputs: { image: texture(), depthMap: texture(), objectMap: texture() },
+  pixels: ["image", "depthMap"],
   execute({ inputs, config, connected }) {
-    const { mesh } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
-    if (!mesh || connected.some(key => inputs[key] === null)) return null;
-    const size = mapSize(camera, sizes[config.size]);
+    const { objects } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+    if (!objects || connected.some(key => inputs[key] === null)) return null;
+    const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large.";
     const lamps = lit(connected.includes("lights") ? inputs.lights.filter(Boolean) : [sun]);
-    const { image, maps } = paint(camera, size, listOf(mesh), lamps, inputs.shader ?? standard);
+    const { image, maps } = paint(camera, size, listOf(objects), lamps, inputs.surfaceShader ?? standard);
     return { image, ...maps() };
   },
   display(context) {
     const { ports } = context, camera = ports.camera.connected ? ports.camera.value : plain;
-    const depth = context.output("depth"), measured = depth && !mediaError(depth) ? depth : null;
+    const depth = context.output("depthMap"), measured = depth && !mediaError(depth) ? depth : null;
     const screen = instruments.picturePanel(context.output("image"), { width: pane, height: glass, sized: true });
     const level = i => glass / 2 + (i - (jacks.length - 1) / 2) * instruments.jack;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: glass / 2 }),
-      ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depth" }),
+      ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depthMap" }),
       ui.ports(panel(line, p => {
         p.well(0, 0, pane, line);
-        const things = context.output("ids") && ports.mesh.value, count = things?.points ? things.length : things?.filter(Boolean).length;
+        const things = context.output("objectMap") && ports.objects.value, count = things?.points ? things.length : things?.filter(Boolean).length;
         p.text(pane - 12, line / 2 + 5, count ? plural(count, things.points ? "dot" : "object") : "—", count ? instruments.mint : instruments.dim, 14, "end");
-      }), { output: "ids" }),
-      instruments.bank("size", Object.keys(sizes), { label: "Size" }),
+      }), { output: "objectMap" }),
+      ui.select("resolution", { options: Object.keys(resolutions), label: "Resolution" }),
     ];
   },
 };

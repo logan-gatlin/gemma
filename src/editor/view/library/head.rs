@@ -57,7 +57,7 @@ impl Editor {
             .child(symbol("more.svg", px(18.), TEXT))
             .when(self.popup.is_none(), |s| {
                 let area = div().absolute().inset_0();
-                s.child(controls::full_label(area, id.into(), hint))
+                s.child(tipped(area, id.into(), hint))
             })
             .on_mouse_down(
                 MouseButton::Left,

@@ -1,13 +1,8 @@
 import { closeSync, createReadStream, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { cacheFolder } from "@gemma/core";
 
-const caches = {
-  darwin: () => join(homedir(), "Library", "Caches"),
-  win32: () => process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
-}[process.platform] ?? (() => isAbsolute(process.env.XDG_CACHE_HOME ?? "") ? process.env.XDG_CACHE_HOME : join(homedir(), ".cache"));
-
-export const folder = (...names) => join(caches(), "gemma", "matte", ...names);
+export const folder = (...names) => cacheFolder("matte", ...names);
 
 const full = "There is not enough disk space for the models";
 const locked = path => `Gemma may not write to ${path}`;

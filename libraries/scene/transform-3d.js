@@ -3,7 +3,6 @@ import { finite, place } from "./placing.js";
 import { actions, stage } from "./stage.js";
 import { header, rail, setting, sizes } from "./table.js";
 
-const axes = { components: ["x", "y", "z"] };
 
 export default {
   name: "Transform 3D",
@@ -14,8 +13,8 @@ export default {
     <path d="M9 10V2M7 4l2-2 2 2M9 10l-6.5 4M9 10l6.5 4M2.5 11.4V14h2.600M15.5 11.4V14h-2.600"/>
   </svg>`,
   inputs: {
-    position: input(axes, [0, 0, 0]),
-    rotation: input(axes, [0, 0, 0]),
+    position: input(vector(3), [0, 0, 0]),
+    rotation: input(vector(3), [0, 0, 0]),
     scale: input(union(number(), vector(3)), [1, 1, 1]),
     pivot: input(vector(3), [0, 0, 0]),
   },
@@ -33,14 +32,14 @@ export default {
     const { config, ports } = context, connected = Object.keys(ports).filter(key => ports[key].connected);
     const read = key => instruments.sample(context, key);
     const board = stage({
-      position: ports.position.value, rotation: ports.rotation.value, scale: read("scale"), pivot: read("pivot"),
+      position: read("position"), rotation: read("rotation"), scale: read("scale"), pivot: read("pivot"),
       square: config.square, connected, whole: context.output("transform"), result: context.output("position"),
     });
     const strip = key => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => setting(key, i, 90, instruments.jack))],
       { gap: "joined" }), { input: key });
     return [
       ui.column([
-        ui.row([rail(context, ["position", "rotation"], 100, 32), board], { gap: "joined" }),
+        ui.row([rail(context, ["position", "rotation"], 100, instruments.jack), board], { gap: "joined" }),
         strip("scale"), strip("pivot"),
       ], { gap: "joined" }),
     ];

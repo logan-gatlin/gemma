@@ -320,29 +320,22 @@ mod tests {
     use serde_json::Value;
 
     #[tokio::test]
-    async fn display_rims_match_the_native_controls_and_a_bank_has_one_frame() {
+    async fn display_rims_match_the_native_controls() {
         let mut engine =
             gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
         engine
             .register(
                 "corners",
                 r#"
-            export default {
-              config: {mode: "a"},
-              display: () => [
-                instruments.screen(68, () => {}),
-                instruments.bank("mode", ["a", "b", "c", "d", "e", "f"]),
-              ],
-            }"#,
+            export default { display: () => [instruments.screen(68, () => {})] }"#,
             )
             .await
             .unwrap();
         let mut live = engine.live(&Default::default()).unwrap();
         let (_, display) = live.template("corners").unwrap();
         assert!(display["error"].is_null(), "{display}");
-        let widgets = &display["widgets"];
         let number = |v: &Value| v.as_f64().unwrap() as f32;
-        let panel = &widgets[0]["root"]["canvas"];
+        let panel = &display["widgets"][0]["root"]["canvas"];
         for layer in panel["commands"].as_array().unwrap() {
             for axis in ["x", "y"] {
                 assert_eq!(
@@ -351,22 +344,5 @@ mod tests {
                 );
             }
         }
-
-        let stops = widgets[1]["root"]["children"].as_array().unwrap();
-        assert_eq!(stops.len(), 6);
-        let print = |stop: &Value| {
-            let parts = stop["children"].as_array().unwrap();
-            parts.iter().find(|part| part["text"].is_string()).unwrap()["style"].clone()
-        };
-        assert!(stops.iter().all(|stop| print(stop) == print(&stops[0])));
-        let frames: Vec<_> = stops
-            .iter()
-            .flat_map(|stop| stop["children"].as_array().unwrap())
-            .filter(|part| part["children"].is_array())
-            .collect();
-        assert_eq!(frames.len(), 1);
-        let left = &frames[0]["style"]["inset"]["left"];
-        let left = left.as_str().and_then(|left| left.strip_suffix('%'));
-        assert_eq!(left.unwrap().parse(), Ok(-500_f32));
     }
 }

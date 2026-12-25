@@ -4,7 +4,7 @@ import { coordinates, mark, sizes, windowHeight } from "./table.js";
 
 const height = 150, square = 16;
 
-export function scope({ width = 254, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, label, fault }) {
+export function scope({ width = 254, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, fault }) {
   const view = solid ? v => project(v.length === 2 ? [...v, 0] : v) : v => [v[0], -v[1]];
   const axes = t => solid ? transforms.solid(t) : t, keys = solid ? ["x", "y", "z"] : ["x", "y"];
   const tips = t => keys.map(key => vectors.plus(axes(t).origin, axes(t)[key], 100));
@@ -67,7 +67,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
       });
     }
     if (all.length) text(12, height - 11, mark(size) + " per square", instruments.low, 11, "start");
-    if (count) coordinates(p, window, result, count, { label, fault });
+    if (count) coordinates(p, window, result, count, fault);
   });
   const board = gp.div().relative().sizeFull().child(screen.absolute().inset(0));
   if (editable && before.length) {

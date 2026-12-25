@@ -14,11 +14,12 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared -type f \
+      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared -type f \
         \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
-    build='helper() { cargo build --locked -p "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
+    build='export CARGO_PROFILE_DEV_OPT_LEVEL=1
+      helper() { cargo build --locked -p "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
       cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
     rm -f target/debug/gemma-film target/debug/gemma-live
     if command -v burst >/dev/null; then
@@ -32,9 +33,13 @@ editor:
       if [[ -s target/debug/$helper ]]; then mv "target/debug/$helper" "$dir/$helper"; fi
     done
     printf '%s\n' "$stamp" > "$dir/stamp"
+    "$dir/gemma" kinds || true
 
 run: editor
-    @target/editor/gemma
+    #!/usr/bin/env bash
+    alone=(systemd-run --user --scope --quiet --slice=app.slice)
+    if "${alone[@]}" true 2>/dev/null; then exec "${alone[@]}" target/editor/gemma; fi
+    exec target/editor/gemma
 
 profile *args: editor
     #!/usr/bin/env bash
@@ -43,16 +48,23 @@ profile *args: editor
 shot *args:
     #!/usr/bin/env bash
     set -e
-    shoot=(bash -c 'cargo build --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- shot "$@"' shot "$@")
+    shoot=(bash -c 'cargo b --quiet --locked -p gemma-film; exec cargo run --quiet --locked -- shot "$@"' shot "$@")
     if [ -z "{{burst}}" ]; then exec "${shoot[@]}"; fi
-    exec burst --remote --out shots -- bash -c '
-      mkdir -p shots
+    out=shots before=
+    for arg; do
+      case $before in --out) out=$arg ;; esac
+      case $arg in --out=*) out=${arg#--out=} ;; esac
+      before=$arg
+    done
+    exec burst --remote --out "$out" -- bash -c '
+      mkdir -p "$1"
+      shift
       if ! command -v Xvfb || ! ls /usr/share/vulkan/icd.d/lvp_icd*; then
         echo "Installing Xvfb and Mesa on this server" >&2
         apt() { sudo apt-get -o DPkg::Lock::Timeout=120 "$@"; }
         apt update && apt install -y xvfb mesa-vulkan-drivers
       fi >/dev/null 2> >(grep ^Installing >&2)
-      exec "$@"' shot "${shoot[@]}"
+      exec "$@"' shot "$out" "${shoot[@]}"
 
 test:
     #!/usr/bin/env bash

@@ -1,12 +1,11 @@
 const { fieldSize, spacing, corners } = host;
 
-function slot({ width, height, grow = false, label }, root) {
+function slot({ width, height, grow = false }, root) {
   dimensionPx(width, "Slot width");
   dimensionPx(height, "Slot height");
   if (!isElement(root)) throw TypeError("A slot needs a gp element");
   if (typeof grow !== "boolean") throw TypeError("Expected a boolean grow option");
-  if (label !== undefined && typeof label !== "string") throw TypeError("Expected a slot label");
-  return { type: "surface", width, height, grow, ...(label ? { label } : {}), root: root.build(width, height) };
+  return { type: "surface", width, height, grow, root: root.build(width, height) };
 }
 
 function group(type, children, options = {}) {
@@ -33,12 +32,13 @@ function group(type, children, options = {}) {
   return { type, children, ...packing };
 }
 
-const captioned = new Set(["number", "readout", "textLine", "surface", "select", "textEditor"]);
+const panes = new Set(["number", "readout", "textLine", "select"]);
 
 function ports(widget, ends) {
   if (isElement(widget)) return widget.ports(ends);
-  if (captioned.has(widget?.type)) widget = { ...widget, label: "" };
-  return { ...ends, type: "ports", widget };
+  if (widget?.type === "ports") return { ...widget, ends: [ends, ...widget.ends] };
+  if (panes.has(widget?.type) || widget?.type === "textEditor") widget = { ...widget, label: "" };
+  return { type: "ports", ends: [ends], widget };
 }
 
 const given = options => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
@@ -82,9 +82,8 @@ const ui = (() => {
   const bind = type => (key, options = {}) => ({ ...options, type, binding: named(key) });
   return Object.freeze({
     fixed: (width, height, root) => slot({ width, height }, root),
-    fill: ({ width = fieldSize.width, height = fieldSize.height, label }, root) =>
-      slot({ width, height, grow: true, label }, root),
-    field: (root, { label } = {}) => slot({ ...fieldSize, grow: true, label }, root),
+    fill: ({ width = fieldSize.width, height = fieldSize.height }, root) => slot({ width, height, grow: true }, root),
+    field: root => slot({ ...fieldSize, grow: true }, root),
     component: (name, props = {}) => ({ type: "component", name, props }),
     set: (binding, value) => ({ type: "set", binding, value }),
     hold: binding => ({ type: "hold", binding }),
@@ -102,6 +101,7 @@ const ui = (() => {
       return { type: "file", binding, filters };
     },
     folder: binding => ({ type: "folder", binding }),
+    target: (binding, endings) => ({ type: "target", binding, endings }),
     remove: input => ({ type: "remove", input }),
     slide(binding, { min = 0, max = 1, ...rules } = {}) {
       if (!(min < max) || !Number.isFinite(max - min)) throw RangeError("Expected a finite range to slide over");
@@ -118,10 +118,13 @@ const ui = (() => {
       ...look, type: "readout",
       ...(isPort(of) ? { source: of } : { value: of && typeof of === "object" && !Array.isArray(of) ? instruments.caption(of) : of ?? null }),
     }),
-    select(key, { options, ...look }) {
-      if (!Array.isArray(options) || !options.length || !options.every(option => ["string", "boolean"].includes(typeof option)))
-        throw TypeError("Expected a nonempty list of choices");
-      return { ...look, type: "select", binding: named(key), options };
+    select(key, { options = [false, true], labels, groups = [{ options, labels }], ...look } = {}) {
+      const choices = ({ label, options, labels = [] }) => {
+        const keys = Array.from(options ?? [], (option, i) => ({ option, print: labels[i] ?? (option === true ? "On" : option === false ? "Off" : option) }));
+        if (!keys.length || !keys.every(({ print }) => typeof print === "string")) throw TypeError("Expected a nonempty list of choices");
+        return given({ label, keys });
+      };
+      return { ...look, type: "select", binding: named(key), groups: groups.map(choices) };
     },
     textEditor: bind("textEditor"),
     textLine: (key, { press, hint = press ? "From the project folder" : "", ...look } = {}) => ({ ...look, type: "textLine", binding: named(key), hint, ...(press && { press }) }),
@@ -139,20 +142,20 @@ function defaultDisplay(context, locals, words) {
   return Object.entries(config).flatMap(([key, value]) => {
     const local = locals.get(key), label = words(key);
     if (local && isColor(local.shape)) return [ui.ports(colors.field(context, key), { input: key })];
-    if (local?.components) return [ui.ports(ui.column(value.map((_, i) => ui.ports(ui.number(key, { path: [i] }),
-      { input: key + "." + (Array.isArray(local.components) ? local.components[i] : i) })), { gap: "joined" }), { input: key })];
+    if (Number.isInteger(local?.shape.length) && local.shape.items === "number")
+      return [ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))];
     const options = local?.shape.union?.map(member => member.literal);
     if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
-    if (typeof value === "string") return [ui.textEditor(key, { label })];
-    if (typeof value === "number") return [ui.number(key, { label })];
-    if (typeof value === "boolean") return [instruments.bank(key, [false, true], { label })];
+    if (typeof value === "string") return [ui.textLine(key)];
+    if (typeof value === "number") return [ui.number(key)];
+    if (typeof value === "boolean") return [ui.select(key, { label })];
     return [];
   });
 }
 
-function expand(widget, context, depth = 0) {
+function expand(widget, context, words, depth = 0) {
   if (depth > 32) throw RangeError("UI components are nested too deeply");
-  const next = child => expand(child, context, depth + 1);
+  const next = child => expand(child, context, words, depth + 1);
   if (widget?.type === "component") {
     const build = components[widget.name];
     if (typeof build !== "function") throw TypeError("Unknown UI component " + widget.name);
@@ -160,14 +163,17 @@ function expand(widget, context, depth = 0) {
   }
   if (widget?.type === "ports") return { ...widget, widget: next(widget.widget) };
   if (Array.isArray(widget?.children)) return { ...widget, children: widget.children.map(next) };
+  if (widget?.type === "select" && context.ports[widget.binding]) return { ...widget, label: "" };
+  if (["number", "textLine"].includes(widget?.type) && widget.label === undefined) return { ...widget, label: context.ports[widget.binding] ? "" : words(widget.binding) };
   return widget;
 }
 
-const panes = new Set(["number", "readout", "textLine", "select"]), leastPane = 56;
+const leastPane = 56, mostPane = 318;
 const roomBeside = (widget, spans) => spans.reduce((sum, span) => sum + span, (widget.gap ?? spacing.normal) * (spans.length - 1));
+const leastOf = ({ type, label, groups }) => Math.min(mostPane, type === "select" ? Math.max(label ? wordWidth(label) : 0, abreast(groups, atLeast)) : label ? paneFor(label) : 0);
 function spanOf(widget, open = 0) {
   if (widget?.type === "ports") return spanOf(widget.widget, open);
-  if (panes.has(widget?.type)) return widget.width ?? open;
+  if (panes.has(widget?.type)) return widget.width ?? (open && Math.max(open, leastOf(widget)));
   const spans = (widget?.children ?? []).map(child => spanOf(child, open));
   if (widget?.type !== "row") return widget?.width ?? Math.max(0, ...spans);
   return spans.length && spans.every(Boolean) ? roomBeside(widget, spans) : 0;
@@ -177,19 +183,23 @@ function signOf({ binding, path, rules, width, height = fieldSize.height, sign }
   const color = instruments.inkOf(value, context.ports[binding]?.connected);
   return instruments.painted(width, height, p => sign(p, { value, color })).build(width, height).canvas.commands;
 }
-function fit(widget, room, context) {
-  if (widget?.type === "ports") return { ...widget, widget: fit(widget.widget, room, context) };
+const stacked = widget => widget?.type === "ports" ? stacked(widget.widget) : widget?.type === "column" ? widget.children.flatMap(stacked) : [widget];
+const insetOf = (widgets, room) => Math.max(0, ...widgets.flatMap(stacked).map(widget => widget?.type === "select" ? besides(widget, room) : 0));
+function fit(widget, room, context, inset = insetOf([widget], room)) {
+  if (widget?.type === "ports") return { ...widget, widget: fit(widget.widget, room, context, inset) };
   if (panes.has(widget?.type)) {
     const sized = { ...widget, width: widget.width ?? room };
+    if (widget.type === "select" && besides(sized, room) && inset + abreast(widget.groups, inRow) <= sized.width) sized.inset = inset;
     return widget.type === "number" && widget.sign ? { ...sized, sign: signOf(sized, context) } : sized;
   }
   if (!Array.isArray(widget?.children)) return widget;
-  if (widget.type !== "row") return { ...widget, children: widget.children.map(child => fit(child, room, context)) };
+  if (widget.type !== "row") return { ...widget, children: widget.children.map(child => fit(child, room, context, inset)) };
   const spans = widget.children.map(child => spanOf(child)), open = spans.filter(span => !span).length;
   const share = Math.floor(2 * (room - roomBeside(widget, spans)) / open) / 2;
   return { ...widget, children: widget.children.map((child, i) => fit(child, spans[i] || Math.max(share, spanOf(child, leastPane)), context)) };
 }
-function compose(widgets, context, beside = []) {
-  const whole = widgets.map(widget => expand(widget, context)), room = Math.max(fieldSize.width, ...[...beside, ...whole].map(widget => spanOf(widget, leastPane)));
-  return whole.map(widget => fit(widget, room, context));
+function compose(widgets, context, words, beside = []) {
+  const whole = widgets.map(widget => expand(widget, context, words)), room = Math.max(fieldSize.width, ...[...beside, ...whole].map(widget => spanOf(widget, leastPane)));
+  const inset = insetOf(whole, room);
+  return whole.map(widget => fit(widget, room, context, inset));
 }

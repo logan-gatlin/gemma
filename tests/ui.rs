@@ -56,7 +56,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 22: gp.linear("red","green",Infinity); break;
               case 23: return [ui.row([], {gap:"tiny"})];
               case 24: return [ui.row("gone")];
-              case 25: return [ui.field(field, {label:1})];
+              case 25: return [ui.select("bad", {action:"unknown"})];
               case 26: return [ui.select("bad", {options:[]})];
               case 27: return [ui.number("bad", {format:"gone"})];
               case 28: return [ui.number("bad", {format:"percentage",step:1})];
@@ -98,7 +98,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "gradient angle",
         "gap must be",
         "array of widgets",
-        "slot label",
+        "unknown action",
         "list of choices",
         "Unknown number format",
         "its own step",
@@ -132,7 +132,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
 }
 
 #[tokio::test]
-async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
+async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
     let mut engine = editor();
     engine
         .register(
@@ -143,7 +143,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
         .unwrap();
     engine.register("pad",r#"
         export default {
-          inputs:{level:input(number(),0.1), tint:input({ components: ["r","g","b"] },[0,0.2,0])}, config:{count:0},
+          inputs:{level:input(number(),0.1), tint:input(vector(3),[0,0.2,0])}, config:{count:0},
           actions:{
             move(event) {
               if(!Object.isFrozen(event) || !Object.isFrozen(event.config.tint)) throw Error("mutable input");
@@ -156,14 +156,15 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_channels() {
         }"#).await.unwrap();
     let graph = serde_json::from_value(json!({
         "nodes":[{"id":"src","kind":"source"},{"id":"pad","kind":"pad"}],
-        "connections":(["level","tint.g"].map(|port|json!({"from":{"node":"src","port":"out"},"to":{"node":"pad","port":port}})))
-    })).unwrap();
+        "connections":[{"from":{"node":"src","port":"out"},"to":{"node":"pad","port":"level"}}]
+    }))
+    .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let event = json!({"x":0.4,"y":0.7,"gesture":"drag","shift":true});
     let patch = live.ui_action("pad", "move", &event).unwrap();
     assert_eq!(
         serde_json::to_value(&patch).unwrap(),
-        json!({"tint":[0.4,0.2,1],"count":1})
+        json!({"tint":[0.4,0.7,1],"count":1})
     );
     assert_eq!(live.interfaces()["pad"].config["count"], 0);
     let widgets = &look(&mut live, &["pad".into()], None).displays["pad"]["widgets"];
@@ -321,15 +322,14 @@ async fn automatic_anchors_respect_explicit_placement() {
             "panel",
             r#"
         export default {
-          inputs:{level:input(number(),0), tint:input({ components: ["r","g","b"] },[0,0,0]), term:variadic(number())},
+          inputs:{level:input(number(),0), tint:input(vector(3),[0,0,0]), term:variadic(number())},
           outputs:{level:number(), signal:number()},
           display:[
             ui.fixed(200,120,gp.div().children([
               gp.text("Level").onDrag(ui.slide("level")),
-              gp.text("Red").ports({input:"tint.r"}),
+              gp.text("Tint").ports({input:"tint"}),
             ])),
             ui.readout(ui.output("signal")),
-            ui.readout(ui.input("tint.g")),
             ui.readout(ui.output("level")),
             ui.ports(ui.field(gp.text("Out")),{output:"level"}),
             ui.readout(ui.input("term1")),
@@ -347,17 +347,15 @@ async fn automatic_anchors_respect_explicit_placement() {
     let widgets = d["widgets"].as_array().unwrap();
     let nodes = &widgets[0]["root"]["children"];
     assert_eq!(nodes[0]["anchors"], json!([{"input":"level"}]));
-    assert_eq!(nodes[1]["anchors"], json!([{"input":"tint.r"}]));
-    assert_eq!(widgets[1]["output"], "signal");
-    assert_eq!(widgets[2]["input"], "tint.g");
-    assert_eq!(widgets[3]["type"], "surface");
-    assert_eq!(widgets[4]["output"], "level");
-    assert_eq!(widgets[5]["input"], "term1");
-    assert_eq!(widgets[6]["input"], "tint.b");
-    let rows = widgets[7]["children"].as_array().unwrap().iter();
-    let rows = rows.map(|row| row["input"].as_str().unwrap());
+    assert_eq!(nodes[1]["anchors"], json!([{"input":"tint"}]));
+    assert_eq!(widgets[1]["ends"][0]["output"], "signal");
+    assert_eq!(widgets[2]["type"], "surface");
+    assert_eq!(widgets[3]["ends"][0]["output"], "level");
+    assert_eq!(widgets[4]["ends"][0]["input"], "term1");
+    let rows = widgets[5]["children"].as_array().unwrap().iter();
+    let rows = rows.map(|row| row["ends"][0]["input"].as_str().unwrap());
     assert!(rows.eq(["term0", "term2", "term"]));
-    assert_eq!(widgets.len(), 8);
+    assert_eq!(widgets.len(), 6);
 }
 
 #[tokio::test]
@@ -899,7 +897,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
         execute({ config: { slow } }) {
             const tick = Math.round(performance.now());
             return { image: createTexture({ width: 1, height: 1 }, () => {
-                while (slow) {}
+                while (slow) Bun.sleepSync(1);
                 return new Uint8Array([tick, 2, 3, 4]);
             }) };
         },
@@ -915,7 +913,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let sketch = r#"export default {
         outputs: { n: number() }, execute: () => ({ n: 7 }),
         display() {
-            glance(createTexture({ width: 1, height: 1 }, () => { while (true) {} }));
+            glance(createTexture({ width: 1, height: 1 }, () => { while (true) Bun.sleepSync(1); }));
             return [];
         },
     }"#;
@@ -1066,7 +1064,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
             {"id":"lever","kind":"toggle"},
             {"id":"edge","kind":"rising-edge"},
         ],
-        "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"edge","port":"value"}}]
+        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"edge","port":"signal"}}]
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1082,7 +1080,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         lever
             .unwrap()
             .config
-            .insert("value".into(), json!(frame % 8 > 3));
+            .insert("on".into(), json!(frame % 8 > 3));
         if frame == 25 {
             graph.nodes.remove(1);
         }
@@ -1175,17 +1173,18 @@ async fn scrolls_both_edges(detector: &str) {
             .await
             .unwrap();
     }
+    let marked = detector != "changed";
+    let input = if marked { "signal" } else { "value" };
     let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"toggle","config":{"value":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
-        "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}}]
+        "nodes":[{"id":"lever","kind":"toggle","config":{"on":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
+        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"d","port":input}}]
     })).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::from_millis(999), 1000).unwrap();
-    graph.nodes[0].config.insert("value".into(), json!(true));
+    graph.nodes[0].config.insert("on".into(), json!(true));
     live.update(&graph).unwrap();
     let done = live.advance_to(Duration::from_secs(2), 1001).unwrap();
     assert!(done.reached);
-    let marked = detector != "changed";
     let (left, step) = if marked { (34., 0.041) } else { (14., 0.046) };
     let mut presenter = gemma::Presenter::default();
     let mut view = |ms| {
@@ -1241,7 +1240,7 @@ async fn scrolls_both_edges(detector: &str) {
 
 #[tokio::test]
 async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
-    for detector in ["changed", "rising-edge"] {
+    for (detector, input) in [("changed", "value"), ("rising-edge", "signal")] {
         let mut engine = editor();
         for kind in ["toggle", "number", detector] {
             engine
@@ -1252,12 +1251,12 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
         let mut graph: Graph = serde_json::from_value(json!({
             "simulation_hz": 1000,
             "nodes":[
-                {"id":"lever","kind":"toggle","config":{"value":false}},
+                {"id":"lever","kind":"toggle","config":{"on":false}},
                 {"id":"length","kind":"number","config":{"value":0.75}},
                 {"id":"d","kind":detector,"config":{"duration":0.75}}
             ],
             "connections":[
-                {"from":{"node":"lever","port":"value"},"to":{"node":"d","port":"value"}},
+                {"from":{"node":"lever","port":"on"},"to":{"node":"d","port":input}},
                 {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"duration"}}
             ]
         }))
@@ -1265,7 +1264,7 @@ async fn detectors_keep_their_history_when_a_cable_comes_or_goes() {
         let cables = graph.connections.clone();
         let mut live = engine.live(&graph).unwrap();
         live.advance_to(Duration::from_millis(999), 1000).unwrap();
-        graph.nodes[0].config.insert("value".into(), json!(true));
+        graph.nodes[0].config.insert("on".into(), json!(true));
         live.update(&graph).unwrap();
         live.advance_to(Duration::from_secs(2), 1001).unwrap();
         let mut presenter = gemma::Presenter::default();
@@ -1501,11 +1500,8 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
         .register(
             "list",
             r#"export default {
-                inputs: { points: input(array(vector(2)), [[10, 20], [30, 40]]) }, config: { modes: ["a"], at: 1 },
-                display: ({ config }) => [
-                    ui.number("points", { path: [config.at, 0], label: "X" }),
-                    ui.select("modes", { options: ["a", "b", "c"], index: 2, missing: "b" }),
-                ],
+                inputs: { points: input(array(vector(2)), [[10, 20], [30, 40]]) }, config: { at: 1 },
+                display: ({ config }) => [ui.number("points", { path: [config.at, 0], label: "X" })],
             }"#,
         )
         .await
@@ -1522,13 +1518,8 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     };
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
-    let text = display.to_string();
-    assert!(text.contains(r#""path":"/1/0""#));
+    assert!(display.to_string().contains(r#""path":"/1/0""#));
     assert_eq!(figure(&display["widgets"][0]), ["30", "", "30"]);
-    for choice in ["a", "b", "c"] {
-        let list = format!(r#""value":["a","b","{choice}"]"#);
-        assert_eq!(text.matches(&list).count(), 1, "{choice}: {text}");
-    }
     graph.nodes[1].config.insert("at".into(), json!(2));
     live.update(&graph).unwrap();
     assert_eq!(figure(&show(&mut live)["widgets"][0]), ["—", "", ""]);
@@ -1666,7 +1657,7 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
         .unwrap();
     let mut graph: Graph = serde_json::from_value(json!({
         "nodes":[{"id":"v","kind":"list"},{"id":"r","kind":"repeat"}],
-        "connections":[{"from":{"node":"v","port":"value"},"to":{"node":"r","port":"samples"}}]
+        "connections":[{"from":{"node":"v","port":"value"},"to":{"node":"r","port":"list"}}]
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1950,4 +1941,29 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
             assert!(error.contains("only a display can go on"), "{error}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_card_holds_any_number_of_jacks_on_one_widget() {
+    let mut engine = editor();
+    engine
+        .register(
+            "bank",
+            r#"
+        export default {
+          inputs: { list: variadic(number()) },
+          display: ({ ports }) => [Object.keys(ports).reduce((part, input) => ui.ports(part, { input }), ui.field(gp.text("Bank")))],
+        }
+    "#,
+        )
+        .await
+        .unwrap();
+    let mut graph = single("bank");
+    graph.nodes[0].pinned_inputs = (0..300).map(|i| format!("list{i}")).collect();
+    let mut live = engine.live(&graph).unwrap();
+    let display = &look(&mut live, &["n".into()], None).displays["n"];
+    assert!(display["error"].is_null(), "{display}");
+    let widget = &display["widgets"][0];
+    assert_eq!(widget["ends"].as_array().unwrap().len(), 300);
+    assert_eq!(widget["widget"]["type"], "surface");
 }

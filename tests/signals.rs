@@ -116,60 +116,26 @@ async fn local_union_accepts_more_than_the_type_of_its_default() {
 }
 
 #[tokio::test]
-async fn component_wires_overlay_whole_color_and_disconnect_independently() {
-    let mut engine = library(&["tint", "number"]).await;
-    let mut g = graph(
-        json!([
-            {"id":"src","kind":"tint","config":{"color":[0.7,0.3,0.1]}},
-            {"id":"red","kind":"number","config":{"value":0.1}},
-            {"id":"out","kind":"tint","config":{"color":[0.2,0.4,0.6]}},
-            {"id":"blue","kind":"number","config":{"value":0.9}}
-        ]),
-        &[
-            ("red", "value", "out", "color.r"),
-            ("blue", "value", "out", "color.b"),
-            ("src", "color", "out", "color"),
-        ],
-    );
-    let expected = json!([0.1, 0.3, 0.9]);
-    let result = engine.compile(&g).unwrap().run().unwrap();
-    assert_eq!(result["out"]["color"], expected);
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["out".to_string()];
-    live.refresh(&ids).unwrap();
-    let frame = look(&mut live, &ids, None);
-    assert_eq!(frame.displays["out"]["driven"]["color"], expected);
-    assert_eq!(
-        frame.displays["out"]["masked"]["color"],
-        json!([true, false, true])
-    );
-    for color in [
-        json!([0.1, 0.4, 0.9]),
-        json!([0.1, 0.4, 0.6]),
-        json!([0.2, 0.4, 0.6]),
-    ] {
-        g.connections.pop();
-        live.update(&g).unwrap();
-        live.refresh(&ids).unwrap();
-        assert_eq!(live.results()["out"]["color"], color);
-    }
-}
-
-#[tokio::test]
 async fn wired_switch_index_uses_visible_positions_after_removal() {
     let mut engine = library(&["switch", "toggle", "fixed"]).await;
     let mut g = graph(
         json!([
-            {"id":"flag","kind":"toggle","config":{"value":true}},
+            {"id":"flag","kind":"toggle","config":{"on":true}},
             {"id":"s","kind":"switch","config":{"index":"case1","choices":[null,null,null]},
              "input_groups":{"case":{"members":[1,2],"next":3}}}
         ]),
-        &[("flag", "value", "s", "index")],
+        &[("flag", "on", "s", "index")],
     );
     feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
-    assert_eq!(engine.compile(&g).unwrap().run().unwrap()["s"]["value"], 30);
+    assert_eq!(
+        engine.compile(&g).unwrap().run().unwrap()["s"]["selected"],
+        30
+    );
     g.connections.remove(0);
-    assert_eq!(engine.compile(&g).unwrap().run().unwrap()["s"]["value"], 20);
+    assert_eq!(
+        engine.compile(&g).unwrap().run().unwrap()["s"]["selected"],
+        20
+    );
 }
 
 #[tokio::test]
@@ -192,7 +158,7 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
             ("case2".into(), json!("min")),
         ]);
         assert_eq!(
-            engine.execute("switch", &options, &inputs).unwrap()["value"],
+            engine.execute("switch", &options, &inputs).unwrap()["selected"],
             value
         );
     }
@@ -205,13 +171,10 @@ async fn hold_keeps_its_sample_when_either_cable_is_removed() {
         let mut g = graph(
             json!([
                 {"id":"n","kind":"number","config":{"value":42}},
-                {"id":"gate","kind":"toggle","config":{"value":true}},
+                {"id":"gate","kind":"toggle","config":{"on":true}},
                 {"id":"h","kind":"hold"}
             ]),
-            &[
-                ("n", "value", "h", "value"),
-                ("gate", "value", "h", "enabled"),
-            ],
+            &[("n", "value", "h", "value"), ("gate", "on", "h", "open")],
         );
         let ids = ["h".into()];
         let mut live = engine.live(&g).unwrap();
@@ -230,17 +193,18 @@ async fn hold_keeps_its_sample_when_either_cable_is_removed() {
         live.update(&g).unwrap();
         live.refresh(&ids).unwrap();
         assert_eq!(live.results()["h"]["value"], 42);
-        g.nodes[2].config.insert("enabled".into(), json!(true));
+        g.nodes[2].config.insert("open".into(), json!(true));
         live.update(&g).unwrap();
         live.refresh(&ids).unwrap();
         assert_eq!(live.results()["h"]["value"], 17);
 
-        g.nodes[2].config.insert("enabled".into(), json!(false));
+        g.nodes[2].config.insert("open".into(), json!(false));
         let mut cable = g.connections.pop().unwrap();
         live.update(&g).unwrap();
         live.refresh(&ids).unwrap();
         assert_eq!(live.results()["h"]["value"], 17);
         cable.from.node = "gate".into();
+        cable.from.port = "on".into();
         g.connections.push(cable);
         live.update(&g).unwrap();
         live.refresh(&ids).unwrap();
@@ -297,13 +261,12 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
 
 #[tokio::test]
 async fn null_overrides_do_not_become_zero_or_restore_the_local_value() {
-    let mut engine = library(&["tint", "switch", "mix", "trig"]).await;
+    let mut engine = library(&["tint", "switch", "mix"]).await;
     let blank = Values::new();
     for (kind, inputs, output) in [
-        ("tint", json!({"color.r":null}), "color"),
-        ("switch", json!({"index":false,"case0":null}), "value"),
-        ("mix", json!({"in0":[1,0,0],"weights":null}), "mean"),
-        ("trig", json!({"value":90,"function":null}), "value"),
+        ("tint", json!({"color":null}), "color"),
+        ("switch", json!({"index":false,"case0":null}), "selected"),
+        ("mix", json!({"color0":[1,0,0],"weights":null}), "mixed"),
     ] {
         let inputs = serde_json::from_value(inputs).unwrap();
         assert_eq!(

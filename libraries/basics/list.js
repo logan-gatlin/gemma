@@ -72,7 +72,7 @@ export default {
     const wires = Object.entries(ports), add = instruments.addInput("in");
     const board = wires.reduce((part, [input], i) => ui.ports(part, { input, at: (i + 0.5) / wires.length }),
       loom(wires.map(([, { value }]) => value !== null), config.kind === "Vector"));
-    return [ui.column([ui.ports(board, { output: "value" }), instruments.bank("kind", kinds), add], { gap: "normal" })];
+    return [ui.column([ui.ports(board, { output: "value" }), ui.select("kind", { options: kinds }), add], { gap: "normal" })];
   },
 
   description: "Join values of one type into a list",

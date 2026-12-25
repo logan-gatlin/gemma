@@ -11,11 +11,10 @@ export default {
   name: "Folder",
   config: { kind: "All" },
   validate: { kind: choice(...kinds) },
-  inputs: { path: input(string(), "") },
-  restart: ["path"],
+  inputs: { folder: input(string(), "") },
+  restart: ["folder"],
   outputs: { files: array(string()), folders: array(string()) },
-  labels: { inputs: { path: "Folder" } },
-  async execute({ config: { kind }, inputs: { path }, watchFile }) {
+  async execute({ config: { kind }, inputs: { folder: path }, watchFile }) {
     if (!path?.trim()) return null;
     const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();
     const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw fileFault(error, path.trim(), "folder"); });
@@ -29,7 +28,7 @@ export default {
     return { files, folders };
   },
   display(context) {
-    const { output, busy, error } = context, path = (instruments.sample(context, "path") ?? "").trim(), files = output("files"), folders = output("folders");
+    const { output, busy, error } = context, path = (instruments.sample(context, "folder") ?? "").trim(), files = output("files"), folders = output("folders");
     const face = instruments.face(width, height, p => {
       const { mint, amber, red, low, dim } = instruments, middle = (glass + 3 + height) / 2, known = files !== null;
       const names = known ? [...files.slice(0, rows).map(path => [nameOf(path), mint]), ...folders.slice(0, rows).map(path => [nameOf(path) + "/", low])].slice(0, rows) : [];
@@ -46,8 +45,8 @@ export default {
     });
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { files: glass / 2, folders: (glass + 3 + height) / 2 }),
-      ui.textLine("path", { press: ui.folder("path") }),
-      instruments.sheets(context, "kind", [{ options: kinds.map(kind => [kind, kind]) }], { width, columns: 3 }),
+      ui.textLine("folder", { press: ui.folder("folder") }),
+      ui.select("kind", { options: kinds, width }),
     ];
   },
 

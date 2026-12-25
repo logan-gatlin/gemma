@@ -1,11 +1,14 @@
 use super::{
     Editor,
-    disk::{apart, blank, develop},
+    disk::{apart, blank},
     document::Refusal,
     files::Failure,
     helper, trace,
 };
-use crate::export::{Export, News, Trouble, name, saved};
+use crate::{
+    export::{Export, News, Trouble, name, saved},
+    saving::{Taken, develop},
+};
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
 use gpui::{Context, Task, Window};
@@ -124,8 +127,8 @@ impl Editor {
             let Some((feeds, graph)) = feeds else {
                 let photo = photo.as_ref().and_then(|photo| photo.as_ref().as_ref());
                 let photo = photo.ok_or_else(|| failed("The card shows no picture now."))?;
-                let made = develop(photo, &path, replace);
-                return made.map(|()| None).map_err(|error| match error.kind() {
+                let made = develop(photo, &path, Taken::replaced(replace));
+                return made.map(|_| None).map_err(|error| match error.kind() {
                     io::ErrorKind::AlreadyExists => Failure::Exists(path),
                     _ => failed(error),
                 });
@@ -159,7 +162,7 @@ impl Editor {
                         Ok(())
                     }
                     None => {
-                        this.say(None, saved(&file, false), cx);
+                        this.say(None, saved(&file), cx);
                         Ok(())
                     }
                 });
@@ -184,10 +187,17 @@ impl Editor {
                 reel.share = share;
                 self.show_film(cx);
             }
-            News::Done { sound } => {
-                let text = saved(&reel.file, sound);
+            News::Done(done) => {
+                let here = reel.root == self.worker.snapshot.project.root;
+                let text = done.said(&reel.file);
                 self.stop_film(cx);
-                self.say(None, text, cx);
+                if done.warnings.is_empty() {
+                    self.say(None, text, cx);
+                } else {
+                    let cards = done.warnings.into_iter().filter_map(|told| told.card);
+                    let cards = cards.filter(|_| here).collect();
+                    self.warn(Refusal { text, cards });
+                }
             }
             News::Failed(Trouble { card, text }) => {
                 let here = reel.root == self.worker.snapshot.project.root;
@@ -196,7 +206,7 @@ impl Editor {
                     cards: card.filter(|_| here).into_iter().collect(),
                 };
                 self.stop_film(cx);
-                self.refuse_at(None, refusal);
+                self.warn(refusal);
             }
         }
         cx.notify();

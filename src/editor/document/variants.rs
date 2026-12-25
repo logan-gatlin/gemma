@@ -308,8 +308,13 @@ mod tests {
     async fn mixes() -> (Document, Graph, Graph) {
         let mut doc = Document::demo().await.unwrap();
         set(&mut doc, "color-2", "hue", json!(0));
-        set(&mut doc, "mix-3", "weights", json!({"in0": 1, "in1": 3}));
-        doc.disconnect(&port("mix-3", "in0"), true).unwrap();
+        set(
+            &mut doc,
+            "mix-3",
+            "weights",
+            json!({"color0": 1, "color1": 3}),
+        );
+        doc.disconnect(&port("mix-3", "color0"), true).unwrap();
         let red = cut(&doc, &["color-2", "mix-3"]);
         set(&mut doc, "color-2", "hue", json!(240));
         let blue = cut(&doc, &["color-2", "mix-3"]);
@@ -320,9 +325,14 @@ mod tests {
     async fn factory_settings_leave_a_card_its_name_cables_and_group() {
         let mut doc = Document::demo().await.unwrap();
         let next = doc.add("mix").unwrap();
-        link(&mut doc, ("mix-3", "mean"), (&next, "in"));
-        set(&mut doc, "mix-3", "weights", json!({"in0": 3, "in1": 1}));
-        doc.open_input(port("mix-3", "in")).unwrap();
+        link(&mut doc, ("mix-3", "mixed"), (&next, "color"));
+        set(
+            &mut doc,
+            "mix-3",
+            "weights",
+            json!({"color0": 3, "color1": 1}),
+        );
+        doc.open_input(port("mix-3", "color")).unwrap();
         let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
         let before = (wires(&doc), doc.graph.groups.clone());
         assert!(!node(&doc, "mix-3").pinned_inputs.is_empty());
@@ -365,7 +375,7 @@ mod tests {
     async fn a_variant_changes_a_card_in_its_place_and_brings_its_own_sources() {
         let (mut doc, red, _) = mixes().await;
         let next = doc.add("mix").unwrap();
-        link(&mut doc, ("mix-3", "mean"), (&next, "in"));
+        link(&mut doc, ("mix-3", "mixed"), (&next, "color"));
         let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
         let ids = doc.refit(red, "mix-3", "mix-3").unwrap();
         assert_eq!(ids["mix-3"], "mix-3");
@@ -380,12 +390,12 @@ mod tests {
         assert_eq!(
             mine,
             [
-                format!("{new}.color > mix-3.in1"),
-                format!("{group}/in.Color > mix-3.in0"),
-                format!("mix-3.mean > {next}.in0"),
+                format!("{new}.color > mix-3.color1"),
+                format!("{group}/in.Color > mix-3.color0"),
+                format!("mix-3.mixed > {next}.color0"),
             ]
         );
-        assert_eq!(node(&doc, "mix-3").config["weights"]["in1"], json!(3));
+        assert_eq!(node(&doc, "mix-3").config["weights"]["color1"], json!(3));
         let known = doc.graph.clone();
         let other = cut(&doc, &["color-1"]);
         assert!(doc.refit(other, "color-1", "mix-3").is_err());
@@ -398,7 +408,7 @@ mod tests {
         let before = (wires(&doc), ids(&doc).len());
         let plain = cut(&doc, &["mix-3"]);
         let first = doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
-        assert!(!wires(&doc).contains(&"color-2.color > mix-3.in1".into()));
+        assert!(!wires(&doc).contains(&"color-2.color > mix-3.color1".into()));
         let old = doc.graph.clone();
         let second = doc.refit(blue.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!(
@@ -418,7 +428,7 @@ mod tests {
         let third = doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!(ids(&doc).len(), 5);
         let user = doc.add("mix").unwrap();
-        link(&mut doc, (&third["color-2"], "color"), (&user, "in"));
+        link(&mut doc, (&third["color-2"], "color"), (&user, "color"));
         doc.refit(plain, "mix-3", "mix-3").unwrap();
         assert!(ids(&doc).contains(&&*third["color-2"]));
         assert!(ids(&doc).contains(&&*kept));
@@ -429,16 +439,16 @@ mod tests {
         let (mut doc, red, _) = mixes().await;
         let mut other = Document::demo().await.unwrap();
         let shade = other.add("mix").unwrap();
-        link(&mut other, ("color-1", "color"), (&shade, "in"));
-        link(&mut other, ("color-2", "color"), (&shade, "in"));
+        link(&mut other, ("color-1", "color"), (&shade, "color"));
+        link(&mut other, ("color-2", "color"), (&shade, "color"));
         let group = other
             .group(&["color-1".into(), "color-2".into(), shade], &[])
             .unwrap();
         let mean = other.graph.group(&group).unwrap().outputs[0].clone();
         other
-            .connect(port(&group, &mean), port("mix-3", "in0"))
+            .connect(port(&group, &mean), port("mix-3", "color0"))
             .unwrap();
-        other.disconnect(&port("mix-3", "in1"), true).unwrap();
+        other.disconnect(&port("mix-3", "color1"), true).unwrap();
         let clip = cut(&other, &[&group, "mix-3"]);
         let new = doc.refit(clip.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!(doc.graph.nodes.len(), 6);

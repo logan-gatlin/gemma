@@ -244,7 +244,6 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
               config: { row: 0, choices: [null, 2] },
               inputs: {
                 plain: number(), gain: input(number(), 1),
-                tint: input({ components: ["r", "g", "b"] }, [0, 0, 0]), bare: { components: ["r", "g", "b"] },
                 index: role("override", number()),
                 trigger: role("required", input(boolean(), false)),
                 reset: role("optional", input(boolean(), false)),
@@ -272,9 +271,6 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
     for (name, role) in [
         ("plain", Required),
         ("gain", Override),
-        ("tint", Override),
-        ("tint.g", Override),
-        ("bare.g", Required),
         ("index", Override),
         ("trigger", Required),
         ("reset", Optional),

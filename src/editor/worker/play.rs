@@ -30,7 +30,7 @@ impl Show {
             warning,
             packages,
             ..
-        } = open(&paths, &Revision::scene(workspace.text()?))?;
+        } = open(&paths, &Revision::scene(workspace.text()?), None, |_| {})?;
         workspace?;
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma play: {trouble}");
@@ -71,7 +71,7 @@ impl Show {
             doc,
             catalog,
             paths,
-            requests,
+            &requests,
             &replies,
             clock,
             Painter::default(),
