@@ -54,7 +54,7 @@ const pull = side => ({ start, connected, dx, dy, moved }) => {
 export default {
   name: "Extrude",
   description: "Give a filled path a depth",
-  tags: ["3d", "geometry", "solid", "path", "outline", "shape", "depth", "thickness", "prism", "hole", "surface", "mesh", "face"],
+  tags: ["3d", "geometry", "solid", "path", "outline", "shape", "depth", "thickness", "prism", "hole", "surface", "mesh", "face", "cylinder"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>

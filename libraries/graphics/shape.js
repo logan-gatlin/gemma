@@ -30,7 +30,7 @@ const pull = side => ({ start, connected, dx, dy, moved }) => {
 export default {
   name: "Shape",
   description: "A line, rectangle, ellipse or polygon as a path",
-  tags: ["path", "line", "rectangle", "square", "ellipse", "circle", "oval", "polygon", "triangle", "outline", "vector"],
+  tags: ["path", "line", "rectangle", "square", "ellipse", "circle", "oval", "polygon", "triangle", "outline", "vector", "pentagon", "hexagon", "rounded corners"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linejoin="round">
     <circle cx="6.4" cy="6.4" r="4.6" stroke="#6db8ff"/><path d="M7.5 9.5H16V16H7.5Z" stroke="#ffd27a"/>

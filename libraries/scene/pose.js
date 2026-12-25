@@ -139,7 +139,7 @@ export default {
   name: "Pose",
   description: "Move, turn, scale and tint each item of a list by a strength of its own",
   tags: ["text", "letters", "words", "lines", "title", "reveal", "kinetic", "typography", "drawing", "copies", "places", "transform", "move", "shift",
-    "offset", "rotate", "scale", "tint", "color", "opacity", "fade", "stagger", "falloff", "wave", "per element", "animation", "2d", "3d"],
+    "offset", "rotate", "scale", "tint", "color", "opacity", "fade", "stagger", "falloff", "wave", "per element", "animation", "2d", "3d", "turn"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M2 10.5H7V15.5H2Z"/><path d="M11.4 2 16 5.2 12.8 9.8 8.2 6.6Z" fill="currentColor"/><path d="M9.5 13.5h6M13.2 11.2l2.3 2.3-2.3 2.3" stroke-linecap="round"/>

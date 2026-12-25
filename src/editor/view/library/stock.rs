@@ -161,6 +161,14 @@ impl Wish<'_> {
         }
     }
 
+    fn takes_aside(&self, ends: &Interface) -> bool {
+        let Self::Seat(want) = self else {
+            return false;
+        };
+        let near = want.near(ends);
+        near.is_none_or(|(_, near)| near.strange || near.place > 0)
+    }
+
     fn likely(
         &self,
         library: &Library,
@@ -192,13 +200,30 @@ impl Wish<'_> {
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
                 let (grade, near) = want.near(node).filter(|(grade, _)| grade.likely())?;
-                let last = !((grade.sure() || !want.is_media()) && want.is_shown_by(node));
+                let bare = want.is_bare_beside(node);
+                let aside = grade == Grade::Same && near.place > 0;
+                let shows = !aside && (grade.sure() || !want.is_media());
+                let last = !(shows && want.is_shown_by(node));
                 let made = !grade.sure() && key.contains('\n');
                 let place = ((near.strange, last), near.class, made, near);
-                Some((place, want.is_bare_beside(node), key))
+                Some((place, bare, grade == Grade::Form, key))
             })
             .collect();
         nodes.sort_by_key(|(place, ..)| *place);
+        let part = |key: &str, loose: bool| {
+            let kind = key.split('\n').next()?;
+            let (home, id) = split(&library.get(kind)?.stem);
+            let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
+            Some((home, (!loose).then(|| seat_in(groups, id).0)))
+        };
+        let mut turns = HashMap::new();
+        nodes.sort_by_cached_key(|((first, class, ..), _, loose, key)| {
+            let turn = turns
+                .entry((*first, *class, part(key, *loose)))
+                .or_insert(0);
+            *turn += 1;
+            (*first, *class, *turn)
+        });
         nodes.truncate(FEW);
         nodes.sort_by_key(|((last, ..), bare, ..)| (*last, *bare));
         let radio = library.iter().filter(|(key, node)| {
@@ -295,7 +320,11 @@ pub fn stock(
         let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
         let (row, at) = first.map_or_else(|| seat_in(groups, id), |at| (0, at));
         let place = |rank, i| (rank, row, at, name.clone(), node.stem.clone(), i);
-        let rank = query.rank(node, &heap.sign.name).filter(|_| listed(key));
+        let mut rank = query.rank(node, &heap.sign.name).filter(|_| listed(key));
+        let aside = || !query.blank() && wish.takes_aside(&node.interface);
+        if let Some(rank) = rank.as_mut().filter(|_| aside()) {
+            [rank[2], rank[4]] = [true, true];
+        }
         if let Some(rank) = rank.filter(|_| fits) {
             heap.items.push((place(rank, 0), Item::node(key, node)));
         }
@@ -487,9 +516,10 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{catalog::Catalog, sources::Paths};
+    use crate::editor::{WireSource, catalog::Catalog, sources::Paths};
+    use gemma::Endpoint;
     use serde_json::json;
-    use std::fs;
+    use std::{fs, os::unix::fs::symlink, path::Path};
 
     fn shop() -> (Library, Labels) {
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -583,5 +613,73 @@ mod tests {
         assert_eq!(near.first().map(|item| &*item.name), Some("shade"));
         let kin = kin(&library, &labels, Wish::Any, "@gemma/math#same");
         assert_eq!(kin.first().map(|item| &*item.name), Some("above"));
+    }
+
+    #[test]
+    fn what_comes_next_in_a_project_stands_in_likely() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().canonicalize().unwrap();
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("node_modules/@gemma");
+        fs::create_dir(root.join("node_modules")).unwrap();
+        symlink(shipped, root.join("node_modules/@gemma")).unwrap();
+        let needs = ORDER.iter().map(|package| (*package, "*"));
+        let needs: BTreeMap<_, _> = needs.collect();
+        let manifest = json!({ "dependencies": needs }).to_string();
+        fs::write(root.join("package.json"), manifest).unwrap();
+        let (_, catalog) = Catalog::open(Paths { root }.read().unwrap()).unwrap();
+        let (library, labels) = (&catalog.entries, &catalog.sources.project.labels);
+        let specs = library.iter();
+        let specs = specs.map(|(key, node)| (key.clone(), Arc::new(node.interface.clone())));
+        let specs = specs.collect();
+        let shelves = |place: &str, query: &str| {
+            let (side, end) = place.split_once(' ').unwrap();
+            let (node, port) = end.split_once('.').unwrap();
+            let node = format!("@gemma/{node}");
+            assert!(library.contains_key(&node), "{node}");
+            let port = port.to_owned();
+            let end = Endpoint { node, port };
+            let wire = match side {
+                "after" => WireSource::Output(end),
+                _ => WireSource::EmptyInput(end),
+            };
+            let want = Want::of(&wire, &specs).unwrap();
+            let shelves = stock(library, labels, &Rack::default(), Wish::Seat(&want), query);
+            let items = shelves[0].rows.iter().flat_map(|row| &row.items);
+            items.map(|item| item.name.clone()).collect::<Vec<_>>()
+        };
+        for (place, wanted, unwanted) in [
+            ("after data#table.data", "Pick", ""),
+            ("after data#parse.data", "Pick", ""),
+            ("after basics#number-series.numbers", "Total, Sort", ""),
+            (
+                "after basics#split-text.parts",
+                "Join Text, Text Layout",
+                "",
+            ),
+            (
+                "after basics#button.pressed",
+                "Counter, Envelope",
+                "Mask, Video, Lamp, Sun",
+            ),
+            ("after graphics#cel.image", "Screen, Blur, Levels", ""),
+            ("after scene#distribute.places", "Instance, Render", ""),
+            ("after scene#mesh.mesh", "Render, Object", ""),
+            ("before signals#switch.case", "Number, Color, Sound", ""),
+            (
+                "before scene#instance.places",
+                "Distribute",
+                "Number, Clock, Notes",
+            ),
+        ] {
+            let found = shelves(place, "");
+            let named = |name: &&str| found.iter().any(|found| found == name);
+            let missing: Vec<_> = wanted.split(", ").filter(|name| !named(name)).collect();
+            let odd: Vec<_> = unwanted.split(", ").filter(named).collect();
+            assert!(missing.is_empty() && odd.is_empty(), "{place}: {found:?}");
+        }
+        assert_eq!(
+            shelves("before scene#object.transform", "transform")[0],
+            "Transform 3D"
+        );
     }
 }

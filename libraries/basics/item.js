@@ -24,7 +24,7 @@ function face(list, kind, position, taken, result, driven, preview) {
 export default {
   name: "Item", accent: "#8fc7ff",
   description: "Take one item out of a list by its index",
-  tags: ["position", "element", "pick", "select", "choose", "get", "nth", "lookup", "slice", "reorder", "shuffle", "array", "list", "red", "green", "blue", "rgb", "channel", "separate xyz"],
+  tags: ["position", "element", "pick", "select", "choose", "get", "nth", "lookup", "slice", "reorder", "shuffle", "array", "list", "red", "green", "blue", "rgb", "channel", "separate xyz", "first", "last"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11h3.6v4.6H1.8zM12.6 11h3.6v4.6h-3.6z"/><path d="M6.6 2.4h4.8v5.4H6.6z" fill="currentColor"/>
   </svg>`,

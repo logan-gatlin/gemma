@@ -73,7 +73,7 @@ const sides = radius => typeof radius === "number" ? [radius, radius] : radius;
 export default {
   name: "Blur",
   description: "Soften a picture",
-  tags: ["gaussian blur", "fast box blur", "smooth", "soft", "glow", "low pass", "feather"],
+  tags: ["gaussian blur", "fast box blur", "smooth", "soft", "glow", "low pass", "feather", "drop shadow"],
   accent: "#8ec5ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
     <circle cx="9" cy="9" r="2.4" fill="currentColor" stroke="none"/><circle cx="9" cy="9" r="4.8" stroke-opacity=".6"/><circle cx="9" cy="9" r="7.6" stroke-opacity=".28"/>

@@ -123,7 +123,7 @@ const titleOf = ({ source }) => program(source).title ?? "Force";
 export default {
   name: "Particles",
   description: "Send out dots that live for a while and are pushed by forces",
-  tags: ["emitter", "pop", "particle system", "trapcode particular", "cc particle world", "dust", "sparks", "smoke", "snow", "fire", "simulation", "3d"],
+  tags: ["emitter", "pop", "particle system", "trapcode particular", "cc particle world", "dust", "sparks", "smoke", "snow", "fire", "simulation", "3d", "rain"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="currentColor">
     <circle cx="9" cy="14.5" r="2"/><circle cx="5.5" cy="9.5" r="1.5"/><circle cx="11.8" cy="8.8" r="1.5"/><circle cx="3.2" cy="5" r="1.1"/>

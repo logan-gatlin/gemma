@@ -4,7 +4,6 @@ use super::{
 };
 use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values};
 use serde_json::Value;
-use std::iter;
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
@@ -17,6 +16,7 @@ pub struct Want {
 enum Fit {
     Same,
     Gathers,
+    Form,
     Each,
     Bends,
     Any,
@@ -30,6 +30,7 @@ pub enum Grade {
     Each,
     SideSame,
     SideGathers,
+    Form,
     Bends,
     Side,
 }
@@ -43,7 +44,7 @@ pub struct Near {
     pub strange: bool,
     pub class: usize,
     late: bool,
-    place: usize,
+    pub place: usize,
     dull: bool,
 }
 
@@ -52,6 +53,7 @@ impl Grade {
         match (fit, side) {
             (Fit::Same, false) => Self::Same,
             (Fit::Gathers, false) => Self::Gathers,
+            (Fit::Form, false) => Self::Form,
             (Fit::Any, false) => Self::Any,
             (Fit::Each, false) => Self::Each,
             (Fit::Same, true) => Self::SideSame,
@@ -66,7 +68,11 @@ impl Grade {
     }
 
     pub fn likely(self) -> bool {
-        self.sure() || matches!(self, Self::Each | Self::SideSame | Self::SideGathers)
+        self.sure()
+            || matches!(
+                self,
+                Self::Form | Self::Each | Self::SideSame | Self::SideGathers
+            )
     }
 }
 
@@ -101,6 +107,11 @@ fn media(shape: &Shape) -> bool {
     matches!(shape, Shape::Texture { .. } | Shape::Sound)
 }
 
+fn is_bare(shape: &Shape) -> bool {
+    use Shape::{Boolean, Literal, Number, String};
+    matches!(shape, Boolean | Literal { .. } | Number | String)
+}
+
 fn is_thing(shape: &Shape) -> bool {
     matches!(core(shape), Shape::Record { .. } | Shape::Mesh { .. })
 }
@@ -123,6 +134,31 @@ fn vague(shape: &Shape) -> bool {
     }
 }
 
+fn forms(wanted: &Shape, given: &Shape) -> Option<usize> {
+    use Shape::Record;
+    let given = members(given);
+    let form = |wanted: &Shape, given: &Shape| match (wanted, given) {
+        (Record { fields, .. }, Record { name: None, .. } | Shape::Any) => fields.is_empty(),
+        _ => false,
+    };
+    let kinds = members(wanted).into_iter().enumerate();
+    let places = kinds.filter_map(|(place, wanted)| {
+        if given.iter().any(|given| form(wanted, given)) {
+            return Some(place);
+        }
+        let inner = item(wanted)?;
+        let items = given.iter().filter_map(|given| match given {
+            Shape::Any => Some(*given),
+            _ => item(given),
+        });
+        let open = members(inner).into_iter().any(Shape::is_open);
+        items
+            .filter_map(|given| forms(inner, given).or(open.then_some(usize::MAX)))
+            .min()
+    });
+    places.min()
+}
+
 fn alike(a: &Shape, b: &Shape) -> bool {
     use Shape::{Array, Literal, String};
     match (a, b) {
@@ -141,7 +177,7 @@ fn alike(a: &Shape, b: &Shape) -> bool {
             },
         ) => whole == vector && name == other && related(a, b),
         (String, Literal { .. }) | (Literal { .. }, String) => false,
-        _ => a.accepts(b),
+        _ => !vague(a) && a.accepts(b),
     }
 }
 
@@ -171,9 +207,16 @@ fn knows(wanted: &Shape, given: &Shape) -> bool {
         .all(|kind| kind.is_none() || known.contains(kind))
 }
 
+fn leaves(shape: &Shape) -> Vec<&Shape> {
+    let kinds = members(shape).into_iter();
+    let inside = kinds.map(|kind| item(kind).map_or_else(|| vec![kind], leaves));
+    inside.flatten().collect()
+}
+
 fn place_in(wanted: &Shape, given: &Shape) -> usize {
     use Shape::{Array, Record};
-    let like = |kind: &Shape| match (kind, given) {
+    let given = leaves(given);
+    let like = |kind: &Shape, given: &Shape| match (kind, given) {
         (
             Array {
                 vector: a, name, ..
@@ -187,10 +230,9 @@ fn place_in(wanted: &Shape, given: &Shape) -> usize {
         (Record { name, .. }, Record { name: other, .. }) if name.is_some() => name == other,
         _ => related(kind, given),
     };
-    let inside = |kind| item(kind).map_or(vec![], members);
-    let kinds = members(wanted).into_iter();
-    let mut kinds = kinds.flat_map(|kind| iter::once(kind).chain(inside(kind)));
-    kinds.position(like).unwrap_or(usize::MAX)
+    let mut kinds = leaves(wanted).into_iter();
+    let place = kinds.position(|kind| given.iter().any(|given| like(kind, given)));
+    place.unwrap_or(usize::MAX)
 }
 
 fn has_rows(shape: &Shape) -> bool {
@@ -216,10 +258,13 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     if lone && vague(wanted) && kinds.all(|kind| item(kind).is_some()) {
         return Some(Fit::Bends);
     }
-    Some(if vague(wanted) || vague(given) {
-        Fit::Any
-    } else if related(wanted, given) {
+    let named = !vague(given) && (!vague(wanted) || item(given).is_some());
+    Some(if named && related(wanted, given) {
         Fit::Same
+    } else if !given.is_open() && forms(wanted, given).is_some() {
+        Fit::Form
+    } else if vague(wanted) || vague(given) {
+        Fit::Any
     } else if gathers() {
         Fit::Gathers
     } else if item(given).is_some_and(|item| related(wanted, item)) {
@@ -282,6 +327,11 @@ impl Want {
 
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
         let ((grade, row, _), port) = *self.seats(spec).first()?;
+        let bare = members(&self.shape).into_iter().all(is_bare);
+        let grade = match grade {
+            Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
+            _ => grade,
+        };
         let rows = spec.variadic.values().map(|group| &group.shape);
         let mut inputs = spec.inputs.values().chain(rows);
         if self.input {
@@ -291,18 +341,26 @@ impl Want {
                 Grade::SideGathers if has_rows(&self.shape) => Grade::SideSame,
                 _ => grade,
             };
+            let place = place_in(&self.shape, given);
+            let things = members(&self.shape).into_iter().any(is_thing);
+            if things && place > 0 && leaves(given).into_iter().all(is_bare) {
+                return None;
+            }
             let near = Near {
                 strange: !knows(&self.shape, given),
                 class: class as usize,
                 late: media(given) && inputs.any(|input| related(input, given)),
-                place: place_in(&self.shape, given),
+                place,
                 dull: false,
             };
             return Some((grade, near));
         }
         let group = spec.variadic.get(port).map(|group| &group.shape);
         let wanted = spec.inputs.get(port).or(group)?;
-        let place = place_in(wanted, &self.shape);
+        let place = match grade {
+            Grade::Form => forms(wanted, &self.shape)?,
+            _ => place_in(wanted, &self.shape),
+        };
         let subject = row == 0 && needs(spec).next().is_none();
         let class = match grade {
             Grade::Same if place == 0 => 0,
@@ -405,6 +463,13 @@ impl Want {
                 } else {
                     fit(shape, &given)
                 }?;
+                let free = given.is_open()
+                    && if self.input {
+                        !vague(shape)
+                    } else {
+                        forms(shape, &given).is_some()
+                    };
+                let fit = if free { Fit::Form } else { fit };
                 let vaguely = self.onward(spec, name, &given)?;
                 let role = spec.role(name);
                 let side = match needy {
@@ -412,6 +477,8 @@ impl Want {
                     Some(needy) => role != Role::Required && row > needy,
                     None => role != Role::Optional || !self.is_media(),
                 };
+                let subject = needy.is_none() && row == 0;
+                let side = side && !(subject && matches!(fit, Fit::Each));
                 let breadth = members(shape).len();
                 let fit = if vaguely { Fit::Any } else { fit };
                 Some(((Grade::new(fit, side), row, breadth), name.as_str()))

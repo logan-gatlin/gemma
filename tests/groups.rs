@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::{common::library_node, patience::until};
 use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interfaces, LiveGraph, Role, Shape};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -474,4 +474,30 @@ fn groups_are_saved_with_the_graph_and_leave_no_trace_without_them() {
     plain.groups.clear();
     let saved = serde_json::to_value(&plain).unwrap();
     assert!(!saved.as_object().unwrap().contains_key("groups"));
+}
+
+#[test]
+fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
+    let mut engine =
+        Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(5)).unwrap();
+    let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {}, display: () => [ui.select('on')] }";
+    engine.register_at("switch", switch, None).unwrap();
+    let nodes = json!([{"id": "n", "kind": "switch", "config": {"on": false}}]);
+    let groups =
+        json!([{"id": "g", "name": "g", "members": ["n"], "inputs": ["on"], "outputs": []}]);
+    let mut graph = graph(&nodes, &["g/in.on > n.on"], groups);
+    let mut live = engine.live(&graph).unwrap();
+    let faces = json!({"n": [{"key": "on", "room": 300}]});
+    let mut presenter = gemma::Presenter::default();
+    presenter.motion = true;
+    presenter.faces = faces.into();
+    let mut moves = |live: &mut LiveGraph| {
+        let draw = live.prepare_frame(&["n".into()], None, false, None);
+        draw(&mut presenter).unwrap().transitioning
+    };
+    assert!(!moves(&mut live));
+    graph.nodes[0].config.insert("on".into(), true.into());
+    live.update(&graph).unwrap();
+    assert!(moves(&mut live));
+    until(|| !moves(&mut live));
 }

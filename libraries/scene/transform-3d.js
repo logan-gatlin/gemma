@@ -7,7 +7,7 @@ import { header, rail, setting } from "./table.js";
 export default {
   name: "Transform 3D",
   description: "Move, turn and scale around a pivot in 3D",
-  tags: ["3d", "position", "translate", "move", "rotate", "rotation", "euler", "scale", "pivot", "anchor", "null object"],
+  tags: ["3d", "position", "translate", "move", "rotate", "rotation", "euler", "scale", "pivot", "anchor", "null object", "turn"],
   accent: "#ffb45c",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 10V2M7 4l2-2 2 2M9 10l-6.5 4M9 10l6.5 4M2.5 11.4V14h2.600M15.5 11.4V14h-2.600"/>

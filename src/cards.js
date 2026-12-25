@@ -627,7 +627,7 @@ export default (api) => {
         return;
       }
       const start = probe.on ? probe.now() : 0;
-      const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view, beside: asked && old.beside } };
+      const frame = { now, moving: false, still: motion === false, beside: {}, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view, beside: { faces: asked && old.beside.faces, lines: step.doors.length ? old.beside.lines : undefined } } };
       const lacking = pictures.missing.length;
       pictures.asked.clear();
       unmet.clear();
@@ -688,12 +688,13 @@ export default (api) => {
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function apart(frame, make) {
+  function apart(frame, side, make) {
     if (!frame) return make();
-    const { now, still } = frame;
-    motionFrame = frame.beside = { now, still, moving: false, tracks: frame.beside?.tracks };
+    const { now, still, beside } = frame;
+    motionFrame = beside[side] = { now, still, moving: false, tracks: beside[side]?.tracks };
     try { return make(); } finally {
       frame.moving ||= motionFrame.moving;
+      if (motionFrame.until !== undefined) frame.until = Math.min(frame.until ?? Infinity, motionFrame.until);
       motionFrame = frame;
     }
   }
@@ -990,21 +991,22 @@ export default (api) => {
           if (widget.widget) open(widget.widget);
           widget.children?.forEach(open);
         };
-        const own = surface, faces = asked && apart(frame, () => asked.flatMap(ask => {
+        const own = surface, faces = asked && apart(frame, "faces", () => asked.flatMap(ask => {
           const part = parts.find(({ key }) => key === ask.key);
           if (!part) return [];
           const { widget, least } = toolkit.alone(toolkit.within(grown, part.path), ask.room, context), copy = snapshot(widget, "display");
           open(copy);
           return [{ ...ask, least, widget: copy }];
         }));
-        const lines = editorUi && step.doors.length ? apart(frame, () => step.doors.flatMap(port => {
+        const lines = editorUi && step.doors.length ? apart(frame, "lines", () => step.doors.flatMap(port => {
           if (!Object.hasOwn(shapes, port)) return [];
           const copy = snapshot(toolkit.line(grown, port, context, kindOf, sentence), "display");
           open(copy);
           return [{ port, widget: copy }];
         })) : undefined;
+        if (!own && surface) collectElement(surface.root);
         if (faces || lines) lists.settle(step);
-        step.layout = { widgets, surface: own, parts, asked, faces, lines, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
+        step.layout = { widgets, surface: own ?? surface, parts, asked, faces, lines, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven = Object.create(null);
       for (const key of Object.keys(step.locals)) {
@@ -1026,8 +1028,8 @@ export default (api) => {
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
       if (popup) popup.surface = step.layout.surface;
       const { parts, faces, lines } = step.layout;
-      const lowered = faces && apart(frame, () => faces.map(face => ({ ...face, widget: toolkit.lower(face.widget, env, "~" + face.key) })));
-      const rows = lines && apart(frame, () => lines.map(({ port, widget }) => ({ port, widget: toolkit.lower(widget, env, "=" + port) })));
+      const lowered = faces && apart(frame, "faces", () => faces.map(face => ({ ...face, widget: toolkit.lower(face.widget, env, "~" + face.key) })));
+      const rows = lines && apart(frame, "lines", () => lines.map(({ port, widget }) => ({ port, widget: toolkit.lower(widget, env, "=" + port) })));
       return { widgets, popup, parts, faces: lowered, lines: rows, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();

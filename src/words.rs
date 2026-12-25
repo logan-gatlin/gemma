@@ -215,6 +215,7 @@ impl Noun {
                 let ones = tuple.iter().map(|item| Self::of(item).one);
                 Self::set(joined(ones.collect(), "and", CHOICES).unwrap_or_default())
             }
+            Shape::Record { fields, .. } if fields.is_empty() => Self::thing("record"),
             Shape::Record { fields, .. } => {
                 let names = fields.keys().cloned().collect();
                 Self::set(joined(names, "and", CHOICES).unwrap_or_default())
@@ -255,7 +256,8 @@ impl Noun {
                 _ => shapes.push(shape),
             }
         }
-        if let [shape] = shapes[..] {
+        let open = shapes.iter().find(|shape| matches!(shape, Shape::Any));
+        if let Some(shape) = open.or(shapes.first().filter(|_| shapes.len() == 1)) {
             return Self::of(shape);
         }
         let item = |list: &Shape| match list {
@@ -742,6 +744,16 @@ mod tests {
                 list(json!({"union": [mesh, lines, object, {"literal": null}]})),
                 "list of meshes, lines or objects",
                 "a list of meshes, lines or objects",
+            ),
+            (
+                json!({"union": ["any", list(json!({"fields": {}}))]}),
+                "anything",
+                "anything",
+            ),
+            (
+                list(json!({"fields": {}})),
+                "list of records",
+                "a list of records",
             ),
             (
                 json!({"union": [lines, object]}),

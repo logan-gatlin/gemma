@@ -211,11 +211,17 @@ function alone(widget, room, context) {
   return { widget: fit(free, room, context), least: spanOf(free, leastPane) };
 }
 
+const isDeep = path => /\/\d+\//.test(path);
 function marksOf(widget, ends = []) {
-  const found = { input: new Set(), binding: new Set(), output: new Set(), learn: new Set() };
+  const found = { input: new Set(), binding: new Set(), output: new Set(), learn: new Set(), other: new Set() };
   const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
   const end = ({ input, output }) => { mark("input", input); mark("output", output); };
-  const act = action => mark(action?.type === "learn" ? "learn" : "binding", action?.binding ?? action?.data?.binding);
+  const act = action => {
+    const { type, name, binding = action?.data?.binding, path } = action ?? {};
+    mark(type === "learn" ? "learn" : "binding", binding);
+    if (binding === undefined && type === "action") mark("other", name);
+    if (isDeep(path)) mark("other", path);
+  };
   const element = ({ anchors = [], press, drag, edit, children = [] }) => {
     anchors.forEach(end);
     [press, drag, edit].forEach(act);
@@ -224,6 +230,7 @@ function marksOf(widget, ends = []) {
   const walk = widget => {
     widget.ends?.forEach(end);
     mark("binding", widget.binding);
+    if (isDeep(widget.path)) mark("other", widget.path);
     if (widget.source) mark(widget.source.kind, widget.source.key);
     if (widget.root) element(widget.root);
     if (widget.widget) walk(widget.widget);
@@ -241,8 +248,8 @@ function heightOf(widget) {
   return type === "row" ? Math.max(0, ...children.map(heightOf)) : type === "surface" ? height : Infinity;
 }
 function isLineOf(widget, key, setting) {
-  const { input, binding } = marksOf(widget), only = keys => keys.size === 1 && keys.has(key);
-  return (setting ? only(binding) && (!input.size || only(input)) : only(input)) && !bare(widget).path && heightOf(widget) <= highestLine;
+  const { input, binding, other } = marksOf(widget), only = keys => keys.size === 1 && keys.has(key);
+  return !other.size && (setting ? only(binding) && (!input.size || only(input)) : only(input)) && !bare(widget).path && heightOf(widget) <= highestLine;
 }
 const lineIn = (widgets, key, setting) =>
   widgets.reduce((found, widget) => found ?? (isLineOf(widget, key, setting) ? widget : lineIn(bare(widget).children ?? [], key, setting)), undefined);

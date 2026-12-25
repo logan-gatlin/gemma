@@ -1,4 +1,4 @@
-import { any, equalValues, gp, input, instruments, integer, output, ui } from "@gemma/core";
+import { any, array, equalValues, gp, input, instruments, integer, output, struct, ui, union } from "@gemma/core";
 import { gather, given, isRecord, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, typeNames } from "./records.js";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
@@ -69,7 +69,7 @@ export default {
     place(path) { if (!isPath(path)) throw "A path is a list of names and places"; },
     top: integer({ min: 0 }),
   },
-  inputs: { data: input(any(), null, "The record, or list of records, to take values from.") },
+  inputs: { data: input(union(any(), struct({}), array(struct({}))), null, "The record, or list of records, to take values from.") },
   outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, output(shapeOf(shapes.data, pick), "The value under this name.")])),
   labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
   execute: ({ config, inputs, shapes, column }) => Object.assign({}, ...config.picks.map(pick => {

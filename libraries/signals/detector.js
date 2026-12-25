@@ -49,7 +49,7 @@ function scope(history, input, output, mode) {
 export function detector(name, shape, fires, description, icon, mode = "change") {
   const rise = mode === "rise", port = rise ? "trigger" : "value";
   return {
-    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse"],
+    name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event"],
     remembers: true,
     everyTick: true,
     inputs: {

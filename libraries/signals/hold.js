@@ -31,7 +31,7 @@ export default {
   </svg>`,
   accent: "#61e3c2",
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
-  tags: ["capture", "latch", "sample"],
+  tags: ["capture", "latch", "sample", "freeze", "pause"],
   remembers: true,
   inputs: {
     value: input(any(), null, "The value to follow and keep."),

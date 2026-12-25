@@ -110,7 +110,7 @@ What happens then depends on the way the value came.
 
 Pull a cable out of an input, let go, and choose a node in the library. The new node begins with the value that the input held, so nothing changes at first.
 
-Gemma does this by itself when the node has a setting with the same name as its output. A node that gives a picture also takes over the setting with the name of the input, such as its size. This node has only a tempo and gives a time. So it says how one follows from the other:
+Gemma does this by itself when the node has a setting with the same name as its output. In a node that gives a picture it is the setting with the name of the input instead, such as its size. This node has only a tempo and gives a time. So it says how one follows from the other:
 
 ```js nodes/beat-length#settingsFor
 ```

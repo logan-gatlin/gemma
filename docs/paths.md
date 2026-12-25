@@ -197,7 +197,7 @@ Measures a path, so that you can find a place on it.
 - `at(distance)` gives `{ position, tangent, normal, distance }`. The tangent is the direction in which the path runs there, and the normal points to its left. Behind the end you get the end. On a path of one closed contour it goes around again.
 - `slice(from, to)` gives a piece of the path as a path.
 
-A path without a point has no place, and `at` gives `null`.
+A path of a single dot has a position, but its tangent and its normal are `null`. A path without a point has no place, and `at` gives `null`.
 
 ### More for paths
 

@@ -434,12 +434,7 @@ impl Editor {
         }
         self.laid?;
         let wire = self.wire_source.as_ref()?;
-        let name = |end: &Endpoint| {
-            let kind = self.node_kind(&end.node);
-            let kind = kind.and_then(|kind| self.worker.library.get(kind));
-            let group = || Some(self.worker.snapshot.graph.group(&end.node)?.name.clone());
-            kind.map(|kind| kind.metadata.name.clone()).or_else(group)
-        };
+        let name = |end: &Endpoint| self.worker.thing(&end.node);
         let from = name(wire.anchor())?;
         Some(match wire {
             WireSource::Insert(wire) => format!("Between {from} and {}", name(&wire.to)?),
