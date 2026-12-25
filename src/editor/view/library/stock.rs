@@ -233,6 +233,18 @@ impl Wish<'_> {
             node.interface.wave().is_some() && listed(key) && self.seat(&node.interface).is_some()
         });
         let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
+        let made = nodes.iter().flat_map(|key| {
+            let wares = rack.kinds.get(key).into_iter().flatten();
+            let wares = wares.filter(|ware| ware.trouble.is_none());
+            let wares = wares.filter(|ware| {
+                let ends = ware.ends.as_ref();
+                ends.is_none_or(|ends| self.seat(ends).is_some())
+            });
+            wares.map(|ware| Item::key(key, &ware.saved))
+        });
+        let made = made.filter(|key| !nodes.contains(key));
+        let made: Vec<_> = made.take(FEW - nodes.len()).collect();
+        nodes.extend(made);
         nodes.extend(radio.map(|(key, _)| key.clone()));
         nodes
     }
@@ -527,7 +539,7 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{WireSource, catalog::Catalog, sources::Paths};
+    use crate::editor::{WireSource, catalog::Catalog, sources::Paths, stash};
     use gemma::Endpoint;
     use serde_json::json;
     use std::{fs, os::unix::fs::symlink, path::Path};
@@ -642,6 +654,18 @@ mod tests {
         let specs = library.iter();
         let specs = specs.map(|(key, node)| (key.clone(), Arc::new(node.interface.clone())));
         let specs = specs.collect();
+        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("libraries/scene");
+        let kinds = Kinds::of(library);
+        let mut rack = Rack::default();
+        for saved in stash::list(&scene.join("none"), &[scene], &[]) {
+            let key = kinds.home(&saved).unwrap().to_owned();
+            let ware = Ware {
+                saved,
+                trouble: None,
+                ends: None,
+            };
+            rack.kinds.entry(key).or_default().push(ware);
+        }
         let want = |place: &str| {
             let (side, end) = place.split_once(' ').unwrap();
             let (node, port) = end.split_once('.').unwrap();
@@ -657,7 +681,7 @@ mod tests {
         };
         let shelves = |place: &str, query: &str| {
             let want = want(place);
-            let shelves = stock(library, labels, &Rack::default(), Wish::Seat(&want), query);
+            let shelves = stock(library, labels, &rack, Wish::Seat(&want), query);
             let items = shelves[0].rows.iter().flat_map(|row| &row.items);
             items.map(|item| item.name.clone()).collect::<Vec<_>>()
         };
@@ -688,6 +712,11 @@ mod tests {
                 "before scene#instance.places",
                 "Distribute",
                 "Number, Clock, Notes",
+            ),
+            (
+                "before scene#particles.forces",
+                "Force, Gravity, Wind, Swirl, Turbulence",
+                "Surface Shader",
             ),
         ] {
             let found = shelves(place, "");
