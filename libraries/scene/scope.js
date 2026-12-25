@@ -1,4 +1,5 @@
 import { gp, instruments, transforms, ui, vectors } from "@gemma/core";
+import { arrow } from "@gemma/graphics/board.js";
 import { project } from "./stage.js";
 import { coordinates, windowHeight } from "./table.js";
 
@@ -35,14 +36,6 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
       path(grid, "#263f40", 0.8);
       path(`M${middle[0]} 5V${height - 5}M5 ${middle[1]}H${width - 5}`, "#4f7270", 1);
     }
-    const arrow = (from, to, color, weight) => {
-      const dx = to[0] - from[0], dy = to[1] - from[1], length = Math.hypot(dx, dy);
-      if (length < 1) return;
-      const a = dx / length, b = dy / length, head = Math.min(7, length), w = head * 0.5;
-      line(...from, to[0] - a * head * 0.7, to[1] - b * head * 0.7, color, weight);
-      const base = [to[0] - a * head, to[1] - b * head];
-      draw.path(gp.trail([to, [base[0] - b * w, base[1] + a * w], [base[0] + b * w, base[1] - a * w]], true), { fill: color });
-    };
     if (mechanism) mechanism(p, px, tips);
     else {
       const zero = px([0, 0, 0]);
@@ -53,7 +46,7 @@ export function scope({ width = 254, frames, mechanism, before = [], after = [],
           line(x - 22 * a, y - 22 * b, x + 22 * a, y + 22 * b, color, weight + 1);
           path(`M${x + 6 * a} ${y + 6 * b}l${6 * b} ${-6 * a}l${-6 * a} ${-6 * b}`, color, 1);
         }
-        arrow(zero, end, color, weight);
+        arrow(p, zero, end, color, weight);
       };
       const shade = (color, i) => i < faint ? color + "80" : color;
       before.forEach((v, i) => {

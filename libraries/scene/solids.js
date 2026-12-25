@@ -1,4 +1,5 @@
 import { vectors } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { createSurface } from "./surface.js";
 import { column, rail } from "./rail.js";
 import { section } from "./section.js";
@@ -110,9 +111,7 @@ function wallRecord(section, wall, tube, way, rim) {
   };
 }
 
-const prisms = new WeakMap();
-function prism(section) {
-  if (prisms.has(section)) return prisms.get(section);
+const prism = memo(section => {
   const { x, y, walls, caps } = section, vertices = 6 * cells(section) + capVertices(section);
   check(section, vertices);
   const out = writer(vertices), place = (point, end) => [x[point], y[point], end ? 0.5 : -0.5];
@@ -124,9 +123,8 @@ function prism(section) {
       for (const [{ point, nx, ny, u }, v] of [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]) out.vertex(...place(point, v), nx, ny, 0, u, v, id);
     }
   }
-  prisms.set(section, { ...out.columns(), rim: rims(section) });
-  return prisms.get(section);
-}
+  return { ...out.columns(), rim: rims(section) };
+});
 
 export function extrude(section, depth) {
   if (depth > largest) throw "The surface is too large";

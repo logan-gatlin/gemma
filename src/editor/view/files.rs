@@ -23,6 +23,7 @@ use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
 pub(super) use names::known;
 use std::path::{Path, PathBuf};
+pub(in crate::editor) use takes::CEL;
 use wall::SEARCH;
 
 pub(super) const TOP: f32 = ADD_TOP + ADD_SIZE + 7.;

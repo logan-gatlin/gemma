@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use gemma::{Endpoint, Error, Graph, GraphError, NodeGroup, Place, Routes, words};
+use gemma::{Endpoint, Error, Graph, GraphError, Node, NodeGroup, Place, Routes, words};
 
 use super::Document;
 
@@ -41,6 +41,9 @@ fn home<'a>(graph: &'a Graph, id: &str) -> Option<&'a NodeGroup> {
 impl Document {
     pub(super) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
+            Some(Place::Node(Node {
+                name: Some(name), ..
+            })) => name.clone(),
             Some(Place::Node(node)) => {
                 let name = self.live.name(&node.kind).unwrap_or(&node.kind);
                 let spec = self.live.interfaces().get(id);

@@ -1,4 +1,5 @@
 import { boolean, glance, gp, input, instruments, number, output, readBuffer, texture, ui, vector } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { place, positionOf } from "@gemma/motion/elements.js";
 import { finder, finderSize, mount } from "./panels.js";
 import { cameraShape, covered, mapFits, project, scaleAt } from "./view.js";
@@ -11,11 +12,7 @@ const states = {
 const isClear = ({ camera, depthMap, depthMargin }, mapped) =>
   !mapped || depthMap !== null && depthMargin !== null && mapFits(camera, depthMap.texture);
 
-const maps = new WeakMap();
-function mapOf(depthMap) {
-  if (!maps.has(depthMap)) maps.set(depthMap, readBuffer(depthMap, "r32f"));
-  return maps.get(depthMap);
-}
+const mapOf = memo(depthMap => readBuffer(depthMap, "r32f"));
 
 function survey({ camera, point, depthMap, depthMargin }, mapped) {
   const seen = project(camera, point);

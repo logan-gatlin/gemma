@@ -1,18 +1,11 @@
 import { gp, instruments, vectors } from "@gemma/core";
+import { crop } from "./clipping.js";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
-const { axisGlow, ivory } = instruments, { mix, plus, times } = vectors;
+const { axisGlow, ivory } = instruments, { plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
 
-export function crop(points, planes) {
-  for (const plane of planes) points = points.flatMap((a, i) => {
-    const b = points[(i + 1) % points.length], from = plane(a), to = plane(b);
-    const cut = from < 0 !== to < 0 ? [mix(a, b, from / (from - to))] : [];
-    return from < 0 ? cut : [a, ...cut];
-  });
-  return points;
-}
 export const box = (x, y, width, height) =>
   [([px]) => px - x, ([, py]) => py - y, ([px]) => x + width - px, ([, py]) => y + height - py];
 

@@ -142,7 +142,9 @@ The node gets a setting of the same name, which holds the `id` of the channel. I
 
 A variant is a node with other settings under a name of its own. It can bring other nodes along that are connected to it.
 
-You make one from the menu of a node: "Settings", then "Save as variant". From then on every node of this kind has the variant in the same place, and it stands in the library.
+You make one from the menu of a node: "Settings", then "Save as variant". When the node has a [name of its own](project.md#nodes), Gemma suggests it for the variant. From then on every node of this kind has the variant in the same place, and it stands in the library.
+
+A node that gets a variant also gets its name.
 
 The library is a folder too. It lies in `Documents/Gemma/Library` and belongs to all projects.
 
@@ -188,7 +190,7 @@ Library/
 | Field | What it is |
 |---|---|
 | `workspace` | a small project, written like [any other](project.md) |
-| `main` | the `id` of the node that wears the variant. In a saved group it is the `id` of the group. |
+| `main` | the `id` of the node that gets the variant. In a saved group it is the `id` of the group. |
 | `node` | the title of this node. A saved group does not have it. |
 | `about` | a sentence for the library |
 | `tags` | words by which the library finds it |

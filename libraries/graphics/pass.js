@@ -1,4 +1,5 @@
 import { createTexture, light } from "@gemma/core";
+import { corner } from "./corner.js";
 
 const { card, columnOf, lateMesh } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
 const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
@@ -29,10 +30,6 @@ export function pack(settings) {
   return { fields: fields.join(", "), numbers: Float32Array.from(numbers) };
 }
 
-const full = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}`;
-
 export const whole = value => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
 
 function program(code, fields, initialize, more, net) {
@@ -42,7 +39,7 @@ ${light.wgsl}
 struct PassSettings { ${fields} }
 @group(0) @binding(0) var<uniform> settings: PassSettings;
 @group(0) @binding(1) var smoothly: sampler;
-${net ?? full}
+${net ?? corner}
 struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
 @fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
   ${initialize}let passed = draw(at.xy${net ? ", part" : ""});

@@ -407,6 +407,7 @@ impl Showcase {
         plan.graph.nodes.push(Node {
             id: SUBJECT.into(),
             kind: kind.into(),
+            name: None,
             config: state.config.clone().into(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
@@ -473,6 +474,7 @@ impl<'a> Plan<'a> {
         self.graph.nodes.push(Node {
             id: node.clone(),
             kind: self.showcase.find(&feed.node)?.kind.clone(),
+            name: None,
             config: feed.config.clone().into(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),

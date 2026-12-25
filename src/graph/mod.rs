@@ -85,6 +85,8 @@ impl std::ops::DerefMut for Settings {
 pub struct Node {
     pub id: String,
     pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default)]
     pub config: Settings,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]

@@ -1,10 +1,10 @@
-import { gp, input, instruments, number, output, transform, ui, vector } from "@gemma/core";
-import { board, outline, squareRule, view } from "./board.js";
+import { gp, input, instruments, number, output, transform, ui, vector, vectors } from "@gemma/core";
+import { arrow, board, outline, squareRule, view } from "./board.js";
 import { path } from "./knots.js";
 import { carriage, practice, inside, neat, pull, stand } from "./rail.js";
 import { tape } from "./tape.js";
 
-const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments;
+const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments, { plus } = vectors;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = instruments.jack;
 
 function survey(path, at) {
@@ -15,20 +15,16 @@ function survey(path, at) {
 
 const frame = ({ position, tangent, normal }) => tangent && { x: tangent, y: normal, origin: position };
 
-function arrow({ draw, line }, [x, y], [ux, uy], length, color) {
-  const point = (along, aside) => `${x + along * ux - aside * uy} ${y + along * uy + aside * ux}`, neck = length - 6;
-  line(x, y, x + neck * ux, y + neck * uy, color, 2.4);
-  draw.path(`M${point(length, 0)}L${point(length - 9, 4.6)}L${point(length - 9, -4.6)}Z`, { fill: color });
+function cross(p, at, [x, y], length) {
+  arrow(p, at, plus(at, [y, -x], length), axisInk[1]);
+  arrow(p, at, plus(at, [x, y], length), axisInk[0]);
 }
 
 function crowd(p, transforms, to) {
   const spots = transforms.map(({ origin, x: [x, y] }) => ({ at: to.at(origin), way: [x, -y] })).filter(({ at }) => inside(at, sheet));
   const apart = spots.slice(1).map(({ at: [x, y] }, i) => Math.hypot(x - spots[i].at[0], y - spots[i].at[1])).sort((a, b) => a - b);
   const few = !(apart[floor(apart.length / 2)] < 20), r = few ? 3.6 : 2;
-  if (few) for (const { at, way: [ux, uy] } of spots) {
-    arrow(p, at, [uy, -ux], 17, axisInk[1]);
-    arrow(p, at, [ux, uy], 17, axisInk[0]);
-  }
+  if (few) for (const { at, way } of spots) cross(p, at, way, 17);
   p.draw.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
 }
 
@@ -41,7 +37,7 @@ function register(results) {
     p.path(names.slice(1).map((_, i) => `M10 ${(i + 1) * row}H${width - 10}`).join(""), instruments.grid, 1);
     names.forEach((name, i) => {
       const y = (i + 0.5) * row, value = results[name];
-      if (inks[name]) arrow(p, [12, y], [1, 0], 18, inks[name]);
+      if (inks[name]) arrow(p, [12, y], [30, y], inks[name]);
       if (value === null) return p.text("—", right, y + 5, dim, 14, "end");
       if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
       if (value.origin) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].map(n => abs(n) < 1e-9 ? 0 : n).forEach((n, i, peers) =>
@@ -106,9 +102,8 @@ export default {
       if (others.length) crowd(p, others, to);
       if (path === practice) p.veil({ ground: instruments.paper });
       if (!shown) return;
-      const { place: at, along: [ux, uy] } = spot, ink = carriage(p, at, [ux, uy], wired);
-      arrow(p, at, [uy, -ux], 36, axisInk[1]);
-      arrow(p, at, [ux, uy], 36, axisInk[0]);
+      const { place: at, along } = spot, ink = carriage(p, at, along, wired);
+      cross(p, at, along, 36);
       p.draw.circle(...at, 3.4, { fill: "#0f1416" });
       p.draw.circle(...at, 2.2, { fill: ink });
     }, shown ? [instruments.grip(spot.place, !wired && "ride", undefined, 26).id("carriage")] : []);

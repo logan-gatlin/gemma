@@ -145,7 +145,7 @@ Runs a function of [`actions`](#actions).
 
 Makes a round spot around `place` that can be pulled.
 
-It shows itself only when the pointer is over it. `action` is the name of the function in `actions`, and `data` is handed to it. `size` is 24, or `[width, height]` for a spot with corners. Several grips lie over one drawing with `.children(…)`. With `false` as the action the spot is off.
+It shows itself only when the pointer is over it. `action` is the name of the function in `actions`, and `data` is handed to it. `size` is 24, or `[width, height]` for a spot with corners. Several grips lie over one drawing with `.children(…)`. With `false` as the action the spot is off. Without an action it only lights up, and the pull goes to what lies beneath it.
 
 ## Keys that need no function
 
@@ -275,7 +275,7 @@ This scale is as long as the number needs. Pull the ball beyond 10, and the scal
 
 Keeps a scale as it was while somebody pulls on the node.
 
-`keep` is one of the things that `display` gets. Give it the scale that would be right now. As long as nobody pulls, you get just this back. During a pull you get the former one, unless `fits` says `false` about it. The scale can be a number, a list or an object. A node can hold one of them.
+`keep` is one of the things that `display` gets. Give it the scale that would be right now. As long as nobody pulls, you get just this back. During a pull you get the former one, unless `fits` says `false` about it. The scale can be a number, a list or an object. A node can keep one of them.
 
 ## Show that something can be touched
 

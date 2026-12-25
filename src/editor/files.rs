@@ -269,7 +269,6 @@ impl Editor {
         let (events, kinds) = self.worker.take(arrival);
         self.viewport = Default::default();
         self.popup = None;
-        self.stash.leave();
         self.showroom.outdate();
         self.focus.focus(window, cx);
         let change = self.receive(kinds, cx);

@@ -1,7 +1,7 @@
 import { polyline } from "@gemma/graphics";
 import { chain, memo, still } from "@gemma/graphics/drawing.js";
 import { at, distance, gather, plan } from "./attachment.js";
-import { area, crop, line } from "./clipping.js";
+import { area, beside, crop, line } from "./clipping.js";
 
 const { max, min, round } = Math;
 
@@ -13,8 +13,8 @@ export const unfold = memo(faces => {
   });
   const covers = (one, two) => {
     if ([0, 1].some(k => one.box[k] >= two.box[k + 2] || two.box[k] >= one.box[k + 2])) return false;
-    two.lines ??= two.points.map((a, i, all) => line(a, all[(i + 1) % all.length])).filter(Boolean);
-    return area(crop(one.points, two.lines)) > 1e-6 * min(one.area, two.area);
+    two.sides ??= beside(two.points.map((a, i, all) => line(a, all[(i + 1) % all.length])).filter(Boolean));
+    return area(crop(one.points, two.sides)) > 1e-6 * min(one.area, two.area);
   };
   let right = 0;
   sheets.forEach((_, first) => {

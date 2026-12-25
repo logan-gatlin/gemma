@@ -9,10 +9,11 @@ export function line(a, b) {
 }
 export const off = (line, point) => line[0] * point[0] + line[1] * point[1] + line[2];
 export const flipped = line => line.map(n => -n);
+export const beside = lines => lines.map(line => point => off(line, point));
 
-export function crop(points, lines) {
-  for (const line of lines) {
-    const kept = [], away = points.map(point => off(line, point));
+export function crop(points, sides) {
+  for (const side of sides) {
+    const kept = [], away = points.map(point => side(point));
     for (let i = 0; i < points.length; i++) {
       const next = i + 1 < points.length ? i + 1 : 0, a = points[i], b = points[next], part = away[i] / (away[i] - away[next]);
       if (away[i] >= 0) kept.push(a);
@@ -75,7 +76,7 @@ function trim(contour, line, slack) {
   }
   if (least >= -slack) return contour;
   if (most <= slack) return null;
-  if (!bent) return { closed: true, knots: crop(contour.knots, [line]) };
+  if (!bent) return { closed: true, knots: crop(contour.knots, beside([line])) };
   const sides = [], follow = (a, b) => {
     if (a[6] !== b[0] || a[7] !== b[1]) sides.push([a[6], a[7], a[6], a[7], b[0], b[1], b[0], b[1]]);
   };

@@ -1,4 +1,5 @@
 import { clamp, gp, instruments, ui, vectors } from "@gemma/core";
+import { arrow } from "@gemma/graphics/board.js";
 import { coordinates, free, needed, shrink, snap, tag, windowHeight } from "./table.js";
 
 const square = 24, width = 270, height = 254 + instruments.jack, top = 20, left = 38;
@@ -101,14 +102,7 @@ export function sheet({ position, rotation, scale, pivot, connected, square: cho
     const outline = gp.trail(corners, true);
     draw.path(outline, { fill: "#e79a2a6e", stroke: "#8a5a14", strokeWidth: 1.4, round: true });
     const origin = card([0, 0]);
-    [[1, 0], [0, 1]].forEach((axis, i) => {
-      const tip = card(axis), dx = tip[0] - origin[0], dy = tip[1] - origin[1], length = Math.hypot(dx, dy);
-      if (length < 1) return;
-      const [a, b] = [dx / length, dy / length], head = Math.min(7, length);
-      line(...origin, tip[0] - a * head * 0.7, tip[1] - b * head * 0.7, axisInk[i], 2.4);
-      const base = [tip[0] - a * head, tip[1] - b * head], w = head * 0.55;
-      draw.path(gp.trail([tip, [base[0] - b * w, base[1] + a * w], [base[0] + b * w, base[1] - a * w]], true), { fill: axisInk[i] });
-    });
+    [[1, 0], [0, 1]].forEach((axis, i) => arrow(p, origin, card(axis), axisInk[i]));
 
     for (const [i, a, b] of [[0, [-1, -1], [1, -1]], [1, [-1, -1], [-1, 1]]]) {
       const { center, outward } = dimensions[i];

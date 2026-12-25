@@ -415,6 +415,7 @@ pub struct Editor {
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     unnamed: Option<String>,
+    unshot: Option<(view::Errand, Option<String>)>,
     showroom: view::Showroom,
     popup: Option<view::Popup>,
     near_popup: Option<controls::Target>,
@@ -624,6 +625,7 @@ impl Editor {
             browser: Self::new_browser(window, cx),
             picker: None,
             unnamed: None,
+            unshot: None,
             showroom: view::Showroom::new(window, cx),
             popup: None,
             near_popup: None,
@@ -820,9 +822,6 @@ impl Editor {
                 change = Change::All;
             } else if done {
                 self.record_edit(&edited.snapshot, edited.rewrite.as_deref());
-                for id in &edited.bare {
-                    self.stash.unwear(id);
-                }
                 let shut = edited.shut.as_deref();
                 let shut = shut.filter(|port| !self.controls.closed.contains(port));
                 self.controls.closed.extend(shut.cloned());
@@ -1030,6 +1029,14 @@ impl Editor {
             }
             if let Some(channel) = channel {
                 self.unnamed = Some(channel.clone());
+            }
+            if let (Some((id, _)), Some((_, cel @ None))) = (added, &mut self.unshot)
+                && snapshot.node(id).is_some_and(|node| node.kind == view::CEL)
+            {
+                *cel = Some(id.clone());
+            }
+            if error.is_some() {
+                self.unshot = None;
             }
             if let Some((id, position)) = added {
                 self.arrived(id, *position);

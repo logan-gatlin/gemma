@@ -1,4 +1,5 @@
 import { atMost, color, createPoints, number, optional, transforms, vector } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
 import { breadth, onlyDots } from "./dots.js";
@@ -6,7 +7,6 @@ import { numbersOf } from "./moved.js";
 import { placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
 import { product, row, rowOf, rowsOf, still, transformAt } from "./recipe.js";
 import { listOf } from "./shapes.js";
-import { once } from "./surface.js";
 
 const { atan2, hypot, PI } = Math, most = 10_000, degrees = 180 / PI;
 export const wide = 14, asleep = 13;
@@ -16,7 +16,7 @@ const asked = { start: vector(7), stretch: vector(9), form: number(), id: number
 
 let serial = 0;
 const round = { form: serial, dot: breadth / 2 }, positionOf = table => numbersOf(placesOf(table), "position");
-const formOf = once(geometry => ({
+const formOf = memo(geometry => ({
   form: ++serial,
   ...(geometry.links ? { position: Float32Array.from(positionOf(geometry.points)), ends: ["from", "to"].map(name => Float64Array.from(numbersOf(geometry.links, name))), width: geometry.width }
     : { position: numbersOf(geometry, "position") }),
@@ -27,7 +27,7 @@ function tablesOf(thing) {
   const own = isMesh(base) ? [[base, ["position"]]] : base.links ? [[placesOf(base.points), ["position"]], [base.links, ["from", "to"]]] : [[placesOf(base), Object.keys(whole)]];
   return [...own, ...places.filter(({ points }) => points).map(table => [placesOf(table), Object.keys(whole)])];
 }
-const lent = once(things => listOf(things).filter(Boolean).flatMap(tablesOf).flatMap(([table, names]) => names.map(name => columnOf(table, name))).filter(column => column.desk));
+const lent = memo(things => listOf(things).filter(Boolean).flatMap(tablesOf).flatMap(([table, names]) => names.map(name => columnOf(table, name))).filter(column => column.desk));
 export function onCard(things) {
   const columns = lent(things);
   columns.forEach(column => column.fetch());
@@ -36,7 +36,7 @@ export function onCard(things) {
 
 const idsOf = ({ points } = {}) => points?.id === "number";
 const empty = { rows: [], count: 0, length: 1 };
-const partOf = once(thing => {
+const partOf = memo(thing => {
   const geometry = geometryOf(thing), recipe = recipeOf(geometry), dots = !isMesh(geometry) && !geometry.links, named = dots ? withoutGaps(geometry) : recipe?.places[0];
   const own = dots ? rowsOf(placesOf(named), [0, 0, 0]) : recipe?.rows ?? still, rows = thing.placement ? product(rowOf(thing.placement), own) : own;
   const base = recipe?.base ?? geometry, count = rows.length / row;
@@ -60,7 +60,7 @@ function settle(rows, at, start, stretch, i) {
   }));
 }
 
-export const gathered = once(given => {
+export const gathered = memo(given => {
   const things = listOf(given), parts = things.map(thing => thing ? partOf(thing) : empty), count = parts.reduce((sum, part) => sum + part.count, 0);
   atMost(count, most, "objects");
   const start = new Float64Array(7 * count), stretch = new Float64Array(9 * count), form = new Float64Array(count), id = new Float64Array(count).fill(-1);

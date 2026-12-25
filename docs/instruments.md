@@ -190,7 +190,7 @@ The field brings no port along, so it needs [`ui.ports`](faces.md#ui-ports-part-
 
 ### instruments.colorList(context, name)
 
-One color field for every port of a [port in any number](many-ports.md), with a cross at each and a line for the next.
+One color field for every input of a [group](many-ports.md), with a cross at each and a line for the next.
 
 ### instruments.colorHex(color)
 
@@ -212,23 +212,56 @@ Takes a color apart into `hue`, `saturation` and `value`, each from 0 to 1.
 
 Puts such a color together again.
 
-### Build a color wheel of your own
+## Build a color wheel of your own
 
-The field is enough for most nodes. These are the pieces that it is made of.
+The field is enough for most nodes. These are the pieces that it is made of. `event` is always what an [action](hands.md) gets.
 
-| Piece | What it is |
-| --- | --- |
-| `instruments.colorPicker(color, drag, { alpha, code })` | the wheel that opens on a click. `drag` gets `"wheel"`, `"value"` or `"opacity"` and gives back what a pull there does |
-| `instruments.colorWheel(context, name, { color, code, action, type, wired })` | a wheel that stays on the face, with the field for the code below |
-| `instruments.colorDial(color, wired, size)` | only the round part, for a color from `splitColor` |
-| `instruments.smallDial` | the size for a small round part |
-| `instruments.opacityFace(color, options)` | the slider for the opacity |
-| `instruments.slider(share, ground, options)` | the same slider with any ground. `ground` is a function that draws it |
-| `instruments.slid(event, value, { min, max, stops })` | the new value after a pull on such a slider |
-| `instruments.moveColor(color, event, part, way, size)` | the new `hue`, `saturation` and `value` after a pull on the wheel |
-| `instruments.turnedColor(color, event, part)` | the same for a color of numbers, with the opacity |
+### instruments.colorPicker(color, drag, { alpha, code })
 
-`event` is what an [action](hands.md) gets.
+The wheel for a [popup](hands.md#open-name-build), with a slider for the brightness.
+
+`drag` is a function that gives an action for each part: it gets `"wheel"`, `"value"` or `"opacity"`. With `alpha: true` there is a slider for the opacity. `code` is a part of your own that stands below.
+
+### instruments.colorWheel(context, name, { color, code, action, type, wired })
+
+A wheel that stays on the face, with the field for the code below.
+
+- `color` has `hue`, `saturation` and `value`, and `code` is the same color in numbers.
+- `action` is the name of the action for a pull. Its `data` is `"wheel"` or `"value"`.
+- `type` is the name of the action for a typed code.
+- `wired` says what comes over a cable, such as `{ hue: true }`. That can't be pulled.
+
+### instruments.colorDial(color, wired, size)
+
+Only the round part, for a color from `splitColor`.
+
+### instruments.smallDial
+
+The size for a round part of 112 pixels. Without it, a dial has 188.
+
+### instruments.slider(share, ground, { width, off, wired, middle })
+
+A slider for a share from 0 to 1, on any ground.
+
+`ground(draw, x, y, width, height)` draws the ground.
+
+### instruments.opacityFace(color, options)
+
+The same slider for the opacity of a color.
+
+### instruments.slid(event, value, { width, min, max, stops })
+
+The new value after a pull on such a slider, or `null` when nothing changes.
+
+### instruments.moveColor(color, event, part, way, size)
+
+The new `hue`, `saturation` and `value` after a pull on the wheel, or `null` when nothing changes.
+
+`part` is `"wheel"` or `"value"`. With a `way`, a hue from 0 to 1, the pull changes only the saturation.
+
+### instruments.turnedColor(color, event, part)
+
+The same for a color of numbers. `part` can also be `"opacity"`.
 
 ## Pictures
 
@@ -251,6 +284,8 @@ It does what one would forget otherwise. Without a picture it shows a dash, or y
 - `paint` is a function that draws on top, and `under` one that draws behind the picture.
 - `frame` is a [`gp.fit`](drawing.md#gp-fit-size-room-rim-center) that says where the picture lies. With it, `paint` can draw at a point of the picture: `frame.at([0, 0])` is its middle.
 - `grips` are [grips](hands.md#instruments-grip-place-action-data-size) to pull on.
+
+With a `frame` and no picture, only the dash is there. `paint` and `grips` wait for the picture.
 
 ### instruments.extent(picture)
 

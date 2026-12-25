@@ -116,11 +116,11 @@ To only show a picture there is a ready part, [`instruments.picturePanel`](instr
 
 ### glance(picture, format)
 
-Gives a small copy of a picture to `display`, or `null` as long as the copy is not there yet.
+Gives a small copy of a picture to `display`.
 
 The copy is `{ width, height, format, data }`. It is at most 512 pixels wide and 300 high, and `data` is the list of numbers. `format` is one of the table above, and without it `"rgba8"`.
 
-The copy comes a moment later than the picture. The face is drawn again when it is there.
+The copy can come a moment later than the picture. Until then the face stays as it was.
 
 ### mediaError(picture)
 

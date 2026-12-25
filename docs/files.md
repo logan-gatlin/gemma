@@ -56,11 +56,13 @@ Gives the path of a folder for files that can be made or loaded again.
 
 ### downloads
 
-A field of the node, for one that downloads something large once and keeps it in its `cacheFolder`. It is a function that gives the list of the parts, each with its file and its size in bytes, whether the files are there yet or not.
+Names the large files that a node downloads once and keeps in its [`cacheFolder`](#cachefolder-names).
 
 ```js
 downloads: () => [{ file: cacheFolder("maps", "europe.bin"), size: 12_000_000 }],
 ```
+
+It is a function that gives a list with every file and its size in bytes, whether the file is there yet or not. Gemma reads it when a project [becomes a program](command-line.md#make-a-program-of-a-project). The files that are there go along.
 
 ## Write a file
 

@@ -163,7 +163,7 @@ pub enum Edit {
     RemoveInput(Endpoint),
     Group(Vec<String>, Pos, Vec<super::Socket>),
     Ungroup(String),
-    RenameGroup(String, String),
+    Rename(String, String),
     AddPort(String),
     RenamePort(Endpoint, String),
     RemovePort(Endpoint),
@@ -244,7 +244,7 @@ impl Edit {
             Self::RemoveInput(_) => "remove input",
             Self::Group(..) => "group",
             Self::Ungroup(_) => "ungroup",
-            Self::RenameGroup(..) => "rename group",
+            Self::Rename(..) => "rename",
             Self::AddPort(_) => "add port",
             Self::RenamePort(..) => "rename port",
             Self::RemovePort(_) => "remove port",
@@ -367,7 +367,6 @@ pub struct Edited {
     pub pasted: Option<Box<Pasted>>,
     pub returned: bool,
     pub fitted: Option<Box<Fitted>>,
-    pub bare: Vec<String>,
     pub rewrite: Option<Box<Rewrite>>,
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
@@ -593,7 +592,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             let done = catalog.give_back(doc, *brought);
             done.map_err(Refusal::from)
         }
-        Edit::Reset(ids) => doc.reset(&ids).map(|()| edited.bare = ids),
+        Edit::Reset(ids) => doc.reset(&ids),
         Edit::Delete(ids) => doc.delete(&ids),
         Edit::Connect(wire, end) => doc.join(wire, end),
         Edit::Disconnect(socket) => doc.disconnect(&socket.endpoint, socket.input),
@@ -606,7 +605,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             .group(&ids, &closed)
             .map(|id| edited.added = Some((id, p))),
         Edit::Ungroup(id) => doc.ungroup(&id),
-        Edit::RenameGroup(id, name) => doc.rename_group(&id, &name),
+        Edit::Rename(id, name) => doc.rename(&id, &name),
         Edit::AddPort(end) => doc
             .add_port(&end)
             .map(|new| edited.port = Some(Box::new(new))),
@@ -3249,7 +3248,7 @@ mod tests {
             edit(&mut worker, &mut events, name).await,
             Default::default()
         );
-        let name = Edit::RenameGroup("group-4".into(), "Warm mix".into());
+        let name = Edit::Rename("group-4".into(), "Warm mix".into());
         assert_eq!(
             edit(&mut worker, &mut events, name).await,
             Default::default()

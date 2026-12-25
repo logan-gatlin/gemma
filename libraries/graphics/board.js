@@ -1,4 +1,4 @@
-import { gp, instruments, rangeOf, ui } from "@gemma/core";
+import { gp, instruments, rangeOf, ui, vectors } from "@gemma/core";
 import { data, markup, once, transform } from "./drawing.js";
 import { flatten } from "./knots.js";
 
@@ -102,6 +102,14 @@ export function pin({ draw, line, bead }, [x, y], { r = 6.5, locked = false, cro
 export function hub({ draw }, [x, y], color) {
   draw.circle(x, y, 3.4, { fill: "#0b1013b0" });
   draw.circle(x, y, 2.4, { fill: color });
+}
+
+export function arrow({ draw, line }, from, to, color, weight = 2.4) {
+  const { minus, plus, unit } = vectors, way = minus(to, from), length = Math.hypot(...way);
+  if (length < 1) return;
+  const [x, y] = unit(way), head = Math.min(8, length), at = (back, aside) => plus(to, [x * back - y * aside, y * back + x * aside], -head);
+  line(...from, ...at(0.7, 0), color, weight);
+  draw.path(gp.trail([to, at(1, 0.5), at(1, -0.5)], true), { fill: color });
 }
 
 export function slats() {

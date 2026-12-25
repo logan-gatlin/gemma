@@ -104,7 +104,7 @@ impl Snapshot {
 }
 
 impl Worker {
-    fn thing(&self, id: &str) -> Option<String> {
+    pub fn thing(&self, id: &str) -> Option<String> {
         let snapshot = &self.snapshot;
         let node = snapshot.node(id).map(|node| self.title(snapshot, node));
         let group = || snapshot.graph.group(id).map(|group| &*group.name);

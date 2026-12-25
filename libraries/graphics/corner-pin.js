@@ -1,4 +1,4 @@
-import { array, gp, input, instruments, integer, output, texture, ui, vector } from "@gemma/core";
+import { array, gp, input, instruments, integer, output, texture, ui, vector, vectors } from "@gemma/core";
 import { clip, pin } from "./board.js";
 import { copies, layered, scaled } from "./resample.js";
 import { pass } from "./shading.js";
@@ -13,10 +13,10 @@ const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let slopes = vec2f(length(across.xy - part.x * depth.xy), length(down.xy - part.y * depth.xy)) / q.z;
   return cover * scaled(saturate(part), slopes);
 }`;
-const { abs, hypot, max } = Math;
+const { abs, hypot, max } = Math, { cross, dot, mix } = vectors;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }) => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
-const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const turnOf = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
 function cornersOf(points, size) {
   if (!points.length) return own(size);
@@ -25,7 +25,7 @@ function cornersOf(points, size) {
 }
 
 function sideOf(points) {
-  const turns = points.map((p, i) => cross(p, points[(i + 1) % 4], points[(i + 2) % 4])).filter(turn => abs(turn) > 0.01), left = turns.filter(turn => turn > 0).length;
+  const turns = points.map((p, i) => turnOf(p, points[(i + 1) % 4], points[(i + 2) % 4])).filter(turn => abs(turn) > 0.01), left = turns.filter(turn => turn > 0).length;
   if (turns.length % 4) throw "Three corners lie on one line";
   if (left % 4) throw left === 2 ? "The sides cross" : "One corner points inward";
   return turns.length && (left ? 1 : -1);
@@ -34,9 +34,8 @@ function sideOf(points) {
 function through([a, b, c, d]) {
   const [e, f, g] = [0, 1].map(i => [b[i] - c[i], d[i] - c[i], a[i] - b[i] + c[i] - d[i]]).reduce((x, y) => x.map((n, i) => [n, y[i]]));
   const det = e[0] * f[1] - f[0] * e[1], u = (g[0] * f[1] - f[0] * g[1]) / det, v = (e[0] * g[1] - g[0] * e[1]) / det;
-  const columns = [[b[0] - a[0] + u * b[0], b[1] - a[1] + u * b[1], u], [d[0] - a[0] + v * d[0], d[1] - a[1] + v * d[1], v], [a[0], a[1], 1]];
-  const over = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d], [x, y, z] = columns;
-  const rows = [over(y, z), over(z, x), over(x, y)], scale = 1 / rows[2].reduce((sum, n, i) => sum + n * (i < 2 ? (a[i] + c[i]) / 2 : 1), 0);
+  const [x, y, z] = [[b[0] - a[0] + u * b[0], b[1] - a[1] + u * b[1], u], [d[0] - a[0] + v * d[0], d[1] - a[1] + v * d[1], v], [a[0], a[1], 1]];
+  const rows = [cross(y, z), cross(z, x), cross(x, y)], scale = 1 / dot(rows[2], [...mix(a, c, 0.5), 1]);
   return rows.map(row => row.map(n => n * scale));
 }
 

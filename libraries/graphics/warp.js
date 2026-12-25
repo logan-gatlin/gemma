@@ -1,5 +1,6 @@
 import { choice, glance, gp, input, instruments, number, output, texture, ui, union, vector } from "@gemma/core";
 import { hub, pin } from "./board.js";
+import { memo } from "./drawing.js";
 import { edgeKinds, taps } from "./resample.js";
 import { pass } from "./shading.js";
 
@@ -55,11 +56,7 @@ const face = { width: 266, height: 166 }, center = [face.width / 2, face.height 
 const both = amount => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = map => map.texture.format === "rg32f";
 export const reachOf = (map, { width, height }, [x, y]) => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
-const pushes = new WeakMap();
-export function pushOf(map) {
-  if (!pushes.has(map)) pushes.set(map, pass({ size: map, inputs: { map }, code: kinds[kindOf(map)].code }));
-  return pushes.get(map);
-}
+export const pushOf = memo(map => pass({ size: map, inputs: { map }, code: kinds[kindOf(map)].code }));
 
 const threads = new WeakMap();
 

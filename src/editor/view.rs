@@ -54,7 +54,7 @@ pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use files::{Browser, Command, Exit, FileBar, Gallery};
+pub(super) use files::{Browser, CEL, Command, Errand, Exit, FileBar, Gallery};
 pub use front::Front;
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
@@ -181,14 +181,24 @@ impl Editor {
         let filmed = film.is_some();
         let name = spec.title(&definition.metadata.name);
         let title = data.layout.short_title.as_deref();
+        let input = Input::Name(Target::new(id, ""));
+        let field = (!preview).then(|| self.name_field(&input, 16., scale, cx));
+        let field = field.flatten().map(|field| field.flex_1().h(unit(23.)));
+        let typing = field.is_some();
+        let node = Some(&definition.metadata.name).filter(|node| *node != name);
+        let hint = match (title, node) {
+            (Some(_), Some(node)) => Some(format!("{name}, {node}")),
+            (Some(_), None) => Some(name.to_owned()),
+            (None, node) => node.cloned(),
+        };
         let header = instruments::header(
             image(&definition.icon).size(unit(16.)),
-            instruments::title(title.unwrap_or(name), scale),
+            field.unwrap_or_else(|| instruments::title(title.unwrap_or(name), scale)),
             data.layout,
             scale,
         )
-        .when(title.is_some() && !preview, |s| {
-            s.relative().children(self.full_title(id, name))
+        .when_some(hint.filter(|_| !preview && !typing), |s, hint| {
+            s.relative().children(self.full_title(id, &hint))
         })
         .children(self.item_counters(data, preview, cx))
         .children(film)
@@ -952,6 +962,7 @@ impl Render for Editor {
         if !self.alone {
             self.sync_files(window, cx);
         }
+        self.shoot_new_cel(window, cx);
         if let Some(channel) = self.unnamed.take() {
             let at = self.place.unwrap_or(self.pointer);
             self.name_channel(Ask::Name, &channel, at, window, cx);

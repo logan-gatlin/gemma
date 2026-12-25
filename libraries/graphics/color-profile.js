@@ -1,4 +1,5 @@
 import { light } from "@gemma/core";
+import { applied, flipped, inverse, product, toXyz, xyzOf } from "./matrices.js";
 
 const fromXyz = [
   [3.1341359, -1.6173863, -0.4906619],
@@ -41,8 +42,7 @@ function read(profile, steps) {
   const curves = names.map(n => curve(view, tags.get(n + "TRC"), steps));
   if (!curves.every(Boolean)) return null;
   const primaries = names.map(n => [8, 12, 16].map(at => fixed(view, tags.get(n + "XYZ") + at)));
-  const matrix = fromXyz.map(row => primaries.map(xyz => row.reduce((sum, n, i) => sum + n * xyz[i], 0)));
-  return { curves, matrix };
+  return { curves, matrix: product(fromXyz, flipped(primaries)) };
 }
 
 function convert(data, { curves: [red, green, blue], matrix: [[a, b, c], [d, e, f], [g, h, i]] }) {
@@ -76,22 +76,11 @@ export function toLight(profile) {
   return rules && !same(rulesOf(profile, 256)) ? rules : { curves: Array(3).fill(Float64Array.from({ length: 65536 }, (_, i) => light.linear(i / 65535))), matrix: null };
 }
 
-const times = (a, b) => a.map(row => b[0].map((_, i) => row.reduce((sum, n, k) => sum + n * b[k][i], 0)));
-const flip = m => m[0].map((_, i) => m.map(row => row[i]));
-const over = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
-function inverse([x, y, z]) {
-  const across = over(y, z), size = x.reduce((sum, n, i) => sum + n * across[i], 0);
-  return flip([across, over(z, x), over(x, y)].map(row => row.map(n => n / size)));
-}
-const eye = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
-const scaling = values => values.map((n, i) => values.map((_, k) => i === k ? n : 0));
-const seenBy = white => times(eye, flip([white])).flat();
+const eye = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]], paper = applied(eye, [0.9642, 1, 0.8249]);
 
-export function lightFrom(primaries) {
-  const [red, green, blue, white] = primaries.map(([x, y]) => [x / y, 1, (1 - x - y) / y]), colors = flip([red, green, blue]), seen = seenBy(white);
-  const mixed = times(colors, scaling(times(inverse(colors), flip([white])).flat()));
-  const adapted = times(inverse(eye), times(scaling(seenBy([0.9642, 1, 0.8249]).map((n, i) => n / seen[i])), eye));
-  const matrix = times(fromXyz, times(adapted, mixed));
+export function lightFrom([red, green, blue, white]) {
+  const seen = applied(eye, xyzOf(white)), adapted = product(inverse(eye), eye.map((row, i) => row.map(n => n * paper[i] / seen[i])));
+  const matrix = product(fromXyz, product(adapted, toXyz([red, green, blue], white)));
   if (!matrix.flat().every(Number.isFinite)) return null;
   return matrix.every((row, i) => row.every((n, k) => Math.abs(n - (i === k)) < 0.002)) ? null : matrix;
 }

@@ -121,12 +121,13 @@ export default (api) => {
   const isColor = kind => kind.name === "color" || !!kind.union?.some(isColor);
   const numbered = ({ kind, value }, i) => Array.isArray(value) && isColor(kind) ? [...value.slice(0, 3).map((_, k) => value[(k + 2 * i) % 3]), ...value.slice(3)] : value;
 
-  function inputRoles(ports, locals, stated, owners, unused) {
+  function inputRoles(ports, groups, locals, stated, owners, unused) {
     const roles = Object.create(null);
     for (const key of Object.keys(ports)) {
       const role = unused.includes(key) ? "optional" : stated[key] ?? stated[owners[key]] ?? (locals[key] != null ? "override" : undefined);
       if (role && role !== "required") roles[key] = role;
     }
+    for (const key of Object.keys(groups)) if (stated[key] && stated[key] !== "required") roles[key] = stated[key];
     return roles;
   }
 
@@ -480,7 +481,7 @@ export default (api) => {
     const owners = Object.fromEntries(Object.entries(groups).flatMap(([key, { members }]) => members.map(name => [name, key])));
     const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
     const { title, inputs: printed } = def.labels({ config, connected: names });
-    return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
+    return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, groups, locals, stated, owners, unused),
       labels: { title, inputs: printLabels(printed, ports, groups) }, words: { inputs: words }, outputs: {} };
   }
 

@@ -1,5 +1,5 @@
-import { color, gp, input, instruments, mediaError, output, texture, ui, variadic } from "@gemma/core";
-import { colorAt, drop, inked, ramp, ramped, stopsRule, finer } from "./stops.js";
+import { clamp, color, gp, input, instruments, mediaError, number, output, texture, ui, variadic } from "@gemma/core";
+import { colorAt, drop, inked, ramp, ramped, seeThrough, stopsRule, finer } from "./stops.js";
 import { toneOf } from "./pass.js";
 import { pass } from "./shading.js";
 import { bars, histogram } from "./tones.js";
@@ -11,27 +11,33 @@ const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 
 const shaded = (values, names, stops) => ramp(values, names, stops, { ends: true });
+const stopped = ({ stops, colors }) => stops.map((at, i) => [at, ...colors[i]]);
 
 export default {
   name: "Recolor",
-  description: "Give the dark, middle and bright parts of a picture their own colors",
+  description: "Give a picture new colors from dark to bright, or a number its color between them",
   tags: ["gradient map", "lookup", "ramp", "tint", "tritone", "duotone", "colorama", "false color", "heat map", "palette", "black and white", "grayscale", "monochrome", "desaturate", "lut", "color lookup"],
   accent: "#ff8fa8",
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>
   </svg>`,
   inputs: {
-    image: input(texture(), null, "The picture to recolor."),
-    color: variadic(color(), [0.62, 0.48, 1], "A new color; the first replaces the dark parts, the last the bright ones."),
+    image: input(texture(), null, "The picture to recolor.", { role: "optional" }),
+    place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last."),
+    color: variadic(color(), [0.62, 0.48, 1], "A new color; the first replaces the dark parts, the last the bright ones.", { role: "optional" }),
   },
-  outputs: { image: output(texture(), "The recolored picture.") },
+  outputs: context => ({
+    image: output(texture(), "The recolored picture."),
+    color: output(color(seeThrough(context) ? 4 : 3), "The color at the place."),
+  }),
   labels: { inputs: { color: (i, count) => count === 1 ? "Color" : i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
   config: { stops: {} },
   validate: { stops: stopsRule },
-  execute({ inputs, names, config }) {
-    const { image, color } = inputs, shade = shaded(color, names.color, config.stops);
-    if (!image || !shade) return null;
-    return { image: pass({ size: image, inputs: { image, colors: inked(shade.colors), stops: Float32Array.from(shade.stops) },
+  execute(context) {
+    const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
+    if (!shade) return null;
+    const picked = place === null ? null : colorAt(stopped(shade), clamp(place)).slice(0, seeThrough(context) ? 4 : 3);
+    return { color: picked, image: image && pass({ size: image, inputs: { image, colors: inked(shade.colors), stops: Float32Array.from(shade.stops) },
       code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
   },
   actions: {
@@ -44,7 +50,7 @@ export default {
     },
   },
   display(context) {
-    const { ports, outputs, config } = context, image = ports.image.value;
+    const { ports, outputs, config } = context, image = ports.image.value, place = ports.place.connected ? ports.place.value : null;
     const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
@@ -52,7 +58,7 @@ export default {
       const { draw } = p, foot = room.y + room.h;
       p.well(0, 0, strip.width, strip.height);
       if (!shade) return;
-      const stops = shade.stops.map((at, i) => [at, ...shade.colors[i]]);
+      const stops = stopped(shade);
       if (counts) {
         let top = "";
         counts.forEach((level, i) => {
@@ -69,11 +75,17 @@ export default {
         const [from, ...last] = steps[i];
         if (to > from) draw.rect(x(from), bar.y, x(to) - x(from), bar.h, { fill: gp.linear(gp.hex(last), gp.hex(next), 90) });
       });
+      if (place !== null) p.line(x(clamp(place)), room.y, x(clamp(place)), bar.y + bar.h, "#ffffff", 1.6);
       for (const { at, color } of beads) drop(p, at, color, 8.5);
     }).children(beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")));
+    const lamp = instruments.face(strip.width, 48, p => {
+      p.well(0, 0, strip.width, 48);
+      const fill = instruments.colorHex(outputs.color);
+      if (fill) p.draw.checks(6, 6, strip.width - 12, 36, 6), p.draw.rect(6, 6, strip.width - 12, 36, { radius: 2, fill });
+    });
     return [
-      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
-      ui.fixed(strip.width, strip.height, face),
+      ui.ports(ports.place.connected && !ports.image.connected ? ui.fixed(strip.width, 48, lamp) : instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
+      ui.ports(ui.fixed(strip.width, strip.height, face), { input: "place", output: "color" }),
       instruments.colorList(context, "color", { width: strip.width }),
     ];
   },

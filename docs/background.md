@@ -105,8 +105,7 @@ The film is saved nevertheless, and the sentence stands under the result. On the
 
 - There are no sounds. `createSound`, `openSound` and `listen` stop the node, and so does a sound that comes in on a cable. A sound is [a plan](sound.md#a-sound-is-a-plan) and doesn't need the background.
 - `openFilm` and `openLive` stop the node too.
-- `play`, `drive` and `saver` are not there, because `speaker`, `drives` and `saves` [don't go with](definition.md#which-fields-don-t-go-together) an `async execute`.
-- `remembers: true` gives the node `previous`, `saveState`, `changed` and `rises`, as everywhere. `everyTick: true` is refused, so `tick`, `delta` and their neighbors are missing.
+- `everyTick`, `speaker`, `drives` and `saves` [don't go with](definition.md#which-fields-don-t-go-together) an `async execute`. [`remembers`](memory.md#remembers) does.
 - Up to eight nodes work at the same time. The others wait for their turn.
 - Each node has its own thread. When it has had nothing to do for half a minute, the thread ends. Variables at the top of the file are lost with it.
 

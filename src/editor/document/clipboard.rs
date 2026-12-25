@@ -211,7 +211,7 @@ mod tests {
         let mut doc = Document::demo().await.unwrap();
         let inner = ["mix-3", "color-2"].map(str::to_owned);
         let inner = doc.group(&inner, &[]).unwrap();
-        doc.rename_group(&inner, "Blend").unwrap();
+        doc.rename(&inner, "Blend").unwrap();
         let outer = doc.group(&["color-1".into(), inner.clone()], &[]).unwrap();
         assert_eq!([&*inner, &*outer], ["group-4", "group-5"]);
         let ends = doc.graph.group(&outer).unwrap().clone();

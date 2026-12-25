@@ -30,7 +30,6 @@ impl Editor {
             placed: &self.placed,
             order: &self.order,
             closed: &self.controls.closed,
-            worn: &self.stash.worn,
             film: self.lasting,
             panel: &self.panel,
             moving: moving.or(held),
@@ -203,7 +202,6 @@ impl Editor {
             placed: &mut self.placed,
             order: &mut self.order,
             closed: &mut self.controls.closed,
-            worn: &mut self.stash.worn,
             film: &mut self.lasting,
             panel: &mut self.panel,
         };

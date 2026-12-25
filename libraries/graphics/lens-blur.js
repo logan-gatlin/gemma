@@ -1,12 +1,11 @@
 import { gp, input, instruments, number, output, texture, ui, vectors } from "@gemma/core";
 import { hub, pin } from "./board.js";
-import { lens } from "./lens.js";
+import { cornersOf, lens } from "./lens.js";
 import { paintedOf } from "./pass.js";
 import { heads, lever, middle, polar } from "./ring.js";
 
-const { cos, min, PI, round, sin } = Math;
+const { cos, PI, sin } = Math;
 const { minus, plus } = vectors;
-const cornersOf = blades => blades < 3 ? 0 : min(12, round(blades));
 const at = (length, angle) => [middle[0] - length * sin(angle * PI / 180), middle[1] - length * cos(angle * PI / 180)];
 
 export default {

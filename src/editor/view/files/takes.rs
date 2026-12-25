@@ -2,6 +2,7 @@ use super::*;
 use crate::editor::{
     disk::{PATIENCE, is_folder},
     layout::PORT_STEP,
+    plugs::seats,
     projects,
     shoot::Order,
 };
@@ -9,6 +10,9 @@ use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
 
 const USUAL: f64 = 10.;
+pub(in crate::editor) const CEL: &str = "@gemma/graphics#cel";
+const SHEET: &str = "image";
+const LAYER: &str = "drawing";
 
 impl Editor {
     pub(in crate::editor::view) fn picture_given(
@@ -35,6 +39,70 @@ impl Editor {
         };
         let from = self.worker.snapshot.routes.source(&from)?;
         Some((from.clone(), name))
+    }
+
+    pub(in crate::editor::view) fn drawing_given(&self, card: &str) -> Option<Endpoint> {
+        let cel = self.worker.library.get(CEL).filter(|cel| cel.listed)?;
+        let layer = &cel.interface.variadic.get(LAYER)?.shape;
+        let spec = self.worker.snapshot.interfaces.get(card)?;
+        let mut outputs = spec.outputs.iter();
+        let (port, _) = outputs.find(|(_, shape)| seats(layer, shape))?;
+        Some(Endpoint {
+            node: card.to_owned(),
+            port: port.clone(),
+        })
+    }
+
+    pub(in crate::editor::view) fn sheet_of(&self, drawing: &Endpoint) -> Option<Endpoint> {
+        let snapshot = &self.worker.snapshot;
+        let mut wires = snapshot.graph.connections.iter();
+        let alone = |id: &str| {
+            let wires = snapshot.graph.connections.iter();
+            let layers = wires.filter(|wire| wire.to.node == id && wire.to.port.starts_with(LAYER));
+            layers.count() == 1
+        };
+        let wire = wires.find(|wire| {
+            let cel = self.node_kind(&wire.to.node) == Some(CEL);
+            wire.from == *drawing && cel && alone(&wire.to.node)
+        })?;
+        Some(sheet(&wire.to.node))
+    }
+
+    pub(in crate::editor::view) fn lay_on_cel(
+        &mut self,
+        errand: Errand,
+        drawing: Endpoint,
+        view: gpui::Size<Pixels>,
+    ) {
+        let (Some(at), Some(layout)) = (
+            self.positions.get(&drawing.node).copied(),
+            self.layouts.get(&drawing.node),
+        ) else {
+            return;
+        };
+        let bounds = layout.footprint() + at;
+        let (_, room) = self.shape_of(CEL, None);
+        let aim = point(
+            bounds.right() + room.size.width * 0.5 + px(2. * PORT_STEP),
+            bounds.center().y,
+        );
+        let at = self.initial_position(CEL, aim, view);
+        self.reveal_new(CEL, None, at, view);
+        self.unshot = Some((errand, None));
+        let canvas = self.open_group().map(str::to_owned);
+        let edit = Edit::adding(canvas, CEL.into(), at);
+        let wire = WireSource::Output(drawing);
+        self.worker.queue(Edit::Plug(Box::new(edit), vec![wire]));
+    }
+
+    pub(in crate::editor::view) fn shoot_new_cel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some((errand, Some(cel))) = self.unshot.take_if(|(_, cel)| cel.is_some()) {
+            self.begin_order(errand, sheet(&cel), window, cx);
+        }
     }
 
     pub(in crate::editor::view) fn begin_order(
@@ -87,6 +155,13 @@ impl Editor {
 
     pub(in crate::editor) fn film_length(&self) -> f64 {
         self.lasting.unwrap_or(USUAL)
+    }
+}
+
+fn sheet(cel: &str) -> Endpoint {
+    Endpoint {
+        node: cel.to_owned(),
+        port: SHEET.into(),
     }
 }
 

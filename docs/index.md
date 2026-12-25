@@ -30,7 +30,7 @@ This flower is a project of seven nodes, and it runs. The node Number says how m
 
 - [The parts of a node](definition.md) Every field that a node file can have.
 - [Execute](execute.md) What the function gets, what it gives back, and how often it runs.
-- [Memory](memory.md) How a node remembers something from one tick to the next.
+- [Memory](memory.md) How a node knows what was before, and how it runs on every tick.
 - [Ports in any number](many-ports.md) Ports that come and go with a setting, a cable or a click.
 - [Settings](settings.md) Values that belong to the node, and how they are checked.
 - [Slow work](background.md) How a node calculates for a long time without holding up the others.

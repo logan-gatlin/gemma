@@ -1,12 +1,13 @@
 import { atMost, union } from "@gemma/core";
 import { bounds, drawing } from "@gemma/graphics";
+import { memo } from "@gemma/graphics/drawing.js";
 import { lateMesh } from "@gemma/graphics/pass.js";
 import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
 import { drawnAt, isFrames, placesOf, usable, withoutGaps } from "./places.js";
 import { added, merged, product, Recipe, recipeFor, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
-import { around, meshBox, once } from "./surface.js";
+import { around, meshBox } from "./surface.js";
 
 const most = 1_000_000, mostDrawings = 10_000;
 
@@ -21,12 +22,12 @@ export function copiesOf(shape) {
 const recipes = new WeakMap();
 export const recipeOf = mesh => recipes.get(mesh);
 
-const flatBox = once(drawing => {
+const flatBox = memo(drawing => {
   const box = bounds(drawing);
   return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
 });
-const spanned = once(recipe => spanOf(boxOf(recipe.base), recipe.rows));
-const snug = once(recipe => spanOf(boxOf(recipe.base), recipe.rows, numbersOf(recipe.base, "position")));
+const spanned = memo(recipe => spanOf(boxOf(recipe.base), recipe.rows));
+const snug = memo(recipe => spanOf(boxOf(recipe.base), recipe.rows, numbersOf(recipe.base, "position")));
 export function boxOf(original) {
   if (!isMesh(original)) return original.layers ? flatBox(original) : (original.links ? linesOf : dotsOf)(original).box;
   const recipe = recipeOf(original);

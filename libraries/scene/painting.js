@@ -1,11 +1,11 @@
 import { vectors } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { draw, drawn as looks, isThere, onTheirWay } from "@gemma/graphics/pass.js";
 import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";
 import { isAmbient } from "./shapes.js";
 import { drawn, shadowsOf, sceneView } from "./shadows.js";
 import { arrange, lit } from "./things.js";
-import { once } from "./surface.js";
 import { depthMatrix, scaleAt } from "./view.js";
 import { gather, measuring } from "./wgsl.js";
 
@@ -32,7 +32,7 @@ export function matrixOf(camera, { span: [low, high], guessed }) {
   return depthMatrix(camera, eye, ...start < end ? [start, end] : [near, far]);
 }
 
-const stored = once(numbers => Float32Array.from(numbers));
+const stored = memo(numbers => Float32Array.from(numbers));
 
 const picturesOf = ({ image, environment, shader } = {}) => [image, environment, ...shader?.images.map(({ picture }) => picture) ?? []].filter(Boolean);
 export function arrived(objects) {

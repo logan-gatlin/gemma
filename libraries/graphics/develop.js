@@ -1,3 +1,4 @@
+import { inverse, product, toXyz } from "./matrices.js";
 import { pass } from "./shading.js";
 
 const weights = {
@@ -5,32 +6,16 @@ const weights = {
   smpte240m: [0.212, 0.087], bt2020nc: [0.2627, 0.0593], bt2020c: [0.2627, 0.0593],
 };
 const corners = {
-  smpte170m: [0.63, 0.34, 0.31, 0.595, 0.155, 0.07], smpte240m: [0.63, 0.34, 0.31, 0.595, 0.155, 0.07],
-  bt470bg: [0.64, 0.33, 0.29, 0.6, 0.15, 0.06], bt709: [0.64, 0.33, 0.3, 0.6, 0.15, 0.06],
-  smpte432: [0.68, 0.32, 0.265, 0.69, 0.15, 0.06], bt2020: [0.708, 0.292, 0.17, 0.797, 0.131, 0.046],
+  smpte170m: [[0.63, 0.34], [0.31, 0.595], [0.155, 0.07]], smpte240m: [[0.63, 0.34], [0.31, 0.595], [0.155, 0.07]],
+  bt470bg: [[0.64, 0.33], [0.29, 0.6], [0.15, 0.06]], bt709: [[0.64, 0.33], [0.3, 0.6], [0.15, 0.06]],
+  smpte432: [[0.68, 0.32], [0.265, 0.69], [0.15, 0.06]], bt2020: [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]],
 };
 const white = [0.3127, 0.329];
 const curves = { linear: 1, smpte2084: 2, "arib-std-b67": 3 };
 
-const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
-const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
-const columns = rows => [0, 1, 2].map(i => rows.map(row => row[i]));
-const times = (a, b) => a.map(row => columns(b).map(column => dot(row, column)));
-
-function inverse([a, b, c]) {
-  const whole = dot(a, cross(b, c));
-  return columns([cross(b, c), cross(c, a), cross(a, b)].map(row => row.map(n => n / whole)));
-}
-
-function toXYZ(name) {
-  const xyz = (x, y) => [x / y, 1, (1 - x - y) / y], [rx, ry, gx, gy, bx, by] = corners[name];
-  const primaries = columns([xyz(rx, ry), xyz(gx, gy), xyz(bx, by)]), shares = inverse(primaries).map(row => dot(row, xyz(...white)));
-  return primaries.map(row => row.map((n, i) => n * shares[i]));
-}
-
 const gamuts = new Map();
 function gamut(name) {
-  if (!gamuts.has(name)) gamuts.set(name, times(inverse(toXYZ("bt709")), toXYZ(name)));
+  if (!gamuts.has(name)) gamuts.set(name, product(inverse(toXyz(corners.bt709, white)), toXyz(corners[name], white)));
   return gamuts.get(name);
 }
 

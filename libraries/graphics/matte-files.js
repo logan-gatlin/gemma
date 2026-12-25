@@ -28,7 +28,7 @@ export function remember(name, data, path = folder("results")) {
     let bytes = 0;
     files.sort((a, b) => b.mtimeMs - a.mtimeMs).forEach(({ file, size = 0 }, i) => {
       bytes += size;
-      if (i >= most.files || bytes > most.bytes) rmSync(file, { force: true });
+      if (i >= most.files || bytes > most.bytes && i) rmSync(file, { force: true });
     });
   } catch (error) {
     console.error(error);

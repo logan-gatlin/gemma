@@ -1,10 +1,10 @@
 import { input, light, output, plural, ui } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, computeColumns, pack } from "@gemma/graphics/pass.js";
 import { feed, language, row, startsOf } from "@gemma/graphics/program.js";
 import { grainOf, moved, originOf, outOf } from "./moved.js";
 import { look, real, threeOf } from "./on-card.js";
 import { geometry } from "./shapes.js";
-import { once } from "./surface.js";
 
 const initial = `input amount: f32 = 10, -100 to 100, "How far each point is pushed outward.";
 fn place(v: Vertex) -> vec3f {
@@ -20,8 +20,8 @@ struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32
     ["v.uv", "Its place on a picture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a picture there"]],
 });
 const settingsOf = (settings, count) => pack({ ...settings, gemmaCount: count });
-const wants = once(({ body }) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
-const moving = once(made => {
+const wants = memo(({ body }) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
+const moving = memo(made => {
   const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
   const first = 2 + made.pictures.length + made.arrays.length, triple = name => threeOf(`gemma${name}`, "a");
   return `${made.code}

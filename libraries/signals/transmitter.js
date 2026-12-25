@@ -1,11 +1,5 @@
-import { any, input, instruments, ui } from "@gemma/core";
-
-const width = 168, height = 76, display = 34, y = display / 2;
-
-const face = ({ ports: { value } }) => instruments.face(width, height, p => {
-  p.well(0, 0, width, display);
-  p.value(value.value, { x: 10, y, width: width - 20, size: 18, shape: value.shape });
-}).child(ui.sign("transmits", { top: display + 8 }));
+import { any, input } from "@gemma/core";
+import { radio } from "./radio.js";
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -18,5 +12,5 @@ export default {
   inputs: { value: input(any(), null, "The value to send.") },
   outputs: {},
   execute: () => ({}),
-  display: context => [instruments.mount(ui.fixed(width, height, face(context)), { value: y })],
+  display: ({ ports: { value } }) => radio("transmits", value.value, value.shape),
 };

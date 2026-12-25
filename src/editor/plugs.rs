@@ -130,6 +130,10 @@ fn related(a: &Shape, b: &Shape) -> bool {
     wanted.any(|a| given.iter().any(|b| alike(a, b)))
 }
 
+pub fn seats(wanted: &Shape, given: &Shape) -> bool {
+    matches!(fit(wanted, given), Some(Fit::Same | Fit::Gathers))
+}
+
 fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     if !wanted.takes(given) {
         return None;

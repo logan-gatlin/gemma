@@ -302,9 +302,6 @@ export const gather = `struct Veil { color: vec2u, depth: f32, next: u32 }
 @group(0) @binding(0) var<storage, read> heads: array<u32>;
 @group(0) @binding(1) var<storage, read> veils: array<Veil>;
 @group(0) @binding(2) var under: texture_multisampled_2d<f32>;
-@vertex fn whole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
 fn deeper(a: Veil, b: Veil) -> bool {
   if (a.depth != b.depth) { return a.depth < b.depth; }
   if (a.color.x != b.color.x) { return a.color.x < b.color.x; }

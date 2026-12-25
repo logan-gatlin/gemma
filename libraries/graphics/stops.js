@@ -2,6 +2,9 @@ import { clamp, gp } from "@gemma/core";
 
 const { abs, hypot, max } = Math;
 
+const carriesAlpha = shape => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
+export const seeThrough = ({ shapes, names, connected }) => shapes.color.some((shape, i) => connected.includes(names.color[i]) && carriesAlpha(shape));
+
 export const rgba = ([r, g, b, a = 1]) => [r, g, b, clamp(a)];
 
 export function places(stops, names, { ends = false } = {}) {

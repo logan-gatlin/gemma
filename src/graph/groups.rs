@@ -375,6 +375,11 @@ impl Graph {
         };
 
         let mut interfaces = nodes.clone();
+        for node in &self.nodes {
+            if let (Some(name), Some(spec)) = (&node.name, interfaces.get_mut(&node.id)) {
+                Arc::make_mut(spec).labels.title = Some(name.clone());
+            }
+        }
         for Endpoint { node, port } in routes.heard() {
             if let Some(spec) = interfaces.get_mut(node) {
                 Arc::make_mut(spec).inputs.shift_remove(port);

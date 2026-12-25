@@ -1,7 +1,7 @@
 import { array, number, struct, transforms, vector, vectors } from "@gemma/core";
 import { bounds, dash, drawing, joined, outline, transform } from "@gemma/graphics";
 import { chain, memo, still } from "@gemma/graphics/drawing.js";
-import { area, crop, cut, flipped, line, off } from "./clipping.js";
+import { area, beside, crop, cut, flipped, line, off } from "./clipping.js";
 import { surfacePoints } from "./surface.js";
 
 const { abs, floor, hypot, log2, max, min } = Math, { cross, minus, mix, plus, times, unit } = vectors;
@@ -197,11 +197,11 @@ function patches({ cells, own, largest, slack }, spot, reach) {
     const [a, b] = [patch.eye, other.eye], length = distance(a, b);
     if (length < 1e-3 * trace) return [shape];
     const [x, y] = [(a[0] - b[0]) / length, (a[1] - b[1]) / length];
-    const nearer = [x, y, -(x * (a[0] + b[0]) + y * (a[1] + b[1])) / 2], result = [crop(shape, [nearer])];
-    let rest = crop(shape, [flipped(nearer)]);
+    const nearer = [x, y, -(x * (a[0] + b[0]) + y * (a[1] + b[1])) / 2], result = [crop(shape, beside([nearer]))];
+    let rest = crop(shape, beside([flipped(nearer)]));
     for (const ray of other.rays) {
-      result.push(crop(rest, [flipped(ray)]));
-      rest = crop(rest, [ray]);
+      result.push(crop(rest, beside([flipped(ray)])));
+      rest = crop(rest, beside([ray]));
     }
     return solid(result, patch.cell);
   };
@@ -210,7 +210,7 @@ function patches({ cells, own, largest, slack }, spot, reach) {
   while (waiting.length && found.length < mostPatches) {
     const next = waiting.reduce((best, { away }, i) => away < waiting[best].away ? i : best, 0);
     const [patch] = waiting.splice(next, 1), { points, lines, links } = cells[patch.cell];
-    let shapes = solid([crop(points, patch.rays)], patch.cell);
+    let shapes = solid([crop(points, beside(patch.rays))], patch.cell);
     for (const other of found) if (other.cell === patch.cell) shapes = shapes.flatMap(shape => share(shape, patch, other));
     if (!shapes.length) continue;
     found.push({ ...patch, shapes });

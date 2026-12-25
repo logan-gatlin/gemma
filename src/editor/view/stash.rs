@@ -27,7 +27,6 @@ pub(in crate::editor) struct Stash {
     list: Vec<Arc<Saved>>,
     scan: Option<Task<()>>,
     due: bool,
-    pub(in crate::editor) worn: HashMap<String, String>,
     photos: Photos,
     casts: HashMap<PathBuf, Known>,
     ends: HashMap<PathBuf, (Stamps, Option<Arc<Interface>>)>,
@@ -39,20 +38,6 @@ pub(super) enum Thing {
     Node(String),
     Saved(Arc<Saved>),
     Project(PathBuf),
-}
-
-impl Stash {
-    pub(in crate::editor) fn wear(&mut self, node: &str, name: String) {
-        self.worn.insert(node.to_owned(), name);
-    }
-
-    pub(in crate::editor) fn unwear(&mut self, node: &str) {
-        self.worn.remove(node);
-    }
-
-    pub(in crate::editor) fn leave(&mut self) {
-        self.worn.clear();
-    }
 }
 
 impl Editor {

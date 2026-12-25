@@ -1,6 +1,7 @@
 import { clamp, gp, input, instruments, output, transform, ui, union, vector, vectors } from "@gemma/core";
 import { squareRule } from "@gemma/graphics/board.js";
-import { box, crop, finder, finderSize } from "./panels.js";
+import { crop } from "./clipping.js";
+import { box, finder, finderSize } from "./panels.js";
 import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand } from "./view.js";
 
 const { dot, minus, unit } = vectors;

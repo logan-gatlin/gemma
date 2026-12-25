@@ -58,11 +58,14 @@ A word that Gemma does not know is an error. So a slip of the pen is noticed at 
 |---|---|
 | `id` | the name of this one node. Every node has another one. |
 | `kind` | which node it is |
+| `name` | what stands at the top of the node instead of its title |
 | `config` | the settings that are not at their first value, and the values that were set on open inputs |
 | `pinned_inputs` | ports that were added with the plus and have no cable yet |
 | `input_groups` | the ports of a group whose values stand on the face: `members` are their numbers, `next` is the number that the next one gets |
 
 Gemma makes an `id` out of the `kind` and a number, such as `breath-3`. Any other text will do. It stays in the file, and nobody sees it on the canvas.
+
+A `name` is only there when it differs from the title. In Gemma you change it with F2, or in the menu of the node: "Settings", then "Rename".
 
 The `kind` has one of two forms:
 
@@ -123,7 +126,7 @@ A project file can lie elsewhere than its nodes. Then it has the field `project`
 
 ## Files that a node uses
 
-A setting that holds the path of a file is written from the folder of the project, such as `assets/ferry.txt`. A file outside of the project keeps its whole path. So a project can be moved or sent as long as everything lies in its folder.
+A setting that holds the path of a file is written from the folder of the project, such as `assets/ferry.txt`. A file outside of the project keeps its whole path. So a project can be moved or sent as long as everything lies in its folder. For somebody who has no Gemma, you can [make a program of it](command-line.md#make-a-program-of-a-project).
 
 ## Write it while Gemma is open
 

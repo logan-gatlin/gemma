@@ -1,4 +1,5 @@
 import { createMesh, mesh, number, vector, vectors } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, goOn } from "@gemma/graphics/pass.js";
 import { boxAround, numbersOf, originOf } from "./moved.js";
 
@@ -11,14 +12,6 @@ export const createSurface = (columns, faces) => createMesh(attributes, columns,
 
 export const colorWidth = ({ mesh }) => [3, 4].includes(mesh.color?.length) ? mesh.color.length : 0;
 
-export function once(make) {
-  const known = new WeakMap();
-  return item => {
-    if (!known.has(item)) known.set(item, make(item));
-    return known.get(item);
-  };
-}
-
 function flatNormals(position) {
   const normal = new Float32Array(new SharedArrayBuffer(4 * position.length));
   for (let i = 0; i < position.length; i += 9) {
@@ -28,7 +21,7 @@ function flatNormals(position) {
   return normal;
 }
 
-export const surfaceOf = once(mesh => {
+export const surfaceOf = memo(mesh => {
   const width = colorWidth(mesh), read = (name, given) => given ? columnOf(mesh, name) : null;
   return {
     count: mesh.vertices, width, columns: {
@@ -38,7 +31,7 @@ export const surfaceOf = once(mesh => {
   };
 });
 
-export const isFaint = once(mesh => {
+export const isFaint = memo(mesh => {
   const { width, columns: { color } } = surfaceOf(mesh);
   if (width === 4) for (let i = 3; i < color.length; i += 4) if (color[i] < 1) return true;
   return false;
@@ -59,7 +52,7 @@ const boxOnCard = mesh => {
   const position = mesh.box ? null : columnOf(mesh, "position");
   return position?.desk ? boxAround(position) : null;
 };
-export const meshBox = once(mesh => {
+export const meshBox = memo(mesh => {
   const onCard = boxOnCard(mesh)?.read();
   return onCard ? sixOf(onCard) : mesh.box ?? boundsOf(columnOf(mesh, "position"));
 });
@@ -104,7 +97,7 @@ export function sealed(position) {
   return one === 0 && two === 0;
 }
 
-const isSealed = once(mesh => mesh.closed ?? sealed(columnOf(mesh, "position")));
+const isSealed = memo(mesh => mesh.closed ?? sealed(columnOf(mesh, "position")));
 export const isClosed = mesh => isSealed(originOf(mesh));
 
 export function gridColumns(faces) {
@@ -133,7 +126,7 @@ export function gridColumns(faces) {
   return { position, normal, uv, face };
 }
 
-const runsOf = once(face => {
+const runsOf = memo(face => {
   const runs = new Map();
   for (let i = 0, from = 0; i < face.length; i += 3) {
     if (face[i + 3] === face[i]) continue;

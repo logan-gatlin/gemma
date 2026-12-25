@@ -1,14 +1,16 @@
-import { number, ui } from "@gemma/core";
+import { boolean, input, instruments, number, ui } from "@gemma/core";
 
 export default {
   name: "Counter",
   remembers: true,
-  everyTick: true,
+  inputs: { add: input(boolean(), false, "Counts one more when this turns on.") },
   outputs: { count: number() },
-  execute({ previous, saveState }) {
-    const count = (previous?.state ?? 0) + 1;
-    saveState(count);
-    return { count };
+  execute({ previous }) {
+    const count = previous?.outputs.count ?? 0;
+    return { count: count + 1 };
   },
-  display: [ui.readout({ output: "count" })],
+  display: [
+    ui.readout({ output: "count" }),
+    instruments.springKeys([[ui.hold("add"), "Add"]]),
+  ],
 };

@@ -1,9 +1,8 @@
 import { array, color, gp, input, instruments, mustMatch, number, output, ui, variadic } from "@gemma/core";
+import { seeThrough } from "./stops.js";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
-const carriesAlpha = shape => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
-const seeThrough = ({ shapes, names, connected }) => shapes.color.some((shape, i) => connected.includes(names.color[i]) && carriesAlpha(shape));
 
 function sharesOf(colors, names, weights, wired) {
   if (wired) mustMatch(["Weights", "Color"], weights, colors);

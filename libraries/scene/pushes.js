@@ -1,9 +1,9 @@
 import { light } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { computeColumns, pack } from "@gemma/graphics/pass.js";
 import { language, startsOf } from "@gemma/graphics/program.js";
 import { lookup, sorted, visiting } from "./near.js";
 import { bindings, each, group, look, real, settings, threeOf } from "./on-card.js";
-import { once } from "./surface.js";
 
 const { ceil, max, min } = Math, wide = 5, none = new Float32Array(8);
 const near = value => `clamp(${value}, vec3f(-1e15), vec3f(1e15))`;
@@ -27,12 +27,12 @@ struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
 });
 
 const settingsOf = settings => pack({ gemmaCount: 1, gemmaStep: 1, gemmaCells: 1, ...settings });
-const meets = once(({ body }) => !!says(body, "meet"));
+const meets = memo(({ body }) => !!says(body, "meet"));
 export const reachOf = (made, numbers) => meets(made) ? numbers[4 * made.settings.findIndex(({ name }) => name === "reach")] : null;
 const particle = (at, i) => `Particle(${at}, ${threeOf("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
 const meeting = `      let gemmaOne = meet(me, ${particle("row.xyz", "j")});
       if (gemmaReal(gemmaOne)) { gemmaMet += f32(stride) * vec4f(gemmaOne, 1); }`;
-export const pushing = once(made => {
+export const pushing = memo(made => {
   const first = 2 + made.pictures.length + made.arrays.length, met = meets(made), last = first + (met ? 4 : 3);
   return `${made.code}
 ${light.wgsl}

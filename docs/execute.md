@@ -19,16 +19,19 @@ Some fields come only when the node asks for them in its definition.
 
 | The node says | `execute` also gets | Page |
 | --- | --- | --- |
-| nothing | `inputs`, `config`, `shapes`, `connected`, `names`, `column`, `report`, `realTime`, `forward` | this one |
+| nothing | `inputs`, `config`, `shapes`, `connected`, `column`, `report`, `realTime`, `forward` | this one |
+| nothing | `names` | [Ports in any number](many-ports.md#names) |
 | nothing | `listen`, `openSound` | [Sound](sound.md) |
 | nothing | `openFilm`, `openLive` | [Pictures](pictures.md) |
 | `remembers: true` | `previous`, `saveState`, `changed`, `rises` | [Memory](memory.md) |
-| `everyTick: true` | `tick`, `delta`, `simulationHz`, `ticksFor`, `rest`, `recordTrace` | [Memory](memory.md) |
+| `everyTick: true` | `tick`, `delta`, `simulationHz`, `ticksFor`, `rest`, `recordTrace` | [Memory](memory.md#run-on-every-tick) |
 | `async execute` | `signal`, `again`, `exporting`, `watchFile`, `againIn`, `warn` | [Slow work](background.md) |
 | `connect` | `arrived` | [Live connections](live.md) |
 | `speaker: true` | `play` | [Sound](sound.md) |
 | `drives: true` | `drive` | [Files and devices](files.md) |
 | `saves: true` | `saver` | [Files and devices](files.md) |
+
+When a node uses something that it didn't ask for, Gemma says what is missing: `play: write speaker: true into the node to get it`.
 
 ### inputs
 

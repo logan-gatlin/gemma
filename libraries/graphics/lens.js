@@ -171,8 +171,9 @@ fn draw(at: vec2f) -> vec4f {
 
 const everywhere = "fn draw(at: vec2f) -> vec4f { return vec4f(1); }";
 
+export const cornersOf = blades => blades < 3 ? 0 : min(12, round(blades));
 export function iris(blades, rotation) {
-  const sides = blades < 3 ? 0 : min(12, round(blades)), start = PI / 2 - rotation * PI / 180, step = 2 * PI / max(1, sides);
+  const sides = cornersOf(blades), start = PI / 2 - rotation * PI / 180, step = 2 * PI / max(1, sides);
   const tips = Array.from({ length: sides }, (_, i) => sin(start + i * step)), ends = [[], []];
   for (let i = 0; i < sides; i++) {
     const [x, y] = [cos, sin].map(of => of(start + (i + 0.5) * step));

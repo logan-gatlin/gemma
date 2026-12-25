@@ -69,6 +69,7 @@ pub(super) fn setup(id: &str, kind: &str) -> Node {
     Node {
         id: id.to_owned(),
         kind: kind.to_owned(),
+        name: None,
         config: Default::default(),
         pinned_inputs: Default::default(),
         input_groups: Default::default(),
@@ -456,7 +457,7 @@ mod tests {
         doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
         assert_eq!((doc.graph.nodes.len(), doc.graph.groups.len()), (4, 0));
         let new = doc.refit(clip, "mix-3", "mix-3").unwrap();
-        doc.rename_group(&new[&group], "Mine").unwrap();
+        doc.rename(&new[&group], "Mine").unwrap();
         doc.refit(red, "mix-3", "mix-3").unwrap();
         assert_eq!((doc.graph.nodes.len(), doc.graph.groups.len()), (7, 1));
     }

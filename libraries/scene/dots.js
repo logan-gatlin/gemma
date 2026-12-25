@@ -1,8 +1,9 @@
 import { atMost, createPoints, number, vector } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { place, placesOf, whole } from "./places.js";
 import { boxAround } from "./moved.js";
-import { boundsOf, once, sixOf } from "./surface.js";
+import { boundsOf, sixOf } from "./surface.js";
 import { paintsOnCard, pointsOnCard, sizesOnCard } from "./on-card.js";
 import { row, spanOf as spanning } from "./recipe.js";
 
@@ -26,13 +27,13 @@ function columnIn(elements, name) {
 }
 
 const room = count => new Float32Array(new SharedArrayBuffer(4 * count));
-export const floats = once(column => {
+export const floats = memo(column => {
   if (column.desk) return column;
   const copy = room(column.length);
   copy.set(column);
   return copy;
 });
-const spanOf = once(position => position.desk ? { get box() { return sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position)) });
+const spanOf = memo(position => position.desk ? { get box() { return sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position)) });
 
 const known = new WeakMap();
 export const told = (column, about) => (known.set(column, about), column);
@@ -83,7 +84,7 @@ function paintIn(color, opacity, count) {
   return made;
 }
 
-export const tableOf = once(elements => {
+export const tableOf = memo(elements => {
   const { length: count } = elements;
   enough(count, "dots");
   const [position, scale, color, opacity] = ["position", "scale", "color", "opacity"].map(name => columnIn(elements, name));
@@ -93,7 +94,7 @@ export const tableOf = once(elements => {
 
 export const padded = (box, half) => half > 0 && box?.every(([low]) => low < Infinity) ? box.map(([low, high]) => [low - half, high + half]) : null;
 
-export const dotsOf = once(elements => {
+export const dotsOf = memo(elements => {
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements), thickness = breadth * widest;
   return {
     count, thickness, faint: faint || !least, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
@@ -105,9 +106,10 @@ const spreadOf = (rows, at) => {
   const [a, b, c, , d, e, f] = rows.subarray(at, at + 7);
   return sqrt(hypot(b * f - c * e, c * d - a * f, a * e - b * d));
 };
-const copy = { position: vector(3), scale: number(), color: vector(4), opacity: number() };
+const looks = { position: vector(3), scale: number(), color: vector(4), opacity: number() }, nothing = Object.fromEntries(Object.keys(looks).map(name => [name, []]));
+export const dressed = (columns = nothing, count = 0, options) => createPoints(looks, columns, count, options);
 export function copiedDots(elements, { spots, faint, clear }, rows, count) {
-  if (!elements.length || !count) return createPoints(copy, Object.fromEntries(Object.keys(copy).map(name => [name, []])), 0);
+  if (!elements.length || !count) return dressed();
   const table = tableOf(elements), made = pointsOnCard(table, spots, count * elements.length);
   let [least, widest] = [Infinity, 0];
   for (let at = 0; at < rows.length; at += row) {
@@ -116,5 +118,5 @@ export function copiedDots(elements, { spots, faint, clear }, rows, count) {
   }
   told(made.scale, { least: least * table.least, widest: widest * table.widest });
   told(made.opacity, { faint: faint || table.faint, clear: clear || table.clear });
-  return createPoints(copy, made, count * elements.length, { box: spanning(table.box, rows) });
+  return dressed(made, count * elements.length, { box: spanning(table.box, rows) });
 }

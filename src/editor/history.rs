@@ -93,9 +93,14 @@ fn only_looks(old: &Snapshot, new: &Snapshot, library: &Library) -> bool {
 fn alike(old: &Node, new: &Node, view: &[String]) -> bool {
     old.id == new.id
         && old.kind == new.kind
+        && shaped(old, new)
+        && same_settings(&old.config, &new.config, view)
+}
+
+fn shaped(old: &Node, new: &Node) -> bool {
+    old.name == new.name
         && old.pinned_inputs == new.pinned_inputs
         && old.input_groups == new.input_groups
-        && same_settings(&old.config, &new.config, view)
 }
 
 fn looks<'a>(library: &'a Library, node: &Node) -> &'a [String] {
@@ -150,8 +155,7 @@ impl Parts {
             if let Some(old) = old
                 && old.kind == *kind
                 && same_settings(&old.config, &node.config, view(node))
-                && old.pinned_inputs == node.pinned_inputs
-                && old.input_groups == node.input_groups
+                && shaped(old, node)
             {
                 return old.clone();
             }
@@ -224,12 +228,11 @@ impl Parts {
             && old.channels == graph.channels
             && old.simulation_hz == graph.simulation_hz
             && old.nodes.len() == graph.nodes.len()
-            && old.nodes.iter().zip(&graph.nodes).all(|(old, new)| {
-                old.id == new.id
-                    && old.kind == new.kind
-                    && old.pinned_inputs == new.pinned_inputs
-                    && old.input_groups == new.input_groups
-            });
+            && old
+                .nodes
+                .iter()
+                .zip(&graph.nodes)
+                .all(|(old, new)| old.id == new.id && old.kind == new.kind && shaped(old, new));
         let changed = old.nodes.iter().zip(&graph.nodes);
         let changed = changed.filter(|(old, new)| settings && old.config != new.config);
         let changed: Vec<_> = changed.map(|(_, new)| new.id.clone()).collect();
@@ -301,7 +304,6 @@ struct State {
     placed: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
-    worn: Arc<HashMap<String, String>>,
     film: Option<f64>,
     panel: Arc<Panel>,
 }
@@ -372,7 +374,6 @@ struct View<'a> {
     placed: &'a HashMap<String, Pos>,
     order: &'a [String],
     closed: &'a Vec<Socket>,
-    worn: &'a HashMap<String, String>,
     film: Option<f64>,
     panel: &'a Panel,
     moving: Option<&'a GroupMove>,
@@ -383,7 +384,6 @@ struct Cards<'a> {
     placed: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
-    worn: &'a mut HashMap<String, String>,
     film: &'a mut Option<f64>,
     panel: &'a mut Panel,
 }
@@ -423,16 +423,6 @@ impl Trip {
         if !same(&from.panel, &to.panel) {
             cards.panel.clone_from(&to.panel);
             cards.panel.keep(|id| known.contains_key(id));
-        }
-        for id in from.worn.keys().chain(to.worn.keys()) {
-            let worn = to.worn.get(id);
-            if from.worn.get(id) == worn {
-                continue;
-            }
-            match worn {
-                Some(name) => _ = cards.worn.insert(id.clone(), name.clone()),
-                None => _ = cards.worn.remove(id),
-            }
         }
         for (old, new, places) in [
             (&from.positions, &to.positions, &mut *cards.positions),
@@ -627,7 +617,6 @@ impl History {
             placed: share(still.map(|like| &like.placed), view.placed),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
             closed: share(like.map(|like| &like.closed), view.closed),
-            worn: share(like.map(|like| &like.worn), view.worn),
             film: view.film,
             panel: share(like.map(|like| &like.panel), view.panel),
         }

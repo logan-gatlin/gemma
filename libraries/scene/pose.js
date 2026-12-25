@@ -16,7 +16,11 @@ const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"];
 
 const drawingsOf = given => Array.isArray(given) ? given : [given];
-const changeOf = ({ move, rotation, scale, color, opacity }) => placeOf({ position: move, rotation, scale, color, opacity });
+const several = tint => Array.isArray(tint) && typeof tint[0] !== "number";
+const changeOf = ({ move, rotation, scale, color, opacity }) => {
+  const change = placeOf({ position: move, rotation, scale, color: several(color) ? null : color, opacity });
+  return several(color) ? { ...change, colors: color.map(color => placeOf({ position: [0, 0], color }).color) } : change;
+};
 const colorOf = ({ inputs, config, connected }) => connected.includes("color") ? inputs.color : config.color;
 const lacks = (values, connected) => settings.some(key => values[key] === null && (key !== "color" || connected.includes(key)));
 const kindsOf = shape => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
@@ -43,10 +47,14 @@ const sharesOf = (strength, { length }) => Array.isArray(strength) ? Float64Arra
 function arrange({ items, strength, ...change }, drawn) {
   const list = drawn ? drawingsOf(items) : placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, list);
   mustMatch(["Strength", "Items"], shares, list);
+  if (by.colors) mustMatch(["Color", "Items"], by.colors, list);
   if (!drawn) return { items: moved(list, by, shares) };
-  const parts = new Map(), all = JSON.stringify(by);
-  const partAt = share => parts.get(share) ?? parts.set(share, { ...turned(part(by, share)), key: all + share }).get(share);
-  const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i])) : piece);
+  const parts = new Map(), { colors, ...rest } = by, all = JSON.stringify(rest);
+  const partAt = (share, color = by.color) => {
+    const key = colors ? `${share} ${color}` : share;
+    return parts.get(key) ?? parts.set(key, { ...turned(part({ ...rest, color }, share)), key: all + key }).get(key);
+  };
+  const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i], colors?.[i])) : piece);
   return { shares, by, from, drawing: assemble(to), items: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
 
@@ -67,6 +75,13 @@ function stage(from, by, still = back => back) {
   return { boxes, at: gp.view(sheet, at.scale / still(back), at.center) };
 }
 
+const swatches = (colors, wide, tall) => glass(draw => {
+  const count = min(colors.length, 120), step = (wide - 16) / count;
+  for (let i = 0; i < count; i++) {
+    const fill = instruments.colorHex(colors[floor(i * colors.length / count)]);
+    if (fill) draw.rect(8 + i * step, 6, step + (i < count - 1 ? 0.3 : 0), tall - 12, { fill });
+  }
+});
 const bars = (amounts, wide, tall) => glass(draw => {
   const top = max(1, rangeOf(amounts)[1]), count = min(amounts.length, 120), step = (wide - 16) / count;
   let d = "";
@@ -135,7 +150,7 @@ export default {
     move: input(union(vector(2), vector(3)), [0, 0, 0], "How far the items move."),
     rotation: input(union(number(), vector(3)), [0, 0, 0], "How far each item is turned, in degrees."),
     scale: input(union(number(), vector(2), vector(3)), [1, 1, 1], "How large each item is, where 1 is unchanged."),
-    color: input(color(), null, "The color the items take on.", { role: "override" }),
+    color: input(union(color(), array(union(color(), literal(null)))), null, "The color the items take on, or a color for each.", { role: "override" }),
     opacity: input(number(), 1, "How solid the items are, from 0 for clear to 1."),
   },
   config: { view: home, color: null },
@@ -194,7 +209,7 @@ export default {
         ui.vector("move", axes, { step: 1, used }),
         ui.vector("rotation", axes, { unit: "°", step: 1, from: Number.isFinite(values.rotation) ? [0, 0, values.rotation] : [] }),
         ui.vector("scale", axes, { step: 0.01, used }),
-        ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
+        ui.ports(several(values.color) ? ui.fixed(wide, 28, swatches(values.color, wide, 28)) : instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
       instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(preview, { error }),

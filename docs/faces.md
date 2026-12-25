@@ -90,7 +90,7 @@ display({ config, ports, outputs, error }) {
 | `config` | the settings, and the values that are typed at the inputs |
 | `ports` | the inputs, see below |
 | `outputs` | the values of the outputs, see below |
-| `allOutputs` | the same for [a whole list](#the-face-of-a-node-that-goes-through-a-list) |
+| `allOutputs` | the outputs for [a whole list](#the-face-of-a-node-that-goes-through-a-list) |
 | `error` | the sentence of the fault, or `null` |
 | `accent` | the [accent](definition.md#accent) of the node |
 | `busy` | `true` while the node still works on something, as an [`async`](background.md) node does |
@@ -110,13 +110,14 @@ What is at every input: `ports.water.value`, and more about it.
 - `connected` says whether a cable is plugged in.
 - `label` is the name that is printed at the port.
 - `shape` is the [kind](types.md#ask-what-came) of the value.
+- `name` is the name of the port in the code. It is useful for a [group of inputs](many-ports.md), which is a list here.
 - `all` holds the values of [a whole list](#the-face-of-a-node-that-goes-through-a-list).
 
-### The values of the outputs
+### outputs
 
-`outputs.full` is the value that the output `full` has now, or `null`.
+The values that the outputs have now: `outputs.full` is a number, or `null` when there is nothing.
 
-It is not the same as `{ output: "full" }` in a readout. That one only names the output. `outputs.full` is the value itself, for a calculation or a drawing.
+Use it for a calculation or a drawing. For a readout it is enough to name the output with `{ output: "full" }`.
 
 ## When it runs
 
@@ -150,18 +151,20 @@ The number of the item that the face shows, counted from 0.
 
 ### allOutputs
 
-`allOutputs.color` is the whole list of an output, and `ports.warmth.all` the one of an input. When no list goes through the node, they are lists with one value.
+The whole list of every output, such as `allOutputs.color`.
+
+`ports.warmth.all` is the whole list of an input. When no list goes through the node, they are lists with one value.
 
 ## Pictures on the face
 
-A `display` that is a function gets the pictures, meshes and dots of all ports. As long as the face only asks how large they are, as with `image.texture.width` and `mesh.vertices`, Gemma doesn't make them for the face.
+`ports` and `outputs` hold pictures, meshes and dots like any other value. [`instruments.picturePanel`](instruments.md#instruments-picturepanel-picture-note-width-height-sized-frame-under-paint-grips) shows a picture, and [`glance`](pictures.md#glance-picture-format) looks into it.
 
-The face of Pyramid only counts the triangles.
+A picture that is still on its way is `null`, on a port as well as in [`preview`](#preview). After that the face keeps the last one until the next is there.
+
+A face can also ask only how large something is. Then nothing has to be drawn for it. The face of Pyramid counts triangles:
 
 ```js nodes/pyramid#display
 ```
-
-When a face looks into a picture, a mesh or dots for the first time, Gemma makes what it needs and draws the face again. From then on, all nodes of this kind get it at once.
 
 ## Work that only the face needs
 

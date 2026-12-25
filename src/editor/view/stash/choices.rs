@@ -99,10 +99,16 @@ impl Editor {
         let [card] = cards else {
             return vec![];
         };
-        let given = self.picture_given(card, at);
+        let drawing = || self.drawing_given(card);
+        let given = self
+            .picture_given(card, at)
+            .or_else(|| Some((self.sheet_of(&drawing()?)?, None)));
         let order = |errand, text: &str| {
-            let (from, name) = given.clone()?;
-            Some(Choice::new(Item::Order(errand, from), text).side(name))
+            if let Some((from, name)) = given.clone() {
+                return Some(Choice::new(Item::Order(errand, from), text).side(name));
+            }
+            let lay = Choice::new(Item::Lay(errand, drawing()?), text);
+            Some(lay.side(Some("Adds a Cel".into())))
         };
         let film = match &self.shoot {
             None => order(Errand::Film, "Save film"),
@@ -184,6 +190,7 @@ impl Editor {
             !node.config.is_empty()
                 || !node.pinned_inputs.is_empty()
                 || !node.input_groups.is_empty()
+                || node.name.is_some()
         });
         let set: Vec<_> = set.map(|node| node.id.clone()).collect();
         if !set.is_empty() {
@@ -199,8 +206,8 @@ impl Editor {
             };
             list.push(Choice::new(Item::Save(cards.to_vec()), text));
         }
-        if let ([group], None) = (cards, node) {
-            list.push(Choice::new(Item::Name(group.clone()), "Rename").keys("F2"));
+        if let [card] = cards {
+            list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
         }
         let Some((id, kind)) = node else {
             return list;

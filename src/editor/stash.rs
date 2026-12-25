@@ -100,6 +100,10 @@ impl Saved {
         if let Some(group) = groups.find(|group| group.id == main) {
             group.name.clone_from(&self.name);
         }
+        let mut nodes = workspace.graph.nodes.iter_mut();
+        if let Some(node) = nodes.find(|node| node.id == main) {
+            node.name = Some(self.name.clone());
+        }
         Ok((workspace, main))
     }
 }
@@ -184,8 +188,6 @@ pub struct Fit {
 }
 
 pub struct Fitted {
-    name: String,
-    node: String,
     main: String,
     at: Option<Pos>,
     from: Pos,
@@ -272,7 +274,6 @@ impl Fit {
             ids
         };
         clip.layout.rename(&ids);
-        let node = ids[&main].clone();
         let main = ids[&anchor].clone();
         let routes = doc.routes();
         let home = routes.home(&main);
@@ -280,8 +281,6 @@ impl Fit {
         let mut cards: Vec<_> = own.filter(|id| routes.home(id) == home).collect();
         cards.sort_unstable();
         Ok(Fitted {
-            name: self.saved.name.clone(),
-            node,
             main,
             at,
             from,
@@ -294,15 +293,12 @@ impl Fit {
 impl Editor {
     pub(super) fn settle_fit(&mut self, fitted: Fitted) {
         let Fitted {
-            name,
-            node,
             main,
             at,
             from,
             cards,
             ..
         } = fitted;
-        self.stash.wear(&node, name);
         if let Some(at) = at {
             self.positions.insert(main.clone(), at);
             if !self.order.contains(&main) {

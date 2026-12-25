@@ -162,9 +162,9 @@ const changes = {
   scale(own, { scale }, shares) {
     for (let i = 0; i < own.length; i++) own[i] *= sized(scale[i % 3], shares[floor(i / 3)]);
   },
-  color(own, { color: [r, g, b, a] }, shares) {
+  color(own, { color, colors }, shares) {
     for (let i = 0, at = 0; i < shares.length; i++, at += 4) {
-      const over = a * clamp(shares[i]), all = over + own[at + 3] * (1 - over), share = all && over / all;
+      const [r, g, b, a] = colors ? colors[i] : color, over = a * clamp(shares[i]), all = over + own[at + 3] * (1 - over), share = all && over / all;
       own[at] += (r - own[at]) * share, own[at + 1] += (g - own[at + 1]) * share, own[at + 2] += (b - own[at + 2]) * share, own[at + 3] = all;
     }
   },
@@ -177,7 +177,7 @@ export function moved(places, by, shares) {
   atMost(places.length, limit, "places");
   usable(places);
   const active = {
-    position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: by.color[3] > 0, opacity: by.opacity < 1,
+    position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: !!by.colors || by.color[3] > 0, opacity: by.opacity < 1,
   };
   const columns = Object.fromEntries(names.filter(name => active[name]).map(name => [name, readBuffer(places, name)]));
   for (const name in columns) changes[name](columns[name], by, shares, active.position && readBuffer(places, "rotation"));

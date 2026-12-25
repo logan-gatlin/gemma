@@ -1,13 +1,12 @@
 import { atMost, createPoints, number, vector } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
-import { onlyDots, tableOf, told } from "./dots.js";
+import { dressed, onlyDots, tableOf, told } from "./dots.js";
 import { numbersOf } from "./moved.js";
 import { bindings, each, group, settings, threeOf } from "./on-card.js";
 import { seatsOf, usable, withoutGaps } from "./places.js";
 import { around } from "./surface.js";
 
 const { ceil, log2, max } = Math, most = 500_000, none = new Float32Array(8), wide = 5;
-const copy = { position: vector(3), scale: number(), color: vector(4), opacity: number() };
 export const bare = Object.freeze({ tick: 0, live: 0, rows: null, past: null, looks: null, links: null, box: [] });
 
 const aging = `fn ageOf(k: u32) -> f32 { return select(settings.phase + f32(k - 1u) * settings.step, 0.0, k == 0u); }`;
@@ -135,7 +134,7 @@ export function trailed(elements, state, { span, width, ticks }) {
   const all = withoutGaps(elements), given = usable(onlyDots(all)), { length: live } = given;
   atMost(live, most, "points");
   const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
-  if (!count) return { state: { ...bare, tick }, lines: { points: createPoints(copy, { position: [], scale: [], color: [], opacity: [] }, 0), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
+  if (!count) return { state: { ...bare, tick }, lines: { points: dressed(), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
   const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, groups = ceil(count / group);
   const kept = computeColumns({
     code: keeping, groups, numbers: Float32Array.of(count, live, each, step, phase, state.each ?? 1, 1 / (state.step ?? 1), state.phase ?? 1, ticks, table.sizes ? 1 : 0, table.paints ? 1 : 0, 0),
@@ -155,6 +154,6 @@ export function trailed(elements, state, { span, width, ticks }) {
       tick, live, each, step, phase, faint, widest, links, box, rows: names,
       past: createPoints({ past: vector(3) }, { past: kept.next }, each * count), looks: createPoints({ looks: vector(wide) }, { looks: kept.nextLooks }, count),
     },
-    lines: { points: createPoints(copy, drawn, each * count, { box: around(box?.map(({ box }) => box) ?? []) ?? undefined }), links: links.links, width },
+    lines: { points: dressed(drawn, each * count, { box: around(box?.map(({ box }) => box) ?? []) ?? undefined }), links: links.links, width },
   };
 }

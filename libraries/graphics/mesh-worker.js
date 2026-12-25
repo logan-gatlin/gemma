@@ -1,12 +1,11 @@
+import { corner } from "./corner.js";
+
 const columns = [["float32x3", 12], ["float32x3", 12], ["float32x2", 8], ["float32", 4], ["float32x3", 12]], tints = 4, wires = 6;
 const [node, least, most] = [16, 2 ** 18, 2 ** 23], format = "depth32float";
 const { ceil, floor, log2, max, min } = Math, kits = new WeakMap(), serials = new WeakMap();
 let serial = 0, room = least;
 export const nearestLevels = 8;
-const nearestCode = `@group(0) @binding(0) var above: texture_depth_2d;
-@vertex fn whole(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
+const nearestCode = `${corner}@group(0) @binding(0) var above: texture_depth_2d;
 @fragment fn nearest(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
   let p = 2u * vec2u(at.xy);
   return max(max(textureLoad(above, p, 0), textureLoad(above, p + vec2u(1, 0), 0)), max(textureLoad(above, p + vec2u(0, 1), 0), textureLoad(above, p + 1u, 0)));
@@ -167,7 +166,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   }), solids);
   if (job.nearest) {
     const module = await moduleOf(nearestCode), pipeline = await made("nearest", () => device.createRenderPipeline({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.level] }), vertex: { module, entryPoint: "whole" },
+      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.level] }), vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "nearest", targets: [] }, depthStencil: { format, depthWriteEnabled: true, depthCompare: "always" },
     }));
     for (let i = 1; i < nearestLevels; i++) {
@@ -180,10 +179,10 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   }
   if (!hazy) return;
 
-  const module = await moduleOf(job.gather);
+  const module = await moduleOf(corner + job.gather);
   const gather = await made("gather " + serials.get(module), () => device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [kit.gather] }),
-    vertex: { module, entryPoint: "whole" }, fragment: { module, entryPoint: "gather", targets: [{ format: goals[0].format }] },
+    vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "gather", targets: [{ format: goals[0].format }] },
   }));
   const length = 4 * (width * height + 1);
   const heads = await shared("heads" + length, () => memory(length, STORAGE | COPY_SRC | COPY_DST));

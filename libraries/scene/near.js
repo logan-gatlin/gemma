@@ -1,6 +1,6 @@
+import { memo } from "@gemma/graphics/drawing.js";
 import { computeColumns } from "@gemma/graphics/pass.js";
 import { bindings, each, group, settings, threeOf } from "./on-card.js";
-import { once } from "./surface.js";
 
 const { ceil } = Math, block = 512, digits = 256, seen = 24;
 
@@ -114,7 +114,7 @@ ${visit}
     }
   }`;
 
-const linking = once(({ each: most }) => `${settings(["count", "wide", "cells"])}
+const linking = memo(({ each: most }) => `${settings(["count", "wide", "cells"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;
 ${lookup(2)}
 @group(0) @binding(4) var<storage, read_write> one: array<f32>;

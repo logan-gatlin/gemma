@@ -83,9 +83,12 @@ impl Editor {
         group.into_iter().chain(nodes).collect()
     }
 
-    fn group_name(&self, id: &str) -> Option<&str> {
-        let group = self.worker.snapshot.graph.group(id)?;
-        Some(&group.name)
+    fn own_name(&self, id: &str) -> Option<&str> {
+        match self.worker.snapshot.graph.place(id)? {
+            Place::Node(node) => node.name.as_deref(),
+            Place::Group(group) => Some(&group.name),
+            Place::Inlet(_) | Place::Outlet(_) => None,
+        }
     }
 
     pub(in crate::editor::view) fn name_saved(
@@ -97,9 +100,7 @@ impl Editor {
     ) {
         let mains = self.mains(&cards);
         let Some(first) = mains.first() else { return };
-        let worn = self.stash.worn.get(first).cloned();
-        let known = worn.filter(|name| self.twin(first, name).is_some());
-        let known = known.or_else(|| self.group_name(first).map(str::to_owned));
+        let known = self.own_name(first).map(str::to_owned);
         let name = known.or_else(|| {
             let node = &self.definition(first)?.metadata.name;
             let mut names = (1..).map(|n| format!("{node} {n}"));
@@ -334,7 +335,7 @@ impl Editor {
             .list
             .iter()
             .filter(|other| !other.shipped && alike(&other.name, name));
-        if self.group_name(main).is_some() {
+        if self.worker.snapshot.graph.group(main).is_some() {
             return same.find(|other| other.is_group());
         }
         let kind = self.node_kind(main)?;
@@ -361,7 +362,7 @@ impl Editor {
 
     fn draft(&self, cards: &[String], main: &str, name: String) -> Option<Draft> {
         let project = &self.worker.snapshot.project;
-        let node = match self.group_name(main) {
+        let node = match self.worker.snapshot.graph.group(main) {
             Some(_) => None,
             None => Some(self.definition(main)?.metadata.name.clone()),
         };
@@ -574,7 +575,9 @@ impl Editor {
             Ok(made) => {
                 self.shut_popup(window, cx);
                 if let Made::Saved(main, note) = made {
-                    self.stash.wear(&main, name);
+                    if self.own_name(&main) != Some(&name) {
+                        self.worker.queue(Edit::Rename(main, name));
+                    }
                     self.say(at, note, cx);
                 }
             }
@@ -669,7 +672,9 @@ impl Editor {
             Goal::Folder(_) => (Some("New folder".into()), None),
             Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
-                let group = mains.first().filter(|id| self.group_name(id).is_some());
+                let group = mains
+                    .first()
+                    .filter(|id| self.worker.snapshot.graph.group(id).is_some());
                 if let [main] = &mains[..] {
                     let heading = match group {
                         Some(_) => "Save group".to_owned(),

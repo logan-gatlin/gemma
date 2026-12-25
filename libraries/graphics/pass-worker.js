@@ -1,4 +1,5 @@
 import { writeSync } from "node:fs";
+import { corner } from "./corner.js";
 import { drawMeshes, nearestLevels } from "./mesh-worker.js";
 import { put, release } from "./shared.js";
 
@@ -10,10 +11,7 @@ const programs = new Map(), clients = new Set(), free = [];
 let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
 let allocated = 0, round = 0, resting, taken = [], turn = Promise.resolve();
 
-const corner = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-  return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
-@group(0) @binding(0) var source: texture_2d<f32>;
+const opening = `${corner}@group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> room: vec2f;
 @fragment fn passPixel(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = vec2u(at.xy);
@@ -222,7 +220,7 @@ const tool = (name, format) => known(name + " " + format, () => {
   const layout = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
   ] });
-  const module = device.createShaderModule({ code: apart(format) + corner + tools[name] });
+  const module = device.createShaderModule({ code: apart(format) + opening + tools[name] });
   return device.createRenderPipeline({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "passPixel", targets: [{ format }] },

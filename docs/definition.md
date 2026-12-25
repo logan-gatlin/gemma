@@ -93,7 +93,7 @@ Some fields want opposite things. Gemma refuses the file and says which.
 
 - A node with `connect` goes without `remembers`, `everyTick` and `delay`, and its `execute` can't be `async`.
 - `inFilm` is only for a node with `connect` and `execute`.
-- `delay`, `speaker`, `drives` and `saves` don't go with an `async execute`. Another node can do this part. Connect a Delay, a Speaker or a Save to an output, or a node of your own without `async`.
+- `everyTick`, `delay`, `speaker`, `drives` and `saves` don't go with an `async execute`. Another node can do this part. Connect a Delay, a Speaker or a Save to an output, or a node of your own without `async`.
 - `restart` is only for an `async execute`.
 - `heavy` is only for a plain node. It doesn't go with `remembers`, `everyTick`, `connect`, `delay`, `speaker`, `drives` and `saves`, and not with an `async execute`.
 

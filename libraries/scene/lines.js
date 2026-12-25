@@ -1,14 +1,14 @@
 import { createPoints, number } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { copiedDots, enough, floats, padded, tableOf } from "./dots.js";
 import { linksOnCard, usedOnCard } from "./on-card.js";
-import { once } from "./surface.js";
 
 const { max } = Math, names = ["from", "to", "opacity"];
 const columnsOf = links => names.map(name => links.columns[name] ? floats(columnOf(links, name)) : null);
-const fadesOf = once(opacity => opacity.desk ? { faint: true, clear: false } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
+const fadesOf = memo(opacity => opacity.desk ? { faint: true, clear: false } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
 
-export const linesOf = once(({ points, links, width }) => {
+export const linesOf = memo(({ points, links, width }) => {
   enough(links.length, "lines");
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(points), wide = max(0, width), thickness = wide * widest;
   const ends = columnsOf(links), fades = ends[2] ? fadesOf(ends[2]) : { faint: false, clear: false }, { rows, args } = links.length ? usedOnCard(ends, count) : {};

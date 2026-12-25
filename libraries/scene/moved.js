@@ -1,4 +1,5 @@
 import { atMost } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, computeColumns, lateMesh } from "@gemma/graphics/pass.js";
 
 const { ceil, log2, max } = Math, origins = new WeakMap(), shared = new WeakMap(), grains = new WeakMap(), span = 256;
@@ -42,13 +43,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 const [fromPoints, fromBoxes] = [boxing(3), boxing(6)];
 
-const boxes = new WeakMap();
-export function boxAround(position) {
-  if (!boxes.has(position)) boxes.set(position, boxed(position));
-  return boxes.get(position);
-}
-
-function boxed(position) {
+export const boxAround = memo(position => {
   let points = position, count = position.length / 3;
   do {
     const rows = ceil(count / span);
@@ -57,7 +52,7 @@ function boxed(position) {
     count = rows;
   } while (count > 1);
   return points;
-}
+});
 
 const meeting = `@group(0) @binding(0) var<uniform> settings: vec4f;
 @group(0) @binding(1) var<storage, read> position: array<f32>;

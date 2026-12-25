@@ -1,7 +1,8 @@
 import { array, atMost, createMesh, mesh, number, optional, string, struct, vector } from "@gemma/core";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { moved, numbersOf as readOf } from "./moved.js";
-import { around, boundsOf, meshBox, once } from "./surface.js";
+import { around, boundsOf, meshBox } from "./surface.js";
 import { rowOf, spanOf } from "./recipe.js";
 
 const { acos, ceil, floor, min, sin } = Math, mostBones = 1365;
@@ -24,7 +25,7 @@ export const rigShape = struct({
 export const table = (kind, rows) => createMesh(tables[kind], Object.fromEntries(Object.keys(tables[kind]).map(name => [name, Float32Array.from(rows.flatMap(row => row[name]))])), rows.length);
 export const numbersOf = value => createMesh(tables.numbers, { value });
 
-const rowsOf = once(handle => {
+const rowsOf = memo(handle => {
   const columns = Object.entries(handle.mesh).map(([name, type]) => [name, type === "number" ? 0 : type.length, columnOf(handle, name)]);
   return Array.from({ length: handle.vertices }, (_, i) =>
     Object.fromEntries(columns.map(([name, width, data]) => [name, width ? Array.from(data.subarray(width * i, width * (i + 1))) : data[i]])));
@@ -82,9 +83,9 @@ function valueAt({ times, values, width, mode, path }, at) {
   return a.map((n, k) => (2 * c - 3 * s + 1) * n + (c - 2 * s + t) * long * leave[k] + (3 * s - 2 * c) * b[k] + (c - s) * long * arrive[k]);
 }
 
-const tracksOf = once(tracks => Map.groupBy(rowsOf(tracks), ({ animation }) => animation));
+const tracksOf = memo(tracks => Map.groupBy(rowsOf(tracks), ({ animation }) => animation));
 
-const nodesOf = once(nodes => ({ rows: rowsOf(nodes), way: columnOf(nodes, "way") }));
+const nodesOf = memo(nodes => ({ rows: rowsOf(nodes), way: columnOf(nodes, "way") }));
 
 export function pose({ nodes, tracks, numbers }, animation, at) {
   const pool = columnOf(numbers, "value"), moves = new Map(), { rows, way } = nodesOf(nodes), ways = new Float64Array(12 * rows.length), own = new Float64Array(12), folds = new Map();
@@ -171,7 +172,7 @@ function bent(geometry, points, body, matrices = []) {
   return { position, normal };
 }
 
-const [touched, held] = [0, 0.05].map(least => once(points => {
+const [touched, held] = [0, 0.05].map(least => memo(points => {
   const position = columnOf(points, "position"), joints = columnOf(points, "joints"), weights = columnOf(points, "weights"), boxes = new Map();
   const width = joints.length / points.vertices;
   joints.forEach((joint, k) => {
@@ -186,7 +187,7 @@ const [touched, held] = [0, 0.05].map(least => once(points => {
   return boxes;
 }));
 
-const reaches = once(targets => {
+const reaches = memo(targets => {
   const position = columnOf(targets, "position");
   return size => Array.from({ length: position.length / size }, (_, i) => boundsOf(position.subarray(i * size, (i + 1) * size)));
 });

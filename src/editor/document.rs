@@ -202,6 +202,12 @@ impl Document {
             return Err(error.into());
         }
         remember(candidate, next.interfaces());
+        for node in &mut candidate.nodes {
+            let kind = self.live.name(&node.kind).unwrap_or(&node.kind);
+            let spec = next.interfaces().get(&node.id);
+            let given = spec.map_or(kind, |spec| spec.title(kind));
+            node.name.take_if(|name| name.is_empty() || name == given);
+        }
         self.live.install(next)?;
         self.loose.keep(candidate);
         self.graph = std::mem::take(candidate);
@@ -271,6 +277,7 @@ impl Document {
         graph.nodes.push(Node {
             id: id.clone(),
             kind: kind.into(),
+            name: None,
             config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
@@ -295,6 +302,7 @@ impl Document {
         *node = Node {
             id: new_id.clone(),
             kind: kind.into(),
+            name: None,
             config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
@@ -1041,6 +1049,18 @@ mod tests {
         );
         assert_eq!(match_inputs(&[vec![0], vec![0]], 1), [Some(0)]);
         assert_eq!(match_inputs(&[vec![]], 0), []);
+    }
+
+    #[tokio::test]
+    async fn a_card_has_a_name_of_its_own_until_it_is_the_given_one() {
+        let mut doc = Document::demo().await.unwrap();
+        let id = doc.add("mix").unwrap();
+        let given = doc.title(&doc.graph, &id);
+        doc.rename(&id, " Warm  mix ").unwrap();
+        assert_eq!(doc.title(&doc.graph, &id), "Warm mix");
+        assert_eq!(doc.interfaces(&doc.routes())[&id].title(""), "Warm mix");
+        doc.rename(&id, &given).unwrap();
+        assert!(doc.graph.nodes.iter().all(|node| node.name.is_none()));
     }
 
     #[tokio::test]

@@ -470,11 +470,12 @@ impl Entry {
             Input::Name(Target { node, key: port }) => {
                 let (node, port) = (node.clone(), port.clone());
                 let name = text.trim().to_owned();
-                if name.is_empty() {
+                let must = !port.is_empty() || worker.snapshot.graph.group(&node).is_some();
+                if must && name.is_empty() {
                     return Some(Err("Enter a name."));
                 }
                 worker.queue(if port.is_empty() {
-                    Edit::RenameGroup(node, name)
+                    Edit::Rename(node, name)
                 } else {
                     Edit::RenamePort(Endpoint { node, port }, name)
                 });

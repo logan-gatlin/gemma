@@ -153,6 +153,7 @@ pub(super) enum Item {
     Wear(String, Arc<Saved>),
     Save(Vec<String>),
     Order(Errand, Endpoint),
+    Lay(Errand, Endpoint),
     StopFilm,
     Browse(String),
     Place(Thing),
@@ -231,7 +232,9 @@ impl Item {
             Self::Open(_) => (Art::Enter, ROYAL, 3),
             Self::Group => (Art::Group, ROYAL, 3),
             Self::Edit(..) | Self::Code(_) => (Art::Code, ROYAL, 3),
-            Self::Order(Errand::Picture, _) => (Art::Picture, SKY, 3),
+            Self::Order(Errand::Picture, _) | Self::Lay(Errand::Picture, _) => {
+                (Art::Picture, SKY, 3)
+            }
             Self::Turn(Page::First) => (Art::Back, INK, HUB),
             Self::Shut => (Art::Close, INK, HUB),
             Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, HUB),
@@ -248,7 +251,7 @@ impl Item {
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
             Self::Click(_) => (Art::Plug, VIOLET, HUB),
             Self::Unplug(_) => (Art::Unplug, RED, 7),
-            Self::Order(..) => (Art::Film, ORANGE, 5),
+            Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Project) => (Art::Folder, YELLOW, 6),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
@@ -956,7 +959,7 @@ impl Editor {
             Item::Insert(wire) => self.insert_node(wire, at, window, cx),
             Item::Frame(selection) => self.frame_cards(selection, view),
             Item::Open(group) => self.enter_group(&group, view),
-            Item::Name(group) => self.begin_rename(&group),
+            Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),
@@ -972,6 +975,7 @@ impl Editor {
             }
             Item::Save(cards) => self.name_saved(cards, at, window, cx),
             Item::Order(errand, from) => self.begin_order(errand, from, window, cx),
+            Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
             Item::StopFilm => self.stop_film(cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),
@@ -1039,7 +1043,7 @@ impl Editor {
         match key.key.as_str() {
             "f10" if !held.modified() && first => self.open_canvas_menu(self.pointer, window, cx),
             "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
-            "f2" if !held.modified() && first && self.selected_group().is_none() => {
+            "f2" if !held.modified() && first && self.selected.is_empty() => {
                 let own = self.file().filter(|path| home::own(path).is_some());
                 if let Some(path) = own.filter(|_| !self.file_bar.read(cx).busy()) {
                     let thing = Thing::Project(path.to_owned());

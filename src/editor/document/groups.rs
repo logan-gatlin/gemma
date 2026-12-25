@@ -229,10 +229,14 @@ impl Document {
         self.commit(graph)
     }
 
-    pub fn rename_group(&mut self, id: &str, name: &str) -> Result<(), Refusal> {
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), Refusal> {
         let mut graph = self.graph.clone();
-        let group = graph.groups.iter_mut().find(|group| group.id == id);
         let name = tidy(name);
+        if let Some(node) = graph.nodes.iter_mut().find(|node| node.id == id) {
+            node.name = Some(name);
+            return self.commit(graph);
+        }
+        let group = graph.groups.iter_mut().find(|group| group.id == id);
         if name.is_empty() {
             return Err("A group needs a name.".into());
         }
@@ -617,8 +621,8 @@ mod tests {
                 format!("mix-3.mixed > {outlet}.Out"),
             ]
         );
-        doc.rename_group(&id, " Warm  mix ").unwrap();
-        assert!(doc.rename_group(&id, "").is_err());
+        doc.rename(&id, " Warm  mix ").unwrap();
+        assert!(doc.rename(&id, "").is_err());
         assert_eq!(doc.graph.group(&id).unwrap().name, "Warm mix");
 
         doc.remove_port(&port(&inlet, "Warm color")).unwrap();

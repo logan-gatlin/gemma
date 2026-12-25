@@ -184,9 +184,10 @@ clamp now wrapped
 ## Look for faults
 
 ```terminal
+$ just website-engine
 $ bun docs/check.js
 ```
 
-This reads all pages and compares them with Gemma. It tells about a link that leads nowhere, an example that does not exist, and a name that Gemma has and no page explains.
+The first command builds the engine that the check works with. The second reads all pages and compares them with Gemma. It tells about a link that leads nowhere, an example that does not exist, and a name that Gemma has and no page explains.
 
 `just docs` does the same, and then draws every example with the real engine. A node that stops with an error is a fault.

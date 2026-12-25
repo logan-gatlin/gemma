@@ -43,7 +43,7 @@ A project gets a `package.json` with its first package.
 - `dependencies` names the packages that the project uses. `workspace:*` means that the package lies in the project itself.
 - `workspaces` says where such packages lie.
 
-Downloaded packages lie in the folder `node_modules`. It does not have to be sent along with a project. "Restore packages" downloads all of them again. Until then the nodes stand on the canvas and say what is missing: "Restore warm-colors#warmer in Packages to resume this node."
+Downloaded packages lie in the folder `node_modules`. It does not have to be sent along with a project. When you open a project without it, Gemma downloads the packages again. Until a package is there, its nodes stand on the canvas and say what is missing: "Restore warm-colors#warmer in Packages to resume this node." "Restore packages" tries once more, for example when there was no network.
 
 ## Make a package
 

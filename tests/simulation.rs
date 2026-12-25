@@ -421,6 +421,7 @@ async fn a_large_chain_runs_with_a_flat_stack() {
         g.nodes.push(Node {
             id: i.to_string(),
             kind: "pass".into(),
+            name: None,
             config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),
@@ -760,6 +761,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         g.nodes.push(Node {
             id: i.to_string(),
             kind: kind.into(),
+            name: None,
             config: Default::default(),
             pinned_inputs: Default::default(),
             input_groups: Default::default(),

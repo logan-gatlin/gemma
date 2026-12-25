@@ -34,7 +34,6 @@ struct Desk {
     placed: HashMap<String, Pos>,
     order: Vec<String>,
     closed: Vec<Socket>,
-    worn: HashMap<String, String>,
     film: Option<f64>,
     panel: Panel,
     note: Option<String>,
@@ -75,7 +74,6 @@ impl Desk {
             placed: HashMap::new(),
             order: vec![],
             closed: vec![],
-            worn: HashMap::new(),
             film: None,
             panel: Panel::default(),
             note: None,
@@ -93,7 +91,6 @@ impl Desk {
             placed: &self.placed,
             order: &self.order,
             closed: &self.closed,
-            worn: &self.worn,
             film: self.film,
             panel: &self.panel,
             moving: None,
@@ -144,7 +141,6 @@ impl Desk {
                 placed: &mut self.placed,
                 order: &mut self.order,
                 closed: &mut self.closed,
-                worn: &mut self.worn,
                 film: &mut self.film,
                 panel: &mut self.panel,
             };
@@ -355,6 +351,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
         scrub: None,
     });
     press!(wire([&one, "value"], [&two, "a"]));
+    press!(Edit::Rename("mix-3".into(), "Dusk".into()));
     press!(Edit::OpenInput(port("mix-3", "color")));
     press!(Edit::SimulationHz(250));
     press!(Edit::Plug(
@@ -371,7 +368,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
         vec![]
     ));
     let group = desk.worker.snapshot.graph.groups[0].clone();
-    press!(Edit::RenameGroup(group.id.clone(), "Sum".into()));
+    press!(Edit::Rename(group.id.clone(), "Sum".into()));
     press!(Edit::AddPort(group.inlet()));
     let new = desk.worker.snapshot.graph.groups[0].inputs.last().unwrap();
     let new = port(&group.inlet(), new);

@@ -733,7 +733,13 @@ impl Editor {
             ("g", _) if command && key.modifiers.shift => self.ungroup_selection(),
             ("g", _) if command => self.group_selection(),
             ("enter" | "return", Some(id)) if first && !command => self.enter_group(&id, view),
-            ("f2", Some(id)) if !command => self.begin_rename(&id),
+            ("f2", _) if !command => {
+                let mut cards = self.selected.iter();
+                let (Some(id), None) = (cards.next().cloned(), cards.next()) else {
+                    return false;
+                };
+                self.begin_rename(&id);
+            }
             _ => return false,
         }
         true
@@ -795,8 +801,7 @@ impl Editor {
     }
 
     pub(super) fn begin_rename(&mut self, id: &str) {
-        let name = self.worker.snapshot.graph.group(id);
-        self.enter_name(id, "", name.map(|group| group.name.clone()));
+        self.enter_name(id, "", self.worker.thing(id));
     }
 
     pub(super) fn begin_port_name(&mut self, port: &Endpoint) {

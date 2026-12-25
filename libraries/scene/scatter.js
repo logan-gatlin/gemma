@@ -1,11 +1,11 @@
 import { transforms } from "@gemma/core";
 import { bounds, dash, joined, outline } from "@gemma/graphics";
+import { memo } from "@gemma/graphics/drawing.js";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { numbersOf, originOf } from "./moved.js";
 import { facing } from "./recipe.js";
 import { sections } from "./solids.js";
-import { once } from "./surface.js";
 import { fitting } from "./trace.js";
 
 const { ceil, hypot, max, sqrt } = Math, curved = 16;
@@ -15,11 +15,11 @@ function drawn(path, stroke) {
   const [left, bottom, right, top] = bounds(path) ?? [0, 0, 0, 0];
   return outline(dash(path, stroke.dash, stroke.offset), stroke, 1e-3 * (max(right - left, top - bottom) + stroke.width));
 }
-export const areasOf = once(guide => !guide.layers ? [closed(guide)] : guide.layers.flatMap(({ path, fill, stroke }) =>
+export const areasOf = memo(guide => !guide.layers ? [closed(guide)] : guide.layers.flatMap(({ path, fill, stroke }) =>
   fill ? [closed(joined(path))] : stroke?.width > 0 ? [drawn(joined(path), stroke)] : []));
 
 const readOf = column => column.desk ? column.read() : column;
-export const solidsOf = once(guide => guide.layers || guide.contours ? null : [guide].flat()
+export const solidsOf = memo(guide => guide.layers || guide.contours ? null : [guide].flat()
   .map(thing => ({ mesh: thing.geometry ?? thing, placement: thing.placement && transforms.solid(thing.placement) })).filter(({ mesh }) => mesh.vertices));
 
 function gathered(solids, name, meshOf = mesh => mesh) {
@@ -37,12 +37,12 @@ function gathered(solids, name, meshOf = mesh => mesh) {
   return all;
 }
 
-const cornersOf = once(guide => solidsOf(guide) ? readOf(gathered(solidsOf(guide), "position", originOf)) : Float64Array.from(areasOf(guide).flatMap(path => {
+const cornersOf = memo(guide => solidsOf(guide) ? readOf(gathered(solidsOf(guide), "position", originOf)) : Float64Array.from(areasOf(guide).flatMap(path => {
   const { x, y, caps } = sections(path, curved);
   return caps.flatMap(({ triangles }) => Array.from(triangles, point => [x[point], y[point], 0]).flat());
 })));
 
-const sumsOf = once(corners => {
+const sumsOf = memo(corners => {
   const sums = new Float64Array(corners.length / 9);
   let sum = 0;
   for (let i = 0, k = 0; i < sums.length; i++, k += 9) {
