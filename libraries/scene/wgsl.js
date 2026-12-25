@@ -2,12 +2,26 @@ import { light } from "@gemma/core";
 import { lighting, shadowing, stages } from "./lighting.js";
 import { breadth } from "./dots.js";
 import { lining } from "./line-code.js";
-import { real } from "./on-card.js";
+import { real, row, threeOf } from "./on-card.js";
 import { finest, marks } from "./things.js";
 
 const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
-const placing = (least, fine) => `
+const past = `@group(1) @binding(3) var<storage, read> gemmaPast: array<f32>;
+@group(1) @binding(4) var<storage, read> gemmaFrom: array<f32>;
+fn gemmaShifted(way: mat3x3f, now: vec3f, was: vec3f, copy: u32) -> vec4f {
+  let from_ = gemmaFrom[copy];
+  if (from_ < 0) { return vec4f(0); }
+  let k = ${row}u * u32(from_);
+  return vec4f(way * (mat3x3f(${[0, 4, 8].map(at => threeOf("gemmaPast", `k + ${at}u`)).join(", ")}) * was + ${threeOf("gemmaPast", "k + 12u")} - now), 1);
+}
+fn gemmaDrifted(way: mat3x3f, now: vec3f, copy: u32) -> vec4f {
+  let from_ = gemmaFrom[copy];
+  if (from_ < 0) { return vec4f(0); }
+  return vec4f(way * (${threeOf("gemmaPast", "3u * u32(from_)")} - now), 1);
+}`;
+
+const placing = (least, fine, shifts = false) => `
 struct GemmaView {
   matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32,
 }
@@ -33,11 +47,12 @@ struct GemmaPoint {
   @location(6) @interpolate(flat) face: u32,
   @location(7) @interpolate(flat) hidden: u32,
   @location(8) @interpolate(flat) radius: f32,
-  @location(9) @interpolate(flat) copy: u32,
+  @location(9) @interpolate(flat) copy: u32,${shifts ? "\n  @location(10) shift: vec4f," : ""}
 }
 struct GemmaForm {
   position: vec3f, normal: vec3f, toEye: vec3f, core: vec3f, radius: f32, small: f32, depth: f32, ways: mat4x3f, color: vec4f, uv: vec2f, at: vec2f, face: u32, thing: u32,
 }
+${shifts ? past : ""}
 fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) != 0u; }
 @vertex fn gemmaPlace(@builtin(instance_index) index: u32, @location(0) position: vec3f, @location(1) normal: vec3f, @location(2) uv: vec2f,
     @location(3) face: f32, @location(4) color: vec4f, @location(5) thing: u32) -> GemmaPoint {
@@ -54,7 +69,7 @@ fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) 
   let nearest = dot(axes * t.middle + origin, gemmaView.forward) - dot(abs(gemmaView.forward * axes), t.reach);
   let closed = gemmaMarked(t, ${marks.closed}u) && nearest >= gemmaView.near;
   return GemmaPoint(gemmaView.matrix * vec4f(p, 1), p, n / max(length(n), 1e-30), uv, vec4f(paint, t.tint.a * spot.opacity * saturate(color.a)),
-    uv, thing, u32(face), select(0u, select(1u, 2u, dot(axes[0], sides[0]) < 0.0), closed), 0.0, copy);
+    uv, thing, u32(face), select(0u, select(1u, 2u, dot(axes[0], sides[0]) < 0.0), closed), 0.0, copy${shifts ? ", gemmaShifted(way, mat3x3f(spot.x, spot.y, spot.z) * position + spot.origin, normal, copy)" : ""});
 }
 fn gemmaPixel(p: vec3f) -> f32 {
   let m = gemmaView.matrix;
@@ -81,7 +96,7 @@ ${real}
   let paint = min(vec3f(1), t.tint.rgb * linearRGB(max(vec3f(0), color.rgb)));
   let there = own > 0.0 && gemmaReal(spot);
   return GemmaPoint(select(vec4f(0, 0, 2, 1), gemmaView.matrix * vec4f(p, 1), there), p, select(-gemmaView.forward, side, !gemmaMarked(t, ${marks.art}u)), uv, vec4f(paint, t.tint.a * color.a),
-    uv, thing, 0u, select(0u, ${tiny}u, fine), 0.5 * own, copy);
+    uv, thing, 0u, select(0u, ${tiny}u, fine), 0.5 * own, copy${shifts ? ", gemmaDrifted(mat3x3f(t.x, t.y, t.z), spot, copy)" : ""});
 }
 fn gemmaIs(p: GemmaPoint, mark: u32) -> bool { return gemmaMarked(gemmaThings[p.thing], mark); }
 fn gemmaBall(p: GemmaPoint) -> bool { return p.radius > 0.0 && !gemmaIs(p, ${marks.art}u); }
@@ -150,6 +165,15 @@ struct GemmaDeep { @location(0) depth: vec4f, @location(1) id: vec4f, @builtin(f
   if (!gemmaCovers(l.pixel, l.ends, l.radii, 0.0) || form.color.a < ${whole} || z > 1.0) { discard; }
   let told = gemmaMeasured(form.depth, l.thing);
   return GemmaDeep(told.depth, told.id, z);
+}`;
+
+export const shifting = `diagnostic(off, derivative_uniformity);
+${light.wgsl}
+${placing("1.4143", "0.0", true)}
+@fragment fn gemmaShift(p: GemmaPoint) -> @location(0) vec4f { return p.shift; }
+@fragment fn gemmaShiftCut(p: GemmaPoint) -> @location(0) vec4f {
+  if (!gemmaSolid(p)) { discard; }
+  return p.shift;
 }`;
 
 export const picking = `diagnostic(off, derivative_uniformity);

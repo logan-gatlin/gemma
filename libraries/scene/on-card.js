@@ -1,9 +1,8 @@
 import { computeColumns } from "@gemma/graphics/pass.js";
-import { row } from "./recipe.js";
 
 const { ceil } = Math, none = new Float32Array(4);
 
-export const group = 256;
+export const group = 256, row = 20;
 export const real = "fn gemmaReal(v: vec3f) -> bool { return all((bitcast<vec3u>(v) & vec3u(0x7f800000u)) != vec3u(0x7f800000u)); }";
 export const look = "fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, vec2f(uv.x, 1 - uv.y), 0.0); }";
 export const threeOf = (name, at) => `vec3f(${name}[${at}], ${name}[${at} + 1u], ${name}[${at} + 2u])`;
@@ -18,8 +17,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   if (i >= u32(settings.count)) { return; }
 ${body}
 }`;
-const steps = (names, tables, columns, body) => `${settings(["count", ...names])}
+const steps = (names, tables, columns, body, also = "") => `${settings(["count", ...names])}
 ${bindings(tables, columns)}
+${also}
 ${each(body)}`;
 const run = (code, count, given, tables, columns) => computeColumns({
   code, groups: ceil(count / group), numbers: Float32Array.of(count, ...given), tables: tables.map(data => data ?? none), columns,
@@ -54,6 +54,51 @@ const placing = steps(["each", "sized", "painted"], ["positions", "sizes", "pain
   opacity[i] = paint.a * ${spot(3)};`);
 export const pointsOnCard = ({ position, sizes, paints, count: own }, spots, count) => run(placing, count, [own, Number(!!sizes), Number(!!paints)], [position, sizes, paints, spots],
   { position: 3 * count, scale: count, color: 4 * count, opacity: count });
+
+const laying = steps(["scaled", "turned", "painted", "fading", "a", "b", "c"], ["position", "rotation", "scale", "color", "opacity"], ["spots"], `  let k = ${row}u * i;
+  for (var n = 0u; n < ${row}u; n++) { spots[k + n] = 0.0; }
+  let at = ${threeOf("position", "3u * i")};
+  if (!gemmaReal(at)) { return; }
+  var size = vec3f(1);
+  if (settings.scaled == 1) { size = or(vec3f(scale[i]), size); }
+  if (settings.scaled == 3) { size = or(${threeOf("scale", "3u * i")}, size); }
+  var turn = vec3f(0);
+  if (settings.turned > 0) { turn = or(${threeOf("rotation", "3u * i")}, turn); }
+  let c = cos(radians(turn - 360 * round(turn / 360)));
+  let s = sin(radians(turn - 360 * round(turn / 360)));
+  let ways = mat3x3f(vec3f(c.z * c.y, s.z * c.y, -s.y) * size.x, vec3f(c.z * s.y * s.x - s.z * c.x, s.z * s.y * s.x + c.z * c.x, c.y * s.x) * size.y,
+    vec3f(c.z * s.y * c.x + s.z * s.x, s.z * s.y * c.x - c.z * s.x, c.y * c.x) * size.z);
+  let origin = at - ways * vec3f(settings.a, settings.b, settings.c);
+  for (var n = 0u; n < 3u; n++) {
+    for (var m = 0u; m < 3u; m++) { spots[k + 4u * m + n] = ways[m][n]; }
+    spots[k + 12u + n] = origin[n];
+  }
+  spots[k + 3u] = 1.0;
+  if (settings.fading > 0 && opacity[i] < 1) { spots[k + 3u] = max(0.0, opacity[i]); }
+  if (settings.painted > 0 && color[4u * i + 3u] > 0) {
+    for (var n = 0u; n < 3u; n++) { spots[k + 16u + n] = color[4u * i + n]; }
+    spots[k + 19u] = min(1.0, color[4u * i + 3u]);
+  }`, `${real}
+fn or(v: vec3f, other: vec3f) -> vec3f { return select(other, v, gemmaReal(v)); }`);
+export const spotsOnCard = ({ position, rotation, scale, color, opacity }, count, hold) => run(laying, count,
+  [scale ? scale.length / count : 0, Number(!!rotation), Number(!!color), Number(!!opacity), ...hold], [position, rotation, scale, color, opacity], { spots: row * count }).spots;
+
+const joining = steps(["each", "b", "c"], ["outer", "inner"], ["spots"], `  let each = u32(settings.each);
+  let o = ${row}u * (i / each);
+  let n = ${row}u * (i % each);
+  let k = ${row}u * i;
+  let ways = mat3x3f(${[0, 4, 8].map(at => threeOf("outer", `o + ${at}u`)).join(", ")});
+  for (var m = 0u; m < 16u; m += 4u) {
+    let way = ways * vec3f(inner[n + m], inner[n + m + 1u], inner[n + m + 2u]);
+    for (var c = 0u; c < 3u; c++) { spots[k + m + c] = way[c] + select(0.0, outer[o + 12u + c], m == 12u); }
+  }
+  for (var m = 3u; m < 16u; m += 4u) { spots[k + m] = 0.0; }
+  spots[k + 3u] = outer[o + 3u] * inner[n + 3u];
+  let over = outer[o + 19u];
+  let all = over + inner[n + 19u] * (1 - over);
+  for (var c = 16u; c < 19u; c++) { spots[k + c] = mix(inner[n + c], outer[o + c], select(0.0, over / all, all > 0)); }
+  spots[k + 19u] = all;`);
+export const joinedOnCard = (outer, inner) => run(joining, outer.length * inner.length / row / row, [inner.length / row, 0, 0], [outer, inner], { spots: outer.length * inner.length / row }).spots;
 
 const linking = steps(["each", "points", "fading"], ["starts", "ends", "fades"], ["one", "two", "three"], `  let own = i % u32(settings.each);
   let link = vec2f(starts[own], ends[own]);

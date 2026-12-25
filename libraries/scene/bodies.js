@@ -4,7 +4,8 @@ import { copiesAt, geometryOf, isMesh, recipeOf } from "./copies.js";
 import { breadth, onlyDots } from "./dots.js";
 import { numbersOf } from "./moved.js";
 import { anglesOf, placesOf, rowsAt, seatsOf, whole, withoutGaps } from "./places.js";
-import { product, row, rowOf, rowsOf, still, transformAt } from "./recipe.js";
+import { row } from "./on-card.js";
+import { product, rowOf, rowsOf, still, transformAt } from "./recipe.js";
 import { listOf } from "./shapes.js";
 
 const { hypot } = Math, most = 10_000;
@@ -22,9 +23,9 @@ const formOf = memo(geometry => ({
 }));
 
 function tablesOf(thing) {
-  const geometry = geometryOf(thing), { base, places } = recipeOf(geometry) ?? { base: geometry, places: [] };
+  const geometry = geometryOf(thing), recipe = recipeOf(geometry), base = recipe?.base ?? geometry;
   const own = isMesh(base) ? [[base, ["position"]]] : base.links ? [[placesOf(base.points), ["position"]], [base.links, ["from", "to"]]] : [[placesOf(base), Object.keys(whole)]];
-  return [...own, ...places.filter(({ points }) => points).map(table => [placesOf(table), Object.keys(whole)])];
+  return [...own, ...recipe?.onCard ? [[recipe.laid.table, ["spots"]]] : []];
 }
 const lent = memo(things => listOf(things).filter(Boolean).flatMap(tablesOf).flatMap(([table, names]) => names.map(name => columnOf(table, name))).filter(column => column.desk));
 export function onCard(things) {
@@ -37,7 +38,7 @@ const idsOf = ({ points } = {}) => points?.id === "number";
 const empty = { rows: [], count: 0, length: 1 };
 const partOf = memo(thing => {
   const geometry = geometryOf(thing), recipe = recipeOf(geometry), dots = !isMesh(geometry) && !geometry.links, named = dots ? withoutGaps(geometry) : recipe?.places[0];
-  const own = dots ? rowsOf(placesOf(named), [0, 0, 0]) : recipe?.rows ?? still, rows = thing.placement ? product(rowOf(thing.placement), own) : own;
+  const own = dots ? rowsOf(placesOf(named), [0, 0, 0]) : recipe?.laid.rows ?? still, rows = thing.placement ? product(rowOf(thing.placement), own) : own;
   const base = recipe?.base ?? geometry, count = rows.length / row;
   return {
     rows, dots, copied: !!recipe, count, length: dots ? geometry.length : count, seats: dots ? seatsOf(geometry) : null,

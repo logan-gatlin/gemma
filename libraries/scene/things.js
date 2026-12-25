@@ -2,7 +2,6 @@ import { clamp, light, transforms, vectors } from "@gemma/core";
 import { boxOf, isMesh, recipeOf } from "./copies.js";
 import { dotsOf } from "./dots.js";
 import { linesOf } from "./lines.js";
-import { spanOf } from "./recipe.js";
 import { guessOf, isClosed, isFaint, surfaceOf } from "./surface.js";
 
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
@@ -28,10 +27,10 @@ function bodyOf(geometry, last) {
     const { count, box, ...made } = dotsOf(geometry);
     return { ...round, ...made, copies: count, whole: box, box };
   }
-  const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.drawn, guess = base.vertices ? guessOf(base, last && baseOf(last)) : null;
+  const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = base.vertices ? guessOf(base, last && baseOf(last)) : null;
   return {
     ...surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, copies: recipe?.count ?? 1, guessed: !!guess,
-    whole: guess && recipe ? spanOf(guess, recipe.rows) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
+    whole: guess && recipe ? recipe.laid.span(guess) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
     faint: !!drawn?.faint || isFaint(base), clear: !!drawn?.clear, closed: () => isClosed(base),
   };
 }

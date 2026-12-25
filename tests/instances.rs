@@ -35,6 +35,7 @@ async fn probe(kind: &str, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
         import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.js";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
+        import {{ columnOf, computeColumns }} from "{ROOT}/libraries/graphics/pass.js";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
@@ -688,6 +689,42 @@ async fn copies_of_copies_are_like_copies_of_one_mesh() {
         const table = types.createPoints(kinds, Object.fromEntries(Object.keys(kinds).map(key => [key, more.flatMap(place => place[key])])));
         const [listed, tabled] = [more, table].map(elements => columns(spread({ original: solid(), elements, held: "Base" })));
         for (const key in listed) expect(near(listed[key], tabled[key], 0), key);
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn places_on_the_card_get_their_copies_there_without_being_read() {
+    if !graphics() {
+        return;
+    }
+    probe(
+        "", r#"
+        const code = `@group(0) @binding(1) var<storage, read> given: array<f32>;
+            @group(0) @binding(2) var<storage, read_write> position: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = given[id.x]; }`;
+        const kinds = { position: types.vector(3), rotation: types.vector(3), scale: types.vector(3), color: types.vector(4), opacity: types.number() };
+        const places = (count, onCard) => {
+            const some = Array.from({ length: count }, (_, i) => ({
+                position: [i, 1 - i, 3 * i], rotation: [400 * i, 31, -90], scale: [1, i % 2 ? -1.5 : 0.5, 2], color: [i / 5, 0.5, 1, (i + 1) / 5], opacity: 1 - i / 9,
+            }));
+            const given = Object.fromEntries(Object.keys(kinds).map(key => [key, some.flatMap(place => place[key])]));
+            const { position } = computeColumns({ code, groups: 1, tables: [Float32Array.from(given.position)], columns: { position: 3 * count } });
+            const box = [0, 1, 2].map(k => [min, max].map(end => end(...some.map(({ position }) => position[k]))));
+            return types.createPoints(kinds, onCard ? { ...given, position } : given, count, { box });
+        };
+        const placement = transforms.from({ position: [1, 2, 3], rotation: [0, 40, 0], scale: [2, 1, 1] });
+        for (const [one, two] of [[true, null], [true, false], [false, true], [true, true]]) for (const held of ["Origin", "Base"]) {
+            const [there, here] = [true, false].map(onCard => {
+                const inner = two === null ? solid() : spread({ original: solid(), elements: places(3, two && onCard) });
+                return copies.geometryOf(spread({ original: { geometry: inner, placement }, elements: places(5, one && onCard), held: two === null ? held : "Origin" }));
+            });
+            const [{ laid, places: [first] }, known] = [there, here].map(copies.recipeOf), wide = copies.boxOf(there);
+            expect(near(laid.rows, known.laid.rows, 1e-4), one, two, held);
+            expect(copies.boxOf(here).every(([low, high], k) => wide[k][0] <= low + 1e-4 && wide[k][1] >= high - 1e-4), one, two, held, wide);
+            expect(laid.onCard && !columnOf(first, "position").samples, one, two, held);
+        }
         "#,
     )
     .await;

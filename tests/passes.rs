@@ -102,6 +102,23 @@ const STAGE: &str = "
                 depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) };
         },
     };";
+const CROWD: &str = "
+    import { array } from '@gemma/core';
+    import { copied } from 'ROOT/libraries/scene/copies.js';
+    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
+    import { cameraShape, createCamera } from 'ROOT/libraries/scene/view.js';
+    const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
+    const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
+    let square;
+    export default {
+        everyTick: true, outputs: { camera: cameraShape, objects: array(objectShape), depthMap: texture(), objectMap: texture() },
+        execute({ tick }) {
+            square ??= createMesh({ position: vector(3), normal: vector(3) }, { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
+            const [id, across, seen] = tick % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
+            const places = createPoints({ position: vector(3), id: number() }, { position: across.flatMap(x => [x, 0, 0]), id }, 2);
+            return { camera, objects: [{ geometry: copied(square, places, 'Origin').copies }], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) };
+        },
+    };";
 const VIEW: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.js';
     const swapped = image => pass({ size: image, inputs: { image }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }' });
@@ -222,6 +239,7 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
         ("points", POINTS),
         ("torn", TORN),
         ("stage", STAGE),
+        ("crowd", CROWD),
         ("empty", EMPTY),
     ] {
         let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
@@ -540,12 +558,9 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
     );
 }
 
-#[tokio::test]
-async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
-    let Some(engine) = library(&["motion-map"]).await else {
-        return;
-    };
-    let nodes = json!([{"id": "stage", "kind": "stage"}, {"id": "motion", "kind": "motion-map"}]);
+async fn motion_of(stage: &str) -> Option<[MediaBuffer; 2]> {
+    let engine = library(&["motion-map"]).await?;
+    let nodes = json!([{"id": "stage", "kind": stage}, {"id": "motion", "kind": "motion-map"}]);
     let ports = ["camera", "objects", "depthMap", "objectMap"];
     let ends = ports.map(|port| (format!("stage:{port}"), format!("motion:{port}")));
     let mut live = engine
@@ -557,6 +572,14 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
     }
     live.refresh(&["motion".into()]).unwrap();
     let mut read = |port, format| live.read_buffer("motion", port, Some(format)).unwrap();
+    Some([read("motionMap", "rg32f"), read("seenBefore", "r32f")])
+}
+
+#[tokio::test]
+async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
+    let Some([motion, seen]) = motion_of("stage").await else {
+        return;
+    };
     let moved = [
         [0.; 2],
         [-1., 0.],
@@ -567,9 +590,20 @@ async fn a_motion_map_follows_objects_and_leaves_out_what_was_hidden() {
         [0.; 2],
         [0.; 2],
     ];
-    assert_eq!(read("motionMap", "rg32f"), MediaBuffer::F32(moved.concat()));
+    assert_eq!(motion, MediaBuffer::F32(moved.concat()));
     let known = vec![0., 1., 1., 0., 1., 1., 1., 0.];
-    assert_eq!(read("seenBefore", "r32f"), MediaBuffer::F32(known));
+    assert_eq!(seen, MediaBuffer::F32(known));
+}
+
+#[tokio::test]
+async fn a_motion_map_follows_each_copy_by_its_number() {
+    let Some([motion, seen]) = motion_of("crowd").await else {
+        return;
+    };
+    let (mut moved, mut known) = (vec![0.; 16], vec![0.; 8]);
+    (moved[10], known[5]) = (-1., 1.);
+    assert_eq!(motion, MediaBuffer::F32(moved));
+    assert_eq!(seen, MediaBuffer::F32(known));
 }
 
 #[tokio::test]

@@ -12,6 +12,7 @@ export default (api) => {
     #layered;
     #expired;
     #outlives;
+    #kept;
     constructor(make, size, samples = null, remote = null, outlives) {
       this.#make = make;
       this.#outlives = outlives;
@@ -23,7 +24,7 @@ export default (api) => {
     get layered() {
       return this.#layered ??= !this.#outlives && !!this.#maker?.raw.some(value => !pictures.isPlain(value));
     }
-    get origin() { return this.#maker?.raw; }
+    get origin() { return this.#kept ?? this.#maker?.raw; }
     #run(work) {
       const frame = this.#maker, maker = graph.live.plan.get(frame?.id), expired = this.#expired ?? (this.#outlives ? null : maker?.timeout?.error);
       if (expired) throw new Retold(expired);
@@ -57,7 +58,8 @@ export default (api) => {
         return;
       }
       if (this.#outlives) {
-        pictures.hold(this.#outlives(), true);
+        this.#kept = this.#outlives();
+        pictures.hold(this.#kept, true);
         this.#maker = null;
       }
       if (this.layered) this.read();

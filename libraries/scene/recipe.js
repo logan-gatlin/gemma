@@ -1,9 +1,9 @@
 import { mesh, number, readBuffer, transforms, vector, vectors } from "@gemma/core";
+import { row } from "./on-card.js";
 import { whole } from "./places.js";
 import { colorWidth } from "./surface.js";
 
 const { abs, floor, max, min, sqrt } = Math, { cross, dot, times } = vectors;
-export const row = 20;
 const mostTriangles = 1_000_000;
 export const added = { copy: number(), color: vector(4) };
 export const withCopies = attributes => mesh({ ...attributes, ...added });
@@ -88,39 +88,7 @@ export function facing({ x, y, z }) {
   return { mirrored, normal: mirrored ? ways.map(way => times(way, -1)) : ways };
 }
 
-export class Recipe {
-  #lay; #rows; #drawn;
-  constructor(base, each, count, lay, places = []) {
-    Object.assign(this, { base, each, count, places });
-    this.#lay = lay;
-  }
-  get rows() {
-    this.#rows ??= this.#lay();
-    this.#lay = null;
-    return this.#rows;
-  }
-  get drawn() {
-    if (this.#drawn) return this.#drawn;
-    const { rows } = this, spots = new Float32Array(new SharedArrayBuffer(4 * rows.length));
-    let faint = false, clear = true;
-    spots.set(rows);
-    for (let at = 3; at < rows.length; at += row) {
-      faint ||= rows[at] < 1;
-      clear &&= rows[at] < 1;
-    }
-    return this.#drawn = { spots, faint, clear };
-  }
-}
-
-export function recipeFor(original, inner, places, anchor, placement) {
-  const own = placement ? product(rowOf(placement), inner?.rows ?? still) : inner?.rows, each = inner?.count ?? 1;
-  return new Recipe(inner?.base ?? original, each, places.length * each, () => {
-    const rows = rowsOf(places, anchor());
-    return own ? product(rows, own) : rows;
-  }, [places, ...inner?.places ?? []]);
-}
-
-export function merged({ base, rows, each }) {
+export function merged({ base, laid: { rows }, each }) {
   const count = base.vertices, places = rows.length / row, total = count * places, columns = {};
   if (total > 3 * mostTriangles)
     throw `This needs the triangles of every copy, ${(total / 3).toLocaleString("en")} in all. At most ${mostTriangles.toLocaleString("en")} work.`;

@@ -102,8 +102,8 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
     }
     return views;
   }
-  const skinOf = async ({ images, spots, wires: given = Array(wires).fill(null) }) =>
-    group(kit.skin, [...await viewsOf(images), { buffer: spots ? stored(spots) : kit.still }, ...given.map(id => ({ buffer: id ? stored(id) : kit.ones }))]);
+  const skinOf = async ({ images, spots, wires: given = [] }) =>
+    group(kit.skin, [...await viewsOf(images), { buffer: spots ? stored(spots) : kit.still }, ...Array.from({ length: wires }, (_, i) => ({ buffer: given[i] ? stored(given[i]) : kit.ones }))]);
   const owns = [];
   for (const own of job.own)
     owns.push(group(kit.ownOf(own), [await numbers(batch, own.numbers), ...await viewsOf(own.images), ...own.lists.map(id => ({ buffer: stored(id) }))]));

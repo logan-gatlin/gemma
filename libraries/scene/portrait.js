@@ -1,14 +1,14 @@
-import { createPoints, number, vector, vectors } from "@gemma/core";
+import { vectors } from "@gemma/core";
 import { boxOf, geometryOf, isMesh, recipeOf, reachOf } from "./copies.js";
-import { breadth, dotsOf } from "./dots.js";
+import { breadth, dotsOf, dressed, told } from "./dots.js";
 import { linesOf } from "./lines.js";
+import { pointsOnCard } from "./on-card.js";
 import { front, light, orbit } from "./orbit.js";
 import { paint } from "./painting.js";
-import { row } from "./recipe.js";
 import { standard } from "./shapes.js";
 import { createCamera } from "./view.js";
 
-const { abs, exp, hypot, max, min, sqrt } = Math, { plus, times } = vectors;
+const { abs, exp, hypot, max, min } = Math, { plus, times } = vectors;
 export const width = 320, height = 276;
 export const calmed = (box, last, seconds) => !last ? box : box.map(([low, high], k) => {
   const [least, highest] = last[k], share = 1 - exp(-seconds);
@@ -25,29 +25,17 @@ export function frameOf(box, eye, { width, height, rim } = pane, closest = 0) {
   return { center, half, scale: Number.isFinite(scale) ? scale : 1 };
 }
 
-function widest({ base, rows }) {
-  let most = 0;
-  for (let at = 0; at < rows.length; at += row) for (let k = at; k < at + 12; k += 4)
-    most = max(most, rows[k] * rows[k] + rows[k + 1] * rows[k + 1] + rows[k + 2] * rows[k + 2]);
-  return sqrt(most) * hypot(...(boxOf(base) ?? []).map(([low, high]) => high - low));
-}
+const acrossOf = ({ base, laid }) => laid.sizes.longest * hypot(...(boxOf(base) ?? []).map(([low, high]) => high - low));
 
-function specks({ base, rows, count }, width) {
-  const middle = boxOf(base).map(([low, high]) => (low + high) / 2);
-  const position = new Float64Array(3 * count), color = new Float64Array(4 * count), opacity = new Float64Array(count);
-  const scale = new Float64Array(3 * count).fill(width / breadth);
-  for (let i = 0, at = 0; i < count; i++, at += row) {
-    opacity[i] = rows[at + 3];
-    for (let n = 0; n < 4; n++) color[4 * i + n] = rows[at + 16 + n];
-    for (let n = 0; n < 3; n++)
-      position[3 * i + n] = rows[at + n] * middle[0] + rows[at + 4 + n] * middle[1] + rows[at + 8 + n] * middle[2] + rows[at + 12 + n];
-  }
-  return createPoints({ position: vector(3), scale: vector(3), color: vector(4), opacity: number() }, { position, scale, color, opacity }, count);
+function specks({ base, laid, count }, width) {
+  const middle = boxOf(base).map(([low, high]) => (low + high) / 2), { spots, faint, clear } = laid.drawn;
+  const { position, color, opacity } = pointsOnCard({ position: Float32Array.from(middle), count: 1 }, spots, count), scale = new Float32Array(count).fill(width / breadth);
+  return dressed({ position, scale, color, opacity: told(opacity, { faint, clear }) }, count, { box: laid.span(middle.map(n => [n, n])) });
 }
 
 function seen(thing, scale) {
   const geometry = geometryOf(thing), recipe = isMesh(geometry) && recipeOf(geometry);
-  if (!recipe?.count || !(widest(recipe) * scale < least)) return thing;
+  if (!recipe?.count || !(acrossOf(recipe) * scale < least)) return thing;
   return { ...thing, geometry: specks(recipe, least / scale) };
 }
 

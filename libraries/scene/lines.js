@@ -18,8 +18,8 @@ export const linesOf = memo(({ points, links, width }) => {
   };
 });
 
-export function copiedLines({ points, links, width }, drawn, rows, count) {
+export function copiedLines({ points, links, width }, laid, count) {
   const known = names.filter(name => links.columns[name]), length = count * links.length;
   const columns = length ? linksOnCard(columnsOf(links), points.length, length) : { from: [], to: [], opacity: [] }, pick = make => Object.fromEntries(known.map(name => [name, make(name)]));
-  return { points: copiedDots(points, drawn, rows, count), links: createPoints(pick(() => number()), pick(name => columns[name]), length), width };
+  return { points: copiedDots(points, laid, count), links: createPoints(pick(() => number()), pick(name => columns[name]), length), width };
 }

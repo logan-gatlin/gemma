@@ -5,7 +5,9 @@ import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
 import { drawnAt, isFrames, placesOf, usable, withoutGaps } from "./places.js";
-import { added, merged, product, Recipe, recipeFor, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
+import { isOnCard, joined, Laid, placement, Recipe, recipeFor } from "./laid.js";
+import { row } from "./on-card.js";
+import { added, merged, transformAt, withCopies } from "./recipe.js";
 import { around, meshBox } from "./surface.js";
 
 const most = 1_000_000, mostDrawings = 10_000;
@@ -25,8 +27,8 @@ const flatBox = memo(drawing => {
   const box = bounds(drawing);
   return box && [[box[0], box[2]], [box[1], box[3]], [0, 0]];
 });
-const spanned = memo(recipe => spanOf(boxOf(recipe.base), recipe.rows));
-const snug = memo(recipe => spanOf(boxOf(recipe.base), recipe.rows, numbersOf(recipe.base, "position")));
+const spanned = memo(({ base, laid }) => laid.span(boxOf(base)));
+const snug = memo(({ base, laid }) => laid.span(boxOf(base), laid.onCard ? undefined : numbersOf(base, "position")));
 export function boxOf(original) {
   if (!isMesh(original)) return original.layers ? flatBox(original) : (original.links ? linesOf : dotsOf)(original).box;
   const recipe = recipeOf(original);
@@ -34,10 +36,10 @@ export function boxOf(original) {
 }
 
 function boxAt(thing, tight) {
-  const geometry = geometryOf(thing), recipe = recipeOf(geometry), { placement } = thing;
-  if (!placement) return tight && recipe ? snug(recipe) : boxOf(geometry);
-  const { base, rows } = recipe ?? { base: geometry, rows: still };
-  return spanOf(boxOf(base), product(rowOf(placement), rows), tight && isMesh(base) && base.vertices ? numbersOf(base, "position") : undefined);
+  const geometry = geometryOf(thing), recipe = recipeOf(geometry);
+  if (!thing.placement) return tight && recipe ? snug(recipe) : boxOf(geometry);
+  const { base, laid } = recipe ?? { base: geometry }, own = placement(thing.placement), all = laid ? joined(own, laid) : own;
+  return all.span(boxOf(base), tight && !all.onCard && isMesh(base) && base.vertices ? numbersOf(base, "position") : undefined);
 }
 export const reachOf = (things, tight = false) => around(things.map(thing => boxAt(thing, tight)));
 
@@ -50,7 +52,7 @@ function anchorOf(things, held) {
 }
 
 function flatCopies(original, places, held) {
-  const recipe = recipeFor(original, null, places, () => anchorOf([original], held)), { rows } = recipe, layers = [];
+  const recipe = recipeFor(original, null, places, () => anchorOf([original], held)), { rows } = recipe.laid, layers = [];
   for (let at = 0; at < rows.length; at += row)
     layers.push(...drawnAt(original, transformAt(rows, at), rows.slice(at + 16, at + row), rows[at + 3]));
   return { copies: { layers }, extent: spanned(recipe) };
@@ -62,7 +64,7 @@ function meshFrom(attributes, recipe, made = {}) {
     const columns = merged(recipe);
     made.broken = false;
     return columns;
-  }, recipe.base.vertices * recipe.count, { outlives: () => recipe.rows && [recipe.base] });
+  }, recipe.base.vertices * recipe.count, { outlives: () => recipe.held });
   recipes.set(copies, recipe);
   return copies;
 }
@@ -71,14 +73,13 @@ const meshCopies = (thing, places, anchor, made) => {
   return meshFrom(original.mesh, recipeFor(original, recipeOf(original), places, anchor, thing.placement), made);
 };
 export function copiesAt(copies, rows) {
-  const { base, each, count } = recipeOf(copies);
-  return meshFrom(copies.mesh, new Recipe(base, each, count, () => rows));
+  const { base, each, count, places } = recipeOf(copies);
+  return meshFrom(copies.mesh, new Recipe(base, each, count, () => new Laid(rows), places));
 }
 
 function tableCopies(thing, places, anchor) {
-  const geometry = geometryOf(thing), { placement } = thing;
-  const { drawn, count, rows } = recipeFor(geometry, null, places, anchor, placement);
-  return (geometry.links ? copiedLines : copiedDots)(geometry, drawn, rows, count);
+  const geometry = geometryOf(thing), { laid, count } = recipeFor(geometry, null, places, anchor, thing.placement);
+  return (geometry.links ? copiedLines : copiedDots)(geometry, laid, count);
 }
 
 function solidCopies(original, places, held) {
@@ -99,13 +100,14 @@ function solidCopies(original, places, held) {
   return Object.assign(made, { copies: Array.isArray(original) ? original.map(thing => thing && copy(thing)) : copy(original) });
 }
 
+const seated = table => usable(isOnCard(table) ? table : placesOf(table));
 const known = new WeakMap();
 export function copied(original, elements, held) {
   const own = known.get(original) ?? known.set(original, new WeakMap()).get(original), last = own.get(elements);
   if (last?.held === held && !last.broken) return last;
   const flat = !!original.layers;
   atMost(elements.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
-  const places = isFrames(elements) ? elements.filter(Boolean) : usable(placesOf(withoutGaps(elements)));
+  const places = isFrames(elements) ? elements.filter(Boolean) : seated(withoutGaps(elements));
   const made = Object.assign((flat ? flatCopies : solidCopies)(original, places, held), { held });
   own.set(elements, made);
   return made;
