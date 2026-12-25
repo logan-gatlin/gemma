@@ -208,7 +208,7 @@ impl Scrub {
         };
         let fine = fineness(off, shift);
         let pixels = self.pull.to(f64::from(way) / stretch, fine).pixels();
-        drag(&mut self.sent, "pixels", pixels * 4., fine, tell);
+        drag(&mut self.sent, "pixels", pixels, fine, tell);
     }
 }
 

@@ -65,8 +65,8 @@ export default {
     slide({ connected, inputs: values, from, dx, moved }) {
       if (keys.some(key => values[key] === null)) return {};
       const press = (from.x - room.x) / room.w, places = keys.map(key => part(values[key]));
-      const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1;
-      const inside = press > min(...places) && press < max(...places) && away[near] > min(0.06, abs(places[1] - places[0]) / 4);
+      const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1, long = abs(places[1] - places[0]);
+      const inside = long < 1 && press > min(...places) && press < max(...places) && away[near] > min(0.06, long / 4);
       const held = (inside ? keys : [keys[near]]).filter(key => !connected.includes(key)), ends = held.map(key => places[keys.indexOf(key)]);
       const step = way => max(-min(...ends), min(1 - max(...ends), way / room.w));
       return Object.fromEntries(held.map((key, i) => [key, moved(values[key], dx, way => pitch(ends[i] + step(way)))]));

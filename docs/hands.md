@@ -342,7 +342,7 @@ Runs an [`async execute`](background.md) once more, although nothing has changed
 
 Takes away one row of a [list of inputs](many-ports.md).
 
-### ui.sign(name, { top, height })
+### ui.sign(name, { top })
 
 The sign with a channel, as Transmitter and Receiver have it.
 

@@ -118,7 +118,8 @@ export default {
     return { value: result, duration: length };
   },
   actions: {
-    trim({ dx, moved, data: { key, cut, seconds, unit, of } }) {
+    trim({ dx, dy, moved, data: { key, cut, seconds, unit, of } }) {
+      if (!dx && !dy) return {};
       const least = seconds / of, limits = key === "start" ? { min: 0, max: cut.end - least } : { min: cut.start + least, max: seconds };
       return { trim: { ...cut, of, [key]: moved(cut[key], dx, unit, limits) } };
     },

@@ -98,7 +98,7 @@ const ui = (() => {
     flip: binding => ({ type: "flip", binding }),
     learn: (binding, wish = {}) => ({ type: "learn", binding, wish }),
     window: (binding, monitor) => ({ type: "window", binding, monitor }),
-    sign: (binding, { top = 0, height = 34 } = {}) => gp.div().absolute().left(0).right(0).top(top).height(height)
+    sign: (binding, { top = 0 } = {}) => gp.div().absolute().left(0).right(0).top(top).height(34)
       .cursor("pointer").onPress({ type: "channel", binding: named(binding) }),
     device: (binding, of = "sound") => ({ type: "device", binding, of }),
     file(binding, { filters = [] } = {}) {

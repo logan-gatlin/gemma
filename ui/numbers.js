@@ -17,10 +17,7 @@ function decimals(value) {
   return Math.max(0, (digits.split(".")[1] ?? "").length - power);
 }
 const sum = (a, b) => rounded(a + b, Math.max(decimals(a), decimals(b)));
-function scrubbed(initial, pixels, { step, integer }) {
-  const rate = step / (integer ? 8 : 4);
-  return sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
-}
+const scrubbed = (initial, pixels, step) => sum(initial, rounded(pixels * step, decimals(pixels) + decimals(step)));
 function placed(at, { min, max, step }, fine = 1) {
   const by = Number(((step ?? (max - min) / 1000) * fine).toPrecision(12));
   return sum(min, rounded(Math.round((max - min) * at / by) * by, decimals(by)));
@@ -56,7 +53,7 @@ function hand({ fine = 1, zoom = 1, from, dx, dy }) {
   }
   const turned = (degrees, near) => {
     const at = settled(degrees, 1, 45);
-    return at + 360 * Math.round((near - at) / 360);
+    return rounded(at + 360 * Math.round((near - at) / 360), decimals(at));
   };
   const taken = ([x, y], reach) => Math.hypot(from.x - x, from.y - y) > reach ? [from.x + dx, from.y + dy] : dx || dy ? [x + dx, y + dy] : null;
   return { settled, moved, turned, taken };
@@ -138,11 +135,12 @@ numberProfiles.duration = {
   least: value => value ? 0.001 : 0.01,
 };
 
+const plain = value => String(value).length > 16 && !Number.isInteger(value) ? Number(value.toPrecision(9)) : value;
 function formatNumber(profile = "default", value, options = {}) {
   if (!Number.isFinite(value)) return { text: "—", edit: "", unit: "" };
   const rules = numberProfiles[profile];
   if (!rules) throw TypeError("Unknown number format " + profile);
-  const { text, edit = text, unit = options.unit ?? "" } = rules.format(value, options);
+  const { text, edit = text, unit = options.unit ?? "" } = rules.format(plain(value), options);
   if ([text, edit, unit].some(token => typeof token !== "string"))
     throw TypeError("Expected text, edit and unit strings");
   return { text, edit, unit };

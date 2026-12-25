@@ -49,7 +49,7 @@ const colors = (() => {
       return share === null ? null : [...color.slice(0, 3), share];
     }
     const next = moved(begun && split(begun), event, part);
-    return next && [...join({ ...next, value: max(faint, next.value) }), ...color.slice(3)];
+    return next && [...join({ ...next, value: max(faint, next.value) }).map(n => Number(n.toPrecision(4))), ...color.slice(3)];
   }
   function turn(event) {
     const { start, data: { binding, part } } = event, color = turned(start[binding], event, part);
@@ -246,7 +246,7 @@ const colors = (() => {
   }
 
   function wheel(context, key, { color, code, action, type, wired }) {
-    const [round, strip] = mixing(color, part => ui.action(action, part), wired);
+    const [round, strip] = mixing(color, part => !!color && ui.action(action, part), wired);
     return gp.div().relative().size(width, side + gap + bar).child(place(round, 0, 0)).child(place(strip, side + gap, 0))
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   }

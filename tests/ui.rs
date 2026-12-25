@@ -1913,11 +1913,11 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
 async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     let mut engine = editor();
     engine.register("fields", r#"export default {
-      config:{level:1.2345678901234567,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789]},
+      config:{level:1.23456789012345,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789],sum:0.1+0.2},
       display:[
         ui.number("level"), ui.number("ratio",{format:"percentage"}),
         ui.number("time",{format:"duration"}), ui.number("count",{format:"integer",span:[0,50]}),
-        ui.number("big"), ui.number("tiny"), ui.number("items",{path:[0]})
+        ui.number("big"), ui.number("tiny"), ui.number("items",{path:[0]}), ui.number("sum")
       ]
     }"#).await.unwrap();
     let mut live = engine.live(&single("fields")).unwrap();
@@ -1930,6 +1930,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
         assert_eq!(figure(&w[i])[0], text);
     }
     assert_eq!(figure(&w[1]), ["29", "%", "29"]);
+    assert_eq!(figure(&w[7]), ["0.3", "", "0.3"]);
     for i in 0..shown.len() {
         let typed = &w[i]["root"]["edit"];
         let changed = live.ui_action("n", "$gemma.edit", typed).unwrap();

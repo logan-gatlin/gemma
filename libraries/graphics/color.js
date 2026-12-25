@@ -21,7 +21,8 @@ function alphaSwitch(on) {
 
 const parts = ["hue", "saturation", "brightness"];
 const mixed = (hue, saturation, brightness) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: clamp(saturation), value: clamp(brightness) });
-const settings = ({ hue, saturation, value }) => ({ hue: 360 * hue, saturation, brightness: value });
+const short = (n, places) => Number(n.toFixed(places));
+const settings = ({ hue, saturation, value }) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(value, 4) });
 
 export default {
   name: "Color",

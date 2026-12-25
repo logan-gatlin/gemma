@@ -136,7 +136,7 @@ Says that a node sends on a channel, `"transmits"`, or listens to one, `"receive
 
 The node gets a setting of the same name, which holds the `id` of the channel. It is `null` as long as no channel is chosen. Gemma adds it by itself and refuses a file that writes it into `config`.
 
-[`ui.sign`](hands.md#ui-sign-name-top-height) is the yellow sign on which one chooses the channel. The setting also decides about the ports of Lamp: as long as no channel is chosen, it has no input at all.
+[`ui.sign`](hands.md#ui-sign-name-top) is the yellow sign on which one chooses the channel. The setting also decides about the ports of Lamp: as long as no channel is chosen, it has no input at all.
 
 ## Variants
 

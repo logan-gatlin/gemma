@@ -124,7 +124,7 @@ function editedNumber({ config, start, binding, path, rules, text, at, pixels, r
   const typed = text?.trim();
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : at !== undefined ? placed(at, options, fine)
-    : room !== undefined ? drawn(held(start), pixels, { ...options, room, fine }, profile.least) : scrubbed(held(start), pixels, options);
+    : room !== undefined ? drawn(held(start), pixels, { ...options, room, fine }, profile.least) : scrubbed(held(start), pixels, rules.step);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return Math.min(max, Math.max(min, value));

@@ -86,9 +86,9 @@ export default {
       const { names, rows: lines } = start.table, to = clamp(data + Math.round(dy / pitch), 0, lines.length - 1);
       return { table: { names, rows: lines.toSpliced(data, 1).toSpliced(to, 0, lines[data]) }, top: clamp(place(config).top, to + 1 - rows, to) };
     },
-    column: ({ config: { table: { names, rows } }, data }) => ({ table: { names: names.toSpliced(data, 1), rows: rows.map(row => row.toSpliced(data, 1)) } }),
-    down: ({ start, dy, data }) => ({ top: clamp(Math.round(start.top + dy * (data + rows) / page), 0, data) }),
-    across: ({ start, dx, data }) => ({ left: clamp(Math.round(start.left + dx * (data + most) / inner), 0, data) }),
+    column: ({ config: { table: { names, rows } }, data }) => names.length < 2 ? {} : { table: { names: names.toSpliced(data, 1), rows: rows.map(row => row.toSpliced(data, 1)) } },
+    down: ({ start, dy, data }) => ({ top: clamp(Math.round(place(start).top + dy * (data + rows) / page), 0, data) }),
+    across: ({ start, dx, data }) => ({ left: clamp(Math.round(place(start).left + dx * (data + most) / inner), 0, data) }),
   },
   display({ config, open }) {
     const { table } = config, { names, rows: lines } = table, { down, across, top: first, left, shown } = place(config);

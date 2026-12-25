@@ -116,11 +116,11 @@ export default {
       const key = shown(start);
       return { selected: i, ...(hand.dx || hand.dy) && { [key]: moved(start[key], i, hand) } };
     },
-    add({ start, data: { at }, from, ...hand }) {
-      const key = shown(start), points = start[key], x = clamp(at + (from.x - bead) / room.w);
+    add({ start, data: { at }, from, settled, ...hand }) {
+      const key = shown(start), points = start[key], x = settled(clamp(at + (from.x - bead) / room.w), 0.001);
       if (points.some(([other]) => abs(other - x) < gap)) return {};
       const next = points.findIndex(([other]) => other > x), i = next < 0 ? points.length : next;
-      return { selected: i, [key]: moved(points.toSpliced(i, 0, [x, clamp(sample(points, x))]), i, hand) };
+      return { selected: i, [key]: moved(points.toSpliced(i, 0, [x, settled(clamp(sample(points, x)), 0.001)]), i, hand) };
     },
     remove({ config, data: { i } }) {
       const key = shown(config), { selected } = config;
