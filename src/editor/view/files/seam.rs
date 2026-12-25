@@ -1,5 +1,6 @@
-use super::*;
+use super::{takes::free, *};
 use crate::editor::{
+    disk::is_folder,
     files::{Operation, Outcome},
     projects::{self, home},
     stash::Refusal,
@@ -81,6 +82,11 @@ impl Editor {
                     });
                 }
                 Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
+                Request::Export { path, replace }
+                    if let Some(parcel) = self.browser.read(cx).parcel() =>
+                {
+                    self.send_parcel(parcel, path, replace, window, cx);
+                }
                 Request::Export { path, replace } => {
                     let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
                     self.save_order(path, replace, seconds, window, cx);
@@ -283,6 +289,25 @@ impl Editor {
                     Start::at(folder.to_owned(), names::name(&path))
                 };
                 self.browse_files(wish, start, window, cx);
+            }
+            Errand::Show => {
+                let Some(plan) = self.plan_parcel() else {
+                    return;
+                };
+                let wish = Wish {
+                    kind: "Exports".into(),
+                    ..wish
+                };
+                let start = move || {
+                    let known = projects::folders("Exports").into_iter();
+                    let mut known = known.chain(dirs::desktop_dir()).chain(dirs::home_dir());
+                    let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
+                    let name = free(&folder, &projects::title(&present), "");
+                    Start::at(folder, name)
+                };
+                self.browse_files(wish, start, window, cx);
+                self.browser
+                    .update(cx, |browser, cx| browser.weigh(plan, cx));
             }
             Errand::File | Errand::Folder | Errand::Target | Errand::Picture | Errand::Film => {}
         }
@@ -539,7 +564,11 @@ impl Editor {
             unsaved: self.unsaved(),
             blocked: None,
             refused: refused.map(str::to_owned),
-            film: self.shoot.as_ref().map(|shoot| shoot.name()),
+            film: self
+                .shoot
+                .as_ref()
+                .map(|shoot| shoot.name())
+                .or_else(|| self.ship.as_ref().map(|ship| ship.name())),
         };
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {

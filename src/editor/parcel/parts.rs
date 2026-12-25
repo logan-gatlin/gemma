@@ -3,7 +3,10 @@ use super::{
     files::{shown, walk},
 };
 use crate::{
-    editor::sources::{Sources, split},
+    editor::{
+        catalog::Library,
+        sources::{Sources, split},
+    },
     release::licenses,
 };
 use gemma_start::PROGRAM;
@@ -116,19 +119,18 @@ impl Packages {
     }
 }
 
-fn helpers(sources: &Sources, kinds: &BTreeSet<&str>) -> [bool; 3] {
-    let mut used = [false; 3];
-    let words = [&["openFilm"][..], &["openLive", "camera"], &["saver"]];
-    let texts = kinds.iter().flat_map(|kind| sources.whole(kind));
-    for text in texts {
-        for (used, words) in used.iter_mut().zip(words) {
-            *used |= words.iter().any(|word| text.contains(word));
-        }
-    }
-    used
+fn helpers(sources: &Sources, library: &Library, kinds: &BTreeSet<&str>) -> [bool; 3] {
+    let texts: Vec<_> = kinds.iter().flat_map(|kind| sources.whole(kind)).collect();
+    let calls = |name| texts.iter().any(|text| text.contains(name));
+    let nodes = || kinds.iter().filter_map(|kind| library.get(*kind));
+    [
+        calls("openFilm"),
+        calls("openLive") || nodes().any(|kind| kind.metadata.camera),
+        nodes().any(|kind| kind.metadata.saves),
+    ]
 }
 
-fn library(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io::Result<()> {
+fn shelf(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io::Result<()> {
     let take = |path: &Path| {
         let name = path.file_name().unwrap_or_default();
         let spare = [
@@ -163,7 +165,12 @@ fn library(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> 
     Ok(())
 }
 
-pub fn load(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::Result<()> {
+pub fn load(
+    hold: &mut Hold,
+    sources: &Sources,
+    library: &Library,
+    kinds: &BTreeSet<&str>,
+) -> io::Result<()> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["']@gemma/([\w-]+)"#).unwrap());
     let project = &sources.project;
     let libraries = project.libraries.clone();
@@ -198,7 +205,7 @@ pub fn load(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::R
         packages.follow(hold, &project.root, &base, &["dependencies"])?;
     }
     for short in &packages.shipped {
-        library(hold, &packages.libraries.join(short), short, kinds)?;
+        shelf(hold, &packages.libraries.join(short), short, kinds)?;
     }
     let around = packages.libraries.parent();
     if let Some(checkout) = around.filter(|dir| dir.join("src/bun.js").is_file()) {
@@ -227,7 +234,7 @@ pub fn load(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::R
     };
     program("gemma-engine")?;
     let foreign = !packages.placed.keys().all(|to| to.starts_with(MODULES));
-    let [film, live, save] = helpers(sources, kinds).map(|used| used || foreign);
+    let [film, live, save] = helpers(sources, library, kinds).map(|used| used || foreign);
     let film = if film { program("gemma-film")? } else { None };
     if live {
         program("gemma-live")?;

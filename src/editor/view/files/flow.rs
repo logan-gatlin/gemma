@@ -9,6 +9,7 @@ pub enum Command {
     Open,
     Save,
     SaveAs,
+    Export,
     Close,
     StartPage,
     NextTab,
@@ -22,7 +23,7 @@ impl Command {
         Self::Save,
         Self::SaveAs,
         Self::StartPage,
-        Self::NextTab,
+        Self::Export,
         Self::Close,
     ];
 
@@ -32,6 +33,7 @@ impl Command {
             Self::Open => "Open…",
             Self::Save => "Save",
             Self::SaveAs => "Save As…",
+            Self::Export => "Export…",
             Self::Close => "Close project",
             Self::StartPage => "Start page",
             Self::NextTab => "Next tab",
@@ -48,7 +50,7 @@ impl Command {
             Self::Close => "Ctrl+W",
             Self::StartPage => "Ctrl+T",
             Self::NextTab => "Ctrl+Tab",
-            Self::Again => "",
+            Self::Export | Self::Again => "",
         }
     }
 
@@ -94,22 +96,31 @@ pub enum Errand {
     Target,
     Picture,
     Film,
+    Show,
 }
 
 impl Errand {
     pub fn saves(self) -> bool {
-        matches!(self, Self::Save | Self::Target | Self::Picture | Self::Film)
+        matches!(self, Self::Save | Self::Target) || self.exports()
     }
 
     pub fn exports(self) -> bool {
-        matches!(self, Self::Picture | Self::Film)
+        matches!(self, Self::Picture | Self::Film | Self::Show)
     }
 
     pub fn ending(self) -> &'static str {
         match self {
             Self::Picture => "png",
             Self::Film => "mp4",
+            Self::Show => "",
             _ => "json",
+        }
+    }
+
+    pub fn suffix(self) -> String {
+        match self.ending() {
+            "" => String::new(),
+            ending => format!(".{ending}"),
         }
     }
 
@@ -117,7 +128,7 @@ impl Errand {
         let ending = self.ending();
         let given = path.extension();
         if given.is_none_or(|given| !given.eq_ignore_ascii_case(ending)) {
-            path.as_mut_os_string().push(format!(".{ending}"));
+            path.as_mut_os_string().push(self.suffix());
         }
         path
     }
@@ -294,13 +305,13 @@ impl Flow {
     pub fn begin(&mut self, command: Command) -> Next {
         let shell = match command {
             Command::New | Command::Open => !self.homeless,
-            Command::Save | Command::SaveAs => false,
+            Command::Save | Command::SaveAs | Command::Export => false,
             Command::Close | Command::StartPage | Command::NextTab | Command::Again => true,
         };
         if shell {
             return Next::Shell(command);
         }
-        let saves = matches!(command, Command::Save | Command::SaveAs);
+        let saves = matches!(command, Command::Save | Command::SaveAs | Command::Export);
         if self.busy() || self.homeless && saves {
             return Next::Nothing;
         }
@@ -355,6 +366,7 @@ impl Flow {
                 Next::Browse
             }
             Command::SaveAs => self.choose(Errand::Save),
+            Command::Export => self.choose(Errand::Show),
             command => Next::Shell(command),
         }
     }

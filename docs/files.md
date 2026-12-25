@@ -56,10 +56,10 @@ Gives the path of a folder for files that can be made or loaded again.
 
 ### downloads
 
-A field of the node, for one that downloads something large once and keeps it in its `cacheFolder`. It is a function that gives the list of the paths, whether the files are there yet or not.
+A field of the node, for one that downloads something large once and keeps it in its `cacheFolder`. It is a function that gives the list of the parts, each with its file and its size in bytes, whether the files are there yet or not.
 
 ```js
-downloads: () => [cacheFolder("maps", "europe.bin")],
+downloads: () => [{ file: cacheFolder("maps", "europe.bin"), size: 12_000_000 }],
 ```
 
 ## Write a file

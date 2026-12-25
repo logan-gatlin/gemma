@@ -2,6 +2,7 @@ mod files;
 mod parts;
 
 use super::{
+    catalog::Library,
     disk::{blank, plain},
     projects::title,
     sources::{Sources, split},
@@ -9,7 +10,8 @@ use super::{
     workspace::{Pick, Workspace},
 };
 use files::Files;
-use gemma_start::{Cargo, LIBRARY, PROJECT, Piece, pack};
+use gemma::{Download, Metadata};
+use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -66,6 +68,24 @@ pub struct Own {
 pub struct Goods {
     pub own: Vec<Own>,
     pub lacking: Vec<Lacking>,
+    pub later: Vec<Own>,
+}
+
+pub fn amount(size: u64) -> String {
+    let size = size as f64;
+    match size {
+        1e9.. => format!("{:.1} GB", size / 1e9),
+        1e7.. => format!("{:.0} MB", size / 1e6),
+        1e5.. => format!("{:.1} MB", size / 1e6),
+        _ => format!("{:.0} KB", (size / 1e3).ceil()),
+    }
+}
+
+impl Goods {
+    fn sort(&mut self) {
+        self.own
+            .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+    }
 }
 
 pub struct Parcel {
@@ -74,6 +94,7 @@ pub struct Parcel {
     pub size: u64,
     place: String,
     pieces: Vec<Piece>,
+    cached: Vec<String>,
 }
 
 fn place(name: &str, file: &Path) -> String {
@@ -86,10 +107,50 @@ fn place(name: &str, file: &Path) -> String {
     format!("{short}-{mark}")
 }
 
+#[derive(Default)]
+struct Lent {
+    seen: BTreeSet<PathBuf>,
+    names: Vec<String>,
+}
+
+fn lend(hold: &mut Hold, node: &Metadata, lent: &mut Lent) -> io::Result<[u64; 2]> {
+    let cache = dirs::cache_dir().map(|dir| dir.join("gemma"));
+    let inner = |path: &Path| {
+        path.strip_prefix(cache.as_ref()?)
+            .ok()?
+            .to_str()
+            .map(str::to_owned)
+    };
+    let [mut size, mut later] = [0; 2];
+    for Download { file, size: whole } in &node.downloads {
+        if !lent.seen.insert(file.clone()) {
+            continue;
+        }
+        let inner = inner(file).filter(|_| file.exists());
+        let Some(inner) = inner else {
+            later += whole;
+            continue;
+        };
+        let to = format!("{CACHE}/{inner}");
+        let mut put = |to, path| {
+            size += hold.file(to, path)?;
+            Ok(())
+        };
+        if file.is_dir() {
+            files::walk(file, &to, &|_| true, &mut put)?;
+        } else {
+            put(to, file.clone())?;
+        }
+        lent.names.push(inner);
+    }
+    Ok([size, later])
+}
+
 impl Parcel {
     pub fn plan(
         file: &Path,
         sources: &Sources,
+        library: &Library,
         mut workspace: Workspace,
         picks: &[Pick],
     ) -> Result<Self, String> {
@@ -104,7 +165,7 @@ impl Parcel {
         }
         files.settle(&mut workspace.graph.nodes);
         let fault = |error: io::Error| plain(error).to_string();
-        let goods = files.load(&mut hold).map_err(fault)?;
+        let mut goods = files.load(&mut hold).map_err(fault)?;
         workspace.project = None;
         workspace.brought.clear();
         let kinds = workspace.graph.nodes.iter().map(|node| &*node.kind);
@@ -117,7 +178,18 @@ impl Parcel {
                 hold.file(to, path.clone()).map_err(fault)?;
             }
         }
-        parts::load(&mut hold, sources, &kinds).map_err(fault)?;
+        parts::load(&mut hold, sources, library, &kinds).map_err(fault)?;
+        let mut lent = Lent::default();
+        for kind in kinds.iter().filter_map(|kind| library.get(*kind)) {
+            let [size, later] = lend(&mut hold, &kind.metadata, &mut lent).map_err(fault)?;
+            for (size, list) in [(size, &mut goods.own), (later, &mut goods.later)] {
+                if size > 0 {
+                    let name = kind.metadata.name.clone();
+                    list.push(Own { name, size });
+                }
+            }
+        }
+        goods.sort();
         let text = workspace.text()?;
         hold.text(hold.own("workspace.json"), text).map_err(fault)?;
         let pieces: Vec<_> = hold.pieces.into_values().collect();
@@ -128,7 +200,13 @@ impl Parcel {
             goods,
             size: size.map_err(fault)?,
             pieces,
+            cached: lent.names,
         })
+    }
+
+    pub fn rest(&self) -> u64 {
+        let own: u64 = self.goods.own.iter().map(|own| own.size).sum();
+        self.size.saturating_sub(own)
     }
 
     pub fn write(&self, to: &Path, tell: impl Fn(f32) -> bool) -> io::Result<u64> {
@@ -148,6 +226,7 @@ impl Parcel {
             names,
             made,
             &self.pieces,
+            &self.cached,
             fresh.as_file_mut(),
             tell,
         )

@@ -1,4 +1,5 @@
 mod folder;
+mod goods;
 mod places;
 
 use super::{
@@ -10,6 +11,7 @@ use super::{
 use crate::editor::{
     disk::apart,
     motion::{self, QUICK, Slide},
+    parcel::Parcel,
     project_preview::{bounded, contents, preview},
     projects,
     view::pictures::{Likeness, Picture, Pictures, developed, likeness, picture},
@@ -19,7 +21,7 @@ use futures::{StreamExt as _, channel::mpsc};
 use gpui::{ClickEvent, Focusable as _};
 use gpui_component::input::{self, InputEvent};
 use places::{Place, around};
-use std::{ffi::OsString, process::Stdio, time::SystemTime};
+use std::{ffi::OsString, process::Stdio, sync::Arc, time::SystemTime};
 
 const LENGTHS: [f64; 14] = [
     1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
@@ -107,6 +109,7 @@ pub(in crate::editor) struct Browser {
     shown: Vec<u32>,
     sieve: Sieve,
     marked: Option<OsString>,
+    goods: Option<Result<Arc<Parcel>, String>>,
     chosen: bool,
     waiting: bool,
     house: bool,
@@ -117,6 +120,7 @@ pub(in crate::editor) struct Browser {
     pictures: Pictures<Option<SystemTime>>,
     reading: Option<Task<()>>,
     finding: Option<Task<()>>,
+    weighing: Option<Task<()>>,
 }
 
 impl EventEmitter<BrowserEvent> for Browser {}
@@ -194,6 +198,7 @@ impl Browser {
             shown: vec![],
             sieve: Sieve::default(),
             marked: None,
+            goods: None,
             chosen: false,
             waiting: false,
             house: false,
@@ -204,6 +209,7 @@ impl Browser {
             pictures: Pictures::default(),
             reading: None,
             finding: None,
+            weighing: None,
         }
     }
 
@@ -215,6 +221,7 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         self.leave(PathBuf::new());
+        (self.goods, self.weighing) = (None, None);
         self.write("", window, cx);
         self.sieve.all = wish.errand == Errand::Folder;
         self.sieve.endings = wish.endings.clone();
@@ -237,6 +244,36 @@ impl Browser {
         cx.notify();
     }
 
+    pub(in crate::editor::view) fn weigh(
+        &mut self,
+        plan: impl FnOnce() -> Result<Parcel, String> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let plan = apart(plan);
+        self.weighing = Some(cx.spawn(async move |this, cx| {
+            let goods = plan.await;
+            let _ = this.update(cx, |this, cx| {
+                let goods =
+                    goods.unwrap_or_else(|| Err("Gemma could not read the project.".into()));
+                this.goods = Some(goods.map(Arc::new));
+                cx.notify();
+            });
+        }));
+    }
+
+    pub(in crate::editor::view) fn parcel(&self) -> Option<Arc<Parcel>> {
+        let goods = self.goods.as_ref()?.as_ref().ok();
+        goods.filter(|_| self.ships()).cloned()
+    }
+
+    fn ships(&self) -> bool {
+        self.wish.errand == Errand::Show
+    }
+
+    fn beside(&self) -> f32 {
+        if self.ships() { goods::WIDTH } else { 0. }
+    }
+
     fn saves(&self) -> bool {
         self.wish.errand.saves()
     }
@@ -253,6 +290,7 @@ impl Browser {
             Errand::Folder => "Choose folder",
             Errand::Picture => "Save picture",
             Errand::Film => "Save film",
+            Errand::Show => "Export",
         }
     }
 
@@ -260,7 +298,7 @@ impl Browser {
         if !self.saves() || !self.listing.whole || self.name.is_empty() {
             return None;
         }
-        let ending = format!(".{}", self.wish.errand.ending());
+        let ending = self.wish.errand.suffix();
         let stem = self.name.strip_suffix(&*ending);
         let file = match self.wish.errand {
             Errand::Target => self.name.clone(),
@@ -314,8 +352,8 @@ impl Browser {
     fn seeks(&self) -> bool {
         match self.wish.errand {
             Errand::Open | Errand::File => true,
-            Errand::Save | Errand::Target | Errand::Picture | Errand::Film => false,
             Errand::Folder => !self.sieve.query.is_empty(),
+            _ => false,
         }
     }
 
@@ -325,10 +363,12 @@ impl Browser {
         let query = if self.saves() { "" } else { text };
         self.sieve.query = query.to_lowercase();
         let ending = match self.wish.errand {
-            Errand::Target => Path::new(text).extension().and_then(|own| own.to_str()),
-            errand => Some(errand.ending()),
+            Errand::Target => {
+                let own = Path::new(text).extension().and_then(|own| own.to_str());
+                own.map_or_else(String::new, |own| format!(".{own}"))
+            }
+            errand => errand.suffix(),
         };
-        let ending = ending.map_or_else(String::new, |ending| format!(".{ending}"));
         let stem = self
             .saves()
             .then(|| text.strip_suffix(&*ending).unwrap_or(text).len());
@@ -573,7 +613,7 @@ impl Browser {
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.trouble.is_some() {
+        if self.trouble.is_some() || self.ships() && self.parcel().is_none() {
             return;
         }
         if !self.listing.whole {
@@ -662,10 +702,8 @@ impl Browser {
         if self.open.at(now) <= 0. && !stage.live {
             return false;
         }
-        if self
-            .wall
-            .fit(pos(PLACES, self.head_height() + TRAIL), stage.view)
-        {
+        let room = stage.view - gpui::size(px(self.beside()), px(0.));
+        if self.wall.fit(pos(PLACES, self.head_height() + TRAIL), room) {
             self.arrange();
         }
         let count = self.shown.len();
@@ -707,7 +745,7 @@ impl Browser {
             .absolute()
             .top(px(self.head_height() + TRAIL))
             .left(px(PLACES))
-            .right_0()
+            .right(px(self.beside()))
             .bottom_0()
             .overflow_hidden()
             .on_scroll(cx.listener(Self::wheel))
@@ -724,7 +762,7 @@ impl Browser {
                 )
             })
             .children(self.wall.bar(count).filter(|_| stage.live));
-        let room = f32::from(stage.view.width) - LEFT;
+        let room = f32::from(stage.view.width) - LEFT - self.beside();
         let sheet = div()
             .absolute()
             .inset_0()
@@ -734,6 +772,7 @@ impl Browser {
             .child(wall)
             .child(self.shelf(cx))
             .child(self.trail(room, width, cx))
+            .children(self.ships().then(|| self.goods()))
             .child(self.head(stage, state, cx));
         if !stage.live {
             return Some(sheet);
@@ -986,7 +1025,7 @@ impl Browser {
             .absolute()
             .top(px(self.head_height() + 12.))
             .left(px(LEFT - 8.))
-            .right(px(ADD_INSET))
+            .right(px(ADD_INSET + self.beside()))
             .gap(px(2.))
             .children(parts)
     }
@@ -1051,12 +1090,14 @@ impl Browser {
             this.chosen = false;
             this.submit(window, cx);
         };
+        let waits = self.ships() && self.parcel().is_none();
+        let word = if self.ships() { "Export" } else { "Save" };
         let done = match self.wish.errand {
             errand if errand.saves() => Some(match taken {
-                Some(Taken::Project) => dead_button("Save"),
+                Some(Taken::Project) => dead_button(word),
+                _ if self.name.is_empty() || waits => dead_button(word),
                 Some(Taken::File) => button("Replace…", YELLOW, cx, save),
-                None if self.name.is_empty() => dead_button("Save"),
-                None => button("Save", YELLOW, cx, save),
+                None => button(word, YELLOW, cx, save),
             }),
             Errand::Folder if self.trouble.is_none() => {
                 let name = names::trail(&self.folder, user_folder().as_deref()).pop();

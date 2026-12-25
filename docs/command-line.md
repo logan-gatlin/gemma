@@ -46,11 +46,13 @@ lantern 115.4 MB
 $ ./lantern
 ```
 
-`gemma pack` writes one file that can be started. It has the project in it, the nodes that the project uses, and Gemma itself. So it also runs on a Linux computer that has no Gemma. It shows the same as `gemma play`.
+`gemma pack` writes one file that can be started. It has the project in it, the nodes that the project uses, and Gemma itself. So it also runs on a Linux computer that has no Gemma. It shows the same as `gemma play`. In the editor, Export in the Project menu makes the same file.
 
-Two things come after `gemma pack`: the project and the new file. A file that is there already is written over.
+Two things come after `gemma pack`: the project and the new file. A file that is there already stays as it is. `--force` writes over it.
 
 The files in the folder of the project go along, and so do pictures, films and sounds from elsewhere that its nodes use. The command names each of them with its size. When one can't be found, it says which node needs it, and packs the rest.
+
+Some nodes download something large once, such as Track Hands. What this computer already has goes along. The command names the rest with its size, and the new program loads it at its first start.
 
 ## Save a picture
 

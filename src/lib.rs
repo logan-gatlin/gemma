@@ -29,8 +29,8 @@ pub use graph::{
     on_air,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata, Picture,
-    Prepared, Progress, Rehearsal, Verdict, ui_metrics,
+    CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata,
+    Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui};
 pub use shapes::*;

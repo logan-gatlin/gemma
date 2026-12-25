@@ -13,3 +13,4 @@ const SEAL: [u8; 8] = *b"GEMMA\0GO";
 pub const PROGRAM: &str = "gemma";
 pub const PROJECT: &str = "project";
 pub const LIBRARY: &str = "library";
+pub const CACHE: &str = "cache";

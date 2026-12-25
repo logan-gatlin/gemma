@@ -849,11 +849,17 @@ impl Editor {
             let known = display.is_none_or(|display| display.control(key).is_some());
             let room = room(coming.wide);
             let Some(face) = display.and_then(|display| display.face(key, room)) else {
-                let faulty = display.is_some_and(|display| display.error.is_some())
-                    || self.worker.previews.errors.contains_key(node);
-                if known && faulty {
-                    let name = self.plate_name(&coming.target);
-                    self.refuse(format!("The node of {name} has a mistake"));
+                let faulty = match display {
+                    Some(display) => display.error.is_some(),
+                    None => self.worker.previews.errors.contains_key(node),
+                };
+                if faulty {
+                    let snapshot = &self.worker.snapshot;
+                    let title = snapshot
+                        .node(node)
+                        .map(|node| self.worker.title(snapshot, node));
+                    let title = title.unwrap_or_default().to_owned();
+                    self.refuse(format!("{title} has a mistake"));
                 } else if known {
                     self.slab.coming.push(coming);
                 }

@@ -222,7 +222,7 @@ export default (api) => {
     if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     for (const [flag, value] of Object.entries({ remembers, everyTick, speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
-    if (!Array.isArray(downloaded) || !downloaded.every(path => typeof path === "string")) fail("downloads", "expected a function that gives the paths of what the node downloads");
+    if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
     if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
     if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
     if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
@@ -297,7 +297,9 @@ export default (api) => {
       remembers,
       connected: connect !== undefined,
       speaker,
-      downloads: downloaded,
+      saves,
+      camera: camera !== undefined,
+      downloads: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
       delay,
       config: saved,
       view,

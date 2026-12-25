@@ -24,7 +24,6 @@ use crate::editor::{
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
-    tabs,
 };
 use crate::release;
 use gpui::Keystroke;
@@ -261,7 +260,7 @@ impl Item {
             Self::Wireless(_) => (Art::Radio, YELLOW, 1),
             Self::Insert(_) => (Art::Insert, PINK, 7),
             Self::File(File::StartPage) => (Art::Home, SKY, 1),
-            Self::File(File::NextTab) => (Art::Tabs, VIOLET, 5),
+            Self::File(File::Export) => (Art::Export, VIOLET, 5),
             Self::File(File::Close) => (Art::Close, CREAM, 8),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
@@ -837,17 +836,21 @@ impl Editor {
     }
 
     fn project_choices(&self, own: bool, cx: &gpui::App) -> Vec<Choice> {
-        let bar = self.file_bar.read(cx);
+        let (bar, shows) = (self.file_bar.read(cx), self.is_a_show());
         let files = File::ALL.map(|file| {
             let name = file.name().trim_end_matches('…');
             let name = name.trim_end_matches(" project");
             let choice = Choice::new(Item::File(file), name);
             let able = match file {
-                File::NextTab => tabs::opened(cx).len() > 1,
                 File::StartPage | File::Close => true,
+                File::Export => shows && self.ship.is_none() && !bar.busy(),
                 _ => !bar.busy(),
             };
-            choice.keys(file.keys()).able(able)
+            let choice = choice.keys(file.keys()).able(able);
+            if file == File::Export && !shows {
+                return choice.under("Needs a panel or a Screen".into());
+            }
+            choice
         });
         let (name, folder) = bar.about();
         let rename = self.file().map(|path| {

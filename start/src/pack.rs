@@ -117,6 +117,7 @@ pub fn pack(
     [name, place]: [&str; 2],
     made: u64,
     pieces: &[Piece],
+    cached: &[String],
     out: &mut File,
     tell: impl Fn(f32) -> bool,
 ) -> io::Result<()> {
@@ -134,6 +135,7 @@ pub fn pack(
         name: name.into(),
         place: place.into(),
         made,
+        cached: cached.into(),
         files: vec![],
         links: vec![],
         chunks: vec![],

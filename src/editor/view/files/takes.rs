@@ -74,7 +74,7 @@ impl Editor {
             let known = projects::folders(kind).into_iter();
             let mut known = known.chain(usual).chain(dirs::home_dir());
             let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
-            let name = free(&folder, &projects::title(&project), errand.ending());
+            let name = free(&folder, &projects::title(&project), &errand.suffix());
             let start = Start::at(folder, name);
             let Some(feeds) = feeds else { return start };
             let feeds = feeds.recv_timeout(PATIENCE).ok().and_then(Result::ok);
@@ -90,10 +90,10 @@ impl Editor {
     }
 }
 
-fn free(folder: &Path, name: &str, ending: &str) -> String {
+pub(super) fn free(folder: &Path, name: &str, suffix: &str) -> String {
     let name = if name.is_empty() { "Untitled" } else { name };
     let names = (2..).map(|n| format!("{name} {n}"));
     let mut names = std::iter::once(name.to_owned()).chain(names);
-    let free = |name: &String| !folder.join(format!("{name}.{ending}")).exists();
+    let free = |name: &String| !folder.join(format!("{name}{suffix}")).exists();
     names.find(free).expect("endless names")
 }

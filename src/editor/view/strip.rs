@@ -260,7 +260,14 @@ impl Editor {
         });
         let busy = self.worker.managing();
         let busy = busy.then(|| word(None, "Working on packages".into()).cursor_default());
-        busy.into_iter().chain(words).collect()
+        let ships = self.ship.as_ref().map(|ship| {
+            let stop = cross(INK, cx, |this: &mut Self, _, cx| this.stop_ship(cx));
+            row()
+                .flex_none()
+                .child(word(None, ship.word()).cursor_default().pr(px(2.)))
+                .child(stop)
+        });
+        ships.into_iter().chain(busy).chain(words).collect()
     }
 
     fn trouble_panel(&self, cx: &mut Context<Self>) -> Option<Div> {

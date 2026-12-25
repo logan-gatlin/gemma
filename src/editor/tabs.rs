@@ -557,7 +557,7 @@ impl Tabs {
                 }
                 home.update(cx, |home, cx| home.command(command, window, cx));
             }
-            Command::Save | Command::SaveAs => {}
+            Command::Save | Command::SaveAs | Command::Export => {}
         }
     }
 

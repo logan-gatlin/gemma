@@ -1,4 +1,4 @@
-use crate::{CHUNK, PROGRAM, SEAL};
+use crate::{CACHE, CHUNK, PROGRAM, SEAL};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
@@ -21,6 +21,7 @@ pub struct Show {
     pub name: String,
     pub place: String,
     pub made: u64,
+    pub(crate) cached: Vec<String>,
     pub(crate) files: Vec<Entry>,
     pub(crate) links: Vec<(String, String)>,
     pub(crate) chunks: Vec<(u64, u64)>,
@@ -41,6 +42,18 @@ fn broken() -> Error {
 
 fn unlocked(program: &Path) -> bool {
     File::open(program).is_ok_and(|file| !matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
+fn share(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            share(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        return Ok(());
+    }
+    fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(drop))
 }
 
 impl Show {
@@ -149,6 +162,26 @@ impl Show {
         Ok(place)
     }
 
+    pub fn lend(&self, place: &Path, cache: &Path) -> io::Result<()> {
+        for inner in &self.cached {
+            let to = cache.join(inner);
+            let folder = to.parent().unwrap_or(cache);
+            if to.exists() {
+                continue;
+            }
+            fs::create_dir_all(folder)?;
+            let fresh = folder.join(format!("{STAGE}{}", process::id()));
+            share(&place.join(CACHE).join(inner), &fresh)?;
+            if let Err(error) = fs::rename(&fresh, &to) {
+                let _ = fs::remove_dir_all(&fresh);
+                if !to.exists() {
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn tidy(&self, shelf: &Path) {
         for entry in fs::read_dir(shelf).into_iter().flatten().flatten() {
             let (path, name) = (entry.path(), entry.file_name());
@@ -200,6 +233,8 @@ mod tests {
             piece("a/empty", Cargo::Text(vec![])),
             piece("b/noise", Cargo::File(top.join("noise"))),
             piece("b/link", Cargo::Link("../a/text".into())),
+            piece("cache/m/one/a", Cargo::Text(b"one".into())),
+            piece("cache/m/two", Cargo::Text(b"two".into())),
         ];
         let packed = |made| {
             let path = top.join(format!("show {made}"));
@@ -209,6 +244,7 @@ mod tests {
                 ["Night", "night"],
                 made,
                 &pieces,
+                &["m/one".into(), "m/two".into()],
                 &mut out,
                 |_| true,
             )
@@ -228,7 +264,15 @@ mod tests {
         fs::write(first.join("a/empty"), "same").unwrap();
         assert_eq!(settle(&old).unwrap(), first);
         assert_eq!(fs::read(first.join("a/empty")).unwrap(), b"same");
-        assert!(settle(&new).unwrap().exists());
+        let second = settle(&new).unwrap();
+        let cache = top.join("kept");
+        fs::create_dir_all(cache.join("m")).unwrap();
+        fs::write(cache.join("m/two"), "own").unwrap();
+        let show = Show::read(&File::open(&new).unwrap()).unwrap();
+        show.lend(&second, &cache).unwrap();
+        assert_eq!(fs::read(cache.join("m/one/a")).unwrap(), b"one");
+        assert_eq!(fs::read(cache.join("m/two")).unwrap(), b"own");
+        assert_eq!(fs::read_dir(cache.join("m")).unwrap().count(), 2);
 
         let whole = fs::read(&new).unwrap();
         fs::write(&new, &whole[..whole.len() - 1]).unwrap();

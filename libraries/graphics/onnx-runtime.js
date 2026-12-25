@@ -13,7 +13,7 @@ const runtime = {
   file: folder("onnxruntime-node-1.31.1.tgz"),
 };
 const library = folder("runtime", `1.31.1-${machine}`);
-export const paths = files => [library, ...files.map(({ file }) => file)];
+export const parts = files => [{ file: library, size: runtime.size }, ...files];
 
 export function missing(files) {
   if (!files.length) return [];

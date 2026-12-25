@@ -35,6 +35,7 @@ mod projects;
 mod pull;
 #[cfg(test)]
 mod samples;
+mod ship;
 mod shoot;
 mod sources;
 mod speaker;
@@ -433,6 +434,7 @@ pub struct Editor {
     film: Option<film::Film>,
     wanted: Option<shoot::Order>,
     shoot: Option<shoot::Shoot>,
+    ship: Option<ship::Ship>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
     hidden: bool,
@@ -640,6 +642,7 @@ impl Editor {
             film: None,
             wanted: None,
             shoot: None,
+            ship: None,
             album: Default::default(),
             faces: Default::default(),
             hidden: false,

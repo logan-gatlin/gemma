@@ -86,8 +86,17 @@ pub struct Metadata {
     pub remembers: bool,
     pub connected: bool,
     pub speaker: bool,
+    pub saves: bool,
+    pub camera: bool,
+    pub downloads: Vec<Download>,
     pub view: Vec<String>,
     pub window: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, Deserialize)]
+pub struct Download {
+    pub file: PathBuf,
+    pub size: u64,
 }
 
 impl Metadata {

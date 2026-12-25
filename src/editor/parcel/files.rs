@@ -314,10 +314,10 @@ impl Files {
             own.push(Own { name, size });
         }
         hold.text(hold.own("nodes/.keep"), "")?;
-        own.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
         Ok(Goods {
             own,
             lacking: self.lacking,
+            later: vec![],
         })
     }
 }

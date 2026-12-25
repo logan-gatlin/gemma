@@ -243,7 +243,7 @@ impl Export {
         if !self.replace
             && let Some(file) = files.iter().find(|file| file.exists())
         {
-            return Err(taken(file));
+            return Err(taken(file).into());
         }
         let folder = folder(&self.file)?;
         let stage = film.then(|| editor::stage(folder)).transpose()?;
@@ -394,14 +394,14 @@ impl Export {
         let file = self.shot(frame);
         let made = saving::develop(&picture, &file, Taken::replaced(self.replace));
         made.map(drop).map_err(|error| match error.kind() {
-            io::ErrorKind::AlreadyExists => taken(&file),
+            io::ErrorKind::AlreadyExists => taken(&file).into(),
             _ => error.into(),
         })
     }
 }
 
-fn taken(file: &Path) -> Failure {
-    format!("{} exists already. Use --force.", file.display()).into()
+pub fn taken(file: &Path) -> String {
+    format!("{} exists already. Use --force.", file.display())
 }
 
 #[cfg(test)]

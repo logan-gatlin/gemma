@@ -8,27 +8,25 @@ use std::{
     process::{Command, exit},
 };
 
-fn shows() -> Option<PathBuf> {
+fn cache() -> Option<PathBuf> {
     let named = |name| {
         let folder = env::var_os(name).map(PathBuf::from);
         folder.filter(|folder| folder.is_absolute())
     };
     let cache = named("XDG_CACHE_HOME").or_else(|| Some(named("HOME")?.join(".cache")));
-    Some(cache?.join("gemma/shows"))
+    Some(cache?.join("gemma"))
 }
 
 fn start(show: &Show, file: &File) -> io::Result<io::Error> {
-    let shows = shows().ok_or_else(|| io::Error::other("There is no home folder."))?;
-    let place = show.settle(file, &shows)?;
+    let cache = cache().ok_or_else(|| io::Error::other("There is no home folder."))?;
+    let place = show.settle(file, &cache.join("shows"))?;
+    show.lend(&place, &cache)?;
     let own = env::current_exe()?;
     let mut gemma = Command::new(place.join(PROGRAM));
     gemma.arg("play").arg(place.join(PROJECT).join(&show.name));
     gemma.env("GEMMA_LIBRARY", place.join(LIBRARY));
     gemma.env("GEMMA_SAVES", own.parent().unwrap_or(&own));
-    gemma.env(
-        "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
-        shows.with_file_name("bun"),
-    );
+    gemma.env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", cache.join("bun"));
     Ok(gemma.exec())
 }
 

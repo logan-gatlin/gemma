@@ -1,17 +1,17 @@
 use super::{Opened, open};
 use crate::editor::{
-    parcel::Parcel,
+    parcel::{Parcel, amount},
     release, remember,
     sources::Paths,
     workspace::{Revision, Workspace},
 };
+use crate::export::taken;
 use std::{error::Error, path::PathBuf};
 
-fn megabytes(size: u64) -> String {
-    format!("{:.1} MB", size as f64 / 1e6)
-}
-
-fn make(mut file: PathBuf, to: PathBuf) -> Result<(), Box<dyn Error>> {
+fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Error>> {
+    if !replace && to.exists() {
+        return Err(taken(&to).into());
+    }
     if file.is_dir() {
         file.push("workspace.json");
     }
@@ -31,26 +31,34 @@ fn make(mut file: PathBuf, to: PathBuf) -> Result<(), Box<dyn Error>> {
     let title = |node: &gemma::Node| library[&node.kind].metadata.name.clone();
     let picks = Workspace::picks(graph, library, &none, title);
     let workspace = Workspace::capture(graph, library, &none, workspace?);
-    let parcel = Parcel::plan(&file, &files, workspace, &picks)?;
+    let parcel = Parcel::plan(&file, &files, library, workspace, &picks)?;
     for own in &parcel.goods.own {
-        println!("{:>10}  {}", megabytes(own.size), own.name);
+        println!("{:>10}  {}", amount(own.size), own.name);
     }
     for lacking in &parcel.goods.lacking {
         println!("{} needs {}, which is missing.", lacking.node, lacking.file);
     }
-    println!("About {}", megabytes(parcel.size));
+    for later in &parcel.goods.later {
+        println!(
+            "{} loads {} at the first start.",
+            later.name,
+            amount(later.size)
+        );
+    }
+    println!("About {}", amount(parcel.size));
     let size = parcel.write(&to, |_| true)?;
-    println!("{} {}", to.display(), megabytes(size));
+    println!("{} {}", to.display(), amount(size));
     Ok(())
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
-    let (Some(file), Some(to), None) = (words.next(), words.next(), words.next()) else {
-        eprintln!("Usage: gemma pack PROJECT FILE");
+pub fn command(words: impl Iterator<Item = String>) -> i32 {
+    let (force, words): (Vec<_>, Vec<_>) = words.partition(|word| word == "--force");
+    let [file, to] = &*words else {
+        eprintln!("Usage: gemma pack PROJECT FILE [--force]");
         return 2;
     };
     remember();
-    let made = make(file.into(), to.into());
+    let made = make(file.into(), to.into(), !force.is_empty());
     release();
     let Err(error) = made else { return 0 };
     eprintln!("gemma pack: {error}");

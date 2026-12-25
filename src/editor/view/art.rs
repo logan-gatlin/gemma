@@ -253,7 +253,6 @@ pub(super) enum Art {
     Find,
     Screen,
     Home,
-    Tabs,
     Radio,
     Insert,
     Panel,
@@ -522,13 +521,6 @@ impl Art {
                     let at = [50. + far * x - 13.5, 46. + far * y - 13.5, 27., 27.];
                     on.bar(color, at, 5.);
                 }
-            }
-            Self::Tabs => {
-                on.bar(INK, [16., 16., 38., 56.], 8.);
-                on.moved(5. * h, 0., |on| {
-                    on.bar(YELLOW, [38., 26., 46., 46.], 8.);
-                    on.disc(RED, (61., 49.), 8.);
-                });
             }
             Self::Rename => on.turned(-8. * h, (22., 74.), |on| {
                 on.shape(
