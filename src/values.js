@@ -338,7 +338,7 @@ export default (api) => {
       }
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
-    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide));
+    if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide || Object.isFrozen(value)));
     const few = scalarsOf(spec, value);
     if (few) return few;
     if (lists.isTable(value)) return checkedValue(spec, lists.tableOf(value), path, wide) && value;

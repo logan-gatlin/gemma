@@ -947,7 +947,7 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
 }
 
 #[tokio::test]
-async fn bodies_wait_for_an_obstacle_but_not_for_each_other() {
+async fn bodies_wait_for_an_obstacle_but_not_for_each_other_and_may_have_names() {
     let mut engine = library("rigid-bodies").await;
     let ball = json!([{"position":[0, 0, 0],"scale":[8, 8, 8]}]);
     let mut places = |inputs: Value| {
@@ -959,4 +959,6 @@ async fn bodies_wait_for_an_obstacle_but_not_for_each_other() {
     let gap = json!({"object0":null,"object1":ball});
     assert_eq!(each(&places(gap), "id"), json!([null, 0]));
     assert!(places(json!({"object0":ball,"obstacle0":null})).is_null());
+    let part = json!({"object0":[{"name":"Ball","geometry":ball}]});
+    assert_eq!(each(&places(part), "id"), json!([0]));
 }

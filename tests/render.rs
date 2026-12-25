@@ -1311,21 +1311,29 @@ async fn a_picture_with_too_many_pixels_is_refused_in_words() {
 }
 
 #[tokio::test]
-async fn the_scene_holds_every_row_and_dots_keep_their_numbers() {
+async fn the_scene_holds_every_row_whatever_else_an_object_tells() {
     let Some(mut engine) = library().await else {
         return;
     };
     let sparks = "export default { outputs: { dots: points({ position: vector(3), id: number(), age: number() }) },
         execute: () => ({ dots: createPoints({ position: vector(3), id: number(), age: number() }, { position: [0, 0, 0, 9, 0, 0], id: [4, 7], age: [1, 2] }) }) }";
+    let part = "const corner = { position: vector(3), normal: vector(3) };
+        export default { outputs: { parts: array(struct({ name: string(), geometry: mesh(corner) })) },
+        execute: () => ({ parts: [{ name: 'Wall', geometry: createMesh(corner, { position: [0, 0, 0, 9, 0, 0, 0, 9, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1] }) }] }) }";
     engine.register("sparks", sparks).await.unwrap();
+    engine.register("part", part).await.unwrap();
     let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things())
         .node("sparks", "sparks", json!({}))
-        .cable("sparks:dots", "render:object1");
+        .node("part", "part", json!({}))
+        .cable("sparks:dots", "render:object1")
+        .cable("part:parts", "render:object2");
     let results = engine.compile(&scene.graph()).unwrap().run().unwrap();
-    let objects = &results["render"]["scene"]["objects"];
-    assert_eq!(objects.as_array().map(Vec::len), Some(things().len() + 1));
+    let objects = results["render"]["scene"]["objects"].as_array().unwrap();
+    assert_eq!(objects.len(), things().len() + 2);
     let dots = objects[things().len()]["geometry"]["points"].as_object();
     assert_eq!(dots.unwrap().keys().collect::<Vec<_>>(), ["position", "id"]);
+    let wall = objects[things().len() + 1].as_object().unwrap();
+    assert_eq!(wall.keys().collect::<Vec<_>>(), ["geometry"]);
 }
 
 #[tokio::test]

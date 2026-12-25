@@ -168,11 +168,11 @@ export function placed({ things, parts, count, seats, order, asked, looks }, bod
   let first = 0;
   const objects = things.map((thing, i) => {
     if (!thing) return null;
-    const { dots, copied } = parts[i], from = first, { placement, rig, ...rest } = thing.geometry ? thing : { geometry: thing };
+    const { dots, copied } = parts[i], from = first, { geometry, material } = thing.geometry ? thing : { geometry: thing }, look = material && { material };
     first += parts[i].count;
-    if (dots) return { ...rest, geometry: namedDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
+    if (dots) return { ...look, geometry: namedDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
     const own = all.subarray(row * from, row * first);
-    return copied ? { ...rest, geometry: copiesAt(rest.geometry, own) } : { ...rest, placement: transformAt(own, 0) };
+    return copied ? { ...look, geometry: copiesAt(geometry, own) } : { ...look, geometry, placement: transformAt(own, 0) };
   });
   return { objects, places };
 }
