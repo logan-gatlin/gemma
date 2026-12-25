@@ -12,7 +12,7 @@ use crate::editor::{
     motion::{self, QUICK, Slide},
     project_preview::{bounded, contents, preview},
     projects,
-    view::pictures::{Likeness, Pictures, likeness, picture},
+    view::pictures::{Likeness, Picture, Pictures, developed, likeness, picture},
 };
 use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
@@ -129,21 +129,30 @@ fn pictured(entry: &folder::Entry) -> bool {
     }
 }
 
-fn film(path: &Path, (width, height): (u32, u32)) -> Option<Vec<u8>> {
-    let mut from = OsString::from("file:");
-    from.push(path);
-    let (width, height) = (2 * width, 2 * height);
-    let size = format!("scale={width}:{height}:force_original_aspect_ratio=decrease");
-    let made = std::process::Command::new("ffmpeg")
-        .args(["-v", "error", "-nostdin", "-i"])
-        .arg(from)
-        .args(["-frames:v", "1", "-vf", &size, "-c:v", "png"])
-        .args(["-f", "image2pipe", "-"])
+fn film(path: &Path, room: (u32, u32)) -> Option<Picture> {
+    let made = std::process::Command::new(gemma::program("gemma-film"))
+        .arg("still")
+        .arg(path)
+        .args([2 * room.0, 2 * room.1].map(|side| side.to_string()))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output();
-    let made = made.ok()?;
-    made.status.success().then_some(made.stdout)
+    let made = made.ok().filter(|made| made.status.success())?.stdout;
+    let (head, pixels) = made.split_at_checked(12)?;
+    let [width, height, turn] = [0, 4, 8].map(|at| {
+        let number = [head[at], head[at + 1], head[at + 2], head[at + 3]];
+        u32::from_le_bytes(number)
+    });
+    let mut film = image::RgbaImage::from_raw(width, height, pixels.to_vec())?;
+    film.pixels_mut().for_each(|pixel| pixel.0.swap(0, 2));
+    let film = image::DynamicImage::from(film);
+    let film = match turn {
+        1 => film.rotate90(),
+        2 => film.rotate180(),
+        3 => film.rotate270(),
+        _ => film,
+    };
+    Some(developed(film, room))
 }
 
 fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
@@ -151,7 +160,7 @@ fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
     match ending.as_str() {
         "json" => likeness(preview(path), || contents(path), faces, room),
-        ending if FILMS.contains(&ending) => picture(film(path, room)?),
+        ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
         _ => picture(bounded(path, LARGEST)?),
     }
 }
@@ -806,8 +815,10 @@ impl Browser {
         let known = self.pictures.get(&self.shown_by(entry));
         let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
         let middle = || row().absolute().inset_0().justify_center();
+        let mapped = matches!(known, Some((Some(Likeness::Map(_)), _)));
         let bare = || {
             let word = match entry.kind {
+                _ if mapped => return paper::scrap().into_any_element(),
                 Kind::Project { .. } => return paper::scrap().into_any_element(),
                 Kind::Folder => String::new(),
                 Kind::Lost => "Leads nowhere".into(),

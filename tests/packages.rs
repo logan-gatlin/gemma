@@ -426,7 +426,7 @@ fn packages_are_restored_only_when_they_changed() {
         json!({"name": "all", "workspaces": ["one"], "dependencies": {"one": "workspace:*"}}),
     );
     put(&root, "one/package.json", json!({"name": "one"}));
-    let mut install = gemma::bun_command().unwrap();
+    let mut install = gemma::bun_command();
     let install = install.current_dir(&root).arg("install").output().unwrap();
     assert!(install.status.success());
     let link = root.join("node_modules/one");

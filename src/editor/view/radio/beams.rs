@@ -250,7 +250,7 @@ impl Editor {
     fn feeds(&self, receiver: &str) -> Option<String> {
         let mut wires = self.worker.snapshot.graph.connections.iter();
         let wire = wires.find(|wire| wire.from.node == receiver)?;
-        Some(self.name_of(&wire.to.node)).filter(|name| !name.is_empty())
+        self.node_title(&wire.to.node)
     }
 
     pub(in crate::editor::view) fn beam_tags(
@@ -269,12 +269,12 @@ impl Editor {
                 1 if sends => {
                     let channel = self.tuned_to(&first);
                     let source = channel.and_then(|channel| snapshot.sent(&channel.id));
-                    source.map(|from| self.name_of(&from.node))
+                    source.and_then(|from| self.node_title(&from.node))
                 }
                 1 => self.feeds(&first),
                 count => Some(format!("{count} receivers")),
             };
-            let name = name.unwrap_or_else(|| self.name_of(&first));
+            let name = name.or_else(|| self.node_title(&first)).unwrap_or_default();
             let home = snapshot.routes.home(&first);
             let home = home.and_then(|home| snapshot.graph.group(home));
             let place = match (tag.near, home, tag.side) {

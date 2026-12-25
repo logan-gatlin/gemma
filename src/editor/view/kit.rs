@@ -267,12 +267,15 @@ pub(super) fn top_row(cx: &App) -> Div {
         .occlude()
 }
 
+pub(super) fn rim() -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.), px(1.5), dark()).spread_radius(px(LOW - 1.5))]
+}
+
 pub(super) fn slip() -> Div {
-    let rim = BoxShadow::new(px(0.), px(1.5), dark()).spread_radius(px(LOW - 1.5));
     column()
         .rounded(px(SLIP))
         .bg(rgb(CREAM))
-        .shadow(vec![rim])
+        .shadow(rim())
         .text_color(rgb(INK))
         .text_size(px(SAYING))
         .occlude()
@@ -289,12 +292,14 @@ pub(super) fn warning(text: impl Into<String>) -> Div {
         .child(div().min_w_0().child(text.into()))
 }
 
+pub(super) const QUESTION: f32 = 396.;
+
 pub(super) fn question(
     head: impl Into<String>,
     notes: impl IntoIterator<Item = String>,
     answers: impl IntoIterator<Item = Div>,
 ) -> Div {
-    panel(356.)
+    panel(QUESTION)
         .child(headline(head))
         .children(notes.into_iter().map(said))
         .child(buttons().children(answers))

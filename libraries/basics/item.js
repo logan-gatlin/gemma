@@ -59,7 +59,7 @@ export default {
     const taken = new Set((free ? [value] : index.all).filter(n => n !== null).map(Math.floor));
     const [values, kind, item] = list.connected ? [list.value, itemOf(list.shape), context.output("item")] : [example, number(), at(example, value)];
     const row = face(values, kind, value, taken, item, !free, !list.connected);
-    if (values?.length > 1) row.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }));
+    if (values?.length > 1) row.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }), { follows: true });
     return [
       instruments.mount(ui.fixed(width, height, row), { list: 76 }, { item: 23 }),
       ui.number("index", { format: "integer", step: 1 }),

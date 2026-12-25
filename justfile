@@ -23,11 +23,12 @@ editor:
       cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
     rm -f target/debug/gemma-film target/debug/gemma-live
     if command -v burst >/dev/null; then
-      burst --remote --out target/debug/gemma --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
+      burst --remote --out target/debug/gemma --out target/debug/gemma-engine --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
     else
       bash -c "$build"
     fi
     mv target/debug/gemma "$dir/gemma"
+    cmp -s target/debug/gemma-engine "$dir/gemma-engine" || cp -f target/debug/gemma-engine "$dir/gemma-engine"
     for helper in gemma-film gemma-live; do
       rm -f "$dir/$helper"
       if [[ -s target/debug/$helper ]]; then mv "target/debug/$helper" "$dir/$helper"; fi
@@ -91,3 +92,18 @@ export +args: editor
 play +args: editor
     #!/usr/bin/env bash
     exec target/editor/gemma play "$@"
+
+release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -n $(git status --porcelain) ]]; then echo "Commit first: a release is made from a commit" >&2; exit 1; fi
+    commit=$(git rev-parse HEAD)
+    build=(bash release/build.sh "$(git log -1 --format=%ct "$commit")")
+    if command -v burst >/dev/null; then build=(burst --remote --out target/shipped -- "${build[@]}"); fi
+    "${build[@]}"
+    echo "$commit" > target/shipped/commit
+    bun release/sign.js
+
+publish:
+    #!/usr/bin/env bash
+    exec bun release/publish.js

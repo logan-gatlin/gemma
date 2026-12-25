@@ -8,14 +8,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Command {
     Play,
     Pause,
     Rate(f64),
     Step,
     Reset,
-    Rehearse { until: Duration, busy: bool },
+    Rehearse {
+        until: Duration,
+        busy: Option<String>,
+    },
     Overflow,
 }
 
@@ -453,7 +456,7 @@ impl Playback {
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
                 while !self.progress.reached {
-                    let progress = live.rehearse_to(until, crate::shot::NOW, busy);
+                    let progress = live.rehearse_to(until, crate::shot::NOW, busy.as_deref());
                     self.observe(now, progress.map_err(|e| e.to_string())?);
                 }
             }
@@ -901,7 +904,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_rehearsal_waits_for_work_in_the_background_or_for_its_first_report() {
+    async fn a_rehearsal_waits_for_work_in_the_background_or_for_the_first_report_of_one_node() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
             .register(
@@ -911,6 +914,7 @@ mod tests {
                         await Bun.sleep(30);
                         report(inputs.n);
                         if (inputs.n === 0) await Promise.withResolvers().promise;
+                        await Bun.sleep(30);
                         return {n:inputs.n === null ? null : inputs.n + 1};
                     } }",
             )
@@ -926,7 +930,8 @@ mod tests {
         let ids = ["b", "c"].map(String::from);
         for ms in [0, 2, 90] {
             let until = Duration::from_millis(ms);
-            let rehearse = Command::Rehearse { until, busy: true };
+            let busy = Some("c".into());
+            let rehearse = Command::Rehearse { until, busy };
             clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
             live.refresh_at(&ids, until).unwrap();

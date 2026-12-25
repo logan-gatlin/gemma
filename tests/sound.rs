@@ -308,7 +308,7 @@ fn a_rehearsal_hears_what_it_plays() {
         ],
     );
     let until = Duration::from_millis(200);
-    let mut rehearse = || lab.live.rehearse_to(until, Duration::ZERO, false).unwrap();
+    let mut rehearse = || lab.live.rehearse_to(until, Duration::ZERO, None).unwrap();
     while !rehearse().reached {}
     lab.live.refresh_at(&["ear".into()], until).unwrap();
     let peak = lab.live.results()["ear"]["peak"].as_f64().unwrap();

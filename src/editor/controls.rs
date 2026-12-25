@@ -8,7 +8,7 @@ use super::surface;
 use super::typing::Typist;
 use super::worker::EDIT_ACTION;
 use super::*;
-use gpui::{ClipboardItem, KeyDownEvent};
+use gpui::{Axis, ClipboardItem, KeyDownEvent};
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
@@ -557,27 +557,20 @@ impl Flick {
 #[derive(Clone, Copy, Default)]
 pub struct Pull {
     at: f64,
-    coarse: f64,
-    fine: f64,
+    way: f64,
+    grain: Option<f64>,
 }
 
 impl Pull {
-    fn to(&mut self, at: f64, fine: bool) -> Self {
-        let way = at - std::mem::replace(&mut self.at, at);
-        *(if fine {
-            &mut self.fine
-        } else {
-            &mut self.coarse
-        }) += way;
+    fn to(&mut self, at: f64, fine: f64) -> Self {
+        self.way += fine * (at - std::mem::replace(&mut self.at, at));
+        self.grain = Some(self.grain.map_or(fine, |grain| grain.min(fine)));
         *self
     }
 
-    fn way(self) -> f64 {
-        self.coarse + self.fine / 10.
-    }
-
     fn pixels(self) -> f64 {
-        self.coarse.round() + self.fine.round() / 10.
+        let parts = (1. / self.grain.unwrap_or(1.)).round();
+        (self.way * parts).round() / parts
     }
 }
 
@@ -585,31 +578,35 @@ const TREMBLE: f64 = 3.;
 const CALM: f32 = 40.;
 const FINER: [f64; 7] = [1., 0.5, 0.2, 0.1, 0.05, 0.02, 0.01];
 
-#[derive(Clone, Copy)]
+pub type Frame = Rc<Cell<Bounds<Pixels>>>;
+
+#[derive(Clone)]
 pub struct Grip {
     scale: f32,
+    frame: Option<Frame>,
     press: Option<Pos>,
     pulls: [Pull; 2],
     moved: bool,
 }
 
 impl Grip {
-    pub fn new(scale: f32) -> Self {
+    pub fn new(scale: f32, frame: Option<Frame>) -> Self {
         Self {
             scale,
+            frame,
             press: None,
             pulls: Default::default(),
             moved: false,
         }
     }
 
-    fn travel(&mut self, pointer: Pos, fine: bool) -> [f64; 2] {
+    fn travel(&mut self, pointer: Pos, fine: f64) -> [f64; 2] {
         let way = pointer - *self.press.get_or_insert(pointer);
         self.moved |= way.magnitude() >= 3.;
         let [x, y] = &mut self.pulls;
         [x.to(way.x.into(), fine), y.to(way.y.into(), fine)].map(|pull| {
             if self.moved {
-                pull.way() / f64::from(self.scale)
+                pull.way / f64::from(self.scale)
             } else {
                 0.
             }
@@ -644,6 +641,7 @@ pub enum Gesture {
     Scrub {
         field: Field,
         start: Pos,
+        along: Option<Axis>,
         pull: Pull,
     },
     Draw {
@@ -655,10 +653,17 @@ pub enum Gesture {
     },
 }
 
-fn fineness(y: Pixels, field: Bounds<Pixels>, fine: bool) -> f64 {
-    let beyond = f32::from((field.top() - y).max(y - field.bottom()));
-    let step = ((beyond / CALM) as usize).min(FINER.len() - 1);
-    FINER[step] * if fine { 0.1 } else { 1. }
+fn beyond(pointer: Pos, part: Bounds<Pixels>, along: Axis) -> Pixels {
+    let (at, low, high) = match along {
+        Axis::Horizontal => (pointer.x, part.left(), part.right()),
+        Axis::Vertical => (pointer.y, part.top(), part.bottom()),
+    };
+    (low - at).max(at - high)
+}
+
+fn fineness(beyond: Pixels, shift: bool) -> f64 {
+    let step = ((f32::from(beyond) / CALM) as usize).min(FINER.len() - 1);
+    FINER[step] * if shift { 0.1 } else { 1. }
 }
 
 #[derive(Clone)]
@@ -745,16 +750,9 @@ impl Worker {
         self.edit_value(field, event);
     }
 
-    fn drag_number(
-        &mut self,
-        field: &Field,
-        key: &str,
-        n: f64,
-        fine: bool,
-        sent: &mut Option<f64>,
-    ) {
+    fn drag_number(&mut self, field: &Field, key: &str, n: f64, fine: f64, sent: &mut Option<f64>) {
         if *sent != Some(n) {
-            let event = json!({"gesture": "drag", "begin": sent.is_none(), key: n, "shift": fine});
+            let event = json!({"gesture": "drag", "begin": sent.is_none(), key: n, "fine": fine});
             if self.edit_value(field, event) {
                 *sent = Some(n);
             }
@@ -802,7 +800,7 @@ impl Editor {
         }
     }
 
-    pub fn update_control(&mut self, drag: &mut ControlDrag, pointer: Pos, fine: bool) {
+    pub fn update_control(&mut self, drag: &mut ControlDrag, pointer: Pos, shift: bool) {
         let node = &drag.gesture.target().node;
         let elsewhere = |entry: &Entry| entry.target.target().node != *node;
         self.controls.handed.retain(elsewhere);
@@ -824,10 +822,16 @@ impl Editor {
                 grip,
             } => {
                 let begin = grip.press.is_none();
+                let far = grip.frame.as_ref().map(|frame| {
+                    let ways = [Axis::Horizontal, Axis::Vertical];
+                    let [x, y] = ways.map(|along| beyond(pointer, frame.get(), along));
+                    x.max(y)
+                });
+                let fine = fineness(far.unwrap_or_default(), shift);
                 let way = grip.travel(pointer, fine);
                 let ([x, y], [dx, dy]) = (grip.place(way, drag.bounds), way);
                 let event = json!({
-                    "x":x,"y":y,"dx":dx,"dy":dy,"zoom":grip.scale,"shift":fine,"begin":begin,
+                    "x":x,"y":y,"dx":dx,"dy":dy,"zoom":grip.scale,"shift":shift,"fine":fine,"begin":begin,
                     "gesture":if press.is_some() {"press"} else {"drag"},
                     "data":data,
                 });
@@ -840,19 +844,33 @@ impl Editor {
                 });
             }
             Gesture::Slide { field, grip } => {
+                let fine = fineness(beyond(pointer, drag.bounds, Axis::Vertical), shift);
                 let way = grip.travel(pointer, fine);
                 let [x, _] = grip.place(way, drag.bounds);
                 let at = x * f64::from(grip.scale / f32::from(drag.bounds.size.width));
                 let sent = &mut drag.sent;
                 self.worker.drag_number(field, "at", at.min(1.), fine, sent);
             }
-            Gesture::Scrub { field, start, pull } => {
+            Gesture::Scrub {
+                field,
+                start,
+                along,
+                pull,
+            } => {
                 let way = pointer - *start;
-                if (way.x - way.y).abs() < px(3.) && self.controls.entry.is_some() {
+                if along.is_none() && way.x.abs().max(way.y.abs()) < px(3.) {
                     return;
                 }
                 self.controls.entry = None;
-                let pixels = pull.to(drag.travel.distance(way.x - way.y), fine).pixels();
+                let (way, off) = match along.get_or_insert(match way.x.abs() > way.y.abs() {
+                    true => Axis::Horizontal,
+                    false => Axis::Vertical,
+                }) {
+                    Axis::Horizontal => (way.x, Axis::Vertical),
+                    Axis::Vertical => (-way.y, Axis::Horizontal),
+                };
+                let fine = fineness(beyond(pointer, drag.bounds, off), shift);
+                let pixels = pull.to(drag.travel.distance(way), fine).pixels();
                 self.worker
                     .drag_number(field, "pixels", pixels * 4., fine, &mut drag.sent);
             }
@@ -865,7 +883,7 @@ impl Editor {
             } => {
                 let way = drag.travel.distance(pointer.x - press.x);
                 let way = way - way.clamp(-TREMBLE, TREMBLE);
-                let fine = fineness(pointer.y, drag.bounds, fine);
+                let fine = fineness(beyond(pointer, drag.bounds, Axis::Vertical), shift);
                 if click.is_some() {
                     if way == 0. {
                         return;
@@ -1388,20 +1406,20 @@ mod tests {
     }
 
     #[test]
-    fn a_held_part_ignores_a_trembling_press_then_follows_every_pixel_and_slows_with_shift() {
-        let mut grip = Grip::new(2.);
+    fn a_held_part_ignores_a_trembling_press_then_follows_every_pixel_and_slows_when_asked() {
+        let mut grip = Grip::new(2., None);
         let part = Bounds::new(point(px(50.), px(20.)), size(px(64.), px(128.)));
         for (x, y, fine, way, place) in [
-            (70., 30., false, [0., 0.], [10., 5.]),
-            (72., 31., false, [0., 0.], [10., 5.]),
-            (70., 27.5, false, [0., 0.], [10., 5.]),
-            (86., 50., false, [8., 10.], [18., 15.]),
-            (86., 50., true, [8., 10.], [18., 15.]),
-            (106., 30., true, [9., 9.], [19., 14.]),
-            (106., 30., false, [9., 9.], [19., 14.]),
-            (206., 30., false, [59., 9.], [32., 14.]),
-            (86., 50., true, [53., 10.], [32., 15.]),
-            (70., 10., false, [45., -10.], [32., 0.]),
+            (70., 30., 1., [0., 0.], [10., 5.]),
+            (72., 31., 1., [0., 0.], [10., 5.]),
+            (70., 27.5, 1., [0., 0.], [10., 5.]),
+            (86., 50., 1., [8., 10.], [18., 15.]),
+            (86., 50., 0.1, [8., 10.], [18., 15.]),
+            (106., 30., 0.1, [9., 9.], [19., 14.]),
+            (106., 30., 1., [9., 9.], [19., 14.]),
+            (206., 30., 1., [59., 9.], [32., 14.]),
+            (86., 50., 0.1, [53., 10.], [32., 15.]),
+            (70., 10., 1., [45., -10.], [32., 0.]),
         ] {
             assert_eq!(grip.travel(point(px(x), px(y)), fine), way);
             assert_eq!(grip.place(way, part), place);
@@ -1409,14 +1427,14 @@ mod tests {
     }
 
     #[test]
-    fn shift_slows_a_number_from_where_it_is() {
+    fn a_number_slows_from_where_it_is() {
         let mut pull = Pull::default();
         for (at, fine, pixels) in [
-            (40.0006, false, 40.),
-            (40.0006, true, 40.),
-            (60.0004, true, 42.),
-            (59.9, false, 42.),
-            (30., false, 12.),
+            (40.0006, 1., 40.),
+            (40.0006, 0.1, 40.),
+            (60.0004, 0.1, 42.),
+            (59.9, 1., 41.9),
+            (30., 1., 12.),
         ] {
             assert_eq!(pull.to(at, fine).pixels(), pixels);
         }

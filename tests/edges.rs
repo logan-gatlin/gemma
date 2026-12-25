@@ -45,7 +45,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     let ids = ["t", "p", "h"].map(String::from);
     let mut presenter = Presenter::default();
     live.advance_to(ms(5), 100).unwrap();
-    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
     assert!(frame.errors["p"].contains("Unrecognized token '\u{fffd}'"));
     let shown = frame.displays["h"]["widgets"].to_string();
     assert!(

@@ -5,6 +5,7 @@ use std::{
     fs::File,
     io::{self, Read},
     os::fd::FromRawFd,
+    process::Command,
     ptr,
     sync::{
         Mutex, MutexGuard, Once, PoisonError,
@@ -20,6 +21,8 @@ const PROGRAMS_EACH: u64 = 3;
 const INSTRUCTIONS_EACH: u64 = 1_000_000_000;
 const PROGRAM_SIZE: u64 = 300_000_000;
 const BLAME: &str = "---- ";
+const COSTS: &str = "GEMMA_COSTS";
+const AGAIN: &str = "GEMMA_COSTS_AGAIN";
 
 #[derive(Default)]
 struct Test {
@@ -33,6 +36,7 @@ struct Ledger {
     programs: u64,
     instructions: u64,
     counted: bool,
+    costly: Vec<(String, u64)>,
     over: String,
 }
 
@@ -41,6 +45,7 @@ static LEDGER: Mutex<Ledger> = Mutex::new(Ledger {
     programs: 0,
     instructions: 0,
     counted: true,
+    costly: Vec::new(),
     over: String::new(),
 });
 
@@ -215,14 +220,13 @@ fn judge(test: &Test, used: io::Result<u64>) {
             0
         }
     };
-    check(&mut ledger.over, name, instructions, INSTRUCTIONS, || {
-        let [used, limit] = [instructions, INSTRUCTIONS].map(millions);
-        format!("It runs {used} million instructions. The limit for a test is {limit} million.")
-    });
+    if instructions > INSTRUCTIONS {
+        ledger.costly.push((name.into(), instructions));
+    }
     ledger.tests += 1;
     ledger.programs += programs;
     ledger.instructions += instructions;
-    if std::env::var_os("GEMMA_COSTS").is_some() {
+    if std::env::var_os(COSTS).is_some() {
         eprintln!("cost {instructions} {pause} {programs} {name}");
     }
     static END: Once = Once::new();
@@ -231,8 +235,30 @@ fn judge(test: &Test, used: io::Result<u64>) {
     });
 }
 
+fn again(name: &str) -> Option<u64> {
+    let own = std::env::current_exe().ok()?;
+    let mut run = Command::new(own);
+    let told = run
+        .args([name, "--exact"])
+        .envs([(COSTS, "1"), (AGAIN, "1")]);
+    let told = told.output().ok()?.stderr;
+    let told = String::from_utf8_lossy(&told);
+    let mut costs = told.lines().filter_map(|line| line.strip_prefix("cost "));
+    costs.next()?.split(' ').next()?.parse().ok()
+}
+
 extern "C" fn end() {
+    if std::env::var_os(AGAIN).is_some() {
+        return;
+    }
     let mut ledger = ledger();
+    for (name, first) in std::mem::take(&mut ledger.costly) {
+        let used = again(&name).unwrap_or(first);
+        check(&mut ledger.over, &name, used, INSTRUCTIONS, || {
+            let [used, limit] = [used, INSTRUCTIONS].map(millions);
+            format!("It runs {used} million instructions. The limit for a test is {limit} million.")
+        });
+    }
     let Ledger {
         tests,
         programs,

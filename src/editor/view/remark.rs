@@ -1,6 +1,6 @@
 use super::{
     files::Command,
-    palette::{CREAM, CREASE, INK, LOW, ORANGE, SAYING, YELLOW},
+    palette::{CREAM, CREASE, INK, ORANGE, SAYING, YELLOW},
     *,
 };
 use crate::editor::{document::Refusal, history::Way, stash::Note};
@@ -160,14 +160,11 @@ impl Editor {
             let undo = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.take_back(cx);
             button("Undo", YELLOW, cx, undo).occlude()
         });
-        let look = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let cards = this.remark.take().map(|remark| remark.note.cards);
-            if let Some(card) = cards.and_then(|cards| cards.into_iter().next()) {
+        let look = remark.note.cards.first().cloned().map(|card| {
+            let look = move |this: &mut Self, window: &mut Window, _: &mut Context<Self>| {
+                this.remark = None;
                 this.visit(&card, window.viewport_size());
-                cx.notify();
-            }
-        };
-        let look = (!remark.note.cards.is_empty()).then(|| {
+            };
             let face = if lasts { CREASE } else { YELLOW };
             button("Show it", face, cx, look).occlude()
         });
@@ -181,7 +178,7 @@ impl Editor {
         });
         let ends = undo.is_some() || look.is_some() || ways.len() > 0;
         let text = row()
-            .max_w(px(420.))
+            .max_w(px(480.))
             .min_h(px(2. * ROUND))
             .py(px(6.))
             .pl(px(16.))
@@ -189,7 +186,7 @@ impl Editor {
             .gap(px(10.))
             .rounded(px(ROUND))
             .bg(rgb(CREAM))
-            .shadow(cast(LOW))
+            .shadow(rim())
             .text_size(px(SAYING))
             .text_color(rgb(INK))
             .children(asks)

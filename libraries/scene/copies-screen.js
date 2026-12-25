@@ -58,7 +58,7 @@ export function solidScreen(told, { preview, error, floor } = {}) {
     if (corner) knob(p, corner, floor);
     scaleBar(p, told.scale, instruments.low);
     [0, 1, 2].forEach(axis => p.line(width - 26, height - 24, width - 26 + 15 * eye.right[axis], height - 24 - 15 * eye.up[axis], instruments.axisGlow[axis], 2));
-  }).onDrag(ui.action("look"));
+  }).onDrag(ui.action("look"), { follows: true });
   if (!corner) return ui.fixed(width, height, face);
   const grips = gripsAt(corner, 1 / (told.scale * eye.up[1]), floor.locked);
   return ui.fixed(width, height, gp.div().sizeFull().relative().child(face.absolute().inset(0)).children(grips));

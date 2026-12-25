@@ -277,9 +277,8 @@ impl Editor {
     }
 
     pub(super) fn node_title(&self, id: &str) -> Option<String> {
-        let spec = self.worker.snapshot.interfaces.get(id);
-        let own = spec.and_then(|spec| spec.labels.title.clone());
-        own.or_else(|| Some(self.node_definition(id)?.metadata.name.clone()))
+        let snapshot = &self.worker.snapshot;
+        Some(self.worker.title(snapshot, snapshot.node(id)?).to_owned())
     }
 
     pub(super) fn node_definition(&self, id: &str) -> Option<&NodeKind> {

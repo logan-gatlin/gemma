@@ -204,7 +204,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
     if (upright(stand.tips[0])) p.bead(end(stand.tips[0]), 5.4, fixed, instruments.axisGlow[0]);
     peg(p, spot, { cross: true, locked: held });
   }));
-  board.child(gp.div().absolute().inset(0).onDrag(ui.action("look")));
+  board.child(gp.div().absolute().inset(0).onDrag(ui.action("look"), { follows: true }));
   if (stand && upright(stand.tips[0])) board.child(instruments.grip(end(stand.tips[0]), !fixed && "turn"));
   if (stand) board.child(instruments.grip(spot, !held && "pin"));
   return ui.fixed(width, height, board);

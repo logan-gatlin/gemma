@@ -1,0 +1,25 @@
+{
+  "archive": "https://snapshot.ubuntu.com/ubuntu/20261201T000000Z",
+  "lists": {
+    "jammy/main": "37cb57f1554cbfa71c5a29ee9ffee18a9a8c1782bb0568e0874b7ff4ce8f9c11",
+    "jammy/universe": "d29cb24c93fec5f43255706bce7eb46d4779952039d8c68ac1bb14a6f3655ce2",
+    "jammy-updates/main": "31077903abd806a233d2782d21dfdec33151e14d1f2898897ebc19e20a915981",
+    "jammy-updates/universe": "86e207e0d566fa9e98cd72ae7e475e34ef84edeea859fe8777e2b13ef0e0f747"
+  },
+  "packages": [
+    "base-files", "bash", "bzip2", "ca-certificates", "coreutils", "curl", "dash", "diffutils", "file", "findutils", "gawk", "grep", "gzip", "patch", "patchelf", "perl", "python3", "sed", "tar", "xz-utils",
+    "clang", "cmake", "g++", "make", "meson", "nasm", "ninja-build", "pkg-config",
+    "libasound2-dev", "libclang1-14", "libfontconfig-dev", "libpipewire-0.3-dev", "libudev-dev", "libva-dev", "libxcb1-dev", "libxkbcommon-x11-dev", "zlib1g-dev"
+  ],
+  "newer": {
+    "pool/main/p/pipewire/libspa-0.2-dev_1.0.5-1_amd64.deb": "6c99d162e23e13cacf8bc3edc312c60545281078398e52e34dc5ebb4209649dc",
+    "pool/main/p/pipewire/libpipewire-0.3-dev_1.0.5-1_amd64.deb": "c0b34ed6a34391a94c0711966dbea9b6b5a98758d88813824c05d6662e0b60c9"
+  },
+  "sources": {
+    "ffmpeg": { "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433" },
+    "x264": { "url": "https://code.videolan.org/videolan/x264/-/archive/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/x264-b35605ace3ddf7c1a5d67a2eb553f034aef41d55.tar.bz2", "sha256": "6eeb82934e69fd51e043bd8c5b0d152839638d1ce7aa4eea65a3fedcf83ff224" },
+    "dav1d": { "url": "https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz", "sha256": "ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e" },
+    "libvpx": { "url": "https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz", "sha256": "1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a" },
+    "nvidia": { "url": "https://github.com/FFmpeg/nv-codec-headers/releases/download/n13.1.15.0/nv-codec-headers-13.1.15.0.tar.gz", "sha256": "52532ceade3d5c1af62624986f13cf01b63c910576b08c0c278756c5e4b41ad0" }
+  }
+}

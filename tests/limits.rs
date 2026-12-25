@@ -175,7 +175,7 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         }
     }
     assert_eq!(restarts, 1);
-    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["bad"]);
     assert!(frame.errors["bad"].contains("restart its engine. It runs again"));
     let shown = frame.displays["bad"]["error"].as_str().unwrap();
@@ -185,12 +185,12 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     );
     for tick in 20..40 {
         assert!(!live.advance_to(ms(tick), 1).unwrap().restarted);
-        live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
     }
     graph.nodes[1].config.insert("on".into(), json!(false));
     live.update(&graph).unwrap();
     live.advance_to(ms(50), 100).unwrap();
-    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
     assert!(frame.displays["bad"]["error"].is_null());
 }
@@ -245,7 +245,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {
         live.advance_to(ms(0), 1).unwrap();
-        live.prepare_preview(&["view".into()], None, false)(&mut presenter).unwrap()
+        live.prepare_preview(&["view".into()], None, false, None)(&mut presenter).unwrap()
     };
     assert!(show(&mut live).displays["view"]["error"].is_null());
     live.update(&with(5000)).unwrap();

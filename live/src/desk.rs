@@ -568,6 +568,7 @@ impl Desk {
 }
 
 pub fn serve() {
+    let _stage = gemma_shared::perform();
     pw::init();
     let main = MainLoopRc::new(None).expect("a loop");
     let context = ContextRc::new(&main, None).expect("a context");

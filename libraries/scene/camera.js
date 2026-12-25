@@ -218,7 +218,7 @@ export default {
     });
     return [
       ui.column([
-        ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"))), { output: "camera" }),
+        ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"), { follows: true })), { output: "camera" }),
         readout(settings),
         table(settings, camera, config, connected),
       ], { gap: "tight" }),

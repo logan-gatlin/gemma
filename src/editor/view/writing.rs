@@ -5,7 +5,7 @@ use super::{
     popup::Face,
     *,
 };
-use crate::editor::{buffer::Buffer, controls::Target};
+use crate::editor::{buffer::Buffer, controls::Target, history::Way};
 use gpui::{App, Entity, Focusable, Keystroke};
 use gpui_component::input::{self, InputHitArea, InputState};
 
@@ -79,21 +79,6 @@ fn act(line: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) 
     line.focus_handle(cx).dispatch_action(action, window, cx);
 }
 
-fn travels(line: &Entity<InputState>, window: &mut Window, cx: &mut App) -> [bool; 2] {
-    let marked = line.read(cx).selected_range();
-    let able = [("z", "y"), ("y", "z")].map(|(way, back)| {
-        let text = line.read(cx).value();
-        act(line, way, window, cx);
-        let able = line.read(cx).value() != text;
-        if able {
-            act(line, back, window, cx);
-        }
-        able
-    });
-    line.update(cx, |line, cx| line.set_selected_range(marked, cx));
-    able
-}
-
 impl Editor {
     pub(super) fn asked_to_write(
         &mut self,
@@ -121,23 +106,13 @@ impl Editor {
             }
             popup.under = under;
         }
-        self.see_travels(&writing, window, cx);
         if let Writing::Line(line) = &writing {
             let focus = self.focus.clone();
             line.update(cx, |line, cx| line.set_selection_focus(Some(focus), cx));
         }
     }
 
-    fn see_travels(&mut self, writing: &Writing, window: &mut Window, cx: &mut Context<Self>) {
-        if let Writing::Line(line) = writing {
-            let able = travels(line, window, cx);
-            if let Some(choices) = self.choices_mut() {
-                choices.travels = able;
-            }
-        }
-    }
-
-    fn written(&self, writing: &Writing, travels: [bool; 2], cx: &App) -> Option<Written> {
+    fn written(&self, writing: &Writing, cx: &App) -> Option<Written> {
         match writing {
             Writing::Code => self.code_written(cx),
             Writing::Entry => {
@@ -147,7 +122,7 @@ impl Editor {
             Writing::Line(line) => Some(Written {
                 marked: !line.read(cx).selected_range().is_empty(),
                 writes: true,
-                travels,
+                travels: [true; 2],
             }),
         }
     }
@@ -155,11 +130,10 @@ impl Editor {
     pub(super) fn text_choices(
         &self,
         writing: &Writing,
-        travels: [bool; 2],
         control: Option<&Target>,
         cx: &App,
     ) -> Vec<Choice> {
-        let Some(written) = self.written(writing, travels, cx) else {
+        let Some(written) = self.written(writing, cx) else {
             return vec![];
         };
         let Written {
@@ -176,9 +150,25 @@ impl Editor {
             choice.placed(art, color, seat).keys(keys).able(able)
         };
         let mut list = vec![
-            choice("z", "Ctrl+Z", "Undo", Art::Undo, PINK, 0, writes && undoes),
+            choice(
+                "z",
+                Way::Undo.keys(),
+                "Undo",
+                Art::Undo,
+                PINK,
+                0,
+                writes && undoes,
+            ),
             choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, 1, marked),
-            choice("y", "Ctrl+Y", "Redo", Art::Redo, PINK, 2, writes && redoes),
+            choice(
+                "y",
+                Way::Redo.keys(),
+                "Redo",
+                Art::Redo,
+                PINK,
+                2,
+                writes && redoes,
+            ),
             choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3, writes && marked),
             choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 5, pastes()),
             choice("a", "Ctrl+A", "Select all", Art::Dots, CREAM, 8, true),
@@ -215,7 +205,6 @@ impl Editor {
             Writing::Line(line) => act(line, key, window, cx),
         }
         if self.shows_choices() {
-            self.see_travels(writing, window, cx);
             self.focus.focus(window, cx);
         }
     }

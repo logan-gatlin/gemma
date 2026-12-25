@@ -1,0 +1,35 @@
+mod follow;
+mod home;
+mod needs;
+mod update;
+
+pub use follow::{arrived, brought_back, continues, follow, followed, restart};
+pub use home::{hold, install, licenses, remove, settle_in};
+pub use needs::explain;
+pub use update::{News, Next, start};
+
+use std::sync::LazyLock;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub fn name() -> &'static str {
+    word(VERSION)
+}
+
+fn word(version: &str) -> &str {
+    static MINERALS: LazyLock<Vec<&str>> =
+        LazyLock::new(|| serde_json::from_str(include_str!("release/minerals.json")).unwrap());
+    let number = version.rsplit('.').next().unwrap_or(version);
+    let mineral = number.parse().ok().and_then(|at: usize| MINERALS.get(at));
+    mineral.copied().unwrap_or(number)
+}
+
+pub fn full() -> String {
+    format!("Gemma {} {VERSION}", name())
+}
+
+#[test]
+fn the_first_versions_keep_their_names() {
+    let names = ["0.0.1", "0.0.2", "0.0.3", "0.0.300"].map(word);
+    assert_eq!(names, ["Barium", "Caesium", "Dacite", "300"]);
+}

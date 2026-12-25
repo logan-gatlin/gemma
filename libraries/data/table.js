@@ -141,8 +141,8 @@ export default {
       sheet.cell([x(k) + from, y(i) + 1, code, pitch - 2], words, { path: ["rows", i, k], below: ["rows", i + 1, k] }, { size: letters, side, color: wrong ? odd : ink });
       if (well) sheet.key(well, open(`color ${i} ${k}`, () => instruments.colorPicker(shade, part => ui.action("mix", { at: [i, k], part }), { alpha: true })));
     }
-    if (down) sheet.put(gp.div().cursor("ns-resize").onDrag(ui.action("down", down)), width - side + 2, head, side - 2, page);
-    if (across) sheet.put(gp.div().cursor("ew-resize").onDrag(ui.action("across", across)), gutter, height - bar, inner, bar);
+    if (down) sheet.put(gp.div().cursor("ns-resize").onDrag(ui.action("down", down), { follows: true }), width - side + 2, head, side - 2, page);
+    if (across) sheet.put(gp.div().cursor("ew-resize").onDrag(ui.action("across", across), { follows: true }), gutter, height - bar, inner, bar);
     return [instruments.mount(ui.fixed(width, height, sheet.whole), {}, { data: head + page / 2 })];
   },
 

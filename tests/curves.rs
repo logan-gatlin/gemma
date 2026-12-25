@@ -654,19 +654,19 @@ async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
     let engine = engine("color-wheels").await;
     let card = json!({"nodes":[{"id":"card","kind":"color-wheels","config":{}}],"connections":[]});
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
-    let pull = |key, x, dx, shift| json!({"gesture":"drag","begin":dx == 0.,"data":{"key":key},"x":x,"y":56,"dx":dx,"dy":0,"shift":shift});
-    hand.act("turn", pull("shadows", 103., 0., false));
+    let pull = |key, x, dx, fine| json!({"gesture":"drag","begin":dx == 0.,"data":{"key":key},"x":x,"y":56,"dx":dx,"dy":0,"fine":fine});
+    hand.act("turn", pull("shadows", 103., 0., 1.));
     assert_eq!(*hand.setting("shadows"), json!([1, 0, 0]));
-    hand.act("turn", pull("shadows", 58., 0., false));
+    hand.act("turn", pull("shadows", 58., 0., 1.));
     assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
-    for shift in [false, true] {
-        hand.act("turn", pull("shadows", 60., 0., shift));
+    for fine in [1., 0.1] {
+        hand.act("turn", pull("shadows", 60., 0., fine));
         assert_eq!(*hand.setting("shadows"), json!([1, 1, 1]));
-        hand.act("turn", pull("shadows", 60., 2., shift));
-        assert_eq!(hand.setting("shadows")[1] == 1, !shift);
+        hand.act("turn", pull("shadows", 60., 2., fine));
+        assert_eq!(hand.setting("shadows")[1] == 1, fine == 1.);
     }
-    hand.act("slide", pull("middleLevel", 102.5, 0., false));
+    hand.act("slide", pull("middleLevel", 102.5, 0., 1.));
     assert_eq!(*hand.setting("middleLevel"), 0.5);
-    hand.act("slide", pull("middleLevel", 74., 0., false));
+    hand.act("slide", pull("middleLevel", 74., 0., 1.));
     assert_eq!(*hand.setting("middleLevel"), 0);
 }

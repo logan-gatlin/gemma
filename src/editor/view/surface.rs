@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    controls::{Controls, Field, Gesture, Grip, Input, Target},
+    controls::{Controls, Field, Frame, Gesture, Grip, Input, Target},
     display::{Display, legible},
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
@@ -79,11 +79,18 @@ pub(super) struct Tree<'a> {
     pub controls: Option<&'a Controls>,
     pub sent: Option<&'a super::cards::Sent>,
     pub sign: Option<super::radio::Sign>,
+    pub frame: Frame,
 }
 
 impl Tree<'_> {
     pub fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
-        let slot = column().size_full().overflow_hidden();
+        let slot = column().size_full().relative().overflow_hidden();
+        let frame = (!printing()).then(|| {
+            let frame = self.frame.clone();
+            let place = canvas(move |bounds, _, _| frame.set(bounds), |_, (), _, _| {});
+            place.absolute().inset_0()
+        });
+        let slot = slot.children(frame);
         slot.child(self.element(root, true, path, cx))
     }
 
@@ -195,7 +202,7 @@ impl Tree<'_> {
                         data: data.clone(),
                         press: Some(button),
                         joins: *joins,
-                        grip: Grip::new(scale),
+                        grip: Grip::new(scale, None),
                     },
                     cx,
                 );
@@ -343,16 +350,21 @@ impl Tree<'_> {
                     target: Target::new(self.node, binding),
                     state: Default::default(),
                 },
-                SurfaceDrag::Action { name, data } => Gesture::Action {
+                SurfaceDrag::Action {
+                    name,
+                    data,
+                    follows,
+                } => Gesture::Action {
                     target: Target::new(self.node, name),
                     data: data.clone(),
                     press: None,
                     joins: 0.,
-                    grip: Grip::new(scale),
+                    grip: Grip::new(scale, (!follows).then(|| self.frame.clone())),
                 },
                 SurfaceDrag::Scrub { binding, rules } => Gesture::Scrub {
                     field: field(binding, "", rules),
                     start: Pos::default(),
+                    along: None,
                     pull: Default::default(),
                 },
                 SurfaceDrag::Slide {
@@ -361,7 +373,7 @@ impl Tree<'_> {
                     rules,
                 } => Gesture::Slide {
                     field: field(binding, path, rules),
-                    grip: Grip::new(scale),
+                    grip: Grip::new(scale, None),
                 },
             };
             el = controls::draggable(el, gesture, cx);
@@ -413,6 +425,7 @@ fn measure(
         armed: false,
         sent: None,
         sign: None,
+        frame: Frame::default(),
         controls: None,
     };
     let mut element = tree

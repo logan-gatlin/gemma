@@ -238,7 +238,7 @@ function limit(fn, timeout = budget, again = watch.again) {
       const passed = wall() - start, had = passed - watch.starved;
       if (had >= NEARLY * timeout) throw error;
       wait = Math.min(4 * wait, Math.max(1.25 * wait, timeout * passed / Math.max(had, 1)));
-      watch.beat();
+      watch.beat(undefined, Math.ceil(wait));
       again();
     } finally { callback = null; }
   }
@@ -248,14 +248,19 @@ function heartbeat() {
   const path = process.argv.at(-1);
   if (!Bun.isMainThread || !path?.endsWith(".beat")) return () => {};
   try {
-    const cells = new Uint32Array(Bun.mmap(path, { shared: true }).buffer, 0, 2);
-    return (node = cells[1]) => { cells[1] = node; cells[0]++; };
-  } catch {
-    const cells = new Uint32Array(2), file = openSync(path, "r+");
-    return (node = cells[1]) => {
+    const cells = new Uint32Array(Bun.mmap(path, { shared: true }).buffer, 0, 3);
+    return (node = cells[1], wait = cells[2]) => {
       cells[1] = node;
+      cells[2] = wait;
       cells[0]++;
-      writeSync(file, cells, 0, 8, 0);
+    };
+  } catch {
+    const cells = new Uint32Array(3), file = openSync(path, "r+");
+    return (node = cells[1], wait = cells[2]) => {
+      cells[1] = node;
+      cells[2] = wait;
+      cells[0]++;
+      writeSync(file, cells, 0, 12, 0);
     };
   }
 }
@@ -267,7 +272,7 @@ function run(fn, own) {
   } finally {
     watch.node = null;
     watch.limited = false;
-    watch.beat(0);
+    watch.beat(0, 0);
     clocks.leave();
   }
 }

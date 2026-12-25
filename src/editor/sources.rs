@@ -291,16 +291,14 @@ impl Paths {
     }
 
     pub fn local() -> Self {
-        let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        Self::apart(&std::env::current_dir().unwrap_or_default())
+    }
+
+    fn apart(folder: &Path) -> Self {
         Self::chosen().unwrap_or_else(|| {
-            let root = std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(Path::to_owned))
-                .filter(|dir| {
-                    dir.join("package.json").is_file() || !checkout.join("src/prelude.js").is_file()
-                })
-                .unwrap_or(checkout);
-            Self { root }
+            let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let root = if gemma::SHIPPED { folder } else { checkout };
+            Self { root: root.into() }
         })
     }
 
@@ -322,7 +320,10 @@ impl Paths {
         named
             .and_then(|project| Self::named(file, project))
             .or_else(|| Self::around(file))
-            .map_or_else(Self::local, |root| Self { root })
+            .map_or_else(
+                || Self::apart(file.parent().unwrap_or(file)),
+                |root| Self { root },
+            )
     }
 
     pub fn named(file: &Path, project: &Path) -> Option<PathBuf> {

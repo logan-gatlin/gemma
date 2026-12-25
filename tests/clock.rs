@@ -355,7 +355,7 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
                 .to_owned()
         };
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), "0 0 0");
-        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
         assert_eq!(shown(&frame.displays["n"]), "0 0 0");
         live.advance_to(Duration::from_nanos(39_999_999), 100)
             .unwrap();
@@ -364,7 +364,7 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         for cursor in [None, Some(0), Some(39_400), Some(49_900), Some(3_000_100)] {
             let cursor = cursor.map(Duration::from_micros);
-            let frame = live.prepare_preview_at(&ids, None, false, cursor)(&mut presenter).unwrap();
+            let frame = live.prepare_preview(&ids, None, false, cursor)(&mut presenter).unwrap();
             assert_eq!(shown(&frame.displays["n"]), text, "{cursor:?}");
         }
         engine = editor();
@@ -392,7 +392,7 @@ async fn traces_scroll_in_whole_ticks() {
     let mut presenter = Presenter::default();
     let mut drawn = |ms| {
         let cursor = Some(Duration::from_millis(ms));
-        let frame = live.prepare_preview_at(&["n".into()], None, false, cursor);
+        let frame = live.prepare_preview(&["n".into()], None, false, cursor);
         frame(&mut presenter).unwrap().displays["n"].to_string()
     };
     let at = drawn(2300);
@@ -417,7 +417,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     let mut presenter = Presenter::default();
     let mut draw = |live: &mut LiveGraph, ids: &[&str]| {
         let ids: Vec<_> = ids.iter().map(|id| id.to_string()).collect();
-        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
         let face = frame.displays.get("face");
         let text = face.map(|face| {
             face["widgets"][0]["root"]["text"]
@@ -686,7 +686,7 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
     assert!(ended <= time + 1. && time <= now() + 1.);
     live.reset().unwrap();
     let [at, five] = [Duration::from_millis(20), Duration::from_secs(5)];
-    live.rehearse_to(at, five, false).unwrap();
+    live.rehearse_to(at, five, None).unwrap();
     assert_eq!(read(&mut live), 5020.);
 }
 

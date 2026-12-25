@@ -11,7 +11,7 @@ const RAIL_TOP: f32 = 88.;
 const RAIL: f32 = 112.;
 const ENTRY: f32 = 34.;
 const ENTRY_GAP: f32 = 4.;
-const ROUND: f32 = 3.;
+pub(super) const ROUND: f32 = 3.;
 const RING: f32 = 3.;
 const AWAY: f32 = 0.35;
 
@@ -31,6 +31,11 @@ pub(super) fn square(tint: Option<u32>, ring: u32) -> Div {
         Some(tint) => square.bg(rgb(tint)),
         None => square.border_2().border_color(rgb(ring)),
     }
+}
+
+pub(super) fn edge(color: u32) -> Div {
+    let edge = div().absolute().inset_0().rounded(px(ROUND));
+    edge.border(px(1.5)).border_color(rgb(color))
 }
 
 impl Showroom {
@@ -105,7 +110,7 @@ impl Editor {
             let ring = cards::place(div(), ring);
             let ring = ring.rounded(px(ROUND + 2. * RING)).border(px(RING));
             let tile = cards::place(div(), bounds)
-                .child(shown.rounded(px(ROUND)))
+                .child(shown.rounded(px(ROUND)).child(edge(SEAM)))
                 .when(marked, |s| s.child(ring.border_color(rgb(CREAM))))
                 .child(
                     self.item_name(&item, name)

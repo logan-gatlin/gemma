@@ -11,7 +11,7 @@ mod groups;
 mod misfits;
 mod spread;
 
-pub use channels::{Channel, ON_AIR, RECEIVES, TRANSMITS};
+pub use channels::{Channel, RECEIVES, TRANSMITS, on_air};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
 pub(crate) use spread::Level;

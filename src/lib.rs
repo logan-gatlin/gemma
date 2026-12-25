@@ -1,3 +1,6 @@
+#[cfg(test)]
+extern crate self as gemma;
+
 mod bun;
 pub mod devices;
 mod graph;
@@ -9,22 +12,21 @@ mod meter;
 mod patience;
 pub mod profiler;
 pub mod project;
-pub use project::Project;
+pub use project::{Project, SHIPPED};
 mod runtime;
 mod scripts;
 pub mod sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command,
-    carry_bun, program,
+    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command, program,
 };
 
 use indexmap::IndexMap;
 
 pub use graph::{
     Channel, Connection, DEFAULT_SIMULATION_HZ, Endpoint, Graph, GraphError, InputGroup, Lost,
-    MAX_SIMULATION_HZ, Misfits, Node, NodeGroup, ON_AIR, Place, RECEIVES, Routes, Settings,
-    TRANSMITS,
+    MAX_SIMULATION_HZ, Misfits, Node, NodeGroup, Place, RECEIVES, Routes, Settings, TRANSMITS,
+    on_air,
 };
 pub use runtime::{
     CompiledGraph, DisplayFrame, Engine, Error, LiveGraph, MediaBuffer, Metadata, Picture,
@@ -313,6 +315,10 @@ pub struct Interface {
 }
 
 impl Interface {
+    pub fn title<'a>(&'a self, kind: &'a str) -> &'a str {
+        self.labels.title.as_deref().unwrap_or(kind)
+    }
+
     pub fn removable(&self, name: &str) -> bool {
         self.variadic.values().any(|group| {
             group.pinned.contains(name)

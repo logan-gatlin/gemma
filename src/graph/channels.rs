@@ -3,10 +3,11 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use super::{Endpoint, Graph, GraphError, Node, groups::Place};
+use crate::Interface;
 
 pub const TRANSMITS: &str = "transmits";
 pub const RECEIVES: &str = "receives";
-pub const ON_AIR: &str = "value";
+const ON_AIR: &str = "value";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,10 +24,17 @@ pub struct Channel {
     pub sender: Option<String>,
 }
 
-fn on_air(node: &str) -> Endpoint {
+pub fn on_air(node: &str) -> Endpoint {
     Endpoint {
         node: node.to_owned(),
         port: ON_AIR.to_owned(),
+    }
+}
+
+impl Interface {
+    pub fn wave(&self) -> Option<&'static str> {
+        let mut waves = [TRANSMITS, RECEIVES].into_iter();
+        waves.find(|wave| self.config.contains_key(*wave))
     }
 }
 
@@ -41,6 +49,14 @@ impl Node {
 
     pub fn channel(&self) -> Option<&str> {
         self.transmits().or_else(|| self.receives())
+    }
+
+    pub fn retune(&mut self, tune: impl Fn(&str) -> Option<String>) {
+        for wave in [TRANSMITS, RECEIVES] {
+            if let Some(channel) = self.config.get_mut(wave) {
+                *channel = channel.as_str().and_then(&tune).into();
+            }
+        }
     }
 }
 
@@ -58,6 +74,12 @@ impl Graph {
     pub fn receivers<'a>(&'a self, channel: &'a str) -> impl Iterator<Item = &'a Node> {
         let nodes = self.nodes.iter();
         nodes.filter(move |node| node.receives() == Some(channel))
+    }
+
+    pub fn feed(&self, channel: &str) -> Option<&Endpoint> {
+        let end = on_air(&self.sender(channel)?.id);
+        let mut wires = self.connections.iter();
+        wires.find(|wire| wire.to == end).map(|wire| &wire.from)
     }
 
     pub(super) fn listeners<'a>(&'a self, node: &'a str) -> impl Iterator<Item = &'a Node> {

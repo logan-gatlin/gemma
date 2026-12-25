@@ -9,12 +9,14 @@ use std::{
     sync::LazyLock,
 };
 
+pub const SHIPPED: bool = cfg!(feature = "shipped");
+
 pub fn libraries() -> Option<&'static Path> {
     static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
         let program = std::env::current_exe().ok();
         let beside = program.as_deref().and_then(Path::parent);
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let folders = [Some(checkout), beside].into_iter().flatten();
+        let checkout = (!SHIPPED).then_some(Path::new(env!("CARGO_MANIFEST_DIR")));
+        let folders = [checkout, beside].into_iter().flatten();
         let mut folders = folders.map(|dir| dir.join("libraries"));
         let folder = folders.find(|dir| dir.join("core/package.json").is_file())?;
         folder.canonicalize().ok()
@@ -523,7 +525,7 @@ impl Project {
         if !again && present == wanted[..] {
             return Ok(());
         }
-        let output = bun_command()?
+        let output = bun_command()
             .current_dir(root)
             .args([
                 "install",

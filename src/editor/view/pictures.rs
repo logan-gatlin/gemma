@@ -183,6 +183,10 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
         source = source.thumbnail(width, height);
     }
     source.apply_orientation(turned);
+    Some(developed(source, room))
+}
+
+pub fn developed(source: image::DynamicImage, room: Extent) -> Picture {
     let mut source = shown(source).into_rgba8();
     back(&mut source);
     let extent = fit(source.dimensions(), room);
@@ -201,11 +205,11 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
         pixel.0.swap(0, 2);
     }
     let image = RenderImage::new(vec![image::Frame::new(pixels)]);
-    Some(Picture {
+    Picture {
         image: Arc::new(image),
         extent,
         mat,
-    })
+    }
 }
 
 fn shown(source: image::DynamicImage) -> image::DynamicImage {

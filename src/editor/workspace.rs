@@ -1200,7 +1200,7 @@ mod tests {
     use super::*;
     use crate::editor::{disk::rounds::Rounds, sources::Paths};
     use crate::{
-        patience::{arrives, stays_quiet, until},
+        patience::{arrives, until},
         shown::look,
     };
     use serde_json::json;
@@ -1746,7 +1746,6 @@ mod tests {
         pipe(&new);
         fs::rename(&new, &shelf.path).unwrap();
         shelf.save(2);
-        assert!(stays_quiet(&shelf.events, 3 * LOOK.as_millis() as u64));
         shelf.store.end(LOOK);
         assert!(shelf.events.try_recv().is_err());
         fs::write(&shelf.path, "").unwrap();

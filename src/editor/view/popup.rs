@@ -239,6 +239,7 @@ impl Editor {
             controls: Some(&self.controls),
             sent: None,
             sign: None,
+            frame: Default::default(),
         };
         let plate = div()
             .occlude()

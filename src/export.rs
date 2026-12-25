@@ -110,6 +110,7 @@ pub fn command(args: impl Iterator<Item = String>) -> i32 {
 }
 
 fn serve() {
+    let _stage = gemma_shared::perform();
     let mut job = String::new();
     let asked = io::stdin().read_line(&mut job);
     let stop = Interrupt::default();

@@ -135,7 +135,7 @@ impl Editor {
             _ => (!ready).then(|| "Collecting the files".into()),
         };
         let answers = std::iter::once(cancel).chain(ready.then_some(agree));
-        panel(356.)
+        panel(QUESTION)
             .child(headline(title))
             .child(said(note))
             .children(review.map(|text| {
@@ -205,7 +205,7 @@ impl Editor {
         }
         if root {
             new.push(ask(Want::Package, "New package"));
-            ways.push(run(Action::Tree, "Show what uses what"));
+            ways.push(run(Action::Tree, "Show all uses"));
             ways.push(run(Action::Restore, "Restore packages"));
         } else if let Some(package) = package {
             if own {
@@ -216,7 +216,7 @@ impl Editor {
             } else {
                 ways.push(ask(Want::Copy, "Make a copy to edit"));
             }
-            ways.push(run(Action::Why(name.to_owned()), "Show what uses it"));
+            ways.push(run(Action::Why(name.to_owned()), "Show uses"));
         } else {
             ways.push(run(Action::Restore, "Restore"));
         }

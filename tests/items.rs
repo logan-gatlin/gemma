@@ -856,7 +856,7 @@ fn a_card_shows_one_item_and_can_read_them_all() {
     let mut presenter = Presenter::default();
     let mut card = |picks: &[usize], id: &str| {
         lab.live.pick(picks.to_vec());
-        let show = lab.live.prepare_preview_at(&[id.into()], None, false, None);
+        let show = lab.live.prepare_preview(&[id.into()], None, false, None);
         show(&mut presenter).unwrap().displays[id].clone()
     };
     for (id, picks, item, text) in [
@@ -905,7 +905,7 @@ fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round(
         lab.step().refresh();
         let next = plan(json!({"in": feeds[to], "face": "face"}), &wires);
         lab.live.update(&next).unwrap();
-        let show = lab.live.prepare_preview(&["face".into()], None, true);
+        let show = lab.live.prepare_preview(&["face".into()], None, true, None);
         let frame = show(&mut Presenter::default()).unwrap();
         let card = frame.displays["face"].to_string();
         assert_eq!(card.contains("null to null"), from != to, "{card}");

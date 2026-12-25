@@ -303,6 +303,7 @@ impl Tabs {
             )
             .child(div().flex_1())
             .child(notes.flex_none().max_w(gpui::relative(0.5)))
+            .child(self.offer(false, cx))
             .children(self.plate_key(cx));
         Some(bar)
     }

@@ -39,6 +39,35 @@ struct Line {
     count: usize,
 }
 
+enum Row {
+    Head(String),
+    Channel(Line),
+}
+
+fn row_head(name: String) -> Div {
+    row()
+        .flex_none()
+        .h(px(HEAD))
+        .px(px(10.))
+        .child(bold(name, WORD).text_color(rgb(FADED)))
+}
+
+impl Row {
+    fn tall(&self) -> f32 {
+        match self {
+            Self::Head(_) => HEAD,
+            Self::Channel(_) => LINE,
+        }
+    }
+
+    fn channel(&self) -> Option<&Line> {
+        match self {
+            Self::Head(_) => None,
+            Self::Channel(line) => Some(line),
+        }
+    }
+}
+
 impl Editor {
     pub(in crate::editor::view) fn channels(&self) -> Option<&Channels> {
         let popup = self.popup.as_ref()?;
@@ -95,7 +124,7 @@ impl Editor {
             .map(|node| node.id.clone());
         let source = snapshot.sent(&channel.id);
         let from = source.map(|from| {
-            let name = self.name_of(&from.node);
+            let name = self.node_title(&from.node).unwrap_or_default();
             let home = snapshot.routes.home(&from.node);
             match home.and_then(|home| snapshot.graph.group(home)) {
                 Some(group) => format!("{name}, in {}", group.name),
@@ -139,7 +168,7 @@ impl Editor {
         names
     }
 
-    fn lines(&self, list: &Channels, cx: &gpui::App) -> Vec<Line> {
+    fn rows(&self, list: &Channels, cx: &gpui::App) -> Vec<Row> {
         let query = list.search.read(cx).value().to_lowercase();
         let channels = self.worker.snapshot.graph.channels.iter();
         let lines = channels.map(|channel| self.line(channel));
@@ -154,7 +183,16 @@ impl Editor {
             let category = line.category.to_lowercase();
             (category.is_empty(), category, line.name.to_lowercase())
         });
-        found
+        let mut rows = vec![];
+        let mut before = None;
+        for line in found {
+            if before.as_ref() != Some(&line.category) {
+                rows.push(Row::Head(line.category.clone()));
+                before = Some(line.category.clone());
+            }
+            rows.push(Row::Channel(line));
+        }
+        rows
     }
 
     pub(in crate::editor::view) fn on_air(&self, cx: &gpui::App) -> Vec<String> {
@@ -162,17 +200,17 @@ impl Editor {
             return vec![];
         };
         let from = -f32::from(list.scroll.offset().y);
-        let (mut top, mut before) = (0., None);
+        let mut top = 0.;
         let mut seen = vec![];
-        for line in self.lines(list, cx) {
-            if before.as_ref() != Some(&line.category) {
-                top += HEAD;
-                before = Some(line.category);
-            }
-            if top + LINE > from && top < from + TALL {
+        for row in self.rows(list, cx) {
+            let end = top + row.tall();
+            if let Row::Channel(line) = row
+                && end > from
+                && top < from + TALL
+            {
                 seen.extend(line.sender);
             }
-            top += LINE;
+            top = end;
         }
         seen
     }
@@ -216,9 +254,9 @@ impl Editor {
         self.pull_out(Arc::new(saved), press, window, cx);
     }
 
-    fn radio_kind(&self, key: &str) -> Option<&str> {
+    fn radio_kind(&self, wave: &str) -> Option<&str> {
         let mut kinds = self.worker.library.iter();
-        let kind = kinds.find(|(_, kind)| kind.listed && kind.interface.config.contains_key(key));
+        let kind = kinds.find(|(_, kind)| kind.listed && kind.interface.wave() == Some(wave));
         kind.map(|(key, _)| key.as_str())
     }
 
@@ -269,13 +307,17 @@ impl Editor {
         let Some(list) = self.channels() else {
             return false;
         };
-        let lines = self.lines(list, cx);
+        let rows = self.rows(list, cx);
+        let rows = rows.iter().enumerate();
+        let lines: Vec<_> = rows
+            .filter_map(|(item, row)| Some((item, row.channel()?)))
+            .collect();
         let mark = list.mark.as_ref();
-        let at = mark.and_then(|mark| lines.iter().position(|line| line.id == *mark));
+        let at = mark.and_then(|mark| lines.iter().position(|(_, line)| line.id == *mark));
         match key {
             "escape" => self.shut_popup(window, cx),
             "enter" | "return" if !self.held_key.repeats => {
-                if let Some(line) = lines.get(at.unwrap_or(0)) {
+                if let Some((_, line)) = lines.get(at.unwrap_or(0)) {
                     self.take_channel(&line.id, window, cx);
                 }
             }
@@ -286,9 +328,7 @@ impl Editor {
                     (Some(at), "down") => (at + 1) % lines.len(),
                     (Some(at), _) => (at + lines.len() - 1) % lines.len(),
                 };
-                let heads = lines[..next + 1].chunk_by(|a, b| a.category == b.category);
-                let item = next + heads.count();
-                let id = lines[next].id.clone();
+                let (item, id) = (lines[next].0, lines[next].1.id.clone());
                 if let Some(list) = self.channels_mut() {
                     list.scroll.scroll_to_item(item);
                     list.mark = Some(id);
@@ -312,6 +352,7 @@ impl Editor {
             controls: None,
             sent: None,
             sign: None,
+            frame: Default::default(),
         };
         let mut face = None;
         for widget in &display.widgets {
@@ -451,25 +492,17 @@ impl Editor {
         list: &Channels,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let mut rows = vec![];
-        let mut before = None;
-        for line in self.lines(list, cx) {
-            if before.as_ref() != Some(&line.category) {
-                let name = if line.category.is_empty() {
-                    LOOSE
-                } else {
-                    &line.category
+        let rows = self.rows(list, cx).into_iter().map(|row| match row {
+            Row::Channel(line) => self.line_row(&line, list, cx),
+            Row::Head(category) => {
+                let name = match category.is_empty() {
+                    true => LOOSE.to_owned(),
+                    false => category,
                 };
-                let head = row()
-                    .flex_none()
-                    .h(px(HEAD))
-                    .px(px(10.))
-                    .child(bold(name, WORD).text_color(rgb(FADED)));
-                rows.push(head.into_any_element());
-                before = Some(line.category.clone());
+                row_head(name).into_any_element()
             }
-            rows.push(self.line_row(&line, list, cx));
-        }
+        });
+        let rows: Vec<_> = rows.collect();
         let none = rows.is_empty().then(|| {
             let words = match self.worker.snapshot.graph.channels.is_empty() {
                 true => "A channel carries a value to any number of receivers, without cables.",

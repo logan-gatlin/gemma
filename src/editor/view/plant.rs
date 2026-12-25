@@ -158,7 +158,7 @@ impl Choices {
                 (_, Some(before)) => before.at(),
                 _ => self.center,
             };
-            moving |= gone[n].1.bloom.step(now, to, Pose::Gone);
+            moving |= gone[n].1.bloom.step(now, to, Pose::Gone(None));
         }
         gone.retain(|(_, level)| !level.bloom.gone());
         self.gone = gone;

@@ -155,7 +155,7 @@ export function viewer(context, { mesh, flat, effective }) {
       }
     }
   });
-  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).onDrag(ui.action("look")));
+  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).onDrag(ui.action("look"), { follows: true }));
   board.children(handles.map(({ point, w, h, locked, data }) => instruments.grip(point, !locked && "resize", data, [w, h])));
   return ui.ports(ui.fixed(width, height, board), { output: "mesh", at: jack / height });
 }

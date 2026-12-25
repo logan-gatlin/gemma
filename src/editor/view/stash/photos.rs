@@ -45,6 +45,7 @@ impl Editor {
                 image(&picture.image)
                     .w(px(width * scale))
                     .h(px(height * scale))
+                    .rounded(px(3.))
                     .into_any_element()
             }
         });

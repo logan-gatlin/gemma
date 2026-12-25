@@ -1302,7 +1302,7 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
         if ready {
             live.advance_to(Duration::ZERO, 1).unwrap();
         }
-        let show = live.prepare_preview(&["disc".into()], None, false);
+        let show = live.prepare_preview(&["disc".into()], None, false, None);
         let face = show(&mut presenter).unwrap().displays["disc"].clone();
         assert_eq!(face["error"], Value::Null, "{face}");
         assert!(face.to_string().contains(r#""text":"100""#), "{face}");

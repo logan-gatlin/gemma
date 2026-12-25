@@ -2,6 +2,7 @@ use super::{
     palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, LOW, SMALL_WORD, WORD, YELLOW},
     *,
 };
+use crate::editor::document::channel_name;
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
     nodes::{self, Own, Twins},
@@ -33,6 +34,8 @@ enum Made {
     Place(PathBuf),
     Saved(String, Note),
 }
+
+type Work = (String, Task<Result<Made, Refusal>>);
 
 pub(in crate::editor::view) struct Naming {
     goal: Goal,
@@ -173,21 +176,6 @@ impl Editor {
             let goal = Goal::Channel(ask, id.to_owned());
             self.open_naming(goal, text.clone(), at, window, cx);
         }
-    }
-
-    fn name_told(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(naming) = self.naming() else { return };
-        let Goal::Channel(ask, id) = &naming.goal else {
-            return;
-        };
-        let (ask, id) = (*ask, id.clone());
-        self.tell_channel(&id, |channel| match ask {
-            Ask::Name => channel.name = text,
-            Ask::About => channel.description = text,
-            _ => channel.category = text,
-        });
-        self.shut_popup(window, cx);
-        cx.notify();
     }
 
     fn open_naming(
@@ -385,64 +373,73 @@ impl Editor {
         new
     }
 
-    fn submit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn name_work(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<Work>, String> {
         let open = self.file().map(Path::to_owned);
-        let Some(naming) = self.naming() else { return };
-        naming.tried = naming.field.read(cx).value().to_string();
-        if let Goal::Package(want, owner) = &naming.goal {
-            let (want, owner) = (*want, owner.clone());
-            let name = naming.tried.trim().to_owned();
-            if !name.is_empty() {
-                self.package_named(want, owner, name, window, cx);
-            }
-            return;
-        }
-        if matches!(naming.goal, Goal::Channel(..)) {
-            let text = naming.tried.trim().to_owned();
-            return self.name_told(text, window, cx);
-        }
-        let name = match title(&naming.tried) {
-            Ok(name) => name,
-            Err(trouble) => {
-                self.refuse(trouble);
-                return cx.notify();
-            }
+        let Some(naming) = self.naming() else {
+            return Ok(None);
         };
-        if let Goal::Rename(Thing::Project(project)) = &naming.goal
-            && open.as_ref() == Some(project)
-        {
-            naming.work = Some(Task::ready(()));
-            return self.retitle(name, window, cx);
-        }
-        if let Goal::Rename(Thing::Project(project)) = &naming.goal
-            && name != projects::title(project)
-            && tabs::is_open(project, cx)
-        {
-            let project = project.clone();
-            naming.work = Some(Task::ready(()));
-            cx.emit(TabEvent::Renames(project, name));
-            return cx.notify();
-        }
-        let work: gpui::Task<Result<Made, Refusal>> = match &naming.goal {
-            Goal::Package(..) | Goal::Channel(..) => return,
-            Goal::Rename(thing) => {
-                let thing = thing.clone();
-                let Some((old, path)) = self.named_thing(&thing) else {
-                    return self.shut_popup(window, cx);
+        naming.tried = naming.field.read(cx).value().to_string();
+        let (text, name) = (naming.tried.trim().to_owned(), title(&naming.tried));
+        let work: Work = match &naming.goal {
+            Goal::Package(want, owner) => {
+                let (want, owner) = (*want, owner.clone());
+                if !text.is_empty() {
+                    self.package_named(want, owner, text, window, cx);
+                }
+                return Ok(None);
+            }
+            Goal::Channel(ask, id) => {
+                let (ask, id) = (*ask, id.clone());
+                let graph = &self.worker.snapshot.graph;
+                let text = match ask {
+                    Ask::Name => channel_name(graph, &id, &text)?,
+                    _ => text,
                 };
-                let name = name.clone();
-                cx.background_spawn(async move {
+                self.tell_channel(&id, |channel| match ask {
+                    Ask::Name => channel.name = text,
+                    Ask::About => channel.description = text,
+                    _ => channel.category = text,
+                });
+                self.shut_popup(window, cx);
+                return Ok(None);
+            }
+            Goal::Rename(thing) => {
+                let (name, thing) = (name?, thing.clone());
+                if let Thing::Project(project) = &thing {
+                    if open.as_ref() == Some(project) {
+                        naming.work = Some(Task::ready(()));
+                        self.retitle(name, window, cx);
+                        return Ok(None);
+                    }
+                    if name != projects::title(project) && tabs::is_open(project, cx) {
+                        naming.work = Some(Task::ready(()));
+                        cx.emit(TabEvent::Renames(project.clone(), name));
+                        return Ok(None);
+                    }
+                }
+                let Some((old, path)) = self.named_thing(&thing) else {
+                    self.shut_popup(window, cx);
+                    return Ok(None);
+                };
+                let new = name.clone();
+                let work = cx.background_spawn(async move {
                     match thing {
-                        Thing::Node(_) => nodes::rename(&path, &old, &name)?,
-                        Thing::Saved(_) => _ = rename(&path, &name)?,
-                        Thing::Project(_) => return home::rename(&path, &name).map(Made::Place),
+                        Thing::Node(_) => nodes::rename(&path, &old, &new)?,
+                        Thing::Saved(_) => _ = rename(&path, &new)?,
+                        Thing::Project(_) => return home::rename(&path, &new).map(Made::Place),
                     }
                     Ok(Made::Name)
-                })
+                });
+                (name, work)
             }
             Goal::Folder(above) => {
+                let name = name?;
                 let (folder, title) = (above.join(&name), name.clone());
-                cx.background_spawn(async move {
+                let work = cx.background_spawn(async move {
                     fs::create_dir(&folder).map_err(|error| match error.kind() {
                         ErrorKind::AlreadyExists => Refusal::Taken(title),
                         ErrorKind::PermissionDenied => {
@@ -451,15 +448,17 @@ impl Editor {
                         _ => error.into(),
                     })?;
                     Ok(Made::Place(folder))
-                })
+                });
+                (name, work)
             }
             Goal::Save { cards, mains, at } => {
-                let (cards, main) = (cards.clone(), mains[*at].clone());
+                let (name, cards, main) = (name?, cards.clone(), mains[*at].clone());
                 let replace = naming.old.is_some();
                 let folder = folder(&self.worker.snapshot.project.root);
                 let Some((draft, folder)) = self.draft(&cards, &main, name.clone()).zip(folder)
                 else {
-                    return self.shut_popup(window, cx);
+                    self.shut_popup(window, cx);
+                    return Ok(None);
                 };
                 let text = if replace {
                     format!("Replaced {name}.")
@@ -467,7 +466,7 @@ impl Editor {
                     let shelf = draft.setup.node.as_deref().unwrap_or(library::OWN);
                     format!("Saved {name}. Find it in the library under {shelf}.")
                 };
-                cx.background_spawn(async move {
+                let work = cx.background_spawn(async move {
                     let (_, trashed) = save(&folder, draft, replace)?;
                     Ok(Made::Saved(
                         main,
@@ -476,8 +475,19 @@ impl Editor {
                             ..text.into()
                         },
                     ))
-                })
+                });
+                (name, work)
             }
+        };
+        Ok(Some(work))
+    }
+
+    fn submit_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let (name, work) = match self.name_work(window, cx) {
+            Ok(Some(work)) => work,
+            Ok(None) => return,
+            Err(trouble) => return self.refuse(trouble),
         };
         let work = cx.spawn_in(window, async move |this, cx| {
             let done = work.await;
@@ -488,7 +498,6 @@ impl Editor {
         if let Some(naming) = self.naming() {
             naming.work = Some(work);
         }
-        cx.notify();
     }
 
     pub(in crate::editor) fn project_named(
@@ -625,7 +634,7 @@ impl Editor {
         };
         let (heading, choice) = match &naming.goal {
             Goal::Rename(_) | Goal::Channel(Ask::Name | Ask::About, _) => (None, None),
-            Goal::Channel(..) => (None, Some(self.category_list(naming, cx))),
+            Goal::Channel(_, id) => (None, Some(self.category_list(id, naming, cx))),
             Goal::Folder(_) => (Some("New folder".into()), None),
             Goal::Package(want, owner) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
@@ -702,11 +711,12 @@ impl Editor {
 
     fn category_list(
         &self,
+        channel: &str,
         naming: &Naming,
         cx: &mut Context<Self>,
     ) -> Part<gpui::Stateful<gpui::Div>> {
         let rows = self.categories().into_iter().enumerate().map(|(at, name)| {
-            let text = name.clone();
+            let (id, category) = (channel.to_owned(), name.clone());
             row()
                 .id(at)
                 .flex_none()
@@ -720,7 +730,9 @@ impl Editor {
                     MouseButton::Left,
                     cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
-                        this.name_told(text.clone(), window, cx);
+                        this.tell_channel(&id, |channel| channel.category.clone_from(&category));
+                        this.shut_popup(window, cx);
+                        cx.notify();
                     }),
                 )
         });

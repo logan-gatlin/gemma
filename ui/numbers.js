@@ -21,8 +21,8 @@ function scrubbed(initial, pixels, { step, integer }) {
   const rate = step / (integer ? 8 : 4);
   return sum(initial, rounded(pixels * rate, Math.ceil(Math.log10(32 / rate))));
 }
-function placed(at, { min, max, step }, fine) {
-  const by = (step ?? (max - min) / 1000) / (fine ? 10 : 1);
+function placed(at, { min, max, step }, fine = 1) {
+  const by = Number(((step ?? (max - min) / 1000) * fine).toPrecision(12));
   return sum(min, rounded(Math.round((max - min) * at / by) * by, decimals(by)));
 }
 
@@ -36,12 +36,12 @@ function drawn(initial, pixels, { step, min, max, unit, integer, room, fine }, l
   if (unit === "°" && stop !== initial && Math.abs(stop - value) < 3 * pixel) return stop;
   return rounded(Math.round(value / by) * by, decimals(by));
 }
-function hand({ shift, zoom = 1, from, dx, dy }) {
-  const pixel = (shift ? 0.1 : 1) / zoom;
+function hand({ fine = 1, zoom = 1, from, dx, dy }) {
+  const pixel = fine / zoom;
   function settled(value, unit, stops = []) {
     const least = unit * pixel, near = typeof stops === "number" ? [stops * Math.round(value / stops) || 0] : stops;
     const stop = near.find(stop => Math.abs(stop - value) < 3 * least);
-    if (stop !== undefined && !shift) return stop;
+    if (stop !== undefined && fine === 1) return stop;
     if (!least) return Number(value.toPrecision(12));
     const step = grain(1.5 * least);
     return rounded(Math.round(value / step) * step, decimals(step));

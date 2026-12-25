@@ -257,7 +257,7 @@ export function solidGlass({ preview, mesh, scale, note }, paint, handles = [], 
     });
   });
   const glass = gp.div().sizeFull().relative()
-    .child(gp.div().absolute().inset(0).child(panel).onDrag(ui.action("look")))
+    .child(gp.div().absolute().inset(0).child(panel).onDrag(ui.action("look"), { follows: true }))
     .children(handles.map(({ at, action }) => instruments.grip(at, action, undefined, 18)));
   return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
 }

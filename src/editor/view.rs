@@ -20,6 +20,7 @@ mod marks;
 mod menu;
 mod nine;
 mod note;
+pub(super) mod offer;
 mod palette;
 pub(super) mod paper;
 mod pictures;
@@ -67,6 +68,7 @@ pub(super) use plate::Slab;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, image, printing, scene, symbol};
 use radio::Ask;
+pub(super) use radio::Sign;
 pub(super) use remark::Remark;
 pub(super) use stash::Stash;
 use std::{
@@ -163,9 +165,8 @@ impl Editor {
             self.issues(id, definition)
         };
         let rolls = self.film_share(id).filter(|_| !preview);
-        let name = spec.labels.title.as_ref();
-        let name = name.unwrap_or(&definition.metadata.name);
-        let title = data.layout.short_title.as_ref();
+        let name = spec.title(&definition.metadata.name);
+        let title = data.layout.short_title.as_deref();
         let header = instruments::header(
             image(&definition.icon).size(unit(16.)),
             instruments::title(title.unwrap_or(name), scale),
@@ -244,8 +245,12 @@ impl Editor {
             let data = self.library_card(kind)?;
             return Some(self.render_card(data, kind, Guise::Preview, cx));
         };
+        let sign = self.channel_sign(saved);
         self.among(saved, alone, |editor, id| {
-            let data = editor.card_data(id);
+            let data = CardData {
+                sign: sign.as_ref(),
+                ..editor.card_data(id)
+            };
             let group = match editor.place_of(id)? {
                 Place::Node(node) => {
                     return Some(editor.render_card(data, &node.kind, Guise::Preview, cx));
@@ -872,6 +877,7 @@ impl Editor {
     pub(crate) fn bind_keys(cx: &mut gpui::App) {
         use controls::{NextField, PreviousField, TYPING_CONTEXT};
         use gpui::KeyBinding;
+        use gpui_component::input::Redo;
         use library::{CANVAS_CONTEXT, OpenLibrary, ReplaceNode};
         let (canvas, typing) = (Some(CANVAS_CONTEXT), Some(TYPING_CONTEXT));
         cx.bind_keys([
@@ -879,6 +885,7 @@ impl Editor {
             KeyBinding::new("shift-tab", ReplaceNode, canvas),
             KeyBinding::new("tab", NextField, typing),
             KeyBinding::new("shift-tab", PreviousField, typing),
+            KeyBinding::new("ctrl-shift-z", Redo, Some("Input")),
         ]);
     }
 
@@ -920,7 +927,8 @@ impl Render for Editor {
         let raised = self.raised(now, cx);
         let plate = self.advance_plate(now, window, cx);
         let faced = self.ask_faces(plate > 0. || self.plated());
-        let covered = raised >= 1. || plate >= 1. || self.library_travel(now) >= 1.;
+        let hidden = raised >= 1. || self.library_travel(now) >= 1.;
+        let covered = hidden || plate >= 1.;
         let diving = self.advance_dive(view, now);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
@@ -991,7 +999,7 @@ impl Render for Editor {
         self.canvas
             .routes()
             .forget(snapshot.graph.connections.len());
-        let faced = faced.into_iter().filter(|_| raised < 1.);
+        let faced = faced.into_iter().filter(|_| !hidden);
         visible.extend(faced.filter(|id| requested.insert(id.clone())));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
@@ -1019,7 +1027,7 @@ impl Render for Editor {
         self.await_label(waits.into_iter().flatten().min(), cx);
         let backdrop = self.backdrop(&wires, (sights, beams), window, cx);
         let lights = self.painted(&wires);
-        let slab = self.slab_layer(view, now, window, cx);
+        let slab = (!hidden).then(|| self.slab_layer(view, now, window, cx));
         let cards = if plate >= 1. {
             self.rest_cards();
             vec![]
@@ -1061,10 +1069,9 @@ impl Render for Editor {
                 let ear = canvas(|_, _, _| (), paint).absolute().size_0();
                 Self::typing_shortcuts(s, cx).child(ear)
             })
-            .when(
-                self.canvas_focused(cx) && self.canvas_free() && !self.plated(),
-                |s| Self::library_shortcuts(s, cx),
-            )
+            .when(self.canvas_focused(cx) && self.canvas_free(), |s| {
+                Self::library_shortcuts(s, cx)
+            })
             .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
             .bg(rgb(palette::INK))
             .text_color(rgb(palette::CHALK))
@@ -1133,7 +1140,7 @@ impl Render for Editor {
             }))
             .children(first)
             .child(workspace)
-            .children(slab)
+            .children(slab.flatten())
             .child(under_bar())
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();

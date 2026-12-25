@@ -21,7 +21,7 @@ mod groups;
 mod refusal;
 mod variants;
 
-pub use channels::{Air, Radio};
+pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
 pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};

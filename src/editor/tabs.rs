@@ -5,8 +5,12 @@ use super::{
     projects::{self, home},
     sources::Paths,
     stash::Refusal,
-    view::{Command, Exit},
+    view::{
+        Command, Exit,
+        offer::{Offer, Restart},
+    },
 };
+use crate::release::{self, Next};
 use gpui::{
     App, Context, Entity, EntityId, EventEmitter, Global, IntoElement, KeyDownEvent, MouseButton,
     MouseMoveEvent, Pixels, Render, Task, Window, div, prelude::*, px,
@@ -78,6 +82,8 @@ pub struct Tabs {
     pub(super) room: Rc<Cell<Pixels>>,
     count: usize,
     kept: Option<projects::Bar>,
+    pub(super) offer: Entity<Offer>,
+    next: Option<Next>,
 }
 
 const SLACK: Pixels = px(4.);
@@ -117,6 +123,7 @@ impl Tabs {
         let tabs = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             let asked = tabs.update(cx, |tabs, cx| {
+                tabs.next = None;
                 tabs.agreed = Some(HashSet::new());
                 tabs.may_quit(window, cx)
             });
@@ -124,7 +131,9 @@ impl Tabs {
         });
         let mut left = projects::Bar::last();
         let mut paths = None;
-        if let Some((asked, file)) = Paths::asked_for() {
+        if !release::continues()
+            && let Some((asked, file)) = Paths::asked_for()
+        {
             let known = left.open.iter().find(|path| same_file(path, &file));
             let known = known.cloned().unwrap_or_else(|| {
                 left.open.push(file.clone());
@@ -140,6 +149,15 @@ impl Tabs {
             }
             None => cx.new(|cx| Editor::home(window, cx)),
         };
+        let offer = cx.new(Offer::new);
+        cx.subscribe_in(&offer, window, |this, _, Restart(next), window, cx| {
+            this.next = Some(next.clone());
+            this.agreed = Some(HashSet::new());
+            if this.may_quit(window, cx) {
+                this.leave(window);
+            }
+        })
+        .detach();
         let mut tabs = Self {
             home: left.front.is_none().then(|| front.clone()),
             open: vec![],
@@ -152,6 +170,8 @@ impl Tabs {
             room: Rc::default(),
             count: 0,
             kept: None,
+            offer,
+            next: None,
         };
         for path in left.open {
             let shown = left.front.as_ref() == Some(&path);
@@ -207,7 +227,7 @@ impl Tabs {
                     if let Some(agreed) = &mut this.agreed {
                         agreed.insert(editor.entity_id());
                         if this.may_quit(window, cx) {
-                            leave(window);
+                            this.leave(window);
                         }
                     } else {
                         this.close(editor, window, cx);
@@ -229,6 +249,9 @@ impl Tabs {
             self.show(&editor, window, cx);
         }
         self.tell(cx);
+        if !editor.read(cx).starting() {
+            release::arrived();
+        }
         let mut editors = self.open.iter().filter_map(|tab| tab.editor.as_ref());
         if self.home.is_none() && editors.all(|editor| !editor.read(cx).starting()) {
             self.home(window, cx);
@@ -258,7 +281,9 @@ impl Tabs {
         let bar = projects::Bar { open: files, front };
         if self.kept.as_ref() != Some(&bar) {
             self.kept = Some(bar.clone());
-            bar.keep();
+            bar.keep(false);
+            cx.background_spawn(async { projects::Bar::settle() })
+                .detach();
         }
     }
 
@@ -533,14 +558,26 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         self.agreed = None;
+        self.next = None;
         if !editor.read(cx).homeless() {
             if !self.agrees(editor, window, cx) {
                 return self.show(editor, window, cx);
             }
             self.close(editor, window, cx);
         } else if self.open.is_empty() {
-            leave(window);
+            self.leave(window);
         }
+    }
+
+    #[allow(clippy::disallowed_methods)]
+    fn leave(&mut self, window: &mut Window) {
+        if let Some(next) = self.next.take() {
+            if let Some(bar) = self.kept.take() {
+                bar.keep(true);
+            }
+            release::follow(next);
+        }
+        window.remove_window();
     }
 
     fn agrees(&self, editor: &Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -680,12 +717,16 @@ impl Render for Tabs {
             .size_full()
             .capture_key_down(cx.listener(Self::key))
             .child(self.front.clone())
-            .children(self.bar(window, cx))
+            .map(|s| match self.bar(window, cx) {
+                Some(bar) => s.child(bar),
+                None => s.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .child(self.offer(true, cx)),
+                ),
+            })
             .children(self.pulling(cx))
     }
-}
-
-#[allow(clippy::disallowed_methods)]
-fn leave(window: &mut Window) {
-    window.remove_window();
 }

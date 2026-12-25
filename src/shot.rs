@@ -39,6 +39,8 @@ Prints the files and what went wrong in them. Exits with 1 if anything did.";
 const FILM: &str = "--film";
 pub const VIEW: (u16, u16) = (1600, 1200);
 pub const NOW: Duration = Duration::from_secs(1_798_126_328);
+const LARGE: usize = 300;
+const TURN: usize = 40;
 
 #[derive(Debug, Default, PartialEq)]
 struct Options {
@@ -187,7 +189,8 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         .canonicalize()
         .map_err(|e| format!("{}: {e}", out.display()))?;
     let whole = options.nodes.is_empty();
-    let room = tempfile::tempdir().map_err(|e| format!("Cannot make a folder: {e}"))?;
+    let room =
+        tempfile::tempdir_in("/var/tmp").map_err(|e| format!("Cannot make a folder: {e}"))?;
     let folder = if whole { room.path() } else { &out };
     let scenes = gallery.scenes(&options, folder)?;
     let driver = &software_vulkan().ok_or(
@@ -197,6 +200,7 @@ fn run(args: Vec<String>) -> Result<bool, String> {
     version.map_err(|e| {
         format!("Cannot start Xvfb: {e}. Install xvfb (xorg-server-xvfb on Arch Linux).")
     })?;
+    let _turn = (scenes.len() > LARGE).then(turn);
     let cores = thread::available_parallelism().map_or(1, usize::from);
     let jobs = options
         .jobs
@@ -267,6 +271,15 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         println!("{count} of {} have problems: {names}", takes.len());
     }
     Ok(failed.is_empty())
+}
+
+fn turn() -> Option<fs::File> {
+    let file = fs::File::create(env::temp_dir().join("gemma-shot.lock")).ok()?;
+    if file.try_lock().is_err() {
+        eprintln!("Waiting for another large drawing on this computer");
+        file.lock().ok()?;
+    }
+    Some(file)
 }
 
 struct Set<'a> {
@@ -364,20 +377,20 @@ fn shoot(scene: &mut Option<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<()
         let _ = writeln!(input, "{}", serde_json::to_string(scene).unwrap());
     };
     scene.iter().for_each(&mut send);
-    let mut drawn = false;
+    let mut drawn = 0;
     for line in BufReader::new(output).lines().map_while(Result::ok) {
         let Ok(take) = serde_json::from_str::<Take>(&line) else {
             continue;
         };
         done(take);
-        drawn = true;
-        *scene = set.next();
+        drawn += 1;
+        *scene = if drawn < TURN { set.next() } else { None };
         let Some(scene) = scene else {
             return Ok(());
         };
         send(scene);
     }
-    if drawn && editor.0.wait().is_ok_and(|status| status.success()) {
+    if drawn > 0 && editor.0.wait().is_ok_and(|status| status.success()) {
         set.scenes.lock().unwrap().extend(scene.take());
         return Ok(());
     }

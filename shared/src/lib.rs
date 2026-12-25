@@ -5,7 +5,9 @@ use std::{
 };
 use tempfile::{Builder, NamedTempFile};
 
+mod stage;
 mod stamp;
+pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
 
 pub fn make() -> Result<NamedTempFile> {

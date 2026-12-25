@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
-    io::{Cursor, Read, Write},
+    io::{self, Cursor},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -91,22 +91,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .find(|name| matches!(name.rsplit('/').next(), Some("bun" | "bun.exe")))
         .ok_or("Missing Bun executable in archive")?
         .into_owned();
-    let mut bytes = vec![];
-    zip.by_name(&executable)?.read_to_end(&mut bytes)?;
-    let hash = digest(&bytes);
-    let fresh = path.with_file_name("bun.new");
-    let mut file = fs::File::create(&fresh)?;
-    file.write_all(&bytes)?;
+    let mut folders = path.ancestors();
+    let build = folders.find(|folder| folder.ends_with("build"));
+    let engine = build
+        .and_then(Path::parent)
+        .ok_or("The build folder has an unknown form")?
+        .join(format!("gemma-engine{}", env::consts::EXE_SUFFIX));
+    println!("cargo:rerun-if-changed={}", engine.display());
+    let mut file = tempfile::NamedTempFile::new_in(engine.parent().unwrap())?;
+    io::copy(&mut zip.by_name(&executable)?, &mut file)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o700))?;
+        let runs = fs::Permissions::from_mode(0o755);
+        file.as_file().set_permissions(runs)?;
     }
-    drop(file);
-    fs::rename(fresh, path.with_file_name("bun"))?;
-    println!("cargo:rustc-env=BUN_ENTRY={executable}");
-    println!("cargo:rustc-env=BUN_SHA256={hash}");
-    println!("cargo:rustc-env=BUN_SIZE={}", bytes.len());
-    println!("cargo:rustc-env=BUN_VERSION={VERSION}");
+    file.persist(engine)?;
+    println!("cargo:rustc-env=BUN_SHA256={sha}");
     Ok(())
 }

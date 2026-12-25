@@ -271,7 +271,7 @@ export default (api) => {
   }
 
   const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
-  const unfinished = busy => jobs.values().filter(({ run, result }) => result || run && !(busy && run.report != null)).toArray().length;
+  const unfinished = busy => jobs.values().filter(({ id, run, result }) => result || run && !(id === busy && run.report != null)).toArray().length;
 
   function drop(job) {
     jobs.delete(job.id);

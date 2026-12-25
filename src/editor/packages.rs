@@ -57,7 +57,7 @@ pub(super) fn owner_dir<'a>(project: &'a Project, owner: &str) -> Result<&'a Pat
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let result = bun_command()?
+    let result = bun_command()
         .current_dir(dir)
         .args(args)
         .env("NO_COLOR", "1")
@@ -244,12 +244,16 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
     fs::write(staging.path().join("package.json"), pretty(&metadata)).map_err(|e| e.to_string())?;
     let updated = pretty(&manifest);
     write(&root, previous.as_deref(), Some(&updated)).map_err(|e| e.to_string())?;
+    let undo = || match &previous {
+        Some(old) => write(&root, Some(&updated), Some(old)).is_ok(),
+        None => !differs(&root, &updated).unwrap_or(true) && fs::remove_file(&root).is_ok(),
+    };
     if let Err(e) = fs::rename(staging.path(), &library) {
-        let _ = write(&root, Some(&updated), previous.as_deref());
+        undo();
         return Err(e.to_string());
     }
     if let Err(e) = install(&project.root) {
-        if write(&root, Some(&updated), previous.as_deref()).is_ok() {
+        if undo() {
             let _ = fs::rename(&library, staging.path());
         }
         return Err(e);
@@ -511,9 +515,11 @@ impl Catalog {
     pub fn manage(&mut self, action: &Action) -> Result<String, String> {
         let project = &self.sources.project;
         let root = &project.root;
-        if !root.join("package.json").is_file()
-            && !matches!(action, Action::Create(_) | Action::Install { .. })
-        {
+        let first = matches!(
+            action,
+            Action::Create(_) | Action::Fork { .. } | Action::Install { .. }
+        );
+        if !first && !root.join("package.json").is_file() {
             return Err("Create or add a package first".into());
         }
         match action {
@@ -671,7 +677,7 @@ pub(super) fn imports(
     recursive: bool,
     libraries: Option<&Path>,
 ) -> Result<Vec<Import>, String> {
-    let mut process = bun_command()?
+    let mut process = bun_command()
         .current_dir(root)
         .args(["--no-install", "--eval", include_str!("imports.js")])
         .stdin(Stdio::piped())
@@ -847,6 +853,20 @@ mod tests {
         let reopened = Project::open(&other.root).unwrap();
         assert!(!reopened.packages.contains_key(package));
         assert!(reopened.nodes.contains_key("local-copy#scale"));
+    }
+
+    #[test]
+    fn the_first_package_of_a_project_may_be_a_copy() {
+        let (_dir, paths) = project();
+        fs::remove_file(paths.root.join("package.json")).unwrap();
+        let copy = Action::Fork {
+            package: "@gemma/scene".into(),
+            name: "my-scene".into(),
+        };
+        catalog(&paths).manage(&copy).unwrap();
+        let library = catalog(&paths);
+        assert!(library.sources.writable("my-scene#camera"));
+        assert!(library.entries["my-scene#camera"].rejected.is_none());
     }
 
     #[test]

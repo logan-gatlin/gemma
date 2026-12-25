@@ -1,6 +1,6 @@
 use super::{
     art::Art,
-    flower::{Drawn, Form, HUB, Nine, Stem, toward},
+    flower::{Drawn, Form, HUB, Nine, Pose, Stem, toward},
     menu::{Choice, Choices, Item, Whose, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
@@ -147,10 +147,10 @@ impl Editor {
                 _ => 70.,
             };
             let small = if hub || long { SMALL_WORD } else { WORD };
-            let lines = if choice.side.is_some() || hub {
-                1
-            } else {
-                most
+            let lines = match (&choice.side, hub) {
+                (Some(_), _) => 1,
+                (None, true) => 2,
+                (None, false) => most,
             };
             let photo = choice.photo().map(|saved| {
                 let place = Bounds::centered_at(label.picture, PHOTO.map(px));
@@ -243,11 +243,12 @@ impl Editor {
         let first = Level::first(choices.center, now);
         let last = std::mem::replace(&mut choices.now, first);
         let levels = std::mem::take(&mut choices.stem).into_iter().chain([last]);
-        let mut levels: Vec<_> = nines.into_iter().zip(levels).collect();
+        let levels = levels.map(|level| Level {
+            bloom: level.bloom.again(now),
+            ..level
+        });
+        let levels: Vec<_> = nines.into_iter().zip(levels).collect();
         let seats: Vec<_> = levels.iter().map(|(_, level)| level.seat).collect();
-        for (_, level) in &mut levels {
-            level.bloom.close(now);
-        }
         let next = seats.into_iter().skip(1).map(Some).chain([None]);
         let levels = levels.into_iter().zip(next);
         let levels = levels.map(|((nine, level), next)| (nine, level, next));
@@ -263,7 +264,8 @@ impl Editor {
         let mut open = false;
         for (_, level, next) in &mut fold.levels {
             let into = fold.into.filter(|_| next.is_none());
-            open |= level.bloom.wither(now, into);
+            level.bloom.step(now, level.bloom.at(), Pose::Gone(into));
+            open |= !level.bloom.gone();
         }
         if !open {
             self.flowers.fold = None;

@@ -1563,7 +1563,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         live.update(&graph(shade)).unwrap();
         let card = until(|| {
             live.refresh_at(&ids, Duration::ZERO).unwrap();
-            let mut frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+            let mut frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
             let card = frame.displays.remove("render").unwrap();
             let reason = card["media_error"].as_str().unwrap_or_default();
             if reason.contains("still at work") {

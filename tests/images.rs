@@ -369,7 +369,7 @@ async fn shows_without_an_error(node: &str, states: Vec<(Value, Vec<(&str, Wire)
     for (i, (config, wires)) in states.into_iter().enumerate() {
         live.update(&Bench::graph(node, config, wires)).unwrap();
         live.refresh(&["n".into()]).unwrap();
-        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let shown = &frame.displays["n"];
         assert_eq!(shown["error"], Value::Null, "{i}: {shown}");
         assert_eq!(live.errors(), &Default::default());
@@ -463,7 +463,7 @@ async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], control
     for torn in [[true, false], [false, true], [true, true], [false, false]] {
         live.update(&graph(torn)).unwrap();
         live.refresh(&["n".into()]).unwrap();
-        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let card = &frame.displays["n"];
         assert_eq!(card["error"], Value::Null, "{node} {torn:?}: {card}");
         let drawn = card.to_string();

@@ -33,18 +33,19 @@ const ROWS: &str = "export default { outputs: { data: any() }, execute: () => ({
 struct Desk {
     folder: tempfile::TempDir,
     live: LiveGraph,
+    paint: &'static str,
     file: String,
     start: Instant,
     time: Duration,
 }
 
-fn graph(file: &str, pressed: bool) -> Graph {
+fn graph(paint: &str, file: &str, pressed: bool) -> Graph {
     let wire =
         |port| json!({"from": {"node": port, "port": port}, "to": {"node": "save", "port": port}});
     let wires = ["image", "sound", "data"].map(wire);
     let config = json!({"file": file, "savePressed": pressed});
     let graph = json!({"nodes": [
-        {"id": "image", "kind": "paint"}, {"id": "sound", "kind": "hum"}, {"id": "data", "kind": "rows"},
+        {"id": "image", "kind": paint}, {"id": "sound", "kind": "hum"}, {"id": "data", "kind": "rows"},
         {"id": "save", "kind": "save", "config": config},
     ], "connections": wires});
     serde_json::from_value(graph).unwrap()
@@ -52,26 +53,28 @@ fn graph(file: &str, pressed: bool) -> Graph {
 
 impl Desk {
     fn new() -> Self {
-        Self::with(PAINT)
+        Self::with(&[("paint", PAINT)])
     }
 
-    fn with(paint: &str) -> Self {
+    fn with(paints: &[(&'static str, &str)]) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
         let prelude = include_str!("../src/prelude.js");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();
-        for (kind, source) in [("paint", paint), ("hum", HUM), ("rows", ROWS)] {
+        for (kind, source) in paints.iter().chain(&[("hum", HUM), ("rows", ROWS)]) {
             engine.register_at(kind, source, None).unwrap();
         }
         engine
             .register_at("save", &library_node("save"), None)
             .unwrap();
-        let live = engine.live(&graph("", false)).unwrap();
+        let paint = paints[0].0;
+        let live = engine.live(&graph(paint, "", false)).unwrap();
         let start = Instant::now();
         let file = String::new();
         let mut desk = Self {
             folder,
             live,
+            paint,
             file,
             start,
             time: Duration::ZERO,
@@ -83,21 +86,29 @@ impl Desk {
     fn go(&mut self) {
         self.time = self.start.elapsed();
         let began = Duration::ZERO;
-        self.live.rehearse_to(self.time, began, false).unwrap();
+        self.live.rehearse_to(self.time, began, None).unwrap();
         again();
     }
 
+    fn update(&mut self, pressed: bool) {
+        let graph = graph(self.paint, &self.file, pressed);
+        self.live.update(&graph).unwrap();
+        self.go();
+    }
+
     fn press(&mut self) {
-        for pressed in [true, false] {
-            self.live.update(&graph(&self.file, pressed)).unwrap();
-            self.go();
-        }
+        self.update(true);
+        self.update(false);
     }
 
     fn name(&mut self, file: &str) {
         self.file = file.into();
-        self.live.update(&graph(file, false)).unwrap();
-        self.go();
+        self.update(false);
+    }
+
+    fn turn(&mut self, paint: &'static str) {
+        self.paint = paint;
+        self.update(false);
     }
 
     fn saved(&mut self) -> Value {
@@ -224,17 +235,19 @@ fn a_film_has_the_colors_of_its_pictures() {
         return;
     }
     let drawn = DRAWN.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
-    for paint in [&drawn, LAID] {
-        let mut desk = Desk::with(paint);
-        desk.live.perform(true).unwrap();
-        desk.name("take.mp4");
-        desk.press();
-        desk.runs(0.1);
-        desk.press();
-        desk.arrives("take.mp4");
-        let pixels = desk.shows("take.mp4");
+    let mut desk = Desk::with(&[("drawn", &drawn), ("laid", LAID)]);
+    desk.live.perform(true).unwrap();
+    desk.name("take.mp4");
+    desk.press();
+    desk.runs(0.1);
+    desk.turn("laid");
+    desk.runs(0.1);
+    desk.press();
+    desk.arrives("take.mp4");
+    let pixels = desk.shows("take.mp4");
+    for frame in [&pixels[..16 * 16], &pixels[pixels.len() - 16 * 16..]] {
         for (at, color) in [(2, [128, 0, 0]), (13, BLUE)] {
-            let shown = pixels[8 * 16 + at];
+            let shown = frame[8 * 16 + at];
             assert!(close(shown, color), "{shown:?} instead of {color:?}");
         }
     }

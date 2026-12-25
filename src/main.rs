@@ -9,6 +9,7 @@ mod meter;
 #[path = "../tests/patience.rs"]
 mod patience;
 mod profile;
+mod release;
 #[cfg(unix)]
 mod saver;
 mod saving;
@@ -27,11 +28,23 @@ use gpui_component::{
 use std::process::exit;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(not(test))]
-    gemma::carry_bun(include_bytes!(concat!(env!("OUT_DIR"), "/bun.zip")));
     let mut words = std::env::args().skip(1);
-    let scenes = match words.next().as_deref() {
-        None => None,
+    let first = words.next();
+    if first.as_deref() == Some("remove") {
+        exit(release::remove());
+    }
+    release::hold();
+    let scenes = match first.as_deref() {
+        None => {
+            release::settle_in();
+            None
+        }
+        Some("install") => exit(release::install()),
+        Some("follow") => exit(release::followed(words)),
+        Some("version") => {
+            println!("{}", release::full());
+            return Ok(());
+        }
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
         Some("play") => exit(editor::play(words)),
@@ -45,7 +58,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {
-            eprintln!("Usage: gemma [play | profile | export | shot | demos | windows | kinds]");
+            eprintln!(
+                "Usage: gemma [play | profile | export | shot | demos | windows | kinds | version | install | remove]"
+            );
             exit(2)
         }
     };
@@ -55,6 +70,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = cx.text_system().add_fonts(fonts::all()) {
             eprintln!("Gemma could not load its fonts: {error}");
         }
+        let text = cx.text_system().clone();
+        cx.background_spawn(async move { fonts::warm(&text) })
+            .detach();
         gpui_component::init(cx);
         Editor::bind_keys(cx);
         Editor::dress(cx);
@@ -123,12 +141,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         );
         cx.spawn(async move |_| {
-            window.await.expect("a window");
+            if let Err(error) = window.await {
+                release::explain(&error);
+                exit(1);
+            }
         })
         .detach();
         cx.activate(true);
     });
     editor::release();
+    release::restart();
     Ok(())
 }
 

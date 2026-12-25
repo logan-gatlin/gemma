@@ -2851,11 +2851,11 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     let mut check = |live: &mut gemma::LiveGraph, late: bool| {
         live.step().unwrap();
         let drawn = look(live, &ids, None).displays;
-        let preview = live.prepare_preview(&ids, None, false)(&mut steady).unwrap();
+        let preview = live.prepare_preview(&ids, None, false, None)(&mut steady).unwrap();
         assert!(preview.errors.is_empty());
         assert_eq!(preview.displays, drawn);
         if late {
-            let preview = live.prepare_preview(&ids, None, false)(&mut rare).unwrap();
+            let preview = live.prepare_preview(&ids, None, false, None)(&mut rare).unwrap();
             assert_eq!(preview.displays, drawn);
         }
         drawn["b"]["widgets"][0]["root"]["text"]

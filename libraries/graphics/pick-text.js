@@ -94,7 +94,7 @@ export default {
     const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture }, p => {
       hairline(p, outline, at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
-    }, elements.length ? [gp.div().absolute().inset(0).cursor("text").onDrag(known && !fixed && ui.action("pick"))] : []);
+    }, elements.length ? [gp.div().absolute().inset(0).cursor("text").onDrag(known && !fixed && ui.action("pick"), { follows: true })] : []);
     return [ui.column([
       instruments.mount(face, { textPieces: sheet.height / 2 }, { pickedPieces: sheet.height / 2 - instruments.jack - 12, restPieces: sheet.height / 2, restDrawing: sheet.height / 2 + instruments.jack + 12 }),
       ui.number("first", { format: "integer", min: 0 }),

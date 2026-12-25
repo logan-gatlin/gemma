@@ -11,7 +11,7 @@ use std::{
     fs,
     io::{self, Read, Write as _},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -61,11 +61,19 @@ impl Bar {
         Self { open, front }
     }
 
-    pub fn keep(mut self) {
-        self.open.retain(|path| lasts(path));
-        self.front.take_if(|path| !lasts(path));
-        if let Some(list) = memory(TABS) {
-            let _ = revise(&list, |bar| *bar = self);
+    pub fn keep(mut self, whole: bool) {
+        if !whole {
+            self.open.retain(|path| lasts(path));
+            self.front.take_if(|path| !lasts(path));
+        }
+        *due() = Some(self);
+    }
+
+    pub fn settle() {
+        let _alone = KEEPING.lock();
+        let bar = due().take();
+        if let Some((bar, list)) = bar.zip(memory(TABS)) {
+            let _ = revise(&list, |known| *known = bar);
         }
     }
 }
@@ -358,6 +366,12 @@ pub(super) fn matches(project: &Project, query: &str) -> bool {
 }
 
 static WRITING: Mutex<()> = Mutex::new(());
+static KEEPING: Mutex<()> = Mutex::new(());
+static DUE: Mutex<Option<Bar>> = Mutex::new(None);
+
+fn due() -> MutexGuard<'static, Option<Bar>> {
+    DUE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn memory(file: &str) -> Option<PathBuf> {
     let folder = dirs::state_dir().or_else(dirs::data_local_dir)?;

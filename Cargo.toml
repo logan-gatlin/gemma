@@ -4,14 +4,18 @@ exclude = ["forks"]
 
 [package]
 name = "gemma"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 license = "MIT"
 autotests = false
 
+[features]
+shipped = []
+
 [dependencies]
 cpal = { version = "0.18", features = ["pulseaudio"] }
 dirs = "7"
+ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 exr = "1.74"
 film-length = { path = "film/length" }
 futures = "0.3"
@@ -24,6 +28,7 @@ gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "jpeg", "png", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 memmap2 = "0.9"
 midir = "0.11.2"
 pollster = "0.4"
@@ -40,6 +45,7 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "
 serde_ignored = "0.1"
 svgtypes = "0.16"
 symphonia = { version = "0.6", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
 tree-sitter = "0.27.3"
@@ -50,10 +56,10 @@ unicode-segmentation = "1"
 url = "2"
 wgpu = "31"
 winit = { version = "0.31.0-beta.5", default-features = false, features = ["wayland", "wayland-dlopen", "x11"] }
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 sha2 = "0.11"
+tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
@@ -89,8 +95,12 @@ incremental = false
 [profile.dev.package."nom@7"]
 opt-level = 0
 
+[profile.release]
+lto = "thin"
+strip = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
-ash = { version = "0.38", default-features = false }
+ash = { version = "0.38", default-features = false, features = ["loaded"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings", "trash"] }
 libc = "0.2"
 raw-window-handle = "0.6"
@@ -108,3 +118,4 @@ windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 gpui = { path = "forks/gpui" }
+gpui_renderer_wgpu = { path = "forks/gpui_renderer_wgpu" }

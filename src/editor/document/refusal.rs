@@ -41,7 +41,11 @@ fn home<'a>(graph: &'a Graph, id: &str) -> Option<&'a NodeGroup> {
 impl Document {
     pub(super) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
-            Some(Place::Node(node)) => self.live.name(&node.kind).unwrap_or(&node.kind).into(),
+            Some(Place::Node(node)) => {
+                let name = self.live.name(&node.kind).unwrap_or(&node.kind);
+                let spec = self.live.interfaces().get(id);
+                spec.map_or(name, |spec| spec.title(name)).into()
+            }
             Some(Place::Group(group)) => group.name.clone(),
             Some(Place::Inlet(_)) => "Inputs".into(),
             Some(Place::Outlet(_)) => "Outputs".into(),

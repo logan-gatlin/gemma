@@ -1,3 +1,4 @@
+use gpui::{Font, FontWeight, TextSystem, font};
 use resvg::usvg::{FontdbResolver, fontdb::Database};
 use std::{
     borrow::Cow,
@@ -8,9 +9,9 @@ pub const TEXT: &str = "Adwaita Sans";
 pub const TITLE: &str = "Noto Sans";
 pub const CODE: &str = "Cascadia Mono";
 
-pub static DIGITS: LazyLock<gpui::Font> = LazyLock::new(|| gpui::Font {
+pub static DIGITS: LazyLock<Font> = LazyLock::new(|| Font {
     features: gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
-    ..gpui::font(TEXT)
+    ..font(TEXT)
 });
 
 const FILES: [&[u8]; 5] = [
@@ -23,6 +24,23 @@ const FILES: [&[u8]; 5] = [
 
 pub fn all() -> Vec<Cow<'static, [u8]>> {
     FILES.map(Cow::Borrowed).into()
+}
+
+pub fn warm(text: &TextSystem) {
+    let title = |weight| Font {
+        weight,
+        ..font(TITLE)
+    };
+    let fonts = [
+        font(TEXT),
+        title(FontWeight::MEDIUM),
+        title(FontWeight::BOLD),
+        font(CODE),
+        title(FontWeight::NORMAL),
+    ];
+    for font in fonts {
+        text.prewarm_fonts(&[font]);
+    }
 }
 
 pub fn drawn() -> FontdbResolver {

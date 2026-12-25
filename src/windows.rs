@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     any::Any,
     collections::{BTreeMap, HashMap},
+    fs::File,
     io::{self, Write},
     path::PathBuf,
     sync::{Arc, MutexGuard, PoisonError, atomic::Ordering::Relaxed, mpsc},
@@ -141,6 +142,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         monitors: vec![],
         shown: HashMap::new(),
         gpu: None,
+        stage: None,
     }))?;
     Ok(())
 }
@@ -253,6 +255,7 @@ struct Windows {
     monitors: Vec<Monitor>,
     shown: HashMap<String, Shown>,
     gpu: Option<Arc<Gpu>>,
+    stage: Option<File>,
 }
 
 fn known(events: &dyn ActiveEventLoop) -> impl Iterator<Item = MonitorHandle> {
@@ -364,6 +367,11 @@ impl Windows {
             } else {
                 let _ = std::fs::remove_file(page);
             }
+        }
+        if self.shown.is_empty() {
+            self.stage = None;
+        } else if self.stage.is_none() {
+            self.stage = gemma_shared::perform();
         }
     }
 

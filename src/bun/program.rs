@@ -1,4 +1,4 @@
-use super::{bun_command, hex};
+use super::bun_command;
 use crate::scripts::{Scripts, Texts, embedded_ui, wrapped};
 use sha2::{Digest, Sha256};
 use std::{
@@ -27,6 +27,10 @@ fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
     scripts.chain([(place("ui"), toolkit)]).collect()
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn failed(error: impl std::fmt::Display) -> io::Error {
     io::Error::other(error.to_string())
 }
@@ -38,7 +42,6 @@ fn build(folder: &Path, files: &[(PathBuf, String)]) -> io::Result<()> {
         fs::write(path, text)?;
     }
     let built = bun_command()
-        .map_err(failed)?
         .current_dir(folder)
         .args(["build", "--bytecode", "--target=bun", "--format=cjs"])
         .args(["--sourcemap=external", "--outdir=out"])

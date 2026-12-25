@@ -117,6 +117,18 @@ pub struct Picture {
     pub pixels: Vec<u8>,
 }
 
+fn taken(answer: Response) -> Result<Option<Picture>, Error> {
+    let Response::Blocks { json, mut blocks } = answer else {
+        return Ok(None);
+    };
+    let (width, height) = serde_json::from_slice(&json)?;
+    Ok(blocks.pop().map(|pixels| Picture {
+        width,
+        height,
+        pixels,
+    }))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Reel {
     pub seconds: Option<f64>,
@@ -1129,30 +1141,15 @@ impl LiveGraph {
 
     pub fn picture(&mut self, ids: &[String]) -> Result<Poll<Option<Picture>>, Error> {
         let found = self.engine.request(json!(["picture", ids]));
-        let (json, mut blocks) = match found.map_err(Error::Execution)? {
-            Response::Blocks { json, blocks } => (json, blocks),
-            Response::Json(json) if json == b"\"late\"" => return Ok(Poll::Pending),
-            _ => return Ok(Poll::Ready(None)),
-        };
-        let (width, height) = serde_json::from_slice(&json)?;
-        Ok(Poll::Ready(blocks.pop().map(|pixels| Picture {
-            width,
-            height,
-            pixels,
-        })))
+        match found.map_err(Error::Execution)? {
+            Response::Json(json) if json == b"\"late\"" => Ok(Poll::Pending),
+            found => taken(found).map(Poll::Ready),
+        }
     }
 
     pub fn photo(&mut self, from: &Endpoint) -> Result<Option<Picture>, Error> {
         let found = self.engine.request(json!(["photo", from.node, from.port]));
-        let Response::Blocks { json, mut blocks } = found.map_err(Error::Execution)? else {
-            return Ok(None);
-        };
-        let (width, height) = serde_json::from_slice(&json)?;
-        Ok(blocks.pop().map(|pixels| Picture {
-            width,
-            height,
-            pixels,
-        }))
+        taken(found.map_err(Error::Execution)?)
     }
 
     pub fn reel(&mut self, id: &str) -> Result<Reel, Error> {
@@ -1363,7 +1360,7 @@ impl LiveGraph {
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
-        self.play_from(None, target, slice, false)
+        self.play_from(None, target, slice, None)
     }
 
     fn play_from(
@@ -1371,7 +1368,7 @@ impl LiveGraph {
         began: Option<Duration>,
         target: Duration,
         slice: Duration,
-        busy: bool,
+        busy: Option<&str>,
     ) -> Result<Progress, Error> {
         self.idle_requests = None;
         self.learn()?;
@@ -1393,7 +1390,7 @@ impl LiveGraph {
         &mut self,
         target: Duration,
         began: Duration,
-        busy: bool,
+        busy: Option<&str>,
     ) -> Result<Progress, Error> {
         let film = self
             .film
@@ -1581,15 +1578,6 @@ impl LiveGraph {
     }
 
     pub fn prepare_preview(
-        &mut self,
-        ids: &[String],
-        output: Option<&Endpoint>,
-        layout: bool,
-    ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
-        self.prepare_preview_at(ids, output, layout, None)
-    }
-
-    pub fn prepare_preview_at(
         &mut self,
         ids: &[String],
         output: Option<&Endpoint>,

@@ -83,9 +83,9 @@ class Element {
     this.data.rightPress = action;
     return this;
   }
-  onDrag(action) {
+  onDrag(action, { follows } = {}) {
     if (!action) return this.locked();
-    this.data.drag = action;
+    this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
   edit(binding, { path, below, action, text, ...rules } = {}) {

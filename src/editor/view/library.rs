@@ -12,10 +12,13 @@ use crate::editor::{
     plugs::Want,
     stash::{Card, Cast, Saved},
 };
+use board::ROUND;
 use films::{Demo, Demos, Extent, Reel, Wanted};
 use flight::Flight;
 use gemma::profiler;
-use gpui::{AnyView, App, Entity, Focusable, ScrollHandle, StyleRefinement, Task, WeakEntity};
+use gpui::{
+    AnyView, App, Entity, Focusable, RenderImage, ScrollHandle, StyleRefinement, Task, WeakEntity,
+};
 use gpui_component::input::{self, InputEvent, InputState};
 use marks::Pose;
 use palette::{
@@ -334,6 +337,11 @@ impl Render for Stand {
     }
 }
 
+fn filled(picture: &Arc<RenderImage>) -> Div {
+    let picture = image(picture).size_full().rounded(px(ROUND));
+    div().absolute().inset_0().child(picture)
+}
+
 impl Editor {
     fn at_scale<T>(&mut self, scale: f32, draw: impl FnOnce(&mut Self) -> T) -> T {
         let camera = Camera {
@@ -630,8 +638,7 @@ impl Editor {
         let wanted = (demo.still.clone(), films::extent(size, pixels));
         let still = films::still(&wanted, Instant::now());
         self.showroom.wanted.push(wanted);
-        let still = still?;
-        Some(div().absolute().inset_0().child(image(&still).size_full()))
+        still.as_ref().map(filled)
     }
 
     fn foresee_stills(&mut self) {
@@ -725,10 +732,11 @@ impl Editor {
                 let extent = size.map(|v| v * 0.84);
                 let tall = extent.width * 0.24;
                 let sign = sign.draw(f32::from(tall) / 34.).w(extent.width).h(tall);
-                return whole.child(row().size_full().justify_center().bg(rgb(TILE)).child(sign));
+                let whole = whole.flex().items_center().justify_center();
+                return whole.bg(rgb(TILE)).child(sign);
             }
             self.showroom.photos.push(ware.saved.clone());
-            return whole.child(self.photo(&ware.saved, size));
+            return self.photo(&ware.saved, size).relative();
         };
         let whole = whole.bg(rgb(TILE));
         let over = self.showroom.over.as_ref();
@@ -740,10 +748,7 @@ impl Editor {
         });
         let film = film.and_then(Reel::shown).cloned();
         let still = self.still(&demo, size);
-        whole.children(still).children(film.map(|film| {
-            let film = image(&film).size_full();
-            div().absolute().inset_0().child(film)
-        }))
+        whole.children(still).children(film.as_ref().map(filled))
     }
 
     fn demo_of(&self, item: &Item) -> Option<&Demo> {
@@ -825,7 +830,7 @@ impl Editor {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ReplaceNode, window, cx| {
-                if !this.next_answer(true, cx) {
+                if !this.next_answer(true, cx) && !this.plated() {
                     this.toggle_library(true, Some(this.pointer), window, cx);
                 }
                 cx.notify();
@@ -860,7 +865,9 @@ impl Editor {
                 let error = "Select a single node to replace it.";
                 return self.refuse_at(aim.or(self.place), error);
             }
-            None => Picker::Add { aim },
+            None => Picker::Add {
+                aim: aim.filter(|_| !self.plated()),
+            },
         };
         self.show_library(picker, window, cx);
     }
@@ -998,6 +1005,7 @@ impl Editor {
             return;
         }
         let saved = item.ware.as_ref().map(|ware| ware.saved.clone());
+        self.leave_plate();
         self.focus.focus(window, cx);
         if let Some(saved) = &saved {
             self.ask_cast(saved, cx);
@@ -1092,6 +1100,7 @@ impl Editor {
             return;
         };
         self.ask_cast(&saved, cx);
+        self.leave_plate();
         self.focus.focus(window, cx);
         let view = window.viewport_size();
         let initial = self.block_position(&saved, &kind, self.aim(Some(press), view), view);

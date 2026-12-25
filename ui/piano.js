@@ -26,7 +26,7 @@ function pianos() {
       for (const [seen, x, way] of beyond) if (seen) p.head([x, 33], way, ink);
     });
     if (idle) face.opacity(0.4);
-    return ui.fixed(width, high, play ? face.cursor("pointer").onDrag(play) : face);
+    return ui.fixed(width, high, play ? face.cursor("pointer").onDrag(play, { follows: true }) : face);
   }
 
   function keyAt(x, y, width) {

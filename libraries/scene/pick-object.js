@@ -78,7 +78,7 @@ export default {
       p.guide(gp.oval([x, y], gap), hit ? instruments.mint : color, 1.8);
       if (hit) p.draw.circle(x, y, 2.4, { fill: instruments.mint, stroke: "#0b1013b0" });
     });
-    if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"));
+    if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "objects", "position", "windowSize"].map((name, i) => [name, glass / 2 + (i - 1.5) * line])), { position: glass / 2 }),
       ui.column(["object", "copy", "over"].map(name => ui.ports(ui.readout(output(name), { format: "integer" }), { output: name })), { gap: "joined" }),

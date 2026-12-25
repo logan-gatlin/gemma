@@ -79,7 +79,6 @@ pub(super) struct Choices {
     pub tap: bool,
     own: bool,
     pastes: bool,
-    pub travels: [bool; 2],
 }
 
 impl Choices {
@@ -103,7 +102,6 @@ impl Choices {
             tap: false,
             own: false,
             pastes: false,
-            travels: [false; 2],
         }
     }
 }
@@ -507,14 +505,18 @@ impl Editor {
         let mut list = vec![];
         let click = self.port_click(socket);
         let wired = socket.wired(&self.worker.snapshot);
+        let same = matches!(click, Some((_, Some(Edit::Disconnect(_)))));
         if let Some((does, _)) = click {
-            let mut words = does.split(' ');
-            let word = words.next_back().unwrap_or(does);
-            let word = word[..1].to_uppercase() + &word[1..];
-            list.push(Choice::new(Item::Click(socket.clone()), word));
+            let choice = Choice::new(Item::Click(socket.clone()), words::capital(does));
+            list.push(match same {
+                true => choice.placed(Art::Unplug, RED, HUB),
+                false => choice,
+            });
         }
-        let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
-        list.push(unplug.able(wired));
+        if !same {
+            let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
+            list.push(unplug.able(wired));
+        }
         if !socket.input {
             list.extend(self.export_choices(std::slice::from_ref(&socket.endpoint.node), at));
         }
@@ -682,9 +684,7 @@ impl Editor {
                 Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
-            (Whose::Text(writing), _) => {
-                self.text_choices(writing, choices.travels, choices.control.as_ref(), cx)
-            }
+            (Whose::Text(writing), _) => self.text_choices(writing, choices.control.as_ref(), cx),
             (Whose::Slab(target), _) => self.slab_choices(target.as_ref()),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),

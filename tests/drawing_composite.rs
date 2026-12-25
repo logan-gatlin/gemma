@@ -114,7 +114,7 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     for (tick, frames) in [(1000, 1), (1500, 2), (1500, 2), (2100, 3)] {
         play(&mut live, tick, &["over", "cut", "front"]);
         assert_eq!(live.results()["front"]["painted"], 2 * (frames - 1));
-        let frame = live.prepare_preview(&cards, None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&cards, None, false, None)(&mut presenter).unwrap();
         for (id, display) in &frame.displays {
             assert_eq!(display["error"], Value::Null, "{id}");
         }

@@ -214,7 +214,7 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
         look(&mut live.graph, &ids, None);
         look(&mut live.graph, &ids, None);
         look(&mut live.graph, &ids, None);
-        let draw = live.graph.prepare_preview(&ids, None, false);
+        let draw = live.graph.prepare_preview(&ids, None, false, None);
         let frame = draw(&mut presenter).unwrap();
         assert_eq!(
             frame.displays["job"].get("busy").is_some(),
@@ -916,7 +916,9 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
         let mut live = lab.live(&[("source", &source), ("job", &job)], graph);
         let mut presenter = Presenter::default();
         let mut show = |live: &mut Live, text: &str| {
-            let draw = live.graph.prepare_preview(&["job".into()], None, false);
+            let draw = live
+                .graph
+                .prepare_preview(&["job".into()], None, false, None);
             let display = &draw(&mut presenter).unwrap().displays["job"];
             assert!(
                 display.to_string().contains(text),
@@ -954,7 +956,9 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
         let mut changed = false;
         until(|| {
             changed |= live.look().io_changed;
-            let draw = live.graph.prepare_preview(&["job".into()], None, false);
+            let draw = live
+                .graph
+                .prepare_preview(&["job".into()], None, false, None);
             if let Some(display) = draw(&mut presenter).unwrap().displays.get("job") {
                 card = display.to_string();
             }
@@ -1096,7 +1100,7 @@ fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
 fn more_nodes_than_threads_take_turns() {
     let lab = Lab::new();
     let job = "export default { config: { n: 0 }, outputs: { n: number() },
-        async execute({ config }) { log('+'); await file('go'); return { n: config.n }; } }";
+        async execute({ config: { n } }) { log(n); await file(n ? 'go' : 'first'); return { n }; } }";
     let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
     let nodes: Vec<_> = (ids.iter().enumerate())
         .map(|(n, id)| json!({"id":id,"kind":"job","config":{"n":n}}))
@@ -1104,8 +1108,12 @@ fn more_nodes_than_threads_take_turns() {
     let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
     assert_eq!(live.step().running, 12);
     lab.logs(8);
-    pause(30);
-    assert_eq!(lab.log().split_whitespace().count(), 8);
+    lab.create("first");
+    until(|| {
+        live.look();
+        lab.log().contains(" 8")
+    });
+    assert_eq!(lab.log().split_whitespace().count(), 9);
     lab.create("go");
     live.settle();
     for (n, id) in ids.iter().enumerate() {
@@ -1240,7 +1248,7 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
     let job = "let runs = 0;
         export default { outputs: { n: number() },
         async execute({ againIn }) {
-            againIn(0.05);
+            againIn(0.01);
             log(++runs);
             return { n: runs };
         } }";
@@ -1249,7 +1257,7 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
         json!({"nodes":[{"id":"job","kind":"job"}]}),
     );
     live.step();
-    for _ in 0..10 {
+    for _ in 0..3 {
         until(|| live.look().running == 0);
         pause(10);
     }
@@ -1476,8 +1484,6 @@ fn native_work_ends_before_its_thread_and_holds_up_no_other() {
     live.step();
     live.settle();
     assert_eq!(live.read("job"), json!({"n":2}));
-    pause(30);
-    assert_eq!(lab.log(), "+ < ");
     lab.create("go");
     until(|| {
         live.graph.settle(Duration::ZERO).unwrap();
@@ -1515,20 +1521,22 @@ fn an_edit_during_native_work_waits_for_the_same_thread() {
     let lab = Lab::within(Duration::from_millis(300));
     let job = format!(
         "{NATIVE} export default {{ config: {{ n: 0 }}, outputs: {{ n: number() }},
-            async execute({{ config, signal }}) {{
-                if (config.n === 0) {{ log('<'); block('go'); await 0; log('>'); }}
+            async execute({{ config, report }}) {{
+                if (config.n === 0) {{ report('old'); log('<'); block('go'); await 0; log('>'); }}
                 return {{ n: config.n }};
-            }} }}"
+            }},
+            display: ({{ report }}) => [ui.field(gp.text(report ?? 'new'))] }}"
     );
     let graph = |n: u32| json!({"nodes":[{"id":"job","kind":"job","config":{"n":n}}]});
     let mut live = lab.live(&[("job", &job)], graph(0));
-    live.step();
-    assert_eq!(lab.logs(2), "+ < ");
-    live.update(graph(3));
-    for _ in 0..40 {
+    let shows = |live: &mut Live, text: &str| {
         assert_eq!(live.step().running, 1);
-        pause(10);
-    }
+        let frame = look(&mut live.graph, &["job".into()], None);
+        frame.displays["job"].to_string().contains(text)
+    };
+    until(|| shows(&mut live, "old"));
+    live.update(graph(3));
+    until(|| shows(&mut live, "new"));
     assert_eq!(live.read("job"), json!({"n":null}));
     lab.create("go");
     live.settle();

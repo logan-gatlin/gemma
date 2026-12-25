@@ -97,13 +97,13 @@ function openEdit({ rules, ...edit }, config) {
   return { ...edit, rules, ...typedAs(rules.profile, print) };
 }
 
-function editedNumber({ config, start, binding, path, rules, text, at, pixels, room, fine, shift }) {
+function editedNumber({ config, start, binding, path, rules, text, at, pixels, room, fine }) {
   const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
   const profile = numberProfiles[name], options = { ...rules, integer }, held = config => from ?? valueAt(config[binding], path) ?? 0;
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim();
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
-    : at !== undefined ? placed(at, options, shift)
+    : at !== undefined ? placed(at, options, fine)
     : room !== undefined ? drawn(held(start), pixels, { ...options, room, fine }, profile.least) : scrubbed(held(start), pixels, options);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));

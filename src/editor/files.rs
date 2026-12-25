@@ -696,7 +696,7 @@ mod tests {
         fn turn(&mut self, steps: std::ops::Range<i32>) {
             for step in steps {
                 let x = f64::from(step) / 4.;
-                let event = json!({"gesture":"drag", "begin":step == 0, "shift":false,
+                let event = json!({"gesture":"drag", "begin":step == 0,
                     "x":x, "y":0.5, "dx":x, "dy":0});
                 assert!(self.worker.action("d", "turn", event));
             }

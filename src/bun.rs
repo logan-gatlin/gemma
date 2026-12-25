@@ -10,18 +10,15 @@ use std::{
     fs::File,
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 
-mod bundle;
 mod preview;
 mod program;
 mod starved;
-use bundle::hex;
-pub use bundle::{bun_command, carry_bun};
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
 pub use starved::Starved;
 
@@ -61,6 +58,10 @@ const ENDLESS: &str = "The code never finished and was stopped.";
 const CRASHED: &str = "The engine crashed.";
 const START: Duration = Duration::from_secs(30);
 
+fn patience(budget: Duration) -> Duration {
+    budget * 9 / 8 + Duration::from_secs(1)
+}
+
 struct Beat {
     file: NamedTempFile,
     count: u32,
@@ -70,7 +71,7 @@ struct Beat {
 impl Beat {
     fn new() -> io::Result<Self> {
         let mut file = tempfile::Builder::new().suffix(".beat").tempfile()?;
-        file.write_all(&[0; 8])?;
+        file.write_all(&[0; 12])?;
         Ok(Self {
             file,
             count: 0,
@@ -78,16 +79,17 @@ impl Beat {
         })
     }
 
-    fn moves(&mut self) -> bool {
-        let mut cells = [0; 8];
+    fn moves(&mut self) -> Option<Duration> {
+        let mut cells = [0; 12];
         let mut file = self.file.as_file();
         if file.rewind().is_err() || file.read_exact(&mut cells).is_err() {
-            return false;
+            return None;
         }
-        let [count, node] =
-            [0, 4].map(|at| u32::from_ne_bytes(*cells[at..].first_chunk().unwrap()));
+        let [count, node, wait] =
+            [0, 4, 8].map(|at| u32::from_ne_bytes(*cells[at..].first_chunk().unwrap()));
         self.node = node;
-        std::mem::replace(&mut self.count, count) != count
+        let moved = std::mem::replace(&mut self.count, count) != count;
+        moved.then(|| Duration::from_millis(wait.into()))
     }
 }
 
@@ -143,7 +145,7 @@ impl Interrupt {
         {
             let mut state = self.0.0.lock().unwrap();
             state.beat = Beat::new().ok();
-            state.limit = budget * 9 / 8 + Duration::from_secs(1);
+            state.limit = patience(budget);
         }
         let shared = self.0.clone();
         std::thread::spawn(move || {
@@ -152,7 +154,8 @@ impl Interrupt {
             while !state.stopped {
                 if let Some(deadline) = state.deadline {
                     let limit = state.limit;
-                    if state.beat.as_mut().is_some_and(Beat::moves) {
+                    if let Some(wait) = state.beat.as_mut().and_then(Beat::moves) {
+                        let limit = limit.max(patience(wait));
                         state.deadline = Some(Instant::now() + limit);
                         state.starved = None;
                         state = wake.wait_timeout(state, limit / 16).unwrap().0;
@@ -479,6 +482,10 @@ pub fn program(name: &str) -> PathBuf {
         .unwrap_or(name.into())
 }
 
+pub fn bun_command() -> Command {
+    Command::new(program("gemma-engine"))
+}
+
 impl Bun {
     pub fn new(
         root: &Path,
@@ -571,19 +578,14 @@ impl Bun {
             state.beat.as_ref().map(|beat| beat.file.path().to_owned())
         };
         let start = format!("require({})", json!(self.scripts.program()?));
-        let mut child = bun_command()?
+        let mut child = bun_command()
             .current_dir(&self.root)
             .args(["--no-install", "--eval", &start])
             .args(beat)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|e| {
-                format!(
-                    "Cannot start Bun in {}: {e}. Check executable permissions or set GEMMA_BUN.",
-                    self.root.display()
-                )
-            })?;
+            .map_err(|e| format!("Cannot start Bun in {}: {e}.", self.root.display()))?;
         let pipes = Pipes {
             input: child.stdin.take().unwrap(),
             output: BufReader::new(child.stdout.take().unwrap()),

@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use gemma::{Channel, Connection, Endpoint, Graph, RECEIVES, TRANSMITS};
-use serde_json::Value;
+use gemma::{Channel, Connection, Endpoint, Graph};
 
 use super::{Document, GROUP_GONE, NODE_GONE, channels::bring_channels, groups::free_name};
 
@@ -101,12 +100,7 @@ impl Document {
         let new: HashSet<_> = ids.values().collect();
         let nodes = graph.nodes.iter_mut();
         for node in nodes.filter(|node| new.contains(&node.id)) {
-            for key in [TRANSMITS, RECEIVES] {
-                if let Some(channel) = node.config.get_mut(key) {
-                    let new = channel.as_str().and_then(|old| channels.get(old));
-                    *channel = new.map_or(Value::Null, |new| new.as_str().into());
-                }
-            }
+            node.retune(|old| channels.get(old).cloned());
         }
         for group in &mut graph.groups[known..] {
             for member in &mut group.members {

@@ -4,7 +4,7 @@ use crate::editor::{
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
 };
-use gemma::{RECEIVES, TRANSMITS, project::Label};
+use gemma::project::Label;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
@@ -173,9 +173,10 @@ impl Wish<'_> {
         let sure = nodes.partition_point(|((grade, _), ..)| grade.sure());
         nodes.truncate(sure.max(FEW));
         let radio = library.iter().filter(|(key, node)| {
-            let config = &node.interface.config;
-            let tuned = config.contains_key(TRANSMITS) || config.contains_key(RECEIVES);
-            tuned && listed(key) && matches!(self, Self::Seat(_)) && self.seat(node).is_some()
+            node.interface.wave().is_some()
+                && listed(key)
+                && matches!(self, Self::Seat(_))
+                && self.seat(node).is_some()
         });
         let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
         let second = nodes.len().min(1);
@@ -381,13 +382,17 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
         return vec![];
     };
     let kinds = Kinds::of(library);
-    let words = |node: &NodeKind| -> HashSet<String> {
-        let tags = node.metadata.tags.iter();
-        let words = tags.flat_map(|tag| tag.split(|c: char| !c.is_alphanumeric()));
+    let words = |tag: &String| -> Vec<String> {
+        let words = tag.split(|c: char| !c.is_alphanumeric());
         let words = words.filter(|word| word.chars().count() > 2);
         words.map(str::to_lowercase).collect()
     };
-    let mine = words(own);
+    let tags = |node: &NodeKind| -> Vec<_> { node.metadata.tags.iter().map(words).collect() };
+    let known = |tags: &[Vec<String>], others: &[Vec<String>]| {
+        let known = |word: &String| others.iter().flatten().any(|other| other == word);
+        tags.iter().filter(|tag| tag.iter().any(known)).count()
+    };
+    let mine = tags(own);
     let (package, id) = split(&own.stem);
     let groups = labels.get(package).map_or(&[][..], |label| &label.groups);
     let row = seat_in(groups, id).0;
@@ -396,18 +401,20 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
         .filter(|(other, node)| {
             *other != key && listed(library, &kinds, other) && wish.seat(node).is_some()
         })
-        .map(|(other, node)| {
+        .filter_map(|(other, node)| {
             let (home, id) = split(&node.stem);
+            let near = home == package;
             let seat = seat_in(groups, id);
-            let mate = home == package && row < groups.len() && seat.0 == row;
-            let tags = node.metadata.tags.iter().filter(|tag| {
-                let mut words = tag.split(|c: char| !c.is_alphanumeric());
-                words.any(|word| mine.contains(&word.to_lowercase()))
-            });
-            let shared = tags.count() as f32 / (node.metadata.tags.len() as f32 + 2.).sqrt();
-            let close = shared + if home == package { 0.6 } else { 0. };
+            let mate = near && row < groups.len() && seat.0 == row;
+            let theirs = tags(node);
+            let shared = known(&theirs, &mine).min(known(&mine, &theirs));
+            if !mate && shared < 2 {
+                return None;
+            }
+            let close = shared as f32 / (theirs.len() as f32 + 2.).sqrt();
+            let close = close + if near { 0.6 } else { 0. };
             let place = if mate { seat.1 } else { usize::MAX };
-            (place, close, Item::node(other, node))
+            Some((place, close, Item::node(other, node)))
         })
         .collect();
     nodes.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));

@@ -125,7 +125,7 @@ export default {
       key(5, y, split - 5, pitch, toggle);
       if (split < right) key(split, y, right - split, pitch, enter);
     }
-    if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most)));
+    if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
     const rack = picks.map(pick => {
       const wrong = data === null ? null : trouble(data, given(shape, pick)), value = output(pick.port), tint = tintAt(shape, pick.path, data);
       const plate = instruments.face(width, strip - 3, p => {

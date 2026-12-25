@@ -516,8 +516,9 @@ impl Editor {
                     .as_ref()
                     .is_some_and(|target| target.node == card.id),
                 sent: Some(&self.canvas.sent),
-                sign: self.sign(card.id, card.spec),
+                sign: card.sign.cloned().or_else(|| self.sign(card.id, card.spec)),
                 controls: Some(&self.controls),
+                frame: Default::default(),
             }
             .root(&s.root, path, cx),
             Row { children, .. } | Column { children, .. } => {

@@ -333,6 +333,13 @@ impl Editor {
         cx.notify();
     }
 
+    pub(super) fn leave_plate(&mut self) {
+        if std::mem::take(&mut self.slab.up) {
+            self.slab.since = Instant::now();
+            self.update_hover();
+        }
+    }
+
     pub(super) fn press_plate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let bar = self.file_bar.read(cx);
         if bar.gallery() || bar.filing() {
@@ -708,6 +715,9 @@ impl Editor {
                 palette::CREAM,
                 flower::HUB,
             ),
+            Choice::new(Item::AddNode, "New node")
+                .placed(art::Art::Plus, palette::RED, 3)
+                .keys("Tab"),
             Choice::new(Item::Turn(Page::Project), "Project"),
             self.clock_choice(),
         ]);

@@ -65,6 +65,8 @@ use std::{
     sync::Arc,
 };
 pub use tabs::Tabs;
+#[allow(unused_imports)]
+pub use view::offer::look;
 pub use worker::play;
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
@@ -328,6 +330,7 @@ struct CardData<'a> {
     display: Option<&'a display::Display>,
     layout: &'a CardLayout,
     scale: f32,
+    sign: Option<&'a view::Sign>,
 }
 
 impl CardData<'_> {
@@ -356,6 +359,7 @@ pub fn describe_kinds() -> i32 {
 }
 
 pub fn release() {
+    projects::Bar::settle();
     sources::release();
 }
 
@@ -1166,9 +1170,7 @@ impl Editor {
             let Some(spec) = snapshot.interfaces.get(id).filter(|_| !same(id)) else {
                 continue;
             };
-            let definition = self.worker.library.get(&node.kind);
-            let name = definition.map_or(node.kind.as_str(), |t| t.metadata.name.as_str());
-            let title = spec.labels.title.as_deref().unwrap_or(name);
+            let title = self.worker.title(snapshot, node);
             let widgets = displays.get(id).map_or(&[][..], |display| &display.widgets);
             let layout = CardLayout::measured(spec, widgets, title, &width);
             layouts.push((id.clone(), layout));
@@ -1207,6 +1209,7 @@ impl Editor {
             display: self.worker.previews.displays.get(id).map(|d| &**d),
             layout: &self.layouts[id],
             scale: self.camera.scale(),
+            sign: None,
         }
     }
 
@@ -1218,6 +1221,7 @@ impl Editor {
             display: Some(&definition.display),
             layout: self.library_layouts.get(kind)?,
             scale: self.camera.scale(),
+            sign: None,
         })
     }
 

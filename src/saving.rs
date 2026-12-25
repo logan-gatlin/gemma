@@ -321,7 +321,7 @@ impl Reel {
             self.film.fps, self.film.effort
         );
         let mut maker = Maker::start(
-            Command::new("ffmpeg")
+            Command::new(gemma::program("ffmpeg"))
                 .args(["-v", "error"])
                 .args(["-f", "matroska", "-i", "-"])
                 .args(["-vf", &look])
@@ -403,7 +403,7 @@ impl Reel {
             none => {
                 let from = format!("-v error -f f32le -ac 2 -ar {} -i -", self.film.rate);
                 none.insert(Maker::start(
-                    Command::new("ffmpeg")
+                    Command::new(gemma::program("ffmpeg"))
                         .args(from.split(' '))
                         .args(["-c:a", "aac", "-b:a", "320k"])
                         .arg(self.folder.join("sound.m4a")),
@@ -429,7 +429,7 @@ impl Reel {
         };
         ear.finish()?;
         let maker = Maker::start(
-            Command::new("ffmpeg")
+            Command::new(gemma::program("ffmpeg"))
                 .args(["-v", "error", "-i"])
                 .arg(picture)
                 .arg("-i")

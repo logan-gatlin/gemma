@@ -1,7 +1,7 @@
 use super::{
     art::Sheet,
     menu::Choice,
-    palette::{CREAM, Cut, DROP, HEART, INK, RIM, SHADE, ink, quiet, share},
+    palette::{CREAM, Cut, DROP, HEART, INK, LOW, RIM, SHADE, ink, quiet, share},
     *,
 };
 use crate::editor::motion::{self, Spring};
@@ -173,7 +173,7 @@ impl Form {
 pub(super) enum Pose {
     Open(Option<usize>),
     Folded { over: bool, picked: usize },
-    Gone,
+    Gone(Option<usize>),
 }
 
 pub(super) struct Bloom {
@@ -221,13 +221,12 @@ impl Bloom {
         let lit = |seat: usize| match pose {
             Pose::Open(lit) => f32::from(lit == Some(seat)),
             Pose::Folded { over, .. } => f32::from(over && seat == HUB),
-            Pose::Gone => 0.,
+            Pose::Gone(chosen) => f32::from(chosen == Some(seat)),
         };
-        let open = f32::from(!matches!(pose, Pose::Gone));
         let fold = match pose {
             Pose::Open(_) => 0.,
             Pose::Folded { .. } => 1.,
-            Pose::Gone => self.fold.at,
+            Pose::Gone(_) => self.fold.at,
         };
         let kept = |seat: usize, kept: f32| match pose {
             Pose::Folded { picked, .. } => f32::from(picked == seat),
@@ -236,7 +235,8 @@ impl Bloom {
         if !motion::enabled() {
             self.at = far(to).map(Spring::rest);
             self.fold = Spring::rest(fold);
-            self.open = [Spring::rest(open); 9];
+            let open = !matches!(pose, Pose::Gone(_));
+            self.open = [Spring::rest(f32::from(open)); 9];
             self.lit = std::array::from_fn(|seat| Spring::rest(lit(seat)));
             self.kept = std::array::from_fn(|seat| Spring::rest(kept(seat, self.kept[seat].at)));
             return false;
@@ -252,10 +252,14 @@ impl Bloom {
         for (at, to) in self.at.iter_mut().zip(far(to)) {
             rests &= at.go(to, MOVES, gone);
         }
-        let opens = if open > 0. { OPENS } else { SHUTS };
         for seat in 0..9 {
-            let due = open == 0. || self.open[seat].at > 0. || passed >= late(seat);
-            rests &= due && self.open[seat].go(open, opens, gone);
+            let open = match pose {
+                Pose::Gone(chosen) => chosen == Some(seat) && passed < LINGER,
+                _ => true,
+            };
+            let due = !open || self.open[seat].at > 0. || passed >= late(seat);
+            let speed = if open { OPENS } else { SHUTS };
+            rests &= due && self.open[seat].go(f32::from(open), speed, gone);
             rests &= self.lit[seat].go(lit(seat), LIGHTS, gone);
             let kept = kept(seat, self.kept[seat].at);
             rests &= self.kept[seat].go(kept, OPENS, gone);
@@ -266,22 +270,6 @@ impl Bloom {
 
     pub fn gone(&self) -> bool {
         self.open.iter().all(|open| open.at < 0.04)
-    }
-
-    pub fn close(&mut self, now: Instant) {
-        (self.since, self.seen) = (now, Some(now));
-    }
-
-    pub fn wither(&mut self, now: Instant, chosen: Option<usize>) -> bool {
-        let seen = self.seen.replace(now).unwrap_or(now);
-        let gone = now.saturating_duration_since(seen).as_secs_f32();
-        let passed = now.saturating_duration_since(self.since).as_secs_f32();
-        for (seat, open) in self.open.iter_mut().enumerate() {
-            if chosen != Some(seat) || passed > LINGER {
-                open.at = (open.at.min(1.) - 8.5 * gone).max(0.);
-            }
-        }
-        motion::enabled() && self.open.iter().any(|open| open.at > 0.)
     }
 
     fn folded(&self, seat: usize) -> f32 {
@@ -450,6 +438,9 @@ impl Drawn {
             let shape = petal.shape(0.);
             let shade = shape.iter().map(|at| *at + pos(0., DROP + 4. * lit) * size);
             self.shade.add(0, shade.collect());
+            if choice.color == CREAM {
+                self.shade.add(0, petal.shape(LOW / 2.));
+            }
             if choice.chosen {
                 self.petals.add(CREAM, petal.shape(2. * RIM));
                 self.petals.add(INK, petal.shape(RIM));

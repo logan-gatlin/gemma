@@ -19,7 +19,7 @@ use crate::editor::{
     placement::Spot,
     worker::{Edit, Snapshot},
 };
-use gemma::{Channel, Connection, Node, ON_AIR, RECEIVES, Shape, TRANSMITS};
+use gemma::{Channel, Connection, Node, RECEIVES, Shape, TRANSMITS};
 use gpui::RenderImage;
 use std::{cell::RefCell, sync::Arc};
 
@@ -111,7 +111,7 @@ fn disc(icon: Option<&str>, color: u32, size: f32) -> Div {
 }
 
 #[derive(Clone)]
-pub(super) struct Sign {
+pub(in crate::editor) struct Sign {
     name: String,
     icon: Option<String>,
     color: u32,
@@ -128,7 +128,7 @@ impl Sign {
         }
     }
 
-    pub fn draw(&self, scale: f32) -> Div {
+    pub(super) fn draw(&self, scale: f32) -> Div {
         let u = |n: f32| px(n * scale);
         let (paper, ink) = (self.color, ink(self.color));
         let dead = paper == DEAD;
@@ -156,19 +156,9 @@ impl Sign {
     }
 }
 
-fn beside(node: &str) -> Endpoint {
-    Endpoint {
-        node: node.to_owned(),
-        port: ON_AIR.to_owned(),
-    }
-}
-
 impl Snapshot {
     fn sent(&self, channel: &str) -> Option<&Endpoint> {
-        let end = beside(&self.graph.sender(channel)?.id);
-        let mut wires = self.graph.connections.iter();
-        let wire = wires.find(|wire| wire.to == end)?;
-        self.routes.source(&wire.from)
+        self.routes.source(self.graph.feed(channel)?)
     }
 
     fn given(&self, from: &Endpoint) -> Option<&Shape> {
@@ -206,19 +196,14 @@ impl Editor {
     }
 
     pub(super) fn sign(&self, id: &str, spec: &gemma::Interface) -> Option<Sign> {
-        let keys = [TRANSMITS, RECEIVES].into_iter();
-        let (key, tuned) = keys
-            .filter_map(|key| Some((key, spec.config.get(key)?)))
-            .next()?;
-        if let Some(sign) = &self.stash.sign {
-            return Some(sign.clone());
-        }
+        let wave = spec.wave()?;
+        let tuned = &spec.config[wave];
         let graph = &self.worker.snapshot.graph;
         let Some(channel) = tuned.as_str().and_then(|channel| graph.channel(channel)) else {
             return Some(Sign::choose());
         };
         let mut sign = self.sign_of(channel);
-        if key == TRANSMITS && channel.sender.as_deref() != Some(id) {
+        if wave == TRANSMITS && channel.sender.as_deref() != Some(id) {
             sign.lost = true;
             sign.color = DEAD;
         }
@@ -272,18 +257,5 @@ impl Editor {
     pub(super) fn visit(&mut self, id: &str, view: gpui::Size<Pixels>) {
         self.go_to(id, view);
         self.look_at(&HashSet::from([id.to_owned()]));
-    }
-
-    fn name_of(&self, id: &str) -> String {
-        let snapshot = &self.worker.snapshot;
-        let kind = snapshot
-            .node(id)
-            .and_then(|node| self.worker.library.get(&node.kind));
-        let title = snapshot
-            .interfaces
-            .get(id)
-            .and_then(|spec| spec.labels.title.clone());
-        let name = title.or_else(|| Some(kind?.metadata.name.clone()));
-        name.unwrap_or_default()
     }
 }

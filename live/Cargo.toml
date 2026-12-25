@@ -1,6 +1,5 @@
 [package]
 name = "gemma-live"
-version = "0.1.0"
 edition = "2024"
 license = "MIT"
 autotests = false
@@ -9,6 +8,7 @@ autotests = false
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast"] }
 dirs = "7"
 futures = "0.3"
+gemma-shared = { path = "../shared" }
 libc = "0.2"
 pipewire = { version = "0.10", features = ["v0_3_34"] }
 serde = { version = "1", features = ["derive"] }

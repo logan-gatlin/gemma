@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashMap},
-    fs, io,
+    fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
@@ -101,7 +102,7 @@ fn write(file: &Path, book: &Book) -> io::Result<()> {
     let folder = file.parent().unwrap();
     fs::create_dir_all(folder)?;
     let mut fresh = tempfile::NamedTempFile::new_in(folder)?;
-    serde_json::to_writer(&mut fresh, book)?;
+    fresh.write_all(&serde_json::to_vec(book)?)?;
     fresh.persist(file)?;
     let mut books = fs::read_dir(folder)?
         .map(|entry| entry.and_then(|entry| Ok((entry.metadata()?.modified()?, entry.path()))))

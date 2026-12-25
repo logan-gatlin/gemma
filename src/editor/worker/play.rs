@@ -94,6 +94,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
         return 2;
     };
     remember();
+    let _stage = gemma_shared::perform();
     let show = Show::open(file.into()).map_err(|error| (2, error.to_string()));
     let ended = show.and_then(|show| show.run().map_err(|error| (1, error)));
     release();

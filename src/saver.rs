@@ -68,6 +68,7 @@ pub fn command() -> i32 {
     unsafe {
         libc::nice(10);
     }
+    let _stage = gemma_shared::perform();
     let Ok(orders) = pipe.try_clone() else {
         return 1;
     };

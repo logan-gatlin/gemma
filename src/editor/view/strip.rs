@@ -278,7 +278,7 @@ impl Editor {
     }
 }
 
-fn word(sign: Option<u32>, text: String) -> Div {
+pub(super) fn word(sign: Option<u32>, text: String) -> Div {
     row()
         .flex_none()
         .h(px(26.))

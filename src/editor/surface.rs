@@ -263,6 +263,8 @@ pub enum Drag {
         name: String,
         #[serde(default)]
         data: Value,
+        #[serde(default)]
+        follows: bool,
     },
 }
 
@@ -695,7 +697,7 @@ mod tests {
     #[test]
     fn an_action_can_carry_data_to_its_handler() {
         let named = |drag| match drag {
-            Drag::Action { name, data } => (name, data),
+            Drag::Action { name, data, .. } => (name, data),
             _ => unreachable!(),
         };
         let parse = |value| named(serde_json::from_value(value).unwrap());

@@ -160,7 +160,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
-    let event = json!({"x":0.4,"y":0.7,"gesture":"drag","shift":true});
+    let event = json!({"x":0.4,"y":0.7,"gesture":"drag","fine":0.1});
     let patch = live.ui_action("pad", "move", &event).unwrap();
     assert_eq!(
         serde_json::to_value(&patch).unwrap(),
@@ -437,7 +437,7 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
     let mut live = engine.live(&single("watch")).unwrap();
     let ids = ["n".into()];
     live.advance_to(Duration::from_millis(25), 32).unwrap();
-    let first = live.prepare_preview(&ids, None, false);
+    let first = live.prepare_preview(&ids, None, false, None);
     live.advance_to(Duration::from_millis(50), 32).unwrap();
     let mut renderer = gemma::Presenter::default();
     let shown = |seen: gemma::DisplayFrame| {
@@ -445,17 +445,17 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
     };
     assert_eq!(shown(first(&mut renderer).unwrap()), "25");
     live.install_ui(embedded_ui()).unwrap();
-    let new = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
+    let new = live.prepare_preview(&ids, None, false, None)(&mut renderer).unwrap();
     assert_eq!(shown(new), "50");
     let mut graph = single("watch");
     graph.simulation_hz = 100;
     live.update(&graph).unwrap();
     live.advance_to(Duration::from_millis(10), 2).unwrap();
-    let retimed = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
+    let retimed = live.prepare_preview(&ids, None, false, None)(&mut renderer).unwrap();
     assert_eq!(shown(retimed), "10");
     live.reset().unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
-    let reset = live.prepare_preview(&ids, None, false)(&mut renderer).unwrap();
+    let reset = live.prepare_preview(&ids, None, false, None)(&mut renderer).unwrap();
     assert_eq!(shown(reset), "0");
 }
 
@@ -497,7 +497,7 @@ async fn isolated_previews_preserve_media() {
     live.advance_to(Duration::ZERO, 1).unwrap();
     let ids = ["n".into(), "listed".into()];
     let preview =
-        live.prepare_preview(&ids, None, false)(&mut gemma::Presenter::default()).unwrap();
+        live.prepare_preview(&ids, None, false, None)(&mut gemma::Presenter::default()).unwrap();
     for id in &ids {
         let display = &preview.displays[id];
         assert_eq!(display["error"], Value::Null);
@@ -762,7 +762,8 @@ async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
     live.advance_to(Duration::ZERO, 1).unwrap();
     let mut presenter = gemma::Presenter::default();
     let mut show = |id: &str| {
-        let preview = live.prepare_preview(&[id.into()], None, false)(&mut presenter).unwrap();
+        let preview =
+            live.prepare_preview(&[id.into()], None, false, None)(&mut presenter).unwrap();
         preview.displays[id].clone()
     };
     for (id, text) in [("size", "1 × 1"), ("plain", ""), ("card", "1,2,3,4")] {
@@ -828,7 +829,8 @@ async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
         let mut live = engine.live(&graph(false)).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
         let mut presenter = gemma::Presenter::default();
-        let preview = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let preview =
+            live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let display = preview.displays["n"].to_string();
         assert!(display.contains(shown), "{pixels} {reads}: {display}");
         assert_eq!(shown == unlisted, !preview.displays["n"]["error"].is_null());
@@ -887,7 +889,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         live.update(&graph(value)).unwrap();
         live.step().unwrap();
         for layout in [true, false] {
-            let shown = live.prepare_preview(&ids, None, layout)(&mut presenter).unwrap();
+            let shown = live.prepare_preview(&ids, None, layout, None)(&mut presenter).unwrap();
             assert!(shown.displays["good"].to_string().contains("1,2,3,4"));
             assert!(shown.displays["torn"]["error"].to_string().contains("torn"));
         }
@@ -953,7 +955,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let mut presenter = gemma::Presenter::default();
     let mut show = |live: &mut gemma::LiveGraph, tick| {
         live.advance_to(Duration::from_millis(tick), 1).unwrap();
-        live.prepare_preview(&cards, None, false)(&mut presenter).unwrap()
+        live.prepare_preview(&cards, None, false, None)(&mut presenter).unwrap()
     };
     let frame = show(&mut live, 0);
     let dark = frame.displays["dark"].to_string();
@@ -1129,7 +1131,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         let inspect = (frame % 2 == 0).then_some(&source);
         let layout = frame % 7 == 0;
         let at = Some(Duration::from_millis(frame.into()));
-        let expected = live.prepare_preview_at(&ids, inspect, layout, at);
+        let expected = live.prepare_preview(&ids, inspect, layout, at);
         if frame % 6 == 5 {
             drop(live.prepare_frame(&ids, inspect, layout, at));
             continue;
@@ -1207,7 +1209,7 @@ async fn scrolls_both_edges(detector: &str) {
     let mut presenter = gemma::Presenter::default();
     let mut view = |ms| {
         let display =
-            live.prepare_preview_at(&["d".into()], None, false, Some(Duration::from_millis(ms)))(
+            live.prepare_preview(&["d".into()], None, false, Some(Duration::from_millis(ms)))(
                 &mut presenter,
             )
             .unwrap();
@@ -1303,7 +1305,7 @@ async fn keeps_its_history(detector: &str, input: &str) {
             let time = Duration::from_millis(ms);
             live.advance_to(time, 1000).unwrap();
             let frame =
-                live.prepare_preview_at(&["d".into()], None, false, Some(time))(&mut presenter)
+                live.prepare_preview(&["d".into()], None, false, Some(time))(&mut presenter)
                     .unwrap();
             let data = frame.displays["d"].to_string();
             for (edge, traces) in [(1000, 2), (1750, 1)] {
@@ -1398,23 +1400,22 @@ async fn a_hand_moves_by_round_steps_and_lets_go_of_what_it_no_longer_names() {
         .await
         .unwrap();
     let mut hand = Hand::new(engine, single("hand"));
-    for (action, way, shift, zoom, data, found) in [
-        ("pull", 10., false, 1., json!([0.13, 0.35]), 3.5),
-        ("pull", 10., false, 0.5, json!([0.13, 0.35]), 4.),
-        ("pull", 10., false, 4., json!([0.13, 0.35]), 3.6),
-        ("pull", 10., true, 1., json!([0.13, 0.35]), 3.65),
-        ("pull", 0., false, 1., json!([0.1234567, 0.35]), 0.1234567),
-        ("pull", 2., false, 1., json!([0, 1, {"stops":[0, 5]}]), 0.),
-        ("pull", 3., false, 1., json!([0, 1, {"stops":[0, 5]}]), 5.),
-        ("pull", 2., true, 1., json!([0, 1, {"stops":[0, 5]}]), 2.),
-        ("pull", -44., false, 1., json!([0, 1, {"stops":45}]), -45.),
-        ("pull", -90., false, 1., json!([0, 1, {"min":-7.7}]), -7.7),
-        ("pull", 90., false, 1., json!([0, 1, {"max":7.7}]), 7.7),
-        ("turn", -91., false, 1., json!(350), 270.),
-        ("turn", 10.4, false, 1., json!(721), 730.),
+    for (action, way, fine, zoom, data, found) in [
+        ("pull", 10., 1., 1., json!([0.13, 0.35]), 3.5),
+        ("pull", 10., 1., 0.5, json!([0.13, 0.35]), 4.),
+        ("pull", 10., 1., 4., json!([0.13, 0.35]), 3.6),
+        ("pull", 10., 0.1, 1., json!([0.13, 0.35]), 3.65),
+        ("pull", 0., 1., 1., json!([0.1234567, 0.35]), 0.1234567),
+        ("pull", 2., 1., 1., json!([0, 1, {"stops":[0, 5]}]), 0.),
+        ("pull", 3., 1., 1., json!([0, 1, {"stops":[0, 5]}]), 5.),
+        ("pull", 2., 0.1, 1., json!([0, 1, {"stops":[0, 5]}]), 2.),
+        ("pull", -44., 1., 1., json!([0, 1, {"stops":45}]), -45.),
+        ("pull", -90., 1., 1., json!([0, 1, {"min":-7.7}]), -7.7),
+        ("pull", 90., 1., 1., json!([0, 1, {"max":7.7}]), 7.7),
+        ("turn", -91., 1., 1., json!(350), 270.),
+        ("turn", 10.4, 1., 1., json!(721), 730.),
     ] {
-        let mut event =
-            json!({"gesture":"drag","begin":true,"zoom":zoom,"shift":shift,"data":data});
+        let mut event = json!({"gesture":"drag","begin":true,"zoom":zoom,"fine":fine,"data":data});
         hand.act(action, event.clone());
         event["begin"] = false.into();
         event["dx"] = way.into();
@@ -1525,7 +1526,7 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
     let mut shows = |live: &mut gemma::LiveGraph, words: &str| {
         live.step().unwrap();
         let ids = ["n".to_owned()];
-        let card = live.prepare_preview(&ids, None, false)(&mut painter).unwrap();
+        let card = live.prepare_preview(&ids, None, false, None)(&mut painter).unwrap();
         let card = card.displays["n"].to_string();
         assert!(card.contains(words), "{words}: {card}");
         assert!(json!(live.refresh(&ids).unwrap()).is_boolean());
@@ -1632,7 +1633,7 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
                 .unwrap()
                 .reached
         );
-        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
         let face = |id: &str| {
             let display = &frame.displays[id];
             assert!(display["error"].is_null(), "{display}");
@@ -1709,7 +1710,7 @@ async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit
     let added = serde_json::from_value(wire("v", "in3")).unwrap();
     graph.connections.push(added);
     live.update(&graph).unwrap();
-    let face = live.prepare_preview(&["v".into()], None, true);
+    let face = live.prepare_preview(&["v".into()], None, true, None);
     let face = face(&mut gemma::Presenter::default()).unwrap();
     assert_eq!(jackets(&face.displays["v"].to_string()), [1, 0, 2, 1]);
 }
@@ -1876,7 +1877,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
             embedded_ui()
         );
         live.install_ui(&source).unwrap();
-        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
         let shown = &frame.displays["n"]["widgets"];
         let text = (2 * factor).to_string();
         assert_eq!(figure(&shown[0]), [text.as_str(), "db", &text]);
@@ -1923,7 +1924,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     let parts = w[3]["root"]["children"].as_array().unwrap();
     let mut ruler = parts.last().unwrap()["drag"].clone();
     ruler["at"] = json!(0.4637);
-    ruler["shift"] = json!(true);
+    ruler["fine"] = json!(0.1);
     let changed = live.ui_action("n", "$gemma.edit", &ruler).unwrap();
     assert_eq!(json!(changed), json!({"count":23}));
 }
@@ -1980,7 +1981,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let mut presenter = gemma::Presenter::default();
     let mut show = |live: &mut gemma::LiveGraph| {
         live.refresh(&ids).unwrap();
-        live.prepare_preview(&ids, None, false)(&mut presenter).unwrap()
+        live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap()
     };
     for torn in [true, false, true] {
         live.update(&graph(torn)).unwrap();

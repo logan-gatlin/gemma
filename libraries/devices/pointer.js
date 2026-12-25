@@ -43,7 +43,7 @@ export default {
     });
     const row = (output, paint) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
     return [
-      ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"))), { output: "position" }),
+      ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"), { follows: true })), { output: "position" }),
       row("windowSize", p => {
         p.well(0, 0, width, 26);
         p.text(width / 2, 17.5, size.map(Math.round).join(" × "), low, 12, "middle");

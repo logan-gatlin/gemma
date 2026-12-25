@@ -1,21 +1,44 @@
 use crate::reader::Reader;
 use std::{io::Write, path::Path, process::exit};
 
-pub fn play(mut words: impl Iterator<Item = std::ffi::OsString>) -> ! {
+type Show = fn(&Path, [i32; 2]) -> Result<(), String>;
+
+pub fn play(mut words: impl Iterator<Item = std::ffi::OsString>, show: Show) -> ! {
     let path = words.next().unwrap_or_default();
     let mut side = || words.next()?.to_str()?.parse::<i32>().ok();
     let room = [side().unwrap_or(0), side().unwrap_or(0)];
-    let _ = roll(Path::new(&path), room);
-    exit(0)
+    let shown = show(Path::new(&path), room);
+    exit(i32::from(shown.is_err()))
 }
 
-fn roll(path: &Path, room: [i32; 2]) -> Result<(), String> {
-    let mut reader = Reader::open(path)?;
+fn say(bytes: &[u8]) -> Result<(), String> {
     let mut out = std::io::stdout().lock();
-    let mut say = |bytes: &[u8]| {
-        let said = out.write_all(bytes).and_then(|()| out.flush());
-        said.map_err(|error| error.to_string())
+    let said = out.write_all(bytes).and_then(|()| out.flush());
+    said.map_err(|error| error.to_string())
+}
+
+pub fn still(path: &Path, [width, height]: [i32; 2]) -> Result<(), String> {
+    let mut reader = Reader::open(path)?;
+    let (_, _, picture) = reader.next().ok_or("This film has no pictures.")?;
+    let facts = &reader.facts;
+    let turn = facts.turn;
+    let room = match turn % 2 {
+        0 => [width, height],
+        _ => [height, width],
     };
+    let whole = [facts.width as f64 * facts.aspect, facts.height as f64];
+    let scale = (f64::from(room[0]) / whole[0]).min(f64::from(room[1]) / whole[1]);
+    let size = whole.map(|side| (side * scale.min(1.)).round().max(1.) as i32);
+    let mut bytes = vec![];
+    reader.shrink(&picture, size, &mut bytes)?;
+    for number in [size[0], size[1], turn] {
+        say(&number.to_le_bytes())?;
+    }
+    say(&bytes)
+}
+
+pub fn roll(path: &Path, room: [i32; 2]) -> Result<(), String> {
+    let mut reader = Reader::open(path)?;
     say(&(1. / reader.facts.rate).to_le_bytes())?;
     let mut bytes = vec![];
     loop {

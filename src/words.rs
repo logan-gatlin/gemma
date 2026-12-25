@@ -7,6 +7,7 @@ const CHOICES: usize = 4;
 pub fn plural(noun: &str) -> String {
     let before = noun.chars().rev().nth(1);
     match noun.strip_suffix('y') {
+        _ if noun.ends_with("es") => noun.into(),
         Some(stem) if before.is_some_and(|c| !"aeiou".contains(c)) => format!("{stem}ies"),
         _ if ["s", "x", "ch", "sh"].iter().any(|end| noun.ends_with(end)) => format!("{noun}es"),
         _ => format!("{noun}s"),
@@ -120,6 +121,9 @@ impl Noun {
     }
 
     fn thing(name: &str) -> Self {
+        if plural(name) == name {
+            return Self::mass(name);
+        }
         let article = if name.starts_with(['a', 'e', 'i', 'o', 'u']) {
             "an"
         } else {
@@ -645,6 +649,9 @@ mod tests {
         };
         let picture = json!({"texture": {"width": "*", "height": "*"}});
         let place = json!({"fields": {"x": "number", "y": "number"}, "name": "place"});
+        let named = |name| json!({"fields": {"at": numbers(json!(3))}, "name": name});
+        let (lines, object, lens) = (named("lines"), named("object"), named("lens"));
+        let mesh = json!({"mesh": {"position": numbers(json!(3))}});
         for (shape, bare, one) in [
             (json!("number"), "number", "a number"),
             (json!("boolean"), "true or false", "true or false"),
@@ -691,6 +698,21 @@ mod tests {
                 "one or more places",
             ),
             (
+                list(json!({"union": [mesh, lines, object, {"literal": null}]})),
+                "list of meshes, lines or objects",
+                "a list of meshes, lines or objects",
+            ),
+            (
+                json!({"union": [lines, object]}),
+                "lines or object",
+                "lines or an object",
+            ),
+            (
+                json!({"optional": {"union": [lens, list(lens.clone())]}}),
+                "one or more lenses",
+                "one or more lenses",
+            ),
+            (
                 choice(&["a", "b", "c", "d", "e"]),
                 "“a”, “b”, “c” or 2 more",
                 "“a”, “b”, “c” or 2 more",
@@ -712,6 +734,7 @@ mod tests {
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
         assert_eq!(plural("entry"), "entries");
         assert_eq!(plural("lens"), "lenses");
+        assert_eq!(plural("lines"), "lines");
         assert_eq!(plural("array"), "arrays");
     }
 }

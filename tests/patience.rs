@@ -1,7 +1,10 @@
 #![allow(dead_code)]
 
+use gemma::Starved;
 use std::{
     fmt::Debug,
+    pin::pin,
+    process,
     sync::mpsc::{Receiver, RecvTimeoutError},
     thread::sleep,
     time::{Duration, Instant},
@@ -10,6 +13,35 @@ use tokio::time::timeout;
 
 pub const LONG: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(20);
+const EASY: Duration = Duration::from_secs(10);
+const GLANCE: Duration = Duration::from_secs(1);
+
+struct Patience {
+    start: Instant,
+    looked: Duration,
+    spared: Duration,
+    starved: Starved,
+}
+
+impl Patience {
+    fn new() -> Self {
+        Self {
+            start: Instant::now(),
+            looked: EASY,
+            spared: Duration::ZERO,
+            starved: Starved::default(),
+        }
+    }
+
+    fn lasts(&mut self) -> bool {
+        let waited = self.start.elapsed();
+        if waited > self.looked + GLANCE {
+            self.looked = waited;
+            self.spared += self.starved.family_since(process::id());
+        }
+        waited < LONG + self.spared
+    }
+}
 
 pub trait Answer {
     type Found;
@@ -33,12 +65,12 @@ impl<T, E: Debug> Answer for Result<T, E> {
 
 #[track_caller]
 pub fn until<A: Answer>(mut ask: impl FnMut() -> A) -> A::Found {
-    let start = Instant::now();
+    let mut patience = Patience::new();
     loop {
-        let waited = start.elapsed();
+        let waited = patience.start.elapsed();
         match ask().found() {
             Ok(found) => return found,
-            Err(missing) => assert!(waited < LONG, "{missing}"),
+            Err(missing) => assert!(patience.lasts(), "{missing}"),
         }
         sleep((waited / 8).clamp(Duration::from_millis(1), POLL));
     }
@@ -60,7 +92,14 @@ pub fn pause(ms: u64) {
 
 #[track_caller]
 pub fn arrives<T>(from: &Receiver<T>) -> T {
-    from.recv_timeout(LONG).expect("Nothing arrives.")
+    let mut patience = Patience::new();
+    loop {
+        match from.recv_timeout(GLANCE) {
+            Ok(found) => return found,
+            Err(RecvTimeoutError::Timeout) if patience.lasts() => (),
+            Err(error) => panic!("Nothing arrives: {error}"),
+        }
+    }
 }
 
 pub fn stays_quiet<T>(from: &Receiver<T>, ms: u64) -> bool {
@@ -68,11 +107,14 @@ pub fn stays_quiet<T>(from: &Receiver<T>, ms: u64) -> bool {
 }
 
 pub async fn soon<T>(work: impl Future<Output = T>) -> T {
-    timeout(LONG, work).await.expect("This never ends.")
-}
-
-pub async fn rests<T>(work: impl Future<Output = T>, ms: u64) -> bool {
-    timeout(spend(ms), work).await.is_err()
+    let mut patience = Patience::new();
+    let mut work = pin!(work);
+    loop {
+        match timeout(GLANCE, &mut work).await {
+            Ok(done) => return done,
+            Err(_) => assert!(patience.lasts(), "This never ends."),
+        }
+    }
 }
 
 pub async fn poll<T>(work: impl Future<Output = T>) -> Option<T> {

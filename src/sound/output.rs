@@ -16,6 +16,7 @@ use rtrb::Consumer;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
+    fs::File,
     hint::black_box,
     rc::Rc,
     sync::{
@@ -420,6 +421,7 @@ struct House {
     taps: Taps,
     ears: String,
     tempo: Option<f64>,
+    playing: Option<File>,
 }
 
 impl House {
@@ -435,6 +437,7 @@ impl House {
             taps: Taps::default(),
             ears: String::new(),
             tempo: None,
+            playing: None,
         }
     }
 
@@ -455,6 +458,11 @@ impl House {
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             self.tend();
+            if self.tempo.is_none() || self.book.heard.is_empty() {
+                self.playing = None;
+            } else if self.playing.is_none() {
+                self.playing = gemma_shared::perform();
+            }
         }
     }
 

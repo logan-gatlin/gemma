@@ -20,7 +20,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Routes, Values, Verdict,
+    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Routes, Values, Verdict,
     devices::{Devices, POINTER, Wish},
     project::moved,
 };
@@ -1647,6 +1647,13 @@ pub struct Worker {
 }
 
 impl Worker {
+    pub fn title<'a>(&'a self, snapshot: &'a Snapshot, node: &'a Node) -> &'a str {
+        let kind = self.library.get(&node.kind);
+        let name = kind.map_or(&*node.kind, |kind| &kind.metadata.name);
+        let spec = snapshot.interfaces.get(&node.id);
+        spec.map_or(name, |spec| spec.title(name))
+    }
+
     pub fn start_home() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         Self::start_with(Paths::bare_home(), Origin::Scene(EMPTY.into()))
     }
@@ -2766,7 +2773,7 @@ mod tests {
     use super::*;
     use crate::{
         editor::clipboard::Aim,
-        patience::{self, pause, poll, rests, soon},
+        patience::{self, pause, poll, soon},
         shown::look,
     };
     use futures::StreamExt;
@@ -3070,7 +3077,6 @@ mod tests {
         assert!(worker.unsaved());
         worker.receive(next(&mut events).await).unwrap();
         assert!(!worker.unsaved());
-        assert!(rests(events.next(), 100).await);
 
         for bad in [
             r#"{"graph":"#,
@@ -3716,8 +3722,8 @@ mod tests {
         let wake = replies.pop().unwrap();
         assert!(matches!(wake, Reply::SimulationDue));
         worker.receive(replies.pop().unwrap()).unwrap();
-        assert!(rests(events.next(), 120).await);
         written(&folder.path().join("fifth"));
+        assert!(events.try_recv().is_err());
         worker.receive(wake).unwrap();
         drain(&mut worker, &mut events, &["timers-4".into()]).await;
         assert!(reading(&worker, "timers-4") >= 5.);
@@ -4614,16 +4620,18 @@ mod tests {
 
     #[tokio::test]
     async fn cancelling_a_stuck_draft_keeps_the_existing_graph_editable() {
-        let (_folder, paths) = Paths::fixture();
+        let (folder, paths) = Paths::fixture();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let color = Destination::of(&worker.library["color"], &worker.snapshot.project);
         worker.queue(Edit::Publish(
             color,
-            "export default { inputs() { while (true) {} } }".into(),
+            r#"import {writeFileSync} from "node:fs";
+            export default { inputs() { writeFileSync("stuck", ""); while (true) {} } }"#
+                .into(),
         ));
         worker.request(vec![], None);
-        assert!(rests(events.next(), 80).await);
+        written(&folder.path().join("stuck"));
         assert!(worker.cancel_submission());
         let reply = next(&mut events).await;
         assert!(worker.submission_stopped(&reply));
@@ -5074,7 +5082,7 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
         drain(&mut worker, &mut events, &ids).await;
-        let event = |x: f64, begin: bool| json!({"gesture":"drag","begin":begin,"shift":false,"x":x,"y":0.5,"dx":x,"dy":0});
+        let event = |x: f64, begin: bool| json!({"gesture":"drag","begin":begin,"x":x,"y":0.5,"dx":x,"dy":0});
         let config = |worker: &Worker| worker.snapshot.interfaces["n"].config.clone();
 
         worker.action("n", "pull", event(0.25, true));

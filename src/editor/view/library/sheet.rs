@@ -1,5 +1,5 @@
 use super::{
-    board::{square, write},
+    board::{edge, square, write},
     plan::{Grid, Text, UNDER},
     *,
 };
@@ -28,7 +28,7 @@ const PORTS: &str = "Ports";
 const CARD: &str = "Card";
 const READY: &str = "Ready-made";
 const CHANNELS: &str = "Channels";
-const WITH: &str = "Goes with";
+const SIMILAR: &str = "Similar";
 
 const fn text(size: f32, line: f32) -> Text {
     Text { size, line }
@@ -407,17 +407,14 @@ impl Editor {
             let paper = div().relative().overflow_hidden();
             paper.child(paper::scrap()).children(card)
         };
-        let edge = div().absolute().inset_0().rounded(px(4.));
         picture
             .relative()
             .w(extent.width)
             .h(extent.height)
-            .rounded(px(4.))
+            .rounded(px(ROUND))
             .cursor_grab()
             .child(self.mark(On::Hero, &item.key))
-            .when(shown, |s| {
-                s.child(edge.border(px(EDGE)).border_color(rgb(INK)))
-            })
+            .when(shown, |s| s.child(edge(INK).border(px(EDGE))))
     }
 
     fn node_page(&mut self, item: &Item, cx: &mut Context<Self>) -> (Div, Vec<&'static str>) {
@@ -482,11 +479,11 @@ impl Editor {
             parts.push(name);
             page = page.child(self.block(name).child(tiles));
         }
-        let kin = self.goes_with(item, 2 * grid.columns);
+        let kin = self.similar(item, 2 * grid.columns);
         if !kin.is_empty() {
             let tiles = self.sheet_tiles(kin, grid, cx);
-            parts.push(WITH);
-            page = page.child(self.block(WITH).child(tiles));
+            parts.push(SIMILAR);
+            page = page.child(self.block(SIMILAR).child(tiles));
         }
         (column().pb(px(44.)).child(head).child(page), parts)
     }
@@ -556,7 +553,7 @@ impl Editor {
         Some(self.block(CARD).child(card))
     }
 
-    fn goes_with(&mut self, item: &Item, most: usize) -> Vec<Item> {
+    fn similar(&mut self, item: &Item, most: usize) -> Vec<Item> {
         let known = self.showroom.kin.as_ref();
         if known.is_none_or(|(kind, _)| *kind != item.kind) {
             let want = self.wanted().filter(|_| self.laid.is_some());
@@ -582,7 +579,6 @@ impl Editor {
         for item in items {
             let spot = (On::Sheet, item.key.clone());
             let picture = self.demo_picture(&spot, &item, extent, cx);
-            let edge = div().absolute().inset_0().rounded(px(3.));
             let tile = column()
                 .relative()
                 .flex_none()
@@ -590,9 +586,9 @@ impl Editor {
                 .cursor_pointer()
                 .child(
                     picture
-                        .rounded(px(3.))
+                        .rounded(px(ROUND))
                         .child(self.mark(On::Sheet, &item.key))
-                        .child(edge.border(px(1.5)).border_color(rgb(INK))),
+                        .child(edge(INK)),
                 )
                 .child(self.item_name(&item, name).mt(px(UNDER)));
             tiles.push(tile);
@@ -736,13 +732,11 @@ impl Editor {
             false => gemma::words::count(count, "node"),
         };
         let lines = [
-            ("Point", " at a picture and it moves."),
-            ("Click", " it and this sheet tells about it."),
-            ("Drag", " it out and it is a card on your ground."),
+            "Point at a picture to see it move.",
+            "Click it to read about it here.",
+            "Drag it onto the canvas to place it.",
         ];
-        let line = |(first, rest): (&str, &str)| {
-            let bold = (0..first.len(), FontWeight::BOLD.into());
-            let words = gpui::StyledText::new(format!("{first}{rest}")).with_highlights([bold]);
+        let line = |words: &'static str| {
             div()
                 .py(px(11.))
                 .border_t_2()

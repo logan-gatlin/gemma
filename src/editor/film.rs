@@ -133,7 +133,7 @@ impl Editor {
                 self.worker.set(subject, scene.config);
                 self.worker.queue(Edit::Transport(Command::Rehearse {
                     until: Duration::from_secs_f64(scene.at),
-                    busy: scene.busy,
+                    busy: scene.busy.then(|| subject.clone()),
                 }));
                 self.worker.look_at_feeders(subject);
                 cx.notify();

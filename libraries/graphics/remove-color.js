@@ -167,7 +167,7 @@ export default {
       path(line, color, 1.4);
       draw.circle(x, y, 2.6, { fill: color });
     } });
-    const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(!driven("color") && ui.action("pick"));
+    const picker = gp.div().absolute().inset(0).cursor("crosshair").onDrag(!driven("color") && ui.action("pick"), { follows: true });
     return [
       ui.ports(instruments.picturePanel(result, { ...face, grips: result ? [picker] : [] }), { input: "image", output: "image" }),
       ui.row([
