@@ -30,7 +30,7 @@ export function viewer(context, { mesh, flat, effective }) {
 
   const saved = effective(key => config[key]);
   const reach = Math.hypot(...sizes.map((n, axis) => Math.max(n, saved[axis]))) / 2 || 1;
-  const scale = 105 / 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2);
+  const need = 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2), scale = 105 / instruments.travel("reach", context.hold(need, reach => reach >= need));
   const handles = [];
   const place = p => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
 

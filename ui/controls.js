@@ -88,8 +88,8 @@ function select(w, value, driven) {
 }
 
 function openEdit({ rules, ...edit }, config) {
-  if (edit.text !== undefined) return edit;
   const value = rules.from ?? valueAt(config[edit.binding], edit.path), numeric = Number.isFinite(value) || Object.keys(rules).length > 0;
+  if (edit.text !== undefined) return numeric ? { ...edit, rules } : edit;
   if (value != null && typeof value !== (numeric ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
   return numeric ? { ...edit, rules, text: formatNumber(rules.profile, value, rules).edit } : { ...edit, text: value ?? "" };
 }

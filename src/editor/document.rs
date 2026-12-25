@@ -33,6 +33,7 @@ pub struct Document {
     pub(super) note: Option<Note>,
     pub(super) looked: bool,
     pub(super) windows: Windows,
+    pub(super) held: Option<String>,
 }
 
 fn compatible_ports(
@@ -117,6 +118,7 @@ impl Document {
             note: None,
             looked: false,
             windows: Windows::default(),
+            held: None,
         }
     }
 

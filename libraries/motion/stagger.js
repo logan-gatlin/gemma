@@ -86,7 +86,7 @@ export default {
     const elapsed = ports.time.connected ? ports.time.value : delays ? now(total) : null;
     const progress = preview && delays && elapsed !== null
       ? delays.map(start => progressAt(elapsed, start, length)) : context.output("progress");
-    const sheet = runSheet({ ...plan, elapsed, progress, ports, preview });
+    const sheet = runSheet({ ...plan, elapsed, progress, ports, preview, hold: context.hold });
     const window = { width: 92, height: 48 }, seconds = { ...window, format: "duration" };
     return [
       ui.row([

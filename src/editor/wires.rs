@@ -791,7 +791,7 @@ impl Flow {
 
     const TAIL: f32 = 98.;
     const NOSE: f32 = 34.;
-    const INK: f32 = 0.4;
+    const INK: f32 = 0.55;
     const MASK: [i32; 2] = [256, 16];
 
     pub fn paint(lights: &[(Self, Rc<Trail>)], origin: Pos, window: &mut Window) {

@@ -189,12 +189,14 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             "cells",
             r#"
         export default {
-          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[] },
+          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[], turns:2 },
           actions:{ fill:({path, text}) => ({ words:[text, typeof path[0], String(path[0] + 1)] }) },
           display:({config:{title, words, amounts}}) => [ui.field(gp.row().children([
             gp.text(title).edit("title"),
             ...words.map((word, i) => gp.text(word).edit("words", { path:[i], below:[i + 1], action:"fill" })),
             ...amounts.map((n, i) => gp.text(n).edit("amounts", { path:[i], format:"percentage", min:0, max:2 })),
+            gp.text("Twice").edit("turns", { text:"2" }),
+            gp.text("Black").edit("ink", { text:"000000" }),
           ]))],
         }"#,
         )
@@ -215,6 +217,11 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         cells[4]["edit"],
         json!({"binding":"amounts","path":"/1","rules":rules,"text":"25"})
     );
+    assert_eq!(
+        cells[5]["edit"],
+        json!({"binding":"turns","rules":{},"text":"2"})
+    );
+    assert_eq!(cells[6]["edit"], json!({"binding":"ink","text":"000000"}));
     let mut act = |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap());
     let typed = json!({"gesture":"type","begin":true,"binding":"title","path":"","rules":null,"text":"New"});
     assert_eq!(act("$gemma.edit", typed), json!({"title":"New"}));

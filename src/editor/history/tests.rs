@@ -175,7 +175,7 @@ impl Desk {
             });
             self.worker.send_to(goal);
         }
-        self.worker.request_view(vec![], None, false);
+        self.worker.request_view(vec![], None, None);
     }
 
     async fn hear(&mut self) {

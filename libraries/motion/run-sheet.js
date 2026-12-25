@@ -4,18 +4,21 @@ const width = 252, height = 192;
 const left = 13, right = width - 13, top = 30, bottom = height - 35, scale = height - 14;
 const rowsMost = 34;
 
+function scaleOf(total) {
+  const step = total > 1e-9 ? gp.roundUp(total / 10) : 0.01;
+  return { step, span: Math.max(1, Math.ceil(total / step)) * step };
+}
+
 export const adjust = ({ start, dx, moved, data: { key, unit } }) =>
   ({ [key]: moved(start[key], dx, unit, { min: key === "duration" ? 0 : undefined }) });
 
-export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview }) {
-  const { face, ink, legend, formatNumber } = instruments, { linear } = gp;
+export function runSheet({ delays, factors, length, total, fault, elapsed, progress, ports, preview, hold }) {
+  const { face, ink, legend, formatNumber, travel } = instruments, { linear } = gp;
   const count = delays?.length ?? 0, rows = Math.min(count, rowsMost);
   const at = Array.from({ length: rows }, (_, i) => rows === count ? i : Math.round(i * (count - 1) / (rows - 1)));
   const pitch = rows ? Math.min(25, (bottom - top) / rows) : 0, y0 = (top + bottom) / 2 - pitch * rows / 2;
   const bar = pitch * 0.72;
-  const step = total > 0 ? gp.roundUp(total / 10) || total : 0.01;
-  const span = Math.max(step, Math.ceil((total || 0) / step) * step);
-  const unit = span / (right - left) || 1;
+  const { step, span } = hold(scaleOf(total ?? 0), old => old.span >= (total ?? 0)), unit = travel("span", span) / (right - left);
   const x = time => left + time / unit;
   const bars = at.map((index, i) => ({
     start: x(delays[index]), end: x(delays[index] + length),
@@ -25,7 +28,7 @@ export function runSheet({ delays, factors, length, total, fault, elapsed, progr
     const { draw, text, path, line } = p;
     p.opening(0, 0, width, height);
     draw.rect(1, 1, width - 2, height - 2, { radius: 3, fill: linear("#f7f3e4", "#ebe6d2") });
-    for (let i = 0; i <= 10 && i * step <= span; i++) {
+    for (let i = 0; i <= 10 && x(i * step) <= right + 1; i++) {
       const tick = x(i * step);
       line(tick, 19, tick, bottom + 7, "#5f97a849", 0.9);
       line(tick, 14, tick, 21, "#526968", 1.2);

@@ -521,11 +521,12 @@ impl Editor {
         let wire = self.hovered_wire.as_ref();
         let source = wire.and_then(|wire| self.worker.snapshot.routes.source(&wire.from));
         let source = source.cloned();
-        self.worker.request_view(
-            self.canvas.sampled.clone(),
-            source,
-            matches!(self.drag, Some(Drag::Control(_))),
-        )
+        let hand = match &self.drag {
+            Some(Drag::Control(drag)) => Some(drag.gesture.target().node.as_str()),
+            _ => None,
+        };
+        self.worker
+            .request_view(self.canvas.sampled.clone(), source, hand)
     }
 
     pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {

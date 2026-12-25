@@ -1,6 +1,6 @@
 import { array, gp, input, instruments, number, ui } from "@gemma/core";
 
-const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, size = 24, most = 1_000_000;
+const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, size = 24, limit = 1_000_000;
 const ends = ["from", "to"];
 const whole = count => Math.max(0, Math.floor(count));
 
@@ -11,28 +11,32 @@ function spread(from, to, count) {
 
 function scaleOf(from, to) {
   const span = Math.abs(to - from) || Math.abs(from) || 1, step = gp.roundUp(span / 8);
-  const low = Math.floor(Math.min(from, to) / step) - 1, count = Math.ceil(Math.max(from, to) / step) + 1 - low;
-  return { step, low, count, unit: count * step / room };
+  const least = Math.floor(Math.min(from, to) / step) - 1, most = Math.ceil(Math.max(from, to) / step) + 1;
+  return { step, least, most, ends: [least * step, most * step] };
 }
 
-function ruler(from, to, count, locked) {
-  const { mint, amber, ivory, dim, paper, measure, formatNumber } = instruments;
-  const ready = [from, to, count].every(Number.isFinite) && Number.isFinite(to - from), scale = ready && scaleOf(from, to);
-  const at = n => edge + (n / scale.step - scale.low) * scale.step / scale.unit;
+function ruler(from, to, count, locked, hold) {
+  const { mint, amber, ivory, dim, paper, measure, formatNumber, travel } = instruments;
+  const ready = [from, to, count].every(Number.isFinite) && Number.isFinite(to - from);
+  const scale = ready && hold(scaleOf(from, to), ({ ends: [low, high] }) => [from, to].every(n => n >= low && n <= high));
+  const [low, high] = ready ? scale.ends.map((n, i) => travel("end" + i, n)) : [], at = n => edge + room * (n - low) / (high - low);
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     p.draw.rect(4, rule, width - 8, height - rule - 4, { radius: 2, fill: paper });
     if (!ready) return p.note("—", { y: row - 12 });
-    const cells = scale.count * 5, mark = "#47463c";
+    const { step, least, most } = scale, mark = "#47463c", within = (x, reach) => x > reach && x < width - reach;
     let ticks = "";
-    for (let i = 0; i <= cells; i++) ticks += `M${gp.round(edge + room * i / cells)} ${rule}v${i % 5 ? 6 : 12}`;
+    for (let i = 5 * least; i <= 5 * most; i++) {
+      const x = gp.round(at(i * step / 5));
+      if (within(x, 6)) ticks += `M${x} ${rule}v${i % 5 ? 6 : 12}`;
+    }
     p.path(ticks, mark, 1);
     const write = n => formatNumber("default", n, { digits: 4 }).text, wide = text => 12 * measure(text);
-    const numbers = Array.from({ length: scale.count + 1 }, (_, i) => write((scale.low + i) * scale.step));
-    const every = Math.ceil((Math.max(...numbers.map(wide)) + 6) * scale.count / room);
+    const numbers = Array.from({ length: most - least + 1 }, (_, i) => write((least + i) * step));
+    const every = Math.ceil((Math.max(...numbers.map(wide)) + 6) * (most - least) / room);
     numbers.forEach((text, i) => {
-      const x = edge + room * i / scale.count, reach = wide(text) / 2 + 5;
-      if (i % every === 0 && x > reach && x < width - reach) p.text(x, height - 11, text, mark, 12);
+      const x = at((least + i) * step);
+      if (i % every === 0 && within(x, wide(text) / 2 + 5)) p.text(x, height - 11, text, mark, 12);
     });
     const n = whole(count), [first, last] = [from, to].map(at);
     p.line(first, row, last, row, dim, 2);
@@ -68,22 +72,23 @@ export default {
   outputs: ({ config, connected }) => ({ numbers: array(number(), connected.includes("count") ? "*" : whole(config.count)) }),
   execute({ inputs: { from, to, count } }) {
     if ([from, to, count].includes(null)) return null;
-    if (count > most) throw `This makes at most ${most.toLocaleString("en")} numbers`;
+    if (count > limit) throw `This makes at most ${limit.toLocaleString("en")} numbers`;
     if (!Number.isFinite(to - from)) throw "Too large";
     return { numbers: spread(from, to, count) };
   },
   actions: {
     pull({ start, inputs, connected, dx, moved, data: name }) {
       const [from, to] = ends.map(key => connected.includes(key) ? inputs[key] : start[key]);
-      return { [name]: moved(start[name], dx, scaleOf(from, to).unit) };
+      const [low, high] = scaleOf(from, to).ends;
+      return { [name]: moved(start[name], dx, (high - low) / room) };
     },
   },
   display(context) {
     const [from, to, count] = [...ends, "count"].map(key => instruments.sample(context, key));
     return [
-      ui.ports(ruler(from, to, count, ends.map(key => context.ports[key].connected)), { output: "numbers" }),
+      ui.ports(ruler(from, to, count, ends.map(key => context.ports[key].connected), context.hold), { output: "numbers" }),
       ui.number("from"), ui.number("to"),
-      ui.number("count", { format: "integer", min: 0, max: most, step: 1 }),
+      ui.number("count", { format: "integer", min: 0, max: limit, step: 1 }),
     ];
   },
 };

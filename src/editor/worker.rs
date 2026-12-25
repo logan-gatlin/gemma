@@ -282,6 +282,7 @@ enum Job {
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
     Windows,
+    Hold(Option<String>),
     Sleep,
     Wake,
 }
@@ -388,13 +389,14 @@ fn preview(
     inspect: Option<Endpoint>,
     playhead: Option<Duration>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
-    let windows = doc.windows.shown();
+    let (windows, held) = (doc.windows.shown(), doc.held.clone());
     let pending = doc
         .live
         .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
     move |painter| {
         painter.presenter.motion = super::motion::enabled();
         painter.presenter.windows = windows;
+        painter.presenter.held = held;
         let frame = pending(&mut painter.presenter).map_err(|e| e.to_string())?;
         Ok(Previews {
             scrolling: frame.animate,
@@ -1120,6 +1122,7 @@ fn serve(
             | Job::Check(..)
             | Job::News
             | Job::Windows
+            | Job::Hold(_)
             | Job::Sleep
             | Job::Wake
             | Job::Edit(
@@ -1159,6 +1162,9 @@ fn serve(
             if let Ok(found) = Cast::of(&saved, &mut doc, &catalog) {
                 let _ = cast.send(Box::new(found));
             }
+            continue;
+        } else if let Job::Hold(node) = job {
+            doc.held = node;
             continue;
         } else if let Job::Sleep = job {
             tired = true;
@@ -1501,7 +1507,7 @@ pub struct Worker {
     interrupt: Option<gemma::Interrupt>,
     stale_preview: bool,
     passing: bool,
-    dragging: bool,
+    hand: Option<String>,
     needs_layout: bool,
     commanded: Option<bool>,
     touched: Option<HashSet<String>>,
@@ -1619,7 +1625,7 @@ impl Worker {
                 interrupt: None,
                 stale_preview: false,
                 passing: false,
-                dragging: false,
+                hand: None,
                 needs_layout: true,
                 commanded: None,
                 touched: None,
@@ -1922,7 +1928,7 @@ impl Worker {
             )
         {
             if self.state == State::Rendering {
-                self.passing = self.dragging && (self.passing || !self.stale_preview);
+                self.passing = self.hand.is_some() && (self.passing || !self.stale_preview);
                 self.stale_preview = true;
                 self.state = State::Idle;
             }
@@ -2123,7 +2129,7 @@ impl Worker {
         self.paint_due = false;
         self.painting = self.touched.replace(HashSet::new());
         let ids = self.painting.as_ref().map(|touched| self.reached(touched));
-        let whole = self.dragging && self.refresh.due();
+        let whole = self.hand.is_some() && self.refresh.due();
         self.refresh.ask(whole || ids.is_none());
         let mut ids: Option<Vec<_>> = ids.map(|ids| ids.into_iter().collect());
         self.moving = ids.clone().unwrap_or_default();
@@ -2173,14 +2179,18 @@ impl Worker {
         &mut self,
         visible: Vec<String>,
         inspect: Option<Endpoint>,
-        dragging: bool,
+        hand: Option<&str>,
     ) -> bool {
-        if !dragging && self.state == State::Rendering {
+        if hand.is_none() && self.state == State::Rendering {
             self.dispatch_controls();
         }
-        self.dragging = dragging;
+        if self.hand.as_deref() != hand {
+            self.hand = hand.map(str::to_owned);
+            self.idle_frame = None;
+            let _ = self.jobs.send(Job::Hold(self.hand.clone()));
+        }
         self.refresh.visible.clone_from(&visible);
-        self.paint_due = dragging && self.state == State::Validating;
+        self.paint_due = hand.is_some() && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
             visible,
@@ -4719,7 +4729,7 @@ mod tests {
             let mut shown = 0;
             for x in 1..40 {
                 move_to(&mut worker, x, press);
-                worker.request_view(ids.to_vec(), None, true);
+                worker.request_view(ids.to_vec(), None, Some("n"));
                 loop {
                     let reply = next_from_graph(&mut worker, &mut events).await;
                     worker.receive(reply).unwrap();
@@ -4802,7 +4812,7 @@ mod tests {
         assert_eq!(faces(&mut worker, "c", 5).await, ["c"]);
         assert_eq!(reading(&worker, "c"), 30.);
         worker.refresh.visible = ids.to_vec();
-        worker.dragging = true;
+        worker.hand = Some("a".into());
         worker.refresh.cost = Duration::ZERO;
         assert_eq!(faces(&mut worker, "c", 4).await, ids);
         worker.refresh.cost = Duration::from_secs(600);
@@ -4814,7 +4824,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, true);
+        worker.request_view(ids.to_vec(), None, Some("n"));
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -4842,7 +4852,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, true);
+        worker.request_view(ids.to_vec(), None, Some("n"));
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -4914,7 +4924,7 @@ mod tests {
         worker.action("n", "pull", event(0.75, false));
         assert_eq!(worker.pending.len(), 3);
 
-        worker.request_view(ids.clone(), None, true);
+        worker.request_view(ids.clone(), None, Some("n"));
         let edited = next_from_graph(&mut worker, &mut events).await;
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
@@ -4993,7 +5003,7 @@ mod tests {
         };
         let initial = sample(&worker);
         worker.set_field("color-1", "hue", serde_json::json!(120));
-        worker.request_view(ids.clone(), None, true);
+        worker.request_view(ids.clone(), None, Some("n"));
         worker.set_field("color-1", "hue", serde_json::json!(240));
         assert_eq!(sample(&worker), initial);
         loop {

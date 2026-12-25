@@ -54,15 +54,15 @@ const outlineOf = memo(silhouette);
 const boxesOf = memo(from => from.map(({ position: [x, y], drawing }) => ({ x, y, box: bounds(drawing) ?? [0, 0, 0, 0] })));
 
 const rim = 34;
-function stage(from, by) {
+function stage(from, by, still = back => back) {
   const boxes = boxesOf(from), turn = transforms.from(by), rest = boxAround(boxes.flatMap(({ x, y, box: [l, b, r, t] }) => [[x + l, y + b], [x + r, y + t]]));
   const at = around(from.length ? [rest[0][0], rest[1][0], rest[0][1], rest[1][1]] : null, sheet, rim);
   const far = boxes.flatMap(({ x, y, box: [l, b, r, t] }) => [[l, b], [r, b], [r, t], [l, t]].map(corner => {
     const [u, v] = transforms.point(turn, corner);
     return max(...[x + u, y + v].map((n, axis) => Math.abs(n - at.center[axis]) * at.scale / ([width, height][axis] / 2 - 10)));
   }));
-  const back = 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1)));
-  return { boxes, at: view({ ...sheet, center: at.center, scale: at.scale / min(64, back) }) };
+  const back = min(64, 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1))));
+  return { boxes, at: view({ ...sheet, center: at.center, scale: at.scale / still(back) }) };
 }
 
 const bars = (amounts, wide, tall) => glass(draw => {
@@ -75,8 +75,9 @@ const bars = (amounts, wide, tall) => glass(draw => {
   if (d) draw.path(d, { fill: instruments.mint });
 });
 
-function flat({ from, by, drawing, fault }, strength, { preview, locked }) {
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.at(-1), note = fault ?? (!last && "—");
+function flat({ from, by, drawing, fault }, strength, { preview, locked, hold }) {
+  const still = back => instruments.travel("back", hold(back, old => old >= back));
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.at(-1), note = fault ?? (!last && "—");
   const rod = last && [last.position, vectors.plus(last.position, by.position)].map(at.at);
   const base = (p, size) => {
     blank(p, size);
@@ -190,7 +191,7 @@ export default {
         ui.ports(instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
       ]),
-      instruments.mount(drawn ? flat(made, strength, { preview, locked: ports.move.connected }) : solidScreen(report, { error }),
+      instruments.mount(drawn ? flat(made, strength, { preview, locked: ports.move.connected, hold: context.hold }) : solidScreen(report, { error }),
         {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
     ], { gap: "section", align: "start" })];
   },

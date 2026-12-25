@@ -22,8 +22,7 @@ function reachOf([, , width, height], depth) {
   const flat = 0.55 * hypot(width, height), whole = hypot(width, height, depth) / 2;
   return flat * 1.5 ** max(0, ceil(log(whole / flat) / log(1.5) - 1e-9));
 }
-const lookAt = (view, [left, bottom, width, height], depth) =>
-  sight(view, [left + width / 2, bottom + height / 2, 0], reachOf([left, bottom, width, height], depth));
+const lookAt = (view, [left, bottom, width, height], reach) => sight(view, [left + width / 2, bottom + height / 2, 0], reach);
 
 function along({ right, up, scale }) {
   const across = [right[2], -up[2]], long = hypot(...across);
@@ -55,7 +54,7 @@ function measured({ path, text }, { back, front, beside, ends }, free) {
 
 const pull = side => ({ start, inputs, connected, dx, dy, moved }) => {
   const path = connected.includes("path") ? inputs.path : example;
-  const box = path && sections(path, shown(inputs.curveSteps)).box, axis = box && along(lookAt(start.view, box, start.depth));
+  const box = path && sections(path, shown(inputs.curveSteps)).box, axis = box && along(lookAt(start.view, box, reachOf(box, start.depth)));
   return axis ? { depth: moved(start.depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
 };
 
@@ -84,7 +83,8 @@ export default {
     const depth = instruments.sample(context, "depth");
     const drawn = path && sections(path, shown(instruments.sample(context, "curveSteps")));
     const note = given && depth !== null ? faultOf(path, drawn) : "—";
-    const look = !note && lookAt(config.view, drawn.box, max(depth, config.depth)), deep = max(0, depth);
+    const need = !note && reachOf(drawn.box, max(depth, config.depth)), deep = max(0, depth);
+    const look = need && lookAt(config.view, drawn.box, instruments.travel("reach", context.hold(need, reach => reach >= need)));
     const ruler = look && caliper(look, drawn.box, deep), free = !ports.depth.connected;
     const glass = solidGlass({ preview, mesh: context.output("mesh"), scale: look?.scale, note }, p => {
       if (!look) return;

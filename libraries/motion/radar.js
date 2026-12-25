@@ -18,22 +18,24 @@ const nice = n => {
 };
 const near = n => Math.max(-1e5, Math.min(1e5, n)) || 0;
 
-const views = [
+const planes = [
   { name: "XY", right: [0, 1], up: [1, 1], through: 2 },
   { name: "XZ", right: [0, 1], up: [2, -1], through: 1 },
   { name: "ZY", right: [2, 1], up: [1, 1], through: 0 },
 ];
-function viewOf(places, field) {
+function fitOf(places, field) {
   const box = boundsOf(places), span = box.map(([min, max]) => max - min);
-  const view = views.reduce((best, view) => span[view.through] < span[best.through] ? view : best);
+  const plane = planes.reduce((best, plane) => span[plane.through] < span[best.through] ? plane : best), { right, up, through } = plane;
   const flat = ([axis, sign]) => sign * (box[axis][0] + span[axis] / 2);
-  const extent = Math.max(span[view.up[0]], span[view.right[0]] * plot.h / plot.w) / 2;
-  const half = nice(extent > 0 ? extent * 1.3 : Math.max(500, (Math.abs(field?.reach ?? 0) + (field?.soft ?? 0)) * 1.1)), step = half / 4;
-  const middle = [view.right, view.up].map(axis => Math.round(flat(axis) / step) * step);
-  const scale = plot.h / 2 / half;
+  const extent = Math.max(span[up[0]], span[right[0]] * plot.h / plot.w) / 2, need = extent || Math.abs(field?.reach ?? 0) + (field?.soft ?? 0);
+  const half = nice(extent ? extent * 1.3 : Math.max(500, need * 1.1)), step = half / 4;
+  return { plane, need, half, middle: [right, up].map(axis => Math.round(flat(axis) / step) * step), depth: box[through][0] + span[through] / 2 };
+}
+function viewOf({ plane, half, middle: goal, depth }) {
+  const { travel } = instruments, { right, up } = plane, scale = plot.h / 2 / travel("half", half), middle = goal.map((n, i) => travel("middle" + i, n));
   return {
-    ...view, half, middle, scale, depth: box[view.through][0] + span[view.through] / 2,
-    flatten: at => [view.right[1] * at[view.right[0]], view.up[1] * at[view.up[0]]],
+    ...plane, half, middle, scale, depth,
+    flatten: at => [right[1] * at[right[0]], up[1] * at[up[0]]],
     screen: ([u, v]) => [plot.w / 2 + near((u - middle[0]) * scale), plot.h / 2 - near((v - middle[1]) * scale)],
   };
 }
@@ -143,9 +145,10 @@ function paintWeights({ text }, view, places, weights) {
   });
 }
 
-export function radar({ field, places, weights, chosen, fault, weightAt, free }) {
+export function radar({ field, places, weights, chosen, fault, weightAt, free, hold }) {
   const { face, ivory, low, grid, formatNumber } = instruments, found = places.filter(Boolean);
-  const view = viewOf(found.length < 2 && field ? [field.center, ...found] : found, field), section = field && sectionOf(field, view);
+  const fit = fitOf(found.length < 2 && field ? [field.center, ...found] : found, field);
+  const view = viewOf(hold(fit, old => old.plane === fit.plane && old.half >= fit.need)), section = field && sectionOf(field, view);
   const short = n => formatNumber("default", n).text;
 
   const glass = face(width, height, p => {

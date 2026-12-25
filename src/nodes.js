@@ -2723,7 +2723,7 @@ export default ({
 
   const lentPart = number => shown.media.get(Number(number));
 
-  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, ahead}, blocks) {
+  function paintSnapshot({fresh, whole, tick, playhead, visible, rows, media, motion, windows, held, ahead}, blocks) {
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"]) shown[key].clear();
       shown.dropped = [];
@@ -2779,18 +2779,19 @@ export default ({
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, serial = shown.serial;
     each(visible, id => {
+      const pulled = ahead !== undefined || id === held;
       const { step, cache } = steered ?? { step: live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id);
       const points = cache?.tracePoints;
       if (points?.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) &&
+      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled &&
           old.timeout === step.displayTimeout && !(old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
       }
       const start = probe.on ? probe.now() : 0;
-      const frame = { now, moving: false, still: motion === false, tracks: old?.step.kind === step.kind ? old.tracks : undefined };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows);
+      const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view } };
+      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled);
       if (pictures.missing.length > lacking) {
         step.layout = undefined;
         return;
@@ -2810,8 +2811,8 @@ export default ({
       const text = JSON.stringify(editorUi && !whole
         ? { ...display, widgets: display.widgets.map(widget => shareParts(widget, part)) } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, windows, timeout: step.displayTimeout, text, used,
-        tracks: frame.tracks, until: frame.until,
+        step, settings: step.settings, cache, toolkit, windows, pulled, timeout: step.displayTimeout, text, used,
+        tracks: frame.tracks, view: frame.view, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced,
       }]);
       if (probe.on) probe.add("display", id, start);
@@ -2846,13 +2847,13 @@ export default ({
     return contents.length ? { json, blocks: contents } : json;
   }
 
-  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows) {
+  function describe(step, cache, tick = Math.max(0, live.state.tick), cursor = tick / live.hz, frame, windows, pulled = false) {
     if (!step) fail("display", "unknown node");
     const { display, settings: config, shapes, outputs, bindings } = step;
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(toldOf(step, cache)), error: reason(cache?.error ?? faultOf(step.id) ?? slipOf(toldOf(step, cache))),
-      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null },
+      windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled,
     };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
@@ -2929,6 +2930,12 @@ export default ({
           get report() { return told.report = facts.report; },
           get error() { return told.error = facts.error; },
           get windows() { return told.windows = facts.windows; },
+          hold(view, fits) {
+            told.pulled = pulled;
+            const old = frame?.view, kept = pulled && old !== undefined && fits(old) ? old : view;
+            if (frame) frame.view = kept;
+            return kept;
+          },
           delayCycle(seconds) {
             if (!(seconds > 0 && Number.isFinite(seconds))) fail("delayCycle", "expected a positive period");
             tracksDelay = true;
