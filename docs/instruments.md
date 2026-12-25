@@ -100,7 +100,7 @@ A knob with a number beside it, for an input or a setting.
 
 `context` is the object that `display` gets. The knob needs it to know whether a cable is plugged in. Then it is a dial of glass that only shows the value.
 
-With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one step changes, 0.025 when you say nothing.
+With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one step changes, 0.02 when you say nothing.
 
 ```js
 ui.ports(instruments.encoder(context, "angle", { unit: "°", min: 0, max: 90, step: 1 }), {

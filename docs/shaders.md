@@ -79,7 +79,7 @@ These are the types of an input.
 
 The unit is `%`, `°` or up to four letters. With `%` the control shows 0.5 as 50 %, and the code still gets 0.5.
 
-A shader can take 16 pictures and 8 lists.
+A Shader can take 16 pictures and 8 lists.
 
 ## Change a picture
 
@@ -157,7 +157,16 @@ The names of the functions above are taken, and so are those of the usual functi
 
 ## Shaders for shapes
 
-Three more nodes speak the same language. Only the function has another name, because it does something else.
+Three more nodes speak the same language. The function has another name, because it does something else. There are no `output` lines, and `look(image, uv)` counts the place on a picture from 0 to 1.
+
+They also take fewer pictures and lists.
+
+| Node | Pictures | Lists |
+| --- | --- | --- |
+| Shader | 16 | 8 |
+| Deform | 14 | 2 |
+| Surface Shader | 12 | 3 |
+| Force | 12 | 4 |
 
 **Deform** moves the points of a mesh. `place` gets one point and says where it goes.
 
@@ -195,7 +204,7 @@ clock.elapsed -> sway.time
 | | `at`, this pixel, from the top left | |
 | | `face` and `objectID`, which face and which object | |
 
-A Force can also have a function `meet(p: Particle, other: Particle)`. It gives the push from every particle that is nearer than an input with the name `reach`.
+A Force can also have a function `meet(p: Particle, other: Particle)`. It gives the push from every particle that is nearer than an input with the name `reach`. Such a Force can take 3 lists.
 
 ## A shader in your own node
 

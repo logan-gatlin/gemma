@@ -140,4 +140,6 @@ The number with which a command ends says how it went. 0 means that everything w
 | `gemma play` | 2 when the project can't be opened, 1 when it ended with an error |
 | `gemma export` | 1 when nothing was saved |
 | `gemma shot` | 1 when something is wrong with a node, 2 when nothing was drawn |
+| `gemma demos` | 1 when a film could not be made, 2 when it could not begin, as with the name of an unknown node |
 | `gemma profile` | 2 when nothing was measured |
+| `gemma install`, `gemma remove` | 1 when it did not happen |

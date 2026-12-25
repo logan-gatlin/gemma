@@ -1,11 +1,9 @@
 export default (api) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   const scalars = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks = [];
-
-  const empties = spec => spec === "any" || spec.literal === null || !!spec.union?.some(empties);
 
   function gapIn(spec, value) {
     if (!isHoled(value) || spec === "any") return null;
@@ -531,7 +529,7 @@ export default (api) => {
     });
 
   return {
-    spread, later, carried, arrive, weigh, receive, shown, rows, mend, empties, untilOf, toldBy,
+    spread, later, carried, arrive, weigh, receive, shown, rows, mend, untilOf, toldBy,
     get picks() { return picks; },
     pick(next = []) { if (!sameValue(next, picks)) picks = next; },
   };

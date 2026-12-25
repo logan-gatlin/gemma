@@ -1,23 +1,28 @@
 import * as shipped from "../libraries/core/index.js";
 import background from "./background.js";
 import cameras from "./cameras.js";
+import cards from "./cards.js";
 import clock from "./clock.js";
 import doors from "./doors.js";
 import film from "./film.js";
 import helper from "./helper.js";
 import io from "./io.js";
 import items from "./items.js";
+import kinds from "./kinds.js";
 import lists from "./lists.js";
 import live from "./live.js";
-import saver from "./saver.js";
+import media from "./media.js";
 import nodes from "./nodes.js";
 import pages from "./pages.js";
 import pictures from "./pictures.js";
 import rows from "./rows.js";
+import saver from "./saver.js";
 import makeSharing from "./sharing.js";
 import simulation from "./simulation.js";
 import sound from "./sound.js";
+import steps from "./steps.js";
 import toolkit from "./ui.js";
+import values from "./values.js";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -172,7 +177,7 @@ const disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch = { node: null, budget: 0, limited: false, limit, starved: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
+const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
@@ -351,8 +356,8 @@ async function handle(request) {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
-        simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, lists: lists(), rows, toolkit, toolkitText, pictures: pictures(totalmem() / 4),
-        watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
+        core: api, lists: lists(), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       run(() => dispatch(["installUi", arg.ui, !!budget]));
       if (overlay) {

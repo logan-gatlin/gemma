@@ -103,7 +103,19 @@ shots/root.custom.png  780x338
 
 Then the command ends with the number 1, otherwise with 0. So a script can use it as a test.
 
-`gemma shot` without a name draws every state of every node. It keeps `sheet.png` and the pictures that something is wrong with.
+`gemma shot` without a name draws every state of every node of your own: those of the project, and those of the packages in its folder `libraries`. It keeps `sheet.png` and the pictures that something is wrong with.
+
+## Choose what is drawn
+
+| Option | What it does |
+|---|---|
+| `--state` | draws only the state with this name. It can be given several times, and `default` is the one that nobody has to write down. |
+| `--list` | prints the nodes of your own with their states, and draws nothing |
+| `--out` | the folder for the pictures. Without it that is `shots`. |
+| `--zoom` | how large a node is drawn, from 0.25 to 4. Without it that is 2. |
+| `--jobs` | how many pictures are drawn at the same time |
+
+`--set`, `--input` and `--at` stand [at the top](#draw-a-node). `--set` and `--input` make a state of their own, so they don't go together with `--state`.
 
 ## Small films for the library
 
@@ -157,7 +169,7 @@ libraries/warm-colors/demos/warmer.json  60 frames  54 KB  1.8 s
 
 The film shows a ring whose color goes to the fire and back.
 
-`gemma demos` without a name makes the films of all nodes of the project that have such a file.
+`gemma demos` without a name makes the films of all nodes of the project that have such a file. `--jobs` says how many are made at the same time.
 
 | Field | What it is |
 |---|---|

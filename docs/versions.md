@@ -33,7 +33,9 @@ When the version there is newer, this happens:
 3. It unpacks the archive and starts the new program once, without a window.
 4. When that works, a word appears at the top of the window, such as "Restart into Caesium".
 
-Nothing changes until you press it. Then the same project opens in the new version. If the new version does not start within a minute, the old one comes back and says so.
+Nothing changes until you press it. Then the new version starts, and it opens what was open before. An older project [may not open in it](project.md). When the pointer rests on the word, Gemma says so: "Projects from before may not open in it."
+
+If the new version does not start within a minute, the old one comes back and says so.
 
 While Gemma plays a sound, shows a Screen or saves a film, it downloads nothing and offers nothing.
 
@@ -80,6 +82,8 @@ The signature belongs to this text, with a space between the parts:
 ```
 
 It is made with Ed25519, a way to sign with two keys. The secret key signs. The public key can only check, so everybody may have it. Gemma carries the public key with it. A letter with a wrong signature is refused with "The new version arrived damaged."
+
+The script `install.sh`, which brings the very first Gemma to a computer, compares only the checksum. From then on Gemma checks the signature of every new version.
 
 This script does the same check:
 

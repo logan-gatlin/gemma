@@ -28,7 +28,14 @@ The word `async` in front of `execute` changes this. Gemma then runs the functio
 
 A run gets the values that were there when it began. When an input changes during the run, the run is out of date.
 
-Gemma lets it finish, because a late result is better than none, and then starts a new run with the newest values. When the old run is not done after 5 seconds, or after 1 second when somebody changed a setting, it is stopped.
+Gemma lets it finish, because a late result is better than none, and then starts a new run with the newest values. But it does not wait for ever:
+
+- After 5 seconds it stops the old run.
+- When the last finished run took long, it waits four times as long as that one took.
+- When it had to stop a run because of this limit, it waits twice as long the next time.
+- When somebody changed a setting, it waits only 1 second.
+
+A node with `stateful: true` is not stopped in this way. Only an input of [`restart`](#restart) ends its run early.
 
 A run that only takes long is not stopped, as long as its inputs stay the same.
 
@@ -97,6 +104,8 @@ The film is saved nevertheless, and the sentence stands under the result. On the
 ## What is different in the background
 
 - `createSound`, `openSound`, `openFilm` and `openLive` are not there. A sound is [a plan](sound.md#a-sound-is-a-plan) and doesn't need the background.
+- A sound that comes in on a cable can't be used, and `listen` does not work.
+- `play`, `drive` and `saver` do nothing. A node that plays a sound, turns a device or writes files with a `saver` needs an `execute` without `async`.
 - With `stateful: true` the node gets `previous`, `saveState`, `changed` and `rises`. It does not run in every tick, and `tick`, `delta` and their neighbors are missing.
 - Up to eight nodes work at the same time. The others wait for their turn.
 - Each node has its own thread. When it has had nothing to do for half a minute, the thread ends. Variables at the top of the file are lost with it.

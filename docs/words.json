@@ -40,6 +40,7 @@
   "packages.md": "npm install library share plugin extension module dependency bun",
   "packages.md#give-it-away": "publish share export npm upload",
   "shots.md": "test screenshot picture state render headless ci check",
+  "shots.md#choose-what-is-drawn": "option flag zoom size folder list parallel",
   "shots.md#small-films-for-the-library": "demo thumbnail preview video webm",
   "command-line.md": "terminal shell cli console command script bash",
   "command-line.md#show-a-project": "play window kiosk stage performance fullscreen headless",

@@ -32,7 +32,7 @@ lyon_geom = "1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 memmap2 = "0.9"
 midir = "0.11.2"
-pollster = "0.4"
+pollster = "1"
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "system-fonts", "text"] }
 ropus = "0.14"

@@ -1,5 +1,5 @@
 const place = new URL("engine/worker.js", import.meta.url);
-let worker, ready, endless = "", asked = 0, limit;
+let worker, ready, loads = false, endless = "", asked = 0, limit;
 let refused;
 const waiting = new Map(), lost = new Set();
 
@@ -16,15 +16,19 @@ function start() {
     throw refused;
   }
   const mine = worker;
-  let stands = false;
+  let stands = loads = false;
   ready = new Promise((done, fail) => waiting.set(0, { done: told => { endless = told.endless; stands = true; done(); }, fail }));
   ready.catch(() => {});
   worker.onerror = event => { if (!stands && worker === mine) refuse(event.message); };
-  worker.onmessage = ({ data: [number, good, value] }) => {
-    const wait = waiting.get(number);
+  worker.onmessage = ({ data }) => {
+    if (worker !== mine) return;
+    if (typeof data === "boolean") {
+      loads = data;
+      return watch();
+    }
+    const [number, good, value] = data, wait = waiting.get(number);
     waiting.delete(number);
-    clearTimeout(limit);
-    if (waiting.size) watch();
+    watch();
     if (good) wait?.done(value); else if (number) wait?.fail(new Error(value)); else {
       wait.fail(new Error(value));
       refuse(value);
@@ -34,6 +38,7 @@ function start() {
 
 function watch() {
   clearTimeout(limit);
+  if (loads || !waiting.size || waiting.has(0)) return;
   limit = setTimeout(() => {
     worker.terminate();
     const left = [...waiting.values()];

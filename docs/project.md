@@ -104,7 +104,7 @@ This is the camera of the project from the beginning of this page. The fields of
 | `positions` | for every `id` the place `[x, y]` of its upper left corner. x grows to the right and y grows down, both in pixels at normal size. |
 | `order` | the `id`s from the lowest to the uppermost, for nodes that lie on top of each other |
 | `camera` | the part of the canvas that you looked at last: `zoom` from 0.25 to 4, and the place in the middle of the window as `center` |
-| `closed` | the ports that somebody closed with the right mouse button |
+| `closed` | the ports that somebody closed with the right mouse button. Each is written as `{ "endpoint": { "node": "breath", "port": "pace" }, "input": true }`, with `false` for an output. |
 | `film` | how many seconds the last exported film lasted |
 | `placed` | see [groups](order.md#groups) |
 | `plate` | see [the control panel](order.md#the-control-panel) |

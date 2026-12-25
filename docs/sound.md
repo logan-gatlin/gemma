@@ -42,7 +42,7 @@ It works only in `execute`, and not in the [background](background.md). These ar
 | `"product"` | `from` | several sounds multiplied |
 | `"filter"` | `from`; `pass`: `"low"`, `"high"`, `"band"` or `"notch"`; `frequency` in hertz; `resonance` | a sound without some of its pitches |
 | `"echo"` | `from`, `time` in seconds, `feedback` from 0 to 1 | a sound that repeats |
-| `"room"` | `from`, `size` in meters, `decay` in seconds | a sound in a room |
+| `"room"` | `from`, `size` in meters, `duration` in seconds | a sound in a room, where it lingers for that long |
 | `"pan"` | `from`, `position` from -1 for left to 1 for right | a sound at the side |
 
 `from` is a sound, or a list of sounds. A `null` in the list is silence. An effect that gets no sound gives `null`. A number that is `null` counts as 0.

@@ -236,7 +236,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       };
     }
     let dispatch;
-    const watch = { node: null, budget: 0, limited: false, limit: fn => fn(), starved: 0, awaited: null, starving: () => () => 0, beat() {}, again() {} };
+    const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: fn => fn(), starved: 0, awaited: null, starving: () => () => 0, beat() {}, again() {} };
     const probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
     const sheet = { put: block => block, take: placed, give() {} };
     const leaves = [];
@@ -265,9 +265,9 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           begun = request;
           world.prelude(arg.prelude, api);
           dispatch = load("nodes")({
-            ...Object.fromEntries(engine.parts.map(([name, file]) => [name, load(file)])),
-            lists: load("lists")(), pictures: load("pictures")(2 ** 28), toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
-            watch, api, serialize, deserialize, probe, clocks, sharing, sheet, explain: tell, graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"), Retold, Refused, seconds, resolve: path => path,
+            make: { ...Object.fromEntries(engine.parts.map(([name, file]) => [name, load(file)])), pictures: load("pictures")(2 ** 28) },
+            core: api, lists: load("lists")(), toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
+            watch, serialize, deserialize, probe, clocks, sharing, sheet, explain: tell, graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"), Retold, Refused, seconds, resolve: path => path,
             disk: { stamp: () => "", look: async () => "" }, defaultHz: arg.defaultHz, programs: around.programs, spawn,
           });
           run(() => dispatch(["installUi", null, true]));

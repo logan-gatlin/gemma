@@ -34,9 +34,9 @@ const known = {
   element: prefixed(".", elements), draw: prefixed("draw.", drawn.draw), tools: drawn.tools,
 };
 
-const nodes = text("src/nodes.js"), piece = (from, to) => nodes.slice(nodes.indexOf(from), nodes.indexOf(to, nodes.indexOf(from)));
-const abilities = [...piece("const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
-const display = piece("const context = Object.freeze({", "cardError = ");
+const piece = (file, from, to) => text(file).split(from)[1].split(to)[0];
+const abilities = [...piece("src/steps.js", "const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
+const display = piece("src/cards.js", "const context = Object.freeze({", "cardError = ");
 const shown = ["config", "ports", "output", "accent", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
 
 const index = pages.find(page => page.file === "index.md"), at = file => pages.find(page => page.file === file);
@@ -333,6 +333,25 @@ for (const file of files()) if (/^(nodes|steps|shaders|repairs).*\.(js|wgsl)$/.t
 
 for (const name of known.core) if (!counted.has(name) && !["types.md", "reference.md"].some(file => at(file).headings.some(heading => heading.name === name))) fault("reference.md", 0, "leaves out " + name);
 for (const key of Object.keys(troubles)) if (!met.has(key)) fault("examples/faults.json", 0, "no page shows " + key);
+
+const bare = code => Function("return " + code)();
+const plans = bare(text("src/sound.js").match(/const kinds = (\{[^]*?\n  \});/)[1]), told = at("sound.md").prose.map(({ text }) => text);
+for (const [kind, { fixed, one, many, numbers }] of Object.entries(plans)) {
+  const line = told.find(line => line.startsWith(`| \`"${kind}"\` |`)) ?? "", options = line.split("|")[2] ?? "";
+  const given = [...options.matchAll(/`(\w+)`/g)].map(([, name]) => name).sort();
+  const takes = [...Object.keys(fixed ?? {}), ...numbers ?? ["levels"], ...one || many ? ["from"] : [], ...kind === "clip" ? ["loop"] : []].sort();
+  if (!Bun.deepEquals(given, takes)) fault("sound.md", 0, `gives the sound ${kind} the options ${given.join(", ")} and not ${takes.join(", ")}`);
+}
+for (const [title, file] of Object.entries({ Shader: "graphics/program", Deform: "scene/deform", "Surface Shader": "scene/shades", Force: "scene/pushes" })) {
+  const [, pictures, lists] = text(`libraries/${file}.js`).match(/most(?::| =) \{ pictures: (\d+), lists: (\d+) \}/);
+  if (!at("shaders.md").prose.some(({ text }) => text === `| ${title} | ${pictures} | ${lists} |`)) fault("shaders.md", 0, `does not say that ${title} takes ${pictures} pictures and ${lists} lists`);
+}
+const step = text("ui/instruments.js").match(/function encoder\([^]*?step = ([\d.]+)/)[1];
+if (!at("instruments.md").prose.some(({ text }) => text.includes(`${step} when you say nothing`))) fault("instruments.md", 0, "names another step of the encoder than " + step);
+for (const [source, file] of Object.entries({ "src/shot.rs": "shots.md", "src/shot/demos.rs": "shots.md", "src/export.rs": "command-line.md", "src/profile.rs": "command-line.md" })) {
+  const usage = text(source).match(/USAGE: &str = "([^]*?)";/)[1];
+  for (const [option] of usage.matchAll(/--[a-z]+/g)) if (!at(file).prose.some(({ text }) => text.includes(`\`${option}\``))) fault(file, 0, `leaves out ${option} of ${source}`);
+}
 
 const letter = read("docs/examples/letter/latest.json"), minerals = read("src/release/minerals.json");
 const verified = Bun.spawnSync([process.execPath, join(examples, "letter/verify.js")]).stdout.toString();

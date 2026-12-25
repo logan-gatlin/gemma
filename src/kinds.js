@@ -1,0 +1,532 @@
+export default (api) => {
+  "use strict";
+  const { lists, extent, fail, record, exactKeys, mapRecord, snapshot, sentenceOf, sentence, checkedValue } = api;
+  const { freezeTree } = lists;
+  const definitions = new Map();
+  let lastDefinition;
+  const clearDefinition = () => { lastDefinition = null; };
+
+  function suited(kind, value, key) {
+    try {
+      return checkedValue(kind, value, key);
+    } catch (error) {
+      if (error instanceof TypeError) throw sentenceOf(sentence(key), kind, value);
+      throw error;
+    }
+  }
+
+  const isAsync = made => Object.prototype.toString.call(made) === "[object AsyncFunction]";
+
+  function ruleOf(rule, key) {
+    const path = "validate." + key;
+    if (typeof rule !== "function") {
+      const kind = shape(rule, path);
+      return { kind, asks: value => { suited(kind, value, key); } };
+    }
+    if (isAsync(rule)) return { waits: true, asks: rule };
+    return {
+      asks(value) {
+        if (rule(value) !== undefined) fail(path, "a rule throws a sentence when it can't use the value, and gives nothing back");
+      },
+    };
+  }
+
+  function validator(defaults, rules, locals) {
+    const checks = [];
+    for (const [key, value] of Object.entries(defaults)) {
+      if (locals.has(key)) checks.push([key, ruleOf(locals.get(key), key)]);
+      if (Object.hasOwn(rules, key)) checks.push([key, rules[key]]);
+      else if (!locals.has(key) && ["string", "boolean", "number"].includes(typeof value)) checks.push([key, ruleOf(typeof value, key)]);
+    }
+    return config => {
+      freezeTree(config);
+      for (const [key, { waits, asks }] of checks) if (!waits) asks(config[key]);
+      return config;
+    };
+  }
+
+  function parted(settings, view) {
+    const [plain, seen] = [{}, {}];
+    for (const key of Object.keys(settings)) (view.includes(key) ? seen : plain)[key] = settings[key];
+    return [plain, seen];
+  }
+
+  const unreadable = view => Object.fromEntries(view.map(key => [key, {
+    get() { fail("config." + key, "only the face of the node and its actions can read a setting that is listed in view"); },
+  }]));
+  const shut = (config, hidden) => freezeTree(Object.isFrozen(config) ? config : Object.defineProperties(config, hidden));
+
+  function declaration(value, key) {
+    if (typeof value === "function") return value;
+    if (key === "display") {
+      if (!Array.isArray(value)) fail(key, "expected an array of widgets or a function");
+    } else record(value, key);
+    const data = snapshot(value, key);
+    return () => data;
+  }
+
+  const definitionKeys = [
+    "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "stateful", "delay", "shows", "all", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+  ];
+
+  function checkKey(key) {
+    if (definitionKeys.includes(key)) return;
+    for (const name of definitionKeys) {
+      if (Math.abs(name.length - key.length) > 2) continue;
+      let row = Array.from({ length: name.length + 1 }, (_, i) => i);
+      for (const letter of key) {
+        const next = [row[0] + 1];
+        for (let i = 0; i < name.length; i++)
+          next.push(Math.min(next[i] + 1, row[i + 1] + 1, row[i] + (letter !== name[i])));
+        row = next;
+      }
+      if (row[name.length] <= 2) fail(key, "unknown property. Did you mean " + name + "?");
+    }
+    fail(key, "unknown node property");
+  }
+
+  const defaultIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
+    <path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  </svg>`;
+
+  const waves = ["transmits", "receives"];
+  const portForms = { inputs: ["input", "variadic"], outputs: ["output"] };
+
+  function splitPorts(declarations, side, read = shape) {
+    const ports = Object.create(null), roles = Object.create(null), words = Object.create(null);
+    for (const [key, given] of Object.entries(record(declarations, side))) {
+      const path = side + "." + key, form = given && typeof given === "object" && portForms[side].find(form => Object.hasOwn(given, form));
+      if (!form) {
+        if (Array.isArray(given)) fail(path, `expected a kind or ${side.slice(0, -1)}(…)`);
+        ports[key] = { kind: read(given, path) };
+        continue;
+      }
+      const { [form]: raw, value = null, words: told = "", role, min, ...rest } = given, [unknown] = Object.keys(rest), many = form === "variadic";
+      if (unknown !== undefined || !many && min !== undefined) fail(path, "unexpected " + (unknown ?? "min"));
+      if (typeof told !== "string") fail(path, "expected words that say what it does");
+      if (told.trim()) words[key] = told;
+      if (role !== undefined) {
+        if (side === "outputs") fail(path, "only an input has a role");
+        if (!["required", "override", "optional"].includes(role)) fail(path, "role must be required, override or optional");
+        roles[key] = role;
+      }
+      if (min !== undefined && !(Number.isSafeInteger(min) && min >= 0)) fail(path, "min needs a whole number of at least 0");
+      const kind = read(raw, path), held = value !== null || !!kind?.union?.some(member => member.literal === null);
+      ports[key] = { kind, value, held: side === "inputs" && held, many, min: min ?? 0, stays: many && (held || min !== undefined) };
+    }
+    return { ports, roles, words };
+  }
+
+  const isColor = kind => kind.name === "color" || !!kind.union?.some(isColor);
+  const numbered = ({ kind, value }, i) => Array.isArray(value) && isColor(kind) ? [...value.slice(0, 3).map((_, k) => value[(k + 2 * i) % 3]), ...value.slice(3)] : value;
+  const memberOf = key => name => name.startsWith(key) && /^(0|[1-9][0-9]*)$/.test(name.slice(key.length)) && Number(name.slice(key.length)) <= 0xffffffff;
+
+  function inputRoles(ports, locals, stated, owners, unused) {
+    const roles = Object.create(null);
+    for (const key of Object.keys(ports)) {
+      const role = unused.includes(key) ? "optional" : stated[key] ?? stated[owners[key]] ?? (locals[key] != null ? "override" : undefined);
+      if (role && role !== "required") roles[key] = role;
+    }
+    return roles;
+  }
+
+  function checkLabels({ title, ...labels }) {
+    exactKeys(labels, Object.keys(labels).filter(side => ["inputs", "outputs"].includes(side)), "labels");
+    if (title !== undefined && (typeof title !== "string" || !title.trim())) fail("labels.title", "expected a title for the node");
+    return Object.fromEntries([["title", title], ...["inputs", "outputs"].map(side => [side,
+      mapRecord(labels[side] ?? {}, "labels." + side, (label, path) => {
+        if (typeof label !== "function" && (typeof label !== "string" || !label.trim()))
+          fail(path, "expected a name to print or a function of the row");
+        return label;
+      })])]);
+  }
+
+  function labelsOf(labels) {
+    if (typeof labels === "function") return facts => checkLabels(record(labels(facts), "labels"));
+    const fixed = checkLabels(record(labels, "labels"));
+    return () => fixed;
+  }
+
+  function printLabels(stated, ports, groups = {}) {
+    const labels = Object.create(null);
+    const print = key => typeof stated[key] === "string" ? stated[key] : sentence(key) || key;
+    for (const key of [...Object.keys(ports), ...Object.keys(groups)]) labels[key] = print(key);
+    for (const [key, { members }] of Object.entries(groups)) {
+      members.forEach((name, i) => {
+        const place = members.length > 1 ? " " + i : "";
+        labels[name] = typeof stated[key] === "function" ? String(stated[key](i, members.length)) : print(key) + place;
+      });
+    }
+    return labels;
+  }
+
+  const portsTold = widget => widget?.source ? [widget.source.key] : [widget?.widget, ...(widget?.children ?? [])].filter(Boolean).flatMap(portsTold);
+
+  function register(kind, definition, request) {
+    lastDefinition = definition;
+    record(definition, "default export");
+    for (const key of Object.keys(definition)) checkKey(key);
+    const {
+      name = kind,
+      description = "",
+      tags = [],
+      icon = defaultIcon,
+      accent = "#85bfff",
+      config: defaults = {},
+      inputs: inputSpec = {},
+      outputs: outputSpec = {},
+      execute = () => null,
+      connect,
+      inFilm,
+      display: layout,
+      stateful = false,
+      delay,
+      labels = {},
+      shows,
+      all = [],
+      speaker = false,
+      drives = false,
+      saves = false,
+      downloads = () => [],
+      window,
+      camera,
+      channel,
+      when = {},
+      heavy,
+      restart = [],
+      view = [],
+      preview,
+      lasts,
+    } = definition;
+    if (typeof name !== "string" || !name.trim()) fail("name", "expected a non-empty string");
+    if (typeof description !== "string") fail("description", "expected a string");
+    if (
+      typeof icon !== "string" ||
+      !/^\s*(?:<\?xml[^>]*>\s*|<!--[\s\S]*?-->\s*)*<svg[\s/>]/.test(icon)
+    )
+      fail("icon", "expected inline SVG markup");
+    if (typeof accent !== "string" || !/^#[0-9a-f]{6}$/i.test(accent))
+      fail("accent", "expected #RRGGBB");
+    if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
+      fail("tags", "expected a list of non-empty strings");
+    if (shows !== undefined && !(Array.isArray(shows) && shows.every(port => typeof port === "string"))) fail("shows", "expected a list of ports");
+    if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
+    if (typeof speaker !== "boolean") fail("speaker", "expected a boolean");
+    if (typeof drives !== "boolean") fail("drives", "expected a boolean");
+    if (typeof saves !== "boolean") fail("saves", "expected a boolean");
+    const downloaded = typeof downloads === "function" ? downloads() : null;
+    if (!Array.isArray(downloaded) || !downloaded.every(path => typeof path === "string")) fail("downloads", "expected a function that gives the paths of what the node downloads");
+    if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
+    if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
+    if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
+    if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
+      fail("execute", "expected a function");
+    if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
+    if (connect !== undefined) {
+      if (typeof connect !== "function") fail("connect", "expected a function");
+      if (stateful || delay !== undefined) fail("connect", "a node with a live connection can't be stateful or have a delay");
+    }
+    if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
+      fail("inFilm", "expected true or a function, on a node with connect and execute");
+    const background = isAsync(execute);
+    if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
+    if (delay !== undefined && (typeof delay !== "string" || !delay))
+      fail("delay", "expected the name of an input with seconds");
+    if (delay !== undefined && background)
+      fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
+    if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
+    if (restart.length && !background) fail("restart", "only an async execute can be stopped");
+    if (typeof stateful !== "boolean") fail("stateful", "expected a boolean");
+    if (heavy !== undefined) {
+      if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
+      if (background || stateful || connect !== undefined || delay !== undefined) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+    }
+    const uses = mapRecord(when, "when", (rule, path) => {
+      if (typeof rule !== "function") fail(path, "expected a function that says whether it is in use, such as ({ config }) => config.shape === \"Line\"");
+      return rule;
+    });
+    const saved = mapRecord(defaults, "config", snapshot);
+    const inputs = declaration(inputSpec, "inputs");
+    const outputs = declaration(outputSpec, "outputs");
+    const locals = new Map();
+    if (typeof inputSpec !== "function") {
+      for (const [key, { kind, value, held, many }] of Object.entries(splitPorts(inputs(), "inputs").ports)) {
+        if (!held || many) continue;
+        if (Object.hasOwn(saved, key)) fail(key, "already declared in config");
+        Object.defineProperty(saved, key, { value, enumerable: true });
+        locals.set(key, kind);
+      }
+    }
+    const taken = waves.find(wave => Object.hasOwn(saved, wave));
+    if (taken) fail(taken, `only a node with channel: "${taken}" has this setting, and it gets it by itself`);
+    if (channel !== undefined) {
+      if (!waves.includes(channel)) fail("channel", "expected \"transmits\" or \"receives\"");
+      saved[channel] = null;
+    }
+    const display = layout === undefined ? null : declaration(layout, "display");
+    const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
+      if (typeof handler !== "function") fail(path, "expected an action handler");
+      return handler;
+    });
+    if (!Array.isArray(view)) fail("view", "expected a list of settings");
+    for (const key of view) if (!Object.hasOwn(saved, key) || locals.has(key)) fail("view", "unknown setting " + key);
+    const rules = mapRecord(definition.validate ?? {}, "validate", (rule, path) => {
+      const key = path.slice("validate.".length);
+      if (!Object.hasOwn(saved, key)) fail(path, "unknown setting");
+      return ruleOf(rule, key);
+    });
+    const hidden = unreadable(view), [plain, seen] = parted(saved, view), check = validator(plain, rules, locals), sees = validator(seen, rules, locals);
+    const validate = config => check(shut(config, hidden));
+    const config = validate(plain);
+    definitions.set(kind, {
+      view, hidden, look: sees(seen), sees, preview,
+      title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      labels: labelsOf(labels),
+      background, heavy, restart, request, everyTick: stateful && !background, remembers: stateful,
+    });
+    return JSON.stringify({
+      name: name.trim(),
+      name_is_default: definition.name === undefined,
+      remembers: stateful,
+      connected: connect !== undefined,
+      speaker,
+      downloads: downloaded,
+      delay,
+      config: saved,
+      view,
+      window: window?.monitor,
+      description,
+      tags: tags.map((tag) => tag.trim()),
+      icon: icon.trim(),
+      accent: parseInt(accent.slice(1), 16),
+    });
+  }
+
+  function recoverPorts() {
+    const def = lastDefinition, lenient = (...args) => { try { return shape(...args); } catch {} };
+    let config = {}, inputs = {}, outputs = {};
+    try { config = mapRecord(def.config ?? {}, "config", snapshot); } catch {}
+    try {
+      const declared = typeof def.inputs === "function" ? def.inputs({ config }) : def.inputs;
+      for (const [key, { kind, value, held }] of Object.entries(splitPorts(declared, "inputs", lenient).ports)) {
+        if (kind) inputs[key] = kind;
+        if (held) try { config[key] = snapshot(value, key); } catch {}
+      }
+    } catch {}
+    try {
+      const declared = typeof def.outputs === "function" ? def.outputs({ config, shapes: inputs, connected: [] }) : def.outputs;
+      for (const [key, { kind }] of Object.entries(splitPorts(declared, "outputs", lenient).ports)) if (kind) outputs[key] = kind;
+    } catch {}
+    return JSON.stringify({config, inputs, outputs});
+  }
+
+  const wanted = shape => shape === "one" ? "any" : shape;
+
+  function shape(value, path, field = false, ancestors) {
+    if (["number", "boolean", "string", "sound", "any", "one"].includes(value)) return value;
+    if (typeof value === "string") fail(path, `unknown shape "${value}"`);
+    if (typeof value === "function") fail(path, "expected a shape. Did you mean " + value.name + "()?");
+    record(value, path);
+    ancestors ??= new Set();
+    if (ancestors.has(value)) fail(path, "recursive type");
+    ancestors.add(value);
+    const result = compositeShape(value, path, field, ancestors);
+    ancestors.delete(value);
+    return result;
+  }
+
+  function naming(value, path) {
+    if (!Object.hasOwn(value, "name")) return [];
+    if (typeof value.name !== "string" || !value.name.trim()) fail(path + ".name", "expected a name");
+    return ["name"];
+  }
+
+  function mediaShape(value, path, ancestors) {
+    if (value.mesh !== undefined) {
+      exactKeys(value, ["mesh"], path);
+      const mesh = mapRecord(value.mesh, path, (attr, key) => {
+        const spec = shape(attr, key, false, ancestors);
+        if (
+          spec !== "number" &&
+          !(spec.items === "number" && Number.isInteger(spec.length) && spec.length > 0)
+        )
+          fail(key, "expected a number or a fixed nonempty vector");
+        return spec;
+      });
+      if (!Object.keys(mesh).length) fail(path, "expected mesh attributes");
+      return { mesh };
+    }
+    exactKeys(value, ["texture"], path);
+    const options = record(value.texture, path);
+    exactKeys(options, ["width", "height"], path);
+    for (const field of ["width", "height"]) {
+      const v = options[field];
+      if (v !== "*") extent(v, path + "." + field, 1);
+    }
+    return { texture: { ...options } };
+  }
+
+  function compositeShape(value, path, field, ancestors) {
+    if (["texture", "mesh"].some((k) => Object.hasOwn(value, k)))
+      return mediaShape(value, path, ancestors);
+    if (Object.hasOwn(value, "fields")) {
+      exactKeys(value, ["fields", ...naming(value, path)], path);
+      return {
+        ...value,
+        fields: mapRecord(value.fields, path + ".fields", (item, key) => shape(item, key, true, ancestors)),
+      };
+    }
+    if (Object.hasOwn(value, "optional")) {
+      exactKeys(value, ["optional"], path);
+      if (!field) fail(path, "optional is only valid on a struct field");
+      return { optional: shape(value.optional, path + ".optional", false, ancestors) };
+    }
+    if (Object.hasOwn(value, "literal")) {
+      exactKeys(value, ["literal"], path);
+      const v = value.literal;
+      if (v !== null && typeof v !== "boolean" && typeof v !== "string" && !Number.isFinite(v)) {
+        fail(path, "expected a finite scalar or null literal");
+      }
+      return { literal: v };
+    }
+    for (const key of ["tuple", "union"]) {
+      if (!Object.hasOwn(value, key)) continue;
+      exactKeys(value, [key], path);
+      if (!Array.isArray(value[key])) fail(path + "." + key, "expected a list of shapes");
+      const members = Array.from(value[key], (item, i) =>
+        shape(item, path + "." + key + "[" + i + "]", false, ancestors),
+      );
+      if (key === "tuple") return { tuple: members };
+      if (!members.length) fail(path, "expected at least one union member");
+      return { union: members.flatMap((member) => member.union ?? [member]) };
+    }
+    exactKeys(value, ["length", "items", ...value.points === true ? ["points"] : value.vector === true ? ["vector", ...naming(value, path)] : []], path);
+    const { length, items } = value;
+    if (value.vector && items !== "number") fail(path, "expected numbers in a vector");
+    if (length !== "*" && (!Number.isInteger(length) || length < 0 || length > 0xffffffff))
+      fail(path, 'expected an array length or "*"');
+    const list = listShape(value, length, shape(items, path + ".items", false, ancestors));
+    if (value.points && !Object.values(list.items.fields ?? { "": "any" }).every(column))
+      fail(path, "expected columns of numbers, vectors, strings or booleans");
+    return list;
+  }
+
+  const column = spec => ["number", "string", "boolean"].includes(spec) || spec.items === "number" ||
+    !!(spec.union ?? (spec.optional && [spec.optional]))?.every(column);
+  const listShape = ({ vector, name, points }, length, items) =>
+    ({ length, items, ...vector && { vector }, ...name && { name }, ...points && { points } });
+
+  function outOfUse({ when }, declared, config, names) {
+    const facts = Object.freeze({ config, connected: Object.freeze([...names]) });
+    return Object.entries(when).filter(([key, rule]) => {
+      if (!Object.hasOwn(declared, key) && !Object.hasOwn(config, key)) fail("when." + key, "unknown setting or input");
+      return !rule(facts);
+    }).map(([key]) => key);
+  }
+
+  function resolveInputs(kind, overrides, names = [], savedGroups = {}) {
+    const def = definitions.get(kind);
+    if (!def) fail(kind, "unknown node kind");
+    const [given, seen] = parted(overrides, def.view), [others, own] = parted(given, Object.keys(def.config));
+    def.sees({ ...def.look, ...seen });
+    const fixed = def.validate({ ...def.config, ...own });
+    const { ports: declared, roles: stated, words } = splitPorts(def.inputs(Object.freeze({ config: fixed })), "inputs");
+    const many = Object.keys(declared).filter(key => declared[key].many);
+    for (const name of Object.keys(others))
+      if (!def.open && !many.some(key => declared[key].held && memberOf(key)(name))) fail(`config.${name}`, "unknown option");
+    const ports = Object.create(null), groups = Object.create(null), locals = Object.create(null), settings = {};
+    function open(name, { kind, value, held }) {
+      ports[name] = kind;
+      if (!held) return;
+      if (!Object.hasOwn(fixed, name)) {
+        settings[name] = suited(kind, snapshot(value, name), name);
+        if (Object.hasOwn(others, name)) try { settings[name] = suited(kind, others[name], name); } catch (error) {
+          if (!def.open) throw error;
+        }
+      }
+      locals[name] = (Object.hasOwn(fixed, name) ? fixed : settings)[name];
+    }
+    for (const [key, port] of Object.entries(declared)) {
+      if (!port.many) {
+        open(key, port);
+        continue;
+      }
+      const path = "inputs." + key, member = memberOf(key), { kind, min, stays } = port;
+      if (!key.trim() || /[0-9]$/.test(key)) fail(path, "group name must end in a non-digit");
+      if (Object.keys(declared).some(member)) fail(path, "numbered port name is reserved");
+      const place = name => Number(name.slice(key.length)), saved = stays && Object.hasOwn(savedGroups, key) ? savedGroups[key] : null;
+      const known = saved?.members.map(id => key + id) ?? [...Array.from({ length: min }, (_, i) => key + i), ...names, ...stays ? Object.keys(others) : []].filter(member);
+      const members = saved ? known : [...new Set(known)].sort((a, b) => place(a) - place(b));
+      if (saved && (members.length < min || new Set(members).size !== members.length || saved.next > 0x100000000 || saved.members.some(id => id >= saved.next)))
+        fail(path, "invalid saved input identities");
+      groups[key] = { shape: kind, members, ...stays && { stays, min } };
+      for (const name of members) open(name, { ...port, value: numbered(port, place(name)) });
+    }
+    const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;
+    const idle = outOfUse(def, declared, config, names);
+    if (def.delay !== undefined && ports[def.delay] !== "number")
+      fail("delay", "expected a numeric duration input");
+    const owners = Object.fromEntries(Object.entries(groups).flatMap(([key, { members }]) => members.map(name => [name, key])));
+    const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
+    const { title, inputs: printed } = def.labels({ config, connected: names });
+    return { config, inputs: ports, variadic: groups, locals, unused, roles: inputRoles(ports, locals, stated, owners, unused),
+      labels: { title, inputs: printLabels(printed, ports, groups) }, words: { inputs: words }, outputs: {} };
+  }
+
+  function misfits(kind, overrides) {
+    const { config, validate, inputs, view, look, sees } = definitions.get(kind);
+    const holds = (keys) => {
+      const [plain, seen] = parted(Object.fromEntries(keys.map((key) => [key, overrides[key]])), view);
+      try {
+        validate({ ...config, ...plain });
+        sees({ ...look, ...seen });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const keys = Object.keys(overrides);
+    let fit = keys.filter((key) => Object.hasOwn(config, key) || Object.hasOwn(look, key));
+    if (!holds(fit)) fit = fit.reduce((kept, key) => holds([...kept, key]) ? [...kept, key] : kept, []);
+    const others = keys.filter(key => !Object.hasOwn(config, key) && !Object.hasOwn(look, key));
+    if (others.length) try {
+      const fixed = { ...config, ...Object.fromEntries(fit.map(key => [key, overrides[key]])) };
+      const { ports } = splitPorts(inputs(Object.freeze({ config: fixed })), "inputs"), many = Object.keys(ports).filter(key => ports[key].many);
+      fit = fit.concat(others.filter(key => {
+        const port = ports[key] ?? ports[many.find(name => memberOf(name)(key))];
+        try { return port?.held && suited(port.kind, overrides[key], key) !== undefined; } catch { return false; }
+      }));
+    } catch {}
+    return keys.filter((key) => !fit.includes(key));
+  }
+
+  function feedbackShape(spec) {
+    if (!spec.union) return spec;
+    const unique = new Map();
+    const variable = new Set(spec.union.filter(s => s.items && s.length === "*")
+      .map(s => JSON.stringify(s.items)));
+    for (const member of spec.union) {
+      if (member.literal === null) continue;
+      if (member.items && typeof member.length === "number" && variable.has(JSON.stringify(member.items))) continue;
+      unique.set(JSON.stringify(member), member);
+    }
+    if (unique.size === 0) return { literal: null };
+    if (unique.size === 1) return unique.values().next().value;
+    return { union: Array.from(unique.values()) };
+  }
+
+  function resolveOutputs({ outputs, hidden }, config, shapes, connected, feedback = false) {
+    const { ports, words } = splitPorts(outputs(Object.freeze({
+      config: shut(config, hidden), shapes: freezeTree(shapes),
+      connected: Object.freeze(connected),
+    })), "outputs");
+    const declared = Object.fromEntries(Object.entries(ports).map(([key, { kind }]) => [key, feedback ? feedbackShape(kind) : kind]));
+    return [declared, words];
+  }
+
+  return {
+    definitions, clearDefinition, mediaShape, parted, shut, printLabels, register, recoverPorts, wanted, resolveInputs, misfits, resolveOutputs,
+  };
+};

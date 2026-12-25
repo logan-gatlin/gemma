@@ -42,7 +42,9 @@ Something that comes live can't be filmed, because it can't be asked twice. Gemm
 
 A picture has to keep its size through the whole film. Otherwise Gemma says "The picture changes its size at 0.22 s."
 
-Moments without a picture do not stop the film. They are black.
+Moments without a picture do not stop the film. They are black. But one moment has to have a picture. Otherwise nothing is saved, and Gemma says "The node gives no picture in this time."
+
+A single picture needs one at its own moment. `gemma export` says "There is no picture at 1.25 s." when there is none, and "Save picture" says "The node shows no picture now."
 
 ## The film file
 

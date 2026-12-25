@@ -7,8 +7,11 @@ function get(place, type) {
   const ask = new XMLHttpRequest();
   ask.open("GET", new URL(place, base), false);
   if (type) ask.responseType = type;
-  try { ask.send(); } catch { return null; }
-  return ask.status === 200 ? ask.response : null;
+  postMessage(true);
+  try {
+    ask.send();
+    return ask.status === 200 ? ask.response : null;
+  } catch { return null; } finally { postMessage(false); }
 }
 
 function width(text, title) {

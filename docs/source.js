@@ -31,7 +31,7 @@ export const toolkit = (() => {
 })();
 
 const between = (code, from, to) => code.slice(code.indexOf(from), code.indexOf(to, code.indexOf(from)));
-export const fields = [...between(text("src/nodes.js"), "definitionKeys", "]").matchAll(/"(\w+)"/g)].map(([, name]) => name);
+export const fields = [...between(text("src/kinds.js"), "definitionKeys", "]").matchAll(/"(\w+)"/g)].map(([, name]) => name);
 
 if (import.meta.main) {
   const { ui, gp, instruments } = toolkit;
