@@ -175,31 +175,28 @@ fn save(
     match ending.to_str() {
         Some("mp4") => {
             let mut film = Shoot::new(stage(place)?)?;
-            for piece in pieces {
-                match piece {
-                    Piece::Order(Order::Picture(taken, time)) => {
-                        let shot = |place: Place| {
-                            let taken = look(&place)?;
-                            Ok::<_, io::Error>(match place.format {
-                                Paint::Rgba8 => filmed(taken),
-                                _ => taken,
-                            })
-                        };
-                        film.see(taken.map(shot).transpose()?, time)?;
-                    }
-                    Piece::Sound(sound, rate, time) => {
-                        film.recorder.film.rate = film.ear.rate.unwrap_or(rate);
-                        film.ear
-                            .hear(&sound, rate, time, |sound| film.recorder.record(sound))?;
-                    }
-                    Piece::Order(Order::Finish(time)) => {
-                        film.wait(time.max(1. / f64::from(FPS)))?
-                    }
-                    _ => {}
+            let made = pieces.iter().try_for_each(|piece| match piece {
+                Piece::Order(Order::Picture(taken, time)) => {
+                    let shot = |place: Place| {
+                        let taken = look(&place)?;
+                        Ok::<_, io::Error>(match place.format {
+                            Paint::Rgba8 => filmed(taken),
+                            _ => taken,
+                        })
+                    };
+                    film.see(taken.map(shot).transpose()?, time)
                 }
+                Piece::Sound(sound, rate, time) => film.hear(&sound, rate, time),
+                Piece::Order(Order::Finish(time)) => film.wait(time.max(1. / f64::from(FPS))),
+                _ => Ok(()),
+            });
+            match made.and_then(|()| film.recorder.develop(file, Taken::Next)) {
+                Ok((path, _)) => Ok(Some(path)),
+                Err(error) => Err(match film.recorder.rescue(file) {
+                    Some(kept) => format!("{} {kept}", sentence(&*error, file)).into(),
+                    None => error,
+                }),
             }
-            let (path, _) = film.recorder.develop(file, Taken::Next)?;
-            Ok(Some(path))
         }
         Some("wav") => {
             let mut wave = Wave::new(place)?;
@@ -244,7 +241,6 @@ fn save(
 
 struct Shoot {
     recorder: Recorder,
-    ear: Ear,
     made: u32,
     _stage: TempDir,
 }
@@ -252,16 +248,15 @@ struct Shoot {
 impl Shoot {
     fn new(stage: TempDir) -> Result<Self, Failure> {
         let film = FilmFormat {
-            paint: Paint::Nv12,
             fps: FPS,
             size: None,
             rate: USUAL,
-            effort: "veryfast -bf 0",
+            live: true,
         };
-        let recorder = Recorder::new(film, &Interrupt::default(), stage.path(), Duration::ZERO);
+        let stop = Interrupt::default();
+        let recorder = Recorder::new(film, &stop, stage.path(), Duration::ZERO)?;
         Ok(Self {
             recorder,
-            ear: Ear::default(),
             made: 0,
             _stage: stage,
         })
@@ -273,6 +268,14 @@ impl Shoot {
             self.made += 1;
         }
         Ok(())
+    }
+
+    fn hear(&mut self, sound: &[Sample], rate: u32, time: f64) -> Result<(), Failure> {
+        let mut ear = Ear {
+            rate: Some(self.recorder.tuned(rate)),
+            heard: self.recorder.heard(),
+        };
+        ear.hear(sound, rate, time, |sound| self.recorder.record(sound))
     }
 
     fn see(&mut self, taken: Option<Picture>, time: f64) -> Result<(), Failure> {

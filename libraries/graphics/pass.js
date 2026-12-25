@@ -280,7 +280,8 @@ class Picture {
   }
   fetch(format) {
     if (this.slot && this.slot.format === format) return;
-    const work = plan(this), view = { ...this.shape, format };
+    const { width, height } = this.shape, even = format === "nv12" && { width: width & ~1, height: height & ~1 };
+    const work = plan(this), view = { ...this.shape, format, ...even };
     commit(work);
     this.slot = Object.assign(this.ask(work, view, weigh(view)), { format, sent: false });
   }

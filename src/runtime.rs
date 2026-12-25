@@ -143,6 +143,7 @@ fn taken(answer: Response) -> Result<Option<Picture>, Error> {
 #[derive(Debug, Deserialize)]
 pub struct Feeds {
     pub seconds: Option<f64>,
+    pub side: u32,
     pub sound: bool,
     pub nodes: HashSet<String>,
     pub shown: BTreeMap<String, Values>,
@@ -520,6 +521,11 @@ impl Engine {
         } else {
             MediaBuffer::Bytes(bytes)
         })
+    }
+
+    fn filmed(&mut self, node: &str, port: &str) -> Result<Option<Picture>, Error> {
+        let found = self.request(json!(["filmed", node, port]));
+        taken(found.map_err(Error::Execution)?)
     }
 
     fn resolve_graph(
@@ -1243,8 +1249,8 @@ impl LiveGraph {
         taken(found.map_err(Error::Execution)?)
     }
 
-    pub fn feeds(&mut self, id: &str) -> Result<Feeds, Error> {
-        let found = self.engine.request(json!(["feeds", id]));
+    pub fn feeds(&mut self, from: &Endpoint) -> Result<Feeds, Error> {
+        let found = self.engine.request(json!(["feeds", from.node, from.port]));
         decode(found.map_err(Error::Execution)?)
     }
 
@@ -1788,6 +1794,10 @@ impl Drop for CompiledGraph<'_> {
 }
 
 impl CompiledGraph<'_> {
+    pub fn filmed(&mut self, node: &str, port: &str) -> Result<Option<Picture>, Error> {
+        self.engine.filmed(node, port)
+    }
+
     pub fn read_buffer(
         &mut self,
         node: &str,

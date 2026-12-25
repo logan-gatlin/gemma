@@ -1,6 +1,6 @@
 use crate::common::node_file;
 use gemma::{
-    Engine, Graph, LiveGraph, Progress,
+    Endpoint, Engine, Graph, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
 };
 use serde_json::{Value, json};
@@ -377,7 +377,11 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
         lab.step();
         result(lab, "length") == "1"
     });
-    let feeds = lab.live.feeds("ramp").unwrap();
+    let from = Endpoint {
+        node: "ramp".into(),
+        port: "y".into(),
+    };
+    let feeds = lab.live.feeds(&from).unwrap();
     assert_eq!((feeds.seconds, feeds.sound), (Some(1.), true));
     assert!(feeds.nodes.contains("clip"));
 }

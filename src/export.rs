@@ -1,6 +1,6 @@
 use crate::{
     editor,
-    saving::{self, Failure, FilmFormat, Paint, Recorder, Taken, folder},
+    saving::{self, Failure, FilmFormat, Recorder, Taken, filmed, folder},
 };
 use gemma::{
     CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
@@ -328,39 +328,47 @@ impl Export {
         let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, stage.is_some(), &self.shown)?;
         let start = self.time(self.frames.start);
-        let mut recorder = stage.map(|stage| {
-            let film = FilmFormat {
-                paint: Paint::Rgba8,
-                fps: self.fps,
-                size: self.size,
-                rate: FILM,
-                effort: "medium",
-            };
-            Recorder::new(film, stop, stage.path(), start)
-        });
+        let film = FilmFormat {
+            fps: self.fps,
+            size: self.size,
+            rate: FILM,
+            live: false,
+        };
+        let recorder = stage.map(|stage| Recorder::new(film, stop, stage.path(), start));
+        let (mut recorder, mut done) = (recorder.transpose()?, 0);
+        let error = match self.shoot(&mut plan, recorder.as_mut(), tell, &mut done) {
+            Ok(made) => return Ok(made),
+            Err(error) => error,
+        };
+        let kept = match recorder {
+            _ if done == 0 || stop.ended() => None,
+            Some(recorder) => recorder.rescue(&self.file),
+            None => Some("The pictures up to there are saved.".into()),
+        };
+        Err(match kept {
+            Some(kept) => with(error, &kept),
+            None => error,
+        })
+    }
+
+    fn shoot(
+        &self,
+        plan: &mut CompiledGraph<'_>,
+        mut recorder: Option<&mut Recorder>,
+        tell: &mut impl FnMut(f32),
+        done: &mut u32,
+    ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
         let mut told = -1.;
-        for (done, frame) in self.frames.clone().enumerate() {
-            let share = (done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
+        for frame in self.frames.clone() {
+            let share = (*done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
             if share > told {
                 tell(share);
                 told = share;
             }
-            let Err(error) = self.take(&mut plan, recorder.as_mut(), frame) else {
-                continue;
-            };
-            if done == 0 || stop.ended() {
-                return Err(error);
-            }
-            let kept = match recorder {
-                Some(recorder) => match recorder.develop(&self.file, Taken::Next) {
-                    Ok((file, _)) => format!("The film up to there is saved as {}.", name(&file)),
-                    Err(_) => return Err(error),
-                },
-                None => "The pictures up to there are saved.".into(),
-            };
-            return Err(with(error, &kept));
+            self.take(plan, recorder.as_deref_mut(), frame)?;
+            *done += 1;
         }
-        let Some(mut recorder) = recorder else {
+        let Some(recorder) = recorder else {
             return Ok((false, plan.warned()));
         };
         tell(1.);
@@ -380,6 +388,15 @@ impl Export {
         let at = f64::from(frame) / f64::from(self.fps);
         let values = plan.run_at(self.time(frame));
         let values = values.map_err(|error| when(&error, at))?;
+        if let Some(recorder) = recorder {
+            let taken = plan.filmed(node, port).map_err(|error| when(&error, at))?;
+            let plain = |taken: &Picture| {
+                taken.pixels.len() == saving::Paint::Rgba8.weigh(taken.width, taken.height)
+            };
+            let taken = taken.map(|taken| if plain(&taken) { filmed(taken) } else { taken });
+            recorder.record(&plan.sound())?;
+            return recorder.expose(taken, at);
+        }
         let given = values.get(node).and_then(|given| given.get(port));
         let size = given.map(|given| &given["texture"]);
         let size = size.filter(|size| size.is_object());
@@ -399,12 +416,8 @@ impl Export {
             },
             None => None,
         };
-        let Some(recorder) = recorder else {
-            let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
-            return self.still(taken, frame);
-        };
-        recorder.record(&plan.sound())?;
-        recorder.expose(taken, at)
+        let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
+        self.still(taken, frame)
     }
 
     fn time(&self, frame: u32) -> Duration {

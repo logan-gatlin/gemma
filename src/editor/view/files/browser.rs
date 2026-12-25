@@ -45,6 +45,7 @@ const SHAPE: Shape = Shape {
 };
 const LOOK: Duration = Duration::from_millis(500);
 const LARGEST: u64 = 128 << 20;
+const SHOWN: u32 = 4096;
 const PICTURES: [&str; 10] = [
     "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "json",
 ];
@@ -61,6 +62,7 @@ pub(in crate::editor::view) struct Start {
     name: String,
     length: String,
     sound: bool,
+    vast: bool,
 }
 
 impl Start {
@@ -70,14 +72,16 @@ impl Start {
             name,
             length: String::new(),
             sound: false,
+            vast: false,
         }
     }
 
-    pub fn lasting(self, seconds: f64, sound: bool) -> Self {
+    pub fn lasting(self, seconds: f64, sound: bool, side: u32) -> Self {
         let length = names::length(seconds);
         Self {
             length,
             sound,
+            vast: side > SHOWN,
             ..self
         }
     }
@@ -99,6 +103,7 @@ pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
     sound: bool,
+    vast: bool,
     text: String,
     name: String,
     wish: Wish,
@@ -184,6 +189,7 @@ impl Browser {
             input,
             length,
             sound: false,
+            vast: false,
             text: String::new(),
             name: String::new(),
             wish: Wish {
@@ -386,8 +392,9 @@ impl Browser {
             name,
             length,
             sound,
+            vast,
         } = start;
-        self.sound = sound;
+        (self.sound, self.vast) = (sound, vast);
         self.length
             .update(cx, |field, cx| field.set_value(length, window, cx));
         if self.saves() {
@@ -1129,6 +1136,8 @@ impl Browser {
                 .px_0()
             };
             let sound = self.sound.then(|| said("with sound").pl(px(4.)));
+            let vast = "Many players can’t show a film this large";
+            let vast = self.vast.then(|| said(vast).pl(px(4.)));
             let field = kit::field(&self.length, "10 s", live, cx);
             row()
                 .absolute()
@@ -1140,6 +1149,7 @@ impl Browser {
                 .child(step("−", false))
                 .child(step("+", true))
                 .children(sound)
+                .children(vast)
         });
         let first = row()
             .w_full()

@@ -52,6 +52,20 @@ pub fn stage(folder: &Path) -> io::Result<TempDir> {
     unfinished(0o777).tempdir_in(folder).map_err(plain)
 }
 
+pub fn room(folder: &Path) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+        let mut room = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+        let done = unsafe { libc::statvfs(folder.as_ptr(), room.as_mut_ptr()) };
+        let room = (done == 0).then(|| unsafe { room.assume_init() })?;
+        Some(room.f_bavail * room.f_frsize)
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {
     let rights = fs::metadata(path)?.permissions();
     if rights.readonly() {

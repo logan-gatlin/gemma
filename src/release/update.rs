@@ -1,5 +1,5 @@
 use super::home::{Home, own};
-use crate::editor::{FULL, stage};
+use crate::editor::{FULL, room, stage};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use lzma_rust2::XzReader;
@@ -170,20 +170,6 @@ fn works(program: &Path) -> io::Result<bool> {
     trial.kill()?;
     trial.wait()?;
     Ok(false)
-}
-
-fn room(folder: &Path) -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::ffi::OsStrExt as _;
-        let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-        let mut room = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        let done = unsafe { libc::statvfs(folder.as_ptr(), room.as_mut_ptr()) };
-        let room = (done == 0).then(|| unsafe { room.assume_init() })?;
-        Some(room.f_bavail * room.f_frsize)
-    }
-    #[cfg(not(target_os = "linux"))]
-    None
 }
 
 struct Trouble {

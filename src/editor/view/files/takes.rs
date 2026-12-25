@@ -139,9 +139,9 @@ impl Editor {
             kind: kind.into(),
             endings: vec![errand.ending().into()],
         };
-        let node = from.node.clone();
+        let shown = from.clone();
         let feeds =
-            (errand == Errand::Film).then(|| self.worker.ask(move |live| live.feeds(&node)));
+            (errand == Errand::Film).then(|| self.worker.ask(move |live| live.feeds(&shown)));
         let photo = (errand == Errand::Picture).then(|| {
             let from = from.clone();
             let photo = self
@@ -165,8 +165,8 @@ impl Editor {
             let Some(feeds) = feeds else { return start };
             let feeds = feeds.recv_timeout(PATIENCE).ok().and_then(Result::ok);
             let seconds = feeds.as_ref().and_then(|feeds| feeds.seconds);
-            let sound = feeds.is_some_and(|feeds| feeds.sound);
-            start.lasting(seconds.unwrap_or(last), sound)
+            let (sound, side) = feeds.map_or((false, 0), |feeds| (feeds.sound, feeds.side));
+            start.lasting(seconds.unwrap_or(last), sound, side)
         };
         self.browse_files(wish, start, window, cx);
     }

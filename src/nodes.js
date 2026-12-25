@@ -103,7 +103,7 @@ export default (given) => {
 
   const inFilm = ({ def, config }) => typeof def.inFilm === "function" ? def.inFilm({ config }) : def.inFilm;
 
-  function feeds(id) {
+  function feeds(id, port) {
     const { samples, observed = samples } = graph.live.state;
     if (!graph.live.plan.has(id)) fail("feeds", "unknown node " + id);
     const needed = feeders(graph.live, id, true);
@@ -114,7 +114,8 @@ export default (given) => {
       if (span > 0 && span < Infinity) seconds = Math.max(seconds, span);
     }
     const resting = [...needed].filter(id => samples.get(id)?.came && inFilm(graph.live.plan.get(id)));
-    return JSON.stringify({ seconds, sound: graph.live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id).came])) });
+    const { width = 0, height = 0 } = first(observed.get(id)?.value?.[port])?.texture ?? {};
+    return JSON.stringify({ seconds, side: Math.max(width, height), sound: graph.live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id).came])) });
   }
 
   const crowded = (count, bytes) => count >= 65536 || bytes >= 128 * 1024 * 1024;
@@ -446,13 +447,20 @@ export default (given) => {
         patiently(() => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle, values); }));
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
+      case "filmed": {
+        let view = null;
+        patiently(() => each([exposed.get(arg)?.get(config)], handle => {
+          if (handle?.texture) view = media.filmed(handle);
+        }));
+        return view && { json: JSON.stringify(view.size), blocks: [view.data] };
+      }
       case "picture": return picture(arg, config);
       case "photo": return photo(arg, config);
       case "hang": return hang(arg, config, values, extra);
       case "rest": return graphics("pass.js").rest();
       case "held": return graphics("pass.js").budget.taken;
       case "faults": return JSON.stringify(faults());
-      case "feeds": return feeds(arg);
+      case "feeds": return feeds(arg, config);
       case "check": return JSON.stringify(checked(arg, config, values));
       case "clearDefinition":
         return clearDefinition();

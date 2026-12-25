@@ -389,7 +389,7 @@ async function handle(request) {
       compiled = null;
       break;
   }
-  const own = ["advance", "play", "refresh", "draw", "buffer", "picture", "paintSnapshot", "paintAhead", "windows"].includes(op);
+  const own = ["advance", "play", "refresh", "draw", "buffer", "filmed", "picture", "paintSnapshot", "paintAhead", "windows"].includes(op);
   return run(() => dispatch(request), own);
 }
 

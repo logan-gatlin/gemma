@@ -121,8 +121,8 @@ impl Editor {
         let Some(order) = &self.wanted else { return };
         let (from, photo) = (order.from.clone(), order.photo.clone());
         let feeds = photo.is_none().then(|| {
-            let node = from.node.clone();
-            let feeds = self.worker.ask(move |live| live.feeds(&node));
+            let from = from.clone();
+            let feeds = self.worker.ask(move |live| live.feeds(&from));
             (feeds, self.capture(&self.worker.snapshot.graph).graph)
         });
         let root = self.worker.snapshot.project.root.clone();
