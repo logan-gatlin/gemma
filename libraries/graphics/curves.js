@@ -1,11 +1,12 @@
 import { array, choice, clamp, gp, input, instruments, integer, mediaError, output, texture, ui, vector } from "@gemma/core";
 import { pin } from "./board.js";
-import { pass } from "./shading.js";
+import { holdsNumbers, toneOf } from "./pass.js";
+import { pass, shaded } from "./shading.js";
 import { histogram, skyline } from "./tones.js";
 
 const { abs, hypot, max, min } = Math;
 const names = ["All", "Red", "Green", "Blue", "Alpha"], keys = names.map(name => name.toLowerCase());
-const code = `fn bent(value: f32, line: i32) -> f32 {
+const code = (seen, light) => `fn bent(value: f32, line: i32) -> f32 {
   let part = lines[line];
   let at = saturate(value);
   var a = knots[i32(part.x)];
@@ -26,10 +27,12 @@ const code = `fn bent(value: f32, line: i32) -> f32 {
 }
 fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
-  let seen = displayRGB(c.rgb / max(c.a, 1e-5));
+  let seen = ${seen};
   let alpha = bent(c.a, 4);
-  return vec4f(linearRGB(vec3f(bent(bent(seen.r, 1), 0), bent(bent(seen.g, 2), 0), bent(bent(seen.b, 3), 0))) * alpha, alpha);
+  return vec4f(${light}(vec3f(bent(bent(seen.r, 1), 0), bent(bent(seen.g, 2), 0), bent(bent(seen.b, 3), 0))) * alpha, alpha);
 }`;
+
+const colored = code("displayRGB(c.rgb / max(c.a, 1e-5))", "linearRGB");
 
 const straight = [[0, 0], [1, 1]], gap = 0.004;
 const pointsOf = points => points.length ? points.toSorted((a, b) => a[0] - b[0]) : straight;
@@ -109,7 +112,9 @@ export default {
       lines.push([knots.length, knots.length + points.length]);
       points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
     }
-    return { image: pass({ size: image, inputs: { image, lines, knots }, code }) };
+    const bend = { size: image, inputs: { image, lines, knots } };
+    if (!holdsNumbers(image.texture.format)) return { image: pass({ ...bend, code: colored }) };
+    return { image: shaded({ ...bend, code: code(`vec3f(${toneOf(image)})`, "vec3f"), ...curves.slice(1).every(plain) && { format: "r32f" } }).image };
   },
   actions: {
     pull({ start, data: { i }, ...hand }) {
@@ -131,7 +136,7 @@ export default {
     const { ports, outputs, config } = context, image = ports.image.value, key = shown(config), locked = ports[key].connected;
     const curves = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]).filter(([, points]) => points).map(([key, points]) => [key, pointsOf(points)]));
     const points = curves[key], chosen = points && min(config.selected, points.length - 1), pins = points?.map(held) ?? [];
-    const counts = image && mediaError(image) === null ? histogram(image, config.channel) : null;
+    const counts = image && mediaError(image) === null ? histogram(image, holdsNumbers(image.texture.format) ? "Level" : config.channel) : null;
     const scope = instruments.face(graph.width, graph.height, p => {
       p.well(0, 0, graph.width, graph.height);
       if (counts) p.draw.path(skyline(counts, room), { fill: instruments.tint(inks[key], -0.35) + "70" });

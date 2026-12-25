@@ -1,9 +1,15 @@
 import { glance, gp, light } from "@gemma/core";
+import { holdsNumbers } from "./pass.js";
 
-const { ceil, max, min, sqrt } = Math, { bytes } = light;
+const { ceil, floor, hypot, max, min, sqrt } = Math, { bytes } = light;
 export const bars = 64;
 
 const channels = ["Red", "Green", "Blue", "Alpha"];
+const heights = counts => {
+  const most = max(...counts);
+  return most ? counts.map(count => sqrt(count / most)) : null;
+};
+
 export function histogram(image, channel = "All") {
   const one = channel === "Level" && !image.texture.format.startsWith("rgba"), seen = glance(image, one ? "r8" : "rgba8");
   if (!seen) return null;
@@ -11,8 +17,35 @@ export function histogram(image, channel = "All") {
   const level = one ? at => data[at] : part < 0 ? at => 255 * light.display(light.brightness(bytes[data[at]], bytes[data[at + 1]], bytes[data[at + 2]])) : at => data[at + part];
   for (let y = 0; y < height; y += step) for (let x = 0, at = wide * y * width; x < width; x += step, at += wide * step)
     counts[min(bars - 1, level(at) * bars / 255 | 0)] += one || part === 3 ? 1 : data[at + 3];
-  const most = max(...counts);
-  return most ? counts.map(count => sqrt(count / most)) : null;
+  return heights(counts);
+}
+
+function reach(numbers) {
+  let low = Infinity, high = -Infinity, next = -Infinity;
+  for (const n of numbers) {
+    if (n < low) low = n;
+    if (n > high) [next, high] = [high, n];
+    else if (n > next && n < high) next = n;
+  }
+  if (next > low && high - low > 10 * (next - low)) high = next;
+  if (low === high) [low, high] = low ? [min(low, 0), max(low, 0)] : [0, 1];
+  const step = gp.roundUp((high - low) / 10), at = n => Number((n * step).toPrecision(12));
+  return { low: at(floor(low / step + 1e-6)), high: at(ceil(high / step - 1e-6)) };
+}
+
+export function survey(image) {
+  const { format } = image.texture;
+  if (!holdsNumbers(format)) return { low: 0, high: 1, counts: histogram(image) };
+  const data = glance(image, format)?.data ?? [], wide = format === "rg32f" ? 2 : 1, step = wide * (ceil(data.length / wide / 1e4) | 1);
+  const numbers = [], counts = new Float64Array(bars);
+  for (let i = 0; i < data.length; i += step) {
+    const n = wide === 2 ? hypot(data[i], data[i + 1]) : data[i];
+    if (Number.isFinite(n)) numbers.push(n);
+  }
+  if (!numbers.length) return { low: 0, high: 1, counts: null };
+  const { low, high } = reach(numbers);
+  for (const n of numbers) if (n <= high) counts[min(bars - 1, floor((n - low) / (high - low) * bars))]++;
+  return { low, high, counts: heights(counts) };
 }
 
 export function skyline(counts, { x, y, w, h }) {

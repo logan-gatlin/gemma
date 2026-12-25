@@ -12,7 +12,8 @@ const pictures = new WeakMap(), columns = new WeakMap(), programs = new Map(), h
 let worker, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle, trials = [], batch = empty(), owed = { batch: null, before: new Set(), now: new Set() };
 
 const kinds = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
-const gray = format => format === "r8" || format === "r32f", holdsNumbers = format => format.endsWith("32f");
+export const holdsNumbers = format => format.endsWith("32f");
+const gray = format => format === "r8" || format === "r32f";
 const bytesOf = handle => {
   const { buffer, byteOffset, byteLength } = columnOf(handle, handle.texture.format);
   return new Uint8Array(buffer, byteOffset, byteLength);
@@ -32,7 +33,7 @@ export function pack(settings) {
 
 export const whole = value => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
 
-function program(code, fields, initialize, more, net) {
+function program(code, fields, initialize, more, net, format) {
   const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];
   return `${code}
 ${light.wgsl}
@@ -43,7 +44,7 @@ ${net ?? corner}
 struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
 @fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
   ${initialize}let passed = draw(at.xy${net ? ", part" : ""});
-  return PassAnswer(${[whole("passed"), ...also.map(({ value }) => value)].join(", ")});
+  return PassAnswer(${[holdsNumbers(format) ? "passed" : whole("passed"), ...also.map(({ value }) => value)].join(", ")});
 }`;
 }
 
@@ -519,14 +520,14 @@ function leveled(colored) {
 export const levelsOf = leveled("brightnessOf(c)");
 export const paintedOf = leveled("paintedOf(c)");
 
-export function shaderOf({ code, settings, initialize, also = {}, net }) {
+export function shaderOf({ code, settings, initialize, also = {}, net, format = "rgba16f" }) {
   const { fields, numbers } = pack(settings);
-  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, initialize, also, net), numbers };
+  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, initialize, also, net, format), numbers };
 }
 
 export function passes({ width, height, images, blocks = [], lists, corners = 3, ...options }) {
-  const { also = {} } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
-  return outputs(width, height, { ...shaderOf(options), corners, blocks, buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
+  const { also = {}, format = "rgba16f" } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
+  return outputs(width, height, { ...shaderOf(options), corners, blocks, buffers: lists }, images.slice(), [], { image: format, ...Object.fromEntries(formats) });
 }
 
 export async function check(code, text, hint) {

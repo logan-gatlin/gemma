@@ -1,18 +1,23 @@
 import { clamp, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
-import { pass } from "./shading.js";
-import { histogram, skyline } from "./tones.js";
+import { holdsNumbers, toneOf } from "./pass.js";
+import { pass, shaded } from "./shading.js";
+import { skyline, survey } from "./tones.js";
 
 const code = `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   let part = clamp((displayRGB(c.rgb / max(c.a, 1e-5)) - black) / span, vec3f(0), vec3f(100));
   return vec4f(linearRGB(pow(part, vec3f(1.0 / gamma))) * c.a, c.a);
 }`;
+const counted = level => `fn draw(at: vec2f) -> vec4f {
+  let c = textureLoad(image, vec2i(at), 0);
+  return vec4f(pow(saturate((${level} - black) / span), 1.0 / gamma));
+}`;
 const { abs, log2, max, min, sign } = Math;
 const steepest = 10, least = 1e-6;
 const curved = gamma => max(1 / steepest, min(steepest, gamma));
 const spanOf = (black, white) => abs(white - black) < least ? least : white - black;
 
-const rail = 86, row = instruments.jack, chart = { width: 180, height: 3 * row }, room = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 };
+const rail = 86, row = instruments.jack, chart = { width: 180, height: 3 * row }, full = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 }, short = { ...full, y: full.y + 11, h: full.h - 11 };
 
 const keys = ["black", "gamma", "white"], shades = ["#14191b", "#8d9798", "#fbfcf8"];
 const placesOf = ({ black, gamma, white }) => [black, black + (white - black) * 0.5 ** curved(gamma), white];
@@ -27,47 +32,50 @@ export default {
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to change."),
-    black: input(number(), 0, "What becomes black: everything this dark or darker, from 0 to 1."),
+    black: input(number(), 0, "What becomes black: everything this dark or darker, from 0 to 1, or a distance in a depth map."),
     gamma: input(number(), 1, "How bright the middle tones are; above 1 is brighter."),
-    white: input(number(), 1, "What becomes white: everything this bright or brighter, from 0 to 1."),
+    white: input(number(), 1, "What becomes white: everything this bright or brighter, from 0 to 1, or a distance in a depth map."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
   execute({ inputs: { image, black, gamma, white } }) {
     if ([image, black, gamma, white].includes(null)) return null;
-    return { image: pass({ size: image, inputs: { image, black, span: spanOf(black, white), gamma: curved(gamma) }, code }) };
+    const given = { size: image, inputs: { image, black, span: spanOf(black, white), gamma: curved(gamma) } };
+    return { image: holdsNumbers(image.texture.format) ? shaded({ ...given, code: counted(toneOf(image)), format: "r32f" }).image : pass({ ...given, code }) };
   },
   actions: {
-    slide({ connected, start: values, from, dx, moved }) {
+    slide({ connected, start: values, data: { low, high }, from, dx, moved }) {
       const free = keys.filter(key => !connected.includes(key));
       if (!dx || keys.some(key => values[key] === null)) return {};
-      const places = placesOf(values), press = (from.x - room.x) / room.w;
+      const wide = high - low, places = placesOf(values).map(place => clamp((place - low) / wide)), press = (from.x - full.x) / full.w;
       const away = key => {
-        const i = keys.indexOf(key), at = clamp(places[i]);
-        return abs(at - press) - (i === 1 ? 0 : 0.002) - 0.001 * sign(dx) * sign(i - 1);
+        const i = keys.indexOf(key);
+        return abs(places[i] - press) - (i === 1 ? 0 : 0.002) - 0.001 * sign(dx) * sign(i - 1);
       };
       const key = free.sort((a, b) => away(a) - away(b))[0];
       if (!key) return {};
-      const at = clamp(places[keys.indexOf(key)]);
-      if (key !== "gamma") return { [key]: moved(at, dx, 1 / room.w, { min: 0, max: 1 }) };
-      const part = way => (at + way / room.w - values.black) / spanOf(values.black, values.white);
+      const at = low + wide * places[keys.indexOf(key)], unit = wide / full.w;
+      if (key !== "gamma") return { [key]: moved(at, dx, unit, { min: low, max: high }) };
+      const part = way => (at + way * unit - values.black) / spanOf(values.black, values.white);
       return { gamma: moved(values.gamma, dx, way => curved(-log2(max(1e-9, part(way))))) };
     },
   },
   display(context) {
     const { ports, outputs } = context, image = ports.image.value;
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)])), known = !Object.values(values).includes(null);
-    const counts = image && mediaError(image) === null ? histogram(image) : null, places = known ? placesOf(values) : [];
-    const x = part => room.x + room.w * clamp(part), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
+    const { low, high, counts } = image && mediaError(image) === null ? survey(image) : { low: 0, high: 1 }, wide = high - low;
+    const numeric = !!image && holdsNumbers(image.texture.format), room = numeric ? short : full, places = known ? placesOf(values) : [];
+    const x = value => room.x + room.w * clamp((value - low) / wide), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
     const scope = instruments.face(chart.width, chart.height, p => {
       const { draw } = p, { grid, amber, mint } = instruments;
       p.well(0, 0, chart.width, chart.height);
       p.graticule(room.x, room.y, room.x + room.w, foot, 4, 2);
       if (counts) draw.path(skyline(counts, room), { fill: "#7fcfba" });
+      if (numeric) [low, high].forEach((end, i) => p.text(instruments.markText(end), room.x + i * room.w, room.y - 4, instruments.low, 11, i ? "end" : "start"));
       if (known) {
         let line = "";
         for (let i = 0; i <= 60; i++) {
-          const part = clamp((i / 60 - values.black) / spanOf(values.black, values.white));
-          line += `${i ? "L" : "M"}${x(i / 60).toFixed(1)} ${(foot - room.h * part ** (1 / curved(values.gamma))).toFixed(1)}`;
+          const value = low + wide * i / 60, part = clamp((value - values.black) / spanOf(values.black, values.white));
+          line += `${i ? "L" : "M"}${x(value).toFixed(1)} ${(foot - room.h * part ** (1 / curved(values.gamma))).toFixed(1)}`;
         }
         p.guide(line, fixed ? mint : amber);
       }
@@ -79,9 +87,9 @@ export default {
         draw.path(tip(0), { fill: shades[i] });
       }
     });
-    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
+    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide", { low, high }));
     const field = (key, i) => ui.number(key, {
-      width: rail, height: row, inset: 26, ...key === "gamma" ? { step: 0.01, min: 1 / steepest, max: steepest } : { format: "percentage" },
+      width: rail, height: row, inset: 26, ...key === "gamma" ? { step: 0.01, min: 1 / steepest, max: steepest } : numeric ? { step: gp.roundUp(wide / 200) } : { format: "percentage" },
       sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
     });
     return [

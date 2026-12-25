@@ -488,3 +488,23 @@ async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], control
         assert_eq!(reason.contains("torn ink"), failed > 0, "{node}: {reason}");
     }
 }
+
+#[tokio::test]
+async fn levels_reads_and_returns_the_numbers_of_a_picture_of_numbers() {
+    if !graphics() {
+        return;
+    }
+    let mut bench = Bench::new("levels").await;
+    let picture = json!({"width": 4, "format": "r32f", "bytes": [-3, 500, 1250, 100_000]});
+    let config = json!({"black": 500, "white": 2000});
+    let wires = vec![("image", Wire("picture", "image", picture))];
+    let graph = Bench::graph("levels", config, wires);
+    let mut plan = bench.0.compile(&graph).unwrap();
+    let results = plan.run().unwrap();
+    assert_eq!(results["n"]["image"]["texture"]["format"], "r32f");
+    match plan.read_buffer("n", "image", Some("r32f")) {
+        Ok(MediaBuffer::F32(found)) => assert_eq!(found, [0., 0., 0.5, 1.]),
+        Ok(other) => panic!("{other:?}"),
+        Err(error) => needs_graphics(error),
+    }
+}
