@@ -1,6 +1,6 @@
 import { gp, input, choice, instruments, number, ui } from "@gemma/core";
 import { around, blank, board, hairline, picture } from "./board.js";
-import { bounds, drawing, memo } from "./drawing.js";
+import { boxOf, drawing, memo } from "./drawing.js";
 import { assemble, pieces, silhouette, specimen } from "./pieces.js";
 
 const { floor, max, min } = Math;
@@ -15,7 +15,7 @@ function split(elements, { first, count }, by) {
 
 function boxes(elements) {
   const rows = new Map(), all = elements.map(({ position: [x, y], drawing, lines: [line] }) => {
-    const [left, bottom, right, top] = bounds(drawing) ?? [0, 0, 0, 0];
+    const [left, bottom, right, top] = boxOf(drawing);
     if (!rows.has(line)) rows.set(line, { bottom: Infinity, top: -Infinity });
     const row = rows.get(line);
     row.bottom = min(row.bottom, y + bottom);

@@ -1,5 +1,5 @@
 import { array, number, string, struct, vector } from "@gemma/core";
-import { drawing, joined, partsOf, transform } from "./drawing.js";
+import { drawing, frozen, gathered, partsOf, transform } from "./drawing.js";
 import { typeset } from "./typeset.js";
 
 const range = vector(2);
@@ -9,32 +9,68 @@ const type = array(struct({
 }, "text piece"));
 export const pieces = () => type;
 
-const { round } = Math;
+const { round } = Math, { freeze } = Object;
 const tidy = n => round(n * 1e6) / 1e6 || 0;
-export const tidied = ({ contours }) => ({ contours: contours.map(({ closed, knots }) => ({ closed, knots: knots.map(knot => knot.map(tidy)) })) });
 const placed = ({ position: [x, y], drawing }) => transform(drawing, [1, 0, 0, 1, x, y]).layers;
 
 export const units = { Letters: "character", Words: "word", Lines: "line" };
 
 export const groups = (letters, by) => [...Map.groupBy(letters, letter => letter[units[by]]).values()];
 
-export function cut({ lines, letters, unit }, by, fill) {
-  const all = groups(letters, by), seen = new Map();
-  return all.map((group, i) => {
-    const first = group[0], last = group.at(-1), x = tidy((first.x + last.x + last.width) / 2), y = tidy(first.y);
-    const text = lines[first.row].slice(first.start, last.end), before = seen.get(text) ?? 0;
-    seen.set(text, before + 1);
-    const contours = group.flatMap(letter => letter.glyphs.flatMap(glyph =>
-      transform(glyph.outline, [unit, 0, 0, unit, letter.x + glyph.x - x, letter.y + glyph.y - y]).contours));
+function cutRow(letters, by, unit, content) {
+  return groups(letters, by).map(group => {
+    const first = group[0], last = group.at(-1), x = tidy((first.x + last.x + last.width) / 2), y = tidy(first.y), own = [], placed = [];
+    for (const letter of group) for (const { outline, x: right, y: up } of letter.glyphs) {
+      const dx = letter.x + right - x, dy = letter.y + up - y;
+      for (const { closed, knots } of outline.contours) {
+        const here = [], there = [];
+        for (const knot of knots) {
+          const u = tidy(unit * knot[0] + dx), v = tidy(unit * knot[1] + dy);
+          const a = tidy(unit * knot[2]), b = tidy(unit * knot[3]), c = tidy(unit * knot[4]), d = tidy(unit * knot[5]);
+          here.push(freeze([u, v, a, b, c, d]));
+          there.push(freeze([tidy(u + x), tidy(v + y), a, b, c, d]));
+        }
+        own.push(freeze({ closed, knots: freeze(here) })), placed.push(freeze({ closed, knots: freeze(there) }));
+      }
+    }
     return {
-      id: text + "#" + before, index: all.length > 1 ? i / (all.length - 1) : 0, order: i, position: [x, y],
-      drawing: { layers: [{ path: tidied({ contours }), fill }] }, text,
-      characters: [first.character, last.character], words: [first.word, last.word], lines: [first.line, last.line],
+      text: content.slice(first.start, last.end), position: freeze([x, y]), path: freeze({ contours: freeze(own) }), placed, at: null, piece: null,
+      span: [first.character, last.character, first.word, last.word].map((n, i) => n - (i < 2 ? letters[0].character : letters[0].word)),
     };
   });
 }
 
-export const silhouette = elements => joined(elements.flatMap(placed).flatMap(({ path }) => partsOf(path)));
+export function compose({ lines, rows, letters, unit }, by, fill, kept = {}) {
+  const old = kept.rows, seen = new Map(), elements = [], contours = [];
+  kept.rows = new Map();
+  if (!kept.fill?.every((n, i) => n === fill[i])) kept.fill = freeze([...fill]);
+  const all = rows.map(({ key, from, to }, i) => {
+    const own = by + " " + key, parts = kept.rows.get(own) ?? old?.get(own) ?? cutRow(letters.slice(from, to), by, unit, lines[i]);
+    kept.rows.set(own, parts);
+    return { parts, first: letters[from] };
+  });
+  const count = all.reduce((sum, { parts }) => sum + parts.length, 0);
+  for (const { parts, first } of all) for (const part of parts) {
+    const { text, position, path, placed, span: [a, b, c, d], piece } = part, order = elements.length, before = seen.get(text) ?? 0;
+    const at = [before, order, count, first.character, first.word, first.line], drawn = piece?.drawing.layers[0].fill === kept.fill;
+    if (!drawn || at.some((n, i) => n !== part.at[i])) {
+      part.at = at;
+      part.piece = frozen({
+        id: text + "#" + before, index: count > 1 ? order / (count - 1) : 0, order, position,
+        drawing: drawn ? piece.drawing : { layers: [{ path, fill: kept.fill }] }, text,
+        characters: [first.character + a, first.character + b], words: [first.word + c, first.word + d], lines: [first.line, first.line],
+      });
+    }
+    seen.set(text, before + 1);
+    elements.push(part.piece);
+    for (const contour of placed) contours.push(contour);
+  }
+  return { elements, path: freeze({ contours: freeze(contours) }) };
+}
+
+export const cut = (layout, by, fill) => compose(layout, by, fill).elements;
+
+export const silhouette = elements => gathered(elements.flatMap(placed).flatMap(({ path }) => partsOf(path)));
 
 const flat = ({ fill, stroke }) => Array.isArray(fill) && !stroke;
 

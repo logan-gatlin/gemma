@@ -1,5 +1,5 @@
 import { gp, instruments, ui } from "@gemma/core";
-import { data, markup, transform } from "./drawing.js";
+import { data, markup, once, transform } from "./drawing.js";
 import { flatten } from "./knots.js";
 
 export const pitch = 22, scaleHeight = 25;
@@ -166,18 +166,17 @@ export function board({ width, height, square, squares = sizes, keys, sheet = pa
     .children(ruled ? [key("−", step(-1)).left(5).top(height + 3), key("+", step(1)).right(5).top(height + 3)] : []));
 }
 
-export function hairline({ draw }, path, { matrix }, { width, height }, { stroke = "#1a202366", ...paint } = {}) {
-  const contours = [];
-  let count = 0;
-  for (const contour of path.contours) {
-    const { contours: [shown] } = transform({ contours: [contour] }, matrix), { knots } = shown;
-    if (![width, height].every((size, axis) => {
-      const places = knots.map(knot => knot[axis]), low = Math.min(...places), high = Math.max(...places);
-      return low < size && high > 0 && high - low < 1e5;
-    })) continue;
-    contours.push(shown), count += knots.length;
-    if (count >= 2000) return;
-  }
-  if (count) draw.path(data({ contours }), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
-}
+const reach = once(({ knots }) => [0, 1].map(axis => {
+  let low = Infinity, high = -Infinity;
+  for (const knot of knots) low = Math.min(low, knot[axis]), high = Math.max(high, knot[axis]);
+  return [low, high];
+}));
 
+export function hairline({ draw }, path, { matrix }, { width, height }, { stroke = "#1a202366", ...paint } = {}) {
+  const [a, , , d, e, f] = matrix, contours = path.contours.filter(contour => {
+    const [[left, right], [bottom, top]] = reach(contour), x = [a * left + e, a * right + e], y = [d * top + f, d * bottom + f];
+    return [[...x, width], [...y, height]].every(([low, high, size]) => low < size && high > 0 && high - low < 1e5);
+  });
+  if (!contours.length || contours.reduce((sum, { knots }) => sum + knots.length, 0) >= 2000) return;
+  draw.path(data(transform({ contours }, matrix)), { stroke, strokeWidth: 0.7, round: true, nonzero: true, ...paint });
+}

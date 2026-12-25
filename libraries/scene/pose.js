@@ -1,7 +1,7 @@
 import { array, color, createPoints, input, instruments, itemOf, lengthOf, literal, members, number, plural, readBuffer, role, struct, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { assemble, bounds, drawing, pieces, silhouette, specimen, transform } from "@gemma/graphics";
 import { around, blank, board, grip, hairline, picture, pin, view } from "@gemma/graphics/board.js";
-import { memo } from "@gemma/graphics/drawing.js";
+import { boxOf, frozen, memo } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
 import { marker } from "./marker.js";
@@ -28,9 +28,15 @@ const centered = memo(item => {
 });
 const piecesOf = memo(given => drawingsOf(given).map(item => item.drawing ? item : centered(item)));
 const turned = change => ({ ...change, transform: transforms.from({ rotation: change.rotation, scale: change.scale }) });
-const posed = (piece, { position, transform, color, opacity }) => ({
-  ...piece, position: piece.position.map((n, axis) => n + position[axis]), drawing: { layers: drawnAt(piece.drawing, transform, color, opacity) },
-});
+const drawnBy = (drawing, { transform, color, opacity }) => ({ layers: drawnAt(drawing, transform, color, opacity) });
+const posed = (piece, change, drawing = drawnBy(piece.drawing, change)) => ({ ...piece, position: piece.position.map((n, axis) => n + change.position[axis]), drawing });
+const poses = memo(() => ({ key: null, drawing: null, piece: null, made: null }));
+function poseOf(piece, change) {
+  const known = poses(piece.drawing);
+  if (known.key !== change.key) Object.assign(known, { key: change.key, drawing: frozen(drawnBy(piece.drawing, change)), piece: null });
+  if (known.piece !== piece) Object.assign(known, { piece, made: frozen(posed(piece, change, known.drawing)) });
+  return known.made;
+}
 
 function arrange({ items, strength, ...change }, drawn) {
   const list = drawn ? drawingsOf(items) : placesOf(items), { length } = list, by = changeOf(change);
@@ -38,8 +44,9 @@ function arrange({ items, strength, ...change }, drawn) {
   if (shares.length !== length) return { fault: plural(shares.length, "strength") + " for " + plural(length, "item") };
   if (!drawn) return { shares, by, ...moved(list, by, shares) };
   if (outsize(by)) return { fault: outsize(by) };
-  const parts = new Map(), partAt = share => parts.get(share) ?? parts.set(share, turned(part(by, share))).get(share);
-  const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? posed(piece, partAt(shares[i])) : piece);
+  const parts = new Map(), all = JSON.stringify(by);
+  const partAt = share => parts.get(share) ?? parts.set(share, { ...turned(part(by, share)), key: all + share }).get(share);
+  const from = piecesOf(items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i])) : piece);
   return { shares, by, from, drawing: assemble(to), items: to.map((piece, i) => list[i].drawing ? piece : assemble([piece])) };
 }
 
@@ -51,7 +58,7 @@ function rangeOf(list) {
 }
 
 const outlineOf = memo(silhouette);
-const boxesOf = memo(from => from.map(({ position: [x, y], drawing }) => ({ x, y, box: bounds(drawing) ?? [0, 0, 0, 0] })));
+const boxesOf = memo(from => from.map(({ position: [x, y], drawing }) => ({ x, y, box: boxOf(drawing) })));
 
 const rim = 34;
 function stage(from, by, still = back => back) {

@@ -1345,7 +1345,10 @@ export default ({
 
   function checkedRecord(fields, value, path, ports = false, loose = null, wide = false) {
     plain(value, path);
+    const last = wide && trimmed.get(value);
+    if (last && last.fields === fields) return last.checked;
     const checked = {};
+    let same = !ports && Object.isFrozen(value);
     for (const name in fields) {
       const spec = fields[name];
       if (!Object.hasOwn(value, name)) {
@@ -1358,9 +1361,14 @@ export default ({
       if (ports && lists.isTable(item)) lists.tell(fit, item);
       if (loose && !loose[name] && fit !== null && typeof fit === "object" && !valued(spec)) loose[name] = lists.layoutFor(fit);
       put(checked, name, fit);
+      same &&= Object.is(fit, value[name]);
     }
     if (!wide) for (const name in value) if (!Object.hasOwn(fields, name)) fail(path, "unexpected " + name);
-    return ports ? checked : Object.freeze(checked);
+    if (ports) return checked;
+    const names = Object.keys(checked), given = Object.keys(value);
+    if (same && given.length === names.length && names.every((name, i) => name === given[i])) return value;
+    if (same) trimmed.set(value, { fields, checked });
+    return Object.freeze(checked);
   }
 
   function valueShape(value) {
@@ -1374,7 +1382,7 @@ export default ({
     return spec === "sound" ? isSound(value) : typeof value === spec && (spec !== "number" || Number.isFinite(value));
   }
 
-  const types = new Map(), known = new WeakMap(), lasting = Symbol("lasting");
+  const types = new Map(), known = new WeakMap(), trimmed = new WeakMap(), lasting = Symbol("lasting");
   const scalars = new WeakMap();
   function common(spec) {
     if (typeof spec === "string") return spec;
@@ -1408,8 +1416,9 @@ export default ({
       return value;
     }
     if (spec.union) {
-      const last = known.get(value);
+      const last = known.get(value), less = wide && trimmed.get(value);
       if (spec.union.some(member => member === last || matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value)) return value;
+      if (less && spec.union.some(member => member.fields === less.fields)) return less.checked;
       const failures = [];
       for (const member of spec.union) {
         try {
@@ -1422,6 +1431,8 @@ export default ({
       fail(path, "no union member matched (" + failures.join(" | ") + ")");
     }
     if (spec.fields) return passed(spec, checkedRecord(spec.fields, value, path, false, null, wide));
+    const few = scalarsOf(spec, value);
+    if (few) return few;
     if (lists.isTable(value)) return checkedValue(spec, lists.tableOf(value), path, wide) && value;
     if (!Array.isArray(value) && !lists.isPacked(value)) fail(path, "expected an array");
     const length = value.length;
@@ -1445,6 +1456,12 @@ export default ({
     for (let i = 0; i < length; i++) {
       const type = spec.tuple ? spec.tuple[i] : spec.items, item = value[i];
       if (item === undefined && !Object.hasOwn(value, i)) fail(`${path}[${i}]`, "missing array item");
+      const sure = type.fields && known.get(item) === type ? item : scalarsOf(type, item);
+      if (sure) {
+        same &&= sure === item;
+        copy.push(sure);
+        continue;
+      }
       const checked = item === 0 && type === "number" ? 0 : matches(type, item) || holed && item === null ? item
         : checkedValue(type, item, `${path}[${i}]`, wide);
       if (checked === null || lists.isHoled(checked) || lists.isPacked(checked) || lists.isNested(checked)) marked = true;
@@ -1454,6 +1471,17 @@ export default ({
     const checked = marked ? lists.seal(copy) : same && Object.isFrozen(value) ? value : Object.freeze(copy);
     if (long) scalars.set(checked, spec.items);
     return passed(spec, checked);
+  }
+
+  function scalarsOf({ items, length }, value) {
+    if (typeof items !== "string" || !Array.isArray(value)) return null;
+    const count = value.length;
+    if (count >= LONG || typeof length === "number" && length !== count) return null;
+    for (let i = 0; i < count; i++) {
+      const item = value[i];
+      if (typeof item !== items || items === "number" && (item * 0 !== 0 || Object.is(item, -0))) return null;
+    }
+    return Object.isFrozen(value) ? value : Object.freeze([...value]);
   }
 
   const numeric = new WeakMap();
@@ -2496,21 +2524,22 @@ export default ({
       return entry.number;
     };
     const lendWhole = (item, uses) => lend(item, uses, parts => {
-      const body = typeof item === "string" ? item : thinned(item, parts);
+      const body = typeof item === "string" ? item : thinned(item, parts, !sent.met.has(item));
       return [null, body, body === item && pictures.find(item) < BRIEFLY];
     });
-    const thinned = (item, uses) => {
+    const thinned = (item, uses, fresh = true) => {
       let copy;
       for (const key of Array.isArray(item) ? item.keys() : Object.keys(item)) {
         const part = item[key];
         if (part === null || typeof part !== "object" || !pictures.isHeavy(part)) continue;
-        const again = sent.numbers.has(part) || sent.met.has(part), next = again ? BigInt(lendWhole(part, uses)) : part.contours ? part : thinned(part, uses);
+        const again = sent.numbers.has(part) || ports.has(part) || fresh && sent.met.has(part);
+        const next = again ? BigInt(lendWhole(part, uses)) : pictures.isSolid(part) ? part : thinned(part, uses, fresh);
         if (!again) sent.met.add(part);
         if (next !== part) (copy ??= Array.isArray(item) ? item.slice() : { ...item })[key] = next;
       }
       return copy ?? item;
     };
-    let late = false;
+    let late = false, ports = new Set();
     for (const id of visible) {
       const old = sent.rows.get(id), step = live.plan.get(id), sample = seen(step, samples.get(id));
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
@@ -2526,7 +2555,8 @@ export default ({
         continue;
       }
       const numbers = new Set(), groups = [inputs, value, all?.inputs, all?.outputs];
-      const plain = pictures.isLight(report) && groups.every(ports => !ports || Object.values(ports).every(pictures.isLight));
+      ports = new Set(groups.flatMap(group => Object.values(group ?? {})));
+      const plain = pictures.isLight(report) && ports.values().every(pictures.isLight);
       const lent = (part, ...how) => lend(part, numbers, () => how);
       let read = pixels;
       const text = JSON.stringify([inputs, value, all, report], plain ? undefined : function (key, item) {

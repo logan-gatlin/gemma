@@ -544,6 +544,21 @@ impl Editor {
                 .when(page.footer, |s| {
                     s.child(info.h(u(PREVIEW_FOOTER)).flex_none())
                 })
+                .when(!sheet, |s| {
+                    let key = div().absolute().right(u(5.)).bottom(u(5.));
+                    s.child(
+                        key.w(u(24.))
+                            .h(u(18.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(u(4.))
+                            .bg(instruments::ramp(0xfffef8, 0xcfcfc7))
+                            .border(u(1.))
+                            .border_color(rgb(0x20272a))
+                            .child(symbol("pencil.svg", u(11.), instruments::INK)),
+                    )
+                })
         };
         let content = if sheet {
             let place = |el: Div, n: f32| {

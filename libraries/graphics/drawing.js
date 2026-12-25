@@ -27,6 +27,16 @@ export const memo = build => {
   };
 };
 
+const { isFrozen } = Object, sure = new WeakSet(), spots = [0, 1, 2, 3, 4, 5];
+const held = (value, keys) => isFrozen(value) && keys.every(key => Object.getOwnPropertyDescriptor(value, key)?.writable === false);
+const lasting = contour => sure.has(contour) || held(contour, ["closed", "knots"]) && held(contour.knots, contour.knots.keys()) &&
+  contour.knots.every(knot => held(knot, spots)) && !!sure.add(contour);
+const lasts = path => sure.has(path) || held(path, ["contours"]) && held(path.contours, path.contours.keys()) && path.contours.every(lasting) && !!sure.add(path);
+export const once = build => {
+  const known = memo(build);
+  return contour => lasting(contour) ? known(contour) : build(contour);
+};
+
 export function colorAt(stops, at) {
   const next = stops.findIndex(stop => stop[0] > at);
   if (next === 0) return stops[0].slice(1);
@@ -56,6 +66,20 @@ export const chain = ([a, b, c, d, e, f], [g, h, i, j, k, l]) =>
   [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
 export const still = [1, 0, 0, 1, 0, 0];
 export const partsOf = path => path.contours ? [{ path, at: still }] : path;
+export function frozen(value) {
+  if (value === null || typeof value !== "object" || isFrozen(value)) return value;
+  Object.values(value).forEach(frozen);
+  return Object.freeze(value);
+}
+const places = memo(() => []);
+function placed({ path, at }) {
+  const known = isFrozen(path) ? places(path) : [], last = known.find(place => at.every((n, i) => n === place.at[i]));
+  if (!last && known.unshift({ at: [...at], sights: 1, contours: null }) > 3) known.pop();
+  if (last?.contours) return last.contours;
+  const { contours } = moved(path, at);
+  return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
+}
+export const gathered = path => path.contours ? path : { contours: path.flatMap(placed) };
 export const joined = path => path.contours ? path : { contours: path.flatMap(({ path, at }) => moved(path, at).contours) };
 
 export function transform(value, matrix) {
@@ -91,18 +115,21 @@ export function bounds(value) {
     ? [min(all[0], box[0]), min(all[1], box[1]), max(all[2], box[2]), max(all[3], box[3])] : box, null);
 }
 
-export function data({ contours }, digits = 2) {
+export const boxOf = memo(value => bounds(value) ?? [0, 0, 0, 0]);
+
+const texts = once(() => []);
+export const data = ({ contours }, digits = 2) => contours.map(contour => texts(contour)[digits] ??= written(contour, digits)).join("");
+
+function written({ closed, knots }, digits) {
+  if (!knots.length) return "";
   const unit = 10 ** digits, n = value => round(value * unit) / unit || 0;
-  return contours.map(({ closed, knots }) => {
-    if (!knots.length) return "";
-    let text = `M${n(knots[0][0])} ${n(knots[0][1])}`;
-    for (let i = 1; i < knots.length + (closed ? 1 : 0); i++) {
-      const a = knots[i - 1], b = knots[i % knots.length];
-      if (a[4] || a[5] || b[2] || b[3]) text += `C${n(a[0] + a[4])} ${n(a[1] + a[5])} ${n(b[0] + b[2])} ${n(b[1] + b[3])} ${n(b[0])} ${n(b[1])}`;
-      else if (i < knots.length) text += `L${n(b[0])} ${n(b[1])}`;
-    }
-    return text + (closed ? "Z" : knots.length > 1 ? "" : "h0");
-  }).join("");
+  let text = `M${n(knots[0][0])} ${n(knots[0][1])}`;
+  for (let i = 1; i < knots.length + (closed ? 1 : 0); i++) {
+    const a = knots[i - 1], b = knots[i % knots.length];
+    if (a[4] || a[5] || b[2] || b[3]) text += `C${n(a[0] + a[4])} ${n(a[1] + a[5])} ${n(b[0] + b[2])} ${n(b[1] + b[3])} ${n(b[0])} ${n(b[1])}`;
+    else if (i < knots.length) text += `L${n(b[0])} ${n(b[1])}`;
+  }
+  return text + (closed ? "Z" : knots.length > 1 ? "" : "h0");
 }
 
 function numbersOf({ contours }) {
@@ -129,20 +156,6 @@ function numbersOf({ contours }) {
   return numbers;
 }
 
-function lasts(path) {
-  const held = (object, key) => {
-    const { configurable = true, writable = true } = Object.getOwnPropertyDescriptor(object, key) ?? {};
-    return !configurable && !writable;
-  };
-  const every = (list, test) => {
-    if (!held(list, "length")) return false;
-    for (let i = 0; i < list.length; i++) if (!held(list, i) || !test(list[i])) return false;
-    return true;
-  };
-  return held(path, "contours") && every(path.contours, contour => held(contour, "closed") && held(contour, "knots") &&
-    every(contour.knots, knot => [0, 1, 2, 3, 4, 5].every(k => held(knot, k))));
-}
-
 function pathOf(numbers) {
   let at = 1;
   return { contours: Array.from({ length: numbers[0] }, () => {
@@ -151,7 +164,7 @@ function pathOf(numbers) {
   }) };
 }
 
-const known = [], seen = new Set(), visits = new WeakMap(), fixed = new WeakMap();
+const known = [], seen = new Set(), fixed = new WeakMap();
 const most = { paths: 32, results: 6, size: 1.6e7, marks: 256 };
 
 const markOf = ({ contours }) => contours.reduce((sum, { knots: [knot] }) =>
@@ -178,11 +191,8 @@ function trim() {
 export function recall(path) {
   let numbers = fixed.get(path);
   if (!numbers && again(markOf(path))) {
-    const count = (visits.get(path) ?? 0) + 1;
-    visits.set(path, count);
-    const lasting = count === 3 && lasts(path);
     numbers = numbersOf(path);
-    if (lasting && numbers) fixed.set(path, numbers);
+    if (numbers && lasts(path)) fixed.set(path, numbers);
   }
   if (!numbers) return (key, make) => make(path);
   const bytes = Buffer.from(numbers.buffer), at = known.findIndex(entry => entry.bytes.equals(bytes));
@@ -221,12 +231,14 @@ export function markup({ layers }, { width, height, scale = 1, center = [0, 0], 
     return `${name}="url(#${key})"`;
   };
   const shapes = layers.map(({ path, fill, stroke }) => {
-    const { width, cap, join, offset } = stroke ?? {}, look = recall(joined(path));
-    let text = "";
-    const inside = fill ? look(`area ${digits}`, ({ contours }) => {
+    const { width, cap, join, offset } = stroke ?? {}, whole = gathered(path);
+    const area = ({ contours }) => {
       const closed = { contours: contours.filter(contour => contour.closed) };
       return closed.contours.length ? data(closed, digits) : null;
-    }) : null;
+    };
+    const steady = whole.contours.every(lasting), look = steady && !(width > 0) ? null : recall(whole);
+    let text = "";
+    const inside = !fill ? null : steady ? area(whole) : look(`area ${digits}`, area);
     if (inside !== null) text += `<path d="${inside}" ${use(fill, "fill")}/>`;
     if (width > 0) {
       const pattern = [...stroke.dash], pen = [scale, width, cap, join], cut = [digits, offset, ...pattern];

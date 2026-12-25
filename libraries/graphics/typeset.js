@@ -40,6 +40,21 @@ export function shape(face, line) {
   return letters;
 }
 
+const MOST = 1e5, held = { now: new Map(), past: new Map(), size: 0 };
+function rowOf(weight, face, content) {
+  const key = weight + content;
+  let row = held.now.get(key) ?? held.past.get(key);
+  if (!row) {
+    const letters = shape(face, content), printed = letters.map(({ glyphs }) => glyphs.some(({ glyph }) => face.outline(glyph).contours.length));
+    row = { letters, printed, last: printed.lastIndexOf(true) };
+  }
+  if (!held.now.has(key)) {
+    if (held.size > MOST) held.past = held.now, held.now = new Map(), held.size = 0;
+    held.now.set(key, row), held.size += content.length + 1;
+  }
+  return row;
+}
+
 export function typeset({ text, size, leading, tracking, align, weight, position: [x, y] }) {
   const face = font(weight), em = max(0, size), unit = em / face.em, cap = face.capHeight * unit;
   const step = leading * em, extra = tracking / 1000 * em, lines = text.split(lineBreak);
@@ -47,11 +62,9 @@ export function typeset({ text, size, leading, tracking, align, weight, position
   const first = y + (step * (lines.length - 1) - cap) / 2;
   let word = -1, line = 0;
   lines.forEach((content, i) => {
-    const row = shape(face, content), printed = row.map(letter => letter.glyphs.some(({ glyph }) => face.outline(glyph).contours.length));
-    const last = printed.lastIndexOf(true), baseline = first - step * i;
+    const { letters: row, printed, last } = rowOf(weight, face, content), baseline = first - step * i, from = letters.length;
     const width = last < 0 ? 0 : (row[last].x + row[last].width) * unit + last * extra;
     const left = x - width * { Left: 0, Center: 0.5, Right: 1 }[align];
-    rows.push({ y: baseline, left, right: left + width });
     let apart = true;
     row.forEach((letter, k) => {
       if (!printed[k]) {
@@ -67,6 +80,7 @@ export function typeset({ text, size, leading, tracking, align, weight, position
         glyphs: letter.glyphs.map(({ glyph, x, y }) => ({ outline: face.outline(glyph), x: x * unit, y: y * unit })),
       });
     });
+    rows.push({ y: baseline, left, right: left + width, from, to: letters.length, key: `${weight} ${unit} ${extra} ${left} ${baseline} ${content}` });
     if (last >= 0) line++;
   });
   return { lines, rows, letters, unit, cap, small: face.xHeight * unit, missing: [...missing] };

@@ -1,10 +1,10 @@
 import { choice, color, input, instruments, number, string, ui, vector } from "@gemma/core";
 import { board, grip, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
-import { drawing } from "./drawing.js";
+import { drawing, memo } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./stops.js";
 import { path } from "./knots.js";
-import { assemble, cut, groups, pieces, silhouette, tidied, units } from "./pieces.js";
+import { assemble, compose, cut, groups, pieces, silhouette, units } from "./pieces.js";
 import { typeset } from "./typeset.js";
 
 const { hypot, max, min } = Math;
@@ -15,6 +15,8 @@ const measures = ["size", "leading", "tracking", "position"];
 function corner({ rows: [first], cap }, align, [x, y]) {
   return [(align === "Right" ? first.left : first.right) - x, first.y + cap - y];
 }
+
+const earlier = memo(() => ({}));
 
 const ruled = (layout, by, at) => (p, size) => {
   paper(p, size);
@@ -55,9 +57,10 @@ export default {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,
   },
   pixels: false,
-  execute({ inputs, config: { align, weight, unit } }) {
+  execute({ inputs, config }) {
+    const { align, weight, unit } = config;
     if (inputs.color === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;
-    const fill = rgba(inputs.color), elements = cut(typeset({ ...inputs, align, weight }), unit, fill), path = tidied(silhouette(elements));
+    const fill = rgba(inputs.color), { elements, path } = compose(typeset({ ...inputs, align, weight }), unit, fill, earlier(config));
     return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements };
   },
   actions: {

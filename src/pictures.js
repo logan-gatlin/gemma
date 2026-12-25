@@ -61,7 +61,7 @@ export default (memory) => (api) => {
     }
   }
 
-  const weights = new WeakMap(), HEAVY = 64;
+  const weights = new WeakMap(), solid = new WeakSet(), HEAVY = 64, MARKED = 16;
 
   function weigh(value, visit) {
     if (typeof value === "string") return value.startsWith("\0") ? NaN : 1 + (value.length >> 4);
@@ -76,16 +76,22 @@ export default (memory) => (api) => {
       visit?.(value);
       return NaN;
     }
-    let weight = 1;
+    let weight = 1, most = 0;
     for (const item of Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value)) {
-      weight += typeof item === "number" ? 1 : weigh(item, visit);
+      const own = typeof item === "number" ? 1 : weigh(item, visit);
+      weight += own;
+      if (typeof item === "object" && own > most) most = own;
       if (!visit && weight !== weight) return NaN;
     }
-    if (weight >= HEAVY && Object.isFrozen(value)) weights.set(value, weight);
+    if (weight >= MARKED && Object.isFrozen(value)) {
+      weights.set(value, weight);
+      if (most < HEAVY) solid.add(value);
+    }
     return weight;
   }
 
   const know = (value, weight) => weights.set(value, weight);
+  const isSolid = value => solid.has(value);
   const isPlain = value => weigh(value) > 0;
   const isLight = value => weigh(value) < HEAVY;
   const isHeavy = value => weigh(value) >= HEAVY && (typeof value === "string" || weights.has(value));
@@ -449,7 +455,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

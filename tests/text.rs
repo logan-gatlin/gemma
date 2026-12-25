@@ -320,6 +320,36 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 }
 
 #[tokio::test]
+async fn a_changed_text_is_set_as_if_it_were_new() {
+    let mut engine = library("text-layout").await;
+    engine
+        .register("source", "export default { config: { text: '' }, outputs: { text: string() }, execute: ({ config }) => config }")
+        .await
+        .unwrap();
+    let texts = [
+        "One\ntwo o",
+        "One\ntwo",
+        "Onee\ntwo",
+        "\nOnee\ntwo",
+        "One\ntwo two\ntwo",
+    ];
+    let expected =
+        texts.map(|text| run(&mut engine, "text-layout", json!({}), json!({"text":text})));
+    let mut graph: Graph = serde_json::from_value(json!({
+        "nodes": [{"id":"source","kind":"source"}, {"id":"set","kind":"text-layout"}],
+        "connections": [{"from":{"node":"source","port":"text"},"to":{"node":"set","port":"text"}}]
+    }))
+    .unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    for (text, expected) in texts.iter().zip(expected) {
+        graph.nodes[0].config.insert("text".into(), json!(text));
+        live.update(&graph).unwrap();
+        live.refresh(&["set".into()]).unwrap();
+        assert_eq!(json!(live.results()["set"]), expected, "{text}");
+    }
+}
+
+#[tokio::test]
 async fn a_character_is_what_a_reader_sees_as_one() {
     let mut engine = library("text-layout").await;
     let mut set = |text: &str| run(&mut engine, "text-layout", json!({}), json!({"text":text}));
