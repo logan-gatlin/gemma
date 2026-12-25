@@ -161,8 +161,13 @@ impl Editor {
                 let pick = Some(pick);
                 self.face(CardData { pick, ..data }, cx)
             }
+            (Place::Group(_), Cut::Face(_)) => self.door_lines(data, cx),
             (_, Cut::Face(_)) => div(),
-            (Place::Group(group), _) => self.group_card(data, group, cx),
+            (Place::Group(group), Cut::Case) => self.group_card(data, group, cx),
+            (Place::Group(group), Cut::Whole) => {
+                let lines = self.door_lines(data, cx);
+                self.group_card(data, group, cx).child(lines)
+            }
             (Place::Inlet(_) | Place::Outlet(_), _) => self.end_card(data, cx),
         }
     }
@@ -303,7 +308,8 @@ impl Editor {
                 Place::Group(group) => group,
                 _ => return None,
             };
-            let card = editor.group_card(data, group, cx);
+            let lines = editor.door_lines(data, cx);
+            let card = editor.group_card(data, group, cx).child(lines);
             let scale = editor.camera.scale();
             let glow = [None, Some(paper::chosen(scale))];
             let card = card.children(outlines(scale, glow));
@@ -1032,6 +1038,9 @@ impl Render for Editor {
         let groups = shown.iter().filter_map(|id| snapshot.insides.get(*id));
         let ends = groups.flat_map(|inside| &inside.ends);
         let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
+        visible.extend(self.moving_doors(&shown));
+        visible.sort_unstable();
+        visible.dedup();
         visible.extend(self.on_air(cx));
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
         let time = self.animation_time();

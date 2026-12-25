@@ -1,5 +1,7 @@
 use super::{
     controls::{Entry, Input, Target},
+    display::Display,
+    layout::Door,
     motion::{self, Slide},
     placement::{Spot, free_position},
     workspace::Viewport,
@@ -404,6 +406,20 @@ impl Table<'_> {
     }
 }
 
+pub(super) fn doors<'a>(
+    graph: &Graph,
+    displays: &'a BTreeMap<String, Arc<Display>>,
+    group: &'a NodeGroup,
+) -> Vec<Door<'a>> {
+    let doors = group.inputs.iter().filter_map(|input| {
+        let fed = graph.fed(group, input);
+        let end = (*fed.first()?).clone();
+        let widget = displays.get(&end.node)?.line(&end.port)?;
+        Some(Door { input, end, widget })
+    });
+    doors.collect()
+}
+
 impl Editor {
     pub(super) fn open_group(&self) -> Option<&str> {
         self.levels.groups().next_back()
@@ -411,6 +427,47 @@ impl Editor {
 
     pub(super) fn here(&self, id: &str) -> bool {
         self.worker.snapshot.routes.home(id) == self.open_group()
+    }
+
+    pub(super) fn holder<'a>(&'a self, id: &'a str) -> &'a str {
+        let routes = &self.worker.snapshot.routes;
+        let mut around = std::iter::successors(Some(id), |id| routes.home(id));
+        around.find(|id| self.here(id)).unwrap_or(id)
+    }
+
+    pub(super) fn on_group(&self, id: &str, port: &str) -> bool {
+        let graph = &self.worker.snapshot.graph;
+        let group = graph.group(self.holder(id));
+        group.is_some_and(|group| {
+            let mut fed = group
+                .inputs
+                .iter()
+                .flat_map(|input| graph.fed(group, input));
+            fed.any(|end| end.node == id && end.port == port)
+        })
+    }
+
+    pub(super) fn showing(&self, ids: &HashSet<String>) -> Vec<String> {
+        let shows = |id: &&str| {
+            let doors = self.layouts.get(*id).map(|card| card.doors.iter());
+            let mut doors = doors.into_iter().flatten();
+            doors.any(|end| ids.contains(&end.node))
+        };
+        let groups = self.group_cards().filter(shows);
+        groups.map(str::to_owned).collect()
+    }
+
+    pub(super) fn regrouped(&self, changed: &HashSet<String>) -> Vec<String> {
+        let (graph, displays) = (&self.worker.snapshot.graph, &self.worker.previews.displays);
+        let groups = graph.groups.iter().filter(|group| {
+            let Some(card) = self.layouts.get(&group.id) else {
+                return false;
+            };
+            let doors = doors(graph, displays, group);
+            let ends = doors.iter().map(|door| &door.end);
+            !ends.eq(&card.doors) || doors.iter().any(|door| changed.contains(&door.end.node))
+        });
+        groups.map(|group| group.id.clone()).collect()
     }
 
     pub(super) fn place_of(&self, id: &str) -> Option<Place<'_>> {
@@ -1072,8 +1129,12 @@ mod tests {
             let specs = self.doc.interfaces(&self.doc.routes());
             let group = self.doc.graph.group(&id).unwrap().clone();
             for card in [&id, &group.inlet(), &group.outlet()] {
-                let window = (*card == id).then_some(layout::WINDOW);
-                let layout = CardLayout::terminals(&specs[card], "", window, None, &|_, _| px(60.));
+                let (spec, width) = (&specs[card], &|_: &str, _| px(60.));
+                let layout = if *card == id {
+                    CardLayout::group(spec, "", vec![], width)
+                } else {
+                    CardLayout::terminals(spec, "", None, None, width)
+                };
                 self.layouts.insert(card.clone(), layout);
             }
             self.edit(|table| {

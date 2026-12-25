@@ -461,16 +461,19 @@ impl Trip {
 
     fn shown_on(&self, shows: impl Fn(&str, &str) -> bool) -> bool {
         let (from, to) = (&self.from, &self.to);
+        !same(&from.panel, &to.panel) || from.film != to.film || self.turns(shows)
+    }
+
+    fn turns(&self, shows: impl Fn(&str, &str) -> bool) -> bool {
+        let (from, to) = (&self.from, &self.to);
         let nodes = from.parts.nodes.iter();
         let nodes: HashMap<_, _> = nodes.map(|node| (&node.id, node)).collect();
         let mut kept = (to.parts.nodes.iter())
             .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
-        !same(&from.panel, &to.panel)
-            || from.film != to.film
-            || kept.any(|(new, old)| {
-                let mut keys = new.config.keys().chain(old.config.keys());
-                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
-            })
+        kept.any(|(new, old)| {
+            let mut keys = new.config.keys().chain(old.config.keys());
+            keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+        })
     }
 
     fn planted(&self) -> HashSet<String> {

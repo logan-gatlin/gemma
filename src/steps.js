@@ -385,7 +385,7 @@ export default (api) => {
         plan.set(id, regard(old ?? fail(id, "missing plan entry"), entry.look));
         continue;
       }
-      const { kind, sources, actual: shapes, feedback, unsure = [], single = [], flat = [], spread = [], interface: spec } = entry;
+      const { kind, sources, actual: shapes, feedback, unsure = [], single = [], flat = [], spread = [], doors = [], interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
       const def = { ...definitions.get(kind), names: namesOf(variadic), connected: Object.freeze(Object.keys(sources)) };
       const bindings = Object.keys(inputs).map((name) => [
@@ -414,6 +414,7 @@ export default (api) => {
         id, kind,
         feedback,
         spread,
+        doors,
         wants: inputs,
         labels: spec.labels.inputs,
         roles: spec.roles ?? {},
@@ -435,7 +436,7 @@ export default (api) => {
         run,
         signature,
         sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
-        layout: reusable && sameValue(reusable.settings, settings) ? reusable.layout : undefined,
+        layout: reusable && sameValue(reusable.settings, settings) && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,

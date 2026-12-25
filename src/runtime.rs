@@ -208,6 +208,7 @@ struct Seen {
     node: Node,
     sources: BTreeMap<String, Endpoint>,
     open: BTreeSet<String>,
+    doors: BTreeSet<String>,
     fed: Vec<Option<Shape>>,
 }
 
@@ -225,6 +226,7 @@ impl Seen {
             node: step.node.clone(),
             sources: step.sources.clone(),
             open: step.open.clone(),
+            doors: step.doors.clone(),
             fed: feeds(step, interfaces).map(Option::<&_>::cloned).collect(),
         }
     }
@@ -233,6 +235,7 @@ impl Seen {
         self.node == *step.node
             && self.sources == step.sources
             && self.open == step.open
+            && self.doors == step.doors
             && feeds(step, interfaces).eq(self.fed.iter().map(Option::as_ref))
     }
 }
@@ -715,6 +718,7 @@ impl Engine {
                 "id": step.node.id,
                 "kind": step.node.kind,
                 "sources": step.sources,
+                "doors": step.doors,
                 "feedback": feedback,
                 "unsure": inputs.unsure,
                 "single": inputs.single,

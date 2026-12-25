@@ -15,6 +15,8 @@ Most pieces on this page come from one small project. The node Breath sends a nu
 
 A group is a canvas inside a node. You select some nodes and press Ctrl+G, and they vanish into one node with the name "Group". Enter opens it and Esc leaves it.
 
+The card of a group shows a small map of its nodes. Below it, every input has a row with the control of the node inside that it feeds. What you set there is set in that node. An input with a cable shows what arrives.
+
 ```json
 {
   "id": "lantern",

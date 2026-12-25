@@ -688,6 +688,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_open_input_keeps_one_value_in_all_that_it_feeds() {
+        let mut doc = Document::demo().await.unwrap();
+        let other = doc.add("color").unwrap();
+        let id = group_of(&mut doc, ["color-1", "color-2", other.as_str()]);
+        let inlet = format!("{id}/in");
+        doc.connect(port(&inlet, NEW_PORT), port("color-1", "hue"))
+            .unwrap();
+        for node in ["color-2", other.as_str()] {
+            doc.connect(port(&inlet, "Hue"), port(node, "hue")).unwrap();
+        }
+        set(&mut doc, "color-2", "hue", json!(77));
+        let hues = |doc: &Document| {
+            let nodes = doc.graph.nodes.iter();
+            let hues = nodes.filter_map(|node| node.config.get("hue").cloned());
+            hues.collect::<Vec<_>>()
+        };
+        assert_eq!(hues(&doc), [json!(77), json!(77), json!(77)]);
+    }
+
+    #[tokio::test]
     async fn an_input_that_goes_straight_out_survives_ungrouping() {
         let mut doc = Document::demo().await.unwrap();
         let id = group_left_with(&mut doc, "color-2");

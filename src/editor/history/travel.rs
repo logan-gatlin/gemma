@@ -254,6 +254,11 @@ impl Editor {
             renamed,
             ..
         } = landing.changes;
+        let cards = if landing.trip.turns(|id, key| self.on_group(id, key)) {
+            cards.iter().map(|id| self.holder(id).to_owned()).collect()
+        } else {
+            cards
+        };
         let routes = &self.worker.snapshot.routes;
         let graph = &self.worker.snapshot.graph;
         let canvas = |id: &String| routes.home(id).map(str::to_owned);

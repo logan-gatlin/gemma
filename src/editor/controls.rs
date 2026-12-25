@@ -870,25 +870,43 @@ impl Editor {
     }
 
     fn fields(&self, node: &str) -> Option<Vec<(Field, String)>> {
-        let display = self.worker.previews.displays.get(node);
-        let shown = display.zip(self.worker.snapshot.interfaces.get(node));
-        let Some((display, spec)) = shown else {
+        let shown = |node| {
+            let display = self.worker.previews.displays.get(node)?;
+            Some((&**display, self.worker.snapshot.interfaces.get(node)?))
+        };
+        let mut found = vec![];
+        let mut add = |node, widget: &Widget| {
+            let Some((display, spec)) = shown(node) else {
+                return;
+            };
+            let mut fields = Fields {
+                node,
+                display,
+                spec,
+                found: std::mem::take(&mut found),
+            };
+            fields.collect(widget);
+            found = fields.found;
+        };
+        let Some((display, _)) = shown(node) else {
             return Some(vec![]);
         };
-        let mut fields = Fields {
-            node,
-            display,
-            spec,
-            found: vec![],
-        };
+        let card = self.layouts.get(self.holder(node));
+        let doors = card.map_or(&[][..], |card| &card.doors);
         if self.panel_up() {
-            let faces = display.faces.iter();
-            faces.for_each(|face| fields.collect(&face.widget));
+            display
+                .faces
+                .iter()
+                .for_each(|face| add(node, &face.widget));
+        } else if doors.is_empty() {
+            display.widgets.iter().for_each(|widget| add(node, widget));
         } else {
-            let widgets = display.widgets.iter();
-            widgets.for_each(|widget| fields.collect(widget));
+            for end in doors {
+                let line = shown(&end.node).and_then(|(display, _)| display.line(&end.port));
+                line.into_iter().for_each(|widget| add(&end.node, widget));
+            }
         }
-        display.error.is_none().then_some(fields.found)
+        display.error.is_none().then_some(found)
     }
 
     pub(super) fn move_entry(&mut self, to: Move) {

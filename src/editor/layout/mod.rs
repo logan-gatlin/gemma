@@ -1,4 +1,4 @@
-use super::surface::{Anchor, Primitive, Root};
+use super::surface::{Anchor, Primitive, Root, Surface};
 use super::widget::{Align, Justify, Language, Packing, Widget, single_line};
 use super::*;
 
@@ -16,7 +16,7 @@ use legends::{feet, legends};
 pub(super) use shorten::ellipsize;
 use shorten::short_title;
 use sockets::{Sockets, Span};
-pub(super) use terminals::WINDOW;
+pub(super) use terminals::Door;
 use tracks::{Flow, Role, Tracks};
 #[cfg(not(target_family = "wasm"))]
 pub(super) use typography::Typography;
@@ -50,6 +50,7 @@ pub(super) struct CardLayout {
     pub widgets: Vec<WidgetLayout>,
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
+    pub doors: Vec<gemma::Endpoint>,
     pending: Vec<(Bounds<Pixels>, Root)>,
     original: Option<PortLayout>,
 }
@@ -193,6 +194,7 @@ impl CardLayout {
             widgets: vec![],
             text_fields: vec![],
             legends,
+            doors: vec![],
             pending: vec![],
             original: None,
         };

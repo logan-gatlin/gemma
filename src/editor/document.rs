@@ -611,7 +611,33 @@ impl Document {
             return Ok(());
         }
         let mut graph = self.graph.clone();
+        let mut mates = vec![];
+        for (key, value) in &values {
+            let end = Endpoint {
+                node: id.to_owned(),
+                port: key.clone(),
+            };
+            let ends = self.graph.mates(&end).into_iter();
+            mates.extend(ends.map(|end| (end.clone(), value.clone())));
+        }
         graph.nodes[at].config.extend(values);
+        if !mates.is_empty() {
+            let mut graph = graph.clone();
+            let mut ids = vec![id.to_owned()];
+            for (end, value) in mates {
+                let mut nodes = graph.nodes.iter_mut();
+                let node = nodes.find(|node| node.id == end.node);
+                let specs = self.live.interfaces();
+                let set = |node: &&mut Node| specs[&node.id].config.contains_key(&end.port);
+                if let Some(node) = node.filter(set) {
+                    node.config.insert(end.port, value);
+                    ids.push(end.node);
+                }
+            }
+            if self.commit_with(graph, &ids, &[]).is_ok() {
+                return Ok(());
+            }
+        }
         self.commit_with(graph, &[id.to_owned()], &[])
     }
 }

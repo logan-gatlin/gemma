@@ -864,7 +864,7 @@ impl Editor {
         Some(Source { display, sign })
     }
 
-    fn touches(&self, id: &str) -> bool {
+    pub(super) fn touches(&self, id: &str) -> bool {
         let local = self.camera.unproject(self.pointer) - self.positions[id];
         self.layouts[id].footprint().contains(&local)
     }
@@ -934,7 +934,9 @@ impl Editor {
 
     fn in_use(&self, id: &str) -> bool {
         let controls = &self.controls;
-        let held = |target: &crate::editor::controls::Target| target.node == id;
+        let held = |target: &crate::editor::controls::Target| {
+            target.node == id || self.holder(&target.node) == id
+        };
         matches!(&self.drag, Some(Drag::Control(drag)) if held(drag.gesture.target()))
             || controls
                 .entry

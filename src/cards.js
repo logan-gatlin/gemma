@@ -648,6 +648,7 @@ export default (api) => {
           ...display, widgets: display.widgets.map(widget => shareParts(widget, sheet)),
           popup: display.popup?.surface ? { ...display.popup, surface: shareParts(display.popup.surface, sheet) } : display.popup,
           faces: display.faces?.map(face => ({ ...face, widget: shareParts(face.widget, sheet) })),
+          lines: display.lines?.map(line => ({ ...line, widget: shareParts(line.widget, sheet) })),
         } : display);
       painted.push([id, {
         step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
@@ -720,7 +721,8 @@ export default (api) => {
   function describe(step, cache, tick = Math.max(0, graph.live.state.tick), cursor = tick / graph.live.hz, frame, windows, pulled = false, opened = null, asked) {
     if (!step) fail("display", "unknown node");
     const { settings: config, shapes, outputs, bindings } = step;
-    const display = step.def.display ?? (context => toolkit.defaultDisplay(context, key => ruleFor(step.def, key, step.variadic)?.kind ?? step.wants[key], sentence));
+    const kindOf = key => ruleFor(step.def, key, step.variadic)?.kind ?? step.wants[key];
+    const display = step.def.display ?? (context => toolkit.defaultDisplay(context, kindOf, sentence));
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
       busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
@@ -995,8 +997,14 @@ export default (api) => {
           open(copy);
           return [{ ...ask, least, widget: copy }];
         }));
-        if (faces) lists.settle(step);
-        step.layout = { widgets, surface: own, parts, asked, faces, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
+        const lines = editorUi && step.doors.length ? apart(frame, () => step.doors.flatMap(port => {
+          if (!Object.hasOwn(shapes, port)) return [];
+          const copy = snapshot(toolkit.line(grown, port, context, kindOf, sentence), "display");
+          open(copy);
+          return [{ port, widget: copy }];
+        })) : undefined;
+        if (faces || lines) lists.settle(step);
+        step.layout = { widgets, surface: own, parts, asked, faces, lines, mediaErrors, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven = Object.create(null);
       for (const key of Object.keys(step.locals)) {
@@ -1017,9 +1025,10 @@ export default (api) => {
       const env = { config, read, shape, ...data };
       const widgets = editorUi ? step.layout.widgets.map((widget, i) => toolkit.lower(widget, env, String(i))) : step.layout.widgets;
       if (popup) popup.surface = step.layout.surface;
-      const { parts, faces } = step.layout;
+      const { parts, faces, lines } = step.layout;
       const lowered = faces && apart(frame, () => faces.map(face => ({ ...face, widget: toolkit.lower(face.widget, env, "~" + face.key) })));
-      return { widgets, popup, parts, faces: lowered, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
+      const rows = lines && apart(frame, () => lines.map(({ port, widget }) => ({ port, widget: toolkit.lower(widget, env, "=" + port) })));
+      return { widgets, popup, parts, faces: lowered, lines: rows, ...data, item: cache?.item, media_error: [...mediaErrors].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
       const late = error?.passing === "late";

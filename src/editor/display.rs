@@ -41,6 +41,7 @@ pub struct Display {
     pub popup: Option<Popup>,
     pub parts: Vec<Control>,
     pub faces: Vec<Face>,
+    pub lines: Vec<Line>,
     pub driven: Values,
     pub item: Vec<(usize, usize)>,
     pub counts: [HashMap<String, usize>; 2],
@@ -67,7 +68,19 @@ pub struct Face {
     pub widget: Widget,
 }
 
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    pub port: String,
+    pub widget: Widget,
+}
+
 impl Display {
+    pub fn line(&self, port: &str) -> Option<&Widget> {
+        let line = self.lines.iter().find(|line| line.port == port)?;
+        Some(&line.widget)
+    }
+
     pub fn control(&self, key: &str) -> Option<&Control> {
         self.parts.iter().find(|part| part.key == key)
     }
@@ -94,6 +107,11 @@ impl Display {
 
     pub fn same_layout(&self, other: &Self) -> bool {
         same_layout(&self.widgets, &other.widgets)
+            && self.lines.len() == other.lines.len()
+            && self.lines.iter().zip(&other.lines).all(|(a, b)| {
+                let same = a.widget.same_layout(&b.widget);
+                same && a.port == b.port
+            })
     }
 
     pub fn changed(&self, next: &Self, spec: &gemma::Interface) -> Vec<bool> {

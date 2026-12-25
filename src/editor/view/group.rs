@@ -93,7 +93,8 @@ impl Editor {
         let members = group.members.iter().filter_map(|id| {
             let kind = self.node_definition(id);
             let accent = kind.map_or(IVORY, |kind| kind.metadata.accent);
-            plate(id, Some(accent), kind.map(|kind| kind.icon.clone()))
+            let icon = kind.map(|kind| kind.icon.clone());
+            plate(id, Some(accent), icon.or_else(|| glimpse::BRACKETS.clone()))
         });
         let ends = [group.inlet(), group.outlet()];
         let wires = snapshot.insides[&group.id].wires.iter();
@@ -241,6 +242,43 @@ impl Editor {
             .child(self.window_inside(data, group, &troubles))
             .children(self.port_labels(data, true, false, cx))
             .children(outlines(scale, lines))
+    }
+
+    pub(super) fn moving_doors(&self, shown: &[&String]) -> Vec<String> {
+        let snapshot = &self.worker.snapshot;
+        let popup = self.plain_popup().and_then(Popup::opened);
+        let arrives = |end: &gemma::Endpoint| {
+            let mut wires = snapshot.graph.connections.iter();
+            let wire = wires.find(|wire| wire.to == *end);
+            wire.is_some_and(|wire| snapshot.routes.source(&wire.from).is_some())
+        };
+        let doors = shown.iter().flat_map(|id| {
+            let touched = !self.layouts[*id].doors.is_empty() && self.touches(id);
+            let doors = self.layouts[*id].doors.iter();
+            doors.filter(move |end| {
+                touched || popup.is_some_and(|popup| popup.node == end.node) || arrives(end)
+            })
+        });
+        doors.map(|end| end.node.clone()).collect()
+    }
+
+    pub(super) fn door_lines(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {
+        let spot = self.spot(data.id);
+        let lines = data.layout.lines().enumerate();
+        let lines = lines.filter_map(|(i, (end, item))| {
+            let sign = data.sign;
+            let own = self.card_data(&end.node);
+            let widget = own.display?.line(&end.port)?;
+            self.widget(
+                CardData { sign, ..own },
+                widget,
+                item,
+                &format!("{spot}.{i}"),
+                cx,
+            )
+        });
+        let lines = div().absolute().inset_0().children(lines);
+        written(lines, data.scale)
     }
 
     pub(super) fn end_card(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Div {

@@ -1245,6 +1245,13 @@ impl Editor {
             return None;
         };
         let local = at - self.positions[id];
+        let mut doors = self.layouts[id].lines();
+        if let Some((end, _)) = doors.find(|(_, item)| item.bounds.contains(&local)) {
+            let display = self.worker.previews.displays.get(&end.node)?;
+            let mut parts = display.parts.iter();
+            let part = parts.find(|part| part.key == end.port || part.sets.contains(&end.port))?;
+            return Some(Target::new(&end.node, &part.key));
+        }
         let display = self.worker.previews.displays.get(id)?;
         let widgets = &self.layouts[id].widgets;
         let mut parts = display.parts.iter();

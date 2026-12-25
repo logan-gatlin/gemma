@@ -657,6 +657,21 @@ impl Editor {
     }
 
     fn effect(&self, reply: &Reply) -> Change {
+        match self.touched(reply) {
+            Change::Cards(mut ids) => {
+                ids.extend(self.showing(&ids));
+                Change::Cards(ids)
+            }
+            Change::Values { mut faces, cards } => {
+                let groups = [self.showing(&faces), self.showing(&cards)];
+                faces.extend(groups.into_iter().flatten());
+                Change::Values { faces, cards }
+            }
+            change => change,
+        }
+    }
+
+    fn touched(&self, reply: &Reply) -> Change {
         let (old, before) = (&self.worker.previews, &self.worker.snapshot);
         let (new, status) = match reply {
             Reply::Frame(Ok((frame, status))) => (frame, status),
@@ -1100,8 +1115,11 @@ impl Editor {
         }
         if full_layout {
             self.relayout();
-        } else if !changed.is_empty() {
-            self.relayout_cards(Some(&changed));
+        } else {
+            changed.extend(self.regrouped(&changed));
+            if !changed.is_empty() {
+                self.relayout_cards(Some(&changed));
+            }
         }
         for group in dissolved {
             self.place_contents(group);
@@ -1226,24 +1244,19 @@ impl Editor {
         }
         for group in &snapshot.graph.groups {
             let spare = |input, caption| Some(layout::Spare { input, caption });
-            for (id, title, window, spare) in [
-                (
-                    group.id.clone(),
-                    group.name.as_str(),
-                    Some(layout::WINDOW),
-                    None,
-                ),
-                (group.inlet(), "Inputs", None, spare(false, view::ADD_INPUT)),
-                (
-                    group.outlet(),
-                    "Outputs",
-                    None,
-                    spare(true, view::ADD_OUTPUT),
-                ),
+            if !same(&group.id) {
+                let spec = &snapshot.interfaces[&group.id];
+                let doors = groups::doors(&snapshot.graph, displays, group);
+                let layout = CardLayout::group(spec, &group.name, doors, &width);
+                layouts.push((group.id.clone(), layout));
+            }
+            for (id, title, spare) in [
+                (group.inlet(), "Inputs", spare(false, view::ADD_INPUT)),
+                (group.outlet(), "Outputs", spare(true, view::ADD_OUTPUT)),
             ] {
                 if !same(&id) {
                     let spec = &snapshot.interfaces[&id];
-                    let layout = CardLayout::terminals(spec, title, window, spare, &width);
+                    let layout = CardLayout::terminals(spec, title, None, spare, &width);
                     layouts.push((id, layout));
                 }
             }

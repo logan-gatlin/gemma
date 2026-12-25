@@ -148,6 +148,38 @@ impl Graph {
         nodes
     }
 
+    pub fn fed<'a>(&'a self, group: &NodeGroup, port: &str) -> Vec<&'a Endpoint> {
+        let start = Endpoint {
+            node: group.inlet(),
+            port: port.to_owned(),
+        };
+        let leaving = self.connections.iter().filter(|wire| wire.from == start);
+        let fed = leaving.flat_map(|wire| match self.place(&wire.to.node) {
+            Some(Place::Group(inner)) => self.fed(inner, &wire.to.port),
+            Some(Place::Node(_)) => vec![&wire.to],
+            _ => vec![],
+        });
+        fed.collect()
+    }
+
+    pub fn mates<'a>(&'a self, to: &Endpoint) -> Vec<&'a Endpoint> {
+        let mut shared = None;
+        let mut at = to.clone();
+        while let Some(wire) = self.connections.iter().find(|wire| wire.to == at) {
+            let Some(Place::Inlet(group)) = self.place(&wire.from.node) else {
+                return vec![];
+            };
+            at = Endpoint {
+                node: group.id.clone(),
+                port: wire.from.port.clone(),
+            };
+            shared = Some((group, &wire.from.port));
+        }
+        let mut mates = shared.map_or(vec![], |(group, port)| self.fed(group, port));
+        mates.retain(|mate| *mate != to);
+        mates
+    }
+
     pub fn behind<'a>(&'a self, nodes: &'a [String]) -> BTreeSet<&'a str> {
         let mut found = BTreeSet::new();
         let mut next: Vec<_> = nodes.iter().map(String::as_str).collect();

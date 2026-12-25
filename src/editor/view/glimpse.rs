@@ -15,10 +15,17 @@ const DEEPEST: usize = 8;
 const BADGE: f32 = 56.;
 const LEAST_BADGE: f32 = 5.;
 const UNKNOWN: u32 = 0x85bfff;
+const GROUP: f32 = 167.;
+const DOOR: f32 = 47.;
 
 static DIAMOND: LazyLock<Option<Arc<RenderImage>>> = LazyLock::new(|| {
     let icon = r#"<svg viewBox="0 0 18 18"><path d="M9 2 16 9 9 16 2 9Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>"#;
     crate::icons::node(icon, UNKNOWN).ok()
+});
+
+pub(super) static BRACKETS: LazyLock<Option<Arc<RenderImage>>> = LazyLock::new(|| {
+    let icon = crate::icons::Icons::get("group.svg")?.data;
+    crate::icons::node(std::str::from_utf8(&icon).ok()?, IVORY).ok()
 });
 
 struct Face {
@@ -85,11 +92,18 @@ impl Glimpse {
                 _ => break,
             }
         }
-        let usual = size(px(FALLBACK_WIDTH), px(140.));
+        let group_height = |id: &str| {
+            let group = graph.group(id)?;
+            let doors = group.inputs.iter();
+            let doors = doors.filter(|input| !graph.fed(group, input).is_empty());
+            Some(GROUP + DOOR * doors.count() as f32)
+        };
         let extent = |(id, kind): &(&str, Option<&str>)| {
             let face = kind.and_then(|kind| faces.0.get(kind));
             let at = places.get(*id).copied().unwrap_or_default();
-            Bounds::new(at, face.map_or(usual, |face| face.size))
+            let height = || group_height(id).unwrap_or(140.);
+            let usual = || size(px(FALLBACK_WIDTH), px(height()));
+            Bounds::new(at, face.map_or_else(usual, |face| face.size))
         };
         let extents: Vec<_> = cards.iter().map(extent).collect();
         let sheet = Bounds::new(Pos::default(), size(px(SHEET.0), px(SHEET.1)));
@@ -102,7 +116,7 @@ impl Glimpse {
                 let (band, icon) = match kind.map(|kind| faces.0.get(kind)) {
                     Some(Some(face)) => (face.accent, Some(face.icon.clone())),
                     Some(None) => (UNKNOWN, DIAMOND.clone()),
-                    None => (IVORY, None),
+                    None => (IVORY, BRACKETS.clone()),
                 };
                 Plate {
                     bounds: Bounds::new(

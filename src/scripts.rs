@@ -20,6 +20,7 @@ const TOOLKIT: &str = "
     gp,
     hand,
     instruments,
+    line,
     lower,
     openEdit,
     partsOf,

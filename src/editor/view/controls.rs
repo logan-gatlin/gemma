@@ -577,7 +577,8 @@ impl Editor {
                 cx.stop_propagation();
                 if !this.panel_up() {
                     this.selected_wire = None;
-                    this.select_card(&id, e.modifiers.shift);
+                    let card = this.holder(&id).to_owned();
+                    this.select_card(&card, e.modifiers.shift);
                     cx.notify();
                 }
             }),

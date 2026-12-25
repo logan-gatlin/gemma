@@ -1,8 +1,51 @@
 use super::*;
 
-pub(in crate::editor) const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
+const WINDOW: gpui::Size<Pixels> = size(px(FIELD), px(96.));
+
+pub(in crate::editor) struct Door<'a> {
+    pub input: &'a str,
+    pub end: gemma::Endpoint,
+    pub widget: &'a Widget,
+}
 
 impl CardLayout {
+    pub fn group(
+        spec: &gemma::Interface,
+        title: &str,
+        doors: Vec<Door<'_>>,
+        width: &dyn Fn(&str, Type) -> Pixels,
+    ) -> Self {
+        if doors.is_empty() {
+            return Self::terminals(spec, title, Some(WINDOW), None, width);
+        }
+        let map = Widget::Surface(Surface {
+            width: WINDOW.width.into(),
+            height: WINDOW.height.into(),
+            grow: true,
+            unused: false,
+            binding: None,
+            label: None,
+            root: Default::default(),
+        });
+        let lines = doors.iter().map(|door| Widget::Ports {
+            widget: Box::new(door.widget.clone()),
+            ends: vec![Anchor {
+                input: Some(door.input.to_owned()),
+                output: None,
+                at: None,
+            }],
+        });
+        let widgets: Vec<_> = std::iter::once(map).chain(lines).collect();
+        Self {
+            doors: doors.into_iter().map(|door| door.end).collect(),
+            ..Self::measured(spec, &widgets, title, width)
+        }
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (&gemma::Endpoint, &WidgetLayout)> {
+        self.doors.iter().zip(self.widgets.iter().skip(1))
+    }
+
     pub fn terminals(
         spec: &gemma::Interface,
         title: &str,
@@ -20,6 +63,7 @@ impl CardLayout {
             widgets: vec![],
             text_fields: vec![],
             legends,
+            doors: vec![],
             pending: vec![],
             original: None,
         };
@@ -58,6 +102,9 @@ impl CardLayout {
     }
 
     pub fn window(&self) -> Bounds<Pixels> {
+        if let Some(map) = self.widgets.first() {
+            return map.bounds;
+        }
         let (left, right) = (self.inner(true), self.inner(false));
         let height = self.bounds.size.height - px(BODY_TOP + BODY_MARGIN);
         let width = self.bounds.size.width - left - right;

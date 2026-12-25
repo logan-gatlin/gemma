@@ -213,6 +213,7 @@ pub(crate) struct Step<'a> {
     pub node: &'a Node,
     pub sources: BTreeMap<String, Endpoint>,
     pub open: BTreeSet<String>,
+    pub doors: BTreeSet<String>,
     pub misfits: Misfits,
 }
 
@@ -235,6 +236,7 @@ impl<'a> Step<'a> {
             node,
             sources: BTreeMap::new(),
             open: BTreeSet::new(),
+            doors: BTreeSet::new(),
             misfits: Misfits::new(),
         }
     }
@@ -335,11 +337,15 @@ impl Graph {
             steps.push(Step::new(node));
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
+        let inlets: BTreeSet<_> = self.groups.iter().map(NodeGroup::inlet).collect();
         for (from, to) in cables.chain(routes.heard().map(|end| (end, end))) {
             let Some(&target) = index.get(to.node.as_str()) else {
                 continue;
             };
             let target = &mut steps[target];
+            if inlets.contains(&from.node) {
+                target.doors.insert(to.port.clone());
+            }
             match routes.source(from) {
                 Some(source) => {
                     target.sources.insert(to.port.clone(), source.clone());

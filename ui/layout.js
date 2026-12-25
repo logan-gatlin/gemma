@@ -144,20 +144,18 @@ const ui = (() => {
 })();
 
 const isColor = shape => shape.name === "color" || !!shape.union?.every(isColor);
-function defaultDisplay(context, kindOf, words) {
-  const { config } = context;
-  return Object.entries(config).flatMap(([key, value]) => {
-    const kind = kindOf(key), label = words(key), port = portNamed(context, key), at = widget => port ? ui.ports(widget, { input: key }) : widget;
-    if (kind && isColor(kind)) return [at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? kind) }))];
-    if (Number.isInteger(kind?.length) && kind.items === "number") return [at(bare(ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))))];
-    const options = kind?.union?.map(member => member.literal);
-    if (options?.every(option => typeof option === "string")) return [ui.select(key, { options, label })];
-    if (typeof value === "string") return [ui.textLine(key)];
-    if (typeof value === "number") return [ui.number(key)];
-    if (typeof value === "boolean") return [ui.select(key, { label })];
-    return [];
-  });
+function settingOf(key, value, context, kindOf, words) {
+  const kind = kindOf(key), label = words(key), port = portNamed(context, key), at = widget => port ? ui.ports(widget, { input: key }) : widget;
+  if (kind && isColor(kind)) return at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? kind) }));
+  if (Number.isInteger(kind?.length) && kind.items === "number") return at(bare(ui.vector(key, value.map((_, i) => "XYZW"[i] ?? String(i)))));
+  const options = kind?.union?.map(member => member.literal);
+  if (options?.every(option => typeof option === "string")) return ui.select(key, { options, label });
+  if (typeof value === "string") return ui.textLine(key);
+  if (typeof value === "number") return ui.number(key);
+  if (typeof value === "boolean") return ui.select(key, { label });
 }
+const defaultDisplay = (context, kindOf, words) =>
+  Object.entries(context.config).map(([key, value]) => settingOf(key, value, context, kindOf, words)).filter(Boolean);
 
 function expand(widget, context, words, depth = 0) {
   if (depth > 32) throw RangeError("Widgets are nested too deeply");
@@ -213,28 +211,74 @@ function alone(widget, room, context) {
   return { widget: fit(free, room, context), least: spanOf(free, leastPane) };
 }
 
+function marksOf(widget, ends = []) {
+  const found = { input: new Set(), binding: new Set(), output: new Set(), learn: new Set() };
+  const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
+  const end = ({ input, output }) => { mark("input", input); mark("output", output); };
+  const act = action => mark(action?.type === "learn" ? "learn" : "binding", action?.binding ?? action?.data?.binding);
+  const element = ({ anchors = [], press, drag, edit, children = [] }) => {
+    anchors.forEach(end);
+    [press, drag, edit].forEach(act);
+    children.forEach(element);
+  };
+  const walk = widget => {
+    widget.ends?.forEach(end);
+    mark("binding", widget.binding);
+    if (widget.source) mark(widget.source.kind, widget.source.key);
+    if (widget.root) element(widget.root);
+    if (widget.widget) walk(widget.widget);
+    widget.children?.forEach(walk);
+  };
+  ends.forEach(end);
+  walk(widget);
+  return found;
+}
+
+const highestLine = 40;
+function heightOf(widget) {
+  const { type, height, children } = bare(widget);
+  if (panes.has(type)) return fieldSize.height;
+  return type === "row" ? Math.max(0, ...children.map(heightOf)) : type === "surface" ? height : Infinity;
+}
+function isLineOf(widget, key, setting) {
+  const { input, binding } = marksOf(widget), only = keys => keys.size === 1 && keys.has(key);
+  return (setting ? only(binding) && (!input.size || only(input)) : only(input)) && !bare(widget).path && heightOf(widget) <= highestLine;
+}
+const lineIn = (widgets, key, setting) =>
+  widgets.reduce((found, widget) => found ?? (isLineOf(widget, key, setting) ? widget : lineIn(bare(widget).children ?? [], key, setting)), undefined);
+function loose(widget) {
+  const own = bare(widget), rid = ({ anchors, children, ...part }) => ({ ...part, ...(children && { children: children.map(rid) }) });
+  if (own.children) return { ...own, children: own.children.map(loose) };
+  if (own.type === "surface") return { ...own, root: rid(own.root) };
+  const { width, height, size, inset, sign, ...plain } = own;
+  return plain;
+}
+function rulesIn(widgets, key) {
+  const found = [], element = ({ edit, drag, press, children = [] }) => {
+    for (const { binding, path, action, rules } of [edit, drag, press].filter(Boolean)) if (binding === key && !path && !action && rules) found.push(rules);
+    children.forEach(element);
+  };
+  const walk = widget => {
+    const { type, binding, path, rules, root, children = [] } = bare(widget);
+    if (type === "number" && binding === key && !path) found.push(rules);
+    if (root) element(root);
+    children.forEach(walk);
+  };
+  widgets.forEach(walk);
+  return found.find(({ unit }) => unit) ?? found[0];
+}
+function line(widgets, key, context, kindOf, words) {
+  const { config } = context, setting = Object.hasOwn(config, key), plain = () => {
+    const made = setting ? bare(settingOf(key, config[key], context, kindOf, words)) : undefined;
+    return made?.type === "number" ? { ...made, rules: rulesIn(widgets, key) ?? made.rules } : made ?? ui.readout({ input: key });
+  };
+  return alone(loose(lineIn(widgets, key, setting) ?? expand(plain(), context, words)), fieldSize.width, context).widget;
+}
+
 function partsOf(widgets, { config, labels, groups, words, several, out }) {
   const parts = [], known = new Map();
   const add = (widget, path, ends) => {
-    const found = { input: new Set(), binding: new Set(), output: new Set(), learn: new Set() };
-    const mark = (kind, key) => typeof key === "string" && key && found[kind].add(key);
-    const end = ({ input, output }) => { mark("input", input); mark("output", output); };
-    const act = action => mark(action?.type === "learn" ? "learn" : "binding", action?.binding ?? action?.data?.binding);
-    const element = ({ anchors = [], press, drag, edit, children = [] }) => {
-      anchors.forEach(end);
-      [press, drag, edit].forEach(act);
-      children.forEach(element);
-    };
-    const walk = widget => {
-      widget.ends?.forEach(end);
-      mark("binding", widget.binding);
-      if (widget.source) mark(widget.source.kind, widget.source.key);
-      if (widget.root) element(widget.root);
-      if (widget.widget) walk(widget.widget);
-      widget.children?.forEach(walk);
-    };
-    ends.forEach(end);
-    walk(widget);
+    const found = marksOf(widget, ends);
     const [input, binding, output, learn] = Object.values(found).map(([first]) => first), own = bare(widget), pane = panes.has(own.type);
     if (input !== undefined && Object.hasOwn(groups, input)) return;
     const settings = new Set([...[...found.input].filter(key => Object.hasOwn(config, key)), ...found.binding]), about = input ?? binding;
