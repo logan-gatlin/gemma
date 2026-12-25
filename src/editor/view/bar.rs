@@ -14,13 +14,13 @@ const TIGHT: f32 = 8.;
 const NAME: &str = "tab";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Lies {
+pub(super) enum Lies {
     Under,
     Front,
     Takes,
 }
 
-fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::Stateful<gpui::Div>> {
+pub(super) fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::Stateful<gpui::Div>> {
     let (face, ink) = match lies {
         Lies::Under => (None, FADED),
         Lies::Front => (Some(INK), CREAM),
@@ -38,7 +38,7 @@ fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::Stateful<gpui
         })
 }
 
-fn cell() -> Div {
+pub(super) fn cell() -> Div {
     row()
         .group(NAME)
         .relative()
@@ -141,7 +141,7 @@ impl Tabs {
                 false if front => LOOSE + 23.,
                 false => 2. * LOOSE,
             };
-        let typography = &self.front().read(cx).typography;
+        let typography = &self.front.read(cx).typography;
         let wide = |name: &str| typography.line(name, WORD, font.clone()) + px(taken) > room;
         let cut = room > px(0.) && wide(&name);
         let mut short = name.clone();
@@ -178,7 +178,7 @@ impl Tabs {
     }
 
     fn plate_key(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let front = self.front().read(cx);
+        let front = self.front.read(cx);
         if front.file().is_none() || front.authoring.editing() || front.film.is_some() {
             return None;
         }
@@ -198,7 +198,7 @@ impl Tabs {
         Some(key.on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, window, cx| {
-                let front = this.front().clone();
+                let front = this.front.clone();
                 front.update(cx, |front, cx| front.press_plate(window, cx));
             }),
         ))
@@ -269,7 +269,7 @@ impl Tabs {
             tabs.insert(ghost.at.min(tabs.len()), shape.into_any_element());
         }
         let room = self.room.clone();
-        let front = self.front().clone();
+        let front = self.front.clone();
         let at = self.open.iter().position(|open| self.shows(open));
         let hangs = px(HOME + INSET / 2.) + room.get() * at.unwrap_or(0) as f32;
         let notes = front.update(cx, |front, cx| {

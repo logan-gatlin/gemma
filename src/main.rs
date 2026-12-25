@@ -19,13 +19,57 @@ mod shot;
 mod shown;
 mod windows;
 
-use editor::{Editor, Tabs};
+use editor::{Act, Editor, Front, Tabs};
 use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
     Root,
     highlighter::{LanguageConfig, LanguageRegistry},
 };
 use std::process::exit;
+
+enum Shown {
+    Tabs,
+    Scenes(shot::Scenes),
+    Act(Act),
+}
+
+impl Shown {
+    fn bounds(&self, cx: &App) -> Bounds<gpui::Pixels> {
+        let extent = match self {
+            Self::Tabs => size(px(1180.), px(760.)),
+            Self::Scenes(_) => {
+                let (width, height) = shot::VIEW;
+                let extent = size(px(width.into()), px(height.into()));
+                return Bounds::new(Default::default(), extent);
+            }
+            Self::Act(act) => {
+                let displays = cx.displays().into_iter();
+                let rooms = displays.map(|display| display.bounds().size.map(|side| side * 0.9));
+                rooms.fold(act.window(), |extent, room| extent.min(&room))
+            }
+        };
+        Bounds::centered(None, extent, cx)
+    }
+
+    fn least(&self) -> gpui::Size<gpui::Pixels> {
+        match self {
+            Self::Act(_) => size(px(280.), px(200.)),
+            _ => size(px(820.), px(570.)),
+        }
+    }
+
+    fn view(self, window: &mut gpui::Window, cx: &mut App) -> AnyView {
+        window.set_window_title(match &self {
+            Self::Act(act) => &act.name,
+            _ => "Gemma",
+        });
+        match self {
+            Self::Tabs => cx.new(|cx| Tabs::new(window, cx)).into(),
+            Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
+            Self::Act(act) => cx.new(|cx| Front::new(act, window, cx)).into(),
+        }
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut words = std::env::args().skip(1);
@@ -34,10 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         exit(release::remove());
     }
     release::hold();
-    let scenes = match first.as_deref() {
+    let shown = match first.as_deref() {
         None => {
             release::settle_in();
-            None
+            Shown::Tabs
         }
         Some("install") => exit(release::install()),
         Some("follow") => exit(release::followed(words)),
@@ -47,7 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
-        Some("play") => exit(editor::play(words)),
+        Some("play") => Shown::Act(editor::play(words).unwrap_or_else(|code| exit(code))),
+        Some("pack") => exit(editor::pack(words)),
         #[cfg(unix)]
         Some("save") => exit(saver::command()),
         Some("demos") => exit(shot::demos::command(words)),
@@ -56,16 +101,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             editor::remember();
             exit(editor::describe_kinds(words.any(|word| word == "--told")))
         }
-        Some("shot") => Some(shot::command(words).unwrap_or_else(|code| exit(code))),
+        Some("shot") => Shown::Scenes(shot::command(words).unwrap_or_else(|code| exit(code))),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [play | profile | export | shot | demos | windows | kinds | version | install | remove]"
+                "Usage: gemma [play | pack | profile | export | shot | demos | windows | kinds | version | install | remove]"
             );
             exit(2)
         }
     };
     #[cfg(target_os = "linux")]
-    if scenes.is_none() && gpui::guess_compositor() == "headless" {
+    if !matches!(shown, Shown::Scenes(_)) && gpui::guess_compositor() == "headless" {
         release::explain(&"There is no desktop here.");
         exit(1);
     }
@@ -120,28 +165,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .detach();
-        let bounds = if scenes.is_some() {
-            let (width, height) = shot::VIEW;
-            Bounds::new(
-                Default::default(),
-                size(px(width.into()), px(height.into())),
-            )
-        } else {
-            Bounds::centered(None, size(px(1180.), px(760.)), cx)
-        };
         let window = cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(820.), px(570.))),
+                window_bounds: Some(WindowBounds::Windowed(shown.bounds(cx))),
+                window_min_size: Some(shown.least()),
                 app_id: Some("gemma".into()),
                 ..Default::default()
             },
             move |window, cx| {
-                window.set_window_title("Gemma");
-                let view: AnyView = match scenes {
-                    Some(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
-                    None => cx.new(|cx| Tabs::new(window, cx)).into(),
-                };
+                let view = shown.view(window, cx);
                 cx.new(|cx| Root::new(view, window, cx))
             },
         );

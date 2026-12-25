@@ -1,6 +1,8 @@
 use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
 use crate::editor::{
+    plate::Plate,
     playback::Playback,
+    projects::title,
     release, remember,
     sources::Paths,
     windows::Windows,
@@ -8,7 +10,15 @@ use crate::editor::{
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
-use std::{error::Error, path::PathBuf, sync::mpsc, thread, time::Instant};
+use std::{error::Error, fs::File, path::PathBuf, sync::mpsc, thread, time::Instant};
+
+pub struct Act {
+    pub name: String,
+    pub(in crate::editor) paths: Paths,
+    pub(in crate::editor) text: String,
+    pub(in crate::editor) plate: Plate,
+    pub(in crate::editor) stage: Option<File>,
+}
 
 struct Show {
     doc: Document,
@@ -24,13 +34,22 @@ pub fn say_webcams(live: &mut LiveGraph) -> bool {
     !webcams.is_empty()
 }
 
-impl Show {
-    fn open(mut file: PathBuf) -> Result<Self, Box<dyn Error>> {
-        if file.is_dir() {
-            file.push("workspace.json");
-        }
+impl Act {
+    fn read(file: PathBuf) -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::read(&file)?;
-        let paths = Paths::of(&file.canonicalize()?, workspace.project.as_deref());
+        let file = file.canonicalize()?;
+        Ok(Self {
+            name: title(&file),
+            paths: Paths::of(&file, workspace.project.as_deref()),
+            text: workspace.text()?,
+            plate: workspace.layout.plate,
+            stage: gemma_shared::perform(),
+        })
+    }
+}
+
+impl Show {
+    fn open(act: Act) -> Result<Self, Box<dyn Error>> {
         let Opened {
             mut doc,
             catalog,
@@ -38,18 +57,19 @@ impl Show {
             warning,
             packages,
             ..
-        } = open(&paths, &Revision::scene(workspace.text()?), None, |_| {})?;
+        } = open(&act.paths, &Revision::scene(act.text), None, |_| {})?;
         workspace?;
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma play: {trouble}");
         }
         if !say_webcams(&mut doc.live) && doc.monitors().is_empty() {
-            return Err("There is no Screen and no Virtual Webcam in this project.".into());
+            let lacks = "There is no panel, no Screen and no Virtual Webcam in this project.";
+            return Err(lacks.into());
         }
         Ok(Self {
             doc,
             catalog,
-            paths,
+            paths: act.paths,
         })
     }
 
@@ -65,7 +85,7 @@ impl Show {
         let nodes = doc.monitors().into_iter();
         let nodes = nodes.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
         let (ended, end) = mpsc::channel();
-        windows.show(nodes.collect(), move |result| {
+        windows.show(nodes.collect(), None, move |result| {
             let _ = ended.send(result);
             drop(jobs);
         });
@@ -88,17 +108,31 @@ impl Show {
     }
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> i32 {
+pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, i32> {
     let (Some(file), None) = (words.next(), words.next()) else {
         eprintln!("Usage: gemma play PROJECT");
-        return 2;
+        return Err(2);
     };
     remember();
-    let _stage = gemma_shared::perform();
-    let show = Show::open(file.into()).map_err(|error| (2, error.to_string()));
-    let ended = show.and_then(|show| show.run().map_err(|error| (1, error)));
+    let mut file = PathBuf::from(file);
+    if file.is_dir() {
+        file.push("workspace.json");
+    }
+    let name = title(&file);
+    let act = Act::read(file).map_err(|error| (2, error.to_string()));
+    let ended = match act {
+        Ok(act) if act.plate.controls().next().is_some() => return Ok(act),
+        Ok(mut act) => {
+            let _stage = act.stage.take();
+            let show = Show::open(act).map_err(|error| (2, error.to_string()));
+            show.and_then(|show| show.run().map_err(|error| (1, error)))
+        }
+        Err(error) => Err(error),
+    };
     release();
-    let Err((code, error)) = ended else { return 0 };
-    eprintln!("gemma play: {error}");
-    code
+    let Err((code, error)) = ended else {
+        return Err(0);
+    };
+    gemma_start::say(&name, &error);
+    Err(code)
 }

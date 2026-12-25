@@ -14,22 +14,22 @@ editor:
     mkdir -p "$dir"
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
-      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared -type f \
+      find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared start -type f \
         \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
     build='export CARGO_PROFILE_DEV_OPT_LEVEL=1
       helper() { cargo build --locked --bin "gemma-$1" || { echo "$2 will not work: $1/ could not be built" >&2; : > "target/debug/gemma-$1"; }; }
-      cargo build --locked --bin gemma && helper film Video && helper live "Video Input"'
-    rm -f target/debug/gemma-film target/debug/gemma-live
+      cargo build --locked --bin gemma && helper film Video && helper live "Video Input" && helper start "Exporting a project as a program"'
+    rm -f target/debug/gemma-film target/debug/gemma-live target/debug/gemma-start
     if command -v burst >/dev/null; then
-      burst --remote --out target/debug/gemma --out target/debug/gemma-engine --out target/debug/gemma-film --out target/debug/gemma-live -- bash -c "$build"
+      burst --remote --out target/debug/gemma --out target/debug/gemma-engine --out target/debug/gemma-film --out target/debug/gemma-live --out target/debug/gemma-start -- bash -c "$build"
     else
       bash -c "$build"
     fi
     mv target/debug/gemma "$dir/gemma"
     cmp -s target/debug/gemma-engine "$dir/gemma-engine" || cp -f target/debug/gemma-engine "$dir/gemma-engine"
-    for helper in gemma-film gemma-live; do
+    for helper in gemma-film gemma-live gemma-start; do
       rm -f "$dir/$helper"
       if [[ -s target/debug/$helper ]]; then mv "target/debug/$helper" "$dir/$helper"; fi
     done

@@ -1,9 +1,5 @@
 use ash::vk::{InstanceCreateInfo, PhysicalDeviceType};
-use std::{
-    env, fmt, fs,
-    io::{IsTerminal as _, stderr, stdout},
-    process::Command,
-};
+use std::{fmt, fs, process::Command};
 
 enum Vulkan {
     Missing,
@@ -112,41 +108,12 @@ pub fn missing() -> Vec<String> {
     missing
 }
 
-fn shows() -> bool {
-    let named = |name| env::var_os(name).is_some_and(|name| !name.is_empty());
-    let read = stdout().is_terminal() || stderr().is_terminal();
-    !read && (named("WAYLAND_DISPLAY") || named("DISPLAY"))
-}
-
-fn ask(ways: &[(&str, &[&str])], text: &str) -> Option<bool> {
-    ways.iter().find_map(|(program, words)| {
-        let done = Command::new(program).args(*words).arg(text).status();
-        done.ok().map(|done| done.success())
-    })
-}
-
 pub fn say(text: &str) {
-    println!("{text}");
-    if shows() {
-        let zenity = ["--info", "--title=Gemma", "--no-markup", "--text"];
-        ask(
-            &[
-                ("zenity", &zenity),
-                ("kdialog", &["--title", "Gemma", "--msgbox"]),
-                ("notify-send", &["Gemma"]),
-            ],
-            text,
-        );
-    }
+    gemma_start::say("Gemma", text);
 }
 
 pub fn agreed(text: &str) -> bool {
-    let zenity = ["--question", "--title=Gemma", "--no-markup", "--text"];
-    let ways: [(&str, &[&str]); 2] = [
-        ("zenity", &zenity),
-        ("kdialog", &["--title", "Gemma", "--yesno"]),
-    ];
-    !shows() || ask(&ways, text).unwrap_or(true)
+    gemma_start::agreed("Gemma", text)
 }
 
 pub fn explain(error: &dyn fmt::Display) {

@@ -54,7 +54,7 @@ impl Stash {
 
 impl Editor {
     pub(in crate::editor) fn rescan_stash(&mut self, cx: &mut Context<Self>) {
-        if self.film.is_some() {
+        if self.film.is_some() || self.alone {
             return;
         }
         if self.stash.scan.is_some() {

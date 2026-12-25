@@ -10,6 +10,7 @@ mod device;
 mod diagnostics;
 mod files;
 mod flower;
+mod front;
 mod glimpse;
 mod group;
 mod hands;
@@ -31,6 +32,7 @@ mod popup;
 mod print;
 mod radio;
 mod remark;
+pub(super) mod rims;
 mod sights;
 mod stash;
 mod strip;
@@ -52,6 +54,7 @@ use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use files::{Browser, Command, Exit, FileBar, Gallery};
+pub use front::Front;
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
@@ -898,6 +901,7 @@ impl Editor {
             && self.drag.is_none()
             && self.wire_source.is_none()
             && self.film.is_none()
+            && !self.alone
     }
 }
 
@@ -918,7 +922,9 @@ impl Render for Editor {
             self.canvas.owe(groups);
             self.update_hover();
         }
-        self.sync_files(window, cx);
+        if !self.alone {
+            self.sync_files(window, cx);
+        }
         if let Some(channel) = self.unnamed.take() {
             let at = self.place.unwrap_or(self.pointer);
             self.name_channel(Ask::Name, &channel, at, window, cx);
@@ -1119,6 +1125,12 @@ impl Render for Editor {
                 if !this.canvas_focused(cx) && !this.panel_open() {
                     return;
                 }
+                if this.alone {
+                    if !this.edit_key(e, cx) && e.keystroke.key == "escape" {
+                        this.escape(cx);
+                    }
+                    return cx.notify();
+                }
                 let cards = !this.plated();
                 if this.edit_key(e, cx)
                     || this.history_key(&e.keystroke, cx)
@@ -1153,7 +1165,7 @@ impl Render for Editor {
             .children(first)
             .child(workspace)
             .children(slab.flatten())
-            .child(under_bar())
+            .children((!self.alone).then(under_bar))
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
@@ -1163,7 +1175,7 @@ impl Render for Editor {
             })
             .when_some(self.issue_panel(view, cx), |s, panel| s.child(panel))
             .when(
-                shut > 0. && !self.authoring.editing() && self.film.is_none(),
+                shut > 0. && !self.authoring.editing() && self.film.is_none() && !self.alone,
                 |s| {
                     s.child(self.top_bar(cx).opacity(shut))
                         .children(file_panel.map(|panel| panel.opacity(shut)))

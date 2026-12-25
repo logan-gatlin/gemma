@@ -1,7 +1,7 @@
 use super::{
-    Editor,
+    BAR, Editor,
     disk::same_file,
-    finger::Finger,
+    finger::{Finger, Touched},
     motion::{self, Slide, TRAVEL},
     projects::{self, home},
     sources::Paths,
@@ -9,6 +9,7 @@ use super::{
     view::{
         Command, Exit,
         offer::{Offer, Restart},
+        rims::rims,
     },
 };
 use crate::release::{self, Next};
@@ -40,6 +41,19 @@ impl EventEmitter<TabEvent> for Editor {}
 struct Opened(Vec<PathBuf>);
 
 impl Global for Opened {}
+
+struct Head(f32);
+
+impl Global for Head {}
+
+pub(super) fn head(cx: &App) -> f32 {
+    let bar = if opened(cx).is_empty() { 0. } else { BAR };
+    cx.try_global::<Head>().map_or(bar, |head| head.0)
+}
+
+pub(super) fn set_head(head: f32, cx: &mut App) {
+    cx.set_global(Head(head));
+}
 
 pub(super) fn opened(cx: &App) -> &[PathBuf] {
     cx.try_global::<Opened>().map_or(&[], |opened| &opened.0)
@@ -85,7 +99,7 @@ pub struct Tabs {
     kept: Option<projects::Bar>,
     pub(super) offer: Entity<Offer>,
     next: Option<Next>,
-    pub(super) finger: Finger,
+    finger: Finger,
 }
 
 const SLACK: Pixels = px(4.);
@@ -202,10 +216,6 @@ impl Tabs {
 
     pub(super) fn shows(&self, tab: &Tab) -> bool {
         tab.editor.as_ref() == Some(&self.front)
-    }
-
-    pub(super) fn front(&self) -> &Entity<Editor> {
-        &self.front
     }
 
     pub(super) fn at_home(&self) -> bool {
@@ -715,6 +725,16 @@ impl Tabs {
     }
 }
 
+impl Touched for Tabs {
+    fn finger(&mut self) -> &mut Finger {
+        &mut self.finger
+    }
+
+    fn front(&self) -> &Entity<Editor> {
+        &self.front
+    }
+}
+
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -734,5 +754,6 @@ impl Render for Tabs {
                 ),
             })
             .children(self.pulling(cx))
+            .children(rims(window))
     }
 }

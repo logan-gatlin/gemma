@@ -252,14 +252,13 @@ pub(super) fn search<T: 'static>(
 }
 
 pub(super) fn top_row(cx: &App) -> Div {
-    let bar = if tabs::opened(cx).is_empty() { 0. } else { BAR };
     row()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
         .h(px(BAR + TOP))
-        .pt(px(bar))
+        .pt(px(tabs::head(cx)))
         .gap(px(8.))
         .bg(rgb(CREAM))
         .text_color(rgb(INK))

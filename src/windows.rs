@@ -65,6 +65,11 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    pub fn holds(&self, [x, y]: [f64; 2]) -> bool {
+        let [left, top, wide, high] = self.place;
+        (left..left + wide).contains(&x) && (top..top + high).contains(&y)
+    }
+
     pub fn overlaps(&self, other: &Self) -> bool {
         let ([x, y, w, h], [left, top, wide, high]) = (self.place, other.place);
         x < left + wide && left < x + w && y < top + high && top < y + h

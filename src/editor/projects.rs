@@ -187,7 +187,7 @@ pub(super) fn looks_right(path: &Path) -> bool {
     start(path).is_ok_and(|start| start.is_some())
 }
 
-fn worth_showing(path: &Path) -> bool {
+pub(super) fn worth_showing(path: &Path) -> bool {
     let data = fs::metadata(path);
     if !data.is_ok_and(|data| data.is_file() && data.len() <= SIZE) {
         return false;
@@ -203,7 +203,7 @@ fn worth_showing(path: &Path) -> bool {
     read().unwrap_or(false)
 }
 
-fn apart(name: &str) -> bool {
+pub(super) fn apart(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 

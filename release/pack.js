@@ -13,7 +13,7 @@ rmSync(whole, { recursive: true, force: true });
 rmSync(out, { recursive: true, force: true });
 mkdirSync(licenses, { recursive: true });
 mkdirSync(out, { recursive: true });
-for (const file of ["gemma", "gemma-engine", "gemma-film", "gemma-live"]) cpSync(`${built}/${file}`, `${program}/${file}`);
+for (const file of ["gemma", "gemma-engine", "gemma-film", "gemma-live", "gemma-start"]) cpSync(`${built}/${file}`, `${program}/${file}`);
 cpSync(`${media}/ffmpeg`, `${program}/ffmpeg`);
 cpSync(`${media}/lib`, `${program}/lib`, { recursive: true });
 await $`patchelf --set-rpath ${"$ORIGIN/lib"} ${program}/gemma-film`;
@@ -58,7 +58,7 @@ shelf("JavaScript packages", packages.sort().map(name => {
 
 const known = JSON.parse(await $`cargo metadata --format-version 1 --locked --offline --filter-platform x86_64-unknown-linux-gnu --features gemma/shipped`.quiet().text());
 const nodes = new Map(known.resolve.nodes.map(node => [node.id, node])), used = new Set();
-const own = known.packages.filter(({ name }) => ["gemma", "gemma-film", "gemma-live"].includes(name)).map(({ id }) => id);
+const own = known.packages.filter(({ name }) => ["gemma", "gemma-film", "gemma-live", "gemma-start"].includes(name)).map(({ id }) => id);
 function use(id) {
   if (used.has(id)) return;
   used.add(id);

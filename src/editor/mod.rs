@@ -21,6 +21,7 @@ mod lists;
 pub mod motion;
 mod names;
 mod packages;
+mod parcel;
 mod parts;
 mod placement;
 mod plan;
@@ -71,7 +72,8 @@ use std::{
     sync::Arc,
 };
 pub use tabs::Tabs;
-pub use worker::play;
+pub use view::Front;
+pub use worker::{Act, pack, play};
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
 type Pos = Point<Pixels>;
@@ -433,6 +435,7 @@ pub struct Editor {
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
     hidden: bool,
+    alone: bool,
     hand: Option<clipboard::Handful>,
 }
 
@@ -482,6 +485,17 @@ impl Editor {
         editor.film = Some(film);
         editor.focus.focus(window, cx);
         editor.roll(window, cx);
+        editor
+    }
+
+    fn standing(act: Act, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let Act {
+            paths, text, plate, ..
+        } = act;
+        let mut editor = Self::with_worker(Worker::start_show(paths, text), window, cx);
+        (editor.alone, editor.plate) = (true, plate);
+        editor.slab.put_up();
+        editor.focus.focus(window, cx);
         editor
     }
 
@@ -628,6 +642,7 @@ impl Editor {
             album: Default::default(),
             faces: Default::default(),
             hidden: false,
+            alone: false,
             hand: None,
         }
     }
@@ -918,7 +933,7 @@ impl Editor {
                 e.fitted.take(),
                 e.note.take().map(|note| *note),
             ),
-            Reply::Ready { note, .. } => (None, None, note.take()),
+            Reply::Ready { note, .. } if !self.alone => (None, None, note.take()),
             _ => (None, None, None),
         };
         if let Reply::Edited(Edited { moved, .. }) = &mut reply
@@ -1851,6 +1866,8 @@ impl Editor {
             self.cancel_wire();
         } else if self.drag.is_some() {
             self.escape(cx);
+        } else if self.alone {
+            return;
         } else if self.plated() {
             let whose = self.spot_at(e.position);
             self.open_slab_menu(whose, e.position, window, cx);

@@ -8,5 +8,5 @@ if [[ ! -e $seal ]]; then
 fi
 export CARGO_HOME=$work/cargo CARGO_TARGET_DIR=$work/build
 export LIBCLANG_PATH=/usr/lib/llvm-14/lib PKG_CONFIG_PATH=$work/media-work/read/lib/pkgconfig
-cargo build --release --locked --features gemma/shipped -p gemma -p gemma-film -p gemma-live
+cargo build --release --locked --features gemma/shipped -p gemma -p gemma-film -p gemma-live -p gemma-start
 exec "$work/build/release/gemma-engine" release/pack.js "$@"

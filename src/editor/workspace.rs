@@ -68,6 +68,20 @@ pub(super) struct Workspace {
     pub code: Code,
 }
 
+pub(super) enum Picked {
+    File,
+    Folder,
+    Target,
+}
+
+pub(super) struct Pick {
+    pub node: usize,
+    pub key: String,
+    pub title: String,
+    pub kind: Picked,
+    pub fed: bool,
+}
+
 pub(super) struct Applied {
     pub layout: Layout,
     pub graph_changed: bool,
@@ -396,6 +410,37 @@ impl Workspace {
             files,
             code: Code::new(),
         }
+    }
+
+    pub fn picks(
+        graph: &Graph,
+        library: &Library,
+        displays: &BTreeMap<String, Arc<Display>>,
+        title: impl Fn(&Node) -> String,
+    ) -> Vec<Pick> {
+        let mut picks = BTreeMap::new();
+        for (index, node) in graph.nodes.iter().enumerate() {
+            let own = displays.get(&node.id);
+            let own = own.unwrap_or(&library[&node.kind].display);
+            visit_presses(&own.widgets, &mut |press| {
+                let (key, kind) = match press {
+                    Press::File { binding, .. } => (binding, Picked::File),
+                    Press::Folder { binding } => (binding, Picked::Folder),
+                    Press::Target { binding, .. } => (binding, Picked::Target),
+                    _ => return,
+                };
+                let mut wires = graph.connections.iter();
+                let pick = Pick {
+                    node: index,
+                    key: key.clone(),
+                    title: title(node),
+                    kind,
+                    fed: wires.any(|wire| wire.to.node == node.id && wire.to.port == *key),
+                };
+                picks.insert((index, key.clone()), pick);
+            });
+        }
+        picks.into_values().collect()
     }
 
     pub fn anchor_files(&mut self, root: &Path) {

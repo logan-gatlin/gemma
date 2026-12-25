@@ -1,6 +1,6 @@
-use super::{Drag, Editor, Pos, Tabs, controls::Gesture};
+use super::{Drag, Editor, Pos, controls::Gesture};
 use gpui::{
-    Context, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, MouseDownEvent,
+    Context, Entity, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PlatformInput, Task, TouchDragEvent, TouchPhase, Window, canvas,
     prelude::*,
 };
@@ -48,7 +48,7 @@ pub(super) fn touchable() -> impl IntoElement {
 fn send(
     events: impl IntoIterator<Item = PlatformInput> + 'static,
     window: &Window,
-    cx: &mut Context<Tabs>,
+    cx: &mut gpui::App,
 ) {
     window.defer(cx, |window, cx| {
         for event in events {
@@ -83,15 +83,18 @@ fn up(button: MouseButton, position: Pos, click_count: usize) -> PlatformInput {
     })
 }
 
-impl Tabs {
+pub(super) trait Touched: Sized + 'static {
+    fn finger(&mut self) -> &mut Finger;
+    fn front(&self) -> &Entity<Editor>;
+
     #[cfg(target_os = "linux")]
-    pub(super) fn feel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finger.screen = wayland::Screen::open(window);
+    fn feel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finger().screen = wayland::Screen::open(window);
         self.look_for_touch(window, cx);
         cx.observe_window_activation(window, Self::look_for_touch)
             .detach();
         cx.on_app_quit(|this, _| {
-            this.finger.screen = None;
+            this.finger().screen = None;
             async {}
         })
         .detach();
@@ -100,7 +103,7 @@ impl Tabs {
     #[cfg(target_os = "linux")]
     fn look_for_touch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use futures::StreamExt as _;
-        let screen = self.finger.screen.as_mut();
+        let screen = self.finger().screen.as_mut();
         let Some(mut touches) = screen.and_then(wayland::Screen::listen) else {
             return;
         };
@@ -123,7 +126,7 @@ impl Tabs {
         .detach();
     }
 
-    pub(super) fn fingers(cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn fingers(cx: &Context<Self>) -> impl IntoElement + use<Self> {
         let tabs = cx.weak_entity();
         canvas(
             |_, _, _| (),
@@ -161,7 +164,7 @@ impl Tabs {
     ) {
         match phase {
             TouchPhase::Started => {
-                let again = self.finger.tapped.take().filter(|(since, place, _)| {
+                let again = self.finger().tapped.take().filter(|(since, place, _)| {
                     since.elapsed() < AGAIN && (at - *place).magnitude() < NEAR
                 });
                 let clicks = again.map_or(1, |(.., clicks)| clicks + 1);
@@ -171,9 +174,10 @@ impl Tabs {
                         let _ = this.update_in(cx, Self::hold);
                     })
                 });
-                self.front
+                self.front()
+                    .clone()
                     .update(cx, |front, _| front.cursor.touched = true);
-                self.finger.press = Some(Press {
+                self.finger().press = Some(Press {
                     button,
                     from: at,
                     clicks,
@@ -182,7 +186,7 @@ impl Tabs {
                 send([moved(at, None), down(button, at, clicks)], window, cx);
             }
             TouchPhase::Moved => {
-                let Some(press) = &mut self.finger.press else {
+                let Some(press) = &mut self.finger().press else {
                     return;
                 };
                 if (at - press.from).magnitude() > STILL {
@@ -191,12 +195,13 @@ impl Tabs {
                 send([moved(at, Some(press.button))], window, cx);
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
-                let Some(press) = self.finger.press.take() else {
+                let Some(press) = self.finger().press.take() else {
                     return;
                 };
                 let tap = press.hold.is_some() && phase == TouchPhase::Ended;
-                self.finger.tapped = tap.then(|| (Instant::now(), press.from, press.clicks));
-                self.front
+                self.finger().tapped = tap.then(|| (Instant::now(), press.from, press.clicks));
+                self.front()
+                    .clone()
                     .update(cx, |front, _| front.cursor.touched = false);
                 send([up(press.button, at, press.clicks)], window, cx);
             }
@@ -204,11 +209,14 @@ impl Tabs {
     }
 
     fn hold(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(press) = &mut self.finger.press else {
+        let Some(press) = &mut self.finger().press else {
             return;
         };
         press.hold = None;
-        if self.front.update(cx, |front, _| front.let_press_go()) {
+        let front = self.front().clone();
+        if front.update(cx, |front, _| front.let_press_go())
+            && let Some(press) = &mut self.finger().press
+        {
             press.button = MouseButton::Right;
             let at = press.from;
             let left = up(MouseButton::Left, at, press.clicks);

@@ -163,22 +163,37 @@ impl Sources {
     }
 
     pub fn company(&self, stem: &str) -> BTreeSet<PathBuf> {
+        let root = &self.project.root;
+        let reached = self.reached(stem, |path| path.starts_with(root));
+        reached.into_keys().collect()
+    }
+
+    pub fn whole(&self, stem: &str) -> Vec<String> {
+        let source = self.nodes.get(stem).cloned();
+        let reached = self.reached(stem, |_| true).into_values().flatten();
+        source.into_iter().chain(reached).collect()
+    }
+
+    fn reached(
+        &self,
+        stem: &str,
+        near: impl Fn(&Path) -> bool,
+    ) -> BTreeMap<PathBuf, Option<String>> {
         let main = self.path(stem);
         let source = self.nodes.get(stem).cloned().unwrap_or_default();
         let mut pending = vec![(main.clone(), source)];
-        let mut found = BTreeSet::new();
+        let mut found = BTreeMap::new();
         while let Some((file, source)) = pending.pop() {
             for name in relative_paths(&file, &source) {
                 let path = candidates(&name).find(|path| path.is_file());
-                let path =
-                    path.filter(|path| path.starts_with(&self.project.root) && *path != main);
-                if let Some(path) = path
-                    && found.insert(path.clone())
-                    && module_file(&path)
-                    && let Ok(bytes) = fs::read(&path)
-                {
-                    pending.push((path, text(&bytes)));
-                }
+                let path = path.filter(|path| near(path) && *path != main);
+                let Some(path) = path.filter(|path| !found.contains_key(path)) else {
+                    continue;
+                };
+                let read = module_file(&path).then(|| fs::read(&path).ok()).flatten();
+                let source = read.map(|bytes| text(&bytes));
+                pending.extend(source.clone().map(|source| (path.clone(), source)));
+                found.insert(path, source);
             }
         }
         found

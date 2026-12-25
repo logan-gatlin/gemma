@@ -9,6 +9,7 @@ use image::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    env,
     fs::File,
     io::{self, BufRead as _, BufReader, BufWriter, IntoInnerError, Read as _, Write as _},
     os::fd::FromRawFd as _,
@@ -87,6 +88,7 @@ pub fn command() -> i32 {
     let Ok(Piece::Order(Order::Open(file))) = pieces.recv() else {
         return 1;
     };
+    let file = placed(file);
     let made = save(&file, &pieces, &ring, |news| tell(&pipe, &news));
     match made {
         Ok(Some(path)) => tell(&pipe, &News::Saved(path)),
@@ -94,6 +96,14 @@ pub fn command() -> i32 {
         Err(error) => tell(&pipe, &News::Error(sentence(&*error, &file))),
     }
     0
+}
+
+fn placed(file: PathBuf) -> PathBuf {
+    let own = env::current_dir().unwrap_or_default();
+    match (env::var_os("GEMMA_SAVES"), file.strip_prefix(own)) {
+        (Some(folder), Ok(inner)) => Path::new(&folder).join(inner),
+        _ => file,
+    }
 }
 
 fn listen(orders: &mut BufReader<File>) -> io::Result<Option<Piece>> {

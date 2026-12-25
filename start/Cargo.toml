@@ -1,0 +1,14 @@
+[package]
+name = "gemma-start"
+edition = "2024"
+license = "MIT"
+autotests = false
+
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zstd = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"

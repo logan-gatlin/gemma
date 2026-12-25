@@ -1,8 +1,10 @@
 mod ahead;
 mod file;
+mod pack;
 mod play;
 
-pub use play::command as play;
+pub use pack::command as pack;
+pub use play::{Act, command as play};
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -684,6 +686,7 @@ const MAX_PENDING: usize = 4096;
 
 enum Origin {
     Scene(String),
+    Show(String),
     File(PathBuf),
 }
 
@@ -1669,6 +1672,13 @@ impl Worker {
         Self::start_with(Paths::local(), Origin::Scene(workspace))
     }
 
+    pub fn start_show(
+        paths: Paths,
+        workspace: String,
+    ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        Self::start_with(paths, Origin::Show(workspace))
+    }
+
     #[cfg(test)]
     pub(super) fn start_at(paths: Paths) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let file = paths.root.join("workspace.json");
@@ -1704,7 +1714,13 @@ impl Worker {
         let (replies, events) = asynchronous::unbounded();
         let now = Instant::now();
         let mut lost_project = None;
+        let shows = !matches!(origin, Origin::Scene(_));
         let (mut clock, file, revision) = match origin {
+            Origin::Show(text) => {
+                let mut clock = Playback::new(now);
+                clock.alone = true;
+                (clock, None, Revision::scene(text))
+            }
             Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text)),
             Origin::File(path) => {
                 let (mut file, revision) = file::File::start(path, paths.root.clone(), &replies);
@@ -1713,7 +1729,7 @@ impl Worker {
                 (Playback::opening(now), Some(file), revision)
             }
         };
-        let windows = Windows::new(!cfg!(test) && file.is_some());
+        let windows = Windows::new(!cfg!(test) && shows);
         heed(&devices, &windows, &jobs);
         clock.windows = windows.clone();
         clock.devices = Some(devices.clone());

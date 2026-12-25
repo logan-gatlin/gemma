@@ -3719,7 +3719,12 @@ impl Window {
 
     /// Returns whether the title bar window controls need to be rendered by the application (Wayland and X11)
     pub fn window_decorations(&self) -> Decorations {
-        self.platform_window.window_decorations()
+        Decorations::Server
+    }
+
+    /// Returns whether the desktop leaves the title bar and the resizable edges to the application
+    pub fn is_bare(&self) -> bool {
+        matches!(self.platform_window.window_decorations(), Decorations::Client { .. })
     }
 
     /// Returns whether this window is resizable.

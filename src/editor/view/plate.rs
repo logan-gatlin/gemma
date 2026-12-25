@@ -88,9 +88,19 @@ pub(in crate::editor) struct Slab {
     draft: Option<Plate>,
     scroll: Scroll,
     most: f32,
+    head: f32,
 }
 
 impl Slab {
+    pub fn put_up(&mut self) {
+        self.up = true;
+        self.since = Instant::now();
+    }
+
+    pub fn below(&mut self, head: f32) {
+        self.head = head;
+    }
+
     pub(in crate::editor) fn carries(&self) -> bool {
         self.lifted.is_some()
     }
@@ -129,6 +139,7 @@ impl Default for Slab {
             draft: None,
             scroll: Scroll::new(),
             most: 0.,
+            head: BAR,
         }
     }
 }
@@ -140,14 +151,24 @@ struct Frame {
     least: f32,
 }
 
+pub(super) fn window(plate: &Plate, head: f32) -> gpui::Size<Pixels> {
+    let [width, height] = plate.size();
+    let edge = if width + 2. * SLIM < SMALL {
+        SLIM
+    } else {
+        EDGE
+    };
+    size(px(width + 2. * edge), px(height + 2. * edge + head))
+}
+
 impl Frame {
-    fn of(view: gpui::Size<Pixels>) -> Self {
+    fn of(view: gpui::Size<Pixels>, head: f32) -> Self {
         let (edge, least) = if view.width < px(SMALL) {
             (SLIM, LEAST_SMALL)
         } else {
             (EDGE, LEAST)
         };
-        let [across, down] = [view.width, view.height - px(BAR)].map(|v| f32::from(v) - 2. * edge);
+        let [across, down] = [view.width, view.height - px(head)].map(|v| f32::from(v) - 2. * edge);
         Self {
             across,
             down,
@@ -678,14 +699,14 @@ impl Editor {
     fn plate_most(&self) -> [u16; 2] {
         let view = self.viewport.size().filter(|_| self.slab.flow.is_none());
         Plate::most(view.map_or([f32::INFINITY; 2], |view| {
-            let frame = Frame::of(view);
+            let frame = Frame::of(view, self.slab.head);
             let scale = frame.scale(&self.plate);
             [frame.across, frame.down].map(|v| v / scale)
         }))
     }
 
     fn lay_plate(&mut self, view: gpui::Size<Pixels>, now: Instant) -> (f32, Pos) {
-        let frame = Frame::of(view);
+        let frame = Frame::of(view, self.slab.head);
         let Frame {
             across,
             down,
@@ -726,7 +747,7 @@ impl Editor {
         self.slab.scroll.turn(most, down + 2. * edge, now);
         self.slab.most = most;
         let room = point(across - width * scale, down - height * scale);
-        let first = pos(edge, BAR + edge);
+        let first = pos(edge, self.slab.head + edge);
         let same = |hold: &Hold| hold.view == view && hold.scale == scale && most <= 0.;
         let hold = self.slab.hold.take().filter(same);
         let corner = if most > 0. {
@@ -925,7 +946,7 @@ impl Editor {
         let mut slots = HashMap::with_capacity(old.len());
         let mut hanging = None;
         let landing = self.landing(self.pointer);
-        let seen = Bounds::from_corners(pos(0., BAR), point(view.width, view.height));
+        let seen = Bounds::from_corners(pos(0., self.slab.head), point(view.width, view.height));
         for control in self.shown_plate().controls() {
             let Control {
                 node, key, cell, ..
@@ -1134,6 +1155,9 @@ impl Editor {
     }
 
     fn print_at(&mut self, at: Pos) -> bool {
+        if self.alone {
+            return false;
+        }
         let heading = match self.spot_at(at) {
             Spot::Ground => return false,
             Spot::Title(_) => true,

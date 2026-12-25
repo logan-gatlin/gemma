@@ -161,7 +161,11 @@ mod shipped {
     use std::{fs, path::Path};
 
     pub fn code() -> Code {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let program = std::env::current_exe().unwrap_or_default();
+        let folders = [Path::new(env!("CARGO_MANIFEST_DIR"))].into_iter();
+        let mut folders = folders.chain(program.parent());
+        let root = folders.find(|dir| dir.join("src/bun.js").is_file());
+        let root = root.expect("the scripts of the engine");
         let mut code = Code::new();
         for folder in ["src", "ui", "libraries/core"] {
             let entries = fs::read_dir(root.join(folder)).into_iter().flatten();

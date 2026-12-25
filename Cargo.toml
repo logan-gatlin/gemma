@@ -1,6 +1,6 @@
 [workspace]
-members = ["film", "film/length", "live", "shared", "website/engine"]
-default-members = [".", "film", "film/length", "live", "shared"]
+members = ["film", "film/length", "live", "shared", "start", "website/engine"]
+default-members = [".", "film", "film/length", "live", "shared", "start"]
 exclude = ["forks"]
 
 [package]
@@ -21,6 +21,7 @@ exr = "1.74"
 film-length = { path = "film/length" }
 futures = "0.3"
 gemma-shared = { path = "shared" }
+gemma-start = { path = "start" }
 gilrs = "0.11.2"
 glob = "0.3"
 gpui = "0.3.0"

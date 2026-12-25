@@ -23,7 +23,7 @@ impl Tabs {
                     Ask::Watch => cx.spawn(async move |cx| beat(cx).await).detach(),
                     Ask::State(reply) => {
                         let Ok(state) =
-                            this.update(cx, |tabs, cx| tabs.front().read(cx).profile_state())
+                            this.update(cx, |tabs, cx| tabs.front.read(cx).profile_state())
                         else {
                             break;
                         };
