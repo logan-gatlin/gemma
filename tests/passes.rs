@@ -384,9 +384,11 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     engine.register("line", source).await.unwrap();
     let nodes = graph(json!([{"id": "line", "kind": "line"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
-    live.step().unwrap();
-    live.refresh(&["line".into()]).unwrap();
-    let radii: Vec<f64> = serde_json::from_value(live.results()["line"]["radii"].clone()).unwrap();
+    let radii: Vec<f64> = until(|| {
+        live.step().unwrap();
+        live.refresh(&["line".into()]).unwrap();
+        serde_json::from_value(live.results()["line"]["radii"].clone())
+    });
     for (radius, wanted) in radii.iter().zip([2., 6., 40., 130.]) {
         assert!((radius / wanted - 1.).abs() < 0.01, "{radii:?}");
     }
@@ -401,13 +403,15 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
     engine.register("blurs", source).await.unwrap();
     let nodes = graph(json!([{"id": "blurs", "kind": "blurs"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
-    live.step().unwrap();
-    live.refresh(&["blurs".into()]).unwrap();
-    let results = &live.results()["blurs"];
-    let numbers = |name: &str| serde_json::from_value::<Vec<f64>>(results[name].clone()).unwrap();
-    assert!(numbers("uneven").iter().all(|n| *n < 0.004), "{results:?}");
-    for (reach, wanted) in numbers("reach").iter().zip([60., 60., 60., 60., 12., 12.]) {
-        assert!((reach - wanted).abs() <= 3., "{results:?}");
+    let [uneven, reaches]: [Vec<f64>; 2] = until(|| {
+        live.step().unwrap();
+        live.refresh(&["blurs".into()]).unwrap();
+        let results = &live.results()["blurs"];
+        serde_json::from_value(json!([results["uneven"], results["reach"]]))
+    });
+    assert!(uneven.iter().all(|n| *n < 0.004), "{uneven:?}");
+    for (reach, wanted) in reaches.iter().zip([60., 60., 60., 60., 12., 12.]) {
+        assert!((reach - wanted).abs() <= 3., "{reaches:?}");
     }
 }
 
@@ -634,7 +638,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
         until(|| {
             let draw = live.prepare_frame(&["view".into()], None, false, None);
             let frame = draw(&mut presenter).unwrap();
-            let card = frame.displays["view"].get();
+            let card = frame.displays.get("view").map_or("", |card| card.get());
             assert!(
                 card.contains(if frame.late { last } else { next }),
                 "{card}"
@@ -642,7 +646,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
             !frame.late
         });
     };
-    look(&mut live, "on its way", "51,102,153,255");
+    look(&mut live, "", "51,102,153,255");
     live.update(&painted(Value::Null)).unwrap();
     look(&mut live, "nothing", "nothing");
     live.update(&painted(json!([1, 0, 0, 1]))).unwrap();

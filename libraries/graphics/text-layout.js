@@ -60,7 +60,6 @@ export default {
   validate: {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...Object.keys(units)), square: squareRule,
   },
-  shows: [],
   execute({ inputs, config }) {
     const { align, weight, unit } = config;
     if (inputs.color === null || inputs.text === null || measures.some(key => inputs[key] === null)) return null;

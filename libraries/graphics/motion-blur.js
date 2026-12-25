@@ -27,7 +27,6 @@ export default {
   },
   validate: { motion: vector(2) },
   outputs: { image: output(texture(), "The smeared picture.") },
-  shows: ["image"],
   execute({ inputs: { image, motion, amount } }) {
     if ([image, motion, amount].includes(null)) return null;
     if (motion.texture) {

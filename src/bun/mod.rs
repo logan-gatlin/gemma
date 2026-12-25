@@ -20,6 +20,7 @@ mod preview;
 mod program;
 mod starved;
 use pipes::Pipes;
+pub(crate) use preview::Asks;
 pub use preview::{Ahead, Basis, Presenter, PreviewFrame, Rooms};
 pub use starved::Starved;
 use starved::this_thread;

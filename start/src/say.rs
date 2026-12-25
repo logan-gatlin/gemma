@@ -4,7 +4,7 @@ use std::{
     process::Command,
 };
 
-fn shows() -> bool {
+pub fn shows() -> bool {
     let named = |name| env::var_os(name).is_some_and(|name| !name.is_empty());
     let read = stdout().is_terminal() || stderr().is_terminal();
     !read && (named("WAYLAND_DISPLAY") || named("DISPLAY"))

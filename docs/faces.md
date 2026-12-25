@@ -148,38 +148,20 @@ This face shows all colors at once and lifts the chosen one.
 
 The number of the item that the face shows, counted from 0.
 
-### all
+### allOutputs
 
-The ports of which the face wants every item.
-
-```js
-all: ["color"],
-```
-
-Gemma keeps the whole list for the face only when the node names the port here. Then `allOutputs.color` is the list for an output, and `ports.warmth.all` the one for an input. When no list goes through the node, they are lists with one value.
+`allOutputs.color` is the whole list of an output, and `ports.warmth.all` the one of an input. When no list goes through the node, they are lists with one value.
 
 ## Pictures on the face
 
-A `display` that is a function gets the pictures, meshes and dots of all ports with everything in them. Gemma has to make them for that, also when the face only writes down how large they are.
+A `display` that is a function gets the pictures, meshes and dots of all ports. As long as the face only asks how large they are, as with `image.texture.width` and `mesh.vertices`, Gemma doesn't make them for the face.
 
-### shows
-
-The ports of which the face needs the pictures, meshes and dots.
-
-```js
-shows: ["image"],
-```
-
-For all other ports the face knows the size, but not what is inside. That is enough for `image.texture.width` and `mesh.vertices`.
-
-The node Pyramid says `shows: []`, because its face only counts the triangles.
+The face of Pyramid only counts the triangles.
 
 ```js nodes/pyramid#display
 ```
 
-A `display` that is a list doesn't need the field. Gemma sees in the list which ports it shows.
-
-When the face looks into a port that is not in the list, the node says "shows of this node leaves out this port, so its display gets the size only".
+When a face looks into a picture, a mesh or dots for the first time, Gemma makes what it needs and draws the face again. From then on, all nodes of this kind get it at once.
 
 ## Work that only the face needs
 

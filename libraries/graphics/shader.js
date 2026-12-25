@@ -42,7 +42,6 @@ export default {
     ...Object.fromEntries(program(config.source).outputs.map(({ name, words }) => [name, output(texture(), words)])),
   }),
   labels: ({ config }) => ({ title: program(config.source).title }),
-  shows: ["image"],
   validate: { source: async text => judge(text, made => shaderOf(recipe(made, startsOf(made), [1, 1])).code) },
   execute({ config, inputs, connected }) {
     const made = program(config.source), { pictures, fault } = made;

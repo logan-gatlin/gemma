@@ -3,9 +3,9 @@ mod home;
 mod needs;
 mod update;
 
-pub use follow::{arrived, brought_back, continues, follow, followed, restart};
-pub use home::{hold, install, licenses, remove, settle_in};
-pub use needs::explain;
+pub use follow::{arrived, continues, follow, followed, opened, restart};
+pub use home::{Removal, hold, install, licenses, notes, part, remove, settle_in};
+pub use needs::{Note, explain};
 pub use update::{News, Next, start};
 
 use std::sync::LazyLock;

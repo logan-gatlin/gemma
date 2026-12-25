@@ -60,17 +60,13 @@ shot *args:
     exec burst --remote --out "$out" -- bash -c '
       mkdir -p "$1"
       shift
-      if ! command -v Xvfb || ! ls /usr/share/vulkan/icd.d/lvp_icd*; then
-        echo "Installing Xvfb and Mesa on this server" >&2
-        apt() { sudo apt-get -o DPkg::Lock::Timeout=120 "$@"; }
-        apt update && apt install -y xvfb mesa-vulkan-drivers
-      fi >/dev/null 2> >(grep ^Installing >&2)
+      bash src/shot/screen.sh
       exec "$@"' shot "$out" "${shoot[@]}"
 
 demos *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    render='mkdir -p target; (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- demos "$@"'
+    render='bash ui/join.sh; cargo b --quiet --locked --bin gemma-film; exec cargo run --quiet --locked --bin gemma -- demos "$@"'
     exec {{ if burst == "" { "" } else { "burst --remote --" } }} bash -c "$render" demos "$@" 2> >(grep -v ^Warning: >&2)
 
 test:
@@ -78,8 +74,7 @@ test:
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check
-      mkdir -p target
-      (cd ui && cat $(grep -o "[a-z]*\.js" order.json)) > target/ui.js
+      bash ui/join.sh
       bunx --bun oxlint@1.99.0 src libraries release website docs
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --all-targets -- -D warnings
@@ -91,9 +86,7 @@ docs: website-engine
     bun docs/check.js
     exec {{ if burst == "" { "" } else { "burst --remote --out target/docs/drawn/sheet.png --" } }} bash -c '
       set -e
-      if ! command -v Xvfb || ! ls /usr/share/vulkan/icd.d/lvp_icd*; then
-        sudo apt-get -o DPkg::Lock::Timeout=120 update && sudo apt-get -o DPkg::Lock::Timeout=120 install -y xvfb mesa-vulkan-drivers
-      fi >/dev/null 2>&1
+      bash src/shot/screen.sh
       [ -d node_modules ] || bun install --frozen-lockfile >/dev/null 2>&1
       bash website/make/engine.sh >&2
       bun docs/check.js "$PWD/target/docs/stage"

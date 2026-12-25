@@ -67,7 +67,7 @@ export default (api) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "shows", "all", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "view", "preview", "window", "camera",
   ];
 
   function checkKey(key) {
@@ -161,7 +161,6 @@ export default (api) => {
     return labels;
   }
 
-  const portsTold = widget => widget?.source ? [widget.source.key] : [widget?.widget, ...(widget?.children ?? [])].filter(Boolean).flatMap(portsTold);
 
   const barred = {
     everyTick: "an async execute runs when something changes and not in every tick",
@@ -191,8 +190,6 @@ export default (api) => {
       everyTick = false,
       delay,
       labels = {},
-      shows,
-      all = [],
       speaker = false,
       drives = false,
       saves = false,
@@ -218,8 +215,6 @@ export default (api) => {
       fail("accent", "expected #RRGGBB");
     if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
       fail("tags", "expected a list of non-empty strings");
-    if (shows !== undefined && !(Array.isArray(shows) && shows.every(port => typeof port === "string"))) fail("shows", "expected a list of ports");
-    if (!Array.isArray(all) || !all.every(port => typeof port === "string")) fail("all", "expected a list of ports");
     for (const [flag, value] of Object.entries({ remembers, everyTick, speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
@@ -287,7 +282,7 @@ export default (api) => {
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3])?.[1],
-      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, accent, delay, shows: shows ?? (typeof layout === "function" || (layout ?? []).flatMap(portsTold)), all, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, accent, delay, speaker, drives, saves, window, camera, lasts, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick, remembers,
     });

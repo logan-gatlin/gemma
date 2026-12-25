@@ -36,7 +36,6 @@ export default {
     surfaceShader: input(shaderShape, null, "Your own code for how the surface looks.", { role: "optional" }),
   },
   outputs: { material: output(materialShape, "The look, for Object.") },
-  shows: ["environment"],
   execute({ config, inputs, connected }) {
     const { tint, image, surfaceShader: shader, roughness, metalness: metal, environment } = inputs;
     if (connected.some(key => inputs[key] == null)) return null;

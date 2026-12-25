@@ -64,7 +64,6 @@ export default {
   config: { shape: "Linear", stops: {} },
   validate: { shape: choice(...shapes), stops: stopsRule },
   labels: ({ config }) => ({ inputs: { color: config.shape === "Corners" ? i => corners[i] ?? "Not used" : "Color" } }),
-  shows: ["image"],
   execute({ inputs, config: { shape, stops } }) {
     const shade = ramp(inputs, stops), size = pixels(inputs.size), { position, rotation, scale } = inputs;
     if (!shade || !size || shape !== "Corners" && [position, rotation, scale].includes(null)) return null;

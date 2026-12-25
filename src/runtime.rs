@@ -1,10 +1,10 @@
-use crate::bun::{Bun, Interrupt, PlanStep, Response, Rooms};
+use crate::bun::{Asks, Bun, Interrupt, PlanStep, Response, Rooms};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::{Path, PathBuf};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     task::Poll,
@@ -946,6 +946,7 @@ impl Engine {
             idle_requests: None,
             simulation_hz: graph.simulation_hz,
             shows_clock: Arc::default(),
+            asks: Arc::default(),
             beats: vec![],
             driven: vec![],
             ears: Ears::default(),
@@ -981,6 +982,7 @@ pub struct LiveGraph {
     idle_requests: Option<Vec<String>>,
     simulation_hz: u32,
     shows_clock: Arc<AtomicBool>,
+    asks: Arc<Mutex<Asks>>,
     beats: Vec<Beat>,
     driven: Vec<Driven>,
     ears: Ears,
@@ -1612,15 +1614,17 @@ impl LiveGraph {
         whole: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
+        let asks = std::mem::take(&mut *self.asks.lock().unwrap());
         let snapshot = self
             .engine
             .runtime
-            .snapshot(ids, output, layout, playhead, whole);
-        let shows_clock = self.shows_clock.clone();
+            .snapshot(ids, output, layout, playhead, whole, asks);
+        let (shows_clock, asks) = (self.shows_clock.clone(), self.asks.clone());
         move |presenter| {
-            let frame = snapshot
+            let mut frame = snapshot
                 .and_then(|frame| presenter.render(&frame, whole))
                 .map_err(Error::Execution)?;
+            asks.lock().unwrap().append(&mut frame.asks);
             shows_clock.store(frame.shows_clock, Ordering::Relaxed);
             Ok(frame)
         }
@@ -1630,7 +1634,8 @@ impl LiveGraph {
         &mut self,
         ids: &[String],
     ) -> impl FnOnce(&str) -> Result<(DisplayFrame, DisplayFrame), Error> + Send + use<> {
-        let snapshot = self.engine.runtime.snapshot(ids, None, true, None, true);
+        let runtime = &mut self.engine.runtime;
+        let snapshot = runtime.snapshot(ids, None, true, None, true, Vec::new());
         move |source| {
             let (old, new) = snapshot
                 .and_then(|frame| frame.compare_ui(source))

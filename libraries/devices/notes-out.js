@@ -20,7 +20,6 @@ export default {
     channel: channelInput,
   },
   outputs: {},
-  all: ["pitch", "pressed"],
   execute({ inputs: { pitch, velocity, pressed, channel }, config: { device }, drive }) {
     const to = notes(channel);
     if (device && to) drive(towards(to, device), pressed && pitch !== null && velocity !== null ? [[nearest(pitch, pitches), velocity]] : []);

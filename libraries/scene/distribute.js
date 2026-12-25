@@ -203,7 +203,6 @@ export default {
     const count = known && total(config.layout, config) <= limit ? total(config.layout, config) : "*";
     return { places: output(points(element.fields, element.name, count), "The places in order.") };
   },
-  shows: [],
   execute: ({ inputs: { items, ...inputs }, config, connected }) => ({ places: arrange({ ...config, ...inputs, ...connected.includes("items") && { items } }) }),
   preview({ inputs: { guide }, outputs: { places }, config: { layout, view } }) {
     const solids = layout === "Scatter" && guide && solidsOf(guide);

@@ -86,7 +86,6 @@ export default {
     const field = sameField(inputs, config), { place } = inputs;
     return { weight: field && place && weightAt(field, place.position ?? place) };
   },
-  all: ["place", "weight"],
   actions: { move: pullCenter, front: pullFront, soften: pullSoft },
   display(context) {
     const values = Object.fromEntries(settings.map(key => [key, instruments.sample(context, key)])), { shape, mode } = context.config;

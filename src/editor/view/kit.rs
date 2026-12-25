@@ -284,6 +284,15 @@ pub(super) fn panel(width: f32) -> Div {
     slip().w(px(width)).gap(px(6.)).px(px(18.)).py(px(16.))
 }
 
+pub(super) fn notice(title: impl Into<String>, reason: impl Into<String>, close: Div) -> Div {
+    let head = row()
+        .items_start()
+        .gap(px(8.))
+        .child(headline(title).flex_1().min_w_0())
+        .child(close.mr(px(-6.)));
+    panel(308.).child(head).child(said(reason))
+}
+
 pub(super) fn warning(text: impl Into<String>) -> Div {
     row()
         .gap(px(10.))

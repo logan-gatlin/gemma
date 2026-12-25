@@ -19,7 +19,7 @@ mod shot;
 mod shown;
 mod windows;
 
-use editor::{Act, Editor, Front, Tabs};
+use editor::{Act, Editor, Ended, Front, Tabs, Told};
 use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
     Root,
@@ -31,6 +31,8 @@ enum Shown {
     Tabs,
     Scenes(shot::Scenes),
     Act(Act),
+    Told([String; 2]),
+    Farewell,
 }
 
 impl Shown {
@@ -47,6 +49,7 @@ impl Shown {
                 let rooms = displays.map(|display| display.bounds().size.map(|side| side * 0.9));
                 rooms.fold(act.window(), |extent, room| extent.min(&room))
             }
+            Self::Told(_) | Self::Farewell => Told::SIZE,
         };
         Bounds::centered(None, extent, cx)
     }
@@ -54,6 +57,7 @@ impl Shown {
     fn least(&self) -> gpui::Size<gpui::Pixels> {
         match self {
             Self::Act(_) => size(px(280.), px(200.)),
+            Self::Told(_) | Self::Farewell => Told::SIZE,
             _ => size(px(820.), px(570.)),
         }
     }
@@ -61,37 +65,49 @@ impl Shown {
     fn view(self, window: &mut gpui::Window, cx: &mut App) -> AnyView {
         window.set_window_title(match &self {
             Self::Act(act) => &act.name,
+            Self::Told([name, _]) => name,
             _ => "Gemma",
         });
         match self {
             Self::Tabs => cx.new(|cx| Tabs::new(window, cx)).into(),
             Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
             Self::Act(act) => cx.new(|cx| Front::new(act, window, cx)).into(),
+            Self::Told(said) => cx.new(|cx| Told::new(said, window, cx)).into(),
+            Self::Farewell => cx.new(|cx| Told::farewell(window, cx)).into(),
         }
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
     let mut words = std::env::args().skip(1);
     let first = words.next();
-    if first.as_deref() == Some("remove") {
-        exit(release::remove());
+    let mut code = 0;
+    let leaves = first.as_deref() == Some("remove");
+    if !leaves {
+        release::hold();
     }
-    release::hold();
     let shown = match first.as_deref() {
         None => {
             release::settle_in();
             Shown::Tabs
         }
+        Some("remove") if gemma_start::shows() => Shown::Farewell,
+        Some("remove") => exit(release::part()),
         Some("install") => exit(release::install()),
         Some("follow") => exit(release::followed(words)),
         Some("version") => {
             println!("{}", release::full());
-            return Ok(());
+            return;
         }
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
-        Some("play") => Shown::Act(editor::play(words).unwrap_or_else(|code| exit(code))),
+        Some("play") => match editor::play(words) {
+            Ok(act) => Shown::Act(act),
+            Err(Ended { code: ended, said }) => {
+                code = ended;
+                Shown::Told(said.unwrap_or_else(|| exit(code)))
+            }
+        },
         Some("pack") => exit(editor::pack(words)),
         #[cfg(unix)]
         Some("save") => exit(saver::command()),
@@ -177,8 +193,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 cx.new(|cx| Root::new(view, window, cx))
             },
         );
-        cx.spawn(async move |_| {
-            if let Err(error) = window.await {
+        cx.spawn(async move |_| match window.await {
+            Ok(_) => release::opened(),
+            Err(_) if leaves => exit(depart()),
+            Err(error) => {
                 release::explain(&error);
                 exit(1);
             }
@@ -188,7 +206,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     editor::release();
     release::restart();
-    Ok(())
+    exit(code)
+}
+
+fn depart() -> i32 {
+    let asked = "Remove Gemma? Your projects stay in the Documents folder.";
+    if gemma_start::agreed("Gemma", asked) {
+        release::part()
+    } else {
+        1
+    }
 }
 
 fn typescript_queries() -> String {

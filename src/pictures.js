@@ -20,7 +20,7 @@ export default (memory) => (api) => {
   const steps = 65535;
   const part = n => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: 1500, thread: 10_000, export: 90_000 }, SOON = 100, TRIFLE = 10;
-  const missing = [];
+  const missing = [], asked = new Map();
   let taken = 0, fresh = 0, round = 0, patience = patiences.tick, shades;
 
   function shade(n) {
@@ -64,8 +64,8 @@ export default (memory) => (api) => {
   }
 
   class Seen {
-    constructor(view, error, failed) {
-      Object.assign(this, { view, error, failed });
+    constructor(view, error, failed, unread) {
+      Object.assign(this, { view, error, failed, unread });
     }
   }
 
@@ -431,9 +431,16 @@ export default (memory) => (api) => {
     return room.map(n => Math.max(Math.min(LEAST, n), Math.floor(n / share)));
   }
 
-  function viewOf(handle) {
+  const want = (handle, pixels = false) => asked.set(handle, pixels || !!asked.get(handle));
+
+  function viewOf(handle, pixels) {
     if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
-    const data = buffers.get(handle), view = data instanceof Seen ? data.view : look(handle, ROOM, true);
+    const data = buffers.get(handle);
+    if (data.unread) {
+      want(handle, pixels);
+      return null;
+    }
+    const view = data instanceof Seen ? data.view : look(handle, ROOM, true);
     if (view === undefined) throw trouble("late", () => !!look(handle));
     const error = data instanceof Seen ? data.error : view.error;
     if (error) throw new Retold(error);
@@ -441,12 +448,13 @@ export default (memory) => (api) => {
   }
 
   function glance(handle, format = "rgba8") {
-    const view = viewOf(handle);
+    const view = viewOf(handle, true);
     if (!view) return null;
     formatOf(format);
     const { width, height, format: own, data: samples } = view;
     if (!samples) {
       missing.push(view.number);
+      want(handle, true);
       return null;
     }
     return { width, height, format, data: own === format ? samples.slice() : turn(samples, own, format) };
@@ -455,6 +463,7 @@ export default (memory) => (api) => {
   function faultOf(handle) {
     const data = buffers.get(handle);
     if (!(data instanceof Seen)) return look(handle, ROOM, true)?.error ?? null;
+    if (data.unread) want(handle);
     if (data.error && !data.failed) throw new Retold(data.error);
     return data.error ?? null;
   }
@@ -469,7 +478,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, shrink, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === patiences.tick && goOn(quietly), drawn }), patient(kind) { patience = patiences[kind]; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave: id => rows.delete(id), rows,
   };
 };

@@ -32,7 +32,6 @@ export default {
     list: input(union(vector(), array(any())), null, "The list to take from."),
     index: input(number(), 0, "Which item to take, counted from 0."),
   },
-  all: ["index"],
   outputs: ({ shapes }) => ({ item: output(itemOf(shapes.list), "The item at that index.") }),
   execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {

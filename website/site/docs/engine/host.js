@@ -416,8 +416,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (whole) for (const known of [layouts, told, boards]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const known = instances.length, until = wall() + patience;
       let went = ask("advance", stage, time, limit), frame = framed(stage, ids, whole);
-      while (frame.late && wall() < until) {
-        await stirred(50);
+      for (let rest = 0; frame.late && wall() < until; rest = 50) {
+        await stirred(rest);
         went = { ...ask("advance", stage, time, limit), steps: went.steps };
         const more = framed(stage, ids, false);
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };

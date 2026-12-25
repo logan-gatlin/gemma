@@ -4,7 +4,7 @@ mod pack;
 mod play;
 
 pub use pack::command as pack;
-pub use play::{Act, command as play};
+pub use play::{Act, Ended, command as play, told};
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},

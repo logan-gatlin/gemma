@@ -9,10 +9,10 @@ use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
     env,
-    fs::{self, File},
+    fs::{self, File, TryLockError},
     io::{self, BufRead as _, BufReader},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     thread,
     time::{Duration, Instant},
@@ -21,6 +21,7 @@ use std::{
 const SITE: &str = "https://gemma.logan.md";
 const SYSTEM: &str = "linux-x86_64";
 const KEY: &str = include_str!("key.json");
+const TURN: &str = "turn";
 const LETTER: u64 = 1 << 16;
 const ROOM: u64 = 6;
 const SOON: Duration = Duration::from_secs(20);
@@ -86,15 +87,23 @@ fn opened(letter: &[u8], key: &str, own: &Version) -> Result<Option<(Next, Parce
     Ok((version > *own).then_some((Next { version, name }, parcel)))
 }
 
+fn begin(mut command: Command) -> io::Result<Child> {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        use std::os::unix::process::CommandExt as _;
+        command.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null()).spawn()
+}
+
 fn fetch(url: &str, path: &Path, most: u64, mut watch: impl FnMut() -> bool) -> io::Result<()> {
-    let mut fetch = gemma::bun_command()
-        .args(["-e", include_str!("fetch.js"), url])
-        .arg(path)
-        .arg(most.to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let mut fetch = gemma::bun_command();
+    fetch.args(["-e", include_str!("fetch.js"), url]);
+    fetch.arg(path).arg(most.to_string()).stderr(Stdio::piped());
+    let mut fetch = begin(fetch)?;
     loop {
         if let Some(end) = fetch.try_wait()? {
             if end.success() {
@@ -135,22 +144,22 @@ fn is_whole(path: &Path, parcel: &Parcel) -> bool {
 }
 
 fn unpack(home: &Home, path: &Path, version: &Version) -> io::Result<()> {
-    let work = stage(home.folder())?;
+    let work = stage(&home.loading())?;
     let file = XzReader::new(BufReader::new(File::open(path)?), true);
     tar::Archive::new(file).unpack(&work)?;
     let folder = fs::read_dir(&work)?
         .next()
         .ok_or(io::ErrorKind::InvalidData)??;
-    home.take(&folder.path().join("program"), version)
+    let program = folder.path().join("program");
+    home.write_down(&program);
+    let _lock = home.lock()?;
+    home.take(&program, version)
 }
 
-fn works(home: &Home, version: &Version) -> io::Result<bool> {
-    let mut trial = Command::new(home.program(version))
-        .arg("kinds")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+fn works(program: &Path) -> io::Result<bool> {
+    let mut trial = Command::new(program);
+    trial.arg("kinds").stderr(Stdio::null());
+    let mut trial = begin(trial)?;
     let late = Instant::now() + TRIAL;
     while Instant::now() < late {
         if let Some(end) = trial.try_wait()? {
@@ -175,11 +184,6 @@ fn room(folder: &Path) -> Option<u64> {
     }
     #[cfg(not(target_os = "linux"))]
     None
-}
-
-enum Found {
-    Nothing,
-    Ready(Next),
 }
 
 struct Trouble {
@@ -222,78 +226,89 @@ fn wait_for_calm() {
     }
 }
 
-fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<Found, Trouble> {
+fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<Option<Next>, Trouble> {
     tell(News::Looking);
-    let own = own();
     let site = env::var("GEMMA_SITE").unwrap_or_else(|_| SITE.into());
     let letter = tempfile::NamedTempFile::new().map_err(local)?;
-    fetch(
-        &format!("{site}/latest.json"),
-        letter.path(),
-        LETTER,
-        || true,
-    )
-    .map_err(silent)?;
+    let url = format!("{site}/latest.json");
+    fetch(&url, letter.path(), LETTER, || true).map_err(silent)?;
     let letter = fs::read(letter.path()).map_err(local)?;
-    let found = opened(&letter, KEY.trim().trim_matches('"'), &own).map_err(|()| wrong())?;
+    let found = opened(&letter, KEY.trim().trim_matches('"'), &own()).map_err(|()| wrong())?;
     let Some((next, parcel)) = found else {
-        return Ok(Found::Nothing);
+        return Ok(None);
     };
-    let Next { version, name } = &next;
-    let current = home.current();
-    let keep = [&own, current.as_ref().unwrap_or(&own)];
-    if home.refused().as_ref() == Some(version) && !asked {
-        let _lock = home.lock().map_err(local)?;
-        home.tidy(&keep);
-        return Err(unfit(name));
+    let part = home.loading().join(&parcel.sha256);
+    let report = || {
+        tell(part.metadata().map_or(News::Looking, |part| {
+            News::Loading(next.clone(), part.len() as f32 / parcel.size as f32)
+        }));
+    };
+    let url = format!("{site}{}", parcel.file);
+    prepare(home, &next, asked, &report, || {
+        load(home, &url, &next.version, &parcel, &report)
+    })?;
+    Ok(Some(next))
+}
+
+fn prepare(
+    home: &Home,
+    Next { version, name }: &Next,
+    asked: bool,
+    report: &dyn Fn(),
+    load: impl FnOnce() -> Result<(), Trouble>,
+) -> Result<(), Trouble> {
+    fs::create_dir_all(home.loading()).map_err(local)?;
+    let turn = File::create(home.loading().join(TURN)).map_err(local)?;
+    while matches!(turn.try_lock(), Err(TryLockError::WouldBlock)) {
+        report();
+        thread::sleep(TICK);
     }
-    if !home.program(version).exists() {
-        load(home, &site, &next, &parcel, tell)?;
-    }
-    wait_for_calm();
-    let _lock = home.lock().map_err(local)?;
-    if home.program(version).exists() && !home.tried(version).exists() {
-        if !works(home, version).unwrap_or(false) {
-            home.refuse(version).map_err(local)?;
-            home.tidy(&keep);
+    if home.refused().as_ref() == Some(version) {
+        if !asked {
+            let _lock = home.lock().map_err(local)?;
+            home.tidy(None);
             return Err(unfit(name));
         }
-        fs::write(home.tried(version), "").map_err(local)?;
+        home.forgive().map_err(local)?;
     }
-    home.tidy(&[&keep[..], &[version]].concat());
-    Ok(Found::Ready(next))
+    let program = home.program(version);
+    if !program.exists() {
+        load()?;
+    }
+    let held = File::open(&program).map_err(local)?;
+    let _ = held.lock_shared();
+    let tried = home.tried(version).exists() || {
+        wait_for_calm();
+        works(&program).unwrap_or(false)
+    };
+    let _lock = home.lock().map_err(local)?;
+    if !tried {
+        drop(held);
+        home.refuse(version).map_err(local)?;
+        home.tidy(None);
+        return Err(unfit(name));
+    }
+    fs::write(home.tried(version), "").map_err(local)?;
+    home.tidy(Some(version));
+    Ok(())
 }
 
 fn load(
     home: &Home,
-    site: &str,
-    next: &Next,
+    url: &str,
+    version: &Version,
     parcel: &Parcel,
-    tell: &dyn Fn(News),
+    report: &dyn Fn(),
 ) -> Result<(), Trouble> {
     let place = home.loading();
     let part = place.join(&parcel.sha256);
-    fs::create_dir_all(&place).map_err(local)?;
-    let mut open = File::options();
-    let hold = open.append(true).create(true).open(&part).map_err(local)?;
     let have = || part.metadata().map_or(0, |part| part.len());
-    let report = || {
-        let share = have() as f32 / parcel.size as f32;
-        tell(News::Loading(next.clone(), share));
-    };
-    while hold.try_lock().is_err() {
-        report();
-        thread::sleep(TICK);
-    }
-    if home.program(&next.version).exists() {
-        return Ok(());
-    }
     for old in fs::read_dir(&place).map_err(local)?.flatten() {
-        if old.path() != part {
-            let _ = fs::remove_file(old.path());
+        let path = old.path();
+        if path != part && old.file_name() != TURN {
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(path));
         }
     }
-    let url = format!("{site}{}", parcel.file);
     let done = loop {
         if room(&place).is_some_and(|room| room + have() < ROOM * parcel.size) {
             break Err(local(io::ErrorKind::StorageFull.into()));
@@ -306,7 +321,7 @@ fn load(
             report();
             !gemma_shared::performing()
         };
-        match fetch(&url, &part, parcel.size, calm) {
+        match fetch(url, &part, parcel.size, calm) {
             Ok(()) => break Ok(()),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::StorageFull => break Err(local(error)),
@@ -318,8 +333,7 @@ fn load(
             return Err(wrong());
         }
         wait_for_calm();
-        let _lock = home.lock().map_err(local)?;
-        unpack(home, &part, &next.version).map_err(local)
+        unpack(home, &part, version).map_err(local)
     });
     let _ = fs::remove_file(&part);
     done
@@ -346,6 +360,13 @@ fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
     step_back();
     let tell = |news_: News| drop(news.unbounded_send(news_));
     let (mut ready, mut calm) = (None::<Next>, true);
+    let gone = |ready: &mut Option<Next>| {
+        let gone = ready.take_if(|next| !home.program(&next.version).exists());
+        if gone.is_some() {
+            tell(News::Newest);
+        }
+        gone.is_some()
+    };
     let mut due = Instant::now() + SOON;
     loop {
         let wait = due.saturating_duration_since(Instant::now());
@@ -360,7 +381,9 @@ fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
         if !asked && Instant::now() < due {
-            if let Some(next) = &ready
+            if gone(&mut ready) {
+                due = Instant::now();
+            } else if let Some(next) = &ready
                 && calm == gemma_shared::performing()
             {
                 calm = !calm;
@@ -374,12 +397,12 @@ fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
             continue;
         }
         let again = match look(home, asked, &tell) {
-            Ok(Found::Nothing) => {
+            Ok(None) => {
                 ready = None;
                 tell(News::Newest);
                 OFTEN
             }
-            Ok(Found::Ready(next)) => {
+            Ok(Some(next)) => {
                 calm = !gemma_shared::performing();
                 ready = Some(next.clone());
                 tell(if calm {
@@ -390,6 +413,7 @@ fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
                 OFTEN
             }
             Err(Trouble { said, again }) => {
+                gone(&mut ready);
                 tell(match (&ready, asked) {
                     (Some(next), false) if calm => News::Ready(next.clone()),
                     (Some(next), false) => News::Later(next.clone()),
@@ -416,6 +440,37 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer as _, SigningKey};
     use serde_json::json;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_refused_version_that_works_when_asked_again_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = Home(folder.path().to_owned());
+        let next = Next {
+            version: Version::new(9, 0, 0),
+            name: "Dacite".into(),
+        };
+        let look = |asked, program: &str| {
+            let load = || {
+                fs::create_dir(home.place(&next.version)).unwrap();
+                symlink(program, home.program(&next.version)).unwrap();
+                Ok(())
+            };
+            prepare(&home, &next, asked, &|| (), load).is_ok()
+        };
+        let looks = [
+            (false, "/bin/false"),
+            (false, "/bin/true"),
+            (true, "/bin/true"),
+            (false, "/bin/false"),
+        ];
+        let offered = looks.map(|(asked, program)| {
+            let offered = look(asked, program);
+            assert_eq!(home.program(&next.version).exists(), offered);
+            offered
+        });
+        assert_eq!(offered, [false, false, true, true]);
+    }
 
     #[test]
     fn only_a_newer_version_signed_for_this_system_is_taken() {

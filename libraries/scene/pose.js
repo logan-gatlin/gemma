@@ -157,7 +157,6 @@ export default {
       items: output(array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)), "The changed items, one by one."),
     };
   },
-  shows: [],
   execute({ inputs, shapes, connected, config }) {
     if (inputs.items === null || lacks(inputs, connected)) return null;
     const { items, drawing } = arrange({ ...inputs, color: colorOf({ inputs, config, connected }) }, isDrawn(shapes.items));

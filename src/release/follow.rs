@@ -1,11 +1,18 @@
 use super::{
-    home::{Home, own},
+    home::{FRESH, Home, own},
+    name,
+    needs::{Note, because},
     update::Next,
 };
+use futures::channel::oneshot;
 use semver::Version;
 use std::{
-    env, io,
-    os::unix::process::CommandExt as _,
+    env,
+    io::{self, Read as _, Write as _},
+    os::{
+        fd::{AsFd as _, OwnedFd},
+        unix::{net::UnixStream, process::CommandExt as _},
+    },
     process::Command,
     sync::{Mutex, Once},
     thread::{sleep, spawn},
@@ -30,7 +37,10 @@ pub fn restart() {
     };
     let version = next.version.to_string();
     let words = ["follow", &version, &next.name];
-    let error = Command::new("/proc/self/exe").args(words).exec();
+    let error = Command::new("/proc/self/exe")
+        .args(words)
+        .env_remove(FRESH)
+        .exec();
     eprintln!("Gemma could not restart: {error}");
 }
 
@@ -50,45 +60,76 @@ pub fn followed(mut words: impl Iterator<Item = String>) -> i32 {
 }
 
 fn starts(home: &Home, version: &Version) -> io::Result<bool> {
+    let (mut news, sign) = UnixStream::pair()?;
+    news.set_read_timeout(Some(PAUSE))?;
     let mut program = Command::new(home.program(version));
-    let program = program.env(BEFORE, own().to_string()).env_remove(BACK);
-    let mut program = program.spawn()?;
+    program.env(BEFORE, "").env_remove(BACK);
+    let mut program = program.stdin(OwnedFd::from(sign)).spawn()?;
     let late = Instant::now() + PATIENCE;
-    while Instant::now() < late {
-        if home.current().as_ref() == Some(version) {
-            return Ok(true);
+    let mut opened = false;
+    while opened || Instant::now() < late {
+        match news.read(&mut [0]) {
+            Ok(1) if opened => return Ok(true),
+            Ok(1) => opened = true,
+            Ok(_) => sleep(PAUSE),
+            Err(_) => {}
         }
         if let Some(end) = program.try_wait()? {
             if end.success() {
-                home.turn_to(version)?;
+                let _ = turn(home, version);
             }
             return Ok(end.success());
         }
-        sleep(PAUSE);
     }
     program.kill()?;
     program.wait()?;
     Ok(false)
 }
 
+fn turn(home: &Home, version: &Version) -> io::Result<()> {
+    let _lock = home.lock()?;
+    home.turn_to(version)
+}
+
+fn sign() {
+    if let Ok(sign) = io::stdin().as_fd().try_clone_to_owned() {
+        let _ = UnixStream::from(sign).write_all(&[1]);
+    }
+}
+
 pub fn continues() -> bool {
     env::var_os(BEFORE).is_some() || env::var_os(BACK).is_some()
 }
 
-pub fn arrived() {
-    static ARRIVED: Once = Once::new();
+pub fn opened() {
     if env::var_os(BEFORE).is_some() {
-        ARRIVED.call_once(|| {
-            spawn(|| {
-                sleep(SURE);
-                let home = Home::here()?;
-                home.turn_to(&own()).ok()?;
-                home.greet().ok()
-            });
-        });
+        sign();
     }
 }
 
-pub fn brought_back() -> Option<String> {
-    env::var(BACK).ok()
+pub fn arrived() -> Option<oneshot::Receiver<Note>> {
+    static ARRIVED: Once = Once::new();
+    env::var_os(BEFORE)?;
+    let mut told = None;
+    ARRIVED.call_once(|| {
+        let (tell, hear) = oneshot::channel();
+        told = Some(hear);
+        spawn(move || {
+            sleep(SURE);
+            sign();
+            let home = Home::here()?;
+            let turned = turn(&home, &own());
+            let _ = home.greet();
+            let trouble = format!("{} runs, but the next start opens the old one", name());
+            tell.send(Note::new("Old one stays", because(&trouble, turned.err()?)))
+                .ok()
+        });
+    });
+    told
+}
+
+pub fn brought_back() -> Option<Note> {
+    let name = env::var(BACK).ok()?;
+    let said = format!("{} is back.", super::name());
+    Some(Note::new(format!("{name} did not start"), said))
 }

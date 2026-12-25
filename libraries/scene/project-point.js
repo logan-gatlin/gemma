@@ -144,7 +144,6 @@ export default {
     depth: output(number(), "How far it is from the camera."),
     visible: output(boolean(), "Whether the camera sees it."),
   },
-  all: ["place", "visible"],
   execute({ inputs, connected }) {
     const { camera } = inputs, point = positionOf(inputs.place), mapped = connected.includes("depthMap");
     if (camera === null || point === null) return null;

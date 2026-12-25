@@ -77,8 +77,6 @@ export default {
   config: { square: 100 },
   view: ["square"],
   validate: { square: squareRule },
-  shows: [],
-  all: ["transform"],
   execute({ inputs: { path, progress } }) {
     if (path === null) return null;
     const { place, length } = survey(path, progress);

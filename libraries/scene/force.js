@@ -51,7 +51,6 @@ export default {
   inputs: ({ config }) => program(config.source).ports,
   outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
   labels: ({ config }) => ({ title: program(config.source).title }),
-  shows: [],
   execute({ config: { source }, inputs }) {
     const made = program(source);
     if (made.fault) throw made.fault;

@@ -70,9 +70,8 @@ const NODES: &[(&str, &str)] = &[
     ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
         execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
-        all: ['x', 'y'], display: ({ ports, outputs, allOutputs, item }) => [ui.field(gp.text(ports.x.value + ' to ' + outputs.y +
+        display: ({ ports, outputs, allOutputs, item }) => [ui.field(gp.text(ports.x.value + ' to ' + outputs.y +
             ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + allOutputs.y[i]).join(' ')))]"),
-    ("shy", "inputs: { x: number() }, display: ({ ports }) => [ui.field(gp.text(ports.x.all.join()))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
     ("before", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
@@ -851,7 +850,7 @@ fn a_connected_node_receives_every_item_that_changed() {
 fn a_card_shows_one_item_and_can_read_them_all() {
     let mut lab = Lab::new(
         json!({
-            "in": ["numbers", [1, 2, 3]], "face": "face", "shy": "shy", "alone": ["face", {}],
+            "in": ["numbers", [1, 2, 3]], "face": "face", "alone": ["face", {}],
             "none": ["numbers", null], "bare": "face",
             "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face",
             "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face", "sum": "sum",
@@ -860,7 +859,6 @@ fn a_card_shows_one_item_and_can_read_them_all() {
             "more.out > wide.x",
             "in.out > face.x",
             "none.out > bare.x",
-            "in.out > shy.x",
             "in.out > sum.list",
             "rows.out > deep.x",
         ],
@@ -895,11 +893,6 @@ fn a_card_shows_one_item_and_can_read_them_all() {
         assert_eq!(card["item"], item);
         assert!(card["widgets"].to_string().contains(text), "{card}");
     }
-    let error = card(&[0], "shy")["error"].to_string();
-    assert!(
-        error.contains("to read every item of x, add it to the list"),
-        "{error}"
-    );
     assert_eq!(card(&[0], "in")["counts"], json!([{}, {"out": 3}]));
     assert_eq!(card(&[0], "sum")["counts"], json!([{"list": 3}, {}]));
 }

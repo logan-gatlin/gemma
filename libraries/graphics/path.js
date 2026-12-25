@@ -85,7 +85,6 @@ export default {
     bends: array(choice(...shapes)), handles: array(union(vector(4), literal(null))),
     selected: integer({ min: 0 }), ends: choice("Open", "Closed"), square: squareRule,
   },
-  shows: [],
   execute({ inputs: { points }, config }) {
     if (!points) return null;
     const { points: known, own } = present(points, config);

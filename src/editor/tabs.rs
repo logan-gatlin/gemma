@@ -259,8 +259,12 @@ impl Tabs {
             self.show(&editor, window, cx);
         }
         self.tell(cx);
-        if !editor.read(cx).starting() {
-            release::arrived();
+        if !editor.read(cx).starting()
+            && let Some(trouble) = release::arrived()
+        {
+            self.offer.update(cx, |_, cx| {
+                Offer::note(async { trouble.await.into_iter().collect() }, cx);
+            });
         }
         let mut editors = self.open.iter().filter_map(|tab| tab.editor.as_ref());
         if self.home.is_none() && editors.all(|editor| !editor.read(cx).starting()) {

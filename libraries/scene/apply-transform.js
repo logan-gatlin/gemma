@@ -37,7 +37,6 @@ export default {
     const unique = [...new Set(through.flatMap(depth => depth === 3 || !connected.includes("point") ? depth : lengths(shapes.point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(vector)) : vector(unique[0]), "What it becomes.") };
   },
-  all: ["point", "result"],
   execute({ inputs: { transform: through, point }, config: { kind, to }, connected }) {
     point = operand({ point, through, wired: connected.includes("point") });
     return { result: convert({ through, point, kind, to }) };

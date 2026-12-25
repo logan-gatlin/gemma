@@ -4,7 +4,7 @@ export default (api) => {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, Retold, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
     reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
-    pictures, items, Simulation, tidy, sameValue, bulk, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
+    pictures, items, Simulation, tidy, sameValue, bulk, definitions, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
   let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits, grabbed;
@@ -83,8 +83,15 @@ export default (api) => {
   const inPieces = item => written.has(item) || item !== null && typeof item === "object" && !(item.length > 1024) &&
     pictures.find(item) >= PIECE && Object.values(item).some(inPieces);
 
-  const reads = (shows, port) => shows === true || shows.includes(port);
-  const UNREAD = "shows of this node leaves out this port, so its display gets the size only";
+  const UNREAD = "unread", learned = new WeakMap(), nothing = new Set(), everything = { has: () => true, size: -1 };
+  const wantsOf = (step, whole) => whole ? everything : learned.get(definitions.get(step?.kind)) ?? nothing;
+
+  function learn(asked) {
+    for (const [id, names] of asked) {
+      const kind = definitions.get(graph.live.plan.get(id)?.kind);
+      if (kind) learned.set(kind, new Set([...learned.get(kind) ?? [], ...names]));
+    }
+  }
 
   function mediaData(bytes, value, read, words) {
     if (value === null) return [null, words ? null : bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read))), words ? read : undefined];
@@ -99,8 +106,8 @@ export default (api) => {
     }
     const samples = data => Object.fromEntries(Object.entries(columnsOf(data)).map(([k,v]) => [k,bytes(v)]));
     const data = buffers.get(value);
+    if (!read) return [value, null, UNREAD];
     if (data instanceof Undrawn) {
-      if (!read) return [value, null, UNREAD];
       try {
         return [value, samples(data.read())];
       } catch (error) {
@@ -178,46 +185,46 @@ export default (api) => {
     if (probe.on) probe.add("preview", id, start);
   }
 
-  function wantedIn(id, step, { inputs, value, all }, facts, room) {
-    const wanted = [], seen = new Set(), { shows } = step.def;
+  function wantedIn(id, wants, { inputs, value, all }, facts, room) {
+    const wanted = [], seen = new Set();
     const add = (path, room) => handle => {
       if (!handle.texture || seen.has(handle)) return;
       seen.add(handle);
       wanted.push([path + wanted.length, handle, room]);
     };
-    for (const ports of [inputs, value]) for (const port in ports) if (reads(shows, port))
-      pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", room));
-    for (const ports of [all?.inputs, all?.outputs]) for (const port in ports) if (reads(shows, port))
-      pictures.find(ports[port], add("all " + port + ".", pictures.roomFor(ports[port].length, room)));
+    for (const [side, ports, every] of [["inputs.", inputs, all?.inputs], ["outputs.", value, all?.outputs]]) {
+      for (const port in ports) if (wants.has(side + port)) pictures.find(ports === value ? cardTexture(id, ports[port]) : ports[port], add(port + ".", room));
+      for (const port in every) if (wants.has(side + port)) pictures.find(every[port], add("all " + port + ".", pictures.roomFor(every[port].length, room)));
+    }
     let count = 0;
     pictures.find(facts, ({ texture }) => { if (texture) count++; });
     pictures.find(facts, add("facts ", pictures.roomFor(count, room)));
     return wanted;
   }
 
-  function drawPictures(visible, picks, wait, rooms) {
+  function drawPictures(visible, picks, whole, rooms, asked) {
+    learn(asked);
     const { samples, previews = samples, observed = previews } = graph.live.state;
     items.pick(picks);
     pictures.sweep();
     const count = visible.filter(id => graph.live.plan.get(id)?.def.preview).length;
     each(visible, id => {
-      const step = graph.live.plan.get(id), shows = step?.def.shows, looks = !!step?.def.preview;
-      const sample = seen(step, observed.get(id)), old = sent.rows.get(id);
-      if (!sample || !shows?.length && shows !== true && !looks) return;
-      const known = old?.shows === shows ? old : null, report = reportOf(step, sample);
-      if (looks && (!sample.error || step.spread.length)) lookAt(step, sample, report, { wait, count });
+      const step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, observed.get(id), wants), old = sent.rows.get(id);
+      if (!sample) return;
+      const known = old?.wants === wants.size ? old : null, report = reportOf(step, sample);
+      if (step.def.preview && (!sample.error || step.spread.length)) lookAt(step, sample, report, { wait: whole, count });
       const preview = lookOf(step, sample)?.made ?? null;
       const room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
       if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && known.report === report && known.preview === preview) return;
-      pictures.follow(id, wantedIn(id, step, sample, [report, preview], room), wait, room);
-      for (const [ports, before] of [[sample.inputs, known?.inputs], [sample.value, known?.value]])
-        for (const port in ports) if (ports[port] !== before?.[port] && reads(shows, port)) pictures.find(ports[port], mold);
+      pictures.follow(id, wantedIn(id, wants, sample, [report, preview], room), whole, room);
+      for (const [side, ports, before] of [["inputs.", sample.inputs, known?.inputs], ["outputs.", sample.value, known?.value]])
+        for (const port in ports) if (ports[port] !== before?.[port] && wants.has(side + port)) pictures.find(ports[port], mold);
     });
     pictures.flush();
     tidy(graph.live, graph.live.state);
   }
 
-  function previewSnapshot({visible, now, inspect, layout, picks, fresh, last}) {
+  function previewSnapshot({visible, now, inspect, layout, picks, fresh, last, whole}) {
     items.pick(picks);
     if (fresh) {
       sent.rows.clear();
@@ -272,14 +279,14 @@ export default (api) => {
     };
     let late = false, ports = new Set();
     for (const id of now) {
-      const old = sent.rows.get(id), step = graph.live.plan.get(id), sample = seen(step, samples.get(id));
+      const old = sent.rows.get(id), step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, samples.get(id), wants);
       const inputs = sample?.inputs ?? null, value = sample?.value ?? null, points = sample?.tracePoints;
       const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
-      const shows = step?.def.shows, looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
+      const looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
       const error = step ? complaintOf(step, sample) : null, waits = !!(sample?.passing?.trouble || look?.waits);
       late ||= pictures.late(id) || !!look?.late || !!step && verdictsOf(step).some(({ verdict }) => verdict === "late") || busy && !step.storage && !step.def.background && !sample.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
-          old.delayWindow === delayWindow && old.points === points && old.shows === shows && old.busy === busy &&
+          old.delayWindow === delayWindow && old.points === points && old.wants === wants.size && old.busy === busy &&
           old.report === report && old.preview === preview && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
         Object.assign(old, { inputs, value, all });
@@ -289,10 +296,12 @@ export default (api) => {
       ports = new Set(groups.flatMap(group => Object.values(group ?? {})));
       const plain = pictures.isLight(report) && pictures.isLight(preview) && ports.values().every(pictures.isLight);
       const lent = (part, ...how) => lend(part, numbers, () => how);
-      let read = shows;
+      let read, pixels;
       const text = JSON.stringify(parts, plain ? undefined : function (key, item) {
-        if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) read = reads(shows, key);
-        else if (this === parts) read = item === report || item === preview;
+        if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) {
+          const name = (this === inputs || this === all?.inputs ? "inputs." : "outputs.") + key;
+          [read, pixels] = [wants.has(name), wants.has(name + " pixels")];
+        } else if (this === parts && (item === report || item === preview)) [read, pixels] = [true, wants.has((item === report ? "report" : "preview") + " pixels")];
         if (this === value && read) item = cardTexture(id, item);
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
         item = lists.solid(item);
@@ -311,11 +320,10 @@ export default (api) => {
           if (!inPieces(item)) return "\0" + lendWhole(item, numbers);
         }
         if (!bulk(item)) return item;
-        const data = buffers.get(item), part = item.texture ? read && looks.parts.get(item) || pictures.blank(item, UNREAD)
-          : data instanceof Undrawn && !read ? data : item;
-        return "\0" + lent(part, item.texture ? part : item, read);
+        const part = item.texture ? read ? looks.parts.get(item) ?? pictures.blank(item) : pictures.blank(item, UNREAD) : read ? item : buffers.get(item);
+        return "\0" + lent(part, item.texture ? part : item, read, undefined, pixels);
       }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error, waits]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, shows, busy, item, all, report, preview, error, waits, plain, text, media: [...numbers], looks: looks.list });
+      next.set(id, { inputs, value, points, delayWindow, wants: wants.size, busy, item, all, report, preview, error, waits, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks = [], counts = [];
     const contents = [], owed = new Set();
@@ -323,7 +331,7 @@ export default (api) => {
       const first = blocks.length;
       const data = mediaData(a => blocks.push(a) - 1 - first, ...item);
       if (!data[0]?.texture && data[3]) owed.add(number);
-      counts.push([blocks.length - first, !!data[0]?.texture]);
+      counts.push([blocks.length - first, !!data[0]?.texture && !item[3]]);
       contents.push([number, data]);
     });
     const json = '{"rows":[' + Array.from(next, ([id, row]) =>
@@ -342,7 +350,7 @@ export default (api) => {
     return blocks.length ? { json, blocks } : json;
   }
 
-  const shown = { rows: new Map(), media: new Map(), lists: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0, pass: 0 };
+  const unmet = new Set(), shown = { rows: new Map(), media: new Map(), lists: new Map(), displays: new Map(), parts: new Map(), counts: new Map(), dropped: [], serial: 0, pass: 0 };
 
   function release(used) {
     for (const part of used) {
@@ -509,8 +517,9 @@ export default (api) => {
       shown.dropped = [];
     }
     for (const [number, [handle, data, height, rgba], first] of media) {
-      const bytes = s => blocks[first + s], lacks = path => {
-        if (rgba) throw pictures.card.trouble("late");
+      const bytes = s => blocks[first + s], unread = height === UNREAD, lacks = (path, item) => {
+        if (unread) pictures.want(item);
+        if (rgba || unread) throw pictures.card.trouble("late");
         fail(path, height);
       };
       const floats = s => new Float32Array(bytes(s).buffer);
@@ -519,7 +528,7 @@ export default (api) => {
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, data === null ? { desk: true, read: () => lacks("points") }
+        shown.media.set(number, data === null ? { desk: true, read() { lacks("points", this); } }
           : height ? settleAll(deserialize(bytes(data)), lentPart) : new Float64Array(bytes(data).buffer));
         continue;
       }
@@ -531,8 +540,8 @@ export default (api) => {
         }
         const view = data && { width, height: high, format, number, data: samples };
         handle.resourceId = -number;
-        buffers.set(handle, new pictures.Seen(view, height, rgba));
-      } else buffers.set(handle, data === null ? new Undrawn(() => lacks("mesh"), 0)
+        buffers.set(handle, new pictures.Seen(view, unread ? null : height, rgba, unread));
+      } else buffers.set(handle, data === null ? new Undrawn(() => lacks("mesh", handle), 0)
         : handle.mesh ? Object.fromEntries(Object.entries(data).map(([k,v]) => [k,floats(v)])) : floats(data));
       shown.media.set(number, freezeTree(handle));
     }
@@ -560,8 +569,8 @@ export default (api) => {
     const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, tick)), tick);
     const staged = new Map(), painted = [];
     const now = clocks.wall();
-    let animate = false, transitioning = false, settling = false;
-    const pass = ++shown.pass, number = data => {
+    let animate = false, transitioning = false, settling = false, waits = false;
+    const asks = [], pass = ++shown.pass, number = data => {
       const content = data instanceof Print ? data : JSON.stringify(data);
       let number = shown.parts.get(content) ?? staged.get(content);
       if (number === undefined) staged.set(content, number = ++shown.serial);
@@ -580,8 +589,13 @@ export default (api) => {
       }
       const start = probe.on ? probe.now() : 0;
       const frame = { now, moving: false, still: motion === false, ...old?.step.kind === step.kind && { tracks: old.tracks, view: old.view, beside: asked && old.beside } };
-      const lacking = pictures.missing.length, display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked);
-      if (pictures.missing.length > lacking || frame.late && old) {
+      const lacking = pictures.missing.length;
+      pictures.asked.clear();
+      unmet.clear();
+      const display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked), names = asksOf(id, cache), unread = names.some(name => !name.endsWith(" pixels"));
+      if (names.length) asks.push([id, names]);
+      waits ||= unread;
+      if (unread || pictures.missing.length > lacking || frame.late && old) {
         step.layout = undefined;
         return;
       }
@@ -628,7 +642,7 @@ export default (api) => {
     }
     const { dropped } = shown;
     shown.dropped = [];
-    const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) +
+    const json = '{"displays":{' + changed.join() + '},"parts":[' + parts.join() + '],"prints":' + JSON.stringify(prints) + ',"dropped":' + JSON.stringify(dropped) + ',"missing":' + JSON.stringify([...new Set(pictures.missing.splice(0))]) + ',"asks":' + JSON.stringify(asks) + ',"waits":' + waits +
       ',"animate":' + animate + ',"transitioning":' + transitioning + ',"settling":' + settling + ',"awake":' + showsClock() + "}";
     return contents.length ? { json, blocks: contents } : json;
   }
@@ -641,6 +655,19 @@ export default (api) => {
       frame.moving ||= motionFrame.moving;
       motionFrame = frame;
     }
+  }
+
+  function asksOf(id, cache) {
+    const names = new Set(unmet), { inputs, value, all, report, preview } = cache ?? {}, { asked } = pictures;
+    const search = (name, part) => pictures.find(part ?? null, handle => {
+      if (asked.has(handle)) names.add(name);
+      if (asked.get(handle)) names.add(name + " pixels");
+    });
+    for (const [side, ports, every] of asked.size ? [["inputs.", inputs, all?.inputs], ["outputs.", value, all?.outputs]] : []) {
+      for (const key in ports) search(side + key, [ports[key], every?.[key]]);
+    }
+    if (asked.size) search("report", report), search("preview", preview);
+    return [...names];
   }
 
   const unknown = new Proxy({}, { get(_, key) { if (typeof key === "string") fail("display", "unknown output " + key); } });
@@ -656,13 +683,13 @@ export default (api) => {
     const display = step.def.display ?? (context => toolkit.defaultDisplay(context, key => ruleFor(step.def, key, step.variadic)?.kind ?? step.wants[key], sentence));
     const busy = cache?.busy ?? works(step, cache);
     const facts = {
-      busy, item: cache?.all?.at ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
+      busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
       windows: { monitors: windows?.monitors ?? [], open: windows?.open[step.id] ?? null }, pulled, opened,
     };
     const panel = opened === null ? undefined : { name: opened };
     const input = name => cache?.inputs[name] ?? null;
     const result = (name) => cache?.value?.[name] ?? null;
-    const whole = (side, name) => cache?.all ? cache.all[side][name] ?? [] : [side === "inputs" ? input(name) : result(name)];
+    const whole = (side, name) => cache?.all?.[side][name] ?? (cache?.item ? [] : [side === "inputs" ? input(name) : result(name)]);
     const { displayTimeout } = step;
     if (displayTimeout) {
       displayTimeout.cache ??= cache;
@@ -694,7 +721,7 @@ export default (api) => {
           return value?.texture ? cardTexture(step.id, value) : hand(step.outputs[key], value);
         };
         const everyItem = (side, key) => {
-          if (!step.def.all.includes(key)) fail("display", `to read every item of ${key}, add it to the list "all" of the node`);
+          if (cache?.item && !cache.all?.[side][key]) unmet.add(`${side}.${key} all`);
           const value = whole(side, key);
           wholes.push([side, key, value]);
           return lists.lend(value);
@@ -944,7 +971,6 @@ export default (api) => {
       const data = { driven, counts };
       const read = ({ kind, key }) => {
         const value = kind === "input" ? input(key) : result(key);
-        if (value?.texture && !reads(step.def.shows, key)) return wireValue(value);
         return lists.isPacked(value) && value.length > 12 ? plural(value.length, "item") : lists.open(value);
       };
       const shape = ({ kind, key }) => (kind === "input" ? shapes : outputs)[key];

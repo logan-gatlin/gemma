@@ -3,6 +3,7 @@ use super::{
         Act,
         finger::{Finger, Touched},
         motion,
+        worker::told,
     },
     art::{Art, picture},
     bar::{Lies, cell, piece},
@@ -17,6 +18,7 @@ use std::{collections::BTreeMap, fs::File, process::exit};
 pub struct Front {
     editor: Entity<Editor>,
     name: SharedString,
+    failed: Option<Entity<Told>>,
     screens: BTreeMap<String, String>,
     shown: bool,
     began: bool,
@@ -82,6 +84,7 @@ impl Front {
         let mut front = Self {
             editor,
             name,
+            failed: None,
             screens: BTreeMap::new(),
             shown: false,
             began: false,
@@ -95,10 +98,15 @@ impl Front {
     }
 
     fn follow(&mut self, editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.failed.is_some() {
+            return;
+        }
         let front = editor.read(cx);
         if let Some(error) = &front.worker.workspace_error {
-            gemma_start::say(&self.name, error);
-            exit(1);
+            let said = told(&self.name, error).unwrap_or_else(|| exit(1));
+            self.failed = Some(cx.new(|cx| Told::new(said, window, cx)));
+            window.resize(Told::SIZE);
+            return cx.notify();
         }
         let (screens, loaded) = (front.screens(), front.worker.loaded());
         if screens != self.screens {
@@ -185,6 +193,10 @@ impl Touched for Front {
 
 impl Render for Front {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let front = div().relative().size_full();
+        if let Some(failed) = &self.failed {
+            return front.child(failed.clone());
+        }
         let bar = window.is_bare() || !self.screens.is_empty();
         if std::mem::replace(&mut self.bar, bar) != bar && !window.is_maximized() {
             let mut extent = window.viewport_size();
@@ -194,9 +206,7 @@ impl Render for Front {
         let head = if bar { BAR } else { 0. };
         headed(bar, cx);
         self.editor.update(cx, |editor, _| editor.slab.below(head));
-        div()
-            .relative()
-            .size_full()
+        front
             .child(Self::fingers(cx))
             .child(self.editor.clone())
             .when(bar, |s| s.child(under_bar()).child(self.row(window, cx)))

@@ -18,7 +18,6 @@ export default {
     width: input(number(), 200, "How long each side of the ground is."),
     height: input(number(), 160, "How high the top is."),
   },
-  shows: [],
   outputs: { mesh: output(mesh(attributes), "The pyramid.") },
   execute({ inputs: { width, height } }) {
     if (width === null || height === null) return null;

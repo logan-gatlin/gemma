@@ -34,7 +34,6 @@ export default {
     zoom: input(number(), 0, "How far it grows while it smears."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
-  shows: ["image"],
   execute({ inputs: { image, position, spin, zoom } }) {
     if ([image, position, spin, zoom].includes(null)) return null;
     const { width, height } = image.texture, angle = spin / degrees, grown = log(1 + max(0, zoom));

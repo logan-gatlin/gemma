@@ -3,7 +3,7 @@ mod say;
 mod show;
 
 pub use pack::{Cargo, Piece, pack};
-pub use say::{agreed, say};
+pub use say::{agreed, say, shows};
 pub use show::Show;
 
 const CHUNK: usize = 8 << 20;

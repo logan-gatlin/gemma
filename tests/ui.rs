@@ -1,4 +1,4 @@
-use crate::{common, hand::Hand, shown::look};
+use crate::{common, hand::Hand, patience::until, shown::look};
 use gemma::{Engine, Graph, embedded_ui};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -20,6 +20,17 @@ fn figure(widget: &Value) -> [&str; 3] {
 
 fn single(kind: &str) -> Graph {
     serde_json::from_value(json!({"nodes":[{"id":"n","kind":kind}]})).unwrap()
+}
+
+fn arrived(
+    live: &mut gemma::LiveGraph,
+    presenter: &mut gemma::Presenter,
+    ids: &[String],
+) -> gemma::PreviewFrame {
+    until(|| {
+        let frame = live.prepare_frame(ids, None, false, None)(presenter).unwrap();
+        if frame.late { Err("late") } else { Ok(frame) }
+    })
 }
 
 #[tokio::test]
@@ -533,38 +544,6 @@ async fn isolated_previews_preserve_media() {
 }
 
 #[tokio::test]
-async fn a_face_that_read_the_last_picture_gets_the_next_one_at_once() {
-    let mut engine = editor();
-    let source = r#"
-        let runs = 0;
-        export default {
-            config: { red: 0 }, outputs: { image: texture() },
-            execute: ({ config: { red } }) => ({ image: createTexture({ width: 1, height: 1 }, [red, 0, 0, 255]) }),
-            display({ outputs }) {
-                runs++;
-                return [ui.field(gp.text(glance(outputs.image)?.data[0] + " in run " + runs))];
-            },
-        }"#;
-    engine.register("n", source).await.unwrap();
-    let graph = |red: u32| -> Graph {
-        serde_json::from_value(json!({"nodes":[{"id":"n","kind":"n","config":{"red":red}}]}))
-            .unwrap()
-    };
-    let mut live = engine.live(&graph(0)).unwrap();
-    let mut presenter = gemma::Presenter::default();
-    for (red, run) in [(1, 2), (2, 3), (3, 4)] {
-        live.update(&graph(red)).unwrap();
-        live.step().unwrap();
-        let frame = live.prepare_frame(&["n".into()], None, false, None)(&mut presenter).unwrap();
-        let shown = frame.displays["n"].get();
-        assert!(
-            shown.contains(&format!("\"{red} in run {run}\"")),
-            "{shown}"
-        );
-    }
-}
-
-#[tokio::test]
 async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
     let mut engine = editor();
     let source = r#"
@@ -621,9 +600,12 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         }
         assert!(live.settle(Duration::from_secs(30)).unwrap());
         live.step().unwrap();
-        let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter);
-        assert_eq!(frame.is_err(), stop == "display", "{seed}");
-        let Ok(frame) = frame else { continue };
+        if stop == "display" {
+            let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter);
+            assert!(frame.is_err());
+            continue;
+        }
+        let frame = arrived(&mut live, &mut presenter, &ids);
         assert!(frame.errors.is_empty(), "{seed}: {:?}", frame.errors);
         for (id, seed) in [("a", seed), ("b", seed + 50)] {
             let shown = frame.displays[id].get();
@@ -646,15 +628,17 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
         })) }),
     }"#;
     engine.register("source", source).await.unwrap();
-    let hint = "gets the size only";
-    for (kind, shows) in [("reads", ""), ("declines", "shows: [],")] {
+    for (kind, read) in [
+        ("reads", "glance(image).data.join()"),
+        ("sizes", "image.texture.width"),
+    ] {
         let card = format!(
-            r#"export default {{ {shows}
+            r#"export default {{
                 inputs: {{ list: array(texture(), 3) }},
                 display({{ ports }}) {{
                     const look = image => {{
-                        try {{ return glance(image).data.join(); }}
-                        catch (error) {{ return ["torn", "{hint}"].find(text => String(error).includes(text)) ?? "?"; }}
+                        try {{ return {read}; }}
+                        catch (error) {{ return String(error).includes("torn") ? "torn" : "?"; }}
                     }};
                     return [ui.field(gp.text((ports.list.value ?? []).map(look).join(" | ")))];
                 }},
@@ -667,7 +651,7 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
             |id: &str| json!({"from":{"node":"s","port":"list"},"to":{"node":id,"port":"list"}});
         serde_json::from_value(json!({
             "nodes":[{"id":"s","kind":"source","config":{"seed":seed}},
-                {"id":"a","kind":"declines"}, {"id":"b","kind":"reads"}, {"id":"c","kind":"declines"}],
+                {"id":"a","kind":"sizes"}, {"id":"b","kind":"reads"}, {"id":"c","kind":"sizes"}],
             "connections":[cable("a"), cable("b"), cable("c")]
         }))
         .unwrap()
@@ -686,13 +670,13 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
         live.update(&graph(seed)).unwrap();
         live.step().unwrap();
         let ids: Vec<_> = visible.chars().map(String::from).collect();
-        let frame = live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &ids);
         for id in &ids {
             let shown = frame.displays[id].get();
             let expected = if id == "b" {
                 format!("{seed},0,7,255 | torn | {seed},2,7,255")
             } else {
-                [hint; 3].join(" | ")
+                "1 | 1 | 1".into()
             };
             assert!(shown.contains(&expected), "{id} at {seed}: {shown}");
         }
@@ -724,7 +708,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
         graph.nodes[0].config.insert("read".into(), json!(read));
         let mut live = engine.live(&graph).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
-        let frame = live.prepare_frame(&["n".into()], None, false, None)(&mut presenter).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &["n".into()]);
         let shown: Value = serde_json::from_str(frame.displays["n"].get()).unwrap();
         assert_eq!(shown["error"], Value::Null, "{shown}");
         let literal = "10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255 0,7,128,255";
@@ -780,8 +764,8 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
     live.advance_to(Duration::ZERO, 1).unwrap();
     let mut presenter = gemma::Presenter::default();
     let mut card = |live: &mut gemma::LiveGraph| {
-        let draw = live.prepare_frame(&["n".into()], None, false, None);
-        draw(&mut presenter).unwrap().displays["n"].get().to_owned()
+        let frame = arrived(live, &mut presenter, &["n".into()]);
+        frame.displays["n"].get().to_owned()
     };
     assert!(card(&mut live).contains("out of ink"));
     live.refresh(&["n".into()]).unwrap();
@@ -790,112 +774,61 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
 }
 
 #[tokio::test]
-async fn a_card_draws_a_waiting_picture_unless_it_never_reads_the_pixels() {
-    let mut engine = editor();
-    let display = r#"display({ config, outputs }) {
-        const image = outputs.image;
-        return [ui.field(gp.text(image.texture.width + " × " + image.texture.height)),
-            ui.field(gp.text(config.read ? glance(image).data.join() : "unread"))];
-    },"#;
-    let declines = format!("shows: [], {display}");
-    for (kind, card) in [("card", display), ("declines", &declines), ("plain", "")] {
+async fn a_face_that_read_something_gets_it_at_once_from_then_on() {
+    let mesh = "mesh({ x: number() })";
+    let picture = "createTexture({ width: 1, height: 1 }, [n, 0, 0, 255])";
+    for (port, given, read) in [
+        ("texture()", picture, "glance(outputs.port)?.data[0]"),
+        (
+            mesh,
+            "createMesh({ x: number() }, { x: [n] })",
+            "readBuffer(outputs.port, 'x')[0]",
+        ),
+    ] {
+        let mut engine = editor();
         let source = format!(
-            r#"globalThis.drawn = 0;
+            "let runs = 0;
             export default {{
-                inputs: {{ read: input(boolean(), true) }}, outputs: {{ image: texture() }}, {card}
-                execute: () => ({{ image: createTexture({{ width: 1, height: 1 }}, () => new Uint8Array([++drawn, 2, 3, 4])) }}),
-            }}"#
+                config: {{ n: 0 }}, outputs: {{ port: {port} }},
+                execute: ({{ config: {{ n }} }}) => ({{ port: {given} }}),
+                display({{ outputs }}) {{ runs++; return [ui.field(gp.text({read} + ' in run ' + runs))]; }},
+            }}"
         );
-        engine.register(kind, source).await.unwrap();
+        engine.register("n", source).await.unwrap();
+        let graph = |n: u32| -> Graph {
+            serde_json::from_value(json!({"nodes":[{"id":"n","kind":"n","config":{"n":n}}]}))
+                .unwrap()
+        };
+        let mut live = engine.live(&graph(0)).unwrap();
+        let mut presenter = gemma::Presenter::default();
+        for (n, run) in [(1, 2), (2, 3), (3, 4)] {
+            live.update(&graph(n)).unwrap();
+            live.step().unwrap();
+            let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+            let shown = frame.displays["n"].get();
+            assert!(shown.contains(&format!("\"{n} in run {run}\"")), "{shown}");
+        }
     }
-    let mut live = engine
-        .live(
-            &serde_json::from_value(json!({"nodes":[
-                {"id":"size","kind":"declines","config":{"read":false}}, {"id":"plain","kind":"plain"},
-                {"id":"card","kind":"card"}, {"id":"reads","kind":"declines"}
-            ]}))
-            .unwrap(),
-        )
-        .unwrap();
-    live.advance_to(Duration::ZERO, 1).unwrap();
-    let mut presenter = gemma::Presenter::default();
-    let mut show = |id: &str| {
-        let preview =
-            live.prepare_preview(&[id.into()], None, false, None)(&mut presenter).unwrap();
-        preview.displays[id].clone()
-    };
-    for (id, text) in [("size", "1 × 1"), ("plain", ""), ("card", "1,2,3,4")] {
-        let shown = show(id);
-        assert_eq!(shown["error"], Value::Null, "{shown}");
-        assert!(shown.to_string().contains(text), "{id}: {shown}");
-    }
-    let reads = show("reads");
-    let hint = "shows of this node leaves out this port, so its display gets the size only";
-    assert!(reads["error"].to_string().contains(hint), "{reads}");
-
-    let source = "export default { shows: true }";
-    let error = editor()
-        .register("odd", source)
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("shows: expected a list of ports"), "{error}");
 }
 
 #[tokio::test]
-async fn a_card_gets_the_waiting_samples_of_the_ports_that_it_names() {
-    let source = r#"globalThis.built = 0;
-        globalThis.late = n => globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => { built++; return { x: [n] }; }, 1);
-        export default {
-            outputs: { mesh: mesh({ x: number() }), pair: array(mesh({ x: number() }), 2) },
-            execute: () => ({ mesh: late(1), pair: [late(2), late(3)] }),
-        }"#;
-    let graph = |later: bool| -> Graph {
-        serde_json::from_value(json!({
-            "nodes":[{"id":"s","kind":"source"},{"id":"n","kind":"card","config":{"later":later}}],
-            "connections":[
-                {"from":{"node":"s","port":"mesh"},"to":{"node":"n","port":"mesh"}},
-                {"from":{"node":"s","port":"pair"},"to":{"node":"n","port":"pair"}}
-            ]
-        }))
-        .unwrap()
-    };
-    let (one, pair) = ("x(ports.mesh.value)", "...ports.pair.value.map(x)");
-    let unlisted = "shows of this node leaves out this port, so its display gets the size only";
-    for (shows, reads, shown, built) in [
-        ("shows: [],", "", "X:", 0),
-        (r#"shows: ["mesh"],"#, one, "X:1", 2),
-        (r#"shows: ["pair"],"#, pair, "X:2,3", 2),
-        ("", pair, "X:2,3", 4),
-        (r#"shows: ["pair"],"#, one, unlisted, 2),
-    ] {
-        let mut engine = editor();
-        engine.register("source", source).await.unwrap();
-        let card = format!(
-            r#"export default {{ {shows}
-                config: {{ later: false }},
-                inputs: {{ mesh: mesh({{ x: number() }}), pair: array(mesh({{ x: number() }}), 2) }},
-                outputs: {{ mesh: mesh({{ x: number() }}), built: number() }},
-                execute: () => ({{ mesh: late(4), built }}),
-                display({{ ports, outputs }}) {{
-                    const x = mesh => readBuffer(mesh, "x")[0];
-                    return [ui.field(gp.text("X:" + [{reads}].join())), ui.field(gp.text(String(outputs.mesh.vertices)))];
-                }},
-            }}"#
-        );
-        engine.register("card", card).await.unwrap();
-        let mut live = engine.live(&graph(false)).unwrap();
-        live.advance_to(Duration::ZERO, 1).unwrap();
-        let mut presenter = gemma::Presenter::default();
-        let preview =
-            live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
-        let display = preview.displays["n"].to_string();
-        assert!(display.contains(shown), "{shows} {reads}: {display}");
-        assert_eq!(shown == unlisted, !preview.displays["n"]["error"].is_null());
-        live.update(&graph(true)).unwrap();
-        live.refresh(&["n".into()]).unwrap();
-        assert_eq!(live.results()["n"]["built"], built, "{shows}");
-    }
+async fn a_mesh_that_no_face_reads_is_not_worked_out() {
+    let mut engine = editor();
+    let source = "export default {
+        outputs: { mesh: mesh({ x: number() }) },
+        execute: () => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => { throw Error('worked out'); }, 7) }),
+        display: ({ outputs }) => [ui.field(gp.text(outputs.mesh.vertices + ' points'))],
+    }";
+    engine.register("n", source).await.unwrap();
+    let mut live = engine.live(&single("n")).unwrap();
+    live.step().unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+    let shown = frame.displays["n"].get();
+    assert!(
+        shown.contains("7 points") && frame.errors.is_empty(),
+        "{shown}"
+    );
 }
 
 #[tokio::test]
@@ -1207,6 +1140,11 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         assert_eq!(actual.shows_clock, faces.contains(&frame), "{frame}");
         assert_eq!(actual.animate || actual.shows_clock, expected.animate);
         assert_eq!(*actual.flowing, expected.flowing);
+        assert_eq!(actual.late, [0, 10].contains(&frame), "{frame}");
+        if actual.late {
+            last = None;
+            continue;
+        }
         assert!(actual.displays.keys().eq(expected.displays.keys()));
         for (id, json) in &actual.displays {
             let mut display = serde_json::from_str(json.get()).unwrap();
@@ -2028,7 +1966,6 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
         ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(tell(), 0, 9, '#ffffff', 9); }))];".into()),
         ("slip", "", "tell(); return [ui.field(gp.text(nothing))];".into()),
         ("own", "", format!("return [ui.field(gp.text(mediaError({own})))];")),
-        ("unread", "shows: [],", "return [ui.field(gp.text(tell()))];".into()),
     ];
     let mut engine = editor();
     engine.register("ink", ink).await.unwrap();
@@ -2078,11 +2015,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
                     None => assert!(!torn && reason.is_null(), "{id}: {reason}"),
                 }
             }
-            for (id, error) in [
-                ("slip", "nothing"),
-                ("own", "own slip"),
-                ("unread", "shows of this node leaves out this port"),
-            ] {
+            for (id, error) in [("slip", "nothing"), ("own", "own slip")] {
                 let found = shown[id]["error"].as_str().unwrap_or_default();
                 assert!(found.contains(error), "{id}: {}", shown[id]);
                 assert_eq!(shown[id]["widgets"], json!([]), "{id}");

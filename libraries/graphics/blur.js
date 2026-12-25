@@ -84,7 +84,6 @@ export default {
   },
   validate: { radius: number() },
   outputs: { image: output(texture(), "The softened picture.") },
-  shows: ["image"],
   execute({ inputs: { image, radius } }) {
     if (!image || radius === null) return null;
     return { image: blur(image, sides(radius)) };

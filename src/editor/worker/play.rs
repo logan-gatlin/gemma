@@ -108,10 +108,23 @@ impl Show {
     }
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, i32> {
+pub struct Ended {
+    pub code: i32,
+    pub said: Option<[String; 2]>,
+}
+
+pub fn told(name: &str, error: &str) -> Option<[String; 2]> {
+    println!("{error}");
+    gemma_start::shows().then(|| [name, error].map(str::to_owned))
+}
+
+pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
     let (Some(file), None) = (words.next(), words.next()) else {
         eprintln!("Usage: gemma play PROJECT");
-        return Err(2);
+        return Err(Ended {
+            code: 2,
+            said: None,
+        });
     };
     remember();
     let mut file = PathBuf::from(file);
@@ -130,9 +143,14 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, i32> {
         Err(error) => Err(error),
     };
     release();
-    let Err((code, error)) = ended else {
-        return Err(0);
-    };
-    gemma_start::say(&name, &error);
-    Err(code)
+    Err(match ended {
+        Ok(()) => Ended {
+            code: 0,
+            said: None,
+        },
+        Err((code, error)) => Ended {
+            code,
+            said: told(&name, &error),
+        },
+    })
 }

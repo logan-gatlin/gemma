@@ -336,11 +336,11 @@ export default (given) => {
 
   const works = (step, sample) => background.busy(step, sample) || !!sample?.passing?.late && !sample.error;
 
-  function seen(step, sample) {
+  function seen(step, sample, wants) {
     if (!sample || !step?.spread.length)
       return step?.def.delay === undefined || !sample ? sample : { ...sample, delayWindow: sample.previous?.state?.window };
     return { ...sample, busy: works(step, sample),
-      ...items.shown(step, sample.inputs, sample.value, sample.previous) };
+      ...items.shown(step, sample.inputs, sample.value, sample.previous, wants) };
   }
 
   function refresh(requested, time) {
@@ -443,7 +443,7 @@ export default (given) => {
         graph.live.plan = new Map();
         forgetRows(graph.live.plan);
         return;
-      case "draw": return drawPictures(arg, config, values, extra);
+      case "draw": return drawPictures(arg, config, values, extra, more);
       case "snapshot": return previewSnapshot(arg);
       case "paintSnapshot": case "paintAhead": return paintSnapshot(arg, config);
       case "live": {

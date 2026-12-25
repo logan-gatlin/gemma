@@ -20,7 +20,6 @@ export default {
     material: input(materialShape, null, "How its surface looks.", { role: "optional" }),
   },
   outputs: { object: output(objectShape, "The object, for Render.") },
-  shows: [],
   execute({ inputs, connected }) {
     const { geometry: given, transform, material } = inputs;
     if (!given || connected.some(key => inputs[key] == null)) return null;

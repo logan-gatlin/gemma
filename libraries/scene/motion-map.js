@@ -69,7 +69,6 @@ export default {
   </svg>`,
   remembers: true,
   everyTick: true,
-  shows: ["motionMap"],
   inputs: {
     camera: input(cameraShape, null, "The camera to look through."),
     objects: input(thingsShape, null, "The objects in the picture."),

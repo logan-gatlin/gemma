@@ -45,7 +45,6 @@ export default {
     amount: input(number(), 10, "How far the edges move outward, in pixels; below 0 they move inward."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  shows: ["image"],
   execute({ inputs: { image, amount } }) {
     if (!image || amount === null) return null;
     return { image: amount ? spread(image, amount) : image };

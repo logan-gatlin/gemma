@@ -133,16 +133,17 @@ impl Bun {
         inspect: Option<&Endpoint>,
         layout: bool,
         playhead: Option<Duration>,
-        wait: bool,
+        whole: bool,
+        asks: Asks,
     ) -> Result<Snapshot, String> {
         let fresh = std::mem::replace(&mut self.samples.lost, true);
         let mut later = std::mem::take(&mut self.later);
         later.retain(|id| !fresh && self.samples.rows.contains_key(id));
         let now: Vec<_> = visible.iter().filter(|id| !later.contains(*id)).collect();
-        self.request(&json!(["draw", now, self.picks, wait, self.rooms]))?;
+        self.request(&json!(["draw", now, self.picks, whole, self.rooms, asks]))?;
         let response = self.request(&json!(["snapshot", {
             "visible": visible, "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
-            "fresh": fresh, "last": self.samples.last,
+            "fresh": fresh, "last": self.samples.last, "whole": whole,
         }]))?;
         let (mut report, blocks): (Report, _) = decode(response)?;
         if report.blocks.iter().map(|(count, _)| count).sum::<usize>() != blocks.len() {
@@ -204,13 +205,15 @@ impl Snapshot {
         Ok((old, new))
     }
 
-    fn frame(&self, shown: &Shown) -> Result<PreviewFrame, String> {
-        let displays = self
+    fn frame(&self, shown: &Shown, waits: bool) -> Result<PreviewFrame, String> {
+        let displays: BTreeMap<_, _> = self
             .rows
             .iter()
-            .map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
-            .collect::<Option<_>>()
-            .ok_or("Incomplete display frame")?;
+            .filter_map(|(id, _)| Some((id.clone(), shown.displays.get(id)?.clone())))
+            .collect();
+        if !waits && displays.len() < self.rows.len() {
+            return Err("Incomplete display frame".into());
+        }
         Ok(PreviewFrame {
             flowing: self.flowing.clone(),
             displays,
@@ -219,7 +222,8 @@ impl Snapshot {
             sample: self.report.sample.clone(),
             errors: self.report.errors.clone(),
             animate: false,
-            late: self.report.late,
+            late: self.report.late || waits,
+            asks: Vec::new(),
             transitioning: false,
             settling: false,
             shows_clock: false,
@@ -241,6 +245,8 @@ impl Snapshot {
     }
 }
 
+pub(crate) type Asks = Vec<(String, Vec<String>)>;
+
 pub struct PreviewFrame {
     pub flowing: Arc<HashSet<Endpoint>>,
     pub displays: BTreeMap<String, Arc<RawValue>>,
@@ -250,6 +256,7 @@ pub struct PreviewFrame {
     pub errors: BTreeMap<String, String>,
     pub animate: bool,
     pub late: bool,
+    pub(crate) asks: Asks,
     pub transitioning: bool,
     pub settling: bool,
     pub shows_clock: bool,
@@ -334,7 +341,6 @@ struct Shown {
     displays: HashMap<String, Arc<RawValue>>,
     parts: Arc<HashMap<u32, Arc<RawValue>>>,
     prints: Arc<HashMap<u32, Arc<Vec<u8>>>>,
-    looks: HashMap<String, HashSet<usize>>,
 }
 
 type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
@@ -367,6 +373,8 @@ struct Painted {
     prints: Vec<(u32, Option<u64>)>,
     dropped: Vec<u32>,
     missing: Vec<u64>,
+    asks: Asks,
+    waits: bool,
     animate: bool,
     awake: bool,
     transitioning: bool,
@@ -410,7 +418,7 @@ impl Presenter {
         ahead: Option<&Ahead>,
     ) -> Result<PreviewFrame, String> {
         if self.runtime.is_none() && snapshot.rows.is_empty() && !whole && ahead.is_none() {
-            return snapshot.frame(&Shown::default());
+            return snapshot.frame(&Shown::default(), false);
         }
         loop {
             self.prepare(snapshot)?;
@@ -501,7 +509,6 @@ impl Presenter {
             if let Some(shown) = &mut self.shown {
                 snapshot.plan.keep(&mut shown.rows);
                 snapshot.plan.keep(&mut shown.displays);
-                snapshot.plan.keep(&mut shown.looks);
             }
         }
         Ok(())
@@ -536,17 +543,10 @@ impl Presenter {
             .flat_map(|(_, row)| &row.media)
             .map(|medium| (medium.number, medium))
             .collect();
-        let looked: HashSet<_> = changed
-            .iter()
-            .flat_map(|(id, row)| {
-                let places = shown.looks.get(id).into_iter().flatten();
-                places.filter_map(|place| Some(row.media.get(*place)?.number))
-            })
-            .collect();
         let mut wanted: Vec<_> = known
             .values()
             .filter(|medium| !held.contains(&medium.number))
-            .map(|medium| (medium, !medium.picture || looked.contains(&medium.number)))
+            .map(|medium| (medium, !medium.picture))
             .collect();
         let steady = Ahead {
             begin: false,
@@ -575,6 +575,7 @@ impl Presenter {
         };
         let bun = self.runtime.as_mut().unwrap();
         let (mut animate, mut transitioning, mut settling) = (false, false, false);
+        let (mut asks, mut waits) = (Vec::new(), false);
         let shows_clock = loop {
             let mut blocks: Vec<&[u8]> = Vec::new();
             for (medium, lent) in wanted {
@@ -596,6 +597,8 @@ impl Presenter {
             animate |= painted.animate;
             transitioning |= painted.transitioning;
             settling |= painted.settling;
+            asks.extend(painted.asks);
+            waits |= painted.waits;
             shown.displays.extend(painted.displays);
             if !painted.parts.is_empty() || !painted.dropped.is_empty() {
                 let parts = Arc::make_mut(&mut shown.parts);
@@ -617,12 +620,6 @@ impl Presenter {
             if painted.missing.is_empty() {
                 break painted.awake;
             }
-            for (id, row) in &snapshot.rows {
-                let media = row.media.iter().enumerate();
-                let missing = media.filter(|(_, m)| painted.missing.contains(&m.number));
-                let places = missing.map(|(place, _)| place);
-                shown.looks.entry(id.clone()).or_default().extend(places);
-            }
             let missing = painted.missing.iter();
             wanted = missing
                 .map(|number| Some((known.get(number)?, true)))
@@ -642,7 +639,8 @@ impl Presenter {
             transitioning,
             settling,
             shows_clock,
-            ..snapshot.frame(&shown)?
+            asks,
+            ..snapshot.frame(&shown, waits)?
         };
         self.shown = (!whole).then_some(shown);
         Ok(frame)

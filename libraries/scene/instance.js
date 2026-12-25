@@ -34,7 +34,6 @@ export default {
   view: ["view"],
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes, connected }) => ({ copies: output(connected.includes("original") ? copiesOf(shapes.original) : drawing(), "All copies together.") }),
-  shows: ["places"],
   execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
   preview({ outputs, config: { held, view }, connected }) {
     const { copies } = connected.length ? outputs : copied(previewBox(), sampleGrid, held);

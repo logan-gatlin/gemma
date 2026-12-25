@@ -64,7 +64,6 @@ export default {
   },
   config: { by: "Words" },
   validate: { by: choice(...Object.keys(kinds)) },
-  shows: [],
   execute({ inputs: { textPieces: elements, ...range }, config: { by } }) {
     if (elements === null || range.first === null || range.count === null) return null;
     const { picked, rest } = split(elements, range, by);

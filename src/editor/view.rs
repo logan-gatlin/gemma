@@ -37,6 +37,7 @@ mod sights;
 mod stash;
 mod strip;
 mod surface;
+mod told;
 mod tone;
 mod wall;
 mod writing;
@@ -83,6 +84,7 @@ use std::{
     time::{Duration, Instant},
 };
 pub(super) use strip::Strip;
+pub use told::Told;
 use writing::AskWriting;
 
 fn written(part: Div, scale: f32) -> Div {

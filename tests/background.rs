@@ -892,24 +892,18 @@ fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
 }
 
 #[test]
-fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
+fn a_busy_card_gets_the_samples_of_its_ports() {
     let port = "const port = { mesh: mesh({ x: number() }) },
         late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";
     let source = format!("{port} export default {{ outputs: port, execute: () => late(5) }}");
-    let unlisted = "shows of this node leaves out this port, so its display gets the size only";
-    for (shows, reads, shown) in [
-        ("['given']", "x(ports.given.value)", ["true:5", "false:5"]),
-        ("['mesh']", "x(outputs.mesh)", ["true:none", "false:6"]),
-        ("['given']", "x(outputs.mesh)", ["true:none", unlisted]),
-        (
-            "[]",
-            "outputs.mesh?.vertices",
-            ["true:undefined", "false:1"],
-        ),
+    for (reads, shown) in [
+        ("x(ports.given.value)", ["true:5", "false:5"]),
+        ("x(outputs.mesh)", ["true:none", "false:6"]),
+        ("outputs.mesh?.vertices", ["true:undefined", "false:1"]),
     ] {
         let lab = Lab::new();
         let job = format!(
-            "{port} export default {{ shows: {shows}, inputs: {{ given: port.mesh }}, outputs: port,
+            "{port} export default {{ inputs: {{ given: port.mesh }}, outputs: port,
                 async execute() {{ await file('go'); return late(6); }},
                 display({{ ports, outputs, busy }}) {{
                     const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
@@ -927,10 +921,7 @@ fn a_busy_card_gets_the_samples_of_the_ports_that_it_names() {
                 .graph
                 .prepare_preview(&["job".into()], None, false, None);
             let display = &draw(&mut presenter).unwrap().displays["job"];
-            assert!(
-                display.to_string().contains(text),
-                "{shows} {reads}: {display}"
-            );
+            assert!(display.to_string().contains(text), "{reads}: {display}");
             assert_eq!(display.get("busy").is_some(), live.busy("job"));
         };
         live.step();
@@ -992,7 +983,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
 fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
     let lab = Lab::new();
     let node = "let made = 0;
-        export default { everyTick: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() }, shows: [],
+        export default { everyTick: true, config: { side: 'left' }, view: ['side'], outputs: { n: number() },
             execute({ tick, report }) { report(tick % 2 ? 'odd' : 'even'); return { n: tick }; },
             preview({ outputs: { n }, config: { side }, report }) {
                 if (n === 3) throw 'no luck';

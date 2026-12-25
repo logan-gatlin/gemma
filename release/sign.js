@@ -6,7 +6,7 @@ import { archive, name, place, system, version } from "./version.js";
 
 const bytes = readFileSync(`target/shipped/${archive}`), size = bytes.length;
 const sha256 = createHash("sha256").update(bytes).digest("hex");
-const secret = process.env.GEMMA_KEY ?? await $`${process.env.HOME}/.local/bin/op-cached read ${"op://Agents/Gemma release key/credential"}`.quiet().text();
+const secret = await $`${process.env.HOME}/.local/bin/op-cached read ${"op://Agents/Gemma release key/credential"}`.quiet().text();
 const key = createPrivateKey({ key: Buffer.from(secret.trim(), "base64"), format: "der", type: "pkcs8" });
 const own = createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
 if (own !== known) throw new Error("This key does not belong to src/release/key.json");

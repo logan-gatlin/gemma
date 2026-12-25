@@ -85,8 +85,6 @@ The color of the sign, written as `"#ffb45f"`.
 | `lasts` | the port that says how long a film of it is | [Exported films](films.md) |
 | `display` | the face | [The face of a node](faces.md#display) |
 | `preview` | what only the face needs | [The face of a node](faces.md#preview) |
-| `shows` | the ports of which the face shows the pictures | [The face of a node](faces.md#shows) |
-| `all` | the ports of which the face reads the whole list | [The face of a node](faces.md#all) |
 | `actions` | what happens when a hand does something | [Hands](hands.md) |
 
 ## Which fields don't go together

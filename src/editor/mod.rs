@@ -74,8 +74,8 @@ use std::{
     sync::Arc,
 };
 pub use tabs::Tabs;
-pub use view::Front;
-pub use worker::{Act, pack, play};
+pub use view::{Front, Told};
+pub use worker::{Act, Ended, pack, play};
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
 type Pos = Point<Pixels>;

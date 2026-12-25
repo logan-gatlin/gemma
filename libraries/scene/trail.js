@@ -32,7 +32,6 @@ export default {
   </svg>`,
   remembers: true,
   everyTick: true,
-  shows: [],
   inputs: {
     points: input(spotsShape, null, "The moving points to follow."),
     duration: input(number(), 0.5, "How long each piece of the line stays, in seconds."),

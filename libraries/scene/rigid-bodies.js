@@ -31,7 +31,6 @@ export default {
   </svg>`,
   remembers: true,
   everyTick: true,
-  shows: [],
   config: { view: home },
   view: ["view"],
   validate: { view: angles },

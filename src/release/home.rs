@@ -1,4 +1,9 @@
-use super::{VERSION, full, needs};
+use super::{
+    VERSION,
+    follow::brought_back,
+    full,
+    needs::{Note, because, missing},
+};
 use crate::editor::{plain, stage};
 use gemma::SHIPPED;
 use semver::Version;
@@ -11,6 +16,7 @@ use std::{
     process::Command,
     sync::OnceLock,
 };
+use tempfile::TempDir;
 
 const PROGRAM: &str = "gemma";
 const CURRENT: &str = "current";
@@ -18,9 +24,12 @@ const LOCK: &str = ".lock";
 const LOADING: &str = ".loading";
 const REFUSED: &str = ".refused";
 const STAGE: &str = ".gemma-";
+pub const FRESH: &str = "GEMMA_FRESH";
+
+static UNSETTLED: OnceLock<String> = OnceLock::new();
 
 #[derive(Clone)]
-pub struct Home(PathBuf);
+pub struct Home(pub(super) PathBuf);
 
 pub fn own() -> Version {
     VERSION.parse().unwrap()
@@ -81,6 +90,10 @@ impl Home {
         fs::write(self.0.join(REFUSED), version.to_string())
     }
 
+    pub fn forgive(&self) -> io::Result<()> {
+        gone(fs::remove_file(self.0.join(REFUSED)))
+    }
+
     pub fn turn_to(&self, version: &Version) -> io::Result<()> {
         let fresh = self.0.join(format!("{STAGE}{}", std::process::id()));
         let _ = fs::remove_file(&fresh);
@@ -101,10 +114,11 @@ impl Home {
         versions.collect()
     }
 
-    pub fn tidy(&self, keep: &[&Version]) {
+    pub fn tidy(&self, next: Option<&Version>) {
+        let keep = [Some(own()), self.current(), next.cloned()];
         for version in self.versions() {
-            if !keep.contains(&&version) && unlocked(&self.program(&version)) {
-                let _ = self.discard(&self.place(&version));
+            if !keep.contains(&Some(version.clone())) && unlocked(&self.program(&version)) {
+                let _ = self.aside(&self.place(&version));
             }
         }
         for entry in fs::read_dir(&self.0).into_iter().flatten().flatten() {
@@ -115,22 +129,28 @@ impl Home {
         }
     }
 
-    fn discard(&self, folder: &Path) -> io::Result<()> {
-        let gone = stage(&self.0)?;
-        fs::rename(folder, gone.path().join(PROGRAM))
+    fn aside(&self, folder: &Path) -> io::Result<TempDir> {
+        let aside = stage(&self.0)?;
+        fs::rename(folder, aside.path().join(PROGRAM))?;
+        Ok(aside)
     }
 
-    pub fn take(&self, folder: &Path, version: &Version) -> io::Result<()> {
+    pub fn write_down(&self, folder: &Path) {
         #[cfg(target_os = "linux")]
         if let Ok(whole) = File::open(folder) {
             use std::os::fd::AsRawFd as _;
             unsafe { libc::syncfs(whole.as_raw_fd()) };
         }
+    }
+
+    pub fn take(&self, folder: &Path, version: &Version) -> io::Result<()> {
         let place = self.place(version);
-        if place.exists() {
-            self.discard(&place)?;
-        }
-        fs::rename(folder, place)
+        let old = place.exists().then(|| self.aside(&place)).transpose()?;
+        fs::rename(folder, &place).inspect_err(|_| {
+            if let Some(old) = &old {
+                let _ = fs::rename(old.path().join(PROGRAM), &place);
+            }
+        })
     }
 
     fn opens(&self) -> String {
@@ -142,6 +162,35 @@ impl Home {
             Ok(link) => link.starts_with(&self.0),
             Err(_) => fs::read_to_string(path).is_ok_and(|text| text.contains(&menu_line(self))),
         }
+    }
+
+    fn leave(&self) -> io::Result<bool> {
+        let lock = self.lock()?;
+        let versions = self.versions();
+        let mut programs = versions.iter().map(|version| self.program(version));
+        if programs.any(|program| program.exists() && !unlocked(&program)) {
+            return Ok(false);
+        }
+        for path in signs().into_iter().flatten() {
+            if self.is_ours(&path) || path.extension().is_some_and(|kind| kind == "svg") {
+                gone(fs::remove_file(path))?;
+            }
+        }
+        for folder in [dirs::cache_dir(), dirs::state_dir()] {
+            let folder = folder.map(|folder| folder.join("gemma"));
+            folder.map_or(Ok(()), |folder| gone(fs::remove_dir_all(folder)))?;
+        }
+        gone(fs::remove_file(self.0.join(CURRENT)))?;
+        for version in versions {
+            fs::remove_dir_all(self.place(&version))?;
+        }
+        self.tidy(None);
+        gone(fs::remove_dir_all(self.loading()))?;
+        self.forgive()?;
+        fs::remove_file(self.0.join(LOCK))?;
+        drop(lock);
+        let _ = fs::remove_dir(&self.0);
+        Ok(true)
     }
 
     pub fn greet(&self) -> io::Result<()> {
@@ -229,10 +278,12 @@ fn bring(again: bool) -> io::Result<Home> {
         if Home::here().is_none() && wanted {
             let fresh = stage(home.folder())?;
             let fresh = fresh.path().join(PROGRAM);
-            copy(&beside()?, &fresh).and_then(|()| home.take(&fresh, &own))?;
+            copy(&beside()?, &fresh)?;
+            home.write_down(&fresh);
+            home.take(&fresh, &own)?;
         }
         home.turn_to(&own)?;
-        home.tidy(&[&own]);
+        home.tidy(None);
     }
     home.greet()?;
     Ok(home)
@@ -242,44 +293,44 @@ pub fn settle_in() {
     if !SHIPPED || Home::here().is_some() {
         return;
     }
-    match bring(false) {
-        Ok(home) => {
-            let missing = needs::missing();
-            if !missing.is_empty() {
-                needs::say(&missing.join("\n\n"));
-            }
-            let error = Command::new(home.opens()).exec();
-            say_trouble(error);
-        }
-        Err(error) => say_trouble(error),
-    }
+    let error = match bring(false) {
+        Ok(home) => Command::new(home.opens()).env(FRESH, "").exec(),
+        Err(error) => error,
+    };
+    let _ = UNSETTLED.set(uninstalled(error));
 }
 
-fn say_trouble(error: io::Error) {
-    needs::say(&format!(
-        "Gemma could not be installed. {}.",
-        plain(error).to_string().trim_end_matches('.')
-    ));
+fn uninstalled(error: io::Error) -> String {
+    because("Gemma could not be installed", error)
+}
+
+pub fn notes() -> Vec<Note> {
+    let unsettled = UNSETTLED.get().map(|said| Note::new("Not installed", said));
+    let fresh = env::var_os(FRESH).is_some();
+    let missing = if fresh { missing() } else { vec![] };
+    let notes = [brought_back(), unsettled].into_iter().flatten();
+    notes.chain(missing).collect()
 }
 
 pub fn install() -> i32 {
     if !SHIPPED {
-        needs::say("Only a finished Gemma can be installed.");
+        eprintln!("Only a finished Gemma can be installed.");
         return 1;
     }
     let home = match bring(true) {
         Ok(home) => home,
         Err(error) => {
-            say_trouble(error);
+            eprintln!("{}", uninstalled(error));
             return 1;
         }
     };
     let version = home.current().unwrap_or_else(own);
-    let mut told = vec![format!("{} is installed. It is in the menu.", full())];
-    if version != own() {
-        told[0] = format!("Gemma {version} is installed already. It is newer than {VERSION}.");
-    }
-    told.extend(needs::missing());
+    let mut told = vec![if version == own() {
+        format!("{} is installed. It is in the menu.", full())
+    } else {
+        format!("Gemma {version} is installed already. It is newer than {VERSION}.")
+    }];
+    told.extend(missing().iter().map(Note::to_string));
     let [_, _, link] = signs().unwrap();
     let link = link.display().to_string();
     let link =
@@ -290,7 +341,7 @@ pub fn install() -> i32 {
     told.push(format!(
         "To remove it, right-click it in the menu, or run {link} remove"
     ));
-    needs::say(&told.join("\n\n"));
+    println!("{}", told.join("\n\n"));
     0
 }
 
@@ -299,48 +350,38 @@ pub fn licenses() -> Option<PathBuf> {
     folder.is_dir().then_some(folder)
 }
 
-pub fn remove() -> i32 {
-    let done = Home::usual().and_then(|home| {
-        let versions = home.versions();
-        let mut programs = versions.iter().map(|version| home.program(version));
-        if programs.any(|program| program.exists() && !unlocked(&program)) {
-            needs::say("Gemma is open. Close it first.");
-            return Ok(false);
-        }
-        if !needs::agreed("Remove Gemma? Your projects stay in the Documents folder.") {
-            return Ok(false);
-        }
-        let lock = home.lock()?;
-        for path in signs().into_iter().flatten() {
-            if home.is_ours(&path) || path.extension().is_some_and(|kind| kind == "svg") {
-                fs::remove_file(path)?;
-            }
-        }
-        for folder in [dirs::cache_dir(), dirs::state_dir()] {
-            let folder = folder.map(|folder| folder.join("gemma"));
-            folder.map_or(Ok(()), |folder| gone(fs::remove_dir_all(folder)))?;
-        }
-        gone(fs::remove_file(home.folder().join(CURRENT)))?;
-        for version in versions {
-            fs::remove_dir_all(home.place(&version))?;
-        }
-        home.tidy(&[]);
-        gone(fs::remove_dir_all(home.loading()))?;
-        gone(fs::remove_file(home.folder().join(REFUSED)))?;
-        fs::remove_file(home.folder().join(LOCK))?;
-        drop(lock);
-        let _ = fs::remove_dir(home.folder());
-        Ok(true)
-    });
-    match done {
-        Ok(true) => needs::say("Gemma is removed. Your projects are still there."),
-        Ok(false) => return 1,
-        Err(error) => {
-            needs::say(&format!("Gemma could not be removed. {}", plain(error)));
-            return 1;
+pub enum Removal {
+    Done,
+    Open,
+    Failed(String),
+}
+
+impl Removal {
+    pub fn said(&self) -> [&str; 2] {
+        match self {
+            Self::Done => ["Gemma is removed", "Your projects are still there."],
+            Self::Open => ["Gemma is open", "Close it first."],
+            Self::Failed(why) => ["Gemma could not be removed", why],
         }
     }
-    0
+}
+
+pub fn remove() -> Removal {
+    match Home::usual().and_then(|home| home.leave()) {
+        Ok(true) => Removal::Done,
+        Ok(false) => Removal::Open,
+        Err(error) => {
+            let error = plain(error).to_string();
+            Removal::Failed(format!("{}.", error.trim_end_matches('.')))
+        }
+    }
+}
+
+pub fn part() -> i32 {
+    let removal = remove();
+    let [head, note] = removal.said();
+    gemma_start::say("Gemma", &format!("{head}. {note}"));
+    i32::from(!matches!(removal, Removal::Done))
 }
 
 fn gone(done: io::Result<()>) -> io::Result<()> {

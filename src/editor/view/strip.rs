@@ -176,8 +176,8 @@ impl Editor {
             ))
         };
         let outdated = || {
-            let title = "Gemma has a new version";
-            let notice = || Notice::new("Restart Gemma", title, "It runs after a restart.");
+            let title = "Gemma's code has changed";
+            let notice = || Notice::new("Restart Gemma", title, "The change runs after a restart.");
             self.worker.snapshot.outdated.then(notice)
         };
         let notice = self.worker.code_trouble().or_else(outdated);
@@ -295,12 +295,7 @@ impl Editor {
         let close = cross(INK, cx, |this: &mut Self, _, _| {
             this.fold_strip();
         });
-        let head = row()
-            .items_start()
-            .gap(px(8.))
-            .child(headline(it.title).flex_1().min_w_0())
-            .child(close.mr(px(-6.)));
-        let panel = panel(308.).child(head).child(said(it.reason));
+        let panel = notice(it.title, it.reason, close);
         Some(panel.when(!cures.is_empty(), |s| s.child(buttons().children(cures))))
     }
 }

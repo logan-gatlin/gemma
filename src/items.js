@@ -490,24 +490,24 @@ export default (api) => {
     [{ values: inputs, path: [], node }]);
   }
 
-  function everything(step, inputs, value, item, node) {
+  function everything(step, inputs, value, item, node, wants) {
+    const names = side => Object.keys(step[side === "inputs" ? "wants" : side]).filter(name => wants.has(`${side}.${name} all`)), [taken, given] = [names("inputs"), names("outputs")];
+    if (!taken.length && !given.length) return;
     const all = { at: item[0][0], inputs: {}, outputs: {} }, [ports, inner] = step.spread;
     const each = inner
       ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values, path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     const mild = (name, list) => step.unsure.has(name) && step.parts.has(name)
       ? gather(Array.from({ length: list.length }, (_, i) => mend(step, name, at(list, i)))) : list;
-    for (const name of step.def.all) {
-      if (Object.hasOwn(inputs, name)) all.inputs[name] = each ? mild(name, gather(each.map(({ values }) => values[name])))
+    for (const name of taken) all.inputs[name] = each ? mild(name, gather(each.map(({ values }) => values[name])))
         : ports.includes(name) && inputs[name] ? mild(name, inputs[name])
         : gather(new Array(item[0][1]).fill(inputs[name]));
-      if (value && Object.hasOwn(value, name)) all.outputs[name] = step.def.connect ? [value[name]]
+    for (const name of given) all.outputs[name] = !value ? [] : step.def.connect ? [value[name]]
         : each ? gather(each.map(({ path }) => path.reduce(at, value[name]))) : value[name] ?? [];
-    }
     return all;
   }
 
-  function shown(step, inputs, value, node) {
+  function shown(step, inputs, value, node, wants) {
     const item = [], whole = [inputs, value], root = node;
     let values = inputs;
     step.spread.forEach((ports, depth) => {
@@ -520,7 +520,7 @@ export default (api) => {
       node = node?.state?.items?.[i];
     });
     for (const name of step.parts) values[name] = mend(step, name, values[name]);
-    const all = step.def.all.length ? everything(step, ...whole, item, root) : undefined;
+    const all = wants && everything(step, ...whole, item, root, wants);
     return { inputs: Object.freeze(values), value, item, all, delayWindow: node?.state?.window };
   }
 

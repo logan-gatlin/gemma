@@ -19,7 +19,6 @@ export default {
   accent: "#ff9d5c",
   inputs: { warmth: input(number(), 0.5, "How warm the color is, from 0 to 1.") },
   outputs: { color: output(color(3), "The color for that warmth.") },
-  all: ["color"],
   execute({ inputs: { warmth } }) {
     if (warmth === null) return null;
     return { color: cold.map((from, i) => from + (warm[i] - from) * warmth) };

@@ -16,7 +16,6 @@ export default {
     tolerance: input(number(), 0.1, "How different two pixels may be and still mix, from 0 to 1."),
   },
   outputs: { image: output(texture(), "The smoothed picture.") },
-  shows: ["image"],
   execute({ inputs: { image, radius, tolerance } }) {
     if ([image, radius, tolerance].includes(null)) return null;
     return { image: surface(image, radius, Math.max(0.02, Math.min(1, tolerance))) };
