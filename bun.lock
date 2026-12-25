@@ -88,6 +88,7 @@
       "name": "@gemma/scene",
       "version": "0.1.0",
       "dependencies": {
+        "@dimforge/rapier3d-simd-compat": "0.21.0",
         "draco3dgltf": "1.5.9",
         "meshoptimizer": "1.3.0",
       },
@@ -125,6 +126,8 @@
   },
   "trustedDependencies": [],
   "packages": {
+    "@dimforge/rapier3d-simd-compat": ["@dimforge/rapier3d-simd-compat@0.21.0", "", {}, "sha512-o30irwGVP/Q8CYxZBBtftMqhq/kUY2nGv4ml5xNkblpDD5IViybzxo3XtuNnq1C5RJgeGagLgBFRJBMrt2ydLw=="],
+
     "@gemma/basics": ["@gemma/basics@workspace:libraries/basics"],
 
     "@gemma/core": ["@gemma/core@workspace:libraries/core"],

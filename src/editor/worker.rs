@@ -1401,12 +1401,11 @@ fn serve(
             } else if setting {
                 structural_layout = false;
                 let target = clock.target(at);
-                let tick = clock.progress.tick;
                 if let Err(error) = clock.advance(&mut doc.live, target) {
                     clock.fault(error);
                 }
-                if clock.progress.tick == tick {
-                    flipped.add(tick, flips);
+                if clock.progress.steps == 0 {
+                    flipped.add(clock.progress.tick, flips);
                 }
                 evaluate_plan = false;
             }
@@ -3414,8 +3413,10 @@ mod tests {
                 "count",
                 r#"export default {
                     stateful: true, inputs: { on: boolean() }, outputs: { n: number() },
-                    execute: ({ inputs, previous }) => ({ n: (previous?.outputs.n ?? 0)
-                        + (inputs.on && !previous?.inputs.on ? 1 : 0) }),
+                    execute({ inputs, previous, rest }) {
+                        rest();
+                        return { n: (previous?.outputs.n ?? 0) + (inputs.on && !previous?.inputs.on ? 1 : 0) };
+                    },
                     display: [ui.readout(ui.output("n"))],
                 }"#,
             ),
@@ -3485,6 +3486,22 @@ mod tests {
         let mut desk = counting_taps().await;
         for hz in [20, 100, 120, 1000] {
             assert_eq!(tapped(&mut desk, hz, false, 6).await, 6, "{hz} Hz");
+        }
+        let (_, worker, events) = &mut desk;
+        let ids = ["b".to_owned(), "c".to_owned()];
+        for n in 1..=3 {
+            while worker.status.active {
+                drain(worker, events, &ids).await;
+            }
+            let before = reading(worker, "c");
+            worker.set_field("b", "pressed", true.into());
+            worker.release_button("b", "pressed");
+            drain(worker, events, &ids).await;
+            assert_eq!(
+                reading(worker, "c"),
+                before + 1.,
+                "tap {n} on a graph at rest"
+            );
         }
         assert_eq!(tapped(&mut desk, 100, true, 6).await, 0);
         assert!(tapped(&mut desk, 1, false, 20).await < 20);

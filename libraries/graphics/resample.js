@@ -1,6 +1,8 @@
 import { clamp } from "@gemma/core";
 import { pass } from "./pass.js";
 
+const { ceil, log2, max, min } = Math;
+
 export const widest = 8192;
 export const pixels = size => size && (size.texture ? [size.texture.width, size.texture.height] : size.map(n => clamp(Math.round(n), 1, widest)));
 
@@ -83,3 +85,22 @@ const tapsOf = i => `fn taps${i || ""}(place: vec2f, reach: vec2f) -> vec4f {
   return clamp(sum / total, least, most);
 }
 `;
+
+export const scaled = (edges, count) => taps(edges, count) + `fn scaled(part: vec2f, slopes: vec2f) -> vec4f {
+  let steps = slopes * vec2f(textureDimensions(image0));
+  switch clamp(i32(ceil(log2(max(max(steps.x, steps.y), 1e-9)))) - 1, 0, ${count - 1}) {
+${Array.from({ length: count }, (_, i) => `    ${i === count - 1 ? "default" : `case ${i}`}: {
+      let size = vec2f(textureDimensions(image${i}));
+      return taps${i || ""}(part * size, clamp(slopes * size, vec2f(1), vec2f(2)));
+    }`).join("\n")}
+  }
+}
+`;
+export function copies(image, steepest) {
+  const made = [image], count = min(8, ceil(log2(max(image.texture.width, image.texture.height))), max(1, ceil(log2(steepest))));
+  while (made.length < count) {
+    const { width, height } = made.at(-1).texture;
+    made.push(resample(made.at(-1), [max(1, ceil(width / 2)), max(1, ceil(height / 2))], { filter: "tent" }));
+  }
+  return made;
+}

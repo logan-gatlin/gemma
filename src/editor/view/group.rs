@@ -225,7 +225,7 @@ impl Editor {
         };
         let lines = [
             self.trouble(&group.id, &issues),
-            self.chosen(data).then(|| rgb(paper::CHOSEN).into()),
+            self.chosen(data).then(|| paper::chosen(scale)),
         ];
         self.shell(cx)
             .child(self.rails(data.layout))
@@ -259,7 +259,7 @@ impl Editor {
                 scale,
                 [
                     self.trouble(data.id, &[]),
-                    self.chosen(data).then(|| rgb(paper::CHOSEN).into()),
+                    self.chosen(data).then(|| paper::chosen(scale)),
                 ],
             ))
             .child(self.spare_row(data, input, slot))

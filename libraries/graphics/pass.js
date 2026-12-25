@@ -38,7 +38,7 @@ const full = `@vertex fn passCorner(@builtin(vertex_index) i: u32) -> @builtin(p
 
 const whole = value => `vec4f(${value}.rgb, saturate(${value}.a))`;
 
-function program(code, fields, count, initialize = "", more = {}) {
+function program(code, fields, count, initialize = "", more = {}, net = null) {
   const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];
   return `${code}
 ${light.wgsl}
@@ -46,10 +46,10 @@ struct PassSettings { ${fields} }
 @group(0) @binding(0) var<uniform> settings: PassSettings;
 @group(0) @binding(1) var smoothly: sampler;
 ${Array.from({ length: count }, (_, i) => `@group(0) @binding(${i + 2}) var image${i}: texture_2d<f32>;`).join("\n")}
-${full}
+${net ?? full}
 struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
-@fragment fn passPixel(@builtin(position) at: vec4f) -> PassAnswer {
-  ${initialize}let passed = draw(at.xy);
+@fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
+  ${initialize}let passed = draw(at.xy${net ? ", part" : ""});
   return PassAnswer(${[whole("passed"), ...also.map(({ value }) => value)].join(", ")});
 }`;
 }
@@ -489,14 +489,14 @@ function leveled(level) {
 export const levelsOf = leveled("brightnessOf(c)");
 export const paintedOf = leveled("displayRGB(vec3f(brightnessOf(c) / max(c.a, 1e-5))).r * c.a");
 
-export function shaderOf({ code, settings = {}, images = [], initialize = "", implicitImages = images.length, also = {} }) {
+export function shaderOf({ code, settings = {}, images = [], initialize = "", implicitImages = images.length, also = {}, net }) {
   const { fields, numbers } = pack(settings);
-  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, initialize, also), numbers };
+  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, implicitImages, initialize, also, net), numbers };
 }
 
-export function passes({ width, height, lists = [], ...options }) {
+export function passes({ width, height, lists = [], corners = 3, ...options }) {
   const { images = [], also = {} } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
-  return outputs(width, height, { ...shaderOf(options), buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
+  return outputs(width, height, { ...shaderOf(options), corners, buffers: lists }, images.slice(), [], { image: "rgba16f", ...Object.fromEntries(formats) });
 }
 
 let asked;

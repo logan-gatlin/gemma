@@ -5,11 +5,11 @@ import { solidScreen } from "./copies-screen.js";
 import { numbersOf } from "./moved.js";
 import { angles, home, lookAround, orbit } from "./orbit.js";
 import { placesOf, spot, spots, whole } from "./places.js";
-import { frameOf, height, portrait } from "./portrait.js";
+import { calmed, frameOf, height, portrait } from "./portrait.js";
 import { boxFrom, moved, program, pushed, reached } from "./pushes.js";
 import { forceShape } from "./shapes.js";
 
-const { cos, exp, floor, hypot, max, min, PI, sin, sqrt } = Math;
+const { cos, floor, hypot, max, min, PI, sin, sqrt } = Math;
 const wide = 254, most = 1_000_000;
 const looks = { rotation: [0, 0, 0], scale: [1, 1, 1], color: [0, 0, 0, 0], opacity: [1] };
 const origin = placesOf([[0, 0, 0]]);
@@ -84,11 +84,6 @@ function looksOf(living, gone, at, places, count) {
   }
   return columns;
 }
-
-const calmed = (box, last, seconds) => !last ? box : box.map(([low, high], k) => {
-  const [least, highest] = last[k], share = 1 - exp(-seconds);
-  return [min(low, least + (low - least) * share), max(high, highest + (high - highest) * share)];
-});
 
 function advance({ living, reach, frame, step, ...old }, { places, forces, ...inputs }, seconds) {
   const time = old.time + seconds, able = places?.length && Object.values(inputs).every(value => value !== null);

@@ -1,4 +1,5 @@
 use super::library::blend;
+use std::f32::consts::PI;
 
 pub(super) const RED: u32 = 0xff5638;
 pub(super) const ORANGE: u32 = 0xff932e;
@@ -29,4 +30,76 @@ pub(super) fn ink(color: u32) -> u32 {
 pub(super) fn quiet(color: u32) -> u32 {
     let light = if ink(color) == CREAM { 0.5 } else { 0. };
     blend(SHADE, blend(color, CREAM, light), 0.75)
+}
+
+pub(super) const HEART: f32 = 47.;
+const HAIR: f32 = 1.6;
+const ROOT: f32 = 24.;
+
+pub(super) struct Cut {
+    pub tip: f32,
+    pub word: f32,
+    side: f32,
+    bend: f32,
+    broad: f32,
+}
+
+const fn cut(tip: f32, word: f32, [side, bend, broad]: [f32; 3]) -> Cut {
+    Cut {
+        tip,
+        word,
+        side,
+        bend,
+        broad,
+    }
+}
+
+const CUTS: [Cut; 7] = [
+    cut(142., 92., [48., 42., 72.]),
+    cut(144., 94., [70., 46., 72.]),
+    cut(146., 95., [88., 38., 64.]),
+    cut(150., 97., [98., 32., 56.]),
+    cut(154., 101., [106., 28., 50.]),
+    cut(162., 108., [114., 26., 43.]),
+    cut(170., 115., [122., 24., 37.]),
+];
+
+pub(super) fn share(petals: usize) -> f32 {
+    PI / petals.max(2) as f32
+}
+
+impl Cut {
+    pub fn of(petals: usize) -> &'static Self {
+        &CUTS[petals.clamp(2, 8) - 2]
+    }
+
+    pub fn petal(&self, petals: usize, rim: f32) -> Vec<[f32; 2]> {
+        const STEPS: usize = 20;
+        let (sin, cos) = share(petals).sin_cos();
+        let side = |far: f32| [far * cos + HAIR * sin, far * sin - HAIR * cos];
+        let (from, over) = (side(self.side), side(self.side + self.bend));
+        let curve = (0..=STEPS).map(|n| {
+            let t = n as f32 / STEPS as f32;
+            let u = 1. - t;
+            [0, 1].map(|i| {
+                let end = [self.tip, 0.][i];
+                let high = [self.tip, self.broad][i];
+                u * u * (u * from[i] + 3. * t * over[i]) + t * t * (3. * u * high + t * end)
+            })
+        });
+        let half: Vec<_> = [side(ROOT)].into_iter().chain(curve).collect();
+        let back = half.iter().rev().skip(1).map(|[x, y]| [*x, -y]);
+        let edge: Vec<_> = half.iter().copied().chain(back).collect();
+        if rim == 0. {
+            return edge;
+        }
+        let last = edge.len() - 1;
+        let out = (0..=last).map(|n| {
+            let (a, b) = (edge[n.saturating_sub(1)], edge[(n + 1).min(last)]);
+            let (x, y) = (b[0] - a[0], b[1] - a[1]);
+            let far = x.hypot(y).max(0.01);
+            [edge[n][0] - rim * y / far, edge[n][1] + rim * x / far]
+        });
+        out.collect()
+    }
 }

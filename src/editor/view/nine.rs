@@ -1,10 +1,10 @@
 use super::{
     art::Art,
-    flower::{Drawn, HUB, MIDDLE, Nine, Stem, TIP, aim, extent},
+    flower::{Drawn, Form, HUB, Nine, Stem, toward},
     menu::{Choice, Choices, Item, printed},
     palette::{
-        CREAM, DROP_DARK, GREEN, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD, VIOLET, WORD,
-        YELLOW,
+        CREAM, DROP_DARK, GREEN, HEART, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD, VIOLET,
+        WORD, YELLOW,
     },
     plant::Level,
     popup::Face,
@@ -20,7 +20,7 @@ const BLIND: Duration = Duration::from_millis(250);
 pub(super) const TAP: Duration = Duration::from_millis(180);
 const PAUSE: Duration = Duration::from_millis(260);
 const EDGE_ROOM: f32 = 34.;
-const FAR: f32 = TIP + 60.;
+const BEYOND: f32 = 60.;
 const ORDER: [usize; 8] = [1, 5, 7, 3, 2, 8, 6, 0];
 const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
@@ -41,7 +41,7 @@ struct Fold {
 }
 
 fn settled(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
-    let whole = extent(nine).dilate(px(MARGIN));
+    let whole = Form::of(nine).extent().dilate(px(MARGIN));
     let along = |at: Pixels, low: Pixels, high: Pixels, room: Pixels| at.min(room - high).max(-low);
     let top = px(BAR);
     let (low, high) = (whole.origin, whole.bottom_right());
@@ -55,16 +55,26 @@ pub(super) fn step(nine: &Nine, from: Option<usize>, key: &str) -> Option<usize>
     let Some(from) = from else {
         return [HUB].into_iter().chain(ORDER).find(|at| able(nine, *at));
     };
-    let (x, y) = (from % 3, from / 3);
-    let way = |far: usize| match key {
-        "left" => x.checked_sub(far).map(|x| (x, y)),
-        "right" => Some((x + far, y)).filter(|at| at.0 < 3),
-        "up" => y.checked_sub(far).map(|y| (x, y)),
-        _ => Some((x, y + far)).filter(|at| at.1 < 3),
+    let form = Form::of(nine);
+    let place = |seat: usize| match seat {
+        HUB => Pos::default(),
+        _ => toward(form.way(seat), 1.),
     };
-    let ways = [1, 2].into_iter().filter_map(way);
-    let mut found = ways.map(|(x, y)| 3 * y + x).filter(|at| able(nine, *at));
-    found.next().or(Some(from))
+    let to = match key {
+        "left" => pos(-1., 0.),
+        "right" => pos(1., 0.),
+        "up" => pos(0., -1.),
+        _ => pos(0., 1.),
+    };
+    let seats = (0..9).filter(|at| *at != from && able(nine, *at));
+    let near = seats.filter_map(|at| {
+        let way = place(at) - place(from);
+        let along = f32::from(way.x * f32::from(to.x) + way.y * f32::from(to.y));
+        let far = way.magnitude() as f32;
+        (along > 0.3 * far).then(|| (far.powi(3) / along.powi(2), at))
+    });
+    let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
+    near.map(|(_, at)| at).or(Some(from))
 }
 
 pub(super) fn able(nine: &Nine, at: usize) -> bool {
@@ -97,6 +107,18 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Option<(Art, u32
         let color = COLORS[at];
         nine[at] = Some(Choice { color, ..choice });
     }
+    let ring = Form::of(&nine).seats;
+    for (n, seat) in ring.iter().enumerate() {
+        let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
+        let before = ring[(n + ring.len() - 1) % ring.len()];
+        if before != *seat && color(before) == color(*seat) {
+            let free = COLORS
+                .into_iter()
+                .find(|free| (0..9).all(|at| color(at) != Some(*free)));
+            let choice = nine[*seat].as_mut().expect("a petal");
+            choice.color = free.unwrap_or(choice.color);
+        }
+    }
     nine
 }
 
@@ -107,7 +129,7 @@ impl Editor {
             let choice = nine[label.seat].as_ref().expect("a petal");
             let hub = label.seat == HUB;
             let long =
-                choice.short().is_none() && choice.text.split(' ').any(|word| word.len() > 10);
+                choice.short().is_some() || choice.text.split(' ').any(|word| word.len() > 10);
             let wide = if long { 82. } else { 70. };
             let small = if hub || long { SMALL_WORD } else { WORD };
             let lines = if choice.side.is_some() || hub { 1 } else { 2 };
@@ -139,7 +161,11 @@ impl Editor {
                 .font_family(fonts::TITLE)
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgb(label.ink))
-                .child(word(choice.short().unwrap_or(choice.text.clone())).line_clamp(lines))
+                .child(
+                    word(choice.short().unwrap_or(choice.text.clone()))
+                        .line_clamp(lines)
+                        .pb(px(3.)),
+                )
                 .children(side);
             div()
                 .absolute()
@@ -230,8 +256,14 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let nine = self.nine(self.choices()?, cx);
+        let choices = self.choices()?;
+        let nine = self.nine(choices, cx);
+        let form = |level: &Level| Form::of(&self.nine_of(choices, level, cx));
+        let forms: Vec<_> = choices.levels().map(form).collect();
         let choices = self.choices_mut()?;
+        for (level, form) in choices.levels_mut().zip(forms) {
+            level.bloom.form = form;
+        }
         choices.center = settled(&nine, choices.wish, view);
         let (mark, center, moved) = (choices.mark, choices.center, choices.moved);
         let lit = mark.filter(|at| able(&nine, *at));
@@ -273,7 +305,7 @@ impl Editor {
             }
         });
         let hint = hint.map(|hint| tip().max_w(px(300.)).text_color(rgb(MUTED)).child(hint));
-        let whole = extent(&nine) + center;
+        let whole = Form::of(&nine).extent() + center;
         let beside = self.popup_note(cx).or(hint).map(|beside| {
             let row = row()
                 .absolute()
@@ -328,12 +360,12 @@ impl Editor {
             choices.mark
         } else {
             let blind = held && choices.since.elapsed() < BLIND;
-            let seat = match (blind, held) {
-                (true, _) => aim(at - choices.from, FLICK, f32::INFINITY),
-                (_, true) => aim(at - choices.center, FLICK, f32::INFINITY),
-                _ => aim(at - choices.center, MIDDLE, FAR),
-            };
-            seat.filter(|at| nine[*at].is_some())
+            let form = Form::of(&nine);
+            match (blind, held) {
+                (true, _) => form.aim(at - choices.from, FLICK, f32::INFINITY),
+                (_, true) => form.aim(at - choices.center, FLICK, f32::INFINITY),
+                _ => form.aim(at - choices.center, HEART, form.cut().tip + BEYOND),
+            }
         };
         let leads = |at: &usize| {
             let choice = nine[*at].as_ref();
@@ -532,7 +564,7 @@ mod tests {
         let mut nine = arrange(choices, 0, None);
         let view = size(px(1000.), px(700.));
         assert_eq!(settled(&nine, pos(500., 300.), view), pos(500., 300.));
-        let corner = extent(&nine) + settled(&nine, pos(3., 699.), view);
+        let corner = Form::of(&nine).extent() + settled(&nine, pos(3., 699.), view);
         assert!(corner.left() >= px(MARGIN));
         assert!(corner.bottom() <= view.height - px(MARGIN));
         for (way, seat) in [
@@ -542,14 +574,20 @@ mod tests {
             (pos(-70., 60.), Some(6)),
             (pos(-70., -8.), Some(3)),
         ] {
-            assert_eq!(aim(way, MIDDLE, f32::INFINITY), seat);
+            assert_eq!(Form::of(&nine).aim(way, HEART, f32::INFINITY), seat);
         }
-        assert_eq!(aim(pos(0., -900.), MIDDLE, FAR), None);
+        assert_eq!(Form::of(&nine).aim(pos(0., -900.), HEART, 230.), None);
         nine[4].as_mut().unwrap().able = false;
-        nine[1] = None;
-        assert_eq!(step(&nine, None, "down"), Some(5));
+        assert_eq!(step(&nine, None, "down"), Some(1));
         assert_eq!(step(&nine, Some(3), "right"), Some(5));
-        assert_eq!(step(&nine, Some(7), "up"), Some(7));
-        assert_eq!(step(&nine, Some(0), "left"), Some(0));
+        assert_eq!(step(&nine, Some(7), "up"), Some(1));
+        assert_eq!(step(&nine, Some(0), "left"), Some(3));
+
+        let ends = [3, 7, 5].map(|at| Choice::new(Item::More, "").placed(Art::More, CREAM, at));
+        let nine = arrange(ends.into(), 0, None);
+        let form = Form::of(&nine);
+        assert!(form.way(3).cos() < -0.8 && form.way(5).cos() > 0.8);
+        let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
+        assert!(color(3) != color(7) && color(7) != color(5) && color(5) != color(3));
     }
 }

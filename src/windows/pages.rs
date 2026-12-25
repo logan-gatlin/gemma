@@ -28,6 +28,7 @@ impl Map {
 pub struct Fresh {
     map: Arc<Map>,
     pub at: Option<usize>,
+    pub picture: Option<[f64; 2]>,
 }
 
 impl Drop for Fresh {
@@ -62,10 +63,6 @@ impl Pages {
         }))
     }
 
-    pub fn picture(&self) -> [f64; 2] {
-        [3, 4].map(|at| self.map.cell(at).load(SeqCst).into())
-    }
-
     pub fn ask(&self) {
         self.map.cell(0).store(self.seen, SeqCst);
     }
@@ -82,10 +79,12 @@ impl Pages {
             now = newest.load(SeqCst);
             now != self.seen
         } {}
-        let place = (now & 3) as usize;
+        let place = Some((now & 3) as usize).filter(|place| *place < PLACES);
+        let sizes = |place| [3, 4].map(|at| self.map.cell(at + 2 * place).load(SeqCst).into());
         Some(Fresh {
             map: self.map.clone(),
-            at: (place < PLACES).then_some(HEADER + place * self.size),
+            at: place.map(|place| HEADER + place * self.size),
+            picture: place.map(sizes),
         })
     }
 }
@@ -105,9 +104,13 @@ fn a_page_is_read_once_and_kept_from_the_writer_while_it_is_read() {
     let mut pages = Pages::open(&path, 2, 1).unwrap().unwrap();
     assert!(!path.exists());
     assert!(pages.fresh().is_none());
+    for (at, side) in [(3, 7), (4, 8), (5, 30), (6, 20)] {
+        writer.cell(at).store(side, SeqCst);
+    }
     writer.cell(1).store(4 + 1, SeqCst);
     let first = pages.fresh().unwrap();
     assert_eq!((first.at, pages.row), (Some(HEADER + 256), 256));
+    assert_eq!(first.picture, Some([30., 20.]));
     writer.cell(1).store(8 + 3, SeqCst);
     assert_eq!(writer.cell(2).load(SeqCst), 2);
     assert!(pages.fresh().is_none());

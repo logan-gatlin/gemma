@@ -87,13 +87,15 @@ fn in_hand(card: Div) -> Div {
 type Light = (Flow, Rc<Trail>);
 
 fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item = Div> {
-    const LINE: f32 = 2.5;
+    let far = paper::far(scale);
+    let mix = |near: f32, there: f32| near * scale + (there - near * scale) * far;
+    let (wide, overlap) = (mix(2.5, 3.), mix(1., -1.));
     let lines = colors.into_iter().flatten().enumerate();
     lines.map(move |(place, color)| {
-        let inset = -1.5 - LINE * place as f32;
-        let line = div().absolute().inset(px(inset * scale));
-        instruments::shape(line, inset, scale)
-            .border(px(LINE * scale))
+        let inset = overlap - wide * (place + 1) as f32;
+        let line = div().absolute().inset(px(inset));
+        instruments::shape(line, inset / scale, scale)
+            .border(px(wide))
             .border_color(color)
             .dims(Dim::Glow)
     })
@@ -203,9 +205,9 @@ impl Editor {
                 scale,
                 [
                     self.hauls_to(id)
-                        .then(|| rgb(paper::CHOSEN).into())
+                        .then(|| paper::chosen(scale))
                         .or_else(|| self.trouble(id, &issues)),
-                    (chosen > 0.).then(|| gpui::Hsla::from(rgb(paper::CHOSEN)).opacity(chosen)),
+                    (chosen > 0.).then(|| paper::chosen(scale).opacity(chosen)),
                 ],
             ))
             .children(self.port_labels(data, !preview, false, cx));

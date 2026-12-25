@@ -7,8 +7,12 @@ import { row } from "./recipe.js";
 import { standard } from "./shapes.js";
 import { createCamera } from "./view.js";
 
-const { abs, hypot, max, min, sqrt } = Math, { plus, times } = vectors;
+const { abs, exp, hypot, max, min, sqrt } = Math, { plus, times } = vectors;
 export const width = 320, height = 276;
+export const calmed = (box, last, seconds) => !last ? box : box.map(([low, high], k) => {
+  const [least, highest] = last[k], share = 1 - exp(-seconds);
+  return [min(low, least + (low - least) * share), max(high, highest + (high - highest) * share)];
+});
 const pane = { width, height, rim: 14 }, least = 3, sharp = 2;
 
 export function frameOf(box, eye, { width, height, rim } = pane) {

@@ -211,10 +211,10 @@ fn install(root: &Path, name: &str) -> Project {
             if !shipped.packages.contains_key(name) {
                 let data: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
                 if data["dependencies"][name].is_string() {
-                    let modules = into.join("node_modules");
-                    fs::create_dir_all(&modules).unwrap();
                     let installed = package.dir.join("node_modules").join(name);
-                    symlink(installed.canonicalize().unwrap(), modules.join(name)).unwrap();
+                    let link = into.join("node_modules").join(name);
+                    fs::create_dir_all(link.parent().unwrap()).unwrap();
+                    symlink(installed.canonicalize().unwrap(), link).unwrap();
                 }
                 continue;
             }

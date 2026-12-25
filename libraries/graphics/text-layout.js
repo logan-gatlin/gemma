@@ -2,7 +2,7 @@ import { choice, color, input, instruments, number, string, ui, vector } from "@
 import { board, grip, hairline, paper, picture, pin, pitch, rescale, squareRule, view } from "./board.js";
 import { drawing } from "./drawing.js";
 import { weights } from "./font.js";
-import { rgba } from "./gradient.js";
+import { rgba } from "./stops.js";
 import { path } from "./knots.js";
 import { assemble, cut, groups, pieces, silhouette, tidied, units } from "./pieces.js";
 import { typeset } from "./typeset.js";

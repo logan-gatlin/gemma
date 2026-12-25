@@ -815,3 +815,48 @@ async fn equal_instances_do_not_share_their_faults() {
         assert_eq!(spans(&mut live, other, 0).len(), 3, "beside {busy}");
     }
 }
+
+#[tokio::test]
+async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
+    let mut engine = library("rigid-bodies").await;
+    let balls = r#"import { vector } from "@gemma/core";
+        export default { config: { at: [] }, validate: { at: () => true }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
+        execute: ({ config: { at } }) => ({ balls: at.map(x => ({ position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
+    engine.register("balls", balls).await.unwrap();
+    let scene = |at: &[i32]| {
+        let nodes = json!([{"id":"balls","kind":"balls","config":{"at":at}}, {"id":"rigid","kind":"rigid-bodies"}]);
+        graph(nodes, &[("balls:balls", "rigid:objects")])
+    };
+    let run = |live: &mut LiveGraph, ticks: usize| -> Vec<Value> {
+        let step = |_| {
+            live.step().unwrap();
+            live.refresh(&["rigid".into()]).unwrap();
+            live.results()["rigid"]["places"].clone()
+        };
+        (0..ticks).map(step).collect()
+    };
+    let height = |places: &Value, i: usize| places[i]["position"][1].as_f64().unwrap();
+    let mut live = engine.live(&scene(&[-100, 0, 100])).unwrap();
+    let falling = run(&mut live, 30);
+    for (tick, places) in (0..).zip(&falling) {
+        let parts = f64::from(4 * (2 * tick + 1));
+        let fallen = 980. / 480f64.powi(2) * parts * (parts + 1.) / 2.;
+        assert!(
+            (0..3).all(|i| (height(places, i) + fallen).abs() < 1e-2),
+            "{tick} {places}"
+        );
+    }
+    live.update(&scene(&[-100, 100])).unwrap();
+    let fewer = run(&mut live, 150);
+    assert_eq!(each(&fewer[0], "id"), json!([0, 2]));
+    assert!(height(&fewer[0], 1) < height(&falling[29], 2));
+    let last = &fewer[149];
+    assert!(
+        (0..2).all(|i| (height(last, i) + 180.).abs() < 0.5),
+        "{last}"
+    );
+
+    live.update(&scene(&[-100, 0, 100])).unwrap();
+    live.reset().unwrap();
+    assert_eq!(run(&mut live, 30), falling);
+}

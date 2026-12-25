@@ -166,8 +166,12 @@ fn run(
             && let Some(fresh) = pages.fresh()
         {
             stale = true;
-            let size = fresh.at.map(|_| pages.picture());
-            *link.picture.lock().unwrap_or_else(PoisonError::into_inner) = size;
+            let mut size = link.picture.lock().unwrap_or_else(PoisonError::into_inner);
+            if *size != fresh.picture {
+                *size = fresh.picture;
+                window.request_redraw();
+            }
+            drop(size);
             picture = fresh.at.map(|at| {
                 let texture = texture.get_or_insert_with(|| {
                     device.create_texture(&wgpu::TextureDescriptor {

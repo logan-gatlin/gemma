@@ -1,7 +1,8 @@
 use super::{
     art::Art,
-    flower::{Bloom, HUB, MIDDLE, Nine, Pose, Stem, TIP, toward},
+    flower::{Bloom, Form, HUB, Nine, Pose, Stem, apart, toward, way_of},
     menu::{Choices, Page},
+    palette::{HEART, share},
     *,
 };
 use std::f32::consts::PI;
@@ -39,32 +40,28 @@ fn between(from: Pos, to: Pos) -> f32 {
     (to - from).magnitude() as f32
 }
 
-fn perches(nine: &Nine, center: Pos, seats: &[usize], room: Bounds<Pixels>) -> Vec<Pos> {
-    let origin = Pos::default();
+fn perches(nine: &Nine, center: Pos, ways: &[f32], room: Bounds<Pixels>) -> Vec<Pos> {
+    let form = Form::of(nine);
+    let half = share(form.seats.len()) + 0.01;
     let spread = |way: f32| {
-        let seats = (0..9).filter(|seat| *seat != HUB && nine[*seat].is_some());
-        let near = seats.into_iter().any(|seat| {
-            let petal = toward(origin, seat, 1., 0.);
-            let petal = f32::from(petal.y).atan2(f32::from(petal.x));
-            let apart = (petal - way).rem_euclid(2. * PI);
-            apart.min(2. * PI - apart) < 0.6
-        });
-        if near { TIP } else { MIDDLE }
+        let mut seats = form.seats.iter();
+        match seats.any(|seat| apart(form.way(*seat), way) < half) {
+            true => form.cut().tip,
+            false => HEART,
+        }
     };
     let mut perches: Vec<Pos> = vec![];
-    for seat in seats.iter().rev() {
+    for way in ways.iter().rev() {
         let before = perches.last().copied();
         let root = before.unwrap_or(center);
-        let back = toward(origin, *seat, -1., 0.);
-        let back = f32::from(back.y).atan2(f32::from(back.x));
+        let back = way + PI;
         let at = |bend: &f32| {
             let way = back + bend;
             let far = if before.is_some() { 24. } else { spread(way) };
-            root + pos(way.cos(), way.sin()) * (far + STALK)
+            root + toward(way, far + STALK)
         };
         let fits = |at: &Pos| {
-            let way = *at - center;
-            let way = f32::from(way.y).atan2(f32::from(way.x));
+            let way = way_of(*at - center);
             room.contains(at)
                 && between(center, *at) > spread(way) + BUD
                 && perches.iter().all(|other| between(*other, *at) > NEAR)
@@ -137,7 +134,11 @@ impl Choices {
         let now = Instant::now();
         let over = self.level_at(self.pointer).filter(|_| self.moved);
         let seats = self.seats();
-        let perches = perches(nine, self.center, &seats, room);
+        let ways = self.stem.iter().zip(&seats);
+        let ways: Vec<_> = ways
+            .map(|(level, seat)| level.bloom.form.way(*seat))
+            .collect();
+        let perches = perches(nine, self.center, &ways, room);
         let mut moving =
             self.now
                 .bloom
@@ -164,6 +165,16 @@ impl Choices {
         moving || !self.gone.is_empty()
     }
 
+    pub fn levels(&self) -> impl Iterator<Item = &Level> {
+        let gone = self.gone.iter().map(|(_, level)| level);
+        self.stem.iter().chain([&self.now]).chain(gone)
+    }
+
+    pub fn levels_mut(&mut self) -> impl Iterator<Item = &mut Level> {
+        let gone = self.gone.iter_mut().map(|(_, level)| level);
+        self.stem.iter_mut().chain([&mut self.now]).chain(gone)
+    }
+
     fn on(&self, level: usize) -> Option<&Bloom> {
         let levels = self.stem.iter().chain([&self.now]);
         levels.map(|level| &level.bloom).nth(level)
@@ -188,6 +199,7 @@ mod tests {
     use crate::editor::view::{
         menu::{Choice, Item},
         nine,
+        palette::Cut,
     };
 
     #[test]
@@ -199,19 +211,19 @@ mod tests {
         let room = Bounds::from_corners(pos(40., 80.), pos(1140., 660.));
         let full = nine(8);
         for center in [pos(600., 380.), pos(200., 230.), pos(980., 500.)] {
-            for seat in [0, 1, 2, 3, 5, 6, 7, 8] {
-                let places = perches(&full, center, &[seat, 6], room);
+            for way in (0..8).map(|n| n as f32 * PI / 4.) {
+                let places = perches(&full, center, &[way, 0.75 * PI], room);
                 assert_eq!(places.len(), 2);
                 assert!(between(places[0], places[1]) > NEAR);
                 for place in places {
                     assert!(room.contains(&place));
-                    assert!(between(center, place) > TIP + BUD);
+                    assert!(between(center, place) > Cut::of(8).tip + BUD);
                 }
             }
         }
-        let straight = perches(&full, pos(600., 380.), &[5], room);
-        assert!(between(straight[0], pos(346., 380.)) < 0.1);
-        let close = perches(&nine(1), pos(600., 380.), &[5], room);
+        let straight = perches(&full, pos(600., 380.), &[0.], room);
+        assert!(between(straight[0], pos(352., 380.)) < 0.1);
+        let close = perches(&nine(2), pos(600., 380.), &[0.], room);
         assert!(close[0].x > straight[0].x);
     }
 }

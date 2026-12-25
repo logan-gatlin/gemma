@@ -1,5 +1,5 @@
 import { input, number } from "@gemma/core";
-import { bent, chase, draw, follow, followed, stretch } from "./follow.js";
+import { bent, chase, draw, follow, followed, followedOf, stretch } from "./follow.js";
 
 const settle = Math.log(100);
 const left = (elapsed, time) => time > 0 ? Math.exp(-settle * elapsed / time) : 0;
@@ -13,7 +13,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { value: followed, rise: input(number(), 0.3), fall: input(number(), 0.3) },
-  outputs: { result: number() },
+  outputs: followedOf,
   execute: context => follow(context, ({ gap }, shift) => {
     const { inputs: { rise, fall }, delta } = context, time = gap => gap < 0 ? rise : fall;
     const rest = gap * left(delta, time(gap)) + shift;

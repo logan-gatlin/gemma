@@ -85,6 +85,9 @@
     "open": {"config": {"rotation": -30, "tilt": 15, "center": [50, -25, 100]}, "inputs": {"place": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -100, "in1": 100}}}}
   },
   "smooth": {
+    "color": {"config": {"rise": 0.8, "fall": 0.8}, "inputs": {"value": {"node": "@gemma/graphics#color", "port": "color", "config": {"saturation": 0.8, "brightness": 0.95}, "inputs": {"hue": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}, "b": 200}}}}}, "at": 5.4},
+    "glass": {"config": {"rise": 0.8, "fall": 0.8}, "inputs": {"value": {"node": "@gemma/graphics#color", "port": "color", "config": {"saturation": 0.8, "brightness": 0.95, "alpha": true, "opacity": 0.6}, "inputs": {"hue": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}, "b": 200}}}}}, "at": 5.4},
+    "place": {"config": {"rise": 0.8, "fall": 0.4}, "inputs": {"value": {"node": "@gemma/basics#list", "port": "value", "config": {"kind": "Vector"}, "inputs": {"in0": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}, "in1": 0.4, "in2": {"node": "math", "port": "result", "config": {"op": "Subtract"}, "inputs": {"a": 0.8, "b": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}}}}}}, "at": 5.4},
     "switched": {"config": {"rise": 0.2, "fall": 0.9}, "inputs": {"value": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.2},
     "moving": {"inputs": {"value": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
     "wired": {"config": {"rise": 0}, "inputs": {"value": 0.35, "fall": 12}, "at": 1},
@@ -98,6 +101,7 @@
     "flat": {"config": {"attack": 0, "decay": 0, "sustain": 1, "release": 0}}
   },
   "spring": {
+    "color": {"inputs": {"value": {"node": "@gemma/graphics#color", "port": "color", "config": {"saturation": 0.8, "brightness": 0.95}, "inputs": {"hue": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Round"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}}}, "b": 200}}}}}, "at": 5.4},
     "switched": {"inputs": {"value": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.4}}, "b": 0.5}}}, "at": 5.4},
     "moving": {"config": {"duration": 1.5, "bounce": 0.7}, "inputs": {"value": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "oscillator", "config": {"rate": 0.8}}, "b": 40}}}, "at": 4.3},
     "still": {"config": {"bounce": 0}, "inputs": {"value": 0.35, "duration": 12}, "at": 1},

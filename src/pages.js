@@ -14,9 +14,9 @@ export default (api) => {
   function take(page, image) {
     const { file, size, newest: old } = page, [shown, , read] = new Int32Array(sharing.read({ file, at: 0, size: 12 }).buffer);
     if (shown !== old) return null;
-    if (image) sharing.write({ file, at: 12, size: 8 }, Int32Array.of(image.texture.width, image.texture.height));
     const following = place => 4 * ((old >> 2) % LAST + 1) + place;
     const free = [0, 1, 2].find(n => n !== (old & 3) && n !== read - 1), newest = following(free);
+    if (image) sharing.write({ file, at: 12 + 8 * free, size: 8 }, Int32Array.of(image.texture.width, image.texture.height));
     return {
       place: { file, at: HEAD + free * size, size, last: { at: 4, value: newest } },
       done: () => Object.assign(page, { newest }),

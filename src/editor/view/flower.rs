@@ -1,21 +1,19 @@
 use super::{
     art::Sheet,
     menu::Choice,
-    palette::{CREAM, DROP, INK, RIM, SHADE, ink, quiet},
+    palette::{CREAM, Cut, DROP, HEART, INK, RIM, SHADE, ink, quiet, share},
     *,
 };
 use crate::editor::motion::{self, Spring};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 pub(super) const HUB: usize = 4;
-pub(super) const MIDDLE: f32 = 47.;
-pub(super) const TIP: f32 = 176.;
 
 const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
 const LINGER: f32 = 0.07;
-const ROOT: f32 = 38.;
-const LABEL: f32 = 118.;
-const HALF: f32 = 50.;
+const BUD: f32 = 60.;
+const ROWS: [(f32, f32); 4] = [(-30., 16.), (-6., 16.), (8., 34.), (28., 34.)];
 const SMALL: f32 = 0.32;
 const UNIT: f32 = 100.;
 const MOVES: (f32, f32) = (420., 37.);
@@ -41,27 +39,130 @@ fn far(at: Pos) -> [f32; 2] {
     [f32::from(at.x) / UNIT, f32::from(at.y) / UNIT]
 }
 
-pub(super) fn toward(middle: Pos, seat: usize, far: f32, turn: f32) -> Pos {
-    let (sin, cos) = (place(seat) * std::f32::consts::FRAC_PI_4 + turn).sin_cos();
-    middle + pos(cos * far, sin * far)
+pub(super) fn way_of(at: Pos) -> f32 {
+    f32::from(at.y).atan2(f32::from(at.x))
 }
 
-pub(super) fn aim(way: Pos, hub: f32, far: f32) -> Option<usize> {
-    let far_out = way.magnitude() as f32;
-    if far_out < hub {
-        return Some(HUB);
+pub(super) fn toward(way: f32, far: f32) -> Pos {
+    let (sin, cos) = way.sin_cos();
+    pos(cos * far, sin * far)
+}
+
+pub(super) fn apart(a: f32, b: f32) -> f32 {
+    ((a - b + PI).rem_euclid(TAU) - PI).abs()
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Form {
+    pub seats: Vec<usize>,
+    ways: [f32; 9],
+    words: [Pos; 9],
+}
+
+impl Form {
+    pub fn of(nine: &Nine) -> Self {
+        Self::with(|seat| nine[seat].is_some())
     }
-    let (x, y) = (f32::from(way.x), f32::from(way.y));
-    let place = (y.atan2(x) / std::f32::consts::FRAC_PI_4).round() as i32;
-    (far_out < far).then(|| AROUND[place.rem_euclid(8) as usize])
-}
 
-pub(super) fn extent(nine: &Nine) -> Bounds<Pixels> {
-    let whole =
-        |middle: Pos, half: f32| Bounds::centered_at(middle, size(px(2. * half), px(2. * half)));
-    let seats = (0..9).filter(|seat| *seat != HUB && nine[*seat].is_some());
-    let petals = seats.map(|seat| whole(toward(pos(0., 0.), seat, TIP - HALF, 0.), HALF));
-    petals.fold(whole(pos(0., 0.), MIDDLE), |a, b| a.union(&b))
+    pub fn full() -> Self {
+        Self::with(|_| true)
+    }
+
+    fn with(there: impl Fn(usize) -> bool) -> Self {
+        let seats: Vec<_> = AROUND.into_iter().filter(|seat| there(*seat)).collect();
+        let step = TAU / seats.len().max(1) as f32;
+        let off = |start: f32| -> f32 {
+            let ways = seats.iter().enumerate();
+            let off = ways.map(|(n, seat)| {
+                let way = start + n as f32 * step;
+                apart(way, place(*seat) * FRAC_PI_4).powi(2)
+            });
+            off.sum()
+        };
+        let even = seats.len().is_multiple_of(2);
+        let starts = (0..4 * seats.len())
+            .filter(|n| even || n % 2 == 1)
+            .map(|n| (n % 4) as f32 * FRAC_PI_2 - (n / 4) as f32 * step)
+            .map(|start| (off(start), start));
+        let best = starts.reduce(|a, b| if b.0 < a.0 - 0.01 { b } else { a });
+        let start = best.map_or(0., |(_, start)| start);
+        let mut form = Self {
+            seats,
+            ..Self::default()
+        };
+        for (n, seat) in form.seats.clone().into_iter().enumerate() {
+            form.ways[seat] = start + n as f32 * step;
+            form.words[seat] = form.middle(seat);
+        }
+        form
+    }
+
+    pub fn cut(&self) -> &'static Cut {
+        Cut::of(self.seats.len())
+    }
+
+    pub fn way(&self, seat: usize) -> f32 {
+        self.ways[seat]
+    }
+
+    pub fn petal(&self, seat: usize, long: f32, turn: f32, rim: f32) -> Vec<Pos> {
+        let edge = self.cut().petal(self.seats.len(), rim).into_iter();
+        let (sin, cos) = (self.ways[seat] + turn).sin_cos();
+        edge.map(|[x, y]| pos(x * cos - y * sin, x * sin + y * cos) * long)
+            .collect()
+    }
+
+    fn middle(&self, seat: usize) -> Pos {
+        let edge = self.petal(seat, 1., 0., 0.);
+        let at = toward(self.ways[seat], self.cut().word);
+        let (mut low, mut high) = (f32::NEG_INFINITY, f32::INFINITY);
+        for (row, half) in ROWS {
+            let y = f32::from(at.y) + row;
+            let ends = edge.iter().zip(edge.iter().skip(1));
+            let ends = ends.filter_map(|(a, b)| {
+                let [ax, ay, bx, by] = [a.x, a.y, b.x, b.y].map(f32::from);
+                ((ay - y) * (by - y) < 0.).then_some(ax + (bx - ax) * (y - ay) / (by - ay))
+            });
+            let ends: Vec<_> = ends.collect();
+            let heart = (HEART.powi(2) - y.powi(2)).max(0.).sqrt();
+            let left = ends.iter().copied().fold(f32::INFINITY, f32::min);
+            let right = ends.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            if left < right {
+                let left = if at.x > px(1.) { left.max(heart) } else { left };
+                let right = if at.x < px(-1.) {
+                    right.min(-heart)
+                } else {
+                    right
+                };
+                (low, high) = (low.max(left + half), high.min(right - half));
+            }
+        }
+        if high < f32::INFINITY {
+            return point(px((low + high) / 2.), at.y);
+        }
+        at
+    }
+
+    pub fn aim(&self, way: Pos, hub: f32, far: f32) -> Option<usize> {
+        let long = way.magnitude() as f32;
+        if long < hub {
+            return Some(HUB);
+        }
+        let turned = way_of(way);
+        let near = |seat: &usize| apart(self.ways[*seat], turned);
+        let seats = self.seats.iter().copied().filter(|_| long < far);
+        let seats = seats.filter(|seat| near(seat) < share(self.seats.len()) + 0.01);
+        seats.min_by(|a, b| near(a).total_cmp(&near(b)))
+    }
+
+    pub fn extent(&self) -> Bounds<Pixels> {
+        let heart = Bounds::centered_at(Pos::default(), size(px(2. * HEART), px(2. * HEART)));
+        let petals = self.seats.iter();
+        let petals = petals.flat_map(|seat| self.petal(*seat, 1., 0., 0.));
+        petals.fold(heart, |whole, at| {
+            Bounds::from_corners(whole.origin.min(&at), whole.bottom_right().max(&at))
+        })
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +173,7 @@ pub(super) enum Pose {
 }
 
 pub(super) struct Bloom {
+    pub form: Form,
     at: [Spring; 2],
     fold: Spring,
     open: [Spring; 9],
@@ -84,6 +186,7 @@ pub(super) struct Bloom {
 impl Bloom {
     pub fn new(at: Pos, since: Instant) -> Self {
         Self {
+            form: Form::default(),
             at: far(at).map(Spring::rest),
             fold: Spring::default(),
             open: Default::default(),
@@ -107,7 +210,7 @@ impl Bloom {
         if seat == HUB {
             return self.at();
         }
-        toward(self.at(), seat, LABEL, 0.)
+        self.at() + self.form.words[seat]
     }
 
     pub fn step(&mut self, now: Instant, to: Pos, pose: Pose) -> bool {
@@ -188,12 +291,14 @@ impl Bloom {
 
     fn long(&self, seat: usize) -> f32 {
         let short = 0.9 - 0.7 * self.kept[seat].at;
-        self.open[seat].at * (1. - short * self.folded(seat))
+        let long = self.open[seat].at * (1. - short * self.folded(seat));
+        let bud = BUD / self.form.cut().tip;
+        (bud + (1. - bud) * long) * (1. + 0.06 * self.lit[seat].at.max(0.))
     }
 
     pub fn stem(&self, seat: usize, next: &Self) -> Stem {
-        let reach = ROOT + (reach(self.long(seat), 0.) - ROOT) * self.size();
-        let tip = toward(self.at(), seat, reach - 6., 0.);
+        let reach = self.form.cut().tip * self.long(seat) * self.size();
+        let tip = self.at() + toward(self.form.way(seat), reach - 6.);
         let to = next.at();
         let far = (to - tip).magnitude() as f32;
         let from = |at: Pos, way: Pos| {
@@ -219,15 +324,17 @@ impl Bloom {
             petals: Sheet::default(),
             labels: vec![],
         };
-        let mut seats: Vec<_> = (0..9).filter(|seat| nine[*seat].is_some()).collect();
-        seats.sort_by_key(|seat| (*seat == HUB, self.lit[*seat].at > 0.5));
-        for seat in seats {
-            let choice = nine[seat].as_ref().expect("a petal");
+        let mut seats: Vec<_> = (0..9)
+            .filter_map(|seat| Some((seat, nine[seat].as_ref()?)))
+            .collect();
+        seats.sort_by_key(|(seat, choice)| (*seat == HUB, self.lit[*seat].at > 0.5, choice.chosen));
+        for (seat, choice) in seats {
             let open = self.open[seat].at;
             if open > 0. {
                 drawn.petal(
                     choice,
                     Petal {
+                        form: &self.form,
                         seat,
                         middle: self.at(),
                         size: self.size(),
@@ -264,7 +371,8 @@ impl Stem {
     }
 }
 
-struct Petal {
+struct Petal<'a> {
+    form: &'a Form,
     seat: usize,
     middle: Pos,
     size: f32,
@@ -275,9 +383,13 @@ struct Petal {
     empty: bool,
 }
 
-impl Petal {
+impl Petal<'_> {
+    fn turn(&self) -> f32 {
+        1.4 * (self.open - 1.)
+    }
+
     fn shape(&self, rim: f32) -> Vec<Pos> {
-        let edge = petal(self.seat, self.open, self.long, self.lit, rim);
+        let edge = self.form.petal(self.seat, self.long, self.turn(), rim);
         edge.into_iter()
             .map(|at| self.middle + at * self.size)
             .collect()
@@ -296,32 +408,6 @@ pub(super) struct Drawn {
     pub shade: Sheet,
     pub petals: Sheet,
     pub labels: Vec<Label>,
-}
-
-fn reach(long: f32, lit: f32) -> f32 {
-    60. + (TIP - 60. + 14. * lit) * long
-}
-
-pub(super) fn petal(seat: usize, open: f32, long: f32, lit: f32, rim: f32) -> Vec<Pos> {
-    const STEPS: usize = 20;
-    let reach = reach(long, lit) + rim;
-    let broad = (0.385 + 0.03 * lit).tan();
-    let edge = |n: usize| {
-        let (sin, cos) = (std::f32::consts::FRAC_PI_2 * n as f32 / STEPS as f32).sin_cos();
-        let far = ROOT + (reach - ROOT) * (0.6 + 0.4 * sin);
-        (far, (broad * far.min(reach * 0.72) + rim) * cos)
-    };
-    let turn = (open - 1.) * 1.4;
-    let root = (ROOT, broad * ROOT + rim);
-    let along = (0..=STEPS).map(|n| (edge(n), 1.));
-    let back = (0..STEPS).rev().map(|n| (edge(n), -1.));
-    let points = [(root, 1.)].into_iter().chain(along).chain(back);
-    let points = points.chain([(root, -1.)]).map(|((far, half), side)| {
-        let half = half * side;
-        let turn = turn + half.atan2(far);
-        toward(Pos::default(), seat, far.hypot(half), turn)
-    });
-    points.collect()
 }
 
 impl Drawn {
@@ -348,11 +434,11 @@ impl Drawn {
             let least = if worded { 0.3 } else { 0.55 };
             let grown = (least + (1. - least) * open) * (1. + 0.1 * lit) * size;
             let rim = RIM * open.min(1.);
-            self.petals.round(INK, middle, MIDDLE * grown);
-            self.petals.round(color, middle, (MIDDLE - rim) * grown);
+            self.petals.round(INK, middle, HEART * grown);
+            self.petals.round(color, middle, (HEART - rim) * grown);
             if pale {
                 self.petals
-                    .round(SHADE, middle, (MIDDLE - rim - 2.5) * grown);
+                    .round(SHADE, middle, (HEART - rim - 2.5) * grown);
             }
             let small = if worded { 0.5 + 0.1 * fold } else { 0.6 };
             (middle, small * grown)
@@ -368,21 +454,23 @@ impl Drawn {
             if pale {
                 self.petals.add(SHADE, petal.shape(-2.5));
             }
-            let far = 20. + (LABEL - 20. + 10. * lit) * open;
-            let at = toward(middle, seat, far * size, (open - 1.) * 1.4);
+            let rest = petal.form.words[seat];
+            let far = 20. + (rest.magnitude() as f32 * (1. + 0.06 * lit) - 20.) * open;
+            let at = middle + toward(way_of(rest) + petal.turn(), far * size);
             let clear = clear * (1. - 2. * fold).max(0.);
             (at, 0.52 * (1. + 0.12 * lit) * clear)
         };
         let sided = choice.side.is_some() || choice.wraps();
         let up = match (worded, sided) {
             (false, _) => 0.,
-            (_, true) if !hub => 18.,
+            (_, true) if !hub => 23.,
+            _ if !hub => 13.,
             _ => 8. * (1. - fold),
         };
         let picture = at - pos(0., up * size);
         if choice.photo().is_none() && !petal.empty && scale > 0. {
-            let pale = pale.then_some(color);
-            self.petals.picture(choice.art, picture, scale, lit, pale);
+            self.petals
+                .picture(choice.art, picture, scale, lit, (color, pale));
         }
         let below = if hub { 21. } else { 29. - up + 9. + 3. * lit };
         self.labels.push(Label {

@@ -89,20 +89,12 @@ export function facing({ x, y, z }) {
 }
 
 export class Recipe {
-  #places; #anchor; #inner; #rows; #drawn;
-  constructor(original, inner, places, anchor, placement) {
-    this.base = inner?.base ?? original;
-    this.each = inner?.count ?? 1;
-    this.count = places.length * this.each;
-    this.#places = places;
-    this.#anchor = anchor;
-    this.#inner = placement ? product(rowOf(placement), inner?.rows ?? still) : inner?.rows;
+  #lay; #rows; #drawn;
+  constructor(base, each, count, lay, places = []) {
+    Object.assign(this, { base, each, count, places });
+    this.#lay = lay;
   }
-  get rows() {
-    if (this.#rows) return this.#rows;
-    const rows = rowsOf(this.#places, this.#anchor());
-    return this.#rows = this.#inner ? product(rows, this.#inner) : rows;
-  }
+  get rows() { return this.#rows ??= this.#lay(); }
   get drawn() {
     if (this.#drawn) return this.#drawn;
     const { rows } = this, spots = new Float32Array(new SharedArrayBuffer(4 * rows.length));
@@ -114,6 +106,14 @@ export class Recipe {
     }
     return this.#drawn = { spots, faint, clear };
   }
+}
+
+export function recipeFor(original, inner, places, anchor, placement) {
+  const own = placement ? product(rowOf(placement), inner?.rows ?? still) : inner?.rows, each = inner?.count ?? 1;
+  return new Recipe(inner?.base ?? original, each, places.length * each, () => {
+    const rows = rowsOf(places, anchor());
+    return own ? product(rows, own) : rows;
+  }, [places, ...inner?.places ?? []]);
 }
 
 export function merged({ base, rows, each }) {

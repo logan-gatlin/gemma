@@ -9,6 +9,7 @@
     "./attachment.js": "./attachment.js"
   },
   "dependencies": {
+    "@dimforge/rapier3d-simd-compat": "0.21.0",
     "draco3dgltf": "1.5.9",
     "meshoptimizer": "1.3.0"
   },
@@ -54,6 +55,7 @@
       "trail": "./trail.js",
       "particles": "./particles.js",
       "force": "./force.js",
+      "rigid-bodies": "./rigid-bodies.js",
       "pose": "./pose.js",
       "instance": "./instance.js",
       "camera": "./camera.js",

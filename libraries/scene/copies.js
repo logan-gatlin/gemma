@@ -4,7 +4,7 @@ import { copiedDots, dotsOf, enough } from "./dots.js";
 import { copiedLines, linesOf } from "./lines.js";
 import { numbersOf } from "./moved.js";
 import { crowd, drawnAt, faultOf, isFrames, placesOf, withoutGaps } from "./places.js";
-import { added, merged, product, Recipe, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
+import { added, merged, product, Recipe, recipeFor, row, rowOf, spanOf, still, transformAt, withCopies } from "./recipe.js";
 import { meshBox, once } from "./surface.js";
 
 const { max, min } = Math, most = 1_000_000, mostDrawings = 10_000;
@@ -50,15 +50,14 @@ export function anchorOf(things, held) {
 }
 
 function flatCopies(original, places, held) {
-  const recipe = new Recipe(original, null, places, () => anchorOf([original], held)), { rows } = recipe, layers = [];
+  const recipe = recipeFor(original, null, places, () => anchorOf([original], held)), { rows } = recipe, layers = [];
   for (let at = 0; at < rows.length; at += row)
     layers.push(...drawnAt(original, transformAt(rows, at), rows.slice(at + 16, at + row), rows[at + 3]));
   return { copies: { layers }, extent: spanned(recipe) };
 }
 
-function meshCopies(thing, places, anchor, made) {
-  const original = geometryOf(thing), inner = recipeOf(original), recipe = new Recipe(original, inner, places, anchor, thing.placement);
-  const copies = createMesh({ ...original.mesh, ...added }, () => {
+function meshFrom(attributes, recipe, made = {}) {
+  const copies = createMesh({ ...attributes, ...added }, () => {
     made.broken = true;
     const columns = merged(recipe);
     made.broken = false;
@@ -67,10 +66,18 @@ function meshCopies(thing, places, anchor, made) {
   recipes.set(copies, recipe);
   return copies;
 }
+const meshCopies = (thing, places, anchor, made) => {
+  const original = geometryOf(thing);
+  return meshFrom(original.mesh, recipeFor(original, recipeOf(original), places, anchor, thing.placement), made);
+};
+export function copiesAt(copies, rows) {
+  const { base, each, count } = recipeOf(copies);
+  return meshFrom(copies.mesh, new Recipe(base, each, count, () => rows));
+}
 
 function tableCopies(thing, places, anchor) {
   const geometry = geometryOf(thing), { placement } = thing;
-  const { drawn, count, rows } = new Recipe(geometry, null, places, anchor, placement);
+  const { drawn, count, rows } = recipeFor(geometry, null, places, anchor, placement);
   return (geometry.links ? copiedLines : copiedDots)(geometry, drawn, rows, count);
 }
 

@@ -1,6 +1,6 @@
 use super::{
     library::blend,
-    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, YELLOW},
+    palette::{CREAM, GREEN, INK, PINK, RED, ROYAL, SHADE, SKY, YELLOW, ink},
     *,
 };
 use gpui::PathBuilder;
@@ -42,7 +42,8 @@ impl Turn {
 #[derive(Default)]
 pub(super) struct Sheet {
     turn: Turn,
-    pale: Option<u32>,
+    on: u32,
+    pale: bool,
     shapes: Vec<(Vec<Pos>, u32)>,
 }
 
@@ -56,11 +57,11 @@ impl Sheet {
         self.add(color, around.map(|(x, y)| middle + pos(x, y)).collect());
     }
 
-    pub fn picture(&mut self, art: Art, middle: Pos, scale: f32, lit: f32, pale: Option<u32>) {
+    pub fn picture(&mut self, art: Art, middle: Pos, scale: f32, lit: f32, on: (u32, bool)) {
         let (x, y) = (f32::from(middle.x), f32::from(middle.y));
         let corner = (x - scale * MIDDLE.0, y - scale * MIDDLE.1);
         self.turn = Turn([scale, 0., corner.0, 0., scale, corner.1]);
-        self.pale = pale;
+        (self.on, self.pale) = on;
         art.draw(self, lit);
     }
 
@@ -80,9 +81,10 @@ impl Sheet {
             pos(x, y)
         });
         let points = points.collect();
-        let color = match self.pale {
-            Some(pale) => blend(SHADE, pale, 0.3 + 0.7 * bright(color)),
-            None => color,
+        let color = match color {
+            _ if self.pale => blend(SHADE, self.on, 0.3 + 0.7 * bright(color)),
+            _ if color == self.on => ink(color),
+            _ => color,
         };
         self.shapes.push((points, color));
     }

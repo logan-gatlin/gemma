@@ -1,9 +1,9 @@
 import { array, choice, color, gp, input, instruments, literal, number, numbered, plural, role, ui, union, variadic, vector } from "@gemma/core";
 import { board, clip, glass, picture, rescale, slats, squareRule, view } from "./board.js";
 import { bounds, caps, drawing, joins, recall } from "./drawing.js";
-import { drop, places, rgba } from "./gradient.js";
 import { path } from "./knots.js";
 import { ellipse } from "./outlines.js";
+import { drop, grabbed, places, rgba } from "./stops.js";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
@@ -29,13 +29,6 @@ function painted(path, config, values) {
     paint: rgba(stroke), width, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
   };
   return { layers: [layer] };
-}
-
-function choose(stack, last, forward, aside) {
-  const end = [last, 0].find(i => stack.includes(i)), inner = stack.filter(i => i > 0 && i < last);
-  const off = inner.length && abs(forward) > abs(aside) && (end ? forward < 0 : forward > 0);
-  if (end !== undefined && !off) return end;
-  return forward < 0 ? inner[0] : inner.at(-1);
 }
 
 export default {
@@ -78,15 +71,9 @@ export default {
       if (used.length < 2 || !closed(path)) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square: start.square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], long = hypot(...along);
-      const stops = places(start.stops, used), last = used.length - 1;
-      let stack = [], near = 12;
-      stops.forEach((t, i) => {
-        const distance = hypot(a[0] + along[0] * t - hand.x, a[1] + along[1] * t - hand.y);
-        if (distance < near) near = distance, stack = [i];
-        else if (stack.length && (!long || t === stops[stack[0]])) stack.push(i);
-      });
-      if (!stack.length || !dx && !dy) return {};
-      const forward = dx * along[0] + dy * along[1], held = choose(stack, last, forward, dx * along[1] - dy * along[0]);
+      const stops = places(start.stops, used), last = used.length - 1, forward = dx * along[0] + dy * along[1];
+      const held = grabbed(stops.map(t => [a[0] + along[0] * t, a[1] + along[1] * t]), stops, hand, forward, dx * along[1] - dy * along[0]);
+      if (held === undefined || !dx && !dy) return {};
       if (held > 0 && held < last) {
         const place = long ? moved(stops[held], forward / long, 1 / long, { min: stops[held - 1], max: stops[held + 1] }) : stops[held];
         return { stops: { ...start.stops, [used[held]]: place } };

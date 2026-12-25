@@ -1,25 +1,61 @@
-import { boolean, gp, instruments, number, ui, union } from "@gemma/core";
+import { any, boolean, clamp, color, gp, instruments, members, number, ui, union, vector } from "@gemma/core";
 
-export const followed = union(number(), boolean());
+export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color(3), color(4));
+
+export function followedOf({ shapes, connected }) {
+  const kinds = connected.includes("value") ? members(shapes.value).map(kind => kind === boolean() ? number() : kind) : [number()];
+  const unlike = kinds.filter((kind, i) => kinds.findIndex(other => JSON.stringify(other) === JSON.stringify(kind)) === i);
+  return { result: kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number() };
+}
+
+const colors = new WeakMap();
+function colored(shape) {
+  if (!shape || typeof shape !== "object") return false;
+  if (!colors.has(shape)) colors.set(shape, members(shape).some(({ name }) => name === "color"));
+  return colors.get(shape);
+}
 
 const still = { gap: 0, speed: 0 };
+const thick = ([r, g, b, alpha = 1]) => [r * alpha, g * alpha, b * alpha, alpha];
+const between = (n, to) => Math.max(Math.min(0, to), Math.min(Math.max(1, to), n));
 
-export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace, rest }, move) {
+function chased(last, shift, target, move) {
+  const { gap, speed = 0 } = last && move(last, shift) || still, least = 1e-12 * Math.max(1, Math.abs(target));
+  return !Number.isFinite(gap + speed) || Math.abs(gap) < least && Math.abs(speed) < least ? still : { gap, speed };
+}
+
+function chasedAll(last, before, target, isColor, move) {
+  const [from, to] = isColor ? [thick(before), thick(target)] : [before, target], known = last && from.length === to.length;
+  const gap = [], speed = [], value = [];
+  let over = true;
+  for (let k = 0; k < to.length; k++) {
+    const next = chased(known && { gap: last.gap[k], speed: last.speed[k] }, from[k] - to[k], to[k], move);
+    gap.push(next.gap);
+    speed.push(next.speed);
+    value.push(to[k] + next.gap);
+    over &&= !next.gap && !next.speed;
+  }
+  if (over || !isColor) return { gap, speed, value: over ? target : value };
+  const alpha = between(value[3], target[3] ?? 1);
+  return { gap, speed, value: target.map((n, k) => k > 2 ? alpha : between(alpha ? value[k] / alpha : n, n)) };
+}
+
+export function follow({ inputs, previous, shapes, tick, simulationHz, saveState, recordTrace, rest }, move) {
   for (const name in inputs) if (inputs[name] === null) {
     saveState(null);
     rest();
     return null;
   }
-  const target = Number(inputs.value), last = previous?.state;
-  let { gap, speed = 0 } = last && move(last, Number(previous.inputs.value) - target) || still;
-  const least = 1e-12 * Math.max(1, Math.abs(target));
-  if (!Number.isFinite(gap + speed) || Math.abs(gap) < least && Math.abs(speed) < least) gap = speed = 0;
-  const value = target + gap;
-  const moving = !last || previous.inputs.value !== inputs.value || previous.outputs.result !== value;
+  const target = inputs.value, listed = Array.isArray(target), last = previous?.state, before = previous?.inputs.value;
+  const known = last && Array.isArray(before) === listed ? last : null;
+  const next = listed ? chasedAll(known, known ? before : target, target, colored(shapes.value), move) : chased(known, before - target, target, move);
+  const { gap, speed, value = target + gap } = next, over = listed ? value === target : !gap && !speed, held = previous?.outputs.result;
+  const same = listed ? known && value.length === held?.length && value.every((n, k) => n === held[k]) : value === held;
+  const moving = !same || !known || (listed ? target.some((n, k) => n !== before[k]) : target !== before);
   saveState({ gap, speed, moving });
-  if (!moving && !gap && !speed) rest();
+  if (!moving && over) rest();
   if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(target, value);
-  return { result: value };
+  return { result: same ? held : value };
 }
 
 const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;
@@ -31,15 +67,18 @@ export function scaleOf(low, high) {
   return [Math.floor(low / step + 1e-6) * step, Math.ceil(high / step - 1e-6) * step];
 }
 
+const parts = value => Array.isArray(value) ? value : [Number(value)];
+
 export function chase({ trace, ports, output }) {
   const target = ports.value.value, value = output("result");
-  const live = target !== null && value !== null, end = live ? [Number(target), value] : null;
-  const { mint, amber, travel, screen, dim } = instruments;
+  const live = target !== null && value !== null, end = live ? [target, value] : null, count = live ? parts(value).length : 1;
+  const { mint, amber, travel, screen, dim, axisGlow } = instruments;
   const { now: time, span, points } = trace ?? { now: 0, span: 4, points: [] };
   const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span)), tick = (now - edge) / span;
   const x = at => gp.round(Math.max(edge, now - (time - at) * tick));
-  const seen = points.slice(first).filter(([, a, b]) => a !== null && b !== null);
-  const levels = [...seen.flatMap(([, a, b]) => [a, b]), ...(end ?? [])];
+  const seen = points.slice(first).filter(([, a, b]) => a !== null && b !== null && parts(b).length === count);
+  if (live && Array.isArray(value) && colored(ports.value.shape)) return ui.ports(screen(height, ribbon([...seen, [time, ...end]], x), width), { input: "value", output: "result" });
+  const levels = [...seen.flatMap(([, a, b]) => [...parts(a), ...parts(b)]), ...(end ?? []).flatMap(parts)];
   const range = levels.length ? scaleOf(Math.min(...levels), Math.max(...levels)) : [0, 1];
   const [low, high] = range.map((n, i) => travel("scale" + i, n));
   const y = n => gp.round(Math.max(8, Math.min(height - 8, height - 14 - (n - low) / (high - low) * (height - 28))));
@@ -47,16 +86,35 @@ export function chase({ trace, ports, output }) {
   return ui.ports(screen(height, p => {
     p.graticule(edge, 14, width - edge, height - 14, 8, 4);
     if (!live) return p.line(width / 2 - 7, height / 2, width / 2 + 7, height / 2, dim, 2.4);
-    const rows = [...seen, [time, ...end]].map(([at, a, b]) => [x(at), y(a), y(b)]);
-    const path = side => rows.map(([u, ...levels], i) => {
-      const held = i && u - rows[i - 1][0] > 6;
-      return held ? `H${u}V${levels[side]}` : `${i ? "L" : "M"}${u} ${levels[side]}`;
+    const rows = [...seen, [time, ...end]], us = rows.map(([at]) => x(at));
+    const path = (side, k) => rows.map((row, i) => {
+      const u = us[i], v = y(parts(row[side])[k]);
+      return i && u - us[i - 1] > 6 ? `H${u}V${v}` : `${i ? "L" : "M"}${u} ${v}`;
     }).join("");
-    p.path(path(0), amber, 1.4);
-    p.trace(path(1), mint, 2.4);
-    p.draw.circle(now, y(end[0]), 3, { fill: amber });
-    p.draw.circle(now, y(value), 4.4, { fill: mint });
+    const inks = count > 1 ? [...axisGlow, "#d9b3ff"].map(ink => [gp.fade(ink, 0.5), ink]) : [[amber, mint]];
+    for (let k = 0; k < count; k++) p.path(path(1, k), inks[k][0], 1.4);
+    for (let k = 0; k < count; k++) p.trace(path(2, k), inks[k][1], 2.4);
+    for (let k = 0; k < count; k++) {
+      p.draw.circle(now, y(parts(target)[k]), 3, { fill: inks[k][0] });
+      p.draw.circle(now, y(parts(value)[k]), 4.4, { fill: inks[k][1] });
+    }
   }, width), { input: "value", output: "result" });
+}
+
+function ribbon(rows, x) {
+  const { colorHex } = instruments, us = rows.map(([at]) => x(at)), fillOf = color => gp.fade(colorHex(color), clamp(color[3] ?? 1));
+  return p => {
+    for (const [side, top, tall] of [[1, 12, 16], [2, 32, height - 44]]) {
+      if (rows.some(row => row[side][3] < 1)) p.draw.checks(edge, top, width - 2 * edge, tall, 6);
+      for (let i = 0, from = edge; i < rows.length; i++) {
+        const fill = fillOf(rows[i][side]), last = i === rows.length - 1;
+        if (!last && fillOf(rows[i + 1][side]) === fill) continue;
+        const to = last ? width - edge : us[i + 1];
+        p.draw.rect(from, top, to - from, tall, { fill });
+        from = to;
+      }
+    }
+  };
 }
 
 export function bent(key, rules, paint) {

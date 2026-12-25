@@ -18,9 +18,14 @@ async fn track(
     value: &str,
     port: &str,
 ) -> Vec<Values> {
-    let shape = if port == "start" { "boolean" } else { "number" };
+    let plain = if port == "start" {
+        "boolean()"
+    } else {
+        "number()"
+    };
+    let (shape, value) = value.split_once(" = ").unwrap_or((plain, value));
     let source = format!(
-        "export default {{ outputs: {{ value: {shape}() }}, execute() {{
+        "export default {{ outputs: {{ value: {shape} }}, execute() {{
             const t = performance.now() / 1000; return {{ value: {value} }}; }} }}"
     );
     let of = FORMULAS.fetch_add(1, Ordering::Relaxed);
@@ -71,6 +76,37 @@ async fn smooth_covers_all_but_a_hundredth_of_a_jump_in_its_time_at_every_rate()
 }
 
 #[tokio::test]
+async fn a_vector_and_a_color_glide_part_by_part_and_a_color_like_paint() {
+    let mut engine = Engine::new().unwrap();
+    let mut run = async |config: Value, value: &str| {
+        let run = track(&mut engine, "smooth", 60, config, value, "value").await;
+        let numbers = |at: &Values| serde_json::from_value::<Vec<f64>>(at["result"].clone());
+        run.iter()
+            .map(|at| numbers(at).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let close = |found: &[f64], expected: &[f64]| {
+        let near = found
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(
+            near && found.len() == expected.len(),
+            "{found:?} {expected:?}"
+        );
+    };
+    let (even, uneven) = (json!({"rise":0.5,"fall":0.5}), json!({"rise":0.5,"fall":1}));
+    let glide = "color(4) = t < 1 ? [1,0,0,1] : [0,0,1,0.5]";
+    let glass = run(even, glide).await;
+    close(&glass[60], &[1., 0., 0., 1.]);
+    close(&glass[75], &[0.1 / 0.55, 0., 0.45 / 0.55, 0.55]);
+    let quick = run(json!({"rise":0.1,"fall":0.1}), glide).await;
+    assert_eq!(quick[240], [0., 0., 1., 0.5]);
+    let place = "vector(2) = t < 1 ? [0,10] : [10,0]";
+    close(&run(uneven, place).await[90], &[9.9, 1.]);
+}
+
+#[tokio::test]
 async fn spring_follows_the_exact_swing_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     for hz in RATES {
@@ -100,6 +136,14 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
                 "{top}"
             );
         }
+    }
+    for (kind, highest) in [("vector", 1.6), ("color", 1.)] {
+        let value = format!("{kind}(3) = t < 1 ? [0,0,0] : [1,1,1]");
+        let config = json!({"duration":0.5,"bounce":0.6});
+        let run = track(&mut engine, "spring", 500, config, &value, "value").await;
+        let top = run.iter().map(|out| out["result"][0].as_f64().unwrap());
+        let top = top.fold(0., f64::max);
+        assert!(top <= highest && top > highest - 0.01, "{kind}: {top}");
     }
 }
 

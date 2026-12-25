@@ -1,27 +1,19 @@
 import { array, gp, input, instruments, integer, mediaError, texture, ui, vector } from "@gemma/core";
 import { clip, grip, pin } from "./board.js";
 import { pass } from "./pass.js";
-import { resample, taps } from "./resample.js";
+import { copies, scaled } from "./resample.js";
 
-const code = count => taps("Clear", count) + `fn draw(at: vec2f) -> vec4f {
+const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let p = vec3f(at - settings.middle, 1);
   var cover = 1.0;
   for (var i = 0; i < 4; i++) { cover *= saturate(dot(settings.edges[i].xyz, p) + 0.5); }
   let q = vec3f(dot(settings.across, p), dot(settings.down, p), dot(settings.depth, p));
   if (cover <= 0.0 || q.z <= 0.0) { return vec4f(0); }
-  let size = vec2f(textureDimensions(image0));
   let part = q.xy / q.z;
   let slopes = vec2f(length(settings.across.xy - part.x * settings.depth.xy), length(settings.down.xy - part.y * settings.depth.xy)) / q.z;
-  let steps = slopes * size;
-  let level = clamp(i32(ceil(log2(max(steps.x, steps.y)))) - 1, 0, ${count - 1});
-  switch level {
-${Array.from({ length: count }, (_, i) => `    ${i === count - 1 ? "default" : `case ${i}`}: {
-      let size = vec2f(textureDimensions(image${i}));
-      return cover * taps${i || ""}(saturate(part) * size, clamp(slopes * size, vec2f(1), vec2f(2)));
-    }`).join("\n")}
-  }
+  return cover * scaled(saturate(part), slopes);
 }`;
-const { ceil, hypot, log2, max, min } = Math;
+const { hypot, max, min } = Math;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }) => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -60,12 +52,8 @@ function pinned(image, points) {
     const w = depth[0] * x + depth[1] * y + depth[2], [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][i];
     return max(hypot(across[0] - u * depth[0], across[1] - u * depth[1]) * width, hypot(down[0] - v * depth[0], down[1] - v * depth[1]) * height) / w;
   }));
-  const copies = [image], count = min(8, ceil(log2(max(width, height))), max(1, ceil(log2(steepest))));
-  while (copies.length < count) {
-    const { width, height } = copies.at(-1).texture;
-    copies.push(resample(copies.at(-1), [max(1, ceil(width / 2)), max(1, ceil(height / 2))], { filter: "tent" }));
-  }
-  return pass({ width, height, images: copies, code: code(count), settings: { middle: [width / 2, height / 2], across, down, depth, edges } });
+  const images = copies(image, steepest);
+  return pass({ width, height, images, code: code(images.length), settings: { middle: [width / 2, height / 2], across, down, depth, edges } });
 }
 
 const face = { width: 266, height: 182 }, margin = 26, near = 26, center = [face.width / 2, face.height / 2];

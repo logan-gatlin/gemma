@@ -1,5 +1,5 @@
 import { input, instruments, number } from "@gemma/core";
-import { bent, chase, draw, follow, followed, stretch } from "./follow.js";
+import { bent, chase, draw, follow, followed, followedOf, stretch } from "./follow.js";
 
 function dampingOf(bounce) {
   const loss = -Math.log(Math.max(0, Math.min(1, bounce)));
@@ -25,7 +25,7 @@ export default {
   </svg>`,
   stateful: true,
   inputs: { value: followed, duration: input(number(), 0.5), bounce: input(number(), 0.3) },
-  outputs: { result: number() },
+  outputs: followedOf,
   execute: context => follow(context, (state, shift) => {
     const { inputs: { duration, bounce }, delta } = context, next = swing(state, bounce, delta / duration);
     return duration > 0 ? { gap: next.gap + shift, speed: next.speed } : null;

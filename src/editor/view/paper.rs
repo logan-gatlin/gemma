@@ -3,7 +3,7 @@ use gpui::RenderImage;
 use std::sync::{Arc, LazyLock};
 
 pub(super) const INK: u32 = 0xe6f1fb;
-pub(super) const CHOSEN: u32 = 0x6fe3ff;
+const CHOSEN: u32 = 0x6fe3ff;
 pub(super) const INSIDE: u32 = 0x0e2a4b;
 pub(super) const PATCH: u32 = 0x0b213d;
 const DUSK: u32 = 0x05101f66;
@@ -19,6 +19,14 @@ const GRAIN: gpui::Size<u32> = gpui::Size {
     height: 512,
 };
 const STEP: i64 = 5;
+
+pub(super) fn far(scale: f32) -> f32 {
+    1. - rise(0.25, 0.75, scale)
+}
+
+pub(super) fn chosen(scale: f32) -> gpui::Hsla {
+    rgb(library::blend(CHOSEN, 0xbdf4ff, far(scale))).into()
+}
 
 pub(super) fn lit() -> gpui::Hsla {
     gpui::Hsla::from(rgb(INK)).opacity(0.14)

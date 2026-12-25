@@ -1637,7 +1637,7 @@ export default ({
       get rest() { return () => { this[DRAFT].rest = true; }; },
       get recordTrace() {
         if (this[DRAFT].quiet) return unseen;
-        const scalar = n => Number.isFinite(n) || typeof n === "boolean" ? n : null;
+        const scalar = n => Array.isArray(n) ? n.map(scalar) : Number.isFinite(n) || typeof n === "boolean" ? n : null;
         return (input, output) => { this[DRAFT].point = [this.tick / this.simulationHz, scalar(input), scalar(output)]; };
       },
     },

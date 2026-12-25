@@ -1,5 +1,5 @@
-import { array, color, gp, instruments, literal, mediaError, numbered, role, texture, ui, union, variadic } from "@gemma/core";
-import { drop, places, rgba } from "./gradient.js";
+import { array, color, gp, instruments, literal, mediaError, role, texture, ui, union, variadic } from "@gemma/core";
+import { drop, ramp } from "./stops.js";
 import { pass } from "./pass.js";
 import { bars, histogram } from "./tones.js";
 
@@ -16,17 +16,10 @@ const code = count => `fn draw(at: vec2f) -> vec4f {
   return c.a * color.a * vec4f(linearRGB(color.rgb), 1);
 }`;
 const { abs, min } = Math;
-const plain = [[0, 0, 0, 1], [1, 1, 1, 1]];
-const inks = (values, connected) => numbered(values, "color").filter(name => values[name] !== null || connected.includes(name));
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
 const reach = 12;
 
-function gradient(names, values, stops) {
-  const used = names.filter(name => values[name] !== null);
-  if (names.length && !used.length) return null;
-  const colors = used.length ? used.map(name => rgba(values[name])) : plain;
-  return { used, colors, stops: places(stops, used.length ? used : ["", " "], { ends: true }) };
-}
+const shaded = (values, connected, stops) => ramp(values, connected, stops, { ends: true });
 
 function colorAt({ colors, stops }, level) {
   const next = stops.findIndex(stop => stop >= level);
@@ -49,7 +42,7 @@ export default {
   config: { color: [], stops: {} },
   validate: { color: array(union(color(), literal(null))), stops: stops => !!stops && Object.values(stops).every(n => n >= 0 && n <= 1) },
   execute({ inputs, config, connected }) {
-    const { image } = inputs, shade = gradient(inks(inputs, connected), inputs, config.stops);
+    const { image } = inputs, shade = shaded(inputs, connected, config.stops);
     if (!image || !shade) return null;
     const { width, height } = image.texture, { colors, stops } = shade;
     return { image: pass({ width, height, images: [image], code: code(colors.length),
@@ -57,7 +50,7 @@ export default {
   },
   actions: {
     slide({ start, inputs, connected, from, dx, moved }) {
-      const shade = gradient(inks(inputs, connected), inputs, start.stops);
+      const shade = shaded(inputs, connected, start.stops);
       if (!dx || !(shade?.used.length > 1)) return {};
       const { used, stops } = shade, away = stops.map(stop => abs(room.x + stop * room.w - from.x));
       const near = min(...away);
@@ -69,7 +62,7 @@ export default {
   },
   display(context) {
     const { ports, output, config } = context, image = ports.image.value, values = Object.fromEntries(Object.keys(ports).map(name => [name, ports[name].value]));
-    const connected = Object.keys(ports).filter(name => ports[name].connected), shade = gradient(inks(values, connected), values, config.stops);
+    const connected = Object.keys(ports).filter(name => ports[name].connected), shade = shaded(values, connected, config.stops);
     const counts = image && mediaError(image) === null ? histogram(image) : null, x = level => room.x + room.w * level;
     const beads = shade?.used.length > 1 ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {

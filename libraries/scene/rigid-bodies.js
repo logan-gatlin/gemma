@@ -1,0 +1,92 @@
+import { array, boolean, input, instruments, literal, number, plural, points, role, ui, union, vector } from "@gemma/core";
+import { asleep, gathered, onCard, placed, places, unmoved, wide } from "./bodies.js";
+import { advance, drop, open, stood, unborn } from "./bodies-steps.js";
+import { copied, reachOf } from "./copies.js";
+import { lifted, solidScreen } from "./copies-screen.js";
+import { angles, home, lookAround } from "./orbit.js";
+import { calmed, height, portrait } from "./portrait.js";
+import { previewBox } from "./primitives.js";
+import { program } from "./pushes.js";
+import { forceShape, objectShape, thingsShape } from "./shapes.js";
+
+const { max, min } = Math, span = 254, deepest = 8, nothing = Object.freeze([]);
+
+function framed(things, floor, last, seconds) {
+  const box = reachOf(things.filter(Boolean));
+  if (!box || !(box[0][0] < Infinity)) return last;
+  const size = max(...box.map(([low, high]) => high - low)), [low, high] = box[1];
+  return calmed(box.map(([low, high]) => [low - size / 8, high + size / 8]).with(1, [min(low, max(floor, low - deepest * size)), high]), last, seconds);
+}
+
+const fallen = [[[-70, 50, 10], [0, 20, 0]], [[62, 50, -30], [0, -35, 0]], [[-8, 150, -8], [0, 48, 0]], [[104, 212, 26], [24, 10, -38]], [[-96, 290, -20], [-30, 40, 62]]];
+const sample = level => copied(previewBox(), fallen.map(([[x, y, z], rotation]) => ({ position: [x, y + level, z], rotation })), "Origin").copies;
+
+export default {
+  name: "Rigid Bodies",
+  description: "Let objects fall, bump into each other, tumble and come to rest",
+  tags: ["physics", "rigid body", "collision", "collide", "gravity", "fall", "drop", "bullet", "simulation", "dynamics", "bounce", "pile", "stack", "tumble", "3d", "solver"],
+  accent: "#8fd0c0",
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M1.5 16.2h15"/><path d="M2.6 10.4h5.8v5.8H2.6Z" fill="currentColor"/><path d="m9.5 5.6 4.9-2.5 2.5 4.9-4.9 2.5Z"/><path d="M4.2 2.4v3.4M7 1.6v2.6"/>
+  </svg>`,
+  stateful: true,
+  pixels: [],
+  config: { view: home },
+  validate: { view: angles },
+  inputs: {
+    objects: thingsShape, obstacles: role("optional", thingsShape), forces: role("optional", array(union(forceShape, literal(null)))),
+    gravity: input(vector(3), [0, -980, 0]), floor: input(number(), -200), bounce: input(number(), 0.3), friction: input(number(), 0.5),
+    reset: role("optional", boolean()),
+  },
+  outputs: { objects: array(union(objectShape, literal(null))), places: points(places, "place") },
+  execute({ inputs, config: { view }, connected, previous, changed, saveState, simulationHz, report, rest }) {
+    const { objects, obstacles = nothing, forces, gravity, floor, bounce, friction, reset } = inputs, state = previous?.state ?? unborn;
+    if (!connected.includes("objects")) {
+      saveState(unborn);
+      open();
+      if (floor !== null) report(() => ({ ...portrait([sample(floor)], view), floor }));
+      rest();
+      return null;
+    }
+    saveState(state);
+    if ([objects, gravity, floor, bounce, friction].includes(null) || connected.includes("obstacles") && !obstacles) return null;
+    const [given, solid] = [["objects", objects], ["obstacles", obstacles ?? nothing]].map(([name, things]) => onCard(things) ? previous?.inputs[name] : things);
+    if (!given || !solid) return { objects: unmoved(objects), places: null };
+    const list = gathered(given), walls = gathered(solid), seconds = 1 / simulationHz;
+    const settings = { gravity, floor, bounce: max(0, bounce), friction: max(0, friction), forces: forces?.filter(Boolean) ?? [], seconds };
+    if (reset) drop(state.world);
+    const next = reset ? stood(list, state.serial) : advance(state, list, walls, settings), moved = placed(list, next.body, next.id);
+    const frame = framed(moved.objects, floor, state.frame, seconds);
+    let still = 0;
+    for (let at = asleep; at < next.body.length; at += wide) still += next.body[at];
+    const rests = still === list.count && !Object.keys(inputs).some(changed);
+    if (rests) drop(next.state.world);
+    if (rests || reset) rest();
+    saveState({ ...next.state, ...rests && { world: null }, frame });
+    report(() => ({ ...portrait([...moved.objects, ...unmoved(solid)].filter(Boolean), view, { box: frame }), floor, count: list.count, walls: walls.count, moving: list.count - still }));
+    return moved;
+  },
+  actions: { look: lookAround, lift: lifted },
+  display(context) {
+    const { ports: { objects, obstacles, forces, floor }, report, error } = context, preview = !objects.connected;
+    const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
+    const list = forces.value?.filter(Boolean).map(({ source }) => program(source).title ?? "Force") ?? [];
+    const screen = solidScreen(report?.view ? report : null, { preview, error, floor: { level: report?.floor, free: !floor.connected } });
+    return [ui.row([
+      ui.column([
+        told("objects", report?.count >= 0 && plural(report.count, "object")),
+        told("obstacles", obstacles.connected && report?.walls >= 0 && plural(report.walls, "obstacle")),
+        told("forces", list.join(" · ")),
+        ui.vector("gravity", ["X", "Y", "Z"], { step: 1 }),
+        ui.number("floor", { step: 1 }),
+        ui.number("bounce", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
+        ui.number("friction", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
+        ui.readout(ui.input("reset")),
+      ]),
+      ui.column([
+        instruments.mount(screen, {}, { objects: height / 2 - 40, places: height / 2 + 40 }),
+        ui.readout(report?.count ? report.moving ? report.moving.toLocaleString("en") + " moving" : "At rest" : null),
+      ], { gap: "tight" }),
+    ], { gap: "section", align: "start" })];
+  },
+};

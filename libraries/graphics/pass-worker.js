@@ -348,7 +348,7 @@ async function draw(batch, client, job, targets) {
   const values = await numbers(batch, job.numbers);
   const run = encoder.beginRenderPass({ colorAttachments: targets.flatMap(({ thing }) => painting(face(thing)).colorAttachments) });
   bind(run, made, [values, smoothly, ...views, ...lists]);
-  run.draw(3);
+  run.draw(job.corners);
   run.end();
 }
 

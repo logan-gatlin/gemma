@@ -399,6 +399,40 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
 }
 
 #[tokio::test]
+async fn a_picture_lies_where_the_points_of_its_mesh_are() {
+    let Some(mut engine) = library(&["mesh-warp"]).await else {
+        return;
+    };
+    let points = json!([[-2, 4], [1, 4], [4, 4], [-2, -2], [1, -2], [4, -2]]);
+    let nodes = json!([
+        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [8, 8]}},
+        {"id": "mesh", "kind": "mesh-warp", "config": {"grid": [3, 2], "points": points}},
+    ]);
+    let g = graph(nodes, &[("flat:image", "mesh:image")]);
+    let mut plan = engine.compile(&g).unwrap();
+    plan.run().unwrap();
+    let picture = plan.read_buffer("mesh", "image", None).unwrap();
+    let rows = [["..######"; 6].as_slice(), &["........"; 2]].concat();
+    assert_eq!(covered(picture, 8), rows);
+}
+
+#[tokio::test]
+async fn a_gradient_is_as_long_as_its_scale_around_its_position() {
+    let Some(mut engine) = library(&["gradient"]).await else {
+        return;
+    };
+    let sizes = json!({"size": [2, 4], "position": [0, -1], "rotation": -90, "scale": 0.5});
+    let nodes = json!([{"id": "fade", "kind": "gradient", "config": sizes}]);
+    let mut plan = engine.compile(&graph(nodes, &[])).unwrap();
+    plan.run().unwrap();
+    let MediaBuffer::Bytes(bytes) = plan.read_buffer("fade", "image", None).unwrap() else {
+        panic!("expected bytes")
+    };
+    let rows: Vec<u8> = bytes.chunks(8).map(|row| row[0]).collect();
+    assert_eq!(rows, [0, 0, 64, 191]);
+}
+
+#[tokio::test]
 async fn a_removed_color_leaves_the_color_in_front_of_it() {
     let Some(mut engine) = library(&["remove-color"]).await else {
         return;

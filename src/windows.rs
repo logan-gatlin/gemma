@@ -151,6 +151,7 @@ struct Shown {
     link: Arc<Link>,
     rests: Option<Instant>,
     pointer: [f64; 2],
+    over: bool,
     pressed: bool,
 }
 
@@ -209,13 +210,18 @@ impl Shown {
     }
 
     fn point(&mut self, to: PhysicalPosition<f64>, pressed: bool) {
-        (self.pointer, self.pressed) = ([to.x, to.y], pressed);
+        (self.pointer, self.over, self.pressed) = ([to.x, to.y], true, pressed);
+        self.tell();
+    }
+
+    fn tell(&self) {
         let picture = *self
             .link
             .picture
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let (at, size) = placed(self.pointer, self.room(), picture);
+        let pressed = self.pressed;
         say(&Word::Pointed { at, size, pressed });
     }
 }
@@ -230,7 +236,8 @@ fn placed([x, y]: [f64; 2], room: [f64; 2], picture: Option<[f64; 2]>) -> ([f64;
 impl Drop for Shown {
     fn drop(&mut self) {
         if self.pressed {
-            self.point(self.pointer.into(), false);
+            self.pressed = false;
+            self.tell();
         }
         self.awake = None;
         self.link.closed.store(true, Relaxed);
@@ -397,6 +404,7 @@ impl Windows {
             link,
             rests: None,
             pointer: [0., 0.],
+            over: false,
             pressed: false,
         };
         self.shown.insert(monitor, shown);
@@ -495,8 +503,15 @@ impl ApplicationHandler for Windows {
                 shown.point(position, pressed);
                 return;
             }
+            WindowEvent::PointerLeft { primary: true, .. } => {
+                shown.over = false;
+                return;
+            }
             WindowEvent::RedrawRequested => {
                 shown.link.uncovered.store(true, Relaxed);
+                if shown.over {
+                    shown.tell();
+                }
                 return;
             }
             _ => return,
