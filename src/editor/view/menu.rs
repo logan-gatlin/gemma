@@ -858,7 +858,7 @@ impl Editor {
             };
             let choice = choice.keys(file.keys()).able(able);
             if file == File::Export && !shows {
-                return choice.under("Needs a panel or a Screen".into());
+                return choice.under("Needs a panel, a Screen or a Virtual Webcam".into());
             }
             choice
         });

@@ -4,13 +4,14 @@ mod parts;
 use super::{
     catalog::Library,
     disk::{blank, plain},
+    panel::Panel,
     projects::title,
     sources::{Sources, split},
     stash::nodes,
     workspace::{Pick, Workspace},
 };
 use files::Files;
-use gemma::{Download, Metadata};
+use gemma::{Download, Graph, Metadata};
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
 use std::{
@@ -69,6 +70,17 @@ pub struct Goods {
     pub own: Vec<Own>,
     pub lacking: Vec<Lacking>,
     pub later: Vec<Own>,
+}
+
+pub const NOTHING: &str = "There is no panel, no Screen and no Virtual Webcam in this project.";
+
+pub fn shows(panel: &Panel, graph: &Graph, library: &Library) -> bool {
+    let mut kinds = graph
+        .nodes
+        .iter()
+        .filter_map(|node| library.get(&node.kind));
+    panel.controls().next().is_some()
+        || kinds.any(|kind| kind.metadata.window.is_some() || kind.metadata.camera)
 }
 
 pub fn amount(size: u64) -> String {
@@ -165,6 +177,7 @@ impl Parcel {
         }
         files.settle(&mut workspace.graph.nodes);
         let fault = |error: io::Error| plain(error).to_string();
+        let whole = files.whole;
         let mut goods = files.load(&mut hold).map_err(fault)?;
         workspace.project = None;
         workspace.brought.clear();
@@ -187,7 +200,10 @@ impl Parcel {
                 hold.file(to, path.clone()).map_err(fault)?;
             }
         }
-        parts::load(&mut hold, sources, library, &kinds).map_err(fault)?;
+        if !whole {
+            parts::own(&mut hold, sources, &kinds).map_err(fault)?;
+        }
+        parts::load(&mut hold, sources, library, &kinds, whole).map_err(fault)?;
         let mut lent = Lent::default();
         for kind in kinds.iter().filter_map(|kind| library.get(*kind)) {
             let [size, later] = lend(&mut hold, &kind.metadata, &mut lent).map_err(fault)?;
@@ -262,5 +278,58 @@ mod tests {
         let plan = Parcel::plan(&file, &sources, &Library::new(), workspace, &[]);
         let said = "The file of lamp is missing. Put nodes/lamp.js back to export this project.";
         assert_eq!(plan.err().as_deref(), Some(said));
+    }
+
+    #[test]
+    fn a_project_saved_elsewhere_takes_its_own_nodes_and_packages_along() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let top = folder.path().canonicalize().unwrap();
+        for (path, text) in [
+            (
+                "own/package.json",
+                r#"{"workspaces":["packages/*"],"dependencies":{"glow":"workspace:*","wave":"1"},
+                "gemma":{"nodes":{"beam":"./code/beam.js","idle":"./code/idle.js"}}}"#,
+            ),
+            ("own/nodes/lamp.js", "import './parts/bulb.js';"),
+            ("own/nodes/parts/bulb.js", ""),
+            ("own/nodes/spare.js", ""),
+            ("own/code/beam.js", "import 'wave';"),
+            ("own/code/idle.js", ""),
+            (
+                "own/packages/glow/package.json",
+                r#"{"name":"glow","gemma":{"nodes":{"halo":"./halo.js"}}}"#,
+            ),
+            ("own/packages/glow/halo.js", ""),
+            ("own/node_modules/wave/package.json", r#"{"name":"wave"}"#),
+            ("own/node_modules/wave/index.js", ""),
+            (
+                "desk/show.json",
+                r#"{"project":"../own","graph":{"nodes":[{"id":"a","kind":"lamp"},
+                {"id":"b","kind":"beam"},{"id":"c","kind":"glow#halo"}]}}"#,
+            ),
+        ] {
+            let path = top.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let file = top.join("desk/show.json");
+        let workspace = Workspace::read(&file).unwrap();
+        let sources = Paths::of(&file, workspace.project.as_deref()).read();
+        let plan = Parcel::plan(&file, &sources.unwrap(), &Library::new(), workspace, &[]);
+        let pieces = plan.ok().unwrap().pieces;
+        let own = |piece: &Piece| Some(piece.to.strip_prefix("project/Show/")?.to_owned());
+        let expected = [
+            "code/beam.js",
+            "node_modules/wave/index.js",
+            "node_modules/wave/package.json",
+            "nodes/.keep",
+            "nodes/lamp.js",
+            "nodes/parts/bulb.js",
+            "package.json",
+            "packages/glow/halo.js",
+            "packages/glow/package.json",
+            "workspace.json",
+        ];
+        assert_eq!(pieces.iter().filter_map(own).collect::<Vec<_>>(), expected);
     }
 }

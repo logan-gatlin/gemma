@@ -46,9 +46,9 @@ export function arrived(objects) {
 }
 
 export const stageOf = (part, stage) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
-export function paint(camera, size, things, lamps, shader) {
+export function paint(camera, size, things, lamps, shader, called) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
-  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), size.least);
+  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
   const views = [{ values: sceneView(matrixOf(camera, scene), camera, lamps.length, size, far) }];

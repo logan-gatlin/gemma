@@ -1,6 +1,7 @@
 use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
 use crate::editor::{
     panel::Panel,
+    parcel::{NOTHING, shows},
     playback::Playback,
     projects::title,
     release, remember,
@@ -26,12 +27,11 @@ struct Show {
     paths: Paths,
 }
 
-pub fn say_webcams(live: &mut LiveGraph) -> bool {
+pub fn say_webcams(live: &mut LiveGraph) {
     let webcams = live.webcams().unwrap_or_default();
     for line in webcams.iter().flatten() {
         eprintln!("gemma play: {line}");
     }
-    !webcams.is_empty()
 }
 
 impl Act {
@@ -62,9 +62,9 @@ impl Show {
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma play: {trouble}");
         }
-        if !say_webcams(&mut doc.live) && doc.monitors().is_empty() {
-            let lacks = "There is no panel, no Screen and no Virtual Webcam in this project.";
-            return Err(lacks.into());
+        say_webcams(&mut doc.live);
+        if !shows(&act.panel, &doc.graph, &catalog.entries) {
+            return Err(NOTHING.into());
         }
         Ok(Self {
             doc,

@@ -1,7 +1,7 @@
 import { array, choice, glance, gp, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
-import { isAmbient, lightFrom, lightShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
+import { calledIn, isAmbient, lightFrom, lightShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, mapSize, plain } from "./view.js";
 
 const pane = 284, glass = 222, line = 30;
@@ -72,13 +72,13 @@ export default {
     depthMap: output(texture(), "How far each pixel is from the camera."),
     objectMap: output(texture(), "Which object each pixel shows."),
   },
-  execute({ inputs, config, connected }) {
-    const { object, light } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+  execute({ inputs, names, config, connected }) {
+    const { object } = inputs, light = inputs.light.filter((_, i) => connected.includes(names.light[i])), camera = connected.includes("camera") ? inputs.camera : plain;
     if (!camera || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
     const size = mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
     const lamps = lit(light.length ? light.flat().filter(Boolean) : [sun]);
-    const { image, maps } = paint(camera, size, thingsOf(object), lamps, inputs.surfaceShader ?? standard);
+    const { image, maps } = paint(camera, size, thingsOf(object), lamps, inputs.surfaceShader ?? standard, calledIn(object, 1));
     return { image, ...maps() };
   },
   display(context) {

@@ -5,10 +5,12 @@ use crate::editor::{
     workspace::{Pick, Picked},
 };
 use gemma::{Node, Project, project::SCRIPTS};
+use gemma_start::Show;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fs::{self, File},
+    io,
     path::{
         Component::{self, ParentDir},
         Path, PathBuf,
@@ -20,7 +22,7 @@ const PLACE: &str = "files";
 
 pub struct Files {
     root: PathBuf,
-    whole: bool,
+    pub whole: bool,
     needed: BTreeSet<PathBuf>,
     made: Vec<PathBuf>,
     folders: BTreeMap<PathBuf, String>,
@@ -41,7 +43,7 @@ pub fn shown(path: &Path) -> bool {
     })
 }
 
-fn words(path: &Path) -> String {
+pub fn words(path: &Path) -> String {
     let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
     parts.join("/")
 }
@@ -256,9 +258,7 @@ impl Files {
                 .filter_map(|path| path.strip_prefix(folder).ok());
             let taken = |path: &Path| self.carried.contains_key(&format!("{to}/{}", words(path)));
             let there = self.whole && own && self.root.join(to).exists();
-            !there
-                && !found
-                    .any(|path| taken(path) || self.whole && self.root.join(to).join(path).exists())
+            !there && !found.any(|path| taken(path) || self.root.join(to).join(path).exists())
         };
         let to = { tries }.find(free).expect("endless names");
         self.folders.insert(folder.into(), to.clone());
@@ -297,6 +297,9 @@ impl Files {
                 !apart(&name) && !lock && !other && !self.is_made(path)
             };
             walk(&self.root, "", &take, &mut |to, path| {
+                if File::open(&path).is_ok_and(|file| Show::read(&file).is_ok()) {
+                    return Ok(());
+                }
                 let to = to.trim_start_matches('/').to_owned();
                 let size = hold.file(hold.own(&to), path.clone())?;
                 let ending = path.extension().unwrap_or_default();
@@ -357,6 +360,9 @@ mod tests {
             "map_Kd -s 1 1 skins/b c.png\nmap_Ka a.mtl\nmap_Bump skins/../a.obj\n",
         )
         .unwrap();
+        let mut shown = File::create(top.join("own/show")).unwrap();
+        let starter = top.join("own/nodes/a.js");
+        gemma_start::pack(&starter, ["show"; 2], 1, &[], &[], &mut shown, |_| true).unwrap();
         let far = |path: &str| top.join(path).to_str().unwrap().to_owned();
         let nodes = [
             ("in", json!(far("own/in.png")), Some(Picked::File)),

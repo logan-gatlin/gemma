@@ -9,8 +9,8 @@ import { picking } from "./wgsl.js";
 
 const { max, min } = Math, widest = 8192;
 
-function traced(camera, things, last, { width, height, share, area }) {
-  const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth));
+function traced(camera, things, last, { width, height, share, area, called }) {
+  const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth), { called });
   return draw({
     width, height, targets: { depth: "r32f", which: "rg32f" }, codes: [picking], tables: [scene.things, none, none], sheet: null, samples: 1, clear: [0, 0],
     images: scene.parts.map(({ art }) => art),
@@ -19,10 +19,10 @@ function traced(camera, things, last, { width, height, share, area }) {
   });
 }
 
-export function pick(camera, things, spot) {
+export function pick(camera, things, spot, called) {
   const share = min(1, widest / max(...camera.frame)), objects = arrived(things);
   const { depth, which } = traced(camera, objects, looks.last, {
-    width: 1, height: 1, share, area: [...spot.map(n => 0.5 - n * share), ...camera.frame.map(n => n * share)],
+    width: 1, height: 1, share, called, area: [...spot.map(n => 0.5 - n * share), ...camera.frame.map(n => n * share)],
   });
   looks.last = objects;
   order(depth);

@@ -1,7 +1,7 @@
 use super::{
     super::{Tabs, tabs::Tab},
     art::{Art, picture},
-    frame::{grip, window_keys},
+    frame::window_bar,
     palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, WORD},
     *,
 };
@@ -279,36 +279,30 @@ impl Tabs {
             front.file_bar.update(cx, |bar, _| bar.hangs = hangs);
             front.state_of_things(cx)
         });
-        let bar = row()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(BAR))
-            .bg(rgb(CREAM))
-            .text_color(rgb(INK))
+        let tabs = gpui::div()
+            .flex()
+            .relative()
+            .h_full()
+            .min_w_0()
+            .on_children_prepainted(move |tabs, _, _| {
+                let widths = tabs.iter().map(|tab| tab.size.width);
+                room.set(widths.fold(px(0.), Pixels::max));
+            })
+            .children(tabs)
+            .children(lifted);
+        let mut before = vec![tabs.into_any_element()];
+        if !empty {
+            before.insert(0, home.into_any_element());
+        }
+        let notes = notes.flex_none().max_w(gpui::relative(0.5));
+        let mut after = vec![
+            notes.into_any_element(),
+            self.offer(false, cx).into_any_element(),
+        ];
+        after.extend(self.panel_key(cx).map(IntoElement::into_any_element));
+        let bar = window_bar(name, [before, after], Self::quit, window, cx)
             .text_size(px(13.))
-            .occlude()
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .children((!empty).then_some(home))
-            .child(
-                gpui::div()
-                    .flex()
-                    .relative()
-                    .h_full()
-                    .min_w_0()
-                    .on_children_prepainted(move |tabs, _, _| {
-                        let widths = tabs.iter().map(|tab| tab.size.width);
-                        room.set(widths.fold(px(0.), Pixels::max));
-                    })
-                    .children(tabs)
-                    .children(lifted),
-            )
-            .child(grip(name, window, cx))
-            .child(notes.flex_none().max_w(gpui::relative(0.5)))
-            .child(self.offer(false, cx))
-            .children(self.panel_key(cx))
-            .children(window_keys(window, cx, Self::quit));
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default());
         Some(bar)
     }
 }

@@ -106,7 +106,7 @@ export default (api) => {
   }
 
   const untilOf = ({ files, due }) => files || due !== undefined ? { files: [...files ?? []], due: due ?? null } : undefined;
-  const over = ({ files, due }) => due !== null && due <= clocks.now() || files.some(([path, stamp]) => disk.stamp(path) !== stamp);
+  const over = ({ files, due }, film) => due !== null && due <= (film ? film.tick : clocks.now()) || files.some(([path, stamp]) => disk.stamp(path) !== stamp);
 
   function follow(draft, { files, due }) {
     if (files.length) draft.files ??= new Map();
@@ -221,14 +221,14 @@ export default (api) => {
       const looks = draft.drawn;
       draft.drawn = undefined;
       const blank = () => ({ inputs: null, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, exporting: draft.exporting, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, film: draft.film, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
       const only = blank();
 
       function reuse(i, place) {
         if (!reusable || place < 0 || rests && !old.rests[place] || old.passing.length && old.passing.includes(place) || earlier.size && earlier.get(place) === "" && !faults.size) return false;
         for (let k = 0; k < lists.length; k++) if (!matches(lists[k], i, before[k], place, sameValue)) return false;
         const until = waited.get(place);
-        if (until && over(until)) return false;
+        if (until && over(until, draft.film)) return false;
         if (until) untils.set(i, until);
         for (let k = 0; k < names.length; k++) columns[k][i] = at(past[k], place);
         if (keeps) kept[i] = recall(place);

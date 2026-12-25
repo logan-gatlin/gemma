@@ -26,7 +26,7 @@
     "displayName": "Graphics",
     "description": "Draw paths, mix colors and composite images",
     "groups": {
-      "Draw": ["path", "shape", "trim-path", "point-on-path", "paint", "cel", "gradient", "text-layout", "pick-text"],
+      "Draw": ["path", "shape", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
       "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],
       "Distort": ["shader", "warp", "mesh-warp", "time-map"],
       "Color": ["color", "mix", "levels", "curves", "color-wheels", "recolor"],

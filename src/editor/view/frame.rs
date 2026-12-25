@@ -1,12 +1,12 @@
 use super::{
     kit::{bold, icon_button, one_line, row},
-    palette::WORD,
+    palette::{CREAM, INK, WORD},
     print,
 };
 use crate::editor::{BAR, tabs::set_head};
 use gpui::{
-    App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window, WindowButton,
-    WindowButtonLayout, canvas, div, prelude::*, px,
+    AnyElement, App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window,
+    WindowButton, WindowButtonLayout, canvas, div, prelude::*, px, rgb,
 };
 use std::mem::take;
 
@@ -62,11 +62,29 @@ pub(in crate::editor) fn headed(bar: bool, cx: &mut App) {
     set_head(if bar { BAR } else { 0. }, cx);
 }
 
-pub(super) fn grip(
+pub(super) fn window_bar<T: 'static>(
     name: Option<String>,
+    [before, after]: [Vec<AnyElement>; 2],
+    close: fn(&mut T, &mut Window, &mut Context<T>),
     window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement + use<> {
+    cx: &mut Context<T>,
+) -> print::Div {
+    row()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(BAR))
+        .bg(rgb(CREAM))
+        .text_color(rgb(INK))
+        .occlude()
+        .children(before)
+        .child(grip(name, window, cx))
+        .children(after)
+        .children(window_keys(window, cx, close))
+}
+
+fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let name = name.map(|name| one_line(bold(name, WORD)).pl(px(14.)));
     let bar = row().h_full().flex_1().min_w_0().children(name);
     if !window.is_bare() {
@@ -100,7 +118,7 @@ pub(super) fn grip(
         .into_any_element()
 }
 
-pub(super) fn window_keys<T: 'static>(
+fn window_keys<T: 'static>(
     window: &Window,
     cx: &Context<T>,
     close: fn(&mut T, &mut Window, &mut Context<T>),

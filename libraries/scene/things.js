@@ -35,7 +35,7 @@ function bodyOf(geometry, last) {
   };
 }
 
-function groupOf(groups, geometry, last, material, usual, index) {
+function groupOf(groups, geometry, last, material, usual, called, index) {
   if (!groups.has(geometry)) groups.set(geometry, []);
   const known = groups.get(geometry), shader = material?.shader ?? usual, clear = (material?.tint[3] ?? 1) < 1;
   const art = material?.image ?? null, soft = material?.alpha === "Blend";
@@ -43,8 +43,8 @@ function groupOf(groups, geometry, last, material, usual, index) {
   if (!group) {
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box) return null;
-    if (art && wires) throw "Object " + index + " is lines, and lines take no picture.";
-    if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw "Object " + index + " needs UVs for its material.";
+    if (art && wires) throw called(index) + " is lines, and lines take no picture.";
+    if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
     const faint = clear || body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
       ...body, shader, art, soft: blends, faint, clear: clear || body.clear, closed: faint && !blends && !art && !flat && body.closed(), items: [],
@@ -88,11 +88,11 @@ function finish(data, at, { soft, art, closed, columns, spots, each, line = [], 
 const spread = ({ x, y }) => sqrt(hypot(...cross([...x, 0].slice(0, 3), [...y, 0].slice(0, 3))));
 
 const geometryAt = item => item?.geometry ?? item;
-export function arrange(objects, last, usual, { eye, forward }, pixels, least = 0) {
+export function arrange(objects, last, usual, { eye, forward }, pixels, { least = 0, called = () => "An object" } = {}) {
   const groups = new Map(), low = [Infinity, Infinity, Infinity], high = low.map(n => -n), span = [Infinity, -Infinity];
   objects.forEach((item, index) => {
     const geometry = geometryAt(item);
-    if (geometry?.vertices || geometry?.length || geometry?.links) groupOf(groups, geometry, geometryAt(last?.[index]), item.material, usual, index)?.items.push(index);
+    if (geometry?.vertices || geometry?.length || geometry?.links) groupOf(groups, geometry, geometryAt(last?.[index]), item.material, usual, called, index)?.items.push(index);
   });
   const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length))), rooms = [];
   const middle = [0, 0, 0], reach = [0, 0, 0], away = forward.map(abs);

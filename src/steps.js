@@ -195,7 +195,7 @@ export default (api) => {
     background: {
       get signal() { return this[DRAFT].signal; },
       get again() { return !!this[DRAFT].again; },
-      get exporting() { return !!this[DRAFT].exporting; },
+      get exporting() { return !!this[DRAFT].film; },
       get watchFile() {
         return path => {
           if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
@@ -207,13 +207,14 @@ export default (api) => {
       get againIn() {
         return seconds => {
           if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
-          this[DRAFT].due = Math.min(this[DRAFT].due ?? Infinity, clocks.now() + 1000 * seconds);
+          const draft = this[DRAFT], { film } = draft;
+          draft.due = Math.min(draft.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
         };
       },
       get warn() {
         return text => {
           if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
-          if (graph.compiled || this[DRAFT].exporting) warned.push([watch.node?.id, text]);
+          if (graph.compiled || this[DRAFT].film) warned.push([watch.node?.id, text]);
         };
       },
     },
@@ -494,7 +495,7 @@ export default (api) => {
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0, delays = step.def.delay !== undefined;
     const draft = { state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
-    if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force);
+    if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force && !step.def.background);
     if (delays) [draft.waits, draft.full] = [new Map(), state.full];
     const { tick } = clock;
     let timeout;
@@ -526,7 +527,7 @@ export default (api) => {
       const passing = draft.passing ?? (old?.passing?.until > tick ? old.passing : undefined);
       return {
         raw, inputs, value, waits: draft.waits, error: draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
+        tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread || delays
           ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,

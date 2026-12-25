@@ -135,25 +135,23 @@ struct Port {
     words: Option<String>,
 }
 
-fn role(interface: &Interface, name: &str) -> Role {
-    let group = interface.variadic.get(name);
-    group.map_or_else(|| interface.role(name), |group| group.role)
-}
-
 fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port> {
-    let rows = interface.variadic.iter().filter(|_| input);
-    let rows = rows.map(|(name, group)| (name, &group.shape));
     let ports = if input {
         &interface.inputs
     } else {
         &interface.outputs
     };
     let ports = ports.iter();
-    let ports = ports.filter(|(name, _)| interface.owner(input, name).is_none());
+    let mut ports: Vec<_> = ports
+        .filter(|(name, _)| interface.owner(input, name).is_none())
+        .collect();
+    for (name, group) in interface.variadic.iter().filter(|_| input) {
+        ports.insert(group.row.min(ports.len()), (name, &group.shape));
+    }
     let port = |(name, shape): (&String, &Shape)| {
         let shape = sent.filter(|_| !input).unwrap_or(shape);
         let ring = match input {
-            true => Ring::input(role(interface, name), false),
+            true => Ring::input(interface.role(name), false),
             false => Ring::output(false),
         };
         let label = interface.label(input, name);
@@ -164,7 +162,7 @@ fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port
             words: interface.words(input, name).map(ended),
         }
     };
-    ports.chain(rows).map(port).collect()
+    ports.into_iter().map(port).collect()
 }
 
 pub fn facts(library: &Library, labels: &stock::Labels) -> serde_json::Value {
@@ -251,7 +249,7 @@ fn legend(interface: &Interface) -> Div {
     let mut roles: Vec<_> = roles.into_iter().collect();
     roles.retain(|(known, _)| {
         let mut names = interface.inputs.keys().chain(interface.variadic.keys());
-        names.any(|name| role(interface, name) == *known)
+        names.any(|name| interface.role(name) == *known)
     });
     let entry = |(role, words): (Role, &str)| {
         let color = tone(Ring::input(role, false));

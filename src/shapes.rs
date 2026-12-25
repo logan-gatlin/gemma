@@ -213,6 +213,8 @@ impl Shape {
 pub struct Variadic {
     pub shape: Shape,
     pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub row: usize,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub pinned: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -347,6 +349,11 @@ impl Interface {
     }
 
     pub fn role(&self, input: &str) -> Role {
-        self.roles.get(input).copied().unwrap_or_default()
+        let group = || self.variadic.get(input).map(|group| group.role);
+        self.roles
+            .get(input)
+            .copied()
+            .or_else(group)
+            .unwrap_or_default()
     }
 }

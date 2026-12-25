@@ -3,7 +3,7 @@ use super::{
     disk::{apart, blank},
     document::Refusal,
     files::Failure,
-    parcel::{Parcel, amount},
+    parcel::{Parcel, amount, shows},
     sources::Paths,
     workspace::Workspace,
 };
@@ -60,14 +60,8 @@ impl Ship {
 
 impl Editor {
     pub(super) fn is_a_show(&self) -> bool {
-        let kinds = &self.worker.library;
-        let mut nodes = self.worker.snapshot.graph.nodes.iter();
-        let screen = |kind: &str| {
-            kinds
-                .get(kind)
-                .is_some_and(|kind| kind.metadata.window.is_some())
-        };
-        self.panel.controls().next().is_some() || nodes.any(|node| screen(&node.kind))
+        let worker = &self.worker;
+        shows(&self.panel, &worker.snapshot.graph, &worker.library)
     }
 
     pub(super) fn plan_parcel(

@@ -83,8 +83,8 @@ export default (api) => {
   }
 
   function post(thread, run, patience = "thread") {
-    const { step, tick, hz, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, again: run.again });
+    const { step, tick, hz, fresh, value, media } = run;
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, fresh, again: run.again });
     clearTimeout(thread.timer);
     thread.run = run;
     Object.assign(run, { thread, posted: clocks.wall() });
@@ -340,7 +340,7 @@ export default (api) => {
 
   function wait(step, inputs, clock, draft, previous) {
     for (const thread of threads.values()) if (thread.run) release(thread, true);
-    const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, cancelled: true, ...pack([inputs, previous], { sends: true }) };
+    const run = { step, previous, tick: clock.tick, hz: clock.simulationHz, fresh: draft.fresh, cancelled: true, ...pack([inputs, previous], { sends: true }) };
     pictures.flush();
     const thread = threadFor(step);
     Atomics.store(thread.flag, 0, 0);
@@ -361,6 +361,7 @@ export default (api) => {
     if (error) throw new Retold(error);
     draft.state = state;
     draft.timed = reply.timed;
+    draft.due = reply.until?.due ?? undefined;
     return value;
   }
 
@@ -416,7 +417,7 @@ export default (api) => {
       try {
         const { value: [inputs, previous], handles } = unpack(task);
         draft = {
-          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again, exporting: task.patience === "export",
+          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again || task.fresh, film: task.patience === "export" ? { tick: task.tick, hz: task.hz } : null,
           report(value) {
             if (run !== current) return;
             news = value;
@@ -427,7 +428,7 @@ export default (api) => {
         };
         clocks.enter(task.tick, task.hz);
         const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
-        if (draft.exporting && draft.passing?.trouble) throw draft.passing.trouble;
+        if (draft.film && draft.passing?.trouble) throw draft.passing.trouble;
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles, cuts: true });
         message = { value, media, passing: !!draft.passing };
       } catch (error) {

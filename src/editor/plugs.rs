@@ -4,6 +4,7 @@ use super::{
 };
 use gemma::{Connection, Endpoint, Interface, Interfaces, Role, Shape, Values};
 use serde_json::Value;
+use std::iter;
 
 #[derive(Clone, PartialEq)]
 pub struct Want {
@@ -35,6 +36,15 @@ pub enum Grade {
 const MOST: usize = 5;
 
 pub type Seat = (Grade, usize, usize);
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Near {
+    pub strange: bool,
+    pub class: usize,
+    late: bool,
+    place: usize,
+    dull: bool,
+}
 
 impl Grade {
     fn new(fit: Fit, side: bool) -> Self {
@@ -90,6 +100,15 @@ fn media(shape: &Shape) -> bool {
     matches!(shape, Shape::Texture { .. } | Shape::Sound)
 }
 
+fn is_thing(shape: &Shape) -> bool {
+    matches!(core(shape), Shape::Record { .. } | Shape::Mesh { .. })
+}
+
+fn needs(spec: &Interface) -> impl Iterator<Item = &String> {
+    let names = spec.inputs.keys().chain(spec.variadic.keys());
+    names.filter(|name| spec.role(name) == Role::Required)
+}
+
 fn vague(shape: &Shape) -> bool {
     match shape {
         Shape::Record { fields, .. } => fields.is_empty(),
@@ -129,6 +148,54 @@ fn related(a: &Shape, b: &Shape) -> bool {
     let given = members(b);
     let mut wanted = members(a).into_iter();
     wanted.any(|a| given.iter().any(|b| alike(a, b)))
+}
+
+fn knows(wanted: &Shape, given: &Shape) -> bool {
+    let name = |shape: &Shape| match core(shape) {
+        Shape::Record { name, .. } => name.clone(),
+        _ => None,
+    };
+    let kinds = |shape: &Shape| -> Vec<_> {
+        let inner = |shape: &Shape| {
+            members(core(shape))
+                .into_iter()
+                .map(name)
+                .collect::<Vec<_>>()
+        };
+        members(shape).into_iter().flat_map(inner).collect()
+    };
+    let known = kinds(wanted);
+    kinds(given)
+        .iter()
+        .all(|kind| kind.is_none() || known.contains(kind))
+}
+
+fn place_in(wanted: &Shape, given: &Shape) -> usize {
+    use Shape::{Array, Record};
+    let like = |kind: &Shape| match (kind, given) {
+        (
+            Array {
+                vector: a, name, ..
+            },
+            Array {
+                vector: b,
+                name: other,
+                ..
+            },
+        ) if *a && *b => name == other,
+        (Record { name, .. }, Record { name: other, .. }) if name.is_some() => name == other,
+        _ => related(kind, given),
+    };
+    let inside = |kind| item(kind).map_or(vec![], members);
+    let kinds = members(wanted).into_iter();
+    let mut kinds = kinds.flat_map(|kind| iter::once(kind).chain(inside(kind)));
+    kinds.position(like).unwrap_or(usize::MAX)
+}
+
+fn has_rows(shape: &Shape) -> bool {
+    let gaps =
+        |item: &Shape| matches!(item, Shape::Union { union } if union.contains(&Shape::NULL));
+    members(shape).into_iter().filter_map(item).any(gaps)
 }
 
 pub fn seats(wanted: &Shape, given: &Shape) -> bool {
@@ -182,20 +249,13 @@ impl Want {
     }
 
     pub fn is_shown_by(&self, spec: &Interface) -> bool {
-        let thing =
-            |shape: &&Shape| matches!(core(shape), Shape::Record { .. } | Shape::Mesh { .. });
         if self.is_media() {
             return spec.outputs.is_empty();
         }
         !self.input
-            && members(&self.shape).iter().any(thing)
+            && members(&self.shape).into_iter().any(is_thing)
             && spec.outputs.values().any(media)
             && !spec.inputs.values().any(media)
-    }
-
-    pub fn is_remade_by(&self, spec: &Interface) -> bool {
-        let mut inputs = spec.inputs.values();
-        self.input && self.is_media() && inputs.any(|input| self.takes(input))
     }
 
     pub fn is_bare_beside(&self, spec: &Interface) -> bool {
@@ -210,6 +270,49 @@ impl Want {
                 && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
         };
         members(wanted).into_iter().any(more) && !spec.outputs.values().any(rich)
+    }
+
+    pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
+        let ((grade, row, _), port) = *self.seats(spec).first()?;
+        let rows = spec.variadic.values().map(|group| &group.shape);
+        let mut inputs = spec.inputs.values().chain(rows);
+        if self.input {
+            let given = spec.outputs.get(port)?;
+            let class = match grade {
+                Grade::Gathers if has_rows(&self.shape) => Grade::Same,
+                Grade::SideGathers if has_rows(&self.shape) => Grade::SideSame,
+                _ => grade,
+            };
+            let near = Near {
+                strange: !knows(&self.shape, given),
+                class: class as usize,
+                late: media(given) && inputs.any(|input| related(input, given)),
+                place: place_in(&self.shape, given),
+                dull: false,
+            };
+            return Some((grade, near));
+        }
+        let group = spec.variadic.get(port).map(|group| &group.shape);
+        let wanted = spec.inputs.get(port).or(group)?;
+        let place = place_in(wanted, &self.shape);
+        let subject = row == 0 && needs(spec).next().is_none();
+        let class = match grade {
+            Grade::Same if place == 0 => 0,
+            Grade::SideSame if place == 0 && subject => 1,
+            Grade::SideSame if place == 0 => 2,
+            Grade::Same => 3,
+            _ => 4 + grade as usize,
+        };
+        let vector = matches!(self.shape, Shape::Array { vector: true, .. });
+        let first = spec.outputs.values().next();
+        let near = Near {
+            strange: vector && !wanted.accepts(&self.shape) || !knows(wanted, &self.shape),
+            class,
+            late: grade.sure() && needs(spec).any(|name| name != port),
+            place,
+            dull: !first.is_some_and(|shape| media(shape) || is_thing(shape)),
+        };
+        Some((grade, near))
     }
 
     pub fn takes(&self, given: &Shape) -> bool {
@@ -264,8 +367,7 @@ impl Want {
             }
             vaguely = exits.all(|vague| vague);
         }
-        let needs = |(name, _): (&String, _)| spec.role(name) == Role::Required;
-        let needy = spec.inputs.iter().any(needs) || !spec.variadic.is_empty();
+        let needy = needs(spec).next().is_some();
         let ports = if self.input {
             &spec.outputs
         } else {
@@ -308,21 +410,16 @@ fn kindred(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn by_name(spec: &Interface, names: [&String; 2], value: &Value) -> Values {
-    let fits = |name: &&String| {
-        spec.config
-            .get(*name)
-            .is_some_and(|own| kindred(own, value))
-    };
-    if let Some(name) = names.into_iter().find(fits) {
-        return [(name.clone(), value.clone())].into_iter().collect();
+fn by_name(spec: &Interface, name: &str, value: &Value) -> Values {
+    if spec.config.get(name).is_some_and(|own| kindred(own, value)) {
+        return [(name.to_owned(), value.clone())].into_iter().collect();
     }
     let alone = spec.variadic.first().filter(|_| spec.variadic.len() == 1);
     let (Some(items), Some((_, group))) = (value.as_array(), alone) else {
         return Values::default();
     };
     let row = matches!(group.shape, Shape::Number)
-        && group.members.len() == items.len()
+        && group.members.len() >= items.len()
         && items.iter().all(Value::is_number);
     if !row {
         return Values::default();
@@ -363,7 +460,9 @@ impl Document {
         let mut values = told.map_err(|error| blame(self.failure(error)))?;
         let told = !values.is_empty();
         if let Some(spec) = self.live.interfaces().get(card).filter(|_| !told) {
-            values = by_name(spec, [port, &to.port], &value);
+            let picture = matches!(spec.outputs.get(port), Some(Shape::Texture { .. }));
+            let name = if picture { &to.port } else { port };
+            values = by_name(spec, name, &value);
         }
         values.retain(|key, _| !own.contains_key(key));
         if values.is_empty() {
@@ -449,6 +548,20 @@ mod tests {
         assert_eq!(ports(want(json!("number"), false))[0], "all");
         assert_eq!(ports(want(json!("string"), true)), ["text"]);
         assert_eq!(ports(want(place, true)), ["tint"]);
+    }
+
+    #[test]
+    fn the_node_that_is_made_for_a_value_is_nearer_than_one_that_takes_it_too() {
+        let nodes = [
+            json!({ "a": "number", "b": "number" }),
+            json!({ "a": "number" }),
+            json!({ "a": { "union": ["string", "number"] } }),
+        ];
+        let near = nodes.map(|inputs| {
+            let node = node(inputs, json!({}), json!({ "out": "number" }));
+            want(json!("number"), false).near(&node).unwrap().1
+        });
+        assert!(near[1] < near[0] && near[0] < near[2]);
     }
 
     #[test]

@@ -1,11 +1,12 @@
 use super::{
     Hold,
-    files::{shown, walk},
+    files::{shown, walk, words},
 };
 use crate::{
     editor::{
         catalog::Library,
         sources::{Sources, split},
+        stash::nodes::SHELF,
     },
     release::licenses,
 };
@@ -61,6 +62,7 @@ struct Packages {
     placed: BTreeMap<String, PathBuf>,
     libraries: PathBuf,
     root: PathBuf,
+    whole: bool,
 }
 
 impl Packages {
@@ -110,6 +112,9 @@ impl Packages {
             Ok(inner) if shown(inner) => {
                 let up = "../".repeat(name.split('/').count());
                 hold.link(to, format!("{up}{}", inner.display()))?;
+                if !self.whole {
+                    member(hold, &real, inner)?;
+                }
             }
             _ => walk(&real, &to, &worth, &mut |to, path| {
                 hold.file(to, path).map(drop)
@@ -145,23 +150,73 @@ fn shelf(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io
     walk(dir, &format!("{KEPT}/{short}"), &take, &mut |to, path| {
         hold.file(to, path).map(drop)
     })?;
+    let list = trimmed(dir, &|id| kinds.contains(&*format!("{OWN}{short}#{id}")))?;
+    hold.text(format!("{KEPT}/{short}/package.json"), list)?;
+    hold.link(
+        format!("{MODULES}/{OWN}{short}"),
+        format!("../../{KEPT}/{short}"),
+    )?;
+    Ok(())
+}
+
+fn trimmed(dir: &Path, used: &dyn Fn(&str) -> bool) -> io::Result<String> {
     let mut list = manifest(dir)?;
-    let used = |id: &str| kinds.contains(&*format!("{OWN}{short}#{id}"));
-    if let Some(nodes) = list["gemma"]["nodes"].as_object_mut() {
+    if let Some(Value::Object(nodes)) = list.pointer_mut("/gemma/nodes") {
         nodes.retain(|id, _| used(id));
     }
-    if let Some(groups) = list["gemma"]["groups"].as_object_mut() {
+    if let Some(Value::Object(groups)) = list.pointer_mut("/gemma/groups") {
         for group in groups.values_mut() {
             if let Some(nodes) = group.as_array_mut() {
                 nodes.retain(|id| id.as_str().is_some_and(used));
             }
         }
     }
-    hold.text(format!("{KEPT}/{short}/package.json"), list.to_string())?;
-    hold.link(
-        format!("{MODULES}/{OWN}{short}"),
-        format!("../../{KEPT}/{short}"),
-    )?;
+    Ok(list.to_string())
+}
+
+fn member(hold: &mut Hold, dir: &Path, inner: &Path) -> io::Result<()> {
+    if inner.as_os_str().is_empty() {
+        return Ok(());
+    }
+    walk(dir, &hold.own(&words(inner)), &worth, &mut |to, path| {
+        hold.file(to, path).map(drop)
+    })
+}
+
+pub fn own(hold: &mut Hold, sources: &Sources, kinds: &BTreeSet<&str>) -> io::Result<()> {
+    let project = &sources.project;
+    let root = &*project.root;
+    let inner = |path: &Path| {
+        let inner = path.strip_prefix(root).ok();
+        inner.filter(|inner| shown(inner)).map(Path::to_owned)
+    };
+    let mine = |kind: &&&str| split(kind).0 != SHELF && !sources.ships(kind);
+    for kind in kinds.iter().filter(mine) {
+        for path in sources
+            .company(kind)
+            .into_iter()
+            .chain([sources.path(kind)])
+        {
+            if let Some(inner) = inner(&path) {
+                hold.file(hold.own(&words(&inner)), path)?;
+            }
+        }
+        let package = project.packages.get(split(kind).0);
+        if let Some((dir, inner)) =
+            package.and_then(|package| Some((&package.dir, inner(&package.dir)?)))
+        {
+            member(hold, dir, &inner)?;
+        }
+    }
+    let gemma = project.libraries.as_deref().and_then(Path::parent);
+    if gemma != Some(root) && root.join("package.json").is_file() {
+        let list = trimmed(root, &|id| kinds.contains(id))?;
+        hold.text(hold.own("package.json"), list)?;
+    }
+    let config = root.join("tsconfig.json");
+    if config.is_file() {
+        hold.file(hold.own("tsconfig.json"), config)?;
+    }
     Ok(())
 }
 
@@ -170,6 +225,7 @@ pub fn load(
     sources: &Sources,
     library: &Library,
     kinds: &BTreeSet<&str>,
+    whole: bool,
 ) -> io::Result<()> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["']@gemma/([\w-]+)"#).unwrap());
     let project = &sources.project;
@@ -178,6 +234,7 @@ pub fn load(
     let mut packages = Packages {
         libraries,
         root: project.root.clone(),
+        whole,
         ..Packages::default()
     };
     let base = hold.own(MODULES);

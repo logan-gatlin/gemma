@@ -461,7 +461,7 @@ export default (api) => {
       }
       locals[name] = (Object.hasOwn(fixed, name) ? fixed : settings)[name];
     }
-    for (const [key, port] of Object.entries(declared)) {
+    for (const [row, [key, port]] of Object.entries(declared).entries()) {
       if (!port.many) {
         open(key, port);
         continue;
@@ -475,7 +475,7 @@ export default (api) => {
       if (saved && (members.length < min || new Set(members).size !== members.length || saved.next > 0x100000000 || saved.members.some(id => id >= saved.next)))
         fail(path, "invalid saved input identities");
       const role = stated[key] ?? (port.value === null ? "required" : "override");
-      groups[key] = { shape: kind, members, ...stays && { stays, min }, ...role !== "required" && { role } };
+      groups[key] = { shape: kind, members, row, ...stays && { stays, min }, ...role !== "required" && { role } };
       members.forEach((name, i) => open(name, { ...port, value: begun(port.value, place(name)) }, def.rules[key], rowOf(key, i, members.length)));
     }
     const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;

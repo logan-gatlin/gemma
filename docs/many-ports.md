@@ -149,7 +149,7 @@ The names that are printed beside the ports, where the names from the code don't
 ```js nodes/podium#labels
 ```
 
-`labels` can have three parts: `inputs`, `outputs` and `title`. Everything that is not in it keeps the name that Gemma makes from the code. For a group there can be a function. It gets the place of the input and how many there are.
+`labels` can have three parts: `inputs`, `outputs` and `title`. Everything that is not in it keeps the name that Gemma makes from the code. For a group there can be a function. It gets the place of the input and how many there are. Without a function, several inputs of a group `term` are called Term 1, Term 2 and so on, and a single one is only called Term.
 
 `title` is printed at the top of the node instead of `name`.
 

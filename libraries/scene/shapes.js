@@ -19,7 +19,7 @@ export const standard = Object.freeze({
 
 export const linesShape = struct({ points: spots, links: points({ from: number(), to: number(), opacity: optional(number()) }, "link"), width: number() }, "lines");
 export const geometry = mesh({ position: vector(3), normal: vector(3) });
-export const placement = union(transform(2), transform(3));
+export const placement = union(transform(3), transform(2));
 export const materialShape = struct({
   tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
   roughness: optional(number()), metal: optional(number()), alpha: optional(choice("Cutout", "Blend")), repeat: optional(boolean()),
@@ -28,6 +28,15 @@ export const objectShape = struct({
   geometry: union(geometry, spots, linesShape), placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-export const thingsShape = union(spots, array(union(geometry, linesShape, objectShape, literal(null))));
+export const thingsShape = union(array(union(objectShape, geometry, linesShape, literal(null))), spots);
 export const listOf = things => things.points ? [things] : things;
+export function placeIn(rows, index) {
+  let row = 0;
+  for (let size; index >= (size = rows[row] ? listOf(rows[row]).length : 1); row++) index -= size;
+  return [row, index];
+}
+export const calledIn = (rows, first) => index => {
+  const [row, item] = placeIn(rows, index), name = rows.length > 1 ? "Object " + (row + first) : "Object";
+  return listOf(rows[row]).length > 1 ? "Item " + item + " of " + name : name;
+};
 export const thingsOf = rows => rows.length === 1 ? listOf(rows[0]) : rows.flatMap(row => row ? listOf(row) : [null]);

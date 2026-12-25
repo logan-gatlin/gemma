@@ -222,6 +222,10 @@ async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
         .ui_action("on", "type", &json!({"text":"#808080"}))
         .unwrap();
     assert_eq!((gray.get("hue"), &gray["saturation"]), (None, &json!(0)));
+    let mut told = |value| json!(live.settings_for("on", &value).unwrap());
+    let half = json!({"hue":120, "saturation":1, "brightness":1, "alpha":true, "opacity":0.5});
+    assert_eq!(told(json!([0, 1, 0, 0.5])), half);
+    assert_eq!(told(json!([])), json!({}));
 }
 
 #[tokio::test]

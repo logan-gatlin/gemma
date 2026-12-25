@@ -94,9 +94,10 @@ class Element {
     this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
-  edit(binding, { path, below, action, text, ...rules } = {}) {
+  edit(binding, { path, below, next, previous, action, text, ...rules } = {}) {
+    const to = path => path && writePath(path);
     this.data.edit = given({
-      binding: named(binding), path: path && writePath(path), below: below && writePath(below), action, text, rules: numberRules(rules),
+      binding: named(binding), path: to(path), below: to(below), next: to(next), previous: to(previous), action, text, rules: numberRules(rules),
     });
     return this;
   }

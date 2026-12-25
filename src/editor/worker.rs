@@ -300,7 +300,7 @@ struct FrameRequest {
     later: Vec<String>,
 }
 
-type Ends = Vec<Option<gemma::Interface>>;
+type Ends = Option<gemma::Interface>;
 
 enum Job {
     Take(Box<Turn>),
@@ -1084,6 +1084,8 @@ fn serve(
     let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
+    let mut foreseen: Option<(std::vec::IntoIter<Arc<Saved>>, mpsc::Sender<Ends>)> = None;
+    let mut ticked = false;
     let mut drawn = Instant::now();
     let mut put_off = None;
     let (mut tired, mut later) = (false, VecDeque::new());
@@ -1124,6 +1126,7 @@ fn serve(
             && !doc.windows.play()
             && portraits.is_empty()
             && checking.is_none()
+            && foreseen.is_none()
             && put_off.is_none()
         {
             tired = false;
@@ -1175,11 +1178,26 @@ fn serve(
             put_off.take().unwrap()
         } else if let Some(job) = later.pop_front() {
             job
+        } else if foreseen.is_some() && (ticked || wait != Some(Duration::ZERO)) {
+            match jobs.try_recv() {
+                Ok(job) => job,
+                Err(mpsc::TryRecvError::Disconnected) => break,
+                Err(mpsc::TryRecvError::Empty) => {
+                    ticked = false;
+                    foreseen = foreseen.and_then(|(mut all, told)| {
+                        let saved = all.next()?;
+                        let ends = ends(&saved, &mut doc, &catalog);
+                        told.send(ends).ok().map(|()| (all, told))
+                    });
+                    continue;
+                }
+            }
         } else if let Some(wait) = wait {
             match jobs.recv_timeout(wait) {
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    ticked = true;
                     let now = Instant::now();
                     let result = if look.is_some() {
                         let at = clock.target(now);
@@ -1265,8 +1283,7 @@ fn serve(
             }
             continue;
         } else if let Job::Ends(all, told) = job {
-            let ends = all.iter().map(|saved| ends(saved, &mut doc, &catalog));
-            let _ = told.send(ends.collect());
+            foreseen = Some((all.into_iter(), told));
             continue;
         } else if let Job::Hold(node) = job {
             doc.held = node;

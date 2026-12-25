@@ -14,7 +14,7 @@
     "displayName": "Math",
     "description": "Calculate and compare values",
     "groups": {
-      "Calculate": ["clamp", "linear-interpolate", "math", "range", "trig"],
+      "Calculate": ["math", "range", "clamp", "linear-interpolate", "trig"],
       "Decide": ["compare", "equals", "logic"]
     },
     "nodes": {

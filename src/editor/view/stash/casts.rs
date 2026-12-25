@@ -57,7 +57,8 @@ impl Editor {
 
     pub(in crate::editor::view) fn foresee_ends(&mut self, cx: &mut Context<Self>) {
         let near = self.hovered_port.is_some() || self.wire_source.is_some();
-        if self.stash.seeing.is_some() || !near && self.picker.is_none() {
+        let idle = !near && self.picker.is_none();
+        if self.stash.seeing.is_some() || idle || self.worker.stopped() {
             return;
         }
         let known = |saved: &Saved| {
@@ -71,12 +72,15 @@ impl Editor {
             return;
         }
         let answer = self.worker.ends(new.clone());
-        let answer = cx.background_spawn(async move { answer.recv().ok() });
+        let answer = cx.background_spawn(async move { answer.iter().collect::<Vec<_>>() });
         self.stash.seeing = Some(cx.spawn(async move |this, cx| {
             let ends = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.stash.seeing = None;
-                let ends = ends.into_iter().flatten().map(|ends| ends.map(Arc::new));
+                if ends.is_empty() {
+                    return;
+                }
+                let ends = ends.into_iter().map(|ends| ends.map(Arc::new));
                 let told = new.iter().zip(ends);
                 let told =
                     told.map(|(saved, ends)| (saved.path.clone(), (saved.stamps.clone(), ends)));

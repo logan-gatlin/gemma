@@ -654,6 +654,10 @@ mod tests {
                 "{ config: { width: 0 }, outputs: { out: number() }, execute: ({ config }) => ({ out: config.width / 2 }), settingsFor: ({ value }) => ({ width: 2 * value }) }",
             ),
             (
+                "times",
+                "{ inputs: { width: input(number(), 1) }, outputs: { out: number() }, execute: ({ inputs }) => ({ out: 2 * inputs.width }) }",
+            ),
+            (
                 "small",
                 "{ outputs: { out: number() }, execute: () => ({ out: 1 }), settingsFor() { throw 'Too large'; } }",
             ),
@@ -663,14 +667,15 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let nodes =
-            ["box", "knob", "pair", "half", "small"].map(|kind| json!({"id": kind, "kind": kind}));
+        let nodes = ["box", "knob", "pair", "half", "times", "small"]
+            .map(|kind| json!({"id": kind, "kind": kind}));
         let graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
         let mut doc = Document::new(engine.live(&graph).unwrap());
         doc.graph = graph;
         for (card, input, config) in [
             ("knob", "width", json!({"value": 100})),
             ("half", "width", json!({"width": 200})),
+            ("times", "width", json!({})),
             ("pair", "place", json!({"in0": 3, "in1": 4})),
         ] {
             let wire = WireSource::EmptyInput(port("box", input));

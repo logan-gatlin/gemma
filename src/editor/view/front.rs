@@ -7,8 +7,7 @@ use super::{
     },
     art::{Art, picture},
     bar::{Lies, cell, piece},
-    frame::{grip, headed, rims, window_keys},
-    palette::{CREAM, INK},
+    frame::{headed, rims, window_bar},
     *,
 };
 use futures::{StreamExt as _, channel::mpsc};
@@ -165,19 +164,9 @@ impl Front {
 
     fn row(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let name = window.is_bare().then(|| self.name.to_string());
-        let keys = (!self.screens.is_empty()).then(|| self.screen_key(cx));
-        row()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(BAR))
-            .bg(rgb(CREAM))
-            .text_color(rgb(INK))
-            .occlude()
-            .child(grip(name, window, cx))
-            .children(keys)
-            .children(window_keys(window, cx, Self::close))
+        let key = (!self.screens.is_empty()).then(|| self.screen_key(cx).into_any_element());
+        let keys = [vec![], key.into_iter().collect()];
+        window_bar(name, keys, Self::close, window, cx)
     }
 }
 

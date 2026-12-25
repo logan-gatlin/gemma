@@ -1,6 +1,6 @@
 use super::{Opened, open};
 use crate::editor::{
-    parcel::{Parcel, amount},
+    parcel::{NOTHING, Parcel, amount, shows},
     release, remember,
     sources::Paths,
     workspace::{Revision, Workspace},
@@ -27,10 +27,14 @@ fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Err
         ..
     } = open(&paths, &revision, None, |_| {})?;
     let (graph, library) = (&doc.graph, &catalog.entries);
+    let layout = workspace?;
+    if !shows(&layout.panel, graph, library) {
+        return Err(NOTHING.into());
+    }
     let none = Default::default();
-    let title = |node: &gemma::Node| library[&node.kind].metadata.name.clone();
+    let title = |node: &gemma::Node| doc.title(graph, &node.id);
     let picks = Workspace::picks(graph, library, &none, title);
-    let workspace = Workspace::capture(graph, library, &none, workspace?);
+    let workspace = Workspace::capture(graph, library, &none, layout);
     let parcel = Parcel::plan(&file, &files, library, workspace, &picks)?;
     for own in &parcel.goods.own {
         println!("{:>10}  {}", amount(own.size), own.name);

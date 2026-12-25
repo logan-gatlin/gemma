@@ -3,7 +3,7 @@ import { mount, thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
 import { sized } from "./portrait.js";
-import { lightFrom, standard, thingsOf, thingsShape } from "./shapes.js";
+import { calledIn, lightFrom, standard, thingsOf, thingsShape } from "./shapes.js";
 import { cameraShape, plain } from "./view.js";
 
 const pane = 284, glass = 176, line = instruments.jack, white = [1, 1, 1];
@@ -15,8 +15,8 @@ const spotOf = (camera, position, size) => roomOf(camera, size).map((n, i) => (0
 const viewOf = camera => mount(camera, { x: 0, y: 0, width: pane, height: glass, margin: 6 });
 const isWithin = ({ frame }, spot) => spot.every((n, i) => n >= 0 && n <= frame[i]);
 
-function shown(camera, things, hit) {
-  const { w, h } = viewOf(camera), { image } = paint(camera, sized({ width: w, height: h }), things, lamps, standard);
+function shown(camera, object, hit) {
+  const { w, h } = viewOf(camera), things = thingsOf(object), { image } = paint(camera, sized({ width: w, height: h }), things, lamps, standard, calledIn(object, 0));
   return hit ? mark(image, camera, things, hit, lit) : image;
 }
 
@@ -48,15 +48,15 @@ export default {
     const { object, position, windowSize } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
     if (!camera || !position || !object.some(Boolean) || connected.includes("windowSize") && !windowSize) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
-    const things = thingsOf(object), spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
-    const asked = anew && isWithin(camera, spot) ? pick(camera, things, spot) : null;
+    const spot = spotOf(camera, position, windowSize), anew = !before || Object.keys(inputs).some(changed);
+    const asked = anew && isWithin(camera, spot) ? pick(camera, thingsOf(object), spot, calledIn(object, 0)) : null;
     saveState(anew ? { asked } : { hit });
     if (!anew) rest();
     return hit ?? missed;
   },
   preview({ inputs: { camera, object }, outputs, connected }) {
     const through = connected.includes("camera") ? camera : plain;
-    return through && object.some(Boolean) && shown(through, thingsOf(object), outputs.over && outputs);
+    return through && object.some(Boolean) && shown(through, object, outputs.over && outputs);
   },
   actions: {
     aim({ inputs, connected, x, y, settled }) {

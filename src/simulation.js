@@ -126,7 +126,7 @@ export default (api) => {
 
   function changed(step, samples, tick, old) {
     if (waits(old)) return false;
-    if (!old?.raw || step.timeout !== old.timeout || old.passing?.until <= tick) return true;
+    if (!old?.raw || step.timeout !== old.timeout || old.passing?.until <= tick || old.due <= tick) return true;
     if ((old.timed || step.media.timed) && old.tick !== tick) return true;
     return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples), old.raw[i]));
   }

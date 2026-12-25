@@ -105,6 +105,8 @@ The keys share the lines by themselves. Four short words stand side by side, fou
 
 `groups` puts the keys into several blocks with a title each. A group is an object with `label`, `options` and `labels`. `label` alone, without groups, gives the whole block a title.
 
+`unused: true` puts a gray field in the place of the keys while the choice changes nothing. It is meant for a reason that [`when`](many-ports.md#when) can't know, such as a value that comes in through a cable.
+
 ## A long text
 
 ```node nodes/numbers

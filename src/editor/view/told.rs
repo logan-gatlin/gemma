@@ -1,6 +1,6 @@
 use super::{
-    frame::{grip, rims, window_keys},
-    palette::{CREAM, CREASE, INK, RED, YELLOW},
+    frame::{rims, window_bar},
+    palette::{CREASE, RED, YELLOW},
     *,
 };
 use crate::release::{self, Removal};
@@ -80,16 +80,8 @@ impl Told {
 impl Render for Told {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = window.is_bare().then(|| {
-            row()
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(px(BAR))
-                .bg(rgb(CREAM))
-                .text_color(rgb(INK))
-                .child(grip(None, window, cx))
-                .children(window_keys(window, cx, |_: &mut Self, _, cx| cx.quit()))
+            let close = |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| cx.quit();
+            window_bar(None, [vec![], vec![]], close, window, cx)
         });
         let answers = self.answers.iter().enumerate().map(|(at, &(text, face))| {
             let press = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {

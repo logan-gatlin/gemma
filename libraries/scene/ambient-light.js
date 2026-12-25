@@ -30,8 +30,8 @@ export default {
     image: input(texture(), null, "The surroundings that shine and are mirrored, as a picture all around.", { role: "optional" }),
   },
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute({ inputs: { intensity, color, image } }) {
-    return intensity === null || !color ? null : { light: { color: color.slice(0, 3), intensity: Math.max(0, intensity), ...(image && { image }) } };
+  execute({ inputs: { intensity, color, image }, connected }) {
+    return intensity === null || !color || connected.includes("image") && !image ? null : { light: { color: color.slice(0, 3), intensity: Math.max(0, intensity), ...(image && { image }) } };
   },
   display: context => [
     ui.ports(ui.number("intensity", { format: "percentage", min: 0 }), { input: "intensity", output: "light" }),

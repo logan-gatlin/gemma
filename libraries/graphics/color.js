@@ -23,6 +23,7 @@ const parts = ["hue", "saturation", "brightness"];
 const mixed = (hue, saturation, brightness) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: clamp(saturation), value: clamp(brightness) });
 const short = (n, places) => Number(n.toFixed(places));
 const settings = ({ hue, saturation, value }) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(value, 4) });
+const given = ([r, g, b, opacity]) => ({ ...settings(instruments.splitColor([r, g, b])), ...(opacity !== undefined && { alpha: true, opacity }) });
 
 export default {
   name: "Color",
@@ -40,11 +41,11 @@ export default {
     const color = instruments.joinColor(mixed(hue, saturation, brightness));
     return { color: alpha ? [...color, clamp(opacity)] : color };
   },
-  settingsFor: ({ value }) => Array.isArray(value) ? settings(instruments.splitColor(value)) : null,
+  settingsFor: ({ value }) => Array.isArray(value) && [3, 4].includes(value.length) && value.every(Number.isFinite) ? given(value.map(n => clamp(n))) : null,
   actions: {
     type({ text, config }) {
-      const [r, g, b, a] = instruments.readHex(text), { hue, saturation, value } = instruments.splitColor([r, g, b]);
-      return { ...settings({ hue: saturation ? hue : config.hue / 360, saturation: value ? saturation : config.saturation, value }), ...(a !== undefined && { alpha: true, opacity: a }) };
+      const color = instruments.readHex(text), typed = given(color), { hue, saturation } = config;
+      return { ...typed, ...(!typed.saturation && { hue }), ...(!typed.brightness && { saturation }) };
     },
     turn(event) {
       const { connected, start, data: part } = event, held = parts.map(key => start[key]);

@@ -278,6 +278,8 @@ pub struct Edit {
     pub unit: Option<String>,
     pub rules: Option<Value>,
     pub below: Option<String>,
+    pub next: Option<String>,
+    pub previous: Option<String>,
     pub action: Option<String>,
 }
 

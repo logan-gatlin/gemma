@@ -24,7 +24,7 @@ const ORDER: [&str; 9] = [
 
 pub const LOST: &str = "?";
 pub const LIKELY: &str = "!";
-const FEW: usize = 8;
+const FEW: usize = 9;
 const NEAR: usize = 3;
 const ALIKE: f32 = 0.25;
 pub const OWN: &str = "Own";
@@ -168,18 +168,8 @@ impl Wish<'_> {
         rack: &Rack,
         listed: impl Fn(&str) -> bool,
     ) -> Vec<String> {
-        let shows = |node: &Interface| match self {
-            Self::Seat(want) => want.is_shown_by(node),
-            Self::Any => false,
-        };
-        let media = matches!(self, Self::Seat(want) if want.is_media());
-        let again = |node: &Interface| match self {
-            Self::Seat(want) => want.is_remade_by(node),
-            Self::Any => false,
-        };
-        let bare = |node: &Interface| match self {
-            Self::Seat(want) => want.is_bare_beside(node),
-            Self::Any => false,
+        let Self::Seat(want) = self else {
+            return vec![];
         };
         let better = |ends: &Interface, node: &Interface| {
             let grade = |ends| self.seat(ends).map(|(grade, ..)| grade);
@@ -201,24 +191,21 @@ impl Wish<'_> {
         }));
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node)| {
-                let (grade, _, breadth) = self.seat(node).filter(|(grade, ..)| grade.likely())?;
-                let last = !((grade.sure() || !media) && shows(node));
-                Some(((last, grade, again(node), breadth), bare(node), key))
+                let (grade, near) = want.near(node).filter(|(grade, _)| grade.likely())?;
+                let last = !((grade.sure() || !want.is_media()) && want.is_shown_by(node));
+                let made = !grade.sure() && key.contains('\n');
+                let place = ((near.strange, last), near.class, made, near);
+                Some((place, want.is_bare_beside(node), key))
             })
             .collect();
         nodes.sort_by_key(|(place, ..)| *place);
-        let sure = nodes.partition_point(|((_, grade, ..), ..)| grade.sure());
-        nodes.truncate(sure.max(FEW));
-        nodes.sort_by_key(|((last, ..), bare, key)| (*last, *bare, !key.contains('\n')));
+        nodes.truncate(FEW);
+        nodes.sort_by_key(|((last, ..), bare, ..)| (*last, *bare));
         let radio = library.iter().filter(|(key, node)| {
-            node.interface.wave().is_some()
-                && listed(key)
-                && matches!(self, Self::Seat(_))
-                && self.seat(&node.interface).is_some()
+            node.interface.wave().is_some() && listed(key) && self.seat(&node.interface).is_some()
         });
         let mut nodes: Vec<_> = nodes.into_iter().map(|(.., key)| key).collect();
-        let second = nodes.len().min(1);
-        nodes.splice(second..second, radio.map(|(key, _)| key.clone()));
+        nodes.extend(radio.map(|(key, _)| key.clone()));
         nodes
     }
 }

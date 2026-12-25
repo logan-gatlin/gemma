@@ -39,7 +39,7 @@ fn home<'a>(graph: &'a Graph, id: &str) -> Option<&'a NodeGroup> {
 }
 
 impl Document {
-    pub(super) fn title(&self, graph: &Graph, id: &str) -> String {
+    pub(in crate::editor) fn title(&self, graph: &Graph, id: &str) -> String {
         match graph.place(id) {
             Some(Place::Node(Node {
                 name: Some(name), ..

@@ -35,13 +35,20 @@ impl Target {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct Near {
+    below: Option<String>,
+    next: Option<String>,
+    previous: Option<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Field {
     pub target: Target,
     pub path: String,
     pub rules: Option<Value>,
     unit: Option<String>,
-    below: Option<String>,
+    near: Box<Near>,
     action: Option<String>,
 }
 
@@ -69,7 +76,7 @@ impl Field {
             path,
             rules,
             unit: None,
-            below: None,
+            near: Box::default(),
             action: None,
         }
     }
@@ -81,29 +88,59 @@ impl Field {
 
     pub fn placed(node: &str, edit: &surface::Edit) -> Self {
         let target = Target::new(node, &edit.binding);
+        let near = Near {
+            below: edit.below.clone(),
+            next: edit.next.clone(),
+            previous: edit.previous.clone(),
+        };
         Self {
             unit: edit.unit.clone(),
-            below: edit.below.clone(),
+            near: near.into(),
             action: edit.action.clone(),
             ..Self::new(target, edit.path.clone(), edit.rules.clone())
         }
     }
 
-    fn onward(&self) -> Option<Self> {
-        let path = self.below.clone()?;
-        Some(Self {
-            below: after(&self.path, &path),
+    fn at(&self, path: String, below: Option<String>) -> Self {
+        let near = Near {
+            below,
+            ..Near::default()
+        };
+        Self {
             path,
+            near: near.into(),
             ..self.clone()
-        })
+        }
+    }
+
+    fn onward(&self) -> Option<Self> {
+        let path = self.near.below.clone()?;
+        let below = after(&self.path, &path);
+        Some(self.at(path, below))
     }
 
     fn back(&self) -> Option<Self> {
-        Some(Self {
-            path: after(self.below.as_ref()?, &self.path)?,
-            below: Some(self.path.clone()),
-            ..self.clone()
-        })
+        let path = after(self.near.below.as_ref()?, &self.path)?;
+        Some(self.at(path, Some(self.path.clone())))
+    }
+
+    fn beside(&self, fields: &[(Self, String)], to: Move) -> Option<Self> {
+        let at = fields.iter().position(|(other, _)| other == self);
+        let (named, at) = match to {
+            Move::Previous => (&self.near.previous, at.and_then(|at| at.checked_sub(1))),
+            _ => (&self.near.next, at.map(|at| at + 1)),
+        };
+        if let Some(path) = named.clone() {
+            return Some(self.at(path, None));
+        }
+        fields.get(at?).map(|(field, _)| field.clone())
+    }
+
+    fn row(&self) -> Option<(usize, &str)> {
+        let below = self.near.below.as_ref()?;
+        let steps = self.path.split('/').zip(below.split('/'));
+        let mut steps = steps.enumerate().filter(|(_, (from, to))| from != to);
+        steps.next().map(|(at, (from, _))| (at, from))
     }
 }
 
@@ -155,6 +192,7 @@ fn decimal_point(text: &str) -> Cow<'_, str> {
 
 pub struct Entry {
     pub target: Input,
+    pub(super) start: Option<Field>,
     pub ahead: bool,
     pub(super) seeks: bool,
     pub buffer: Buffer,
@@ -268,6 +306,7 @@ impl Entry {
         buffer.select(0..text.len());
         Self {
             target,
+            start: None,
             ahead: false,
             seeks: false,
             buffer,
@@ -442,6 +481,8 @@ impl Entry {
     }
 
     fn meet(&mut self, field: Field, text: String) {
+        let start = self.start.take();
+        let start = start.filter(|start| start.row() == field.row());
         let target = Input::Field(field);
         if self.buffer.revision == 0 && self.buffer.text != text.as_str() {
             *self = Self::new(target, text);
@@ -451,6 +492,7 @@ impl Entry {
             self.ahead = false;
             self.seeks = false;
         }
+        self.start = start;
     }
 
     fn travel(&mut self, way: Way) -> bool {
@@ -852,6 +894,7 @@ impl Editor {
     pub(super) fn move_entry(&mut self, to: Move) {
         let Some(Entry {
             target: Input::Field(field),
+            start,
             ahead,
             ..
         }) = &self.controls.entry
@@ -862,23 +905,28 @@ impl Editor {
             return;
         }
         let fields = self.fields(&field.target.node).unwrap_or_default();
-        let at = fields.iter().position(|(other, _)| other == field);
-        let shown = |at: Option<usize>| at.and_then(|at| fields.get(at)).map(|(field, _)| field);
-        let above = |(other, _): &(Field, String)| {
-            other.target == field.target && other.below.as_ref() == Some(&field.path)
+        let first = start.as_ref().unwrap_or(field).clone();
+        let above = |(other, _): &&(Field, String)| {
+            other.target == first.target && other.near.below.as_ref() == Some(&first.path)
         };
         let next = match to {
-            Move::Below => field.onward(),
-            Move::Above => shown(fields.iter().position(above))
-                .cloned()
-                .or_else(|| field.back()),
-            Move::Next => shown(at.map(|at| at + 1)).cloned(),
-            Move::Previous => shown(at.and_then(|at| at.checked_sub(1))).cloned(),
+            Move::Below => first.onward(),
+            Move::Above => {
+                let shown = fields.iter().find(above).map(|(field, _)| field.clone());
+                shown.or_else(|| first.back())
+            }
+            Move::Next | Move::Previous => field.beside(&fields, to),
+        };
+        let start = match to {
+            Move::Next => Some(first),
+            Move::Previous if first != *field => Some(first),
+            _ => None,
         };
         let ahead = next.is_none() && matches!(to, Move::Next);
         let next = next.or_else(|| ahead.then(|| field.clone()));
         self.commit_entry();
         self.controls.entry = next.map(|field| Entry {
+            start,
             ahead,
             seeks: !ahead,
             ..Entry::new(Input::Field(field), String::new())
@@ -889,33 +937,38 @@ impl Editor {
     pub(super) fn meet_entry(&mut self) {
         let worker = &self.worker;
         self.controls.handed.retain(|entry| !entry.answered(worker));
-        let Some(Entry {
-            target: Input::Field(field),
-            ahead,
-            ..
-        }) = &self.controls.entry
+        let Some(Input::Field(field)) = self.controls.entry.as_ref().map(|entry| &entry.target)
         else {
             return;
         };
+        let mut field = field.clone();
         let Some(mut fields) = self.fields(&field.target.node) else {
             return;
         };
-        let at = fields.iter().position(|(other, _)| other == field);
-        let at = at.map(|at| at + usize::from(*ahead));
-        if let Some(at) = at.filter(|at| *at < fields.len()) {
+        let entry = self.controls.entry.as_mut().unwrap();
+        let seat = |field: &Field| fields.iter().position(|(other, _)| other == field);
+        let mut at = seat(&field);
+        if entry.ahead {
+            let next = at.and_then(|at| fields[at].0.beside(&fields, Move::Next));
+            at = next.as_ref().and_then(seat);
+            if let Some(next) = next {
+                entry.target = Input::Field(next.clone());
+                entry.ahead = false;
+                entry.seeks = true;
+                field = next;
+            }
+        }
+        if let Some(at) = at {
             let (field, text) = fields.swap_remove(at);
-            let entry = self.controls.entry.as_mut().unwrap();
             if entry.turns.before.is_none() {
                 entry.meet(field, text);
             } else if self.worker.shows_edits(&field.target.node) {
                 entry.settle(field, &text);
             }
         } else if self.worker.shows_every_edit() {
-            let entry = self.controls.entry.as_mut().unwrap();
-            let goal = std::mem::take(&mut entry.seeks).then(|| entry.target.clone());
-            let asked = matches!(goal, Some(Input::Field(field)) if field.action.is_some()
-                && self.worker.edit_value(&field, json!({"gesture": GO, "begin": true})));
-            if !asked {
+            let seeks = std::mem::take(&mut entry.seeks) && field.action.is_some();
+            let go = json!({"gesture": GO, "begin": true});
+            if !(seeks && self.worker.edit_value(&field, go)) {
                 self.controls.entry = None;
             }
         }
@@ -1069,7 +1122,7 @@ mod tests {
     }
 
     #[test]
-    fn enter_goes_down_a_column_and_a_block_goes_to_the_card() {
+    fn enter_goes_down_from_the_start_of_a_row_and_a_block_goes_to_the_card() {
         let cell = |edit: Value| Field::placed("n", &serde_json::from_value(edit).unwrap());
         let mut field = cell(json!({
             "binding":"rows", "path":"/2/amount/0", "below":"/3/amount/0", "text":"", "action":"fill"
@@ -1091,6 +1144,28 @@ mod tests {
         assert!(field.back().is_none());
         let alone = cell(json!({"binding":"rows", "path":"/0", "text":""}));
         assert!(alone.onward().is_none() && alone.back().is_none());
+
+        let [name, text, under] = [
+            ["/0/name", "/1/name"],
+            ["/0/text", "/3/text"],
+            ["/1/name", "/2/name"],
+        ]
+        .map(|[path, below]| {
+            cell(json!({
+                "binding":"rows", "path":path, "below":below, "next":"/1/name", "text":""
+            }))
+        });
+        let shown = [(name.clone(), String::new()), (text.clone(), String::new())];
+        assert_eq!(name.beside(&shown, Move::Next), Some(under.clone()));
+        assert_eq!(text.beside(&shown, Move::Previous), Some(name.clone()));
+        let mut entry = Entry {
+            start: Some(name.clone()),
+            ..Entry::new(Input::Field(name.clone()), String::new())
+        };
+        entry.meet(text, String::new());
+        assert_eq!(entry.start, Some(name));
+        entry.meet(under, String::new());
+        assert_eq!(entry.start, None);
 
         let mut entry = Entry::new(Input::Field(field.clone()), String::new());
         for (copied, block) in [

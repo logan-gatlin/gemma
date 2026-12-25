@@ -233,7 +233,7 @@ Press the name and type. There is no field for it. The words on the plate are th
 ```js nodes/name-plate#plate
 ```
 
-### .edit(name, { path, text, action, below, unit, min, max, step, format })
+### .edit(name, { path, text, action, below, next, previous, unit, min, max, step, format })
 
 Makes a text of the drawing a place to type a setting.
 
@@ -242,7 +242,8 @@ The setting decides whether a number or a text can be typed. A number can also b
 - `path` leads to one part of a setting: `["rows", 2]` is `rows[2]`.
 - `text` is what stands there when the typing begins, if it is something else than the setting.
 - `action` is a function in `actions` that gets what was typed as `text`. With `unit`, `min`, `max` or another rule for numbers it gets the number as `value` too.
-- `below` is a path too. It leads to the part that is typed next after Enter.
+- `below` is a path too. It leads to the part that is typed next after Enter. After Tab, Enter goes below the part in which the row began.
+- `next` and `previous` are paths as well. They lead to the parts that Tab and Shift+Tab go to. Without them it is the next part of the face.
 
 ## Give a field an action of its own
 

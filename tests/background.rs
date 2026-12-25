@@ -691,9 +691,10 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
             await Bun.sleep(5);
             return { depth: createTexture({ format: 'r32f', width: 2, height: 1 }, [inputs.n, 2]), n: 2 * inputs.n };
         } }";
-    let timed = "export default { outputs: { ms: number() },
-        async execute() { await 0; return { ms: performance.now() }; } }";
-    let mut engine = lab.engine(&[("job", job), ("timed", timed)]);
+    let timed = "export default { inputs: { n: number() }, outputs: { ms: number() },
+        async execute({ inputs }) { await 0; return { ms: inputs.n + performance.now() }; } }";
+    let list = "export default { outputs: { n: array(number()) }, execute: () => ({ n: [0, 1] }) }";
+    let mut engine = lab.engine(&[("job", job), ("timed", timed), ("list", list)]);
     let brief = Lab::within(Duration::from_secs(2));
     let mut hasty = brief.engine(&[("job", job)]);
     let values = |n: i32| serde_json::from_value(json!({"n":n})).unwrap();
@@ -716,19 +717,21 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     );
     assert_eq!(lab.log(), "3 -1 4 ");
 
-    let graph =
-        json!({"nodes":[{"id":"job","kind":"job","config":{"n":5}},{"id":"timed","kind":"timed"}]});
+    let graph = json!({
+        "nodes":[{"id":"job","kind":"job","config":{"n":5}},{"id":"timed","kind":"timed"},{"id":"list","kind":"list"}],
+        "connections":[wire(["list", "n"], ["timed", "n"])],
+    });
     let mut graph = engine.compile(&plan(graph)).unwrap();
     for tick in 0..3 {
         let outputs = graph.run().unwrap();
         assert_eq!(
             (&outputs["job"]["n"], &outputs["timed"]["ms"]),
-            (&json!(10), &json!(tick))
+            (&json!(10), &json!([tick, tick + 1]))
         );
     }
     for ms in [700, 20] {
         let outputs = graph.run_at(Duration::from_millis(ms)).unwrap();
-        assert_eq!(outputs["timed"]["ms"], ms);
+        assert_eq!(outputs["timed"]["ms"], json!([ms, ms + 1]));
     }
     assert_eq!(
         graph.read_buffer("job", "depth", Some("r32f")).unwrap(),
@@ -1268,6 +1271,30 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
     assert_eq!(lab.log(), "1 ");
     live.step();
     lab.logs(2);
+}
+
+#[test]
+fn a_film_counts_the_seconds_until_another_run_in_its_own_time() {
+    let lab = Lab::within(LONG);
+    let source =
+        "export default { outputs: { n: array(number()) }, execute: () => ({ n: [0, 1, 2] }) }";
+    let job = "let runs = 0;
+        export default { inputs: { n: number() }, outputs: { run: number() },
+        async execute({ inputs, againIn }) {
+            if (inputs.n) againIn(inputs.n / 100);
+            return { run: ++runs };
+        } }";
+    let mut engine = lab.engine(&[("source", source), ("job", job)]);
+    let graph = json!({"nodes":[{"id":"source","kind":"source"},{"id":"job","kind":"job"}],
+        "connections":[wire(["source", "n"], ["job", "n"])]});
+    let mut film = engine.compile(&plan(graph)).unwrap();
+    let mut runs = |ms| film.run_at(Duration::from_millis(ms)).unwrap()["job"]["run"].clone();
+    assert_eq!(runs(0), json!([1, 2, 3]));
+    assert_eq!(runs(9), json!([1, 2, 3]));
+    assert_eq!(runs(10), json!([1, 4, 3]));
+    assert_eq!(runs(19), json!([1, 4, 3]));
+    assert_eq!(runs(45), json!([1, 5, 6]));
+    assert_eq!(runs(54), json!([1, 5, 6]));
 }
 
 #[test]

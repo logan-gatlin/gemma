@@ -115,6 +115,12 @@ const OBJECTS: &str = "export default {
     inputs: { a: any(), b: any(), c: any() }, outputs: { objects: any() },
     execute: ({ inputs }) => ({ objects: Object.values(inputs).map(geometry => ({ geometry })) }),
 }";
+const PICTURED: &str = "export default {
+    inputs: { lines: any() }, outputs: { objects: any() },
+    execute: ({ inputs: { lines: geometry } }) => ({ objects: withGaps([null, {
+        geometry, material: { tint: [1, 1, 1, 1], image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4)) },
+    }]) }),
+}";
 const STANDS: &str = "export default {
     config: { stands: [] },
     outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
@@ -196,6 +202,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
         ("room", ROOM),
         ("squares", SQUARES),
         ("objects", OBJECTS),
+        ("pictured", PICTURED),
     ];
     for (kind, source) in own {
         let source = source.replace("ROOT", ROOT);
@@ -314,6 +321,12 @@ impl Scene {
         let (node, port) = port.split_once(':').unwrap();
         self.cables
             .retain(|cable| cable["to"] != json!({"node": node, "port": port}));
+        self
+    }
+
+    fn opened(mut self, id: &str, port: &str) -> Self {
+        let node = self.nodes.iter_mut().find(|node| node["id"] == id).unwrap();
+        node["pinned_inputs"] = json!([port]);
         self
     }
 
@@ -1143,6 +1156,10 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
     }
     look(&whole.clone().cable("gaps:meshes", "render:object0"), true);
     look(&whole.clone().without("render:camera"), true);
+    let unlit = whole.clone().without("render:light0");
+    look(&unlit.clone().opened("render", "light0"), true);
+    look(&unlit.cable("none:light", "render:light1"), false);
+    look(&whole.clone().cable("none:light", "render:light1"), true);
     look(&whole.clone().without("render:object0"), false);
 }
 
@@ -1282,6 +1299,50 @@ async fn a_picture_with_too_many_pixels_is_refused_in_words() {
     let found = error([7681, 4320]);
     assert!(found.contains("The picture is too large"), "{found}");
     assert_eq!(error([64, 36]), "");
+}
+
+#[tokio::test]
+async fn an_error_names_the_row_and_the_place_in_its_list() {
+    let lines = json!({"points":[[0, 0, 0], [0, 100, 0]],"links":[[0, 1]]});
+    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things())
+        .node("strings", "strings", lines)
+        .node("pictured", "pictured", json!({}))
+        .cable("strings:lines", "pictured:lines");
+    let Some(mut desk) = Desk::new(&scene).await else {
+        return;
+    };
+    for (port, name) in [
+        ("object0", "Item 1 of Object"),
+        ("object1", "Item 1 of Object 2"),
+    ] {
+        let scene = scene
+            .clone()
+            .cable("pictured:objects", &format!("render:{port}"));
+        desk.0.update(&scene.graph()).unwrap();
+        desk.0
+            .refresh_at(&["render".into()], Duration::ZERO)
+            .unwrap();
+        let found = desk.0.errors()["render"].clone();
+        assert!(found.contains(&format!("{name} is lines")), "{found}");
+    }
+}
+
+#[tokio::test]
+async fn a_picture_that_is_not_there_yet_gives_no_light_from_all_around() {
+    let mut engine = Engine::new().unwrap();
+    let kind = "ambient-light";
+    engine.register(kind, library_node(kind)).await.unwrap();
+    let nothing = "export default { outputs: { image: texture() }, execute: () => null }";
+    engine.register("nothing", nothing).await.unwrap();
+    let scene = Scene::default().node("light", kind, json!({}));
+    let mut lit = |scene: &Scene| {
+        let results = engine.compile(&scene.graph()).unwrap().run().unwrap();
+        !results["light"]["light"].is_null()
+    };
+    assert!(lit(&scene));
+    assert!(!lit(&scene
+        .node("none", "nothing", json!({}))
+        .cable("none:image", "light:image")));
 }
 
 #[tokio::test]
