@@ -1,0 +1,112 @@
+import { createReadStream, lstatSync, promises } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { cacheFolder } from "./internal.ts";
+
+export interface Part { readonly file: string; readonly size: number }
+export interface Source extends Part {
+  readonly url: string; readonly sha256: string; readonly resume: boolean; readonly patience?: number; readonly pause?: number;
+}
+interface Web { readonly url: string; readonly file: string; readonly most: number; readonly answers: string; readonly stop: AbortController }
+
+export const cached = (file: string, size?: number) => {
+  const found = lstatSync(file, { throwIfNoEntry: false });
+  return found?.isFile() && (size === undefined || found.size === size);
+};
+
+export const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
+export function origin(address: string, url: URL) {
+  const name = basename(url.pathname) || url.host, { host } = url, from = (host + dirname(url.pathname)).replace(/\/$/, "");
+  return { address, name, host, from, label: `${name} from ${from}`, path: cacheFolder("downloads", digest(address), name) };
+}
+
+async function prepare(folder: string, resume: boolean) {
+  await promises.mkdir(folder, { recursive: true, mode: 0o700 });
+  if (resume) return;
+  for (const old of await promises.readdir(folder)) if (/^\.gemma-[a-f0-9-]{36}$/.test(old)) {
+    const path = join(folder, old), age = Date.now() - (lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity);
+    if (age > day) await promises.rm(path, { force: true });
+  }
+}
+
+const unplugged = "The connection failed. The models have to be downloaded once. Check the network and try again.";
+const attempts = 4, day = 864e5;
+
+export async function transfer(source: Source | Web, progress?: (have: number) => void) {
+  const { file, url } = source, name = basename(file), folder = dirname(file), model = "sha256" in source ? source : null;
+  if (cached(file, model?.size)) return { path: file };
+  const part = model?.resume ? file + ".part" : join(folder, ".gemma-" + crypto.randomUUID());
+  let damaged = false;
+  for (let attempt = 1; ; attempt++) {
+    const stop = "stop" in source ? source.stop : new AbortController();
+    const late = setTimeout(() => stop.abort(), model?.patience ?? 30_000);
+    let have = 0, total = model?.size, begun = false, created = false;
+    try {
+      const hash = model && new Bun.CryptoHasher("sha256");
+      if (model?.resume && hash) {
+        const old = lstatSync(part, { throwIfNoEntry: false });
+        if (old && (!old.isFile() || old.nlink > 1 || old.size > model.size)) await promises.rm(part);
+        else if (old) {
+          have = old.size;
+          for await (const bytes of createReadStream(part)) { late.refresh(); hash.update(bytes); }
+        }
+      }
+      if (have !== total) {
+        const headers = { "accept-encoding": "identity", ...have && { range: `bytes=${have}-` } };
+        const { ok, status, body, headers: reply } = await fetch(url, { headers, signal: stop.signal });
+        if (!ok || !body || !have && status === 206) {
+          if (!model) throw `${new URL(url).host} doesn't give ${name} (${status})`;
+          if (status < 500 && status !== 429) throw `The server no longer offers ${name} (${status})`;
+          throw Error();
+        }
+        if (have && status !== 206) { await promises.rm(part); continue; }
+        if ("most" in source) {
+          if (reply.has("content-length") && !reply.has("content-encoding")) total = Number(reply.get("content-length"));
+          if ((total ?? Infinity) > source.most) {
+            const said = source.answers && await promises.readFile(source.answers, "latin1").catch(() => "");
+            if (said !== "yes") return { size: total ?? null, refused: said === "no" };
+          }
+        }
+        begun = true;
+        await prepare(folder, !!model?.resume);
+        const draft = await promises.open(part, model?.resume ? "a" : "wx", 0o600);
+        created = true;
+        try {
+          for await (const bytes of body) {
+            late.refresh();
+            if ((have += bytes.length) > (total ?? Infinity)) break;
+            await draft.writeFile(bytes);
+            hash?.update(bytes);
+            progress?.(have);
+          }
+          await draft.sync();
+        } finally { await draft.close(); }
+      }
+      stop.signal.throwIfAborted();
+      if ((total === undefined || have === total) && (!hash || hash.digest("hex") === model?.sha256)) {
+        await promises.rename(part, file);
+        created = false;
+        return { path: file };
+      }
+      if (!model) throw Error();
+      if (have >= model.size) {
+        await promises.rm(part, { force: true });
+        if (damaged) throw `The download of ${name} arrived damaged twice. Try again later.`;
+        damaged = true;
+      }
+    } catch (error) {
+      if (typeof error === "string") throw error;
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOSPC" || code === "EDQUOT") throw model ? `There is not enough disk space for the models. They need ${Math.max(1, Math.round((model.size - have) / 1e6))} MB more.` : `The disk is full: ${name}`;
+      if (code === "EACCES" || code === "EROFS" || code === "EPERM") throw `Gemma may not write to ${folder}`;
+      if (!model) throw begun ? `${name} came only in part. Try it again.` : `${new URL(url).host} can't be reached`;
+      if (attempt >= attempts) throw unplugged;
+    } finally {
+      clearTimeout(late);
+      stop.abort();
+      if (created && !model?.resume) await promises.rm(part, { force: true });
+    }
+    if (attempt >= 2 * attempts) throw unplugged;
+    await Bun.sleep((model.pause ?? 1000) * attempt);
+  }
+}

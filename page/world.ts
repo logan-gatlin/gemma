@@ -1,4 +1,4 @@
-import { engine, names, shared as base, words } from "gemma:parts";
+import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Canvas, Clocks, Core, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
 import { AsyncLocalStorage, Atoms, Buffer, Bun, makeProcess, ports as joined, realmOf, scopeOf, sources, came, missing, stirred, wall, type Asset, type Joined, type Missed, type Realm } from "./shims.ts";
@@ -67,7 +67,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown) {
     let made: ReturnType<Kit["nodes"]> | undefined;
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const bench = stand({
-      load: name => parts[name], parts: names, core, clocks, telling: told, wall, resolve: own.resolve, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
+      load: name => parts[name], core, clocks, telling: told, wall, resolve: own.resolve, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
       graphics: file => packed().graphics[file],
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,

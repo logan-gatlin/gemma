@@ -1,11 +1,11 @@
 use super::{browser::PRINT, *};
 use crate::editor::{
-    disk::{PATIENCE, is_folder},
+    disk::PATIENCE,
     history::Way,
     layout::PORT_STEP,
     plugs::seats,
     projects,
-    shoot::{Film, Order},
+    shoot::{Film, Inserted, Photo, Shot},
 };
 use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
@@ -103,8 +103,10 @@ impl Editor {
     ) {
         if let Some((errand, Some(cel))) = self.unshot.take_if(|(_, cel)| cel.is_some()) {
             self.begin_order(errand, sheet(&cel), window, cx);
-            if let Some(order) = &mut self.wanted {
-                order.laid = self.history.last();
+            if self.file_bar.read(cx).flow.errand() == Some(errand) {
+                self.wanted = Some(Inserted {
+                    laid: self.history.last(),
+                });
             }
         }
     }
@@ -126,13 +128,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.file_bar.read(cx).busy() {
-            return;
-        }
-        self.drop_all();
-        self.file_bar
-            .update(cx, |bar, cx| bar.choose(errand, window, cx));
-        let project = self.file().map(Path::to_owned).unwrap_or_default();
         let kind = match errand {
             Errand::Film => "Films",
             Errand::Page => "Web pages",
@@ -143,8 +138,20 @@ impl Editor {
             kind: kind.into(),
             endings: vec![errand.ending().into()],
         };
-        let shown = from.clone();
-        let film: Option<Film> = (errand == Errand::Film).then(|| {
+        self.browse_files(wish, String::new(), Some(from), window, cx);
+    }
+
+    pub(super) fn prepare_order(
+        &mut self,
+        errand: Errand,
+        from: Endpoint,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (String, Option<Film>) {
+        let title = projects::title(self.file().unwrap_or(Path::new("")));
+        let root = self.worker.snapshot.project.root.clone();
+        if errand == Errand::Film {
+            let shown = from.clone();
             let feeds = self.worker.ask(move |live| live.feeds(&shown));
             let graph = self.capture(&self.worker.snapshot.graph).graph;
             let prepare = move || {
@@ -152,12 +159,35 @@ impl Editor {
                     .recv_timeout(PATIENCE)
                     .map_err(|e| e.to_string())?
                     .map_err(|e| e.to_string())?;
-                Ok((graph.only(&feeds.nodes), feeds))
+                Ok((graph, feeds))
             };
-            Arc::new(LazyLock::new(Box::new(prepare) as _))
-        });
-        let title = projects::title(&project);
-        let card = (errand == Errand::Page && self.pictured().as_ref() != Some(&from)).then(|| {
+            let film: Film = Arc::new(LazyLock::new(Box::new(prepare)));
+            let shot = Shot {
+                root,
+                from,
+                work: film.clone(),
+            };
+            let ware = Ware::Film(Arc::new(shot), self.film_length());
+            self.browser
+                .update(cx, |browser, _| browser.goods = Some(Ok(ware)));
+            return (title, Some(film));
+        }
+        let still = self.worker.photo(from.clone());
+        let photo: Photo = Arc::new(LazyLock::new(Box::new(move || {
+            still.recv().unwrap_or_default()
+        })));
+        if errand == Errand::Picture {
+            let shot = Shot {
+                root,
+                from,
+                work: photo,
+            };
+            self.browser.update(cx, |browser, _| {
+                browser.goods = Some(Ok(Ware::Picture(Arc::new(shot))))
+            });
+            return (title, None);
+        }
+        let card = (self.pictured().as_ref() != Some(&from)).then(|| {
             let snapshot = &self.worker.snapshot;
             let mut nodes = snapshot.graph.nodes.iter();
             let node = nodes.find(|node| node.id == from.node)?;
@@ -167,45 +197,12 @@ impl Editor {
             Some(card) => format!("{title} {card}"),
             None => title,
         };
-        let photo = (errand != Errand::Film).then(|| {
-            let photo = self.worker.photo(from.clone());
-            let photo = Box::new(move || photo.recv().unwrap_or_default());
-            Arc::new(LazyLock::new(photo as _))
-        });
         let room = (PRINT * window.scale_factor()).round() as u32;
-        let woven =
-            (errand == Errand::Page).then(|| self.plan_web(from.clone(), photo.clone(), room));
-        self.wanted = Some(Order {
-            film: film.clone(),
-            from,
-            photo,
-            laid: None,
-        });
-        let last = self.film_length();
-        let start = move || {
-            let known = projects::folders(kind).into_iter();
-            let own = (errand == Errand::Page).then(|| projects::home::beside(kind));
-            let mut known = known.chain(own.flatten()).chain(dirs::home_dir());
-            let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
-            let name = match errand {
-                Errand::Page => title.to_lowercase().replace([' ', '/'], "-"),
-                _ => free(&folder, &title, &errand.suffix()),
-            };
-            let start = Start::at(folder, name);
-            let Some(film) = film else {
-                return start;
-            };
-            let feeds = film.as_ref().as_ref().ok().map(|(_, feeds)| feeds);
-            let seconds = feeds.as_ref().and_then(|feeds| feeds.seconds);
-            let (sound, side) = feeds.map_or((false, 0), |feeds| (feeds.sound, feeds.side));
-            start.lasting(seconds.unwrap_or(last), sound, side)
-        };
-        self.browse_files(wish, start, window, cx);
-        if let Some(woven) = woven {
-            let plan = |leash: &_| woven.web(leash).map(|web| Goods::Page(Arc::new(web)));
-            self.browser
-                .update(cx, |browser, cx| browser.weigh(plan, cx));
-        }
+        let woven = self.plan_web(from, Some(photo), room);
+        let plan = |leash: &_| woven.web(leash).map(|web| Ware::Page(Arc::new(web)));
+        self.browser
+            .update(cx, |browser, cx| browser.weigh(plan, cx));
+        (title, None)
     }
 
     pub(in crate::editor) fn film_length(&self) -> f64 {

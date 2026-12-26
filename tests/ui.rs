@@ -1059,8 +1059,21 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
 
 #[tokio::test]
 async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
-    let budget = Duration::from_millis(100);
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), budget).unwrap();
+    let mut scripts = gemma::Scripts::embedded();
+    scripts
+        .engine
+        .get_mut("bun")
+        .unwrap()
+        .push_str("\nglobalThis.limitPictures = () => { watch.budget = 100; };");
+    let mut engine = Engine::in_project_with_scripts(
+        ".".as_ref(),
+        gemma::embedded_prelude(),
+        None,
+        embedded_ui(),
+        scripts.into(),
+        None,
+    )
+    .unwrap();
     let ink = r#"export default {
         settings: { slow: setting(boolean(), true) }, outputs: { image: texture() },
         execute({ slow }) {
@@ -1079,19 +1092,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
         inputs: { image: texture() }, outputs: { sum: number() },
         execute: ({ image }) => ({ sum: image && readBuffer(image).reduce((sum, n) => sum + n) }),
     }"#;
-    let sketch = r#"export default {
-        outputs: { n: number() }, execute: () => ({ n: 7 }),
-        display() {
-            glance(createTexture({ width: 1, height: 1 }, () => { while (true) Bun.sleepSync(1); }));
-            return [];
-        },
-    }"#;
-    let kinds = [
-        ("ink", ink),
-        ("view", view),
-        ("sum", sum),
-        ("sketch", sketch),
-    ];
+    let kinds = [("ink", ink), ("view", view), ("sum", sum)];
     for (kind, source) in kinds {
         engine.register(kind, source).await.unwrap();
     }
@@ -1109,6 +1110,19 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let mut live = engine.live(&graph).unwrap();
     let cards = ["dark", "lit"].map(String::from);
     let mut presenter = gemma::Presenter::default();
+    live.advance_to(Duration::ZERO, 1).unwrap();
+    let first = live.prepare_preview(&cards[1..], None, false)(&mut presenter).unwrap();
+    assert!(first.displays["lit"].to_string().contains("0,2,3,4"));
+
+    let sketch = r#"globalThis.limitPictures();
+    export default {
+        outputs: { n: number() }, execute: () => ({ n: 7 }),
+        display() {
+            glance(createTexture({ width: 1, height: 1 }, () => { while (true) Bun.sleepSync(1); }));
+            return [];
+        },
+    }"#;
+    live.register_at("sketch", sketch, None).unwrap();
     let mut show = |live: &mut gemma::LiveGraph, tick| {
         live.advance_to(Duration::from_millis(tick), 1).unwrap();
         live.prepare_preview(&cards, None, false)(&mut presenter).unwrap()

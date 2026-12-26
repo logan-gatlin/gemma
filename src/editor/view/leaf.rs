@@ -6,8 +6,6 @@ const WIDEST: usize = 26;
 const OUT: f32 = 60.;
 const DEEP: u32 = 0x0b1d33;
 const PLAIN: u32 = 0x133a66;
-const COATS: usize = 12;
-const COAT: f32 = 0.042;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::editor) struct Leaf {
@@ -60,12 +58,6 @@ impl Leaf {
 
     pub fn band(&self, wide: f32) -> Bounds<Pixels> {
         Bounds::from_corners(pos(0., self.edge), pos(wide, self.low.max(self.edge)))
-    }
-
-    pub fn holds(&self, at: Pos) -> bool {
-        let (x, y) = (f32::from(at.x), f32::from(at.y));
-        let band = self.edge <= y && y < self.low;
-        band || self.stands() && self.tab().contains(&at) && x < self.till
     }
 
     fn line(&self, inset: f32, wide: f32) -> Vec<Pos> {
@@ -187,25 +179,6 @@ impl Leaf {
             let from = pos(0., (self.low - 4.).max(self.edge));
             let foot = Bounds::from_corners(from, pos(wide, self.low));
             window.paint_quad(fill(foot, rgb(DEEP).opacity(0.35)));
-        }
-    }
-
-    pub fn cast(&self, dark: u32, far: f32, window: &mut Window) {
-        let wide = f32::from(window.viewport_size().width);
-        let ink = rgb(dark).opacity(COAT);
-        for coat in 0..COATS {
-            let t = 0.45 + 0.75 * coat as f32 / (COATS - 1) as f32;
-            let by = pos(far * 1.1 * t, -far * 0.75 * t);
-            let thick = far * 0.05 * coat as f32;
-            let mut edge = PathBuilder::stroke(px(thick));
-            stretch(&self.line(0., wide), &mut edge);
-            let edge = (coat > 0).then_some(edge);
-            for mut pen in [Some(self.shape(wide)), edge].into_iter().flatten() {
-                pen.translate(by);
-                if let Ok(path) = pen.build() {
-                    window.paint_path(path, ink);
-                }
-            }
         }
     }
 }

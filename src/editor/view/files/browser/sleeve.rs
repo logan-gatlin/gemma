@@ -1,6 +1,6 @@
 use super::*;
 use crate::editor::view::{
-    files::cover::{DARKS, SOFT, label},
+    files::cover::label,
     lettering::{FALL, RISE, Word},
     palette::blend,
 };
@@ -13,7 +13,6 @@ pub(super) const FOLDED: u32 = 0x4b9fc9;
 pub(super) const HANG: f32 = 7.;
 const DEEP: [u32; 4] = [SKY, 0x6cbfe2, 0x5cb0d6, 0x4fa3ca];
 const TITLE: f32 = 27.;
-const FADES: usize = 6;
 const FRONT: f32 = 12.;
 const BACK: f32 = 8.;
 const TUCK: f32 = 0.5;
@@ -24,7 +23,6 @@ const LONGEST: usize = 120;
 pub(in crate::editor::view) struct Berth {
     pub edge: f32,
     pub tab: Option<[f32; 2]>,
-    pub light: bool,
 }
 
 impl Berth {
@@ -32,7 +30,6 @@ impl Berth {
         Self {
             edge: f32::from(view.height) + 130.,
             tab: None,
-            light: false,
         }
     }
 }
@@ -331,7 +328,7 @@ impl Browser {
             };
             let (tall, word) = (sleeve.tall, sleeve.word);
             let base = -tall / 2. + 2. + (RISE - FALL) / 2. * word;
-            let [wide, high] = [view.size.width, view.size.height].map(f32::from);
+            let high = f32::from(view.size.height);
             let named = berth.tab.map_or(1., |_| ((t - 0.15) / 0.3).clamp(0., 1.));
             let rises = ((t - 0.35) / 0.65).clamp(0., 1.);
             let down = match berth.tab {
@@ -364,31 +361,6 @@ impl Browser {
                     shown.push((flap, slid(flap.place, front.place), deep, 0.));
                 }
             }
-            let shade =
-                |tab: [f32; 2], edge: f32, room: [f32; 2], over: f32, window: &mut Window| {
-                    let top = if over > 0. { 1.6 } else { 1. };
-                    let (ink, by) = match berth.light {
-                        _ if over <= 0. => (DARKS[0], 0.5),
-                        true => (SOFT, over),
-                        false => (DARKS[0], over),
-                    };
-                    let mut strip = |from: f32, till: f32, share: f32| {
-                        let corner = pos(from, edge - top * tall);
-                        let bounds = Bounds::from_corners(corner, pos(till.max(from), edge + 2.));
-                        let ink = (ink, share * by * mix(0.3, 0.13, t));
-                        sleeve.shade(tab, edge, ink, bounds, window);
-                    };
-                    let mut from = room[0];
-                    if over <= 0. && from > 0. {
-                        let step = (0.32 * tall / FADES as f32).ceil();
-                        for at in 1..=FADES {
-                            let till = (from + step).min(room[1]);
-                            strip(from, till, at as f32 / (FADES + 1) as f32);
-                            from = till;
-                        }
-                    }
-                    strip(from, room[1], 1.);
-                };
             let say = |line: &Line,
                        start: f32,
                        foot: f32,
@@ -400,45 +372,15 @@ impl Browser {
                     own.paint(pos(start + x * word, foot), word, ink, window, cx);
                 }
             };
-            let (edge, full) = (edge + down, raised(tall));
-            let near = |from: f32| (from - 0.3 * tall).max(0.);
-            let mut foot = 0.;
             let bounds = Bounds::from_corners(pos(0., 0.), pos(cut, high));
             window.with_content_mask(Some(ContentMask { bounds }), |window| {
-                let tucks = |a: &(_, [f32; 2], f32, f32), b: &(_, [f32; 2], f32, f32)| {
-                    b.1[0] < a.1[1] + 0.3 * tall
-                };
-                let mut runs = shown.chunk_by(tucks).peekable();
-                while let Some(run) = runs.next() {
-                    let whole = [run[0].1[0], run[run.len() - 1].1[1]];
-                    let next = runs
-                        .peek()
-                        .map_or(own[0] + 0.25 * tall, |next| next[0].1[0]);
-                    let end = next.min(whole[1] + 0.6 * tall);
-                    shade(whole, edge, [foot, near(whole[0])], 0., window);
-                    shade(whole, edge, [near(whole[0]), end], 1., window);
-                    for (at, (flap, place, far, lift)) in run.iter().enumerate() {
-                        let edge = edge - lift;
-                        if at > 0 {
-                            shade(*place, edge, [foot, place[0] + 0.3 * tall], 0., window);
-                        }
-                        foot = match *lift > 0. {
-                            true => 0.,
-                            false => (place[0] - 0.86 * tall).max(0.).round(),
-                        };
-                        if *lift > 0. {
-                            let room = [near(place[0]), place[1] + 0.6 * tall];
-                            shade(*place, edge, room, lift / full, window);
-                        }
-                        sleeve.paint(*place, edge, deepened(*far), edge + lift + 2., window);
-                        let start = place[0] + 0.45 * tall;
-                        say(&flap.line, start, edge + base, 0.72, window, cx);
-                    }
+                for (flap, place, far, lift) in shown {
+                    let top = edge + down - lift;
+                    sleeve.paint(place, top, deepened(far), edge + down + 2., window);
+                    let start = place[0] + 0.45 * tall;
+                    say(&flap.line, start, top + base, 0.72, window, cx);
                 }
             });
-            let edge = edge - down;
-            shade(own, edge, [foot, near(own[0]).min(cut)], 0., window);
-            shade(own, edge, [near(own[0]), wide], 1., window);
             sleeve.paint(own, edge, SKY, edge + high, window);
             let bounds =
                 Bounds::from_corners(pos(own[0] - 0.2 * tall, 0.), pos(own[1] + 0.2 * tall, high));

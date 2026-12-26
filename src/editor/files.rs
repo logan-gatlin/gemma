@@ -1,15 +1,18 @@
 use super::{
     Editor,
     disk::{blank, closed, plain},
+    parcel::Parcel,
     projects,
-    view::files::Goods,
-    worker::{Arrival, Fate, Reply, Worker, close},
+    shoot::{Film, Photo, Shot},
+    web::Web,
+    worker::{Arrival, Fate, Reply, Worker},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
 use gemma_shared::Stamp;
 use gpui::{Context, EntityId, Window};
 use std::{
+    collections::BTreeSet,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -20,10 +23,10 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Operation {
-    Open(PathBuf),
-    Save,
-    SaveAs(Leash),
-    Rename(Option<(String, EntityId)>),
+    Open,
+    Save(Option<u64>),
+    SaveAs(Put),
+    Rename(String, Option<u64>, Option<(String, EntityId)>),
 }
 
 pub(super) type There = Vec<(PathBuf, Stamp)>;
@@ -31,6 +34,7 @@ pub(super) type There = Vec<(PathBuf, Stamp)>;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Failure {
     Exists(There),
+    Unloaded,
     Other(String),
 }
 
@@ -44,12 +48,34 @@ impl From<io::Error> for Failure {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub(super) enum Ware {
     Project,
-    Picture,
-    Film(f64),
-    Goods(Goods),
+    Picture(Arc<Shot<Photo>>),
+    Film(Arc<Shot<Film>>, f64),
+    Program(Arc<Parcel>, BTreeSet<String>),
+    Page(Arc<Web>),
+}
+
+impl PartialEq for Ware {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Project, Self::Project) => true,
+            (Self::Picture(a), Self::Picture(b)) => Arc::ptr_eq(a, b),
+            (Self::Film(a, t), Self::Film(b, s)) => Arc::ptr_eq(a, b) && t == s,
+            (Self::Program(a, left), Self::Program(b, spared)) => {
+                Arc::ptr_eq(a, b) && left == spared
+            }
+            (Self::Page(a), Self::Page(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Debug for Ware {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        std::mem::discriminant(self).fmt(f)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -62,6 +88,9 @@ impl PartialEq for Leash {
 }
 
 impl Leash {
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
     pub fn let_go(&self) {
         self.0.store(true, Ordering::Release);
     }
@@ -107,7 +136,7 @@ impl Put {
     }
 
     fn found(&self) -> io::Result<There> {
-        if let Ware::Goods(Goods::Page(web)) = &self.ware {
+        if let Ware::Page(web) = &self.ware {
             return web.found(&self.path);
         }
         match Stamp::entry(&self.path) {
@@ -131,7 +160,7 @@ impl Put {
         if !self.path.is_absolute() {
             return Err(Failure::Other("Choose a folder first.".into()));
         }
-        closed(&self.path, except, None)?;
+        closed(&self.path, except, None, Some(self.leash.id()))?;
         let found = self.found()?;
         let there = |path: &Path| found.iter().any(|(found, _)| found == path);
         if let Some((gone, _)) = self.agreed.iter().find(|(path, _)| !there(path)) {
@@ -152,88 +181,55 @@ pub(super) struct Outcome {
     pub result: Result<PathBuf, Failure>,
 }
 
-#[derive(Default)]
-enum Step {
-    #[default]
-    Idle,
-    Save(Option<u64>),
-    SaveAs(Put),
-    Rename(String, Option<u64>),
-    Moving,
-}
-
 pub(super) const BUSY: &str = "Another file command is still running.";
 
 #[derive(Default)]
 pub(super) struct Files {
     pub running: Option<Operation>,
     pub outcome: Option<Outcome>,
-    step: Step,
     asked: u64,
 }
 
 impl Files {
-    pub fn open(&mut self, worker: &Worker, path: PathBuf) {
+    pub fn open(&mut self, worker: &Worker) -> Option<u64> {
         self.cancel();
-        if self.begin(worker, Operation::Open(path.clone())) {
+        self.begin(worker, Operation::Open).then(|| {
             self.asked += 1;
-            worker.open(self.asked, path);
-        }
+            self.asked
+        })
     }
 
     pub fn save(&mut self, worker: &Worker) -> bool {
-        let begun = self.begin(worker, Operation::Save);
-        if begun {
-            self.step = Step::Save(None);
-        }
-        begun
+        self.begin(worker, Operation::Save(None))
     }
-
     pub fn save_as(&mut self, worker: &Worker, put: Put) -> bool {
-        let begun = self.begin(worker, Operation::SaveAs(put.leash.clone()));
-        if begun {
-            self.step = Step::SaveAs(put);
-        }
-        begun
+        self.begin(worker, Operation::SaveAs(put))
     }
 
-    pub fn rename(
-        &mut self,
-        worker: &Worker,
-        name: String,
-        from: Option<(String, EntityId)>,
-    ) -> bool {
-        let begun = self.begin(worker, Operation::Rename(from));
-        if begun {
-            self.step = Step::Rename(name, None);
-        }
-        begun
-    }
-
-    pub fn renaming(&self) -> bool {
-        let done = self.outcome.as_ref().map(|outcome| &outcome.operation);
-        let mut both = self.running.iter().chain(done);
-        both.any(|operation| matches!(operation, Operation::Rename(_)))
-    }
-
-    pub fn named_in(&self) -> Option<EntityId> {
-        let done = self.outcome.as_ref().map(|outcome| &outcome.operation);
-        let mut both = self.running.iter().chain(done);
-        both.find_map(|operation| match operation {
-            Operation::Rename(Some((_, field))) => Some(*field),
+    fn naming(&self) -> Option<&Option<(String, EntityId)>> {
+        let done = self.outcome.as_ref().map(|o| &o.operation);
+        self.running.iter().chain(done).find_map(|op| match op {
+            Operation::Rename(_, _, from) => Some(from),
             _ => None,
         })
     }
 
+    pub fn renaming(&self) -> bool {
+        self.naming().is_some()
+    }
+    pub fn named_in(&self) -> Option<EntityId> {
+        self.naming()?.as_ref().map(|(_, id)| *id)
+    }
+
     pub fn cancel(&mut self) {
-        if matches!(self.running, Some(Operation::Open(_))) {
+        if matches!(self.running, Some(Operation::Open)) {
             self.running = None;
             self.asked += 1;
         }
     }
 
     fn begin(&mut self, worker: &Worker, operation: Operation) -> bool {
-        let opens = matches!(operation, Operation::Open(_));
+        let opens = matches!(operation, Operation::Open);
         let refusal = if worker.file().is_none() && !opens {
             "This project does not come from a file."
         } else if self.running.is_some() {
@@ -258,7 +254,6 @@ impl Files {
 
     pub fn arrive(&mut self, number: u64, result: Result<Arrival, String>) -> Option<Arrival> {
         if number != self.asked {
-            close(result);
             return None;
         }
         let file = result.as_ref().map(|arrival| arrival.file.clone());
@@ -276,59 +271,55 @@ impl Files {
         if self.running.is_some() || worker.astray() {
             worker.press_on();
         }
-        match std::mem::take(&mut self.step) {
-            Step::Idle => {}
-            Step::Save(change) => match change.map(|change| worker.fate(change)) {
-                Some(Fate::Written) => self.finish(Ok(active(worker))),
-                Some(Fate::Failed(error)) => self.finish(Err(Failure::Other(error))),
-                Some(Fate::Waiting) => self.step = Step::Save(change),
-                _ if !worker.quiet() => self.step = Step::Save(None),
-                _ if !worker.ready() => self.finish(Err(empty())),
-                _ if worker.workspace_error.is_some() => {
-                    let put = Put::new(Ware::Project, active(worker));
-                    worker.save_as(put, layout());
-                    self.step = Step::Moving;
-                }
-                _ => self.step = Step::Save(Some(worker.write(layout()))),
-            },
-            Step::SaveAs(put) => {
-                if let Err(given_up) = put.leash.held() {
-                    self.finish(Err(given_up.into()));
-                } else if !worker.quiet() {
-                    self.step = Step::SaveAs(put);
-                } else if !worker.ready() {
-                    self.finish(Err(empty()));
-                } else {
-                    worker.save_as(put, layout());
-                    self.step = Step::Moving;
-                }
+        let Some(operation) = &mut self.running else {
+            return;
+        };
+        if worker.moving() || matches!(operation, Operation::Open) {
+            return;
+        }
+        if let Some(result) = worker.moved() {
+            if worker.behind() && worker.can_save() {
+                worker.save_workspace(layout());
             }
-            Step::Rename(name, change) => {
-                let fate = change.map(|change| worker.fate(change));
-                let unloaded = worker.workspace_error.clone();
-                if let Some(Fate::Failed(error)) = fate {
-                    self.finish(Err(Failure::Other(error)));
-                } else if !worker.quiet() || matches!(fate, Some(Fate::Waiting)) {
-                    self.step = Step::Rename(name, change);
-                } else if !worker.ready() || unloaded.is_some() {
-                    let failure = unloaded.map_or_else(empty, Failure::Other);
-                    self.finish(Err(failure));
-                } else if worker.behind() {
-                    self.step = Step::Rename(name, Some(worker.write(layout())));
-                } else {
-                    worker.rename(name);
-                    self.step = Step::Moving;
-                }
-            }
-            Step::Moving => match worker.moved() {
-                None => self.step = Step::Moving,
-                Some(result) => {
-                    if worker.behind() && worker.can_save() {
-                        worker.save_workspace(layout());
+            return self.finish(result.map(|()| active(worker)));
+        }
+        match operation {
+            Operation::Save(change) | Operation::Rename(_, change, _) => {
+                match change.map(|c| worker.fate(c)) {
+                    Some(Fate::Waiting) => return,
+                    Some(Fate::Written) if matches!(operation, Operation::Save(_)) => {
+                        return self.finish(Ok(active(worker)));
                     }
-                    self.finish(result.map(|()| active(worker)));
+                    Some(Fate::Failed(e)) => return self.finish(Err(Failure::Other(e))),
+                    _ => (),
                 }
-            },
+            }
+            Operation::SaveAs(put) => {
+                if let Err(e) = put.leash.held() {
+                    return self.finish(Err(e.into()));
+                }
+            }
+            Operation::Open => unreachable!(),
+        }
+        if !worker.quiet() {
+            return;
+        }
+        if !worker.ready() {
+            return self.finish(Err(empty()));
+        }
+        match operation {
+            Operation::Save(_) if worker.workspace_error.is_some() => {
+                worker.save_as(Put::new(Ware::Project, active(worker)), layout())
+            }
+            Operation::SaveAs(put) => worker.save_as(put.clone(), layout()),
+            Operation::Rename(..) if let Some(error) = &worker.workspace_error => {
+                self.finish(Err(Failure::Other(error.reason().to_owned())))
+            }
+            Operation::Rename(name, ..) if !worker.behind() => worker.rename(std::mem::take(name)),
+            Operation::Save(change) | Operation::Rename(_, change, _) => {
+                *change = Some(worker.write(layout()))
+            }
+            Operation::Open => unreachable!(),
         }
     }
 }
@@ -343,7 +334,12 @@ fn empty() -> Failure {
 
 impl Editor {
     pub(super) fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.files.open(&self.worker, path);
+        if let Some(number) = self.files.open(&self.worker) {
+            let timer = cx.background_executor().timer(super::disk::TIMEOUT);
+            cx.background_executor()
+                .spawn(self.worker.open(number, path, timer))
+                .detach();
+        }
         cx.notify();
     }
 
@@ -368,7 +364,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let from = self.file().map(projects::title).zip(field);
-        if self.files.rename(&self.worker, name, from) {
+        if self
+            .files
+            .begin(&self.worker, Operation::Rename(name, None, from))
+        {
             self.worker.holds = true;
             self.advance_files(cx);
         }
@@ -435,7 +434,7 @@ mod tests {
         pos,
         sources::Paths,
         worker::{Edit, Edited},
-        workspace::{EMPTY, Event, UNLOADED},
+        workspace::{EMPTY, Event},
     };
     use crate::patience::{arrives, pause, poll, soon};
     use futures::{FutureExt as _, StreamExt as _};
@@ -559,7 +558,9 @@ mod tests {
         }
 
         fn begin_open(&mut self, path: &Path) {
-            self.files.open(&self.worker, path.into());
+            let number = self.files.open(&self.worker).unwrap();
+            let timer = std::future::pending();
+            tokio::spawn(self.worker.open(number, path.into(), timer));
         }
 
         async fn open(&mut self, path: &Path) -> Result<PathBuf, Failure> {
@@ -593,7 +594,8 @@ mod tests {
         }
 
         async fn rename(&mut self, name: &str) -> Result<PathBuf, Failure> {
-            assert!(self.files.rename(&self.worker, name.into(), None));
+            let op = Operation::Rename(name.into(), None, None);
+            assert!(self.files.begin(&self.worker, op));
             self.advance();
             self.outcome().await
         }
@@ -1245,7 +1247,7 @@ mod tests {
 
         desk.begin_save_as(&second, true);
         let _ = edit_while_moving(&mut desk, 60).await;
-        drop(desk);
+        desk.worker.leave(false)();
         assert_eq!((value(&first), value(&second)), (45, 60));
     }
 
@@ -1645,17 +1647,23 @@ mod tests {
             let active = root.join("workspace.json");
             fs::write(&active, original).unwrap();
             let mut desk = Desk::start(&root).await;
-            let error = desk.worker.workspace_error.clone().unwrap();
+            let error = desk
+                .worker
+                .workspace_error
+                .as_ref()
+                .unwrap()
+                .reason()
+                .to_owned();
             assert!(error.starts_with(reason), "{error}");
             assert!(desk.worker.ready() && desk.worker.never_loaded(), "{error}");
             assert!(!desk.worker.unsaved(), "{error}");
             desk.worker.save_workspace(desk.layout.clone());
             assert!(!desk.worker.unsaved(), "{error}");
-            assert_eq!(desk.save().await, other(UNLOADED), "{error}");
+            assert_eq!(desk.save().await, Err(Failure::Unloaded), "{error}");
             for name in ["workspace.json", "nodes/../workspace.json"] {
                 for replace in [false, true] {
                     let result = desk.save_as(&root.join(name), replace).await;
-                    assert_eq!(result, other(UNLOADED), "{error} {name} {replace}");
+                    assert_eq!(result, Err(Failure::Unloaded), "{error} {name} {replace}");
                 }
             }
             assert_eq!(desk.worker.file(), Some(&*active));
@@ -1664,7 +1672,7 @@ mod tests {
                 "{error}"
             );
             desk.worker.write(desk.layout.clone());
-            drop(desk);
+            desk.worker.leave(false)();
             assert_eq!(fs::read(&active).unwrap(), original, "{error}");
             assert_eq!(fs::read_dir(&root).unwrap().count(), 2, "{error}");
         }
@@ -1693,7 +1701,7 @@ mod tests {
         ] {
             for replace in [false, true] {
                 let result = desk.save_as(&root.join(name), replace).await;
-                assert_eq!(result, other(UNLOADED), "{name} {replace}");
+                assert_eq!(result, Err(Failure::Unloaded), "{name} {replace}");
             }
         }
         drop(desk);
@@ -1721,8 +1729,8 @@ mod tests {
         desk.settle().await;
         let made = desk.worker.snapshot.graph.clone();
 
-        assert_eq!(desk.save().await, other(UNLOADED));
-        assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
+        assert_eq!(desk.save().await, Err(Failure::Unloaded));
+        assert_eq!(desk.save_as(&active, true).await, Err(Failure::Unloaded));
         assert!(desk.worker.never_loaded() && desk.worker.unsaved());
         assert_eq!(desk.worker.snapshot.graph, made);
 
@@ -1747,7 +1755,7 @@ mod tests {
         fs::write(&active, "{").unwrap();
         let code = fs::read_to_string(root.join("nodes/gauge.js")).unwrap();
         let mut desk = Desk::start(&root).await;
-        assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
+        assert_eq!(desk.save_as(&active, true).await, Err(Failure::Unloaded));
         fs::write(root.join("nodes/spare.js"), &code).unwrap();
         let spare = |desk: &Desk| desk.worker.library.values().any(|t| t.stem == "spare");
         desk.until(spare).await;
@@ -1790,7 +1798,7 @@ mod tests {
         desk.until(|desk| desk.worker.clashes()).await;
         desk.settle().await;
         assert_eq!(desk.worker.snapshot.graph.nodes[0].id, "gauge-1");
-        assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
+        assert_eq!(desk.save_as(&active, true).await, Err(Failure::Unloaded));
         assert!(desk.save_as(&root.join("beside.json"), false).await.is_ok());
         assert_eq!(fs::read_to_string(&active).unwrap(), old);
     }
@@ -1804,7 +1812,7 @@ mod tests {
         fs::remove_file(&active).unwrap();
         desk.until(|desk| {
             let error = desk.worker.workspace_error.as_ref();
-            error.is_some_and(|error| error == "The file was removed.")
+            error.is_some_and(|error| error.reason() == "The file was removed.")
         })
         .await;
         assert!(desk.worker.never_loaded() && !desk.worker.unsaved());
@@ -2078,7 +2086,7 @@ mod tests {
             fs::write(&file, &other).unwrap();
             let told = |desk: &Desk| {
                 let error = desk.worker.workspace_error.as_ref();
-                error.is_some_and(|error| error.contains(one.to_str().unwrap()))
+                error.is_some_and(|error| error.reason().contains(one.to_str().unwrap()))
             };
             desk.until(told).await;
             desk.worker.queue(Edit::Add("gauge".into(), Pos::default()));

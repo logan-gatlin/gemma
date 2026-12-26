@@ -14,7 +14,6 @@ use crate::{
         disk::{SILENT, apart, ask, guard, read},
         files::{Put, Ware},
         motion::{self, Clock, Glide, QUICK, Slide},
-        parcel::Parcel,
         project_preview::{bounded, contents, preview},
         projects,
         view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
@@ -33,7 +32,6 @@ use places::{Place, around, twins};
 pub(in crate::editor::view) use sleeve::Berth;
 use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
 use std::{
-    collections::BTreeSet,
     ffi::{OsStr, OsString},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     process::Stdio,
@@ -44,7 +42,7 @@ const LENGTHS: [f64; 14] = [
     1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
 ];
 const MORE: f32 = 46.;
-const CHOOSE: f32 = 300.;
+const CHOOSE: f32 = 390.;
 const NAME: f32 = 150.;
 const NARROW: f32 = 760.;
 const NOTE: f32 = 26.;
@@ -62,7 +60,7 @@ const SILENCE: Duration = Duration::from_secs(4);
 const LOOK: Duration = Duration::from_millis(500);
 const SELDOM: Duration = Duration::from_secs(8);
 const LARGEST: u64 = 128 << 20;
-const SHOWN: u32 = 4096;
+pub(super) const SHOWN: u32 = 4096;
 const PICTURES: [&str; 11] = [
     "png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "exr", "hdr", "svg", "json",
 ];
@@ -76,58 +74,14 @@ pub(in crate::editor) enum BrowserEvent {
     Leave,
 }
 
-#[derive(Clone)]
-pub(in crate::editor) enum Goods {
-    Program(Arc<Parcel>, BTreeSet<String>),
-    Page(Arc<Web>),
-}
-
-impl PartialEq for Goods {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Program(own, left), Self::Program(other, spared)) => {
-                Arc::ptr_eq(own, other) && left == spared
-            }
-            (Self::Page(own), Self::Page(other)) => Arc::ptr_eq(own, other),
-            _ => false,
-        }
-    }
-}
-
-impl std::fmt::Debug for Goods {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("Goods")
-    }
-}
-
-pub(in crate::editor::view) struct Start {
-    folder: PathBuf,
-    name: String,
-    length: String,
-    sound: bool,
-    vast: bool,
-}
-
-impl Start {
-    pub fn at(folder: PathBuf, name: String) -> Self {
-        Self {
-            folder,
-            name,
-            length: String::new(),
-            sound: false,
-            vast: false,
-        }
-    }
-
-    pub fn lasting(self, seconds: f64, sound: bool, side: u32) -> Self {
-        let length = names::length(seconds);
-        Self {
-            length,
-            sound,
-            vast: side > SHOWN,
-            ..self
-        }
-    }
+#[derive(Default)]
+pub(super) struct Start {
+    pub(super) folder: PathBuf,
+    pub(super) name: String,
+    places: Vec<Vec<Place>>,
+    pub(super) length: String,
+    pub(super) sound: bool,
+    pub(super) vast: bool,
 }
 
 #[derive(Clone)]
@@ -164,7 +118,7 @@ pub(in crate::editor) struct Browser {
     left: Left,
     sieve: Sieve,
     marked: Option<OsString>,
-    goods: Option<Result<Goods, String>>,
+    pub(super) goods: Option<Result<Ware, String>>,
     held: Option<Arc<Leash>>,
     chosen: bool,
     waiting: bool,
@@ -187,7 +141,6 @@ pub(in crate::editor) struct Browser {
     starting: Option<Task<()>>,
     reading: Option<Task<()>>,
     patience: Option<Task<()>>,
-    finding: Option<Task<()>>,
     checking: Option<Task<()>>,
     weighing: Option<Task<()>>,
 }
@@ -238,12 +191,16 @@ fn drawn(path: &Path, room: (u32, u32)) -> Option<Likeness> {
     drawing(&text, room).map(Likeness::Picture)
 }
 
-fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+fn load(path: &Path, _: &Option<i128>, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     let ending = path.extension()?.to_string_lossy().to_lowercase();
     let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
     match ending.as_str() {
         "json" if let Some(still) = drawn(&path.with_extension("svg"), room) => Some(still),
-        "json" => likeness(preview(path), || contents(path), faces, room, 0.),
+        "json" => {
+            use gemma_shared::Real as _;
+            let real = path.real().ok()?;
+            likeness(preview(&real), || contents(&real), faces, room, 0.)
+        }
         "svg" => drawn(path, room),
         ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
         _ => picture(bounded(path, LARGEST)?),
@@ -307,21 +264,20 @@ impl Browser {
             starting: None,
             reading: None,
             patience: None,
-            finding: None,
             checking: None,
             weighing: None,
         }
     }
 
-    pub(in crate::editor::view) fn begin(
+    pub(super) fn begin(
         &mut self,
         wish: Wish,
-        start: impl FnOnce() -> Start + Send + 'static,
+        start: impl FnOnce(Vec<PathBuf>) -> Start + Send + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.leave(PathBuf::new());
-        self.unload();
+        self.places.clear();
         self.base = PathBuf::new();
         let kind = wish.kind.clone();
         self.wish = wish;
@@ -332,16 +288,11 @@ impl Browser {
         self.sieve.all = false;
         self.sieve.every = matches!(self.wish.errand, Errand::Folder | Errand::Show);
         self.sieve.endings = self.wish.endings.clone();
-        let places = read(cx.background_executor(), move || places::find(&kind));
-        self.finding = Some(cx.spawn(async move |this, cx| {
-            let places = places.await.unwrap_or_default();
-            let _ = this.update(cx, |this, cx| {
-                this.places = places;
-                cx.notify();
-            });
-        }));
+        let drives = read(cx.background_executor(), places::drives);
         self.laid = None;
-        let start = read(cx.background_executor(), start);
+        let start = read(cx.background_executor(), move || {
+            start(projects::folders(&kind))
+        });
         self.starting = Some(cx.spawn_in(window, async move |this, cx| {
             let start = start.await;
             let _ = this.update_in(cx, |this, window, cx| match start {
@@ -349,20 +300,26 @@ impl Browser {
                 None if !this.arrived() => this.hear(Err(SILENT.into()), window, cx),
                 None => (),
             });
+            if let Some(mut drives) = drives.await {
+                let _ = this.update(cx, |this, cx| {
+                    let known =
+                        |drive: &Place| this.places.iter().flatten().any(|p| p.path == drive.path);
+                    drives.retain(|drive| !known(drive));
+                    this.places.push(drives);
+                    cx.notify();
+                });
+            }
         }));
         cx.notify();
     }
 
-    fn unload(&mut self) {
-        (self.weighing, self.held) = (None, None);
-        if let Some(goods) = self.goods.take() {
-            drop(apart(move || drop(goods)));
-        }
+    pub(super) fn unload(&mut self) {
+        (self.weighing, self.held, self.goods) = (None, None, None);
     }
 
     pub(in crate::editor::view) fn weigh(
         &mut self,
-        plan: impl FnOnce(&Weak<Leash>) -> Result<Goods, String> + Send + 'static,
+        plan: impl FnOnce(&Weak<Leash>) -> Result<Ware, String> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
         let held = Arc::<Leash>::default();
@@ -454,15 +411,14 @@ impl Browser {
         let ware = match errand {
             Errand::Target => return Deed::Pick(target),
             Errand::Save => Ware::Project,
-            Errand::Film => match self.seconds(cx) {
-                Some(seconds) => Ware::Film(seconds),
-                None => return Deed::Length,
-            },
-            _ if self.ships() => match &self.goods {
-                Some(Ok(goods)) => Ware::Goods(goods.clone()),
+            _ => match &self.goods {
+                Some(Ok(Ware::Film(plan, _))) => match self.seconds(cx) {
+                    Some(seconds) => Ware::Film(plan.clone(), seconds),
+                    None => return Deed::Length,
+                },
+                Some(Ok(goods)) => goods.clone(),
                 _ => return Deed::Nothing,
             },
-            _ => Ware::Picture,
         };
         Deed::Put(Put::new(ware, target), there.is_some())
     }
@@ -550,7 +506,9 @@ impl Browser {
             length,
             sound,
             vast,
+            places,
         } = start;
+        self.places = places;
         (self.sound, self.vast) = (sound, vast);
         if self.length.read(cx).value().is_empty() {
             self.length
@@ -602,12 +560,6 @@ impl Browser {
         self.leave(folder);
         self.watch(window, cx);
         cx.notify();
-    }
-
-    pub(in crate::editor::view) fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.arrived() && self.reading.is_none() {
-            self.watch(window, cx);
-        }
     }
 
     fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1010,7 +962,7 @@ impl Browser {
     pub(in crate::editor::view) fn rest(&mut self) {
         (self.berth, self.risen) = (None, 0.);
         self.checking = None;
-        (self.starting, self.finding) = (None, None);
+        self.starting = None;
         (self.reading, self.patience) = (None, None);
         self.unload();
     }
@@ -1020,32 +972,9 @@ impl Browser {
         Some(self.edge.at(self.clock.time))
     }
 
-    pub(in crate::editor) fn sink(
-        &mut self,
-        faces: Arc<Faces>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<gpui::AnyElement> {
-        let stage = Stage {
-            view: window.viewport_size(),
-            now: Instant::now(),
-            live: false,
-            browsing: false,
-            faces,
-        };
-        self.advance(&stage, Berth::below(stage.view), window);
-        let layer = self.layer(&stage, None, window, cx)?;
-        Some(layer.into_any_element())
-    }
-
     pub(in crate::editor::view) fn roof(&self, view: gpui::Size<Pixels>) -> Option<f32> {
         let plan = self.plan(view).filter(|_| self.risen >= 1.)?;
         Some(plan.edge)
-    }
-
-    pub(in crate::editor::view) fn climb(&self) -> f32 {
-        let Some(berth) = &self.berth else { return 0. };
-        self.risen * (BAR - berth.edge)
     }
 
     pub(in crate::editor::view) fn advance(
@@ -1075,7 +1004,7 @@ impl Browser {
             self.edge = Glide::rest(berth.edge);
         }
         let goal = if stage.live { plan.edge } else { berth.edge };
-        if self.berth.is_some() && !same || !motion::enabled() {
+        if berth.tab.is_some() || self.berth.is_some() && !same || !motion::enabled() {
             self.edge = Glide::rest(goal);
         } else if (self.edge.end() - goal).abs() > 0.5 {
             self.edge.go(goal, SPAN, 0., self.clock.time);
@@ -1174,12 +1103,20 @@ impl Browser {
                 s.child(div().absolute().inset_0().occlude())
             });
         let sheet = Stood {
+            frozen: None,
+            scale: 1.,
             child: sheet.into_any_element(),
             by: pos(0., ((edge - plan.edge) * pixels).round() / pixels),
             clip: Some(Bounds::new(Pos::default(), stage.view)),
             heard: stage.live,
         };
-        let whole = div().absolute().inset_0().text_color(rgb(INK));
+        let whole = div()
+            .absolute()
+            .inset_0()
+            .text_color(rgb(INK))
+            .when(self.berth.is_some_and(|b| b.tab.is_some()), |s| {
+                s.bg(rgb(palette::CREAM))
+            });
         if !stage.live {
             return Some(whole.child(sheet.into_any_element()));
         }
@@ -1485,7 +1422,7 @@ impl Browser {
                     this.perform(deed.clone(), window, cx);
                 }),
             };
-            done.max_w(px(CHOOSE.min(0.35 * wide)))
+            done.max_w(px(CHOOSE.min(0.45 * wide)))
         });
         let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
         let length = self.films().then(|| {

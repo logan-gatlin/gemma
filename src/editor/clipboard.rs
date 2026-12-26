@@ -81,6 +81,8 @@ impl Paste {
         };
         clip.resolve(doc, catalog)?;
         clip.layout.complete(&clip.graph);
+        let (interfaces, _) = doc.live.rehearse(&clip.graph, false).unwrap_or_default();
+        clip.find_files(&catalog.entries, &interfaces);
         notes.extend(clip.bring_files(from.as_deref(), catalog, &mut brought));
         for node in &clip.graph.nodes {
             catalog.ensure(doc, &node.kind)?;
@@ -112,7 +114,13 @@ impl Editor {
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {
         let (library, displays) = (&self.worker.library, &self.worker.previews.displays);
         let layout = self.layout_of(graph);
-        let mut workspace = Workspace::capture(graph, library, displays, layout);
+        let mut workspace = Workspace::capture(
+            graph,
+            library,
+            &self.worker.snapshot.interfaces,
+            displays,
+            layout,
+        );
         let brought = &self.worker.snapshot.brought;
         workspace.brought.clone_from(brought);
         workspace

@@ -7,7 +7,7 @@ use super::{
         ways::{Pose, Seen, Stage, bar_name},
     },
     art::{Art, picture},
-    files::{NamePlace, margin},
+    files::margin,
     frame::{grip, keys_width, window_keys},
     kit::written_line,
     lettering::Name,
@@ -29,7 +29,6 @@ const BROAD: f32 = 1100.;
 const WHITE: u32 = 0xffffff;
 const CROSS: f32 = 24.;
 const LETTERS: f32 = 1.6;
-const SHADES: [u32; 2] = [0x7d5512, 0x020c1f];
 const KEY: f32 = 142.;
 const SEARCH: f32 = 220.;
 const MOST: f32 = 220.;
@@ -81,7 +80,7 @@ impl Editor {
     }
 }
 
-fn small(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+fn small(path: &Path, _: &u64, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     likeness(preview(path), || contents(path), faces, room, 1.)
 }
 
@@ -312,14 +311,13 @@ impl Tabs {
 
     fn tab(&self, tab: &Tab, seat: [f32; 2], window: &Window, cx: &mut Context<Self>) -> Tool {
         let (id, [left, wide]) = (tab.id, seat);
-        let front = self.shows(tab);
+        let front = self.on_paper(tab);
         let named = self.naming.as_ref().filter(|naming| naming.id == id);
-        let covered = front && self.front.read(cx).authoring.editing();
+        let covered = front && self.paper().read(cx).authoring.editing();
         let takes = self.takes(id);
         let over = self.under == Some(id) && !takes;
-        let leaf = front && !covered && !self.at_home();
-        let rests = self.ways.stage() == Stage::Work || self.ways.emerges();
-        let flown = self.ways.flies(id);
+        let leaf = front && !covered;
+        let rests = !self.ways.turns();
         let face = match () {
             () if takes => SKY,
             () if covered || over => PRESSED,
@@ -332,7 +330,7 @@ impl Tabs {
         let calls = tab.calls;
         let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
             let by = bounds.origin - pos(left, 0.);
-            if flown || leaf && rests {
+            if leaf && rests {
                 return;
             }
             let area = Bounds::new(pos(left, DROP), size(px(wide), px(TALL))) + by;
@@ -398,7 +396,7 @@ impl Tabs {
 
     fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let [from, till] = self.strip(window, cx);
-        let front = self.open.iter().position(|tab| self.shows(tab));
+        let front = self.open.iter().position(|tab| self.on_paper(tab));
         let front = front.map(|at| (at, &self.open[at]));
         let seat = front.and_then(|(_, tab)| self.ways.seat(tab.id));
         let seat = seat.filter(|_| !front.is_some_and(|(_, tab)| self.lifts(tab)));
@@ -467,7 +465,7 @@ impl Tabs {
     }
 
     fn front_tools(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let tab = self.open.iter().find(|tab| self.shows(tab))?;
+        let tab = self.open.iter().find(|tab| self.on_paper(tab))?;
         let [left, wide] = self.ways.seat(tab.id)?;
         let place = div()
             .absolute()
@@ -484,22 +482,18 @@ impl Tabs {
 
     fn home_key(
         &self,
-        pose: &Pose,
+        here: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let here = self.at_home();
         let edge = margin(window.viewport_size().width.into());
         let name = bar_name(window.viewport_size());
         let folders = self
             .gallery(cx)
             .and_then(|gallery| gallery.read(cx).folders());
-        let (top, stands) = (pose.top, pose.name.is_none());
         let word = move |_: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-            if let Some(folders) = folders.filter(|_| stands) {
-                let mut name = name;
-                name.at.y += px(top);
-                folders.paint_name(name, f32::MAX, window);
+            if let Some(folders) = folders {
+                folders.paint_name(name, INK, window);
             }
         };
         div()
@@ -533,7 +527,7 @@ impl Tabs {
     }
 
     fn panel_key(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let front = self.front.read(cx);
+        let front = self.paper().read(cx);
         if front.at_home() || front.authoring.editing() || front.film.is_some() {
             return None;
         }
@@ -588,16 +582,14 @@ impl Tabs {
 
     pub(in crate::editor) fn bar(
         &mut self,
-        pose: &Pose,
+        home: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         self.develop(window, cx);
-        let home = self.at_home();
         let (broad, side) = (broad(window), Self::side(window, cx));
-        let drum = pose.drum;
         let gallery = self.gallery(cx);
-        let scrolled = pose.stage == Stage::Home
+        let scrolled = home
             && gallery
                 .as_ref()
                 .is_some_and(|gallery| gallery.read(cx).scrolled());
@@ -609,46 +601,40 @@ impl Tabs {
             })
         };
         let line = || row().absolute().right(px(side)).h(px(BAR)).gap(px(18.));
-        let rest = (drum < 1.).then(|| {
-            let seat = gallery.filter(|_| home);
-            let seat = seat.and_then(|gallery| gallery.read(cx).seat());
+        let rest = home.then(|| {
+            let seat = gallery.and_then(|gallery| gallery.read(cx).seat());
             let seat = seat.map(|seat| {
                 let place = div().relative().flex_none().w(px(SEARCH)).h(px(TALL));
                 place.child(measured(seat))
             });
             line()
-                .top(px(-BAR * drum))
-                .children(home.then(|| state(self, &self.front, cx)))
-                .children(home.then(|| self.offer(false, cx)))
+                .children(self.home.as_ref().map(|editor| state(self, editor, cx)))
+                .child(self.offer(false, cx))
                 .children(seat)
         });
-        let tools = (drum > 0.).then(|| {
+        let tools = (!home).then(|| {
             let tabs = self.tabs(window, cx);
-            let end = (!home).then(|| {
-                let notes = state(self, &self.front, cx).flex_none();
-                line()
-                    .child(notes)
-                    .child(self.offer(false, cx))
-                    .children(self.panel_key(cx))
-                    .child(measured(self.end.clone()))
-            });
+            let opening = self.ways.stage() == Stage::Sheet && !self.at_home();
+            let notes = (!opening).then(|| state(self, self.paper(), cx).flex_none());
+            let end = line()
+                .children(notes)
+                .children((self.ways.stage() != Stage::Sheet).then(|| self.offer(false, cx)))
+                .children(self.panel_key(cx))
+                .child(measured(self.end.clone()));
             div()
                 .absolute()
-                .left_0()
-                .right_0()
-                .top(px(BAR * (1. - drum)))
-                .h(px(BAR))
+                .inset_0()
                 .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
                     this.roll(e, window, cx);
                 }))
                 .children(tabs)
-                .children(end)
+                .child(end)
         });
         let keys = window_keys(INK, window, cx, Self::quit);
         let mark = div().absolute().left_0().right_0().top(px(BAR)).h(px(2.));
         div()
             .absolute()
-            .top(px(pose.top))
+            .top_0()
             .left_0()
             .right_0()
             .h(px(BAR))
@@ -658,10 +644,9 @@ impl Tabs {
             .font_weight(FontWeight::MEDIUM)
             .text_size(px(TEXT))
             .occlude()
-            .when(0. < drum && drum < 1., |s| s.overflow_hidden())
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .child(row().absolute().inset_0().child(grip(None, window, cx)))
-            .child(self.home_key(pose, window, cx))
+            .child(self.home_key(home, window, cx))
             .children(rest)
             .children(tools)
             .children(keys.map(|keys| keys.absolute().right_0().top_0()))
@@ -670,23 +655,18 @@ impl Tabs {
     }
 
     fn labels(&self, pose: &Pose, window: &Window, cx: &App) -> Vec<Label> {
-        let turns = pose.stage == Stage::Way && self.ways.turns();
+        let turns = pose.stage == Stage::Turn;
         let named = self.naming.as_ref().map(|naming| naming.id);
         let gone = self.ghosts.iter().filter(|_| turns);
-        let tabs = self.open.iter().filter(|tab| {
-            let shown = turns || self.shows(tab);
-            shown && !self.ways.flies(tab.id)
-        });
+        let tabs = self.open.iter().filter(|tab| turns || self.on_paper(tab));
         let labels = gone.chain(tabs).filter_map(|tab| {
             let seat = self.ways.seat(tab.id)?;
-            let closes = self.shows(tab) && seat[1] > 60.;
+            let closes = self.on_paper(tab) && seat[1] > 60.;
             let mut label = self.label(tab, seat, closes, window, cx);
             if named == Some(tab.id) {
                 label.look.said.clear();
             }
             label.look.till = seat[0] + seat[1];
-            let by = if turns { pose.leaf.edge - BAR } else { 0. };
-            label.look = label.look.moved(pos(0., by));
             Some(label)
         });
         labels.collect()
@@ -699,45 +679,15 @@ impl Tabs {
         first.into_iter().chain(last).collect()
     }
 
-    pub(in crate::editor) fn under_leaf(&self, pose: &Pose, cx: &App) -> gpui::AnyElement {
-        let gallery = self.gallery(cx);
-        let folders = gallery.and_then(|gallery| gallery.read(cx).folders());
-        let (leaf, stack, slid) = (pose.leaf, pose.stack, pos(0., pose.slid));
-        let (high, under, sheet) = (pose.high, pose.under, pose.sheet);
-        let files = self.files(cx);
-        let (flights, papers) = (self.ways.flights(), self.papers());
-        let paint = move |view: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-            for flown in &flights {
-                let mut mask = view;
-                mask.size.width = px(flown.look.till);
-                window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                    if let Some(bounds) = flown.look.patch {
-                        let round = (f32::from(bounds.size.height) / 5.).clamp(4., 10.);
-                        window.paint_quad(fill(bounds, rgb(flown.tint)).corner_radii(px(round)));
-                    }
-                    flown.face.paint(flown.look.picture, window, cx);
-                    flown.look.write(rgb(INK).into(), window, cx);
-                });
-            }
-            if let Some(folders) = folders {
-                if under {
-                    folders.paint(0..1, &stack, window, cx);
-                }
-                if high > 0.01 && leaf.open() {
-                    let page = !files && sheet > -f32::from(view.size.height);
-                    let dark = SHADES[usize::from(!page)];
-                    leaf.cast(dark, folders.plan.tall * 0.3 * high, window);
-                }
-            }
-            if !leaf.open() {
-                return;
-            }
+    pub(in crate::editor) fn under_leaf(&self, pose: &Pose) -> gpui::AnyElement {
+        let (leaf, papers) = (pose.leaf, self.papers());
+        let paint = move |_, (), window: &mut Window, cx: &mut App| {
             let cx = &*cx;
             let paper = |bounds: Bounds<Pixels>, window: &mut Window| {
                 for (at, seen) in papers.iter().enumerate() {
                     let clear = if at == 0 { 1. } else { seen.clear };
                     window.with_element_opacity(Some(clear), |window| {
-                        seen.editor.read(cx).ground(bounds, slid, window);
+                        seen.editor.read(cx).ground(bounds, Pos::default(), window);
                     });
                 }
             };
@@ -755,14 +705,13 @@ impl Tabs {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
-        let way = pose.stage == Stage::Way;
-        if !way && self.front.read(cx).authoring.editing() {
+        let way = pose.stage == Stage::Turn;
+        if !way && self.paper().read(cx).authoring.editing() {
             return vec![];
         }
-        let (leaf, near) = (pose.leaf, pose.near);
+        let leaf = pose.leaf;
         let labels = self.labels(pose, window, cx);
-        let flights = self.ways.flights();
-        let front = self.front.clone();
+        let front = self.paper().clone();
         let paint = move |view: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
             if !leaf.open() {
                 return;
@@ -774,7 +723,7 @@ impl Tabs {
                 };
                 leaf.lay(false, &paper, window);
             }
-            leaf.rim(near, window);
+            leaf.rim(1., window);
             let tab = ContentMask { bounds: leaf.tab() };
             if leaf.stands() {
                 window.with_content_mask(Some(tab), |window| {
@@ -787,21 +736,6 @@ impl Tabs {
                     }
                 });
             }
-            let band = ContentMask {
-                bounds: leaf.band(view.size.width.into()),
-            };
-            for mask in [tab, band] {
-                window.with_content_mask(Some(mask), |window| {
-                    for flown in &flights {
-                        let mut mask = view;
-                        mask.size.width = px(flown.look.till);
-                        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                            flown.face.paint(flown.look.picture, window, cx);
-                            flown.look.write(rgb(WHITE).into(), window, cx);
-                        });
-                    }
-                });
-            }
         };
         let canvas = canvas(|_, _, _| (), paint).absolute().inset_0();
         let mut layers = vec![canvas.into_any_element()];
@@ -809,33 +743,5 @@ impl Tabs {
             layers.extend(self.front_tools(cx).map(IntoElement::into_any_element));
         }
         layers
-    }
-
-    pub(in crate::editor) fn over_leaf(&self, pose: &Pose, cx: &App) -> Option<gpui::AnyElement> {
-        let gallery = self.gallery(cx)?.read(cx);
-        let folders = gallery.folders()?;
-        let (stack, line) = (pose.stack, pose.line);
-        let name = pose.name.map(|name| {
-            if pose.stage != Stage::Home || !gallery.parts() {
-                return name;
-            }
-            let own = bar_name(folders.plan.view);
-            NamePlace {
-                at: own.at + pos(0., pose.top),
-                ..own
-            }
-        });
-        let from = match pose.stage {
-            Stage::Way => usize::from(pose.under),
-            _ => 3,
-        };
-        let paint = move |_: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
-            folders.paint(from..3, &stack, window, cx);
-            if let Some(name) = name {
-                folders.paint_name(name, line, window);
-            }
-        };
-        let canvas = canvas(|_, _, _| (), paint).absolute().inset_0();
-        Some(canvas.into_any_element())
     }
 }

@@ -3,7 +3,6 @@ use crate::{
     editor::{
         catalog::Catalog,
         disk::{Stamp, blank, same_file, stage},
-        display::Display,
         document::Document,
         project_preview::bounded,
         projects::home,
@@ -13,7 +12,6 @@ use crate::{
 };
 use gemma::{Form, Graph, Node, Project, Sheet};
 use gemma_shared::{Real as _, publish_beside, publish_folder, system};
-use serde::Deserialize as _;
 use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -495,13 +493,8 @@ pub fn bring_files(
     if !saved.join(FILES).is_dir() {
         return Ok(());
     }
-    let faces = doc.live.rehearse(&clip.graph, true);
-    let faces = faces.map(|(_, faces)| faces).unwrap_or_default();
-    let faces = faces.into_iter().filter_map(|(id, face)| {
-        let face = Display::deserialize(face).ok()?;
-        Some((id, Arc::new(face)))
-    });
-    clip.find_files(&catalog.entries, &faces.collect());
+    let (interfaces, _) = doc.live.rehearse(&clip.graph, false).unwrap_or_default();
+    clip.find_files(&catalog.entries, &interfaces);
     let mut known = HashMap::<String, String>::new();
     let carried = clip.carry_files(&mut |path, _| {
         if let Some(to) = known.get(path) {
@@ -611,7 +604,13 @@ pub(in crate::editor) mod tests {
             let mut layout = Layout::default();
             layout.complete(&graph);
             let entries = &self.catalog.entries;
-            let workspace = Workspace::capture(&graph, entries, &Default::default(), layout);
+            let workspace = Workspace::capture(
+                &graph,
+                entries,
+                &Default::default(),
+                &Default::default(),
+                layout,
+            );
             Setup {
                 main: main.into(),
                 description: String::new(),

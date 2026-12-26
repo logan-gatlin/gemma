@@ -2,7 +2,6 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { at, families, text } from "./kinds.js";
 import { gathered, kit, lacking, scripts, toolkit, wasm } from "./kit.js";
-import { partsOf } from "../../page/parts.ts";
 
 function reached(from) {
   const found = new Set([from]);
@@ -18,8 +17,8 @@ export function engine(files) {
   const code = [...new Set([...scripts("src"), ...reached("src/bun.ts")])], own = [...code, ...toolkit], now = [...own, "src/bun/mod.rs", "target/website-engine/gemma_page.wasm"].map(file => statSync(at(file)).mtimeMs).join();
   if (now !== stamp) {
     const { ui, plain, prelude } = kit();
-    const { "src/bun.ts": host, ...rest } = gathered(code), parts = partsOf(host);
-    made = { files: rest, parts, plain, prelude, toolkit: `export default function (currentMotion\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(families.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
+    const { "src/bun.ts": host, ...rest } = gathered(code);
+    made = { files: rest, plain, prelude, toolkit: `export default function (currentMotion\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(families.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
     stamp = now;
   }
   for (const [file, script] of Object.entries(gathered(["gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });

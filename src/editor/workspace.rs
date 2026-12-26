@@ -14,8 +14,8 @@ use super::{
     surface::Press,
 };
 use gemma::{
-    Endpoint, Form, Graph, LEAVING, Node, NodeGroup, Sheet, Spot, Values, View, project,
-    words::misread,
+    Endpoint, FileRole, FileSlot, Form, Graph, Interfaces, LEAVING, Node, NodeGroup, Sheet, Spot,
+    Values, View, project, words::misread,
 };
 use gemma_shared::{Real as _, Stamp, publish};
 use gpui::{Bounds, Context, Pixels, Size};
@@ -46,7 +46,7 @@ const RETRY: [Duration; 2] = [
     pace(Duration::from_millis(500)),
     pace(Duration::from_secs(8)),
 ];
-const PATIENCE: Duration = Duration::from_secs(5);
+pub(super) const PATIENCE: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct Look {
@@ -62,22 +62,50 @@ pub(super) struct Workspace {
     pub graph: Graph,
     pub layout: Layout,
     pub brought: BTreeMap<String, String>,
-    files: BTreeMap<(usize, String), bool>,
+    pub(super) files: Vec<Pick>,
     pub code: Code,
 }
 
-pub(super) enum Picked {
-    File,
-    Folder,
-    Target,
-}
-
+#[derive(Clone)]
 pub(super) struct Pick {
     pub node: usize,
-    pub key: String,
     pub title: String,
-    pub kind: Picked,
-    pub fed: bool,
+    pub slot: FileSlot,
+}
+
+pub(super) fn neighbors(path: &Path, role: FileRole) -> io::Result<Vec<PathBuf>> {
+    if role != FileRole::Model {
+        return Ok(vec![]);
+    }
+    let read = concat!(
+        include_str!("../../libraries/scene/model-sources.ts"),
+        "\nconsole.log(JSON.stringify(neighbors(process.env.GEMMA_MODEL)));"
+    );
+    let answer = gemma::bun_command()
+        .args(["--no-install", "-e", read])
+        .env("GEMMA_MODEL", path)
+        .output()?;
+    if !answer.status.success() {
+        return Err(io::Error::other(format!(
+            "Cannot read the files of {}.",
+            path.display()
+        )));
+    }
+    Ok(serde_json::from_slice(&answer.stdout)?)
+}
+
+fn local(path: &str) -> bool {
+    !path.trim().is_empty() && (!path.contains("://") || path.starts_with("file://"))
+}
+
+impl Pick {
+    pub fn path<'a>(&self, graph: &'a mut Graph) -> Option<&'a mut String> {
+        let value = graph.nodes[self.node].config.get_mut(&self.slot.key)?;
+        match value.pointer_mut(&self.slot.at)? {
+            Value::String(text) if local(text) => Some(text),
+            _ => None,
+        }
+    }
 }
 
 pub(super) struct Applied {
@@ -219,33 +247,31 @@ fn clear_presses(widgets: &[Widget], config: &mut gemma::Settings) {
     });
 }
 
-fn named_files(node: &Node, display: &Display) -> Vec<(String, bool)> {
-    let mut files = vec![];
-    visit_presses(&display.widgets, &mut |press| {
-        let file = press.file(&node.config);
-        files.extend(file.map(|(key, wanted)| (key.to_owned(), wanted)));
-    });
-    files
-}
-
-pub(super) fn left_behind<'a>(
-    node: &Node,
-    displays: impl Iterator<Item = &'a Display>,
-    (from, to): (&Path, &Path),
-) -> Values {
-    let files = displays.flat_map(|display| named_files(node, display));
-    let left = files.filter_map(|(key, _)| {
-        let path = node
-            .config
-            .get(&key)?
-            .as_str()
-            .filter(|path| !path.is_empty())?;
-        let old = from.join(path);
-        let left = Path::new(path).is_relative() && !to.join(path).exists();
-        let old = old.real().ok().filter(|_| left)?;
-        Some((key, old.to_str()?.into()))
-    });
-    left.collect()
+pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &Path)) -> Values {
+    let mut left = Values::new();
+    for file in files.iter().filter(|file| file.role != FileRole::Target) {
+        let Some(value) = node.config.get(&file.key) else {
+            continue;
+        };
+        let Some(path) = value.pointer(&file.at).and_then(Value::as_str) else {
+            continue;
+        };
+        if local(path)
+            && Path::new(path).is_relative()
+            && !path.starts_with("file://")
+            && !to.join(path).exists()
+            && let Ok(old) = from.join(path).real()
+            && let Some(old) = old.to_str()
+        {
+            let new = left
+                .entry(file.key.clone())
+                .or_insert_with(|| value.clone());
+            if let Some(place) = new.pointer_mut(&file.at) {
+                *place = old.into();
+            }
+        }
+    }
+    left
 }
 
 pub(super) fn make_portable(node: &mut Node, definition: &NodeKind, display: Option<&Display>) {
@@ -300,7 +326,7 @@ impl From<Sheet> for Workspace {
                 panel: sheet.panel.into(),
             },
             brought: sheet.brought,
-            files: BTreeMap::new(),
+            files: vec![],
             code: Code::new(),
         }
     }
@@ -323,6 +349,18 @@ impl Workspace {
     pub fn bare() -> Self {
         let text = Self::fresh().replace("@gemma/graphics#", "");
         Self::parse(text.as_bytes()).unwrap()
+    }
+
+    pub fn project(mut file: PathBuf) -> Result<(PathBuf, Paths, Self), String> {
+        if file.is_dir() {
+            file.push(super::projects::USUAL);
+        }
+        let file = file
+            .real()
+            .map_err(|_| format!("There is no project in {}.", file.display()))?;
+        let workspace = Self::read(&file)?;
+        let paths = Paths::of(&file, workspace.project.as_deref());
+        Ok((file, paths, workspace))
     }
 
     pub fn read(path: &Path) -> Result<Self, String> {
@@ -393,6 +431,7 @@ impl Workspace {
     pub fn capture(
         graph: &Graph,
         library: &Library,
+        interfaces: &Interfaces,
         displays: &BTreeMap<String, Arc<Display>>,
         layout: Layout,
     ) -> Self {
@@ -401,10 +440,10 @@ impl Workspace {
             graph: graph.clone(),
             layout,
             brought: BTreeMap::new(),
-            files: BTreeMap::new(),
+            files: vec![],
             code: Code::new(),
         };
-        workspace.find_files(library, displays);
+        workspace.find_files(library, interfaces);
         for node in &mut workspace.graph.nodes {
             let display = displays.get(&node.id).map(|display| &**display);
             make_portable(node, &library[&node.kind], display);
@@ -412,54 +451,28 @@ impl Workspace {
         workspace
     }
 
-    pub fn find_files(&mut self, library: &Library, displays: &BTreeMap<String, Arc<Display>>) {
+    pub fn find_files(&mut self, library: &Library, interfaces: &Interfaces) {
+        self.files.clear();
         for (index, node) in self.graph.nodes.iter().enumerate() {
-            let faces = [Some(&library[&node.kind].display), displays.get(&node.id)];
-            for (key, wanted) in faces
-                .into_iter()
-                .flatten()
-                .flat_map(|face| named_files(node, face))
-            {
-                *self.files.entry((index, key)).or_default() |= wanted;
-            }
-        }
-    }
-
-    pub fn picks(
-        graph: &Graph,
-        library: &Library,
-        displays: &BTreeMap<String, Arc<Display>>,
-        title: impl Fn(&Node) -> String,
-    ) -> Vec<Pick> {
-        let mut picks = BTreeMap::new();
-        for (index, node) in graph.nodes.iter().enumerate() {
-            let own = displays.get(&node.id);
-            let own = own.unwrap_or(&library[&node.kind].display);
-            visit_presses(&own.widgets, &mut |press| {
-                let (key, kind) = match press {
-                    Press::File { binding, .. } => (binding, Picked::File),
-                    Press::Folder { binding } => (binding, Picked::Folder),
-                    Press::Target { binding, .. } => (binding, Picked::Target),
-                    _ => return,
-                };
-                let mut wires = graph.connections.iter();
-                let pick = Pick {
+            let kind = &library[&node.kind];
+            let spec = interfaces
+                .get(&node.id)
+                .map_or(&kind.interface, Arc::as_ref);
+            let title = spec.title(&kind.metadata.name);
+            self.files
+                .extend(spec.files.iter().cloned().map(|slot| Pick {
                     node: index,
-                    key: key.clone(),
-                    title: title(node),
-                    kind,
-                    fed: wires.any(|wire| wire.to.node == node.id && wire.to.port == *key),
-                };
-                picks.insert((index, key.clone()), pick);
-            });
+                    title: title.to_owned(),
+                    slot,
+                }));
         }
-        picks.into_values().collect()
     }
 
     pub fn anchor_files(&mut self, root: &Path) {
-        for (node, key) in self.files.keys() {
-            if let Some(Value::String(path)) = self.graph.nodes[*node].config.get_mut(key)
-                && !path.is_empty()
+        for pick in &self.files {
+            if pick.slot.role != FileRole::Target
+                && let Some(path) = pick.path(&mut self.graph)
+                && !path.starts_with("file://")
                 && let Some(whole) = root.join(&path).to_str()
             {
                 *path = whole.to_owned();
@@ -468,25 +481,15 @@ impl Workspace {
     }
 
     pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<()> {
-        for ((node, key), wanted) in &self.files {
-            let node = &mut self.graph.nodes[*node];
-            if let Some(Value::String(path)) = node.config.get_mut(key) {
-                *path = carry(path, *wanted)?;
+        for pick in &self.files {
+            if pick.slot.role != FileRole::Target
+                && let Some(path) = pick.path(&mut self.graph)
+                && !path.starts_with("file://")
+            {
+                *path = carry(path, pick.slot.accepts(Path::new(path)))?;
             }
         }
         Ok(())
-    }
-
-    pub fn each_file(&mut self, catalog: &Catalog, mut name: impl FnMut(&str, bool) -> String) {
-        for node in &mut self.graph.nodes {
-            for (key, wanted) in named_files(node, &catalog.entries[&node.kind].display) {
-                if let Some(Value::String(path)) = node.config.get_mut(&key)
-                    && Path::new(path).is_absolute()
-                {
-                    *path = name(path, wanted);
-                }
-            }
-        }
     }
 
     pub fn resolve(&mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<usize, String> {
@@ -889,6 +892,7 @@ fn no_folder(folder: &Path) -> io::Error {
 
 #[derive(Clone)]
 pub(super) struct Revision {
+    parsed: Arc<std::sync::OnceLock<Result<Option<Workspace>, String>>>,
     serial: u64,
     contents: Contents,
     stamp: Option<Stamp>,
@@ -904,6 +908,7 @@ impl Revision {
 
     pub fn first() -> Self {
         Self {
+            parsed: Default::default(),
             serial: 0,
             contents: Ok(None),
             stamp: None,
@@ -918,7 +923,7 @@ impl Revision {
         Ok(Self {
             stamp,
             contents: read(path)?,
-            serial: 0,
+            ..Self::first()
         })
     }
 
@@ -926,20 +931,33 @@ impl Revision {
         self.serial > 0 && matches!(self.contents, Ok(None))
     }
 
-    pub fn parse(&self) -> Result<Option<Workspace>, String> {
-        match self.contents.as_ref().map_err(Clone::clone)? {
-            Some(text) => Workspace::parse(text.as_bytes()).map(Some),
-            None if self.removed() => Err("The file was removed.".into()),
-            None => Ok(None),
-        }
+    pub fn parse(&self) -> &Result<Option<Workspace>, String> {
+        self.parsed
+            .get_or_init(|| match self.contents.as_ref().map_err(Clone::clone)? {
+                Some(text) => Workspace::parse(text.as_bytes()).map(Some),
+                None if self.removed() => Err("The file was removed.".into()),
+                None => Ok(None),
+            })
     }
 
     pub fn text(&self) -> Option<Arc<str>> {
         self.contents.as_ref().ok()?.clone()
     }
 
-    pub fn loads(&self) -> bool {
-        self.parse().is_ok_and(|workspace| workspace.is_some())
+    pub fn workspace(&self) -> Option<&Workspace> {
+        self.parse().as_ref().ok()?.as_ref()
+    }
+
+    fn named_project(&self) -> Option<PathBuf> {
+        if let Ok(workspace) = self.parse() {
+            return workspace.as_ref()?.project.clone();
+        }
+        let json: Value = serde_json::from_str(&self.text()?).ok()?;
+        Some(json.get("project")?.as_str()?.into())
+    }
+
+    pub fn loaded(&self) -> Option<&Workspace> {
+        self.parsed.get()?.as_ref().ok()?.as_ref()
     }
 }
 
@@ -992,6 +1010,8 @@ impl Shared {
         }
     }
 }
+
+static FINISHING: Mutex<Vec<mpsc::Receiver<()>>> = Mutex::new(Vec::new());
 
 pub(super) struct Store {
     shared: Arc<Shared>,
@@ -1093,18 +1113,21 @@ impl Store {
             pause: RETRY[0],
         });
     }
-}
 
-impl Store {
-    fn end(&self, patience: Duration) {
+    pub fn end(&self, patience: Duration) -> bool {
         let _ = self.stop.send(());
-        let _ = self.ended.recv_timeout(patience);
+        self.ended.recv_timeout(patience) != Err(mpsc::RecvTimeoutError::Timeout)
     }
-}
 
-impl Drop for Store {
-    fn drop(&mut self) {
-        self.end(PATIENCE);
+    pub fn finish(self) {
+        FINISHING.lock().unwrap().push(self.ended);
+    }
+
+    pub fn settle() {
+        let until = Instant::now() + PATIENCE;
+        for waiting in FINISHING.lock().unwrap().drain(..) {
+            let _ = waiting.recv_timeout(until.saturating_duration_since(Instant::now()));
+        }
     }
 }
 
@@ -1115,7 +1138,7 @@ fn watch(
     shared: &Shared,
     notify: &impl Fn(Event),
 ) {
-    let mut project = named_project(&disk.contents);
+    let mut project = disk.named_project();
     let mut previous = disk.clone();
     let mut seen = Seen::default();
     loop {
@@ -1144,7 +1167,7 @@ fn watch(
                     serial: disk.serial + 1,
                     ..current.clone()
                 };
-                project = named_project(&disk.contents);
+                project = disk.named_project();
                 notify(Event::Changed(disk.clone()));
             }
             previous = current;
@@ -1184,12 +1207,6 @@ fn watch(
             break;
         }
     }
-}
-
-fn named_project(contents: &Contents) -> Option<PathBuf> {
-    let text = contents.as_ref().ok()?.as_ref()?;
-    let json: Value = serde_json::from_str(text).ok()?;
-    Some(json.get("project")?.as_str()?.into())
 }
 
 pub(super) fn readable(said: Result<(), String>) -> io::Result<()> {
@@ -1240,6 +1257,7 @@ fn save(
     said.map(Event::Beside).into_iter().for_each(notify);
     disk.stamp = Some(stamp);
     disk.contents = Ok(Some(json.into()));
+    disk.parsed = Default::default();
     Ok(true)
 }
 
@@ -1296,7 +1314,7 @@ fn create(
 ) -> Result<Created, Failure> {
     let path = destination(&put.path)?;
     if !loaded && path.is_file() && same_file(&path, active) {
-        return Err(Failure::Other(UNLOADED.into()));
+        return Err(Failure::Unloaded);
     }
     if path.is_symlink() && !path.try_exists()? {
         return Err(Failure::Other(
@@ -1559,8 +1577,13 @@ mod tests {
             }),
             &Panel::default(),
         );
-        let workspace =
-            Workspace::capture(&doc.graph, &catalog.entries, &Default::default(), layout);
+        let workspace = Workspace::capture(
+            &doc.graph,
+            &catalog.entries,
+            doc.live.interfaces(),
+            &Default::default(),
+            layout,
+        );
         let encoded = workspace.text();
         let page: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(page["ticks"], 125);
@@ -1572,7 +1595,13 @@ mod tests {
         let reloaded = Workspace::parse(encoded.as_bytes()).unwrap();
         let layout = reloaded.apply(&mut fresh, &mut library).unwrap().layout;
         assert_eq!(fresh.live.ticks(), 125);
-        let again = Workspace::capture(&fresh.graph, &library.entries, &Default::default(), layout);
+        let again = Workspace::capture(
+            &fresh.graph,
+            &library.entries,
+            fresh.live.interfaces(),
+            &Default::default(),
+            layout,
+        );
         assert_eq!(again.text(), encoded);
         assert_eq!(fresh.live.interfaces()[&button].config["pressed"], false);
         library.ensure(&mut fresh, "button").unwrap();
@@ -1612,7 +1641,13 @@ mod tests {
             .remove(&id)
             .unwrap();
         let displays = [(id, serde_json::from_value(raw).unwrap())].into();
-        let saved = Workspace::capture(&doc.graph, &catalog.entries, &displays, Layout::default());
+        let saved = Workspace::capture(
+            &doc.graph,
+            &catalog.entries,
+            doc.live.interfaces(),
+            &displays,
+            Layout::default(),
+        );
         let config = &saved.graph.nodes[0].config;
         assert!(!config.contains_key("held"));
         assert_eq!(config["sticky"], true);
@@ -1633,7 +1668,7 @@ mod tests {
         let Event::Changed(new) = arrives(&rx) else {
             panic!("missing reload")
         };
-        assert!(new.parse().unwrap().unwrap().graph.nodes.is_empty());
+        assert!(new.workspace().unwrap().graph.nodes.is_empty());
         store.save(2, &old, Workspace::starter());
         drop(store);
         assert!(rx.recv().is_err(), "a lost change has no answer");
@@ -1852,7 +1887,7 @@ mod tests {
                         store,
                         ..
                     } = shelf;
-                    drop(store);
+                    assert!(store.end(PATIENCE));
                     assert_eq!(fs::read_to_string(&path).ok().is_none(), removed);
                     if !removed {
                         assert_eq!(hz(&path), 50);
@@ -1874,7 +1909,7 @@ mod tests {
             }
             protect(&shelf.path, false);
             let start = Instant::now();
-            drop(shelf.store);
+            assert!(shelf.store.end(PATIENCE));
             assert!(start.elapsed() < PATIENCE);
             assert_eq!(hz(&shelf.path), if left { 1 } else { 2 });
         }
@@ -1882,7 +1917,7 @@ mod tests {
         protect(&shelf.path, true);
         shelf.save(2);
         let start = Instant::now();
-        drop(shelf.store);
+        assert!(shelf.store.end(PATIENCE));
         assert!(start.elapsed() < PATIENCE);
         assert_eq!(hz(&shelf.path), 1);
         protect(&shelf.path, false);

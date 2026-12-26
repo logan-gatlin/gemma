@@ -403,13 +403,13 @@ export default (api: Shared & Values & Kinds) => {
   function goOn(quietly = false) {
     const { draft, clock } = watch.node ?? {}, busy = !quietly || !draft?.ticking;
     if (!draft || !clock) return false;
-    if (busy || !draft.passing) draft.passing = { busy, until: clock.tick };
+    if (busy || !draft.effects?.passing) (draft.effects ??= {}).passing = { busy, until: clock.tick };
     return true;
   }
 
   const drawn = {
-    get last(): unknown { return watch.node?.draft?.drawn; },
-    set last(value) { if (watch.node?.draft) watch.node.draft.drawn = value; },
+    get last(): unknown { return watch.node?.draft?.effects?.drawn; },
+    set last(value) { if (watch.node?.draft) (watch.node.draft.effects ??= {}).drawn = value; },
   };
 
   const pictures: Pictures = make.pictures({ lists, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, troubleOf, trace, fail, goOn, drawn });

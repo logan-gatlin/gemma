@@ -1,9 +1,9 @@
-use super::{takes::free, *};
+use super::*;
 use crate::editor::{
-    disk::{SILENT, is_folder},
+    disk::SILENT,
     document,
     files::{Leash, Operation, Outcome},
-    projects::{self, home},
+    projects,
     stash::Refusal,
     tabs::{self, TabEvent},
     view::{menu::Whose, stash::Thing, wall::Escape},
@@ -38,10 +38,18 @@ impl Editor {
                 self.leave_picker();
                 self.look_for_projects(cx);
             }
-            FileEvent::Choose(Errand::Package) => {}
             FileEvent::Choose(errand) => {
-                self.leave_picker();
-                self.begin_errand(*errand, window, cx);
+                let kind = if *errand == Errand::Show {
+                    "Exports"
+                } else {
+                    projects::KIND
+                };
+                let wish = Wish {
+                    errand: *errand,
+                    kind: kind.into(),
+                    endings: vec![],
+                };
+                self.browse_files(wish, String::new(), None, window, cx);
             }
             FileEvent::Moved => {
                 if bar.read(cx).asks() {
@@ -73,7 +81,7 @@ impl Editor {
             FileEvent::Failed(trouble) => {
                 cx.emit(TabEvent::Calls);
                 let bar = bar.read(cx);
-                if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
+                if trouble.recovery != Recovery::Retry || !self.reveal_trouble(bar.trouble()) {
                     let text = format!("{}. {}", trouble.title, trouble.reason);
                     self.offer(text, bar.offers(trouble));
                 }
@@ -110,11 +118,10 @@ impl Editor {
             cx,
             |this, (), window, cx| match put.ware.clone() {
                 Ware::Project => unreachable!(),
-                Ware::Picture | Ware::Film(_) => this.save_order(put, window, cx),
-                Ware::Goods(Goods::Program(parcel, left)) => {
-                    this.send_parcel(parcel, left, put, window, cx)
-                }
-                Ware::Goods(Goods::Page(web)) => this.put_web(web, put, window, cx),
+                Ware::Picture(shot) => this.save_photo(shot, put, window, cx),
+                Ware::Film(shot, seconds) => this.save_film(shot, seconds, put, window, cx),
+                Ware::Program(parcel, left) => this.send_parcel(parcel, left, put, window, cx),
+                Ware::Page(web) => this.put_web(web, put, window, cx),
             },
         );
     }
@@ -140,11 +147,14 @@ impl Editor {
     }
 
     pub(in crate::editor) fn answer_put(
-        &self,
+        &mut self,
         answer: Result<(), Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if answer.is_ok() {
+            self.wanted = None;
+        }
         self.file_bar
             .update(cx, |bar, cx| bar.answer(answer, window, cx));
     }
@@ -178,91 +188,65 @@ impl Editor {
         })
     }
 
-    pub(in crate::editor::view) fn sync_files(
+    pub(in crate::editor) fn sync_files(
         &mut self,
+        visible: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(status) = self.file_status() else {
+        if !visible && self.files.outcome.is_none() {
             return;
-        };
-        self.remember_file(cx);
-        self.answer_rename(window, cx);
-        self.file_bar
-            .update(cx, |bar, cx| bar.update(status, window, cx));
-        self.settle_strip(cx);
-        self.answer_files(window, cx);
-    }
-
-    pub(in crate::editor) fn answer_unseen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hidden
-            && self.files.outcome.is_some()
-            && let Some(status) = self.file_status()
-        {
-            self.remember_file(cx);
-            self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
-            self.answer_files(window, cx);
         }
-    }
-
-    fn answer_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(status) = self.file_status() {
+            self.remember_file(cx);
+            if visible {
+                self.file_bar
+                    .update(cx, |bar, cx| bar.update(status, window, cx));
+                self.settle_strip(cx);
+            } else {
+                self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
+            }
+        }
         let Some(Outcome { operation, result }) = self.files.outcome.take() else {
             return;
         };
-        let renames = matches!(operation, Operation::Rename(_));
-        if let Operation::SaveAs(leash) = &operation
-            && leash.held().is_err()
-        {
-            return;
-        }
-        if renames {
-            match &result {
-                Ok(project) => {
-                    let title = projects::title(project);
-                    self.say(None, format!("The project is called {title} again."), cx);
-                }
-                Err(Failure::Other(reason)) => self.refuse(reason.clone()),
-                Err(Failure::Exists(..)) => {}
-            }
-        }
-        if !renames || self.file_bar.read(cx).running() == Some(&Request::Rename) {
-            self.file_bar
-                .update(cx, |bar, cx| bar.answer(result.map(drop), window, cx));
-        }
-    }
-
-    pub(in crate::editor) fn answer_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let outcome = self
-            .files
-            .outcome
-            .take_if(|outcome| matches!(outcome.operation, Operation::Rename(Some(_))));
-        let Some(Outcome {
-            operation: Operation::Rename(Some((former, field))),
-            result,
-        }) = outcome
-        else {
-            return;
-        };
-        if let Ok(project) = &result {
-            self.record_title(former, projects::title(project));
-        }
         let answer = result.as_ref().map(drop).map_err(Clone::clone);
-        let result = result.map_err(|failure| match failure {
-            Failure::Other(reason) => Refusal::Other(reason),
-            Failure::Exists(there) => {
-                let title = there.first().map(|(path, _)| projects::title(path));
-                Refusal::Taken(title.unwrap_or_default())
+        match operation {
+            Operation::SaveAs(put) if put.leash.held().is_err() => return,
+            Operation::Rename(_, _, origin) => {
+                if let Some((former, field)) = origin {
+                    if let Ok(project) = &result {
+                        self.record_title(former, projects::title(project));
+                    }
+                    let result = result.map_err(|failure| match failure {
+                        Failure::Exists(there) => {
+                            let name = there.first().map(|(file, _)| projects::title(file));
+                            Refusal::Taken(name.unwrap_or_default())
+                        }
+                        Failure::Other(reason) => Refusal::Other(reason),
+                        Failure::Unloaded => Refusal::Other(UNLOADED.into()),
+                    });
+                    cx.emit(TabEvent::Renamed(result, field));
+                } else {
+                    match result {
+                        Ok(path) => self.say(
+                            None,
+                            format!("The project is called {} again.", projects::title(&path)),
+                            cx,
+                        ),
+                        Err(Failure::Other(reason)) => self.refuse(reason),
+                        _ => (),
+                    }
+                }
+                cx.notify();
+                if self.file_bar.read(cx).running() != Some(&Request::Rename) {
+                    return;
+                }
             }
-        });
-        cx.emit(TabEvent::Renamed(result, field));
-        if self.file_bar.read(cx).running() == Some(&Request::Rename) {
-            if let Some(status) = self.file_status() {
-                self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
-            }
-            self.file_bar
-                .update(cx, |bar, cx| bar.answer(answer, window, cx));
+            _ => (),
         }
-        cx.notify();
+        self.file_bar
+            .update(cx, |bar, cx| bar.answer(answer, window, cx));
     }
 
     pub(in crate::editor) fn new_gallery(
@@ -342,83 +326,97 @@ impl Editor {
         browser
     }
 
-    fn begin_errand(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
-        let last = || tabs::opened(cx).last().cloned();
-        let present = self.file().map(Path::to_owned).or_else(last);
-        let present = present.unwrap_or_default();
-        let wish = Wish {
-            errand,
-            endings: vec![],
-            kind: projects::KIND.into(),
-        };
-        match errand {
-            Errand::Open => {
-                let start = move || Start::at(projects::elsewhere(&present), String::new());
-                self.browse_files(wish, start, window, cx);
-            }
-            Errand::Save => {
-                let start = move || {
-                    let path = home::suggest(&present).unwrap_or(present);
-                    let folder = path.parent().unwrap_or(&path);
-                    Start::at(folder.to_owned(), names::name(&path))
-                };
-                self.browse_files(wish, start, window, cx);
-            }
-            Errand::Show => {
-                let Some(plan) = self.plan_parcel() else {
-                    return;
-                };
-                let wish = Wish {
-                    kind: "Exports".into(),
-                    ..wish
-                };
-                let start = move || {
-                    let known = projects::folders("Exports").into_iter();
-                    let mut known = known.chain(dirs::desktop_dir()).chain(dirs::home_dir());
-                    let folder = known.find(|dir| is_folder(dir)).unwrap_or("/".into());
-                    let name = free(&folder, &projects::title(&present), "");
-                    Start::at(folder, name)
-                };
-                self.browse_files(wish, start, window, cx);
-                let plan = |_: &_| {
-                    plan().map(|parcel| Goods::Program(Arc::new(parcel), Default::default()))
-                };
-                self.browser
-                    .update(cx, |browser, cx| browser.weigh(plan, cx));
-            }
-            Errand::File
-            | Errand::Folder
-            | Errand::Package
-            | Errand::Target
-            | Errand::Picture
-            | Errand::Film
-            | Errand::Page => {}
-        }
-    }
-
     pub(super) fn browse_files(
         &mut self,
         wish: Wish,
-        start: impl FnOnce() -> Start + Send + 'static,
+        current: String,
+        from: Option<gemma::Endpoint>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
+        let errand = wish.errand;
+        if (errand == Errand::Film && self.saving_film().is_some())
+            || (errand == Errand::Show && self.shipping().is_some())
+            || !self.file_bar.update(cx, |bar, cx| {
+                if !bar.flow.choose(errand) {
+                    return false;
+                }
+                bar.follow(Next::Nothing, window, cx);
+                true
+            })
+        {
+            return false;
+        }
+        self.browser.update(cx, |browser, _| browser.unload());
+        if errand == Errand::Package {
+            self.controls.aside = self.popup.take();
+        } else {
+            self.drop_all();
+            self.leave_picker();
+        }
+        let root = match errand {
+            Errand::Open | Errand::Save | Errand::Show => self
+                .file()
+                .map(Path::to_owned)
+                .or_else(|| tabs::opened(cx).last().cloned())
+                .unwrap_or_default(),
+            _ => self.worker.snapshot.project.root.clone(),
+        };
+        if errand == Errand::Show {
+            let Some(plan) = self.plan_parcel() else {
+                self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                return false;
+            };
+            let plan =
+                |_: &_| plan().map(|parcel| Ware::Program(Arc::new(parcel), Default::default()));
+            self.browser
+                .update(cx, |browser, cx| browser.weigh(plan, cx));
+        }
+        let (current, film) = match from {
+            Some(from) => self.prepare_order(errand, from, window, cx),
+            None => (current, None),
+        };
+        let last = self.film_length();
+        let usual = wish.endings.first().map(|ending| format!("take.{ending}"));
+        let start = move |known| {
+            let mut start = Start::find(errand, &root, &current, known);
+            if errand == Errand::Target && start.name.is_empty() {
+                start.name = usual.unwrap_or_default();
+            }
+            let Some(film) = film else {
+                return start;
+            };
+            let feeds = film.as_ref().as_ref().ok().map(|(_, feeds)| feeds);
+            let seconds = feeds.and_then(|feeds| feeds.seconds).unwrap_or(last);
+            let (sound, side) = feeds.map_or((false, 0), |feeds| (feeds.sound, feeds.side));
+            start.length = names::length(seconds);
+            start.sound = sound;
+            start.vast = side > browser::SHOWN;
+            start
+        };
         self.browser
             .update(cx, |browser, cx| browser.begin(wish, start, window, cx));
+        true
     }
 
-    pub(in crate::editor::view) fn browser_layer(
+    pub(in crate::editor::view) fn folder_moving(&self, cx: &gpui::App) -> bool {
+        self.gallery
+            .as_ref()
+            .is_some_and(|g| g.read(cx).scene.fold.is_some())
+    }
+
+    pub(in crate::editor) fn browser_layer(
         &mut self,
         view: gpui::Size<Pixels>,
         now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    ) -> Option<gpui::AnyElement> {
         let bar = self.file_bar.read(cx);
         let stage = Stage {
             view,
             now,
-            live: bar.filing(),
+            live: bar.filing() || self.folder_moving(cx),
             browsing: bar.choosing(),
             faces: self.faces.clone(),
         };
@@ -440,31 +438,7 @@ impl Editor {
         if moving || !stage.live {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
-        layer
-    }
-
-    pub(in crate::editor) fn sink(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<(Entity<Browser>, f32)> {
-        let edge = self.browser.read(cx).stands()?;
-        let new = Self::new_browser(window, cx);
-        Some((std::mem::replace(&mut self.browser, new), edge))
-    }
-
-    pub(in crate::editor) fn regain(
-        &mut self,
-        browser: Option<Entity<Browser>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(browser) = browser {
-            browser.update(cx, |browser, cx| browser.resume(window, cx));
-            self.browser = browser;
-        } else if self.file_bar.read(cx).choosing() && self.browser.read(cx).stands().is_none() {
-            self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
-        }
+        layer.map(|layer| layer.into_any_element())
     }
 
     pub(in crate::editor::view) fn browser_key(
@@ -502,10 +476,7 @@ impl Editor {
             faces: self.faces.clone(),
         };
         let renamed = self.renames_in_place().map(Path::to_owned);
-        let browser = self.browser.read(cx);
-        let lent = browser.stands().map(|_| browser.climb());
         Some(gallery.update(cx, |gallery, cx| {
-            gallery.lent = lent;
             if gallery.moving(now) {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());
             }
@@ -717,7 +688,6 @@ impl Editor {
     }
 
     fn stakes(&self, cx: &gpui::App) -> Stakes {
-        let film = self.shoot.as_ref().map(|shoot| shoot.name());
         let refused = self.remark.as_ref().and_then(|remark| remark.refusal());
         let running = self.file_bar.read(cx).running().cloned();
         let renames = self.files.renaming().then_some(Request::Rename);
@@ -726,7 +696,7 @@ impl Editor {
             code: self.authoring.unapplied(cx),
             entry: self.controls.entry.is_some(),
             running: running.or(renames),
-            film: film.or_else(|| self.ship.as_ref().map(|ship| ship.name())),
+            exports: self.exports.iter().map(|job| job.file.clone()).collect(),
             refused: refused.map(str::to_owned),
         }
     }
@@ -762,7 +732,7 @@ impl Editor {
             unsaved: stakes.work.is_some(),
             blocked: None,
             refused: stakes.refused,
-            film: stakes.film,
+            exports: stakes.exports,
             renames: self.files.renaming(),
         };
         let status = self.file_status();
@@ -813,9 +783,8 @@ impl Editor {
             return false;
         }
         self.asked = self.stakes(cx);
-        let code = !self.asked.code.is_empty();
         self.file_bar
-            .update(cx, |bar, cx| bar.again(code, window, cx));
+            .update(cx, |bar, cx| bar.again(&self.asked, window, cx));
         false
     }
 
@@ -846,66 +815,50 @@ impl Editor {
 
 fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
     let unsaved = format!("Your changes are not saved to {name}");
-    let Some(reason) = &worker.workspace_error else {
-        return worker.save_error.as_ref().map(|reason| Trouble {
+    let Some(problem) = &worker.workspace_error else {
+        return Some(Trouble {
             title: unsaved,
-            reason: reason.clone(),
-            ways: SAVE,
+            reason: worker.save_error.clone()?,
+            recovery: Recovery::Retry,
         });
     };
-    if worker.stopped() {
+    let never = worker.never_loaded();
+    let reason = problem.reason();
+    let load = format!("{name} did not load");
+    let (title, state, recovery) = if worker.stopped() {
         let title = match name {
             "" => "Gemma did not start".into(),
-            name if worker.never_loaded() => format!("{name} did not load"),
-            name => format!("{name} has stopped"),
+            _ if never => load,
+            _ => format!("{name} has stopped"),
         };
-        return Some(Trouble {
-            title,
-            reason: reason.clone(),
-            ways: &[Command::Again],
-        });
-    }
-    if worker.clashes() {
-        return Some(Trouble {
-            title: unsaved,
-            reason: reason.clone(),
-            ways: if worker.never_loaded() {
-                &[Command::SaveAs, Command::Again]
-            } else {
-                &[Command::Save, Command::SaveAs, Command::Again]
-            },
-        });
-    }
-    if worker.removed() && worker.unsaved() {
-        return Some(Trouble {
-            title: unsaved,
-            reason: reason.clone(),
-            ways: &[Command::Save],
-        });
-    }
-    let (title, state, ways) = if !worker.never_loaded() {
+        (title, "", Recovery::Again)
+    } else if worker.clashes() {
+        (unsaved, "", Recovery::Changed(!never))
+    } else if worker.removed() && worker.unsaved() {
+        (unsaved, "", Recovery::Restore)
+    } else if !never {
         (
             format!("{name} does not load"),
-            "Autosave is paused until the file loads again.",
-            SAVE_AS,
+            "Autosave is paused until the file loads again. ",
+            Recovery::Copy,
         )
     } else if worker.unsaved() {
         (
             unsaved,
-            "The file did not load, so Gemma does not write over it.",
-            SAVE_AS,
+            "The file did not load, so Gemma does not write over it. ",
+            Recovery::Copy,
         )
     } else {
         (
-            format!("{name} did not load"),
-            "Gemma does not write over it, and loads it as soon as it can.",
-            &[][..],
+            load,
+            "Gemma does not write over it, and loads it as soon as it can. ",
+            Recovery::None,
         )
     };
     Some(Trouble {
         title,
-        reason: format!("{state} {reason}"),
-        ways,
+        reason: format!("{state}{reason}"),
+        recovery,
     })
 }
 
@@ -1022,7 +975,7 @@ mod tests {
         fn shown(&self) -> (&str, &str, &[Command]) {
             let lasting = self.bar.status.trouble.as_ref();
             let shown = lasting.expect("a lasting trouble");
-            (&shown.title, &shown.reason, shown.ways)
+            (&shown.title, &shown.reason, shown.ways())
         }
 
         fn close(&mut self, exit: Exit) {
@@ -1048,6 +1001,7 @@ mod tests {
         fn save_as(&mut self, path: &Path) {
             let next = self.bar.flow.decide(Way::Keep(Command::SaveAs));
             assert_eq!(next, Next::Choose(Errand::Save));
+            assert!(self.bar.flow.choose(Errand::Save));
             let next = self.bar.flow.put(Put::new(Ware::Project, path.into()));
             self.follow(next);
         }
@@ -1119,7 +1073,7 @@ mod tests {
         Some(Trouble {
             title: "Could not save Beat".into(),
             reason: UNLOADED.into(),
-            ways: SAVE_AS,
+            recovery: Recovery::Copy,
         })
     }
 
@@ -1153,6 +1107,7 @@ mod tests {
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
             if command == Command::SaveAs {
+                assert!(desk.bar.flow.choose(Errand::Save));
                 next = desk
                     .bar
                     .flow
@@ -1175,7 +1130,7 @@ mod tests {
         assert_eq!(title, "Beat does not load");
         assert!(reason.starts_with("Autosave is paused until "));
         assert!(reason.ends_with("The file is damaged: the end is missing in line 1."));
-        assert_eq!(ways, SAVE_AS);
+        assert_eq!(ways, [Command::SaveAs]);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
         assert!(!desk.closed);
@@ -1212,7 +1167,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Your changes are not saved to Beat");
         assert!(reason.ends_with("does not write over it. This is not a project."));
-        assert_eq!(ways, SAVE_AS);
+        assert_eq!(ways, [Command::SaveAs]);
         let reason = reason.to_owned();
         desk.until(|desk| desk.worker.quiet()).await;
         desk.close(Exit::default());

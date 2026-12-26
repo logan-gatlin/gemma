@@ -132,15 +132,7 @@ function rulesOf(key: string, { path, ...own }: Limits & { readonly path?: Path;
   return numberRules({ ...base, ...given({ min, max, step, ...format !== "percentage" && format !== "duration" && { unit }, ...given(own), format }) });
 }
 
-const familiar: Table<string> = { "image/*": "Images", "video/*": "Films", "audio/*": "Sounds", "model/*": "Models", "text/*": "Texts" };
-function endingsOf(key: string) {
-  const found = new Map<string, readonly string[]>();
-  for (const name of (textOf(key)?.address ?? "").split(",").map(name => name.trim())) {
-    if (Object.hasOwn(familiar, name)) found.set(familiar[name], (media().endings as Table<readonly string[]>)[familiar[name]]);
-    else if (name.startsWith(".")) found.set("Files", [...found.get("Files") ?? [], name.slice(1)]);
-  }
-  return [...found];
-}
+const endingsOf = (key: string) => media().fileFilters(textOf(key)?.address ?? "");
 const devices: Table<readonly [Outlet, Outlet]> = { "sound:": ["microphone", "sound"], "camera:": ["camera", "camera"], "midi:": ["midiInput", "midi"], "serial:": ["serial", "serial"] };
 function chosen(key: string): Press | undefined {
   const { address, save } = textOf(key) ?? {};

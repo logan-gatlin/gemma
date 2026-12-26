@@ -1,10 +1,11 @@
+import { cached, transfer } from "@gemma/core/transfer.ts";
 import type { Table } from "@gemma/core";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { setImmediate as rest } from "node:timers/promises";
-import { download, folder, make, megabytes, size, unpack, type Part, type Report, type Source } from "./onnx-files.ts";
+import { folder, make, megabytes, unpack, type Part, type Report, type Source } from "./onnx-files.ts";
 
 type Values = Float32Array | Uint16Array;
 interface Session {
@@ -19,7 +20,7 @@ interface Piece { readonly model: Uint8Array; readonly inputs: readonly string[]
 const { platform, arch } = process, machine = `${platform}-${arch}`;
 const machines = ["linux-x64", "linux-arm64", "darwin-arm64", "win32-x64", "win32-arm64"];
 const runtime = {
-  url: "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz",
+  resume: true, url: "https://registry.npmjs.org/onnxruntime-node/-/onnxruntime-node-1.31.1.tgz",
   size: 115391311, sha256: "d7a3de2b1bba92614abc74af909cc0ba4f4dd5347735418794edeb58cfef2d22",
   file: folder("onnxruntime-node-1.31.1.tgz"),
 };
@@ -28,7 +29,7 @@ export const parts = (files: readonly Part[]) => [{ file: library, size: runtime
 
 export function missing(files: readonly Source[]) {
   if (!files.length) return [];
-  const absent = files.filter(({ file, size: total }) => size(file) !== total);
+  const absent = files.filter(({ file, size: total }) => !cached(file, total));
   return existsSync(library) ? absent : [runtime, ...absent];
 }
 
@@ -38,7 +39,7 @@ export async function install(files: readonly Source[], report: Report) {
   let before = 0;
   for (const file of absent) {
     report("Downloading", before, total);
-    await download(file, have => report("Downloading", before + have / 1e6, total));
+    await transfer(file, have => report("Downloading", before + have / 1e6, total));
     before += megabytes([file]);
   }
   if (!existsSync(library)) {

@@ -1,3 +1,4 @@
+import { librariesOf, materialLines, objText } from "./model-sources.ts";
 import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { triangles } from "./triangles.ts";
@@ -103,10 +104,10 @@ export function readPly(bytes: Uint8Array, name: string): Solid[] {
 const partOf = () => ({ position: [] as number[], uv: [] as number[], normal: [] as number[], groups: [] as number[] });
 
 export async function readObj(bytes: Uint8Array, name: string, { fetch, picture, lacks }: Pick<Help, "fetch" | "picture" | "lacks">): Promise<Solid[]> {
-  const places: number[] = [], uvs: number[] = [], normals: number[] = [], colors: number[] = [], libraries: string[] = [];
+  const places: number[] = [], uvs: number[] = [], normals: number[] = [], colors: number[] = [];
   const parts = new Map<string, ReturnType<typeof partOf> & { readonly title: string; readonly look: string }>();
   let title = "", look = "", part: ReturnType<typeof partOf> | null = null, group = 0;
-  const all = text(bytes).replaceAll("\\\n", " ").replaceAll("\\\r\n", " ");
+  const all = objText(bytes);
   const at = (word: string | undefined, count: number) => word ? Number(word) > 0 ? Number(word) - 1 : count + Number(word) : -1;
   for (let from = 0, to; from < all.length; from = to + 1) {
     to = all.indexOf("\n", from);
@@ -136,10 +137,9 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
     } else if (word === "o" || word === "g") title = words.slice(1).join(" "), part = null;
     else if (word === "usemtl") look = line.slice(6).trim(), part = null;
     else if (word === "s") group = Number(words[1]) || 0;
-    else if (word === "mtllib") libraries.push(line.slice(6).trim());
   }
   if (!parts.size) throw empty;
-  const looks = await looksOf(libraries, { fetch, picture, lacks }), titles = [...parts.values()].map(({ title }) => title);
+  const looks = await looksOf(librariesOf(all), { fetch, picture, lacks }), titles = [...parts.values()].map(({ title }) => title);
   const painted = colors.length === places.length && colors.length > 0;
   return [...parts.values()].map(({ title, look, position, uv, normal, groups }) => ({
     name: (title || name) + (titles.filter(other => other === title).length > 1 ? ", " + look : ""),
@@ -153,14 +153,13 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
   }));
 }
 
-const maps = { map_Kd: "image", map_Pr: "roughness", map_Pm: "metal", norm: "normalMap" } as const, isMap = (word: string): word is keyof typeof maps => Object.hasOwn(maps, word);
 async function looksOf(libraries: readonly string[], { fetch, picture, lacks }: Pick<Help, "fetch" | "picture" | "lacks">) {
   const looks = new Map<string, Looked>(), waits: Promise<void>[] = [];
   for (const library of libraries) {
     let all: string, look: Looked | undefined;
     try { all = text(await fetch(library)); } catch (reason) { lacks.add(reason); continue; }
-    for (const line of all.split(/\r?\n/)) {
-      const [word, ...rest] = line.trim().split(/\s+/), [n] = rest.map(Number);
+    for (const { word, rest, map } of materialLines(all)) {
+      const [n] = rest.map(Number);
       if (word === "newmtl") looks.set(rest.join(" "), look = { tint: [1, 1, 1, 1], alpha: "Cutout", repeat: [1, 1] });
       if (!look) continue;
       const [r, g, b, a] = look.tint;
@@ -168,9 +167,9 @@ async function looksOf(libraries: readonly string[], { fetch, picture, lacks }: 
       if (word === "d" || word === "Tr") look.tint = [r, g, b, clamp(word === "d" ? Number(rest.at(-1)) : 1 - n)];
       if (word === "Pr") look.roughness = n;
       if (word === "Pm") look.metal = n;
-      if (isMap(word)) {
-        const file = line.trim().replace(/^\S+\s+/, "").replace(/^(-(o|s|t)(\s+-?[\d.]+)+\s+|-(mm\s+\S+\s+\S+|\w+\s+\S+)\s+)*/, ""), own = look;
-        waits.push(picture(file, () => fetch(file)).then(image => { if (image) own[maps[word]] = image; }));
+      if (map) {
+        const own = look, { file, field } = map;
+        waits.push(picture(file, () => fetch(file)).then(image => { if (image) own[field] = image; }));
       }
     }
   }

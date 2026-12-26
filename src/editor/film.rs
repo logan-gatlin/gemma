@@ -316,7 +316,13 @@ impl Editor {
         let fell = worker.status.fell.as_ref().map(|(_, why)| why.clone());
         let mut problems: Vec<_> = [
             ("Project", &worker.reload_error),
-            ("Scene", &worker.workspace_error),
+            (
+                "Scene",
+                &worker
+                    .workspace_error
+                    .as_ref()
+                    .map(|e| e.reason().to_owned()),
+            ),
             ("Simulation", &fell),
             ("Faces", &worker.undrawn()),
         ]

@@ -1,13 +1,13 @@
 import type nodes from "../src/nodes.ts";
 import type lists from "../src/lists.ts";
-import type pictures from "../src/pictures.ts";
-import type { Dispatch, Given, Makes, Probe, Registering, Reply, Sharing, Spawned, Telling, Watch } from "../src/types.ts";
+import type factories from "../src/factories.ts";
+import type { Dispatch, Given, Probe, Registering, Reply, Sharing, Spawned, Telling, Watch } from "../src/types.ts";
 import { Atoms, bytesIn, channel as common, deserialize, placed, serialize, type Joined } from "./shims.ts";
 
-export interface Parts extends Omit<Makes, "pictures"> { readonly nodes: typeof nodes; readonly lists: typeof lists; readonly pictures: typeof pictures }
+export interface Parts { readonly nodes: typeof nodes; readonly lists: typeof lists; readonly factories: typeof factories }
 export interface Bench { ask(...request: Parameters<Dispatch>): ReturnType<Dispatch>; close(): void }
 interface Surroundings extends Pick<Given, "core" | "clocks" | "toolkit" | "toolkitText" | "graphics" | "denied" | "defaultHz" | "recording">, Partial<Pick<Given, "office" | "programs" | "resolve" | "weaver">> {
-  readonly parts: readonly (keyof Makes)[]; readonly telling: Telling; readonly channel?: Joined["channel"];
+  readonly telling: Telling; readonly channel?: Joined["channel"];
   load<K extends keyof Parts>(name: K): Parts[K]; wall(): number; another(requests: readonly Registering[]): Bench;
 }
 
@@ -15,7 +15,7 @@ function unavailable(): never {
   throw Object.assign(new Error("A web page can't use the programs of a computer."), { alone: true });
 }
 
-export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolkitText, graphics, programs = { live: "live", film: "film", save: "save" }, office = unavailable, resolve = path => path, denied, defaultHz, another, recording, channel = common, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
+export function stand({ load, core, clocks, telling, wall, toolkit, toolkitText, graphics, programs = { live: "live", film: "film", save: "save" }, office = unavailable, resolve = path => path, denied, defaultHz, another, recording, channel = common, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
   const threads: Bench[] = [], leaves: Uint8Array[] = [], limited = !!toolkitText;
   const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, rested: 0, awaited: null, waits: null, rests() {}, hear() {}, starving: () => () => 0, beat() {}, again() {} };
   const probe: Probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
@@ -53,7 +53,7 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
     };
   }
   const dispatch = load("nodes")({
-    make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) } as Makes,
+    make: load("factories")(2 ** 28),
     core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet: { take: placed, give() {} }, graphics, ...telling,
     resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, mute: true, programs, office, calm: true, sure: true, spawn, recording,
   });

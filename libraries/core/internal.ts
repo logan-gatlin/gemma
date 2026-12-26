@@ -10,6 +10,16 @@ export const endings = {
   Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
 };
 
+const familiar: Table<string> = { "image/*": "Images", "video/*": "Films", "audio/*": "Sounds", "model/*": "Models", "text/*": "Texts" };
+export function fileFilters(address: string) {
+  const found = new Map<string, readonly string[]>();
+  for (const name of address.split(",").map(name => name.trim())) {
+    if (Object.hasOwn(familiar, name)) found.set(familiar[name], (endings as Table<readonly string[]>)[familiar[name]]);
+    else if (name.startsWith(".")) found.set("Files", [...found.get("Files") ?? [], name.slice(1)]);
+  }
+  return [...found];
+}
+
 const refused = (what: string) => `Gemma may not read this ${what}`, faults: Table<(what: string) => string> = {
   ENOENT: what => `There is no such ${what}`, EACCES: refused, EPERM: refused,
   EISDIR: () => "This is a folder, not a file", ENOTDIR: () => "This is a file, not a folder",

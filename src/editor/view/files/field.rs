@@ -1,88 +1,40 @@
-use super::{super::super::controls::Target, *};
-use crate::editor::disk::{SILENT, is_folder, read};
+use super::*;
+use crate::editor::disk::{SILENT, read};
+use crate::editor::{controls::Target, surface::Press};
 
 pub(in crate::editor::view) use home::UNREADABLE;
 
 impl Editor {
-    pub(in crate::editor::view) fn choose_file(
+    pub(in crate::editor::view) fn choose_for(
         &mut self,
         target: Target,
-        filters: &[(String, Vec<String>)],
+        action: &Press,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let kind = filters.first().map_or("files", |(kind, _)| kind).to_owned();
-        let endings = filters.iter().flat_map(|(_, endings)| endings);
-        let wish = Wish {
-            errand: Errand::File,
-            kind,
-            endings: endings.map(|ending| ending.to_lowercase()).collect(),
-        };
-        self.choose_for(target, wish, window, cx);
-    }
-
-    pub(in crate::editor::view) fn choose_folder(
-        &mut self,
-        target: Target,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let wish = Wish {
-            errand: Errand::Folder,
-            kind: "Folders".into(),
-            endings: vec![],
-        };
-        self.choose_for(target, wish, window, cx);
-    }
-
-    pub(in crate::editor::view) fn choose_target(
-        &mut self,
-        target: Target,
-        endings: &[String],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let wish = Wish {
-            errand: Errand::Target,
-            kind: "Targets".into(),
-            endings: endings.to_vec(),
-        };
-        self.choose_for(target, wish, window, cx);
-    }
-
-    fn choose_for(
-        &mut self,
-        target: Target,
-        wish: Wish,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(current) = self.path_setting(&target).map(str::to_owned) else {
-            return;
-        };
-        let root = self.worker.snapshot.project.root.clone();
-        let (errand, kind) = (wish.errand, wish.kind.clone());
-        let usual = wish.endings.first().map(|ending| format!("take.{ending}"));
-        self.drop_all();
-        self.controls.wanting = Some(target);
-        self.file_bar
-            .update(cx, |bar, cx| bar.choose(errand, window, cx));
-        let start = move || {
-            let known = projects::folders(&kind);
-            match errand {
-                Errand::Folder => Start::at(inside(&root, &current, known), String::new()),
-                Errand::Target => {
-                    let name = names::name(Path::new(&current));
-                    let name = usual.filter(|_| name.is_empty()).unwrap_or(name);
-                    Start::at(aimed(&root, &current, known), name)
-                }
-                _ => {
-                    let (folder, name) = beside(&root, &current, known);
-                    Start::at(folder, name)
-                }
+        let (errand, kind, endings) = match action {
+            Press::File { filters, .. } => {
+                let kind = filters.first().map_or("files", |(kind, _)| kind);
+                let endings = filters
+                    .iter()
+                    .flat_map(|(_, ext)| ext)
+                    .map(|e| e.to_lowercase());
+                (Errand::File, kind, endings.collect())
             }
+            Press::Folder { .. } => (Errand::Folder, "Folders", vec![]),
+            Press::Target { endings, .. } => (Errand::Target, "Targets", endings.clone()),
+            _ => unreachable!(),
         };
-        self.browse_files(wish, start, window, cx);
+        let wish = Wish {
+            errand,
+            kind: kind.into(),
+            endings,
+        };
+        if let Some(current) = self.path_setting(&target).map(str::to_owned)
+            && self.browse_files(wish, current, None, window, cx)
+        {
+            self.controls.wanting = Some(target);
+        }
     }
 
     pub(in crate::editor::view) fn choose_package(
@@ -96,16 +48,7 @@ impl Editor {
             kind: "Packages".into(),
             endings: vec!["tgz".into()],
         };
-        self.controls.aside = self.popup.take();
-        self.file_bar
-            .update(cx, |bar, cx| bar.choose(Errand::Package, window, cx));
-        let start = move || {
-            let known = projects::folders("Packages");
-            let home = dirs::home_dir().unwrap_or("/".into());
-            let (folder, name) = beside(&home, &current, known);
-            Start::at(folder, name)
-        };
-        self.browse_files(wish, start, window, cx);
+        self.browse_files(wish, current, None, window, cx);
     }
 
     pub(super) fn set_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -157,31 +100,6 @@ impl Editor {
     }
 }
 
-fn beside(root: &Path, current: &str, known: Vec<PathBuf>) -> (PathBuf, String) {
-    let present = root.join(current);
-    let near = present.parent().filter(|_| !current.is_empty());
-    let near = near.filter(|dir| *dir != root || present.is_file());
-    let known = known.iter().map(PathBuf::as_path);
-    let mut folders = near.into_iter().chain(known).chain([root]);
-    let folder = folders.find(|dir| is_folder(dir)).unwrap_or(root);
-    (folder.to_owned(), names::name(Path::new(current)))
-}
-
-fn aimed(root: &Path, current: &str, known: Vec<PathBuf>) -> PathBuf {
-    let present = (!current.is_empty()).then(|| root.join(current));
-    let near = present.iter().filter_map(|path| path.parent());
-    let mut folders = near.chain(known.iter().map(PathBuf::as_path));
-    let folder = folders.find(|dir| is_folder(dir));
-    folder.unwrap_or(root).to_owned()
-}
-
-fn inside(root: &Path, current: &str, known: Vec<PathBuf>) -> PathBuf {
-    let present = (!current.is_empty()).then(|| root.join(current));
-    let mut folders = present.into_iter().chain(known);
-    let folder = folders.find(|dir| is_folder(dir));
-    folder.unwrap_or_else(|| root.to_owned())
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
@@ -195,21 +113,22 @@ mod tests {
         std::fs::create_dir(&assets).unwrap();
         std::fs::create_dir(&last).unwrap();
         let known = [root.join("gone"), last.clone()];
-        let folder = |current| beside(root, current, known.to_vec()).0;
+        let locate = |errand, current| Start::find(errand, root, current, known.to_vec()).folder;
+        let folder = |current| locate(Errand::File, current);
         assert_eq!(folder("assets/gone.png"), assets);
         assert_eq!(folder("/no such folder/a.png"), last);
         assert_eq!(
             [folder("gone.png"), folder("")],
             [last.clone(), last.clone()]
         );
-        assert_eq!(beside(root, "", vec![]).0, root);
-        let folder = |current| inside(root, current, known.to_vec());
+        assert_eq!(Start::find(Errand::File, root, "", vec![]).folder, root);
+        let folder = |current| locate(Errand::Folder, current);
         assert_eq!(
             [folder("assets"), folder("gone")],
             [assets.clone(), last.clone()]
         );
-        assert_eq!(inside(root, "", vec![]), root);
-        let folder = |current| aimed(root, current, known.to_vec());
+        assert_eq!(Start::find(Errand::Folder, root, "", vec![]).folder, root);
+        let folder = |current| locate(Errand::Target, current);
         assert_eq!(folder("assets/new.png"), assets);
         assert_eq!([folder("new.png"), folder("")], [root.to_owned(), last]);
     }

@@ -74,8 +74,9 @@ impl Browser {
                 return list.child(text.with_animation("ready", Animation::new(PATIENCE), late));
             }
             Some(Err(error)) => return list.child(trouble(error.clone())),
-            Some(Ok(Goods::Page(web))) => return list.children(Self::page(web, pixels, now, cx)),
-            Some(Ok(Goods::Program(parcel, left))) => (parcel, left),
+            Some(Ok(Ware::Page(web))) => return list.children(Self::page(web, pixels, now, cx)),
+            Some(Ok(Ware::Program(parcel, left))) => (parcel, left),
+            _ => unreachable!(),
         };
         let goods = &parcel.goods;
         let lacking = goods.lacking.iter().map(|lacking| {
@@ -121,7 +122,7 @@ impl Browser {
         let turn =
             move |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
                 cx.stop_propagation();
-                let Some(Ok(Goods::Program(_, left))) = &mut this.goods else {
+                let Some(Ok(Ware::Program(_, left))) = &mut this.goods else {
                     return;
                 };
                 if !left.remove(&inner) {

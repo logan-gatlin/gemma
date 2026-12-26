@@ -93,14 +93,8 @@ pub struct Metadata {
     pub ahead: Option<String>,
     pub instead: BTreeMap<String, Vec<String>>,
     pub camera: bool,
-    pub downloads: Vec<Download>,
+    pub downloads: bool,
     pub window: Option<String>,
-}
-
-#[derive(Clone, Debug, serde::Serialize, Deserialize)]
-pub struct Download {
-    pub file: PathBuf,
-    pub size: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1045,6 +1039,12 @@ pub struct LiveGraph {
 pub type TakenFile = (String, String, String);
 pub type Kept = (String, PathBuf, u64);
 
+#[derive(Default, serde::Deserialize)]
+pub struct Inventory {
+    pub kept: Vec<Kept>,
+    pub read: Vec<(String, PathBuf, String)>,
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Load {
     pub address: String,
@@ -1572,7 +1572,7 @@ impl LiveGraph {
         result.map(drop).map_err(Error::Execution)
     }
 
-    pub fn kept(&mut self) -> Result<Vec<Kept>, Error> {
+    pub fn inventory(&mut self) -> Result<Inventory, Error> {
         let kept = self.engine.request(json!(["taken"]));
         decode(kept.map_err(Error::Execution)?)
     }

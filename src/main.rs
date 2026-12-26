@@ -115,8 +115,7 @@ fn main() {
             editor::share();
             Crash::last().map_or(Shown::Tabs, Shown::Crash)
         }
-        Some("remove") if gemma_start::shows() => Shown::Farewell,
-        Some("remove") => exit(release::part()),
+        Some("remove") => Shown::Farewell,
         Some("install") => exit(release::install()),
         Some("follow") => exit(release::followed(words)),
         Some("version") => {
@@ -234,7 +233,6 @@ fn main() {
         );
         cx.spawn(async move |_| match window.await {
             Ok(_) => release::opened(),
-            Err(_) if leaves => exit(depart()),
             Err(error) => {
                 release::explain(&error);
                 exit(1);
@@ -247,15 +245,6 @@ fn main() {
     release::end();
     release::restart();
     exit(code)
-}
-
-fn depart() -> i32 {
-    let asked = "Remove Gemma? Your projects stay in the Documents folder.";
-    if gemma_start::agreed("Gemma", asked) {
-        release::part()
-    } else {
-        1
-    }
 }
 
 fn typescript_queries() -> String {

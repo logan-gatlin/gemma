@@ -1,4 +1,4 @@
-import { endings, light, plural } from "../libraries/core/internal.ts";
+import { fileFilters, light, plural } from "../libraries/core/internal.ts";
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Options } from "./simulation.ts";
 import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Shown, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
@@ -147,11 +147,14 @@ export default (given: Given) => {
 
   const stepOf = (id: string, asked = id) => graph.live.plan.get(id) ?? fail(asked, "unknown node " + id);
 
-  function feeders({ plan, speakers }: Pick<Simulation, "plan" | "speakers">, id: string, sound: boolean) {
-    const needed = new Set([id, ...sound ? speakers.map(step => step.id) : []]);
+  function upstream(plan: Plan, roots: readonly string[]) {
+    const needed = new Set(roots);
     for (const id of needed) for (const [, from] of plan.get(id)?.wires ?? []) needed.add(from.node);
     return needed;
   }
+
+  const feeders = ({ plan, speakers }: Pick<Simulation, "plan" | "speakers">, id: string, sound: boolean) =>
+    upstream(plan, [id, ...sound ? speakers.map(step => step.id) : []]);
 
   const inFilm = ({ def, values: config }: Pick<Step, "def" | "values">) => typeof def.inFilm === "function" ? def.inFilm({ config }) : def.inFilm;
 
@@ -250,8 +253,7 @@ export default (given: Given) => {
   function recordings() {
     const { plan, state: { samples, observed = samples } } = exported(), seenOf = (id: string): Partial<Sample> => observed.get(id) ?? {};
     return plan.values().filter(({ def, wired }) => !!def.ahead && wired.has(def.ahead)).map(({ id, def, wires }) => {
-      const behind = new Set(wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node));
-      for (const id of behind) for (const [, from] of plan.get(id)?.wires ?? []) behind.add(from.node);
+      const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node));
       const moves = [...behind].find(id => {
         const step = plan.get(id);
         return step && (step.held.length || step.def.connect || step.media.remembers || step.media.stores || step.media.timed || seenOf(id).timed);
@@ -550,7 +552,7 @@ export default (given: Given) => {
         return view;
       },
       get read() { return outside.read; }, get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
-      typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, endings, light,
+      typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, fileFilters, light,
       get card() { return pictures.card; },
     }),
   });
@@ -734,7 +736,7 @@ export default (given: Given) => {
       case "recordings": return JSON.stringify(recordings());
       case "recording": return exported().state.samples.get(arg)?.recorded?.();
       case "allow": return addresses.allow(arg, config);
-      case "taken": return addresses.settled().then(() => JSON.stringify(addresses.taken()));
+      case "taken": return addresses.settled().then(() => JSON.stringify(addresses.taken(graph.live.plan)));
       case "compile":
         addresses.clear();
         exposed.clear();

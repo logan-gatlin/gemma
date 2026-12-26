@@ -80,22 +80,18 @@ fn meet(gilrs: &Gilrs, names: &mut Names) {
 }
 
 pub fn serve(shared: Arc<Shared>) {
-    let mut open: Option<Gilrs> = None;
+    let mut open = None;
+    let start = || GilrsBuilder::new().with_force_feedback(false).build().ok();
     let mut names = Names::new();
     let set = |name: &str, pad| shared.state().set(&format!("pad:{name}"), pad);
-    while let Some(need) = shared.needed(Kind::Gamepad, open.is_some(), Duration::ZERO) {
+    for need in shared.requests(Kind::Gamepad, Duration::ZERO) {
+        need.scout(&mut open, start);
         if need.nothing() {
-            open = None;
             for name in std::mem::take(&mut names).values() {
                 shared.release(Some((Kind::Gamepad, name)));
                 set(name, None);
             }
-            continue;
-        }
-        if open.is_none() {
-            open = GilrsBuilder::new().with_force_feedback(false).build().ok();
-        }
-        if let Some(gilrs) = &mut open {
+        } else if let Some(gilrs) = &mut open {
             meet(gilrs, &mut names);
             let mut wait = Some(LOOK);
             while let Some(Event { id, event, .. }) = match wait.take() {
@@ -114,7 +110,7 @@ pub fn serve(shared: Arc<Shared>) {
                 }
             }
         } else {
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(super::LOOK);
         }
         for name in &need.devices {
             let known = names.iter().find(|(_, known)| *known == name);

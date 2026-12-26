@@ -103,7 +103,7 @@ impl Front {
         }
         let front = editor.read(cx);
         if let Some(error) = &front.worker.workspace_error {
-            let said = told(&self.name, error).unwrap_or_else(|| exit(1));
+            let said = told(&self.name, error.reason()).unwrap_or_else(|| exit(1));
             self.failed = Some(cx.new(|cx| Told::new(said, window, cx)));
             window.resize(Told::SIZE);
             return cx.notify();

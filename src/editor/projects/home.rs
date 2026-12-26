@@ -527,7 +527,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
         let to = from.with_file_name(name + ".json");
         (to.clone(), to)
     };
-    disk::closed(project, Some(project), Some(&from))?;
+    disk::closed(project, Some(project), Some(&from), None)?;
     stash::relocate(&from, &to)?;
     if let Some(list) = super::memory(super::PROJECTS) {
         let _ = super::follow(&list, &from, &to);
@@ -569,7 +569,7 @@ pub fn duplicate(project: &Path) -> io::Result<()> {
 
 pub fn remove(project: &Path) -> io::Result<Option<Trashed>> {
     let from = owned(project)?;
-    disk::closed(project, None, Some(&from))?;
+    disk::closed(project, None, Some(&from), None)?;
     discard(&from)
 }
 

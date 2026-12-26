@@ -1,4 +1,4 @@
-use super::{Kind, Shared, taken, udp::OUT};
+use super::{Kind, LOOK, Shared, taken, udp::OUT};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -12,7 +12,6 @@ use std::{
 };
 
 pub const PORT: &str = "port ";
-const LOOK: Duration = Duration::from_secs(1);
 const TURN: Duration = Duration::from_millis(100);
 const DEEP: usize = 8;
 
@@ -137,32 +136,14 @@ fn listen(shared: &Arc<Shared>, name: &str) -> Option<Line> {
 }
 
 pub fn serve(shared: Arc<Shared>) {
-    let mut open: BTreeMap<String, Line> = BTreeMap::new();
-    let mut busy = false;
-    while let Some(need) = shared.needed(Kind::Osc, busy || !open.is_empty(), LOOK) {
-        let set = |name: &str, open: bool| {
-            let open = open.then(|| json!(true));
-            shared.state().set(&address(name), open);
-        };
-        open.retain(|name, _| {
-            let stays = need.is(name);
-            if !stays {
-                set(name, false);
-            }
-            stays
-        });
-        busy = false;
-        for name in &need.devices {
-            if open.contains_key(name) {
-                continue;
-            }
-            if let Some(line) = listen(&shared, name) {
-                open.insert(name.clone(), line);
-                set(name, true);
-                shared.trouble(Kind::Osc, name, None);
-            } else {
-                busy = true;
-                shared.trouble(Kind::Osc, name, Some(taken(&format!("P{}", &name[1..]))));
+    let mut open = BTreeMap::new();
+    let set = |name: &str, value| shared.state().set(&address(name), value);
+    for need in shared.requests(Kind::Osc, LOOK) {
+        for name in need.missing(&mut open, |_, _| true, |name, _| set(name, None)) {
+            let line = listen(&shared, &name).ok_or_else(|| taken(&format!("P{}", &name[1..])));
+            if let Some(line) = shared.opened(Kind::Osc, &name, line) {
+                set(&name, Some(json!(true)));
+                open.insert(name, line);
             }
         }
     }

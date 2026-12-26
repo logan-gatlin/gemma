@@ -181,15 +181,15 @@ export default (api: Surroundings) => {
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
     const { both, make } = lookWith(runner, memory[name] as Show, inputs, { inputs, outputs: value ?? {}, state: memory });
     const whole = spread.length ? items.both(step, root.inputs ?? {}, { inputs: root.inputs ?? {}, outputs: root.value, state: (root.previous as Memory | null | undefined)?.state ?? null }) : undefined;
-    const draft: Draft = { drawn: old?.drawn }, look = { name, basis, made: undefined as unknown }, start = probe.on ? probe.now() : 0;
+    const draft: Draft = { effects: { drawn: old?.drawn } }, look = { name, basis, made: undefined as unknown }, start = probe.on ? probe.now() : 0;
     let fault: string | undefined, timed = false;
     const frame = enter(step, raw, { clock: moment, draft, look, all: pairOf({ both, whole, ...item.reduce<Draft>((outer, [at]) => ({ outer, at }), {}) }) });
     try {
       const made = clocks.within(moment, make, () => { timed = true; });
       look.made = made;
     } catch (error) {
-      fault = excuse(draft, error, moment);
-      if (draft.late) look.made = old?.made;
+      fault = excuse(draft.effects ??= {}, error, moment);
+      if (draft.effects.late) look.made = old?.made;
     }
     keepLook(step, frame, fault, timed);
     leave(null);

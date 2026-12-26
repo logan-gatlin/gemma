@@ -1,6 +1,6 @@
 import { mustMatch } from "../libraries/core/internal.ts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Draft, Everything, List, Lists, Loose, Media, Memory, Outside, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Draft, Effects, Everything, List, Lists, Loose, Media, Memory, Outside, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -28,9 +28,9 @@ interface Round {
 type Turn = readonly [at: number, count: number];
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Media, "renewed">, Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "sameValue" | "emptyOutputs" | "admit" | "valued" | "Handed" | "bundler" | "isolated"> {
-  readonly proofs: { take(): ReadonlySet<object> | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
+  readonly proofs: { holder(): { proofs?: Set<object> } | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
   readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold">; readonly spot: Sounds["spot"];
-  excuse(draft: Draft, error: unknown, clock: Clock | null): string | undefined;
+  excuse(draft: Effects, error: unknown, clock: Clock | null): string | undefined;
   now(): Clock | null;
 }
 
@@ -135,51 +135,79 @@ export default (api: Surroundings) => {
     return Object.freeze(Object.fromEntries(names.map(name => [name, gather(items.map(item => item?.[name] ?? null))])));
   }
 
-  const untilOf = ({ files, due }: Pick<Draft, "files" | "due">): Until | undefined => files || due !== undefined ? { files: [...files ?? []], due: due ?? null } : undefined;
+  const untilOf = ({ files, paths, due }: Effects = {}): Until | undefined => files || due !== undefined ? { files: [...files ?? []], paths: paths && [...paths], due: due ?? null } : undefined;
   const over = ({ files, due }: Until, film: Draft["film"]) => due !== null && due <= (film ? film.tick : clocks.now()) || !files.every(([path, stamp]) => outside().fits(path, stamp));
 
-  function follow(draft: Draft, { files, due }: Until) {
+  const effectsOf = (draft: Draft): Effects => draft.effects ??= {};
+  function see(draft: Draft, i: number, look: unknown) {
+    if (look !== undefined) ((effectsOf(draft).drawn ??= []) as unknown[])[i] = look;
+  }
+  function follow(draft: Draft, { files, paths, due }: Until) {
+    const effects = effectsOf(draft);
+    if (paths) for (const name of paths) (effects.paths ??= new Set()).add(name);
     for (const [path, stamp] of files) {
-      const known = draft.files ??= new Map();
+      const known = effects.files ??= new Map();
       if (!known.has(path)) known.set(path, stamp);
     }
-    if (due !== null) draft.due = Math.min(draft.due ?? Infinity, due);
+    if (due !== null) effects.due = Math.min(effects.due ?? Infinity, due);
   }
 
-  function captured(inputs: Results, outputs: Results, states: unknown[], i: number): Memory {
-    return { inputs, outputs, get state() { return states[i]; }, set state(value) { states[i] = value; } };
+  type PickRow = (i: number) => Results;
+  interface Rows {
+    readonly inputs: PickRow; readonly outputs: PickRow; readonly stale: Items["stale"];
+    readonly states: Items["states"]; readonly flat?: Packed; readonly shared: boolean;
   }
-
-  type PickRow = (source: Results, i: number) => Results;
-  interface Rows { readonly inputs: Results; readonly outputs: Results; readonly take: PickRow; readonly recall: PickRow }
   class Last implements Memory {
-    #inputs?: Results;
-    #outputs?: Results;
-    readonly #rows: Rows;
-    readonly #place: number;
-    state: unknown;
-    constructor(rows: Rows, place: number, state: unknown, inputs?: Results) {
-      this.#rows = rows;
-      this.#place = place;
-      this.#inputs = inputs;
-      this.state = state;
+    declare private readonly rows: Rows;
+    declare private readonly place: number;
+    declare private before?: Results;
+    declare private made?: Results;
+    declare private kept?: unknown;
+    constructor(rows: Rows, place: number) {
+      this.rows = rows;
+      this.place = place;
     }
-    get inputs() { return this.#inputs ??= this.#rows.take(this.#rows.inputs, this.#place); }
-    get outputs() { return this.#outputs ??= this.#rows.recall(this.#rows.outputs, this.#place); }
+    get inputs() { return this.before ??= this.rows.stale?.[this.place] ?? this.rows.inputs(this.place); }
+    get outputs() { return this.made ??= this.rows.outputs(this.place); }
+    get state() {
+      const { states, flat, shared } = this.rows;
+      if (!states) return null;
+      if (shared && Array.isArray(states)) return states[this.place];
+      return this.kept ??= flat ? flat.layout.read(flat.columns, this.place) : at(states, this.place);
+    }
+    set state(value: unknown) {
+      const { states, shared } = this.rows;
+      if (shared && Array.isArray(states)) states[this.place] = value;
+      else this.kept = value;
+    }
+  }
+
+  function reader(list: unknown) {
+    if (!isPacked(list)) return (i: number) => (list as readonly unknown[] | null)?.[i] ?? null;
+    if (!list.far && !list.holed && list.layout.bare && list.layout.widths[0] === 0 && !list.layout.loose) {
+      const column = list.columns[0];
+      return (i: number) => column[i] ?? null;
+    }
+    return (i: number) => list.at(i);
   }
 
   function picker(ports: readonly string[], shared: readonly string[]) {
     const names = [...ports, ...shared].map(name => JSON.stringify(name));
-    const fields = names.map((key, i) => `${key === '"__proto__"' ? `[${key}]` : key}: ${i < ports.length ? `at(source[${key}], i)` : `source[${key}]`}`);
-    const make = weaver.weave<(get: typeof at) => PickRow>(["at"], `return (source, i) => ({${fields}})`);
-    return make?.(at) ?? ((source, i) => pickEach(ports, source, i));
+    const bind = ports.map((_, i) => `const c${i} = read(source[${names[i]}]);`).join(" ");
+    const fields = names.map((key, i) => `${key === '"__proto__"' ? `[${key}]` : key}: ${i < ports.length ? `c${i}(i)` : `source[${key}]`}`);
+    const make = weaver.weave<(read: typeof reader) => (source: Results) => PickRow>(["read"], `return source => { ${bind} return i => ({${fields}}) }`);
+    return make?.(reader) ?? (source => i => pickEach(ports, source, i));
   }
 
   const placeIn = (known: number, places: Int32Array | null, i: number) => places ? places[i] : i < known ? i : -1;
   const named = (i: number, text?: string) => `Item ${i}: ${text}`;
   const idAt = (ids: Ids | null, i: number) => (ids ? ids[i] : i) as string | number;
-  function child(outer: Draft, runner: Step["runner"], loose: Loose, at: number): Draft {
-    return { both: undefined, told: undefined, timed: undefined, driven: undefined, inputs: undefined, state: null, error: undefined, drawn: undefined, fault: undefined, played: undefined, passing: undefined, files: undefined, due: undefined, at,
+  function send(draft: Draft, { played, driven }: Effects) {
+    if (played) (effectsOf(draft).played ??= []).push(...played);
+    if (driven) (effectsOf(draft).driven ??= []).push(...driven);
+  }
+  function child(outer: Draft, runner: Step["runner"], loose: Loose, at: number, columns?: Table<unknown[]>): Draft {
+    return { at, columns, inputs: undefined, state: null, effects: undefined,
       runner, whole: outer.whole, outer, loose, notes: outer.notes, ticking: outer.ticking, fresh: outer.fresh, again: outer.again, film: outer.film, signal: outer.signal, report: outer.report };
   }
 
@@ -236,15 +264,15 @@ export default (api: Surroundings) => {
         round.flat.push({ first, count, inputs, path, work: group });
         return group;
       }
-      const children: Group[] = [], parent = { ...group, children };
+      const children: Group[] = [], parent = { ...group, children }, pick = here.take(inputs), past = previous && recall(previous.outputs);
       round.branches.push(parent);
-      const looks = draft.drawn as readonly unknown[] | undefined, loose = {};
-      draft.drawn = undefined;
+      const looks = draft.effects?.drawn as readonly unknown[] | undefined, loose = {};
+      if (draft.effects) draft.effects.drawn = undefined;
       for (let i = 0; i < count; i++) {
         const place = placeIn(known, places, i), state = place >= 0 ? at(old?.states, place) as Held | null : null;
-        const before = state && previous ? { inputs: state.inputs, outputs: recall(previous.outputs, place), state: old?.by === null ? { ...state, by: null } : state } : null;
-        const one = child(draft, runner, loose, i), location = [...trail, idAt(ids, i)], row = here.take(inputs, i);
-        one.drawn = looks?.[place];
+        const before = state && past ? { inputs: state.inputs, outputs: past(place), state: old?.by === null ? { ...state, by: null } : state } : null;
+        const one = child(draft, runner, loose, i), location = [...trail, idAt(ids, i)], row = pick(i);
+        if (looks) one.effects = { drawn: looks[place] };
         try {
           children.push(resolve(row, before, one, [...path, i], location, round));
         } catch (error) {
@@ -252,7 +280,7 @@ export default (api: Surroundings) => {
           if (passing === "late") throw error;
           if (!passing) outside().lost(location);
           one.state = state && passing !== "gone" ? { ...state, by: null } : null;
-          one.fault = excuse(one, error, now()) ?? "";
+          one.fault = excuse(effectsOf(one), error, now()) ?? "";
           children.push({ inputs: row, count: 0, first, ids: null, places: null, previous: null, draft: one, trail: location, outputs: emptyOutputs(contract) });
         }
       }
@@ -266,13 +294,15 @@ export default (api: Surroundings) => {
       const states = children.map(({ draft: one }, i) => {
         if (one.fault !== undefined) draft.fault ??= named(i, one.fault);
         if (one.error !== undefined) draft.error ??= named(i, one.error);
-        if (one.passing) draft.passing ??= { ...one.passing, error: named(i, one.passing.error) };
-        if (one.drawn !== undefined) ((draft.drawn ??= []) as unknown[])[i] = one.drawn;
         if (one.timed) draft.timed = Math.max(draft.timed ?? 0, one.timed);
-        if (one.played) (draft.played ??= []).push(...one.played);
-        if (one.driven) (draft.driven ??= []).push(...one.driven);
-        const until = untilOf(one);
-        if (until) follow(draft, until);
+        if (one.effects) {
+          const { passing, drawn } = one.effects;
+          if (passing) effectsOf(draft).passing ??= { ...passing, error: named(i, passing.error) };
+          see(draft, i, drawn);
+          send(draft, one.effects);
+          const until = untilOf(one.effects);
+          if (until) follow(draft, until);
+        }
         return one.state ?? null;
       });
       draft.state = { first, inputs, by: structure, ids, count, states, error: draft.error, flat: trail.length ? undefined : flat } satisfies Held;
@@ -287,27 +317,25 @@ export default (api: Surroundings) => {
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port]);
       const reusable = !def.speaker && !def.drives && !def.saves && !draft.fresh && old?.by === structure;
       const changed = shared.filter(name => !sameValue(inputs[name], previous?.inputs[name])).map(name => step.asked[name]);
-      const columns = names.map(() => new Array<unknown>(count)), past = names.map(name => previous?.outputs[name]);
+      const into = Object.fromEntries(names.map(name => [name, new Array<unknown>(count)])), columns = Object.values(into), past = names.map(name => previous?.outputs[name]);
       const moment = now(), { reads } = media, read: Record<string, Uint8Array> = Object.create(null), row = { read, count, index: 0 };
       const faults = new Map<number, string>(), passing: number[] = [], earlier = new Map(old?.faults);
       const untils = new Map<number, Until>(), waited = new Map(old?.untils), learnt: Loose = {};
       let invalid: Uint8Array | undefined;
       let timed: Uint8Array | null = null, states: unknown[] | null = null, stale: Record<number, Results | null> | null = null;
       const placeOf = (i: number) => placeIn(known, places, i);
-      const looks = draft.drawn as readonly unknown[] | undefined;
-      draft.drawn = undefined;
-      const blank = () => child(draft, runner, learnt, 0);
-      const only = blank(), saved = old?.states, wholeRead = old?.read[""];
+      const looks = draft.effects?.drawn as readonly unknown[] | undefined;
+      if (draft.effects) draft.effects.drawn = undefined;
+      const blank = () => child(draft, runner, learnt, 0, into);
+      const holder = proofs.holder(), only = blank(), saved = old?.states, wholeRead = old?.read[""];
       const seen = ports.map(name => old?.read[step.asked[name]]);
-      const rows = previous && { inputs: previous.inputs, outputs: previous.outputs, take, recall };
-      const flat = isPacked(saved) && saved.layout.widths.every(w => w <= 0) ? saved : undefined;
-      const prior = (place: number) => !saved ? null : flat ? flat.layout.read(flat.columns, place) as Results | null : stateIn(old, place);
+      const pick = take(inputs), rows = previous && old && {
+        inputs: take(previous.inputs), outputs: recall(previous.outputs), stale: old.stale, states: old.states, shared: !def.background,
+        flat: isPacked(saved) && saved.layout.widths.every(w => w <= 0) ? saved : undefined,
+      };
 
       function memoryAt(place: number): Kept {
-        if (place < 0 || !old || !rows || old.stale?.[place] === null) return null;
-        const state = prior(place), inputs = old.stale?.[place] ?? undefined;
-        if (media.makes && state && Array.isArray(old.states) && !def.background) return captured(inputs ?? take(rows.inputs, place), recall(rows.outputs, place), old.states, place);
-        return new Last(rows, place, state, inputs);
+        return rows && place >= 0 && rows.stale?.[place] !== null ? new Last(rows, place) : null;
       }
       function keep(i: number, state: unknown) {
         if (state == null) return;
@@ -332,13 +360,13 @@ export default (api: Surroundings) => {
         if (all) reads.all();
         else for (const name in old.read) if (old.read[name][place]) reads.note(name);
         const prior = old.stale?.[place];
-        if (prior !== undefined || differs) (stale ??= {})[i] = prior !== undefined ? prior : take(previous!.inputs, place);
+        if (prior !== undefined || differs) (stale ??= {})[i] = prior !== undefined ? prior : rows!.inputs(place);
         for (let k = 0; k < names.length; k++) {
           const value = at(past[k], place);
           columns[k][i] = media.timed && moment ? renewed(value, moment) : value;
         }
         keep(i, stateIn(old, place));
-        if (looks) see(i, looks[place]);
+        if (looks) see(draft, i, looks[place]);
         const fault = earlier.get(place);
         if (fault !== undefined) faults.set(i, fault);
         const own = proved?.[old.first + place];
@@ -348,46 +376,36 @@ export default (api: Surroundings) => {
       function begin(i: number, place: number) {
         const one = def.background ? blank() : only;
         spot(depth, idAt(ids, i));
-        one.inputs = take(inputs, i);
-        one.drawn = looks?.[place];
-        one.state = one.error = one.timed = one.fault = one.played = one.driven = one.passing = one.files = one.due = one.told = undefined;
+        one.inputs = pick(i);
+        one.effects = looks ? { drawn: looks[place] } : undefined;
         one.at = i;
         clocks.asked[0] = 0;
         return one;
       }
-      function see(i: number, look: unknown) {
-        if (look !== undefined) ((draft.drawn ??= []) as unknown[])[i] = look;
-      }
-      function blame(i: number, one: Draft, text: string) {
-        faults.set(i, text);
-        if (!one.passing) return;
-        passing.push(i);
-        draft.passing ??= { ...one.passing, error: named(i, one.passing.error) };
-      }
-      function note(i: number, one: Draft) {
-        const own = proofs.take();
-        if (own) proofsOf[first + i] = own;
-        const until = untilOf(one);
-        if (until) untils.set(i, until);
-        const how = Math.max(clocks.asked[0], one.timed ?? 0);
-        clocks.asked[0] = 0;
+      function note(i: number, effects?: Effects, fault?: string) {
+        if (holder?.proofs) {
+          proofsOf[first + i] = holder.proofs;
+          holder.proofs = undefined;
+        }
+        const how = clocks.asked[0];
         if (how) {
+          clocks.asked[0] = 0;
           (timed ??= new Uint8Array(count))[i] = how;
           draft.timed = Math.max(draft.timed ?? 0, how);
         }
-        see(i, one.drawn);
-      }
-      function finish(i: number, one: Draft, value: Results) {
-        note(i, one);
-        for (let k = 0; k < names.length; k++) columns[k][i] = value[names[k]];
-        keep(i, one.state);
-        if (one.fault !== undefined) blame(i, one, one.fault);
-        else if (one.passing) {
+        if (!effects) return;
+        const until = untilOf(effects);
+        if (until) untils.set(i, until);
+        see(draft, i, effects.drawn);
+        if (effects.passing) {
           passing.push(i);
-          draft.passing ??= one.passing;
+          effectsOf(draft).passing ??= fault === undefined ? effects.passing : { ...effects.passing, error: named(i, effects.passing.error) };
         }
-        if (one.played) (draft.played ??= []).push(...one.played);
-        if (one.driven) (draft.driven ??= []).push(...one.driven);
+        if (fault === undefined) send(draft, effects);
+      }
+      function finish(i: number, one: Draft) {
+        note(i, one.effects);
+        keep(i, one.state);
       }
       function fail(i: number, one: Draft, error: unknown) {
         const { passing: passes } = troubleOf(error), place = placeOf(i);
@@ -396,11 +414,12 @@ export default (api: Surroundings) => {
           throw error;
         }
         if (!passes) outside().lost([...trail, idAt(ids, i)]);
-        note(i, one);
+        const text = excuse(effectsOf(one), error, moment) ?? "";
+        faults.set(i, text);
+        note(i, one.effects, text);
         for (const column of columns) column[i] = null;
         if (passes === "gone") (stale ??= {})[i] = null;
         else keep(i, stateIn(old, place));
-        blame(i, one, excuse(one, error, moment) ?? "");
       }
       function collect() {
         reads.row = undefined;
@@ -442,26 +461,36 @@ export default (api: Surroundings) => {
         }
         return run(sent, previous, one);
       }
-      reads.row = row;
-      if (def.background) return (async () => {
-        for (let i = 0; i < count && !draft.signal?.aborted; i++) {
+      async function wait(i: number, sent: Results, place: number, one: Draft) {
+        try {
+          await outside().within(one, [...trail, idAt(ids, i)], () => call(i, sent, place, one));
+          finish(i, one);
+        } catch (error) { fail(i, one, error); }
+        return i + 1;
+      }
+      function visit(from: number) {
+        for (let i = from; i < count; i++) {
           const place = placeOf(i);
           if (reuse(i, place)) continue;
           const one = begin(i, place), sent = one.inputs ?? inputs;
+          if (def.background) return wait(i, sent, place, one);
           try {
-            finish(i, one, await outside().within(one, [...trail, idAt(ids, i)], () => call(i, sent, place, one)));
+            call(i, sent, place, one);
+            finish(i, one);
           } catch (error) { fail(i, one, error); }
+        }
+      }
+      reads.row = row;
+      if (def.background) return (async () => {
+        let start = 0;
+        while (start < count && !draft.signal?.aborted) {
+          const pending = visit(start);
+          if (!pending) break;
+          start = await pending;
         }
         return collect();
       })();
-      for (let i = 0; i < count; i++) {
-        const place = placeOf(i);
-        if (reuse(i, place)) continue;
-        const one = begin(i, place), sent = one.inputs ?? inputs;
-        try {
-          finish(i, one, call(i, sent, place, one) as Results);
-        } catch (error) { fail(i, one, error); }
-      }
+      visit(0);
       return collect();
     }
 

@@ -1044,7 +1044,7 @@ impl Editor {
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
         let drawn = shapes.any(gemma::Shape::is_picture);
-        let ready = self.ship.is_none() && shows;
+        let ready = self.shipping().is_none() && shows;
         [
             Choice::new(Item::File(File::Export), "Program").able(free && ready),
             Choice::new(Item::Web, "Web page").able(free && drawn),
@@ -1211,7 +1211,7 @@ impl Editor {
                 }
             }
             Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
-            Item::StopFilm => self.stop_film(cx),
+            Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),
             Item::Edit(kind, card) => self.edit_node(&kind, card, window, cx),

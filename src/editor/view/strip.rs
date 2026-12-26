@@ -267,11 +267,17 @@ impl Editor {
         });
         let busy = self.worker.managing();
         let busy = busy.then(|| word(None, "Working on packages".into()).cursor_default());
-        let ships = self.ship.as_ref().map(|ship| {
-            let stop = cross(INK, cx, |this: &mut Self, _, cx| this.stop_ship(cx));
+        let ships = self.shipping().map(|ship| {
+            let stop = cross(INK, cx, |this: &mut Self, _, cx| {
+                this.stop_export(false, cx)
+            });
             row()
                 .flex_none()
-                .child(word(None, ship.word()).cursor_default().pr(px(2.)))
+                .child(
+                    word(None, format!("Exporting {:.0} %", ship.share * 100.))
+                        .cursor_default()
+                        .pr(px(2.)),
+                )
                 .child(stop)
         });
         ships.into_iter().chain(busy).chain(words).collect()

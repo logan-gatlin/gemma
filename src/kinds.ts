@@ -1,3 +1,4 @@
+import { fileFilters } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
 import type { Check, Config, Def, Facts, Fail, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
 
@@ -9,7 +10,7 @@ interface Now {
 type Written = Partial<Omit<Def, "name">> & {
   readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly channel?: string; readonly instead?: Table<readonly string[]>;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
-  downloads?(): readonly { readonly file: string; readonly size: number }[];
+  downloads?(): Def["assets"];
 };
 
 export default (api: Shared & Values) => {
@@ -389,7 +390,7 @@ export default (api: Shared & Values) => {
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
       execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), display, actions, accent, speaker, drives, saves, window, camera, ahead,
-      background, heavy, restart, request,
+      background, heavy, restart, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
     if (open) def.known = explored(def);
@@ -406,7 +407,7 @@ export default (api: Shared & Values) => {
       ahead,
       instead,
       camera: camera !== undefined,
-      downloads: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
+      downloads: downloaded.length > 0,
       config,
       choices: choicesOf(Object.keys(config).map(key => [key, slots[key].kind])),
       window: window?.monitor,
@@ -496,6 +497,31 @@ export default (api: Shared & Values) => {
 
   const print = (key: string, label?: string) => label ?? (sentence(key) || key);
 
+  function filesOf(slots: Table<Slot>, saved: Config, names: readonly string[]) {
+    const files: { key: string; at: string; role: string; fed: boolean; endings: string[] }[] = [];
+    function visit(key: string, kind: Kind, value: unknown, at = "") {
+      const { address, save, items, fields, optional, union } = kind;
+      if (address !== undefined) {
+        if (address.endsWith(":")) return;
+        const endings = fileFilters(address).flatMap(([, list]) => list);
+        const role = save ? "target" : address === "/" ? "folder" : address === "model/*" ? "model" : "file";
+        files.push({ key, at, role, endings, fed: names.includes(key) });
+      } else if (optional) visit(key, optional, value, at);
+      else if (items && Array.isArray(value)) value.forEach((item, i) => visit(key, items, item, at + "/" + i));
+      else if (fields && value && typeof value === "object") {
+        for (const [name, field] of Object.entries(fields)) visit(key, field, own(value as Config, name), at + "/" + name.replaceAll("~", "~0").replaceAll("/", "~1"));
+      } else if (union) {
+        for (const part of union) {
+          try { suited(part, value, key); } catch { continue; }
+          visit(key, part, value, at);
+          break;
+        }
+      }
+    }
+    for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
+    return files.length ? files : undefined;
+  }
+
   function resolveInputs(kind: string, saved: Config, names: readonly string[] = [], open: readonly string[] = [], given: Table<Kind> = {}) {
     const def = definitions.get(kind) ?? fail(kind, "unknown node kind"), { slots, order, groups, unused, stray, refused, config, values, locals, wants, facts } = declared(def, saved, [...names, ...open], given);
     const roles: Record<string, Role> = {}, labels: Record<string, string> = {}, words: Record<string, string> = {};
@@ -515,7 +541,7 @@ export default (api: Shared & Values) => {
       roles[name] = "optional";
     }
     const title = within({ ...facts, read: def.heard.types }, () => titled(def, values));
-    return { config, inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
+    return { config, files: filesOf(slots, saved, names), inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
   }
 
   function titled({ name }: Pick<Def, "name">, config: Config) {

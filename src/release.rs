@@ -8,7 +8,7 @@ mod update;
 pub use bell::{hang, rung};
 pub use crash::{Crash, begin, end};
 pub use follow::{arrived, continues, follow, followed, opened, restart};
-pub use home::{Removal, hold, install, licenses, notes, part, remove, settle_in};
+pub use home::{Removal, hold, install, licenses, notes, remove, settle_in};
 pub use needs::{Note, explain};
 pub use update::{News, Next, start};
 

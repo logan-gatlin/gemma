@@ -1,7 +1,8 @@
+import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
 import { cacheFolder, fileFault } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
-import type { Given, Values } from "./types.ts";
+import type { Draft, Given, Values } from "./types.ts";
 
 export type Kind = "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight";
 export type Message = Buffer | string;
@@ -15,7 +16,9 @@ interface Scheme { readonly kind?: Kind; readonly takes?: boolean; readonly alon
 export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick<Values, "fail">) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
-  const { basename, dirname, join } = process.getBuiltinModule("node:path");
+  const { join } = process.getBuiltinModule("node:path");
+  const table = process.env?.GEMMA_READS;
+  const carried: Record<string, string> | undefined = table && JSON.parse(process.getBuiltinModule("node:fs").readFileSync(table, "utf8"));
   const schemes: Readonly<Record<string, Scheme | undefined>> = Object.assign(Object.create(null), {
     http: { kind: "web" }, https: { kind: "web" }, midi: { kind: "news", takes: true }, serial: { kind: "news", takes: true, speed: 9600 }, udp: { kind: "news", takes: true, most: 65_507 },
     ws: { kind: "news", takes: true, socket: true }, wss: { kind: "news", takes: true, socket: true }, pad: { kind: "state" }, key: { kind: "state", alone: true }, pointer: { kind: "state", alone: true },
@@ -27,7 +30,6 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick
   const line = isOne("news", "state", "list"), local = isOne("file", "folder", "kept"), sight = isOne("sight");
   const keyOf = ({ name, kind }: Pick<Source, "name" | "kind">) => local({ kind }) ? kind === "folder" ? join(resolve(name), "/") : resolve(name) : name;
   const weigh = (value: unknown) => 64 + (typeof value === "string" ? Buffer.byteLength(value) : (value as Partial<Message> | null)?.length ?? 0);
-  const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
   const keptAt = (name: string): Source => ({ name: join(cacheFolder("kept"), digest(name)), kind: "kept", label: name });
 
   function parse(address: unknown, what: "read" | "write"): Source & { readonly more: boolean } {
@@ -53,7 +55,8 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick
     if (most && writes && !/^.+:\d+$/.test(path)) throw `Packets go to a computer and a number: ${head}10.0.0.7:8000`;
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
-    return { name: head + path.replace(/%3F/gi, "?") + rate, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
+    const name = head + path.replace(/%3F/gi, "?") + rate, inside = !kind && !writes && !folder && carried?.[digest(name)];
+    return { name: inside || name, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
   }
 
   function cast(source: Source, value: unknown): Value | null {
@@ -113,11 +116,16 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick
   function origin(address: unknown) {
     const url = typeof address === "string" ? URL.parse(address) : null;
     if (!url || !/^https?:$/.test(url.protocol)) return fail("download", "expected an address that begins with https://");
-    const name = basename(url.pathname) || url.host, { host } = url, from = (host + dirname(url.pathname)).replace(/\/$/, "");
-    return { address: address as string, name, host, from, label: `${name} from ${from}`, path: join(cacheFolder("downloads"), digest(address as string), name) };
+    return locationOf(address as string, url);
   }
 
   const answerTo = (address: string) => keptAt(JSON.stringify([resolve("."), address]));
 
-  return { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
+  function observed(draft: Draft, source: Source, key: string, stamp: string) {
+    const effects = draft.effects ??= {};
+    (effects.files ??= new Map()).set(key, stamp);
+    if (source.kind === "file") (effects.paths ??= new Set()).add(source.name);
+  }
+
+  return { parse, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
 };

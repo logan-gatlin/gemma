@@ -381,7 +381,7 @@ impl Editor {
     fn film_ring(&self, id: &str, share: f32, waits: bool, cx: &mut Context<Self>) -> Div {
         let stop = cx.listener(|this, _: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
-            this.stop_film(cx);
+            this.stop_export(true, cx);
         });
         let area = div().absolute().inset_0();
         let hint = if waits {
@@ -1010,7 +1010,7 @@ impl Editor {
 
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.alone {
-            self.sync_files(window, cx);
+            self.sync_files(true, window, cx);
         }
         self.shoot_new_cel(window, cx);
         self.take_back_cel(cx);
@@ -1057,10 +1057,12 @@ impl Render for Editor {
         let view = window.viewport_size();
         self.foresee_ends(cx);
         self.advance_library(view, now, window, cx);
-        let browser = self.browser_layer(view, now, window, cx);
+        let browser = if self.folder_moving(cx) {
+            None
+        } else {
+            self.browser_layer(view, now, window, cx)
+        };
         let gallery = self.gallery_layer(view, now, window, cx);
-        let front = self.gallery.as_ref();
-        let front = front.and_then(|gallery| gallery.read(cx).front());
         let files = self.browser.read(cx).risen() > 0.;
         let raised = self.raised(cx);
         let panel = self.advance_panel(now, window, cx);
@@ -1350,7 +1352,6 @@ impl Render for Editor {
             .children(library)
             .children(gallery)
             .children(browser)
-            .children(front)
             .when(self.stays() && !files, |s| {
                 s.children(self.leave_button(now, cx))
             })

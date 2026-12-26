@@ -1,4 +1,4 @@
-use super::{Kind, MOST, Shared, absent, taken, unlike};
+use super::{Kind, LOOK, MOST, Shared, absent, taken, unlike};
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputPort};
 use serde_json::{Value, json};
 use std::{
@@ -18,7 +18,6 @@ pub const IN: &str = "midi:";
 const PITCH_BEND: &str = "Pitch bend";
 const KEY_PRESSURE: &str = "Key pressure";
 pub const WHEEL: &str = "Modulation wheel";
-const LOOK: Duration = Duration::from_secs(1);
 const LAST: Duration = Duration::from_millis(250);
 const NAMES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
@@ -398,42 +397,21 @@ fn attend<S, P, C>(
 ) {
     let mut scout = None;
     let mut open: BTreeMap<String, C> = BTreeMap::new();
-    let trouble = |name: &str, words| shared.trouble(kind, name, words);
-    while let Some(need) = shared.needed(kind, scout.is_some(), LOOK) {
-        if need.nothing() {
-            for (name, _) in std::mem::take(&mut open) {
-                close(&name);
-            }
-            scout = None;
-            continue;
-        }
-        if scout.is_none() {
-            scout = start();
-        }
+    for mut need in shared.requests(kind, LOOK) {
+        need.scout(&mut scout, &start);
         let found = scout.as_ref().map(&ports).unwrap_or_default();
-        open.retain(|name, _| {
-            let stays = need.is(name) && found.contains_key(name);
-            if !stays {
-                close(name);
-            }
-            stays
-        });
-        for (name, port) in &found {
-            if need.is(name) && !open.contains_key(name) {
-                let connection = connect(name, port);
-                trouble(name, connection.is_none().then(|| taken(name)));
-                if let Some(connection) = connection {
-                    open.insert(name.clone(), connection);
-                }
-            }
+        if need.all {
+            need.devices.extend(found.keys().cloned());
         }
-        for name in &need.devices {
-            if !found.contains_key(name) {
-                trouble(name, absent(name));
+        let valid = |name: &str, _: &C| found.contains_key(name);
+        for name in need.missing(&mut open, valid, |name, _| close(name)) {
+            let line = match found.get(&name) {
+                Some(port) => connect(&name, port).ok_or_else(|| taken(&name)),
+                None => Err(absent(&name).unwrap_or_default()),
+            };
+            if let Some(line) = shared.opened(kind, &name, line) {
+                open.insert(name, line);
             }
-        }
-        if scout.is_none() {
-            std::thread::sleep(LOOK);
         }
     }
 }

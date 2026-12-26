@@ -1,3 +1,4 @@
+import { transfer } from "../libraries/core/transfer.ts";
 import { constants, promises, type Stats } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -10,7 +11,7 @@ interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
 interface Line { web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
 interface Talk { readonly child: Child; poured: Promise<void>; left: number }
 
-const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 30_000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8, DAY = 864e5;
+const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096, QUIET = 30_000, LARGEST = 1e8, SOON = 1000, LATER = 30_000, LINKS = 40, MOST = 64e6, ROOM = 2e9, SLACK = 2e8;
 const talks = new Map<number, Talk>(), lines = new Map<string, Line>(), goals = new Map<string, Goal>(), fetches = new Map<string, AbortController>();
 let port: MessagePort, bell: Int32Array<SharedArrayBuffer>, slack = 0;
 
@@ -145,15 +146,16 @@ function dial(address: string, line: Line) {
 }
 
 const orders = {
-  join(address: string) {
-    const line: Line = { queue: [], unheard: 0, wait: SOON, trouble: "" };
-    lines.set(address, line);
-    dial(address, line);
-  },
-  part(address: string) {
-    const line = lines.get(address);
-    lines.delete(address);
-    line?.web?.close();
+  listen(names: Set<string>) {
+    for (const [name, line] of lines) if (!names.has(name)) {
+      lines.delete(name);
+      line.web?.close();
+    }
+    for (const name of names) if (!lines.has(name)) {
+      const line: Line = { queue: [], unheard: 0, wait: SOON, trouble: "" };
+      lines.set(name, line);
+      dial(name, line);
+    }
   },
   send(address: string, messages: readonly Part[], more: boolean) {
     const line = lines.get(address), { web } = line ?? {}, open = web?.readyState === WebSocket.OPEN;
@@ -192,39 +194,12 @@ const orders = {
     if (!goal?.busy) goals.delete(path);
   },
   async fetch(address: string, path: string, answers: string, most: number) {
-    const stop = new AbortController(), late = setTimeout(() => stop.abort(), QUIET), folder = dirname(path);
-    const tell = (told: object) => { if (fetches.get(address) === stop) say("fetched", address, told); };
+    const stop = new AbortController();
     fetches.set(address, stop);
-    let begun = false;
-    try {
-      const { ok, status, body, headers } = await fetch(address, { signal: stop.signal, headers: { "accept-encoding": "identity" } }), length = headers.has("content-encoding") ? null : headers.get("content-length"), size = length === null ? null : Number(length);
-      if (!ok || !body) return tell({ status });
-      if ((size ?? Infinity) > most) {
-        const said = answers && await promises.readFile(answers, "latin1").catch(() => "");
-        if (said !== "yes") return tell({ size, refused: said === "no" });
-      }
-      begun = true;
-      await promises.mkdir(folder, { recursive: true, mode: 0o700 });
-      for (const name of await promises.readdir(folder)) if (Date.now() - ((await about(join(folder, name)))?.mtimeMs ?? Infinity) > DAY) await promises.rm(join(folder, name), { force: true });
-      await drafted(path, 0o600, async draft => {
-        const file = await promises.open(draft, "w");
-        let got = 0;
-        try {
-          for await (const part of body) {
-            late.refresh();
-            if ((got += part.length) > (size ?? Infinity)) break;
-            await file.writeFile(part);
-          }
-        } finally { await file.close(); }
-        if (got !== (size ?? got)) throw Error("The answer has another length");
-      });
-      tell({ path });
-    } catch (error) {
-      tell(begun ? { trouble: { code: codeOf(error), message: String(error) } } : {});
-    } finally {
-      clearTimeout(late);
-      stop.abort();
-      if (fetches.get(address) === stop) fetches.delete(address);
+    const result = await transfer({ url: address, file: path, answers, most, stop }).catch(error => ({ fault: String(error) }));
+    if (fetches.get(address) === stop) {
+      fetches.delete(address);
+      say("fetched", address, result);
     }
   },
   drop(address: string) {

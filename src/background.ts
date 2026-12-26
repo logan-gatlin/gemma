@@ -74,7 +74,7 @@ export default (api: Surroundings) => {
       }
     }
     if (!answer || answer.error) throw pictures.card.trouble("late");
-    draft.late = true;
+    (draft.effects ??= {}).late = true;
     return answer.value;
   }
 
@@ -228,7 +228,7 @@ export default (api: Surroundings) => {
       job.joined = reply.opened?.joined;
       addresses.over(job.id, run.number);
       if (!late) {
-        addresses.saw(job.id, reply.until?.files);
+        addresses.saw(job.id, reply.until?.files, reply.until?.paths);
         Object.assign(job, { due: reply.until?.due, from: run.seen });
       }
       if (reply.error && !reply.passing) addresses.lost(job.id);
@@ -447,11 +447,11 @@ export default (api: Surroundings) => {
     release(thread, reply.fatal);
     addresses.over(step.id);
     const { value, fault, error, state } = result(run, reply);
-    draft.files = reply.until ? new Map(reply.until.files) : undefined;
+    if (reply.until) draft.effects = { files: new Map(reply.until.files), paths: reply.until.paths && new Set(reply.until.paths), due: reply.until.due ?? undefined };
     if (reply.passing === "late") throw { message: fault ?? "", passing: "late" } satisfies Fault;
     for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
     if (fault) throw new Retold(fault);
-    Object.assign(draft, { state, error, due: reply.until?.due ?? undefined });
+    Object.assign(draft, { state, error });
     if ("media" in step) (step as Step).media.remembers ||= !!reply.remembers;
     return value;
   }
@@ -552,14 +552,14 @@ export default (api: Surroundings) => {
         const { value, media, handles: all } = pack([returned, draft.state], { known: handles, cuts: true, numberOf: numbered });
         step = draft.step;
         held = holding(all) ? all : [];
-        message = { value, media, turn: ++turn, passing: !!draft.passing, fault: draft.fault, sentence: draft.error, remembers: draft.runner?.media.remembers };
+        message = { value, media, turn: ++turn, passing: !!draft.effects?.passing, fault: draft.fault, sentence: draft.error, remembers: draft.runner?.media.remembers };
       } catch (error) {
         message = { error: trace(error), passing: troubleOf(error).passing };
       }
       pictures.rest();
       const { proofs = new Set<object>(), kept = new Set<object>() } = watch.run ?? {};
       watch.run = { kept: message.passing === "late" ? kept.union(proofs) : proofs };
-      if (run === current) end({ ...message, until: draft && items.untilOf(draft), warned: warned.splice(0) });
+      if (run === current) end({ ...message, until: draft && items.untilOf(draft.effects), warned: warned.splice(0) });
     };
   }
 

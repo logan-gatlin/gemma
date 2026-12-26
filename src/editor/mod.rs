@@ -402,12 +402,20 @@ pub fn describe_kinds(tell: bool) -> i32 {
 }
 
 pub fn release() {
+    workspace::Store::settle();
     projects::Bar::settle();
     sources::release();
 }
 
 pub fn project_root() -> std::path::PathBuf {
     sources::Paths::local().root
+}
+
+pub fn load_project(
+    file: std::path::PathBuf,
+) -> Result<(std::path::PathBuf, std::path::PathBuf, gemma::Graph), String> {
+    let (file, paths, workspace) = workspace::Workspace::project(file)?;
+    Ok((file, paths.root, workspace.graph))
 }
 
 pub fn graph(path: &std::path::Path) -> Result<gemma::Graph, String> {
@@ -475,10 +483,9 @@ pub struct Editor {
     haul: Option<view::Haul>,
     inspector: Option<String>,
     film: Option<film::Film>,
-    wanted: Option<shoot::Order>,
-    shoot: Option<shoot::Shoot>,
+    wanted: Option<shoot::Inserted>,
+    exports: Vec<shoot::Job>,
     made: Vec<shoot::Made>,
-    ship: Option<ship::Ship>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
     shows_faces: bool,
@@ -513,7 +520,7 @@ impl Editor {
     }
 
     fn opening(&self) -> bool {
-        matches!(self.files.running, Some(files::Operation::Open(_)))
+        matches!(self.files.running, Some(files::Operation::Open))
     }
 
     fn waiting(&self) -> bool {
@@ -620,8 +627,10 @@ impl Editor {
                         let reply = match reply {
                             Reply::Opened(number, result) => {
                                 cx.notify();
-                                let arrival = editor.files.arrive(number, result)?;
-                                return Some((editor.turn_to(arrival, window, cx), editor.worker.forward()));
+                                let arrived = editor.files.arrive(number, result);
+                                let next = arrived.map(|arrival|(editor.turn_to(arrival,window,cx),editor.worker.forward()));
+                                editor.sync_files(false,window,cx);
+                                return next;
                             }
                             reply => reply,
                         };
@@ -637,8 +646,7 @@ impl Editor {
                             editor.worker.sleep();
                         }
                         editor.advance_files(cx);
-                        editor.answer_rename(window, cx);
-                        editor.answer_unseen(window, cx);
+                        editor.sync_files(false,window,cx);
                         None
                     }) {
                     Ok(None) => (),
@@ -727,9 +735,8 @@ impl Editor {
             inspector: None,
             film: None,
             wanted: None,
-            shoot: None,
+            exports: vec![],
             made: vec![],
-            ship: None,
             album: Default::default(),
             faces: Default::default(),
             shows_faces: false,

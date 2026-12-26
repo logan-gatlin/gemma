@@ -104,6 +104,10 @@ impl Slide {
         }
     }
 
+    pub fn linear(&self, now: Instant) -> f32 {
+        self.from + (self.to - self.from) * self.progress(now)
+    }
+
     pub fn progress(&self, now: Instant) -> f32 {
         if self.span.is_zero() {
             return 1.;

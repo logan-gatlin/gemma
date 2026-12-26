@@ -1,5 +1,5 @@
 import type { Kind, Sound, Table } from "../libraries/core/index.ts";
-import type { Clock, Config, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Values, Wire } from "./types.ts";
+import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Ticking { readonly edited?: boolean; readonly ticking?: boolean }
@@ -110,8 +110,9 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function keepLook({ media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false) {
     if (!look) return;
+    const effects = draft?.effects;
     const { name, basis, made = null } = look, at = clocks.wall(), took = at - start, cost = Math.min(took, media.looks?.[name]?.took ?? 0);
-    (media.looks ??= {})[name] = { basis, made, fault, at, took, cost, drawn: draft?.drawn, late: !!draft?.late || !!draft?.passing, waits: !!draft?.late, moment: timed ? clock?.tick : undefined };
+    (media.looks ??= {})[name] = { basis, made, fault, at, took, cost, drawn: effects?.drawn, late: !!effects?.late || !!effects?.passing, waits: !!effects?.late, moment: timed ? clock?.tick : undefined };
   }
 
   function note(act: () => void) {
@@ -169,6 +170,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (flag && !draft.runner?.def[flag]) fail(name, flag === "background" ? "only an async execute can use it" : `write ${flag} into the node to use it`);
     return draft;
   }
+  const effectsOf = (draft: Draft): Effects => draft.effects ??= {};
   function brought(name: string, input: string) {
     const { inputs, runner } = own(name);
     runner?.media.reads.note(input);
@@ -195,10 +197,10 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     openSound: sound.open, openFilm: film.open, openLive: eyes.open,
     exporting: () => !!(graph.compiled || own("exporting").film),
-    play(sound: unknown, device: string | null = null) { (own("play", "speaker").played ??= []).push({ sound, device }); },
+    play(sound: unknown, device: string | null = null) { (effectsOf(own("play", "speaker")).played ??= []).push({ sound, device }); },
     drive(control: string, value: unknown) {
       if (typeof control !== "string") fail("drive", "expected the name of a control");
-      (own("drive", "drives").driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
+      (effectsOf(own("drive", "drives")).driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
     },
     saver: () => own("saver", "saves").saver,
     recorded: () => recording(watch.node?.id),
@@ -213,14 +215,14 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     watchFile(path: string) {
       if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
-      const files = own("watchFile", "background").files ??= new Map(), file = resolve(path.trim());
+      const files = effectsOf(own("watchFile", "background")).files ??= new Map(), file = resolve(path.trim());
       if (!files.has(file)) files.set(file, disk.stamp(file));
       return file;
     },
     againIn(seconds: number) {
       if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
-      const draft = own("againIn", "background"), { film } = draft;
-      draft.due = Math.min(draft.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
+      const draft = own("againIn", "background"), { film } = draft, effects = effectsOf(draft);
+      effects.due = Math.min(effects.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
     },
     warn(text: string) {
       if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
@@ -275,10 +277,11 @@ export default (api: Shared & Values & Kinds & Media) => {
     const last = (memory: Memory | null) => new Proxy(memory ?? none, recalled) as unknown as Results;
     return {
       echo,
-      both(inputs: Results, previous: Memory | null) {
+      last,
+      give(inputs: Results, previous: Memory | null) {
         const now = grouped ? bunch(inputs, previous && bunch(previous.inputs)) : inputs;
         takes(now);
-        return [new Proxy(now, given), last(previous)] as const;
+        return new Proxy(now, given);
       },
     };
   }
@@ -293,23 +296,28 @@ export default (api: Shared & Values & Kinds & Media) => {
     runner.media.remembers ??= false;
     if (watch.node) watch.node.draft = draft;
     if (def.saves) draft.saver = savers.here();
-    const both = draft.both = hands.both(inputs, previous);
-    const answer = def.execute(both[0], both[1]);
+    const given = hands.give(inputs, previous), last = hands.last(previous);
+    if (!draft.whole) draft.both = [given, last];
+    const answer = def.execute(given, last);
     if (def.background)
       return (answer as Promise<unknown>).then(answer => endRun(runner, answer, previous, draft));
     return endRun(runner, answer, previous, draft);
   }
 
   function lookWith(runner: Runner, show: Show, inputs: Results, memory: Memory) {
-    const both = handing({ ...runner, media: { ...runner.media, reads: new Reading([]), remembers: true } }).both({ ...inputs }, memory);
+    const hands = handing({ ...runner, media: { ...runner.media, reads: new Reading([]), remembers: true } });
+    const both = [hands.give({ ...inputs }, memory), hands.last(memory)] as const;
     return { both, make: () => snapshot(show(...both) ?? null, "display", true) };
   }
 
   function endRun(runner: Runner, answer: unknown, previous: Memory | null, draft: Draft) {
     const { media, outputs } = runner;
-    const value = checkedOutputs(outputs, answer, previous, draft.loose, media);
+    const value = checkedOutputs(outputs, answer, previous, draft, media);
     const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...answer as Results | null } : answer, previous?.state as Results | null, draft);
-    if (media.makes && previous) note(() => shorten(previous, [value, state]));
+    if (media.makes && previous) {
+      const made = draft.columns ? Object.values(draft.columns).map(column => column[draft.at!]) : value;
+      note(() => shorten(previous, [made, state]));
+    }
     return value;
   }
 
@@ -352,7 +360,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
     const now = state && !draft.outer ? Object.freeze(state) : state ?? old;
     if (state && grows) pictures.remember(id, now, old);
-    draft.error = (now?.error ?? undefined) as string | undefined;
+    if (!draft.outer) draft.error = (now?.error ?? undefined) as string | undefined;
     return now;
   }
 
@@ -416,7 +424,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       function run(values: Results, previous: Memory | null, draft: Draft) {
         const result = runNode(runner, values, previous, draft);
         if (def.background) return result;
-        for (const port of media.remembers ? all : held) pictures.hold((result as Results)[port]);
+        for (const port of media.remembers ? all : held) pictures.hold(draft.columns ? draft.columns[port]?.[draft.at!] : (result as Results)[port]);
         return result;
       }
 
@@ -485,7 +493,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   const isLate = (error: unknown) => troubleOf(error).passing === "late";
-  function excuse(draft: Pick<Draft, "late" | "passing">, error: unknown, clock: Clock | null | undefined) {
+  function excuse(draft: Pick<Effects, "late" | "passing">, error: unknown, clock: Clock | null | undefined) {
     const { passing: passes } = troubleOf(error);
     if (passes === "late") {
       draft.late = true;
@@ -499,11 +507,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   const proven = new WeakMap<object, Proofs>();
   let latest: Proofs | undefined;
   const proofs = {
-    take() {
-      const holder = watch.node ?? watch.run, own = holder?.proofs;
-      if (own) holder.proofs = undefined;
-      return own;
-    },
+    holder: () => watch.node ?? watch.run,
     give(own: ReadonlySet<object>) {
       const holder = watch.node ?? watch.run;
       if (holder) holder.proofs = holder.proofs?.union(own) ?? new Set(own);
@@ -549,7 +553,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
       return { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id, previous: old?.previous }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
-    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking };
+    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking };
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
@@ -570,13 +574,14 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
       const trouble = act(notes, watch.acts);
       if (trouble) throw trouble.error;
-      outside().saw(step.id, draft.files);
+      outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
       [media.proofs, media.checked] = [frame.proofs, undefined];
-      const passing = draft.passing ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
+      const { passing: reported, due, played, driven, drawn } = draft.effects ?? {};
+      const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
       const taken = spread && draft.inputs || inputs;
       const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
         raw, inputs: taken, value, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due: draft.due, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn,
+        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due, recorded: draft.recorded, played, driven, drawn,
         previous: { inputs: taken, outputs: value, state: draft.state ?? null },
       };
       if (step.def.answers) [sample.came, sample.rows] = [old?.came, sentBy(step, inputs)];
@@ -592,9 +597,9 @@ export default (api: Shared & Values & Kinds & Media) => {
       }
       if (!troubleOf(error).passing) outside().lost([]);
       act(notes, watch.acts);
-      outside().saw(step.id, draft.files);
-      const text = excuse(draft, error, clock);
-      return { raw, inputs, tick, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn,
+      outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
+      const text = excuse(draft.effects ??= {}, error, clock);
+      return { raw, inputs, tick, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects.passing, drawn: old?.drawn,
         previous: troubleOf(error).passing === "gone" ? null : spread ? previous && { ...previous, outputs: empty(), state: previous.state && { ...previous.state, by: null } } : !previous && !runs ? null : { state: null, ...previous, ...runs && { inputs }, outputs: empty() } as Memory };
     } finally {
       reads.end(whole);

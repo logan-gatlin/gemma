@@ -57,7 +57,7 @@ declare global {
     nodeWaits(): string | null;
     kindOf(key: string): Kind | undefined;
     plural: typeof internal.plural;
-    readonly endings: typeof internal.endings;
+    readonly fileFilters: typeof internal.fileFilters;
     readonly light: typeof internal.light;
   }
 

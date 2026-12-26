@@ -45,6 +45,14 @@ struct Next {
 }
 
 impl File {
+    fn finish(self, goes: bool) -> Option<PathBuf> {
+        let done = self.store.end(crate::editor::workspace::PATIENCE);
+        if let Some(next) = self.next {
+            next.store.end(crate::editor::workspace::PATIENCE);
+            return None;
+        }
+        (goes && done).then_some(self.path)
+    }
     pub fn start(path: PathBuf, root: PathBuf, replies: &Replies) -> (Self, Revision) {
         let events = replies.clone();
         let (store, revision) = Store::start(path.clone(), move |event| {
@@ -70,10 +78,6 @@ impl File {
             away: false,
         };
         (file, revision)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     fn find_project(&mut self, named: &Path, paths: &mut Paths) -> Option<String> {
@@ -102,10 +106,24 @@ impl File {
 
 pub const FOREIGN: &str = "Something else has changed this file.";
 
+#[derive(Debug, PartialEq)]
+pub enum Problem {
+    Changed,
+    Broken(String),
+}
+impl Problem {
+    pub fn reason(&self) -> &str {
+        match self {
+            Self::Changed => FOREIGN,
+            Self::Broken(error) => error,
+        }
+    }
+}
+
 pub(super) struct Loaded {
     pub file: File,
     pub revision: Revision,
-    pub workspace: Option<Workspace>,
+    pub cards: Option<Arc<Cards>>,
     pub paths: Paths,
     pub lost_project: Option<String>,
 }
@@ -113,14 +131,17 @@ pub(super) struct Loaded {
 impl Loaded {
     pub fn of(path: PathBuf, mut paths: Paths, replies: &Replies) -> Self {
         let (mut file, revision) = File::start(path, paths.root.clone(), replies);
-        let workspace = revision.parse().ok().flatten();
-        let named = workspace.as_ref().and_then(|own| own.project.as_deref());
+        let workspace = revision.workspace();
+        let named = workspace.and_then(|own| own.project.as_deref());
+        let cards = workspace
+            .and_then(|w| last(&file.path, &w.graph))
+            .map(Arc::new);
         let lost_project = named.and_then(|named| file.find_project(named, &mut paths));
         paths.root.clone_from(&file.root);
         Self {
             file,
             revision,
-            workspace,
+            cards,
             paths,
             lost_project,
         }
@@ -139,26 +160,18 @@ pub struct Arrival {
     loaded: Loaded,
     replies: Replies,
     events: asynchronous::UnboundedReceiver<Reply>,
-    cards: Option<Arc<Cards>>,
 }
 
 impl Arrival {
-    pub(super) fn new(file: PathBuf, paths: Paths, cards: Option<Arc<Cards>>) -> Self {
+    pub(super) fn new(file: PathBuf, paths: Paths) -> Self {
         let (replies, events) = asynchronous::unbounded();
         Self {
             loaded: Loaded::of(file.clone(), paths, &replies),
             file,
             replies,
             events,
-            cards,
         }
     }
-}
-
-pub fn close<T: Send + 'static>(old: T) {
-    let _ = thread::Builder::new()
-        .name("gemma-close".into())
-        .spawn(move || drop(old));
 }
 
 impl Worker {
@@ -167,7 +180,6 @@ impl Worker {
             loaded,
             replies,
             events,
-            cards,
             ..
         } = arrival;
         let root = &loaded.paths.root;
@@ -185,7 +197,7 @@ impl Worker {
             library: std::mem::take(&mut self.library),
             port_cap: self.snapshot.port_cap.clone(),
             project: project.into(),
-            cards,
+            cards: loaded.cards.clone(),
         };
         let origin = Origin::File(Box::new(loaded));
         *self = if matches!(self.state, State::Stopped | State::Resting) {
@@ -214,9 +226,7 @@ impl Worker {
         self.jobs = mpsc::channel().0.into();
         self.state = State::Resting;
         move || {
-            let path = file.as_ref().filter(|_| goes);
-            let path = path.map(|file| file.path.clone());
-            drop(file);
+            let path = file.and_then(|file| file.finish(goes));
             if let Some(engine) = engine {
                 let limit = Instant::now() + Duration::from_secs(2);
                 while !engine.stopped() && Instant::now() < limit {
@@ -229,14 +239,18 @@ impl Worker {
     }
 
     pub fn part(&mut self) {
-        if !self.unsaved()
-            && let Some(file) = self.file.take()
-        {
-            let path = file.path.clone();
-            drop(disk::apart(move || {
-                drop(file);
-                home::sweep(&path)
-            }));
+        let saved = !self.unsaved();
+        if let Some(file) = self.file.take() {
+            if saved {
+                drop(disk::apart(move || {
+                    file.finish(true).iter().for_each(|path| home::sweep(path))
+                }));
+            } else {
+                file.store.finish();
+                if let Some(next) = file.next {
+                    next.store.finish();
+                }
+            }
         }
     }
 
@@ -244,7 +258,7 @@ impl Worker {
         self.file.as_ref().map(|file| file.path.as_path())
     }
 
-    pub(super) fn moving(&self) -> bool {
+    pub(in crate::editor) fn moving(&self) -> bool {
         self.file.as_ref().is_some_and(|file| file.next.is_some())
     }
 
@@ -325,7 +339,7 @@ impl Worker {
     }
 
     fn keeps(&self) -> bool {
-        self.returned() || self.strays() && self.revision.loads()
+        self.returned() || self.strays() && self.revision.loaded().is_some()
     }
 
     pub(super) fn gives_way(&self) -> bool {
@@ -353,12 +367,12 @@ impl Worker {
         if self.returned() {
             self.workspace_error = None;
         } else if self.file.as_ref().is_some_and(|file| !file.refused) {
-            self.workspace_error = Some(FOREIGN.into());
+            self.workspace_error = Some(Problem::Changed);
         }
     }
 
     pub fn clashes(&self) -> bool {
-        self.workspace_error.as_deref() == Some(FOREIGN)
+        matches!(self.workspace_error, Some(Problem::Changed))
     }
 
     pub fn stake(&self) -> Option<u64> {
@@ -440,6 +454,7 @@ impl Worker {
         let mut workspace = Workspace::capture(
             &self.snapshot.graph,
             &self.library,
+            &self.snapshot.interfaces,
             &self.previews.displays,
             layout,
         );
@@ -564,7 +579,7 @@ impl Worker {
                 file.away = false;
                 file.moved = Some(result.map(|made| {
                     self.beside.extend(made.beside);
-                    close(std::mem::replace(&mut file.store, next.store));
+                    file.store = next.store;
                     if let Some((from, to)) = made.moves {
                         self.installing = install(&to, number, self.replies.clone());
                         file.root = moved(&file.root, &from, &to);
@@ -579,7 +594,6 @@ impl Worker {
                     file.number = number;
                     file.written = next.change;
                     self.revision = made.revision;
-                    self.draft = None;
                     self.restore = false;
                     self.workspace_error = None;
                     self.save_error = None;
@@ -596,7 +610,6 @@ impl Worker {
                 file.overtaken = file.changes;
                 file.refused = false;
                 self.revision = revision;
-                self.draft = None;
                 self.save_error = None;
                 self.restore = true;
             }
@@ -613,19 +626,19 @@ impl Worker {
         }
     }
 
-    pub fn open(&self, number: u64, path: PathBuf) {
+    pub fn open<T: Future<Output = ()> + Send + 'static>(
+        &self,
+        number: u64,
+        path: PathBuf,
+        timer: T,
+    ) -> impl Future<Output = ()> + Send + use<T> {
         let replies = self.replies.clone();
-        thread::Builder::new()
-            .name("gemma-open".into())
-            .spawn(move || {
-                let mut opened = disk::each(vec![path], disk::TIMEOUT, load, || true);
-                let result = opened
-                    .pop()
-                    .flatten()
-                    .unwrap_or_else(|| Err(disk::SILENT.into()));
-                let _ = replies.unbounded_send(Reply::Opened(number, result));
-            })
-            .expect("start loading a workspace");
+        async move {
+            let result = disk::single(timer, path, false, load)
+                .await
+                .unwrap_or_else(|| Err(disk::SILENT.into()));
+            let _ = replies.unbounded_send(Reply::Opened(number, result));
+        }
     }
 }
 
@@ -650,7 +663,7 @@ fn load(path: &Path) -> Result<Arrival, String> {
             {
                 let file =
                     crate::editor::workspace::place(path).map_err(|error| error.to_string())?;
-                return Ok(Arrival::new(file, paths, None));
+                return Ok(Arrival::new(file, paths));
             }
             return Err(MISSING.into());
         }
@@ -660,19 +673,15 @@ fn load(path: &Path) -> Result<Arrival, String> {
         return Err("This is not a file.".into());
     }
     let paths = Paths::of(&file, None);
-    let mut arrival = Arrival::new(file, paths, None);
-    let workspace = match &arrival.loaded.workspace {
-        Some(workspace) => workspace,
-        None => {
-            return Err(arrival
-                .loaded
-                .revision
-                .parse()
-                .err()
-                .unwrap_or_else(|| MISSING.to_owned()));
-        }
-    };
-    arrival.cards = last(&arrival.file, &workspace.graph).map(Arc::new);
+    let arrival = Arrival::new(file, paths);
+    arrival
+        .loaded
+        .revision
+        .parse()
+        .as_ref()
+        .map_err(Clone::clone)?
+        .as_ref()
+        .ok_or(MISSING)?;
     Ok(arrival)
 }
 
@@ -688,4 +697,9 @@ fn a_link_opens_the_workspace_and_nodes_together() {
     assert_eq!(linked.file, file);
     assert_eq!(linked.loaded.paths.root, b.root);
     assert_eq!(linked.loaded.file.root, b.root);
+    let copy = a.root.join("saved.json");
+    let mut workspace = Workspace::bare();
+    workspace.project = Some(Path::new("..").join(b.root.file_name().unwrap()));
+    std::fs::write(&copy, workspace.text()).unwrap();
+    assert_eq!(crate::editor::load_project(copy).unwrap().1, b.root);
 }

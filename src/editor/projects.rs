@@ -1,7 +1,7 @@
 pub(super) mod home;
 
 use super::{
-    disk::{PATIENCE, blank, each, is_folder},
+    disk::{PATIENCE, blank, each},
     sources::Paths,
     workspace::Workspace,
 };
@@ -62,20 +62,7 @@ impl Bar {
             return Self::default();
         };
         *OWN.lock().unwrap_or_else(PoisonError::into_inner) = Some(own);
-        let Self { open, front } = bar;
-        let there = |path: &Path| {
-            path.metadata().map_or_else(
-                |error| error.kind() != io::ErrorKind::NotFound,
-                |data| data.is_file(),
-            )
-        };
-        let there = each(open.clone(), PATIENCE, there, || true);
-        let open = open.into_iter().zip(there);
-        let open: Vec<_> = open
-            .filter_map(|(path, there)| there.unwrap_or(true).then_some(path))
-            .collect();
-        let front = front.filter(|front| open.contains(front));
-        Self { open, front }
+        bar
     }
 
     fn take_over(folder: &Path) -> io::Result<(Self, fs::File)> {
@@ -343,16 +330,29 @@ pub(super) fn find(open: Option<&Path>, start: &Path, whole: bool) -> (Vec<Proje
 fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) -> Vec<Project> {
     stored.sort_by_cached_key(|path| stem(path).to_lowercase());
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
-    let there = each(recent.clone(), PATIENCE, |path| path.is_file(), || true);
-    let recent = recent.into_iter().zip(there);
-    let recent = recent.filter_map(|(path, there)| there.unwrap_or(true).then_some(path));
     let mut seen = HashSet::new();
-    let mut new = |path: PathBuf| {
-        let real = path.real().unwrap_or_else(|_| path.clone());
-        seen.insert(real.clone()).then_some((path, real))
+    let mut resolve = |paths: Vec<PathBuf>, limit| {
+        let real = each(
+            paths.clone(),
+            PATIENCE,
+            |path| path.real().ok().filter(|real| real.is_file()),
+            || true,
+        );
+        paths
+            .into_iter()
+            .zip(real)
+            .filter_map(|(path, real)| {
+                let real = real??;
+                seen.insert(real.clone()).then_some((path, real))
+            })
+            .take(limit)
+            .collect::<Vec<_>>()
     };
-    let mut known: Vec<_> = recent.filter_map(&mut new).take(RECENT).collect();
-    known.extend(stored.into_iter().chain(near).filter_map(&mut new));
+    let mut known = resolve(recent, RECENT);
+    known.extend(resolve(
+        stored.into_iter().chain(near).collect(),
+        usize::MAX,
+    ));
     let (paths, reals): (Vec<_>, Vec<_>) = known.into_iter().unzip();
     let titles: Vec<_> = paths.iter().map(|path| title(path)).collect();
     let mut twins: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -474,21 +474,10 @@ pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
     known.into_iter().flatten().chain(usual).collect()
 }
 
-fn around<'a>(project: &'a Path, home: Option<&Path>) -> Option<&'a Path> {
+pub(super) fn around<'a>(project: &'a Path, home: Option<&Path>) -> Option<&'a Path> {
     let usual = usize::from(project.ends_with(USUAL));
     let around = project.ancestors().nth(1 + usual);
     around.filter(|dir| home.is_none_or(|home| !dir.starts_with(home)))
-}
-
-pub(super) fn elsewhere(present: &Path) -> PathBuf {
-    let around = around(present, home::folder().as_deref());
-    let mut folders = around
-        .map(Path::to_owned)
-        .into_iter()
-        .chain(folders(KIND))
-        .chain(dirs::home_dir());
-    let found = folders.find(|dir| !dir.as_os_str().is_empty() && is_folder(dir));
-    found.unwrap_or_else(|| "/".into())
 }
 
 pub(super) fn use_folder(kind: &str, folder: &Path) {

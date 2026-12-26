@@ -2,33 +2,25 @@ use super::{Opened, open};
 use crate::editor::{
     parcel::{NOTHING, Parcel, amount, shows, stored},
     release, remember,
-    sources::Paths,
-    workspace::{Revision, Workspace},
+    workspace::Workspace,
 };
 use crate::{export, keeping::Taken};
-use gemma_shared::Real as _;
 use std::{error::Error, path::PathBuf, time::Duration};
 
 const LOADING: Duration = Duration::from_secs(60);
 
-fn make(mut file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> {
+fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> {
     if taken == Taken::Refuse && to.exists() {
         return Err(export::taken(&to).into());
     }
-    if file.is_dir() {
-        file.push("workspace.json");
-    }
-    let workspace = Workspace::read(&file)?;
-    let file = file.real()?;
-    let paths = Paths::of(&file, workspace.project.as_deref());
-    let revision = Revision::scene(workspace.text());
+    let (file, paths, saved) = Workspace::project(file)?;
     let Opened {
         mut doc,
         catalog,
         files,
         workspace,
         ..
-    } = open(&paths, &revision, None, |_| {})?;
+    } = open(&paths, Ok(Some(saved)), None, |_| {})?;
     let layout = workspace?;
     if !shows(&layout.panel, &doc.graph, &catalog.entries) {
         return Err(NOTHING.into());
@@ -39,11 +31,14 @@ fn make(mut file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Erro
     }
     let stored = stored(&mut doc.live)?;
     let (graph, library) = (&doc.graph, &catalog.entries);
-    let none = Default::default();
-    let title = |node: &gemma::Node| doc.title(graph, &node.id);
-    let picks = Workspace::picks(graph, library, &none, title);
-    let workspace = Workspace::capture(graph, library, &none, layout);
-    let parcel = Parcel::plan(&file, &files, library, workspace, &picks, stored)?;
+    let workspace = Workspace::capture(
+        graph,
+        library,
+        doc.live.interfaces(),
+        &Default::default(),
+        layout,
+    );
+    let parcel = Parcel::plan(&file, &files, library, workspace, stored)?;
     for own in &parcel.goods.own {
         println!("{:>10}  {}", amount(own.size), own.name);
     }

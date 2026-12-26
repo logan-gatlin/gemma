@@ -2,20 +2,16 @@ use super::{Goods, Hold, Lacking, Own};
 use crate::editor::{
     projects::{self, USUAL, another, apart, home},
     sources::Paths,
-    workspace::{Pick, Picked},
+    workspace::{Pick, neighbors},
 };
-use gemma::{Node, Project, project::SCRIPTS};
+use gemma::{FileRole, Graph, Project, project::SCRIPTS};
 use gemma_shared::Real as _;
 use gemma_start::Show;
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io,
-    path::{
-        Component::{self, ParentDir},
-        Path, PathBuf,
-    },
+    path::{Component, Path, PathBuf},
 };
 use url::Url;
 
@@ -34,7 +30,7 @@ pub struct Files {
 fn told(text: &str) -> PathBuf {
     let url = Url::parse(text).ok().filter(|url| url.scheme() == "file");
     let path = url.and_then(|url| url.to_file_path().ok());
-    path.unwrap_or_else(|| text.into())
+    path.unwrap_or_else(|| text.replace("%3F", "?").replace("%3f", "?").into())
 }
 
 pub fn shown(path: &Path) -> bool {
@@ -47,69 +43,6 @@ pub fn shown(path: &Path) -> bool {
 pub fn words(path: &Path) -> String {
     let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
     parts.join("/")
-}
-
-fn each_text(value: &mut Value, change: &mut dyn FnMut(&str) -> Option<String>) {
-    match value {
-        Value::String(text) => {
-            if let Some(new) = change(text) {
-                *text = new;
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(|item| each_text(item, change)),
-        Value::Object(fields) => fields.values_mut().for_each(|item| each_text(item, change)),
-        _ => {}
-    }
-}
-
-fn companions(file: &Path) -> Vec<PathBuf> {
-    let mut found = vec![file.to_owned()];
-    let mut at = 0;
-    while let Some(file) = found.get(at) {
-        for near in mentioned(file) {
-            if !found.contains(&near) {
-                found.push(near);
-            }
-        }
-        at += 1;
-    }
-    found.split_off(1)
-}
-
-fn mentioned(file: &Path) -> Vec<PathBuf> {
-    let ending = file.extension().unwrap_or_default().to_string_lossy();
-    let marks: &[&str] = match &*ending.to_ascii_lowercase() {
-        "gltf" => &["\"uri\""],
-        "obj" => &["mtllib "],
-        "mtl" => &["map_", "bump ", "disp ", "decal ", "refl ", "norm "],
-        _ => return vec![],
-    };
-    let text = fs::read(file).unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
-    let folder = file.parent().unwrap_or(file);
-    let mut found = vec![];
-    for mark in marks {
-        for rest in text.split(mark).skip(1) {
-            let names: Vec<_> = if ending.eq_ignore_ascii_case("gltf") {
-                rest.split('"').nth(1).into_iter().collect()
-            } else {
-                let line = rest.lines().next().unwrap_or_default().trim();
-                let ends = line.char_indices().filter(|(_, sign)| *sign == ' ');
-                let last = ends.map(|(at, _)| line[at..].trim_start());
-                [line].into_iter().chain(last).collect()
-            };
-            let near = Url::from_file_path(file).ok();
-            let paths = names.into_iter().flat_map(|name| {
-                let read = near.as_ref().and_then(|near| near.join(name).ok());
-                let read = read.and_then(|url| url.to_file_path().ok());
-                [Some(folder.join(name)), read]
-            });
-            let straight = |path: &PathBuf| !path.components().any(|part| part == ParentDir);
-            let mut paths = paths.flatten().filter(straight);
-            found.extend(paths.find(|path| path.is_file() && path.starts_with(folder)));
-        }
-    }
-    found
 }
 
 pub fn walk(
@@ -152,77 +85,75 @@ impl Files {
         }
     }
 
-    fn find(&self, text: &str) -> (PathBuf, bool) {
-        let plain = text.replace("%3F", "?").replace("%3f", "?");
-        let tries = [(text, false), (text.trim(), false), (&*plain, true)];
-        let mut tries = tries.into_iter().map(|(text, marked)| (told(text), marked));
-        let found = tries.find(|(path, _)| self.root.join(path).exists());
-        found.unwrap_or_else(|| (told(text.trim()), false))
-    }
-
-    fn carry(&mut self, text: &str, real: &Path, marked: bool) -> String {
-        let mut to = self.bring(real);
-        if marked {
+    fn carry(&mut self, text: &str, real: &Path, pick: &Pick) -> io::Result<String> {
+        let mut near = neighbors(real, pick.slot.role)?;
+        near.retain(|file| {
+            if file.is_file() {
+                return true;
+            }
+            self.lacking.push(Lacking {
+                node: pick.title.clone(),
+                file: file.display().to_string(),
+            });
+            false
+        });
+        let mut to = self.bring(real, near);
+        if text.contains("%3F") || text.contains("%3f") {
             to = to.replace('?', "%3F");
         }
         if text.ends_with('/') && !to.ends_with('/') {
             to.push('/');
         }
-        to
+        Ok(to)
     }
 
-    pub fn look(&mut self, nodes: &mut [Node], pick: &Pick) {
-        let node = &mut nodes[pick.node];
-        let Some(Value::String(text)) = node.config.get_mut(&pick.key) else {
-            return;
+    pub fn look(&mut self, graph: &mut Graph, pick: &Pick) -> io::Result<()> {
+        let Some(text) = pick.path(graph) else {
+            return Ok(());
         };
-        if text.trim().is_empty() || text.contains("://") && !text.starts_with("file:") {
-            return;
-        }
-        let (path, marked) = self.find(text);
+        let path = told(text);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if let Picked::Target = pick.kind {
+        if pick.slot.role == FileRole::Target {
             let place = self.root.join(&path);
             let inner = place.strip_prefix(&self.root).ok().map(words);
             *text = inner.unwrap_or_else(|| name.into_owned());
             self.made.push(place);
-        } else if let Ok(real) = self.root.join(&path).real() {
-            *text = self.carry(text, &real, marked);
+        } else if let Ok(real) = self.root.join(&path).real()
+            && (pick.slot.role == FileRole::Folder && real.is_dir()
+                || pick.slot.accepts(&path) && real.is_file())
+        {
+            *text = self.carry(text, &real, pick)?;
         } else {
             *text = name.into_owned();
-            if !pick.fed {
+            if !pick.slot.fed {
                 self.lacking.push(Lacking {
                     file: path.display().to_string(),
                     node: pick.title.clone(),
                 });
             }
         }
+        Ok(())
     }
 
-    pub fn settle(&mut self, nodes: &mut [Node]) {
-        for node in nodes {
-            let settings = node.config.clone();
-            for (key, value) in settings.iter() {
-                let mut new = value.clone();
-                each_text(&mut new, &mut |text| {
-                    let (path, marked) = self.find(text);
-                    let named = path.is_absolute() || !self.whole && path.extension().is_some();
-                    let real = named.then(|| self.root.join(&path).real().ok())??;
-                    let known = self.carried.contains_key(&*words(&path));
-                    (real.is_file() && !known).then(|| self.carry(text, &real, marked))
-                });
-                if new != *value {
-                    node.config.insert(key.clone(), new);
-                }
-            }
+    pub fn read(&mut self, path: PathBuf, node: String) -> Option<String> {
+        if let Ok(real) = path.real()
+            && real.is_file()
+        {
+            return Some(self.bring(&real, vec![]));
         }
+        self.lacking.push(Lacking {
+            node,
+            file: path.display().to_string(),
+        });
+        None
     }
 
-    fn bring(&mut self, real: &Path) -> String {
+    fn bring(&mut self, real: &Path, mut found: Vec<PathBuf>) -> String {
         if let Ok(inner) = real.strip_prefix(&self.root)
             && self.whole
             && shown(inner)
         {
+            self.needed.extend(found);
             self.needed.insert(real.into());
             return words(inner);
         }
@@ -231,7 +162,6 @@ impl Files {
         } else {
             real.parent().unwrap_or(real)
         };
-        let mut found = vec![];
         if real.is_dir() {
             let take = |path: &Path| shown(Path::new(path.file_name().unwrap_or_default()));
             let _ = walk(real, "", &take, &mut |_, path| {
@@ -240,7 +170,6 @@ impl Files {
             });
         } else {
             found.push(real.into());
-            found.extend(companions(real));
         }
         let inner = |path: &Path| words(path.strip_prefix(folder).unwrap_or(path));
         let to = match self.folders.get(folder) {
@@ -345,7 +274,7 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gemma::Graph;
+    use gemma::FileSlot;
     use serde_json::json;
 
     #[test]
@@ -361,9 +290,10 @@ mod tests {
             "own/.secret",
             "own/bun.lock",
             "one/a.png",
+            "one/private.txt",
             "two/a.png",
             "scan/a.obj",
-            "scan/a.mtl",
+            "scan/mats/a.mtl",
             "scan/skins/b c.png",
             "slides/deep/a.png",
             "why?.txt",
@@ -372,10 +302,10 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, "").unwrap();
         }
-        fs::write(top.join("scan/a.obj"), "mtllib a.mtl\n").unwrap();
+        fs::write(top.join("scan/a.obj"), "mtllib\tmats/a.mtl\n").unwrap();
         fs::write(
-            top.join("scan/a.mtl"),
-            "map_Kd -s 1 1 skins/b c.png\nmap_Ka a.mtl\nmap_Bump skins/../a.obj\n",
+            top.join("scan/mats/a.mtl"),
+            "newmtl green\nmap_Kd -s 1 1 skins/b c.png\nnorm ../one/private.txt\nmap_Bump skins/../a.obj\n",
         )
         .unwrap();
         let mut shown = File::create(top.join("own/show")).unwrap();
@@ -383,15 +313,16 @@ mod tests {
         gemma_start::pack(&starter, ["show"; 2], 1, &[], &[], &mut shown, |_| true).unwrap();
         let far = |path: &str| top.join(path).to_str().unwrap().to_owned();
         let nodes = [
-            ("own", json!(far("own/in.png")), Some(Picked::File)),
-            ("one", json!(far("one/a.png")), Some(Picked::File)),
-            ("two", json!([far("two/a.png")]), None),
-            ("scan", json!(far("scan/a.obj")), Some(Picked::File)),
-            ("slides", json!(far("slides/")), Some(Picked::Folder)),
-            ("why", json!(far("why%3F.txt")), Some(Picked::File)),
-            ("gone", json!(far("gone.png")), Some(Picked::File)),
-            ("web", json!("https://a.b/c.png"), Some(Picked::File)),
-            ("save", json!("take.png"), Some(Picked::Target)),
+            ("own", json!(far("own/in.png")), Some(FileRole::File)),
+            ("one", json!(far("one/a.png")), Some(FileRole::File)),
+            ("two", json!([far("two/a.png")]), Some(FileRole::File)),
+            ("caption", json!(far("one/private.txt")), None),
+            ("scan", json!(far("scan/a.obj")), Some(FileRole::Model)),
+            ("slides", json!(far("slides/")), Some(FileRole::Folder)),
+            ("why", json!(far("why%3F.txt")), Some(FileRole::File)),
+            ("gone", json!(far("gone.png")), Some(FileRole::File)),
+            ("web", json!("https://a.b/c.png"), Some(FileRole::File)),
+            ("save", json!("take.png"), Some(FileRole::Target)),
         ];
         let list = nodes.iter().map(|(id, file, _)| {
             (
@@ -409,19 +340,28 @@ mod tests {
         for (node, (id, _, kind)) in nodes.into_iter().enumerate() {
             if let Some(kind) = kind {
                 let (key, title) = ("file".into(), id.into());
-                files.look(
-                    &mut graph.nodes,
-                    &Pick {
-                        node,
-                        key,
-                        title,
-                        kind,
-                        fed: false,
-                    },
-                );
+                files
+                    .look(
+                        &mut graph,
+                        &Pick {
+                            node,
+                            title,
+                            slot: FileSlot {
+                                key,
+                                at: if id == "two" {
+                                    "/0".into()
+                                } else {
+                                    String::new()
+                                },
+                                role: kind,
+                                fed: false,
+                                endings: vec![],
+                            },
+                        },
+                    )
+                    .unwrap();
             }
         }
-        files.settle(&mut graph.nodes);
         let names: Vec<_> = graph
             .nodes
             .iter()
@@ -431,6 +371,7 @@ mod tests {
             "in.png",
             "files/a.png",
             ["files/2/a.png"],
+            far("one/private.txt"),
             "files/a.obj",
             "files/slides/",
             "files/why%3F.txt",
@@ -454,9 +395,9 @@ mod tests {
             .collect();
         let expected = [
             "files/2/a.png",
-            "files/a.mtl",
             "files/a.obj",
             "files/a.png",
+            "files/mats/a.mtl",
             "files/skins/b c.png",
             "files/slides/deep/a.png",
             "files/why?.txt",

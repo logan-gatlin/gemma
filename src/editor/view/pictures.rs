@@ -1,6 +1,6 @@
 use super::{Faces, Glimpse};
 use crate::editor::{
-    disk::{Busy, TIMEOUT, read},
+    disk::{TIMEOUT, single},
     workspace::Workspace,
 };
 use futures::future::{Either, select};
@@ -29,8 +29,6 @@ const SLATE: [u8; 3] = [0x5c, 0x64, 0x6b];
 const BRIGHT: f32 = 0.72;
 const SMALLEST: u32 = 80;
 const TINTS: [u32; 6] = [0x8bd7f3, 0xff5638, 0xffc52e, 0xb79cff, 0x43c08c, 0xff932e];
-
-static LOADS: Busy = Busy::new();
 
 type Extent = (u32, u32);
 
@@ -155,7 +153,7 @@ impl<V> Default for Pictures<V> {
     }
 }
 
-impl<V: Clone + PartialEq + 'static> Pictures<V> {
+impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
     pub fn get(&self, path: &Path) -> Option<(Option<&Likeness>, Instant)> {
         let print = self.prints.get(path)?;
         Some((print.likeness.as_ref(), print.since))
@@ -197,7 +195,7 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
         &mut self,
         wanted: &[(PathBuf, V, Extent)],
         faces: &Arc<Faces>,
-        load: fn(&Path, &Faces, Extent) -> Option<Likeness>,
+        load: fn(&Path, &V, &Faces, Extent) -> Option<Likeness>,
         arrive: for<'t> fn(&'t mut T, &mut Context<T>) -> &'t mut Self,
         cx: &mut Context<T>,
     ) {
@@ -219,22 +217,10 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
             let task = cx.spawn(async move |this, cx| {
                 let (executor, own) = (cx.background_executor().clone(), file.clone());
                 let late = executor.timer(LATE);
-                let known = faces.clone();
-                let made = async move {
-                    let since = Instant::now();
-                    while !LOADS.room() || !LOADS.free(&own, Duration::ZERO) {
-                        if since.elapsed() >= TIMEOUT {
-                            return None;
-                        }
-                        executor.timer(AGAIN).await;
-                    }
-                    let held = LOADS.hold(&own);
-                    read(&executor, move || {
-                        let _held = held;
-                        load(&own, &known, room)
-                    })
-                    .await
-                };
+                let (known, source) = (faces.clone(), version.clone());
+                let made = single(executor.timer(TIMEOUT), own, true, move |file| {
+                    load(file, &source, &known, room)
+                });
                 let made = match select(Box::pin(made), late).await {
                     Either::Left((made, _)) => made,
                     Either::Right(((), made)) => {
@@ -246,7 +232,13 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
                         made.await
                     }
                 };
-                let likeness = made.flatten();
+                let Some(likeness) = made else {
+                    executor.timer(AGAIN).await;
+                    let _ = this.update(cx, |this, cx| {
+                        arrive(this, cx).coming.remove(&file);
+                    });
+                    return;
+                };
                 let _ = this.update(cx, |this, cx| {
                     let print = Print {
                         likeness,

@@ -215,17 +215,6 @@ impl Press {
         }
     }
 
-    pub fn file(&self, config: &gemma::Values) -> Option<(&str, bool)> {
-        let (Self::File { binding, .. } | Self::Folder { binding }) = self else {
-            return None;
-        };
-        let path = config.get(binding)?.as_str()?;
-        if path.contains("://") {
-            return None;
-        }
-        Some((binding, self.wish_for(Path::new(path), false).is_some()))
-    }
-
     pub fn wish_for(&self, path: &Path, folder: bool) -> Option<usize> {
         match self {
             Self::Folder { .. } => folder.then_some(0),

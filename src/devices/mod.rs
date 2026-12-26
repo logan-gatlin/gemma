@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+const LOOK: Duration = Duration::from_secs(1);
 const PAGE: &str = "Page value ";
 const FULL: usize = 65_536;
 const MOST: usize = 1 << 24;
@@ -133,7 +134,7 @@ struct State {
     driven: Driven,
     held: Vec<String>,
     outs: HashMap<String, midi::Out>,
-    sockets: HashMap<String, UdpSocket>,
+    sockets: BTreeMap<String, UdpSocket>,
     saying: HashMap<String, Vec<(Vec<u8>, bool)>>,
     heaps: HashMap<String, usize>,
     troubles: HashMap<(Kind, String), String>,
@@ -517,7 +518,11 @@ impl Shared {
     }
 
     fn trouble(&self, kind: Kind, device: &str, trouble: Option<String>) {
-        self.state().fault(kind, device, trouble);
+        let mut state = self.state();
+        if kind == Kind::Serial {
+            state.fault(Kind::SerialOut, device, trouble.clone());
+        }
+        state.fault(kind, device, trouble);
     }
 
     fn release(&self, device: Option<(Kind, &str)>) {
@@ -537,20 +542,32 @@ impl Shared {
         }
     }
 
-    fn needed(&self, kind: Kind, open: bool, patience: Duration) -> Option<Need> {
-        let mut state = self.state();
-        if open {
-            let wait = self.turned.wait_timeout(state, patience);
-            state = wait.unwrap_or_else(PoisonError::into_inner).0;
-        }
-        while !state.closed && !open {
-            if !state.wants(kind).nothing() {
-                break;
+    fn requests(&self, kind: Kind, interval: Duration) -> impl Iterator<Item = Need> {
+        let mut busy = false;
+        std::iter::from_fn(move || {
+            let mut state = self.state();
+            if busy && !state.closed && !interval.is_zero() {
+                let wait = self.turned.wait_timeout(state, interval);
+                state = wait.unwrap_or_else(PoisonError::into_inner).0;
             }
-            let wait = self.turned.wait(state);
-            state = wait.unwrap_or_else(PoisonError::into_inner);
-        }
-        (!state.closed).then(|| state.wants(kind))
+            while !state.closed {
+                let need = state.wants(kind);
+                if busy || !need.nothing() {
+                    busy = !need.nothing();
+                    return Some(need);
+                }
+                state = self
+                    .turned
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+            None
+        })
+    }
+
+    fn opened<T>(&self, kind: Kind, name: &str, result: Result<T, String>) -> Option<T> {
+        self.trouble(kind, name, result.as_ref().err().cloned());
+        result.ok()
     }
 }
 
@@ -560,6 +577,30 @@ struct Need {
 }
 
 impl Need {
+    fn scout<T>(&self, open: &mut Option<T>, start: impl FnOnce() -> Option<T>) {
+        if self.nothing() {
+            *open = None;
+        } else if open.is_none() {
+            *open = start();
+        }
+    }
+
+    fn missing<T>(
+        mut self,
+        open: &mut BTreeMap<String, T>,
+        valid: impl Fn(&str, &T) -> bool,
+        close: impl Fn(&str, &T),
+    ) -> BTreeSet<String> {
+        open.retain(|name, line| {
+            let keep = valid(name, line) && (self.devices.remove(name) || self.all);
+            if !keep {
+                close(name, line);
+            }
+            keep
+        });
+        self.devices
+    }
+
     fn is(&self, device: &str) -> bool {
         self.all || self.devices.contains(device)
     }

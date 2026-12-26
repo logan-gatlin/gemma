@@ -1,35 +1,12 @@
 import * as shipped from "../libraries/core/index.ts";
-import addresses from "./addresses.ts";
-import background from "./background.ts";
-import cameras from "./cameras.ts";
-import cards from "./cards.ts";
 import clock from "./clock.ts";
-import doors from "./doors.ts";
-import envoy from "./envoy.ts";
-import film from "./film.ts";
-import helper from "./helper.ts";
-import io from "./io.ts";
-import items from "./items.ts";
-import kinds from "./kinds.ts";
-import late from "./late.ts";
+import factories from "./factories.ts";
 import lists from "./lists.ts";
-import live from "./live.ts";
-import media from "./media.ts";
 import nodes from "./nodes.ts";
-import office from "./office.ts" with { type: "text" };
-import pace from "./pace.ts";
-import pages from "./pages.ts";
-import pictures from "./pictures.ts";
-import rows from "./rows.ts";
-import saver from "./saver.ts";
-import schemes from "./schemes.ts";
+import { builtIn, library, LIBRARY, near } from "./resolution.ts";
 import makeSharing from "./sharing.ts";
-import simulation from "./simulation.ts";
-import sound from "./sound.ts";
-import steps from "./steps.ts";
 import telling from "./telling.ts";
 import toolkit from "./ui.ts";
-import values from "./values.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
 import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Spawned, Toolkit, Watch } from "./types.ts";
 import { dlopen } from "bun:ffi";
@@ -103,22 +80,8 @@ function moduleSource(path: string, source: string): Source {
 }
 let sequence = 0;
 
-const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)([^/]+)(\/.+)?$/;
 let libraries: string | null = null, linked: string | null = null, apart = false, resolving = false;
-function near(path: string, dir: string) {
-  const found = Bun.resolveSync(path, dir);
-  if (linked && found.startsWith(linked + sep)) throw Error(`Cannot find module "${path}"`);
-  return found;
-}
-function builtIn(path: string) {
-  const [, name = "", file] = path.match(LIBRARY) ?? [];
-  const dir = join(libraries ?? "", name);
-  const { exports } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { readonly exports?: string | Record<string, unknown> };
-  const key = file ? "." + file : ".";
-  const target = typeof exports === "string" ? key === "." && exports : exports?.[key];
-  return Bun.resolveSync(typeof target === "string" ? target : key, dir);
-}
-const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file));
+const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file, libraries ?? ""));
 
 Bun.plugin({
   name: "gemma",
@@ -130,14 +93,9 @@ Bun.plugin({
       if (!libraries || resolving) return;
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
       const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : place;
-      const ways = [() => near(path, dir), () => builtIn(path)];
-      const [first, second] = apart ? ways.reverse() : ways;
       resolving = true;
-      try { return { path: first() }; }
-      catch (error) {
-        try { return { path: second() }; }
-        catch { throw error; }
-      } finally { resolving = false; }
+      try { return { path: library(path, dir, libraries, linked, apart) }; }
+      finally { resolving = false; }
     });
     build.onLoad({ filter: /.*/, namespace: "gemma" }, ({ path }) => {
       if (path === "core") return { exports: shipped, loader: "object" };
@@ -303,7 +261,7 @@ function heartbeat(): Watch["beat"] {
 }
 
 function run<T>(fn: () => T, own = false) {
-  watch.limited = own && !!budget;
+  watch.limited = own && !!watch.budget;
   try {
     return own ? fn() : limit(fn);
   } finally {
@@ -334,7 +292,7 @@ function connect({ connect: url, port }: Reply) {
 
 function openOffice(): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
-  const worker = new Worker(URL.createObjectURL(new Blob([office], { type: "application/typescript" })), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(join(dirname(setup[1].file), "office.js"), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(4));
   let heard = 0, taken = 0;
   worker.unref();
   worker.postMessage({ port: port2, bell }, [port2]);
@@ -407,7 +365,7 @@ async function handle(request: Request): Promise<Result> {
       sharing = makeSharing();
       sheet = sharing.makeSheet(path => write("s" + JSON.stringify(path) + "\n"));
       let core: string | undefined;
-      if (!apart) try { core = near("@gemma/core", place); } catch {}
+      if (!apart) try { core = near("@gemma/core", place, linked); } catch {}
       if (!core) {
         ours = true;
         core = "gemma:core";
@@ -416,7 +374,7 @@ async function handle(request: Request): Promise<Result> {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
-        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, addresses, envoy, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
+        make: factories(totalmem() / 4),
         core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);

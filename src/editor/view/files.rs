@@ -14,13 +14,14 @@ use super::{
     super::{projects::home, worker::FOREIGN, workspace::UNLOADED},
     *,
 };
+pub(in crate::editor) use browser::Browser;
 pub(crate) use browser::inspect;
 use browser::{Berth, BrowserEvent, Start, Wish};
-pub(in crate::editor) use browser::{Browser, Goods};
+pub(in crate::editor) use cover::Fold;
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
 pub(super) use field::UNREADABLE;
 pub(in crate::editor) use flow::{Command, Errand, Stakes};
-use flow::{Exit, Failure, Put, Request, Risk, SAVE, SAVE_AS, Trouble, Ware};
+use flow::{Exit, Failure, Put, Recovery, Request, Risk, Trouble, Ware};
 use flow::{Next, Question, Step, Way};
 pub(super) use gallery::NameSeat;
 pub(in crate::editor) use gallery::{Gallery, Scene};
@@ -46,8 +47,7 @@ pub(super) struct Status {
 
 impl Status {
     fn rescue(&self) -> Option<Command> {
-        let ways = self.trouble.as_ref()?.ways.iter().rev().copied();
-        ways.into_iter().find(|way| *way != Command::Again)
+        self.trouble.as_ref()?.recovery.options().1
     }
 }
 
@@ -96,25 +96,25 @@ impl FileBar {
         self.flow.opening() || self.flow.putting() || self.flow.leaving()
     }
 
-    pub(super) fn filing(&self) -> bool {
+    pub(in crate::editor) fn filing(&self) -> bool {
         self.flow.errand().is_some()
     }
 
     pub(in crate::editor) fn choosing(&self) -> bool {
-        matches!(self.flow.step, Step::Choosing(_))
+        matches!(self.flow.step, Step::Choosing)
     }
 
     pub(super) fn choosing_package(&self) -> bool {
-        self.flow.step == Step::Choosing(Errand::Package)
+        self.choosing() && self.flow.errand() == Some(Errand::Package)
     }
 
     pub(super) fn browsing(&self) -> bool {
         self.flow.browsing()
     }
 
-    pub(in crate::editor) fn writing(&self) -> Option<&Path> {
+    pub(in crate::editor) fn writing(&self) -> Option<(PathBuf, usize)> {
         match self.flow.running()? {
-            Request::Put(put) => Some(&put.path),
+            Request::Put(put) => Some((put.path.clone(), put.leash.id())),
             _ => None,
         }
     }
@@ -201,7 +201,7 @@ impl FileBar {
             Some(_) => "Not saved",
             None => "Not loaded",
         };
-        let cures = trouble.ways.iter().copied().map(Cure::File).collect();
+        let cures = trouble.ways().iter().copied().map(Cure::File).collect();
         Some(Lasting::new(
             word,
             trouble.title.clone(),
@@ -211,20 +211,22 @@ impl FileBar {
     }
 
     fn offers(&self, trouble: &Trouble) -> Vec<Command> {
-        let ways = trouble.ways.iter().copied();
+        let ways = trouble.ways().iter().copied();
         let saves = self.flow.errand().is_some_and(Errand::saves);
         ways.filter(|way| !saves || *way != Command::SaveAs)
             .collect()
     }
 
-    pub(super) fn command(
+    pub(in crate::editor) fn command(
         &mut self,
         command: Command,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.emit(FileEvent::Begin);
         let next = self.flow.begin(command);
+        if !matches!(next, Next::Nothing | Next::Choose(_)) {
+            cx.emit(FileEvent::Begin);
+        }
         self.follow(next, window, cx);
     }
 
@@ -239,13 +241,7 @@ impl FileBar {
     }
 
     fn answered(&mut self, answer: Result<(), Failure>) -> Next {
-        let mut next = self.flow.answered(answer, &self.status.path);
-        if let Next::Failed(own) = &mut next
-            && own.reason == UNLOADED
-        {
-            own.ways = SAVE_AS;
-        }
-        next
+        self.flow.answered(answer, &self.status.path)
     }
 
     pub(super) fn closing(
@@ -271,27 +267,32 @@ impl FileBar {
     fn leave(&mut self, risk: Risk, exit: Exit) -> Next {
         let rescue = self.status.rescue();
         let trouble = self.status.trouble.as_ref();
-        let blocked = trouble.filter(|trouble| trouble.ways != SAVE);
+        let blocked = trouble.filter(|trouble| trouble.recovery != Recovery::Retry);
         let risk = Risk {
             unsaved: risk.unsaved || rescue.is_some(),
             blocked: blocked.map(|at| at.reason.clone()).zip(rescue),
             ..risk
         };
-        self.flow.closing(risk, exit, &self.status.path)
+        self.flow.closing(risk, exit)
     }
 
-    pub(super) fn again(&mut self, code: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.flow.again(code);
+    pub(super) fn again(&mut self, stakes: &Stakes, window: &mut Window, cx: &mut Context<Self>) {
+        self.flow.exports.clone_from(&stakes.exports);
+        let next = self.flow.again(!stakes.code.is_empty());
         self.follow(next, window, cx);
     }
 
-    pub(in crate::editor) fn film_over(&mut self, cx: &mut Context<Self>) {
-        self.flow.film_over();
+    pub(in crate::editor) fn finished(
+        &mut self,
+        file: &std::sync::Arc<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        self.flow.finished(file);
         cx.notify();
     }
 
     pub(super) fn stay(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.flow.stay(exit, &self.status.path);
+        let next = self.flow.stay(exit);
         self.follow(next, window, cx);
     }
 
@@ -362,11 +363,6 @@ impl FileBar {
         self.cancel(window, cx);
     }
 
-    fn choose(&mut self, errand: Errand, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.flow.choose(errand);
-        self.follow(next, window, cx);
-    }
-
     pub(in crate::editor) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.flow.cancel();
         self.follow(next, window, cx);
@@ -391,7 +387,7 @@ impl FileBar {
         }
         let key = e.keystroke.key.as_str();
         match &self.flow.step {
-            Step::Choosing(_) => return false,
+            Step::Choosing => return false,
             _ if key == "escape" && (self.waiting() || self.making()) => self.cancel(window, cx),
             Step::Asking(..) => {
                 if let Some(way) = self.flow.press(key).filter(|_| !e.is_held) {
@@ -477,8 +473,12 @@ impl FileBar {
             let lost = format!("{present} does not hold your last changes. {reason}");
             lost.trim_end().to_owned()
         };
-        let film = self.flow.film.as_ref();
-        let rolls = film.map(|name| format!("{name} is not finished and would be lost."));
+        let rolls = self.flow.exports.iter().map(|path| {
+            format!(
+                "{} is not finished and would be lost.",
+                names::full(path, user_folder().as_deref())
+            )
+        });
         let mut stay = "Cancel";
         let (title, notes, agree) = match question {
             Question::Replace { put, .. } if self.flow.errand().is_none() => (
@@ -510,10 +510,11 @@ impl FileBar {
             }
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";
-                let name = film.map_or("the film", |name| name);
-                let title = format!("Close {present} and stop saving {name}?");
-                let note = "What is done so far would be lost.".into();
-                (title, vec![note], "Stop and close")
+                (
+                    format!("Close {present} and stop exporting?"),
+                    rolls.collect(),
+                    "Stop and close",
+                )
             }
             Question::Close {
                 lost: file,
@@ -534,6 +535,7 @@ impl FileBar {
                 code.then(|| CODE.into())
                     .into_iter()
                     .chain([lost("")])
+                    .chain(rolls)
                     .collect(),
                 "Lose changes",
             ),

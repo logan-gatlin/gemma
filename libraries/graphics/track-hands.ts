@@ -10,7 +10,7 @@ import type { Working } from "./model-card.ts";
 const model = modelOf({
   name: "Track Hands", what: "Finds hands with MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
   file: {
-    url: "https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b/hand_landmarker.task",
+    resume: true, url: "https://huggingface.co/litert-community/MediaPipe-HandLandmarker-Full/resolve/74806d5014cdd5bd6ce94a80a0e4e93ae4cf2f9b/hand_landmarker.task",
     size: 7819105, sha256: "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1", file: folder("models", "hand-landmarker-74806d5.task"),
   },
   async steps({ hand_detector: palm, hand_landmarks_detector: hand }) {

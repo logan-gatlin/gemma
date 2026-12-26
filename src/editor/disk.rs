@@ -42,7 +42,13 @@ pub(super) fn read<T: Send + 'static, W: FnOnce() -> T + Send + 'static>(
     executor: &gpui::BackgroundExecutor,
     work: W,
 ) -> impl Future<Output = Option<T>> + use<T, W> {
-    let timer = executor.timer(TIMEOUT);
+    timed(executor.timer(TIMEOUT), work)
+}
+
+fn timed<T: Send + 'static>(
+    timer: impl Future<Output = ()>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> impl Future<Output = Option<T>> {
     let read = Permit::take().map(|permit| {
         apart(move || {
             let _permit = permit;
@@ -51,7 +57,7 @@ pub(super) fn read<T: Send + 'static, W: FnOnce() -> T + Send + 'static>(
     });
     async move {
         use futures::future::{Either, select};
-        match select(Box::pin(read?), timer).await {
+        match select(Box::pin(read?), Box::pin(timer)).await {
             Either::Left((done, _)) => done,
             Either::Right(_) => None,
         }
@@ -79,10 +85,51 @@ pub(super) const fn pace(time: Duration) -> Duration {
     }
 }
 
-static OPEN: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
+#[derive(Default, PartialEq)]
+pub(super) struct Occupied {
+    pub open: Vec<PathBuf>,
+    pub moving: Vec<PathBuf>,
+    pub writing: Vec<(PathBuf, usize)>,
+}
 
-pub(super) fn tabs() -> MutexGuard<'static, Vec<PathBuf>> {
+static OPEN: std::sync::LazyLock<Mutex<Arc<Occupied>>> = std::sync::LazyLock::new(Default::default);
+
+pub(super) fn tabs() -> MutexGuard<'static, Arc<Occupied>> {
     OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn restore(
+    mut bar: projects::Bar,
+    asked: Option<PathBuf>,
+) -> (projects::Bar, Option<String>) {
+    use io::ErrorKind::{IsADirectory, NotFound};
+    let extra = asked.as_ref().filter(|p| !bar.open.contains(p));
+    bar.open.extend(extra.cloned());
+    let mut ids = each(bar.open.clone(), PATIENCE, Identity::of, || true).into_iter();
+    let mut seen = Vec::<(Identity, PathBuf)>::new();
+    let mut trouble = None;
+    let mut front = asked.clone().or(bar.front);
+    bar.open.retain(|path| {
+        let id = match ids.next().flatten() {
+            Some(Ok(id)) if id.stamp.is_some() || Some(path) == asked.as_ref() => id,
+            Some(Ok(_)) => return false,
+            Some(Err(e)) if matches!(e.kind(), NotFound | IsADirectory) => return false,
+            _ => {
+                trouble = Some(SILENT.to_owned());
+                return Some(path) != extra;
+            }
+        };
+        if let Some((_, first)) = seen.iter().find(|(other, _)| id.is(other)) {
+            if front.as_ref() == Some(path) {
+                front = Some(first.clone());
+            }
+            return false;
+        }
+        seen.push((id, path.clone()));
+        trouble.is_none() || Some(path) != extra
+    });
+    bar.front = front.filter(|p| bar.open.contains(p));
+    (bar, trouble)
 }
 
 struct Identity {
@@ -125,99 +172,95 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
             .is_some_and(|(a, b)| a.same_file(&b))
 }
 
-pub(super) fn opened_as(
-    path: &Path,
-    open: Vec<PathBuf>,
-    folder: Option<&Path>,
-) -> Result<Option<PathBuf>, String> {
-    let all = std::iter::once(path.to_owned()).chain(open.iter().cloned());
-    let found = each(all.collect(), PATIENCE, Identity::of, || true);
-    let mut found = found.into_iter().map(|result| result.and_then(Result::ok));
-    let own = found.next().flatten().ok_or(SILENT)?;
-    let mut same = None;
-    for (open, found) in open.into_iter().zip(found) {
-        let Some(found) = found else {
-            let name = projects::title(&open);
-            return Err(format!("The folder of {name} does not answer."));
-        };
-        if own.is(&found) {
-            same.get_or_insert(open);
-        } else if folder.is_some_and(|folder| {
-            found.entry.starts_with(folder) || found.place.starts_with(folder)
-        }) {
-            return Err("Another project in its folder is open.".into());
+impl Occupied {
+    pub fn find(
+        &self,
+        path: &Path,
+        except: Option<&Path>,
+        folder: Option<&Path>,
+        own: Option<usize>,
+    ) -> Result<Option<PathBuf>, String> {
+        let writes = self
+            .writing
+            .iter()
+            .filter_map(|(p, id)| (Some(*id) != own).then_some(p));
+        let known = self
+            .open
+            .iter()
+            .chain(&self.moving)
+            .filter(|p| Some(p.as_path()) != except);
+        let all = writes.map(|p| (p, true)).chain(known.map(|p| (p, false)));
+        let paths = std::iter::once(path.to_owned()).chain(all.clone().map(|(p, _)| p.clone()));
+        let found = each(paths.collect(), PATIENCE, Identity::of, || true);
+        let mut ids = found.into_iter().map(|id| id.and_then(Result::ok));
+        let own = ids.next().flatten().ok_or(SILENT)?;
+        let mut same = None;
+        for ((open, writing), id) in all.zip(ids) {
+            let Some(id) = id else {
+                let name = projects::title(open);
+                return Err(format!("The folder of {name} does not answer."));
+            };
+            if own.is(&id) {
+                if writing {
+                    return Err("This file is being saved.".into());
+                }
+                same.get_or_insert_with(|| open.clone());
+            } else if folder
+                .is_some_and(|dir| id.entry.starts_with(dir) || id.place.starts_with(dir))
+            {
+                return Err("Another project in its folder is open.".into());
+            }
         }
+        Ok(same)
     }
-    Ok(same)
 }
 
-pub(super) fn closed(path: &Path, except: Option<&Path>, folder: Option<&Path>) -> io::Result<()> {
+pub(super) fn closed(
+    path: &Path,
+    except: Option<&Path>,
+    folder: Option<&Path>,
+    own: Option<usize>,
+) -> io::Result<()> {
     let current = tabs().clone();
-    if current.is_empty() {
+    if current.open.is_empty() && current.writing.is_empty() && current.moving.is_empty() {
         return Ok(());
     }
-    let others = current
-        .iter()
-        .filter(|other| Some(other.as_path()) != except)
-        .cloned()
-        .collect();
-    if opened_as(path, others, folder)
+    if current
+        .find(path, except, folder, own)
         .map_err(io::Error::other)?
         .is_some()
     {
         return Err(io::Error::other("This project is open in a tab."));
     }
-    if *tabs() != current {
+    if !Arc::ptr_eq(&current, &tabs()) {
         return Err(io::Error::other("The open projects changed. Try again."));
     }
     Ok(())
 }
 
-pub(super) struct Busy(Mutex<Vec<(PathBuf, Instant)>>);
+type Look = (PathBuf, Instant, bool);
+static LOOKS: Mutex<Vec<Look>> = Mutex::new(Vec::new());
 
-pub(super) struct Held {
-    busy: &'static Busy,
-    path: PathBuf,
-    since: Instant,
-}
+struct Held(Look);
 
-impl Busy {
-    pub const fn new() -> Self {
-        Self(Mutex::new(vec![]))
+fn reserve(path: &Path, preview: bool) -> Option<Held> {
+    let mut all = LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut same = all.iter().filter(|(_, _, kind)| *kind == preview);
+    if preview && same.clone().count() >= LIMIT / 2
+        || same.any(|(p, t, _)| p == path && (preview || t.elapsed() >= PATIENCE))
+    {
+        return None;
     }
-
-    fn paths(&self) -> MutexGuard<'_, Vec<(PathBuf, Instant)>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn hold(&'static self, path: &Path) -> Held {
-        let since = Instant::now();
-        self.paths().push((path.to_owned(), since));
-        Held {
-            busy: self,
-            path: path.to_owned(),
-            since,
-        }
-    }
-
-    pub fn room(&self) -> bool {
-        self.paths().len() < LIMIT / 2
-    }
-
-    pub fn free(&self, path: &Path, patience: Duration) -> bool {
-        let paths = self.paths();
-        !paths
-            .iter()
-            .any(|(other, since)| other == path && since.elapsed() >= patience)
-    }
+    let look = (path.to_owned(), Instant::now(), preview);
+    all.push(look.clone());
+    Some(Held(look))
 }
 
 impl Drop for Held {
     fn drop(&mut self) {
-        let mut paths = self.busy.paths();
-        let own = |(path, since): &(PathBuf, Instant)| *path == self.path && *since == self.since;
-        if let Some(at) = paths.iter().position(own) {
-            paths.swap_remove(at);
+        let mut all = LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = all.iter().position(|look| *look == self.0) {
+            all.swap_remove(at);
         }
     }
 }
@@ -311,7 +354,19 @@ pub(super) fn apart<T: Send + 'static>(
     }
 }
 
-static LOOKS: Busy = Busy::new();
+pub(super) async fn single<T: Send + 'static>(
+    timer: impl Future<Output = ()>,
+    path: PathBuf,
+    preview: bool,
+    work: impl FnOnce(&Path) -> T + Send + 'static,
+) -> Option<T> {
+    let held = reserve(&path, preview)?;
+    timed(timer, move || {
+        let _held = held;
+        work(&path)
+    })
+    .await
+}
 
 pub(super) fn each<R: Send + 'static>(
     items: Vec<PathBuf>,
@@ -332,13 +387,8 @@ pub(super) fn each<R: Send + 'static>(
         drop(thread.spawn(move || {
             let _permit = permit;
             let mut rest = items[from..].iter();
-            let _ = rest.try_for_each(|item| {
-                let free = LOOKS.free(item, PATIENCE);
-                tell.send(free.then(|| {
-                    let _held = LOOKS.hold(item);
-                    work(item)
-                }))
-            });
+            let _ =
+                rest.try_for_each(|item| tell.send(reserve(item, false).map(|_held| work(item))));
         }));
         while done.len() < count {
             let result = told.recv_timeout(patience).ok();
@@ -355,16 +405,6 @@ pub(super) fn each<R: Send + 'static>(
     }
     done.resize_with(count, || None);
     done
-}
-
-pub(super) fn is_folder(path: &Path) -> bool {
-    let known = each(
-        vec![path.to_owned()],
-        PATIENCE,
-        |path| path.is_dir(),
-        || true,
-    );
-    known == [Some(true)]
 }
 
 pub fn plain(error: io::Error) -> io::Error {
@@ -519,13 +559,25 @@ mod tests {
         fs::write(&a, "a").unwrap();
         fs::hard_link(&a, &b).unwrap();
         std::os::unix::fs::symlink(&b, &link).unwrap();
-        let check = |folder| opened_as(&link, vec![a.clone()], folder);
+        let mut tabs = Occupied::default();
+        tabs.open.push(a.clone());
+        let check = |folder| tabs.find(&link, None, folder, None);
         assert_eq!(check(None), Ok(Some(a.clone())));
+        let (bar, _) = restore(
+            projects::Bar {
+                open: vec![a.clone(), b.clone(), link.clone()],
+                front: Some(link.clone()),
+            },
+            None,
+        );
+        assert_eq!(bar.open, std::slice::from_ref(&a));
+        assert_eq!(bar.front, Some(a.clone()));
         fs::remove_file(&b).unwrap();
         fs::write(&b, "b").unwrap();
         assert_eq!(check(None), Ok(None));
         assert!(check(Some(&root)).is_err());
-        assert!(opened_as(&link, vec![root.join("gone/project.json")], None).is_err());
+        tabs.open.push(root.join("gone/project.json"));
+        assert!(tabs.find(&link, None, None, None).is_err());
     }
 
     #[test]
@@ -543,7 +595,7 @@ mod tests {
         let done = each(own, Duration::from_millis(500), work, || true);
         assert_eq!(done, [Some(true), None, Some(false), Some(false)]);
         let own = items(["b", "c"]).to_vec();
-        until(|| !LOOKS.free(&own[0], PATIENCE));
+        until(|| reserve(&own[0], false).is_none());
         let begun = Instant::now();
         let done = each(own, Duration::from_secs(9), |_| (), || true);
         assert_eq!(done, [None, Some(())]);

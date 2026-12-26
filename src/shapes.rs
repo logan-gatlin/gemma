@@ -253,8 +253,38 @@ pub struct Words {
     pub outputs: std::collections::BTreeMap<String, String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileRole {
+    File,
+    Folder,
+    Target,
+    Model,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FileSlot {
+    pub key: String,
+    pub at: String,
+    pub role: FileRole,
+    pub fed: bool,
+    pub endings: Vec<String>,
+}
+
+impl FileSlot {
+    pub fn accepts(&self, path: &std::path::Path) -> bool {
+        let ending = path.extension().and_then(|ext| ext.to_str());
+        self.role != FileRole::Folder
+            && (self.endings.is_empty()
+                || ending
+                    .is_some_and(|ext| self.endings.iter().any(|e| e.eq_ignore_ascii_case(ext))))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Interface {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<FileSlot>,
     #[serde(skip)]
     pub kept: Ports,
     #[serde(skip)]

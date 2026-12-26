@@ -1,4 +1,4 @@
-use super::{Kind, Shared, State, absent, line, part_and_device, slow, taken, unlike};
+use super::{Kind, LOOK, Shared, State, absent, line, part_and_device, slow, taken, unlike};
 use serde_json::{Value, json};
 use serialport::{ErrorKind, SerialPort, SerialPortType, available_ports};
 use std::{
@@ -11,7 +11,6 @@ use std::{
 
 pub const LINE: &str = "Line at ";
 const WIRE: &str = "serial:";
-const LOOK: Duration = Duration::from_secs(1);
 const TURN: Duration = Duration::from_millis(4);
 const WAIT: Duration = Duration::from_millis(1);
 const TALKING: Duration = Duration::from_millis(100);
@@ -188,46 +187,33 @@ fn connect(name: &str, path: Option<&String>, speeds: &BTreeSet<u32>) -> Result<
 pub fn serve(shared: Arc<Shared>) {
     let mut lines: BTreeMap<String, Line> = BTreeMap::new();
     let mut looked: Option<Instant> = None;
-    let trouble = |name: &str, words: Option<String>| {
-        shared.trouble(Kind::Serial, name, words.clone());
-        shared.trouble(Kind::SerialOut, name, words);
-    };
-    let mut busy = false;
-    while let Some(need) = shared.needed(Kind::Serial, busy, TURN) {
-        busy = !need.nothing();
+    let open =
+        |name: &str, line: &Line, value| shared.state().set(&address(name, line.speed), value);
+    let close = |name: &str, line: &Line| open(name, line, None);
+    for need in shared.requests(Kind::Serial, TURN) {
         let (wanted, mut words) = {
             let state = shared.state();
             let goals = state.goals().filter(|(part, ..)| part.starts_with(LINE));
             let words = goals.map(|(_, goal, value)| (goal.to_owned(), value.clone()));
             (wanted(&state), words.collect::<BTreeMap<_, _>>())
         };
-        let open = |name: &str, speed, open: bool| {
-            let open = open.then(|| json!(true));
-            shared.state().set(&address(name, speed), open);
-        };
-        lines.retain(|name, line| {
-            let stays = wanted.get(name) == Some(&BTreeSet::from([line.speed]));
-            if !stays {
-                open(name, line.speed, false);
-            }
-            stays
-        });
-        let missing = wanted.iter().filter(|(name, _)| !lines.contains_key(*name));
-        let missing: Vec<_> = missing.collect();
+        let valid =
+            |name: &str, line: &Line| wanted.get(name) == Some(&BTreeSet::from([line.speed]));
+        let missing = need.missing(&mut lines, valid, close);
         if missing.is_empty() {
             looked = None;
         } else if looked.is_none_or(|looked| looked.elapsed() > LOOK) {
             looked = Some(Instant::now());
             let found = names();
-            for (name, speeds) in missing {
-                let path = found.get(name).or(name.starts_with('/').then_some(name));
-                match connect(name, path, speeds) {
-                    Ok(line) => {
-                        open(name, line.speed, true);
-                        lines.insert(name.clone(), line);
-                        trouble(name, None);
-                    }
-                    Err(words) => trouble(name, Some(words)),
+            for name in missing {
+                let Some(speeds) = wanted.get(&name) else {
+                    continue;
+                };
+                let path = found.get(&name).or(name.starts_with('/').then_some(&name));
+                let line = connect(&name, path, speeds);
+                if let Some(line) = shared.opened(Kind::Serial, &name, line) {
+                    open(&name, &line, Some(json!(true)));
+                    lines.insert(name, line);
                 }
             }
         }
@@ -254,8 +240,8 @@ pub fn serve(shared: Arc<Shared>) {
                     true
                 }
                 Err(_) => {
-                    open(name, line.speed, false);
-                    trouble(name, absent(name));
+                    close(name, line);
+                    shared.trouble(Kind::Serial, name, absent(name));
                     false
                 }
             }

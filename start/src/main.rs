@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
 
 use gemma_shared::system;
-use gemma_start::{LIBRARY, PROGRAM, PROJECT, SHOWS, Show, say};
+use gemma_start::{LIBRARY, PROGRAM, PROJECT, SHOWS, Show, fault};
 use std::{
     env,
     fs::File,
@@ -22,6 +22,9 @@ fn play(show: &Show, file: &File) -> io::Result<io::Error> {
     let mut gemma = Command::new(place.join(PROGRAM));
     gemma.arg("play").arg(place.join(PROJECT).join(&show.name));
     gemma.env("GEMMA_LIBRARY", place.join(LIBRARY));
+    if place.join("reads").is_file() {
+        gemma.env("GEMMA_READS", place.join("reads"));
+    }
     gemma.env("GEMMA_SAVES", own.parent().unwrap_or(&own));
     gemma.env("BUN_RUNTIME_TRANSPILER_CACHE_PATH", cache.join("bun"));
     Ok(run(gemma))
@@ -51,6 +54,6 @@ fn main() {
     } else {
         error.to_string()
     };
-    say(&name, &format!("{name} cannot start. {reason}"));
+    fault(&format!("{name} cannot start. {reason}"));
     exit(1);
 }

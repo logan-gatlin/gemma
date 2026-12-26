@@ -1,5 +1,5 @@
 use super::{
-    cover::{Folders, GROUND, NamePlace, Plan, Stack},
+    cover::{Folders, GROUND, Stack},
     poster::{Entry, Poster, Sheet, Spot, margin, seated},
     *,
 };
@@ -9,13 +9,13 @@ use crate::editor::{
     projects::{self, Project},
     tabs,
     view::{
-        lettering::{FALL, Name, RISE},
+        lettering::{Name, RISE},
         look::{Face, Look},
         palette::{CREAM, ORANGE},
         pictures::{self, Likeness, Pictures, likeness},
         wall::{self, Escape, Scroll, Way, arriving},
     },
-    ways::{Ground, Line},
+    ways::Ground,
 };
 use gpui::{App, ContentMask, EntityId, Focusable, SharedString};
 use gpui_component::input::InputEvent;
@@ -65,16 +65,10 @@ pub(in crate::editor::view) struct NameSeat {
 #[derive(Default)]
 pub(in crate::editor) struct Scene {
     pub rests: bool,
-    pub away: bool,
     pub sheet: f32,
-    pub slid: f32,
     pub stack: Stack,
-    pub name: Option<NamePlace>,
-    pub line: f32,
-    pub shifts: HashMap<PathBuf, f32>,
-    pub flown: Vec<PathBuf>,
     pub open: HashMap<PathBuf, bool>,
-    pub clear: bool,
+    pub fold: Option<Rc<Fold>>,
 }
 
 struct Stir {
@@ -121,7 +115,7 @@ pub(in crate::editor) struct Gallery {
     laid: Option<(gpui::Size<Pixels>, f32, usize)>,
     stir: Option<Stir>,
     scroll: Scroll,
-    pictures: Pictures<usize>,
+    pictures: Pictures<(usize, PathBuf)>,
     rooms: HashMap<PathBuf, (u32, u32)>,
     visit: usize,
     looking: Option<Task<()>>,
@@ -133,7 +127,6 @@ pub(in crate::editor) struct Gallery {
     folders: Option<Rc<Folders>>,
     seat: Gap,
     pub(in crate::editor) scene: Scene,
-    pub(in crate::editor::view) lent: Option<f32>,
 }
 
 impl EventEmitter<GalleryEvent> for Gallery {}
@@ -148,7 +141,7 @@ impl Sight {
     fn of(open: Option<&Path>, whole: bool) -> Self {
         let (found, cut) = projects::find(open, &crate::editor::project_root(), whole);
         let ratio = |project: &Project| {
-            let (wide, high) = extent(&project.path)?;
+            let (wide, high) = extent(&project.real)?;
             Some((project.path.clone(), wide as f32 / high.max(1) as f32))
         };
         Self {
@@ -159,7 +152,12 @@ impl Sight {
     }
 }
 
-fn load(project: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+fn load(
+    _: &Path,
+    (_, project): &(usize, PathBuf),
+    faces: &Faces,
+    room: (u32, u32),
+) -> Option<Likeness> {
     let mut found = likeness(preview(project), || contents(project), faces, room, 1.)?;
     if let Likeness::Picture(picture) = &mut found {
         picture.lessen();
@@ -176,14 +174,18 @@ struct Drawn {
     clear: f32,
     ring: bool,
     open: Option<bool>,
+    taken: bool,
 }
 
-fn ear(picture: Bounds<Pixels>) -> gpui::PaintQuad {
+pub(super) fn ear(picture: Bounds<Pixels>, scale: f32) -> gpui::PaintQuad {
     let [wide, high] = [picture.size.width, picture.size.height].map(f32::from);
-    let [wide, high] = [(wide * 0.3).clamp(24., 72.), (high * 0.07).clamp(6., 10.)];
+    let [wide, high] = [
+        (wide * 0.3).clamp(24. * scale, 72. * scale),
+        (high * 0.07).clamp(6. * scale, 10. * scale),
+    ];
     let area = Bounds::new(
         picture.origin + pos(high, -high),
-        size(px(wide), px(high + 4.)),
+        size(px(wide), px(high + 4. * scale)),
     );
     fill(area, rgb(GROUND)).corner_radii(gpui::Corners {
         top_left: px(high * 0.6),
@@ -198,9 +200,12 @@ impl Drawn {
             if let Some((patch, tint)) = self.look.patch.zip(self.tint) {
                 window.paint_quad(fill(patch, rgb(tint)).corner_radii(px(self.round)));
             }
+            if self.taken {
+                return self.look.write(rgb(INK).into(), window, cx);
+            }
             let picture = self.look.picture;
             if self.open.is_some() {
-                window.paint_quad(ear(picture));
+                window.paint_quad(ear(picture, 1.));
             }
             if self.clear < 1. {
                 Face::Coming.paint(picture, window, cx);
@@ -274,7 +279,6 @@ impl Gallery {
             folders: None,
             seat: Gap::default(),
             scene: Scene::default(),
-            lent: None,
         }
     }
 
@@ -477,38 +481,18 @@ impl Gallery {
         self.folders.clone()
     }
 
-    pub(in crate::editor) fn ground(&self, files: bool) -> Option<Ground> {
+    pub(in crate::editor) fn ground(&self) -> Option<Ground> {
         let plan = self.folders.as_ref()?.plan;
-        let level = |spot: &Spot| self.level() + f32::from(spot.cell.top());
-        let high = f32::from(plan.view.height);
-        let tops = self.paths.iter().zip(&self.poster.spots);
-        let tops = tops.filter(|(_, spot)| (-high..2. * high).contains(&level(spot)));
-        Some(Ground {
-            plan,
-            seats: self.seats(&plan, files),
-            bare: self.bare,
-            headed: files || !self.bare,
-            tops: tops
-                .map(|(path, spot)| (path.clone(), level(spot)))
-                .collect(),
-        })
-    }
-
-    fn seats(&self, plan: &Plan, files: bool) -> [f32; 3] {
-        let [file, new, cover] = if self.bare {
+        let seats = if self.bare {
             plan.tops()
         } else {
             plan.seats(BAR + self.whole)
         };
-        if files {
-            [file, plan.sunk(), plan.sunk()]
-        } else {
-            [file, new, cover]
-        }
-    }
-
-    pub(in crate::editor) fn parts(&self) -> bool {
-        self.bare && self.lent.is_some()
+        Some(Ground {
+            seats,
+            bare: self.bare,
+            headed: !self.bare,
+        })
     }
 
     pub(super) fn berth(&self) -> Option<Berth> {
@@ -517,25 +501,7 @@ impl Gallery {
         Some(Berth {
             edge: self.scene.stack.edges[0],
             tab: Some([tab.from, tab.till]),
-            light: !self.bare,
         })
-    }
-
-    pub(in crate::editor::view) fn front(&self) -> Option<gpui::Canvas<()>> {
-        let folders = self.folders.clone().filter(|_| self.lent.is_some())?;
-        let (stack, plan) = (self.scene.stack, folders.plan);
-        let sunk = stack.edges[2] - plan.tops()[2];
-        let name = self.bare.then(|| NamePlace {
-            at: plan.name().at + pos(0., sunk),
-            ..plan.name()
-        });
-        let paint = move |_, (), window: &mut Window, cx: &mut App| {
-            folders.paint(1..3, &stack, window, cx);
-            if let Some(name) = name {
-                folders.paint_name(name, 0., window);
-            }
-        };
-        Some(canvas(|_, _, _| (), paint).absolute().inset_0())
     }
 
     fn level(&self) -> f32 {
@@ -634,12 +600,9 @@ impl Gallery {
         let scene = &self.scene;
         let room = Bounds::from_corners(pos(-60., BAR - 60.), pos(f32::MAX, scene.stack.page));
         let spots = self.paths.iter().zip(&self.poster.spots);
-        let there = spots.filter(|(path, _)| !scene.clear && !scene.flown.contains(path));
-        let climb = self.lent.unwrap_or(0.);
-        let stands = there.map(move |(path, spot)| {
+        let stands = spots.map(move |(path, spot)| {
             let mut stand = self.stand(path, spot, now);
-            let shift = scene.shifts.get(path).copied().unwrap_or(0.);
-            stand.cell.origin.y += px(scene.sheet + shift + climb);
+            stand.cell.origin.y += px(scene.sheet);
             (path, spot, stand)
         });
         stands.filter(move |(_, spot, stand)| {
@@ -664,17 +627,21 @@ impl Gallery {
             let step = STEPS.into_iter().find(|step| *step >= wide * 0.98);
             let wide = step.unwrap_or(STEPS[3]);
             let extent = (wide as u32, (wide / ratio).round().max(1.) as u32);
+            let source = self.known(path).map_or(path, |p| &p.real).clone();
             let known = self.rooms.entry(path.clone()).or_insert(extent);
             if known.0 < extent.0 || known.0 * extent.1 != known.1 * extent.0 {
                 *known = extent;
             }
-            wanted.push((path.clone(), self.visit, *known));
+            wanted.push((path.clone(), (self.visit, source), *known));
         }
         self.pictures
             .develop(&wanted, faces, load, Self::arrived, cx);
     }
 
-    fn arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<usize> {
+    fn arrived<'a>(
+        this: &'a mut Self,
+        cx: &mut Context<Self>,
+    ) -> &'a mut Pictures<(usize, PathBuf)> {
         cx.notify();
         &mut this.pictures
     }
@@ -699,55 +666,12 @@ impl Gallery {
         self.paths.iter().position(|own| own == path)
     }
 
-    pub(in crate::editor) fn line(&mut self, path: &Path) -> Option<(PathBuf, Line)> {
-        let path = self.own(path)?.clone();
-        let at = self.place(&path)?;
-        let now = Instant::now();
-        let reveal = self.reveal(at);
-        if (reveal - self.scroll.at(now)).abs() > 1. {
-            self.scroll.rest(reveal);
-        }
-        let spot = &self.poster.spots[at];
-        let wide = f32::from(self.view().width);
-        let level = self.level();
-        let pad = (margin(wide) * 0.35).min(14.);
-        let lit = self.lit() == Some(Mark::Project(path.clone()));
-        let line = Line {
-            cut: level + self.poster.cuts[spot.row],
-            slot: [
-                f32::from(spot.cell.left()) - pad,
-                f32::from(spot.cell.size.width) + 2. * pad,
-            ],
-            look: self.stand(&path, spot, now).look(&spot.look(lit, wide)),
-        };
-        Some((path, line))
-    }
-
-    pub(in crate::editor) fn folder_look(
-        &self,
-        which: usize,
-        path: &Path,
-        files: bool,
-        window: &Window,
-    ) -> Option<Look> {
-        let plan = self.folders.as_ref()?.plan;
-        let tab = plan.tabs[which];
-        let edge = self.seats(&plan, files)[which];
-        let row = Name::of(&projects::title(path), None, window)
-            .set(f32::MAX, 1, window)
-            .pop()?;
-        let words = row
-            .into_iter()
-            .map(|(word, _)| (word, Pos::default(), plan.word));
-        let look = Look {
-            picture: Bounds::default(),
-            said: words.collect(),
-            patch: None,
-            till: 0.,
-        };
-        let line = edge - plan.tall * 0.47 + (RISE - FALL) / 2. * plan.word;
-        let wide = f32::from(plan.view.width);
-        Some(look.in_folder([tab.from, tab.till], line, plan.word, wide))
+    pub(in crate::editor) fn picture(&self, path: &Path) -> Option<Bounds<Pixels>> {
+        let path = self.own(path)?;
+        let spot = &self.poster.spots[self.place(path)?];
+        let picture = self.stand(path, spot, Instant::now()).own(spot.picture);
+        let room = Bounds::new(Pos::default(), self.view());
+        room.intersects(&picture).then_some(picture)
     }
 
     pub(in crate::editor) fn begin_anew(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -967,9 +891,7 @@ impl Gallery {
         let field = field
             .absolute()
             .left(seat.left())
-            .top(px(
-                (BAR - f32::from(seat.size.height)) / 2. + self.scene.slid
-            ))
+            .top(px((BAR - f32::from(seat.size.height)) / 2.))
             .w(seat.size.width)
             .h(seat.size.height)
             .rounded(px(7.))
@@ -1004,7 +926,9 @@ impl Gallery {
                 look.patch = None;
             }
             let known = self.pictures.get(path);
-            let clear = known.map_or(1., |(_, since)| {
+            let fresh_picture =
+                known.filter(|(face, _)| face.is_some() && !scene.open.contains_key(path));
+            let clear = fresh_picture.map_or(1., |(_, since)| {
                 Slide::new(0., 1., motion::span(QUICK), since).at(now)
             });
             let fresh = stir.filter(|stir| !stir.from.contains_key(path));
@@ -1017,6 +941,7 @@ impl Gallery {
                 clear,
                 ring: marked && self.chosen,
                 open: scene.open.get(path).copied(),
+                taken: scene.fold.as_ref().is_some_and(|fold| fold.takes(path)),
             });
         }
         drawn
@@ -1026,9 +951,8 @@ impl Gallery {
         let folders = self.folders.clone();
         let cells = self.drawn(now, renamed);
         let scene = &self.scene;
-        let (stack, name, line) = (scene.stack, scene.name, scene.line);
-        let (away, sheet, view) = (scene.away, scene.sheet, self.view());
-        let lent = self.lent;
+        let (stack, sheet, view) = (scene.stack, scene.sheet, self.view());
+        let taken = scene.fold.as_ref().and_then(|fold| fold.index());
         let chosen = self.risen().filter(|_| self.chosen);
         let none = (self.paths.is_empty() && !self.query.is_empty()).then(|| {
             let edge = margin(view.width.into());
@@ -1045,11 +969,7 @@ impl Gallery {
                 Bounds::from_corners(pos(0., sheet.min(0.)), point(view.width, px(stack.page)));
             if stack.page > 0. {
                 window.paint_quad(fill(page, rgb(CREAM)));
-                let mut bounds = page;
-                if let Some(climb) = lent {
-                    bounds.size.height = px((stack.edges[0] + climb).max(0.)).min(page.size.height);
-                }
-                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                window.with_content_mask(Some(ContentMask { bounds: page }), |window| {
                     for cell in &cells {
                         cell.paint(window, cx);
                     }
@@ -1059,22 +979,12 @@ impl Gallery {
                         word.paint(at, NONE, rgb(INK).into(), window, cx);
                     }
                 });
-                if lent.is_none() {
-                    folders.soft(&stack, window);
+            }
+            if taken.is_none() {
+                folders.paint(0..3, &stack, window, cx);
+                if let Some(which) = chosen {
+                    folders.underline(which, &stack, window);
                 }
-            }
-            if away {
-                return;
-            }
-            if lent.is_some() {
-                return;
-            }
-            folders.paint(0..3, &stack, window, cx);
-            if let Some(which) = chosen {
-                folders.underline(which, &stack, window);
-            }
-            if let Some(name) = name {
-                folders.paint_name(name, line, window);
             }
         };
         canvas(|_, _, _| (), paint)

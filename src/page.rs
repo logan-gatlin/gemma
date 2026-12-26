@@ -1,6 +1,6 @@
 use crate::{
     editor::{self, amount, blank},
-    export::{Setting, Trouble, closed, plainly, read_frame, taken},
+    export::{Selection, Setting, Trouble, closed, plainly, read_frame, select, taken},
     glsl::{Noted, words},
     saving::Failure,
 };
@@ -367,43 +367,46 @@ fn scene(
     let Subject {
         name,
         root,
-        mut graph,
+        graph,
         from,
         view,
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
-    for node in &graph.nodes {
-        let _ = project.equip(&mut engine, &node.kind);
-    }
-    let from = match from {
-        Some(from) => Some(from),
-        None => {
-            let known = graph.nodes.iter();
-            let known = known.filter(|node| engine.metadata(&node.kind).is_some());
-            let known = known.map(|node| node.id.clone()).collect();
-            let whole = graph.clone().only(&known);
-            let (interfaces, _) = engine.recorded(&whole)?;
-            let kind = |kind: &str| engine.metadata(kind);
-            let hangs = |own: &str| kind(own).is_some_and(|kind| kind.window.is_some());
-            picture(&whole, &interfaces, hangs)?
+    let pick = |engine: &mut Engine, graph: &Graph| {
+        if let Some(from) = from {
+            return Ok(from);
         }
+        let known = graph
+            .nodes
+            .iter()
+            .filter(|node| engine.metadata(&node.kind).is_some());
+        let whole = graph
+            .clone()
+            .only(&known.map(|node| node.id.clone()).collect());
+        let (interfaces, _) = engine.recorded(&whole)?;
+        let hangs = |kind: &str| {
+            engine
+                .metadata(kind)
+                .is_some_and(|kind| kind.window.is_some())
+        };
+        picture(&whole, &interfaces, hangs)?.ok_or_else(|| BARE.into())
     };
-    let mut from = from.ok_or(BARE)?;
-    graph = engine.settled(graph);
-    let drives = |node: &gemma::Node| engine.metadata(&node.kind).is_some_and(|kind| kind.drives);
-    let tells = |node: &gemma::Node| {
+    let tells = |node: &gemma::Node, kind: &gemma::Metadata| {
         let own = || fs::read_to_string(project.nodes.get(&node.kind)?).ok();
-        node.kind == TELLS || drives(node) && own().is_some_and(|text| text.contains(TOLD))
+        node.kind == TELLS || kind.drives && own().is_some_and(|text| text.contains(TOLD))
     };
-    let telling = graph.nodes.iter().filter(|node| tells(node));
-    let needed = graph.feeding(telling.map(|node| &*node.id).chain([&*from.node]))?;
+    let Selection {
+        graph: selected,
+        mut from,
+        needed,
+    } = select(&project, &mut engine, &graph, pick, tells)?;
     let mut notes = vec![];
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
         let silent = kind.is_some_and(|kind| kind.speaker);
-        let bare = kind.is_some_and(|kind| !kind.downloads.is_empty()) && needed.contains(&node.id);
-        let far = drives(node) && !needed.contains(&node.id);
+        let bare = kind.is_some_and(|kind| kind.downloads) && needed.contains(&node.id);
+        let far = kind.is_some_and(|kind| kind.drives) && !needed.contains(&node.id);
         let why = match (silent, bare, far) {
             (true, _, _) => "A web page can't play sounds yet.",
             (_, true, _) => "A web page can't use its downloaded models yet.",
@@ -416,10 +419,9 @@ fn scene(
             text: format!("{title}: {why}"),
         });
     }
-    graph = graph.only(&needed);
+    let graph = selected;
     let mut kinds = IndexMap::new();
     for node in &graph.nodes {
-        project.equip(&mut engine, &node.kind)?;
         if needed.contains(&node.id) {
             let file = project.nodes[&node.kind].real()?;
             kinds.insert(node.kind.clone(), files.insert_full(file).0);

@@ -812,6 +812,7 @@ mod tests {
         let saved = Workspace::capture(
             &doc.graph,
             &library.entries,
+            doc.live.interfaces(),
             &Default::default(),
             Layout::default(),
         );
@@ -1065,6 +1066,7 @@ mod tests {
         let captured = Workspace::capture(
             &doc.graph,
             &library.entries,
+            doc.live.interfaces(),
             &Default::default(),
             Layout::default(),
         );
@@ -1124,6 +1126,7 @@ mod tests {
         let captured = Workspace::capture(
             &doc.graph,
             &lib.entries,
+            doc.live.interfaces(),
             &Default::default(),
             Layout::default(),
         );
@@ -1305,6 +1308,7 @@ mod tests {
         let saved = Workspace::capture(
             &doc.graph,
             &lib.entries,
+            doc.live.interfaces(),
             &Default::default(),
             Layout::default(),
         );

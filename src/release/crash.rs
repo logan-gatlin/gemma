@@ -18,7 +18,7 @@ static OPEN: Mutex<Option<Mark>> = Mutex::new(None);
 
 struct Mark {
     place: PathBuf,
-    _held: File,
+    held: File,
 }
 
 impl Mark {
@@ -29,7 +29,7 @@ impl Mark {
         held.lock_shared()?;
         let place = folder.join(name);
         fs::rename(fresh, &place)?;
-        Ok(Self { place, _held: held })
+        Ok(Self { place, held })
     }
 
     fn end(self) {
@@ -71,6 +71,17 @@ pub fn begin() {
     if let Some(folder) = folder().filter(|_| Home::here().is_some()) {
         forget();
         *OPEN.lock().unwrap() = Mark::new(&folder, &own(), process::id()).ok();
+    }
+}
+
+pub fn fault(text: &str) {
+    use io::Write as _;
+    let open = OPEN.lock().unwrap();
+    if let Some(mark) = open.as_ref() {
+        eprintln!("{text}");
+        let _ = writeln!(&mark.held, "{text}");
+    } else {
+        gemma_start::fault(text);
     }
 }
 
@@ -131,7 +142,7 @@ fn only_what_ended_without_a_word_has_crashed() {
     let [first, second, third] = [1, 2, 3].map(open);
     first.end();
     assert_eq!(crashed(), 0);
-    second._held.unlock().unwrap();
+    second.held.unlock().unwrap();
     assert_eq!(crashed(), 1);
     third.end();
     assert_eq!(crashed(), 1);

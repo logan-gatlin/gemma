@@ -406,14 +406,6 @@ pub fn remove() -> Removal {
     }
 }
 
-pub fn part() -> i32 {
-    let removal = remove();
-    let done = matches!(removal, Removal::Done);
-    let [head, note] = removal.said();
-    gemma_start::say("Gemma", &format!("{head}. {note}"));
-    i32::from(!done)
-}
-
 fn gone(done: io::Result<()>) -> io::Result<()> {
     done.or_else(|error| match error.kind() {
         io::ErrorKind::NotFound => Ok(()),

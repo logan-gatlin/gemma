@@ -135,6 +135,6 @@ pub fn missing() -> Vec<Note> {
 pub fn explain(error: &dyn fmt::Display) {
     let undrawn = matches!(driver(), Driver::Missing).then(|| missing().swap_remove(0));
     let undrawn = undrawn.map(|note| note.to_string());
-    let trouble = undrawn.unwrap_or_else(|| format!("Gemma cannot open its window. {error}"));
-    gemma_start::say("Gemma", &trouble);
+    let trouble = undrawn.unwrap_or_else(|| "Gemma cannot open its window.".into());
+    super::crash::fault(&format!("{trouble} {error}"));
 }

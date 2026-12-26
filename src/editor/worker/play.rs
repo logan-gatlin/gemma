@@ -11,7 +11,6 @@ use crate::editor::{
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
-use gemma_shared::Real as _;
 use std::{error::Error, fs::File, path::PathBuf, sync::mpsc, thread, time::Instant};
 
 pub struct Act {
@@ -37,11 +36,10 @@ pub fn say_webcams(live: &mut LiveGraph) {
 
 impl Act {
     fn read(file: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let workspace = Workspace::read(&file)?;
-        let file = file.real()?;
+        let (file, paths, workspace) = Workspace::project(file)?;
         Ok(Self {
             name: title(&file),
-            paths: Paths::of(&file, workspace.project.as_deref()),
+            paths,
             text: workspace.text(),
             panel: workspace.layout.panel,
             stage: gemma_shared::perform(),
@@ -58,7 +56,12 @@ impl Show {
             workspace,
             warning,
             ..
-        } = open(&act.paths, &Revision::scene(act.text), None, |_| {})?;
+        } = open(
+            &act.paths,
+            Revision::scene(act.text).parse().clone(),
+            None,
+            |_| {},
+        )?;
         workspace?;
         for trouble in [warning, packages].into_iter().flatten() {
             eprintln!("gemma play: {trouble}");
@@ -115,8 +118,10 @@ pub struct Ended {
 }
 
 pub fn told(name: &str, error: &str) -> Option<[String; 2]> {
-    println!("{error}");
-    gemma_start::shows().then(|| [name, error].map(str::to_owned))
+    use std::io::IsTerminal as _;
+    gemma_start::fault(error);
+    (!std::io::stderr().is_terminal() && !std::io::stdout().is_terminal())
+        .then(|| [name, error].map(str::to_owned))
 }
 
 pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
@@ -128,10 +133,7 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
         });
     };
     remember();
-    let mut file = PathBuf::from(file);
-    if file.is_dir() {
-        file.push("workspace.json");
-    }
+    let file = PathBuf::from(file);
     let name = title(&file);
     let act = Act::read(file).map_err(|error| (2, error.to_string()));
     let ended = match act {

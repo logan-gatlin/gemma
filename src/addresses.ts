@@ -1,7 +1,8 @@
+import { cached, digest } from "../libraries/core/transfer.ts";
 import { fileFault } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
-import type { Doer, Errand, Fault, Given, Mode, Office, Outside, RanAt, Receipt, Reply, Schemes, Shown, Spot, Thread, Told, Trail, Values } from "./types.ts";
+import type { Doer, Errand, Fault, Given, Mode, Office, Outside, Plan, RanAt, Receipt, Reply, Schemes, Shown, Spot, Thread, Told, Trail, Values } from "./types.ts";
 
 type News = readonly [control: string, value: unknown, trouble?: string | null];
 interface Shape { readonly buttons?: readonly { readonly pressed: boolean }[]; readonly down?: boolean; readonly wheel?: number }
@@ -15,7 +16,7 @@ interface Claims { readonly holders: Map<string, { readonly spot: Spot; readonly
 interface Ahead extends Claims { readonly by: object | null; readonly acts: { readonly stamp: string; readonly piece: Piece }[] }
 interface Goal extends Source, Claims { readonly key: string; readonly users: Map<string, number>; waits: (readonly [order: number, size: number])[]; ahead?: Ahead; stamp?: string; disk?: string; fault: string | null; lit?: boolean; open?: boolean; down?: boolean }
 interface Loaded { readonly status?: number; readonly large?: number; readonly bytes?: Uint8Array | null; readonly tags?: Record<string, string> }
-interface Fetched { readonly path?: string; readonly size?: number | null; readonly refused?: boolean; readonly status?: number; readonly trouble?: Fault & { readonly code?: string } }
+type Fetched = Told | { readonly size: number | null; readonly refused: boolean };
 interface Load extends ReturnType<Schemes["origin"]> { size?: number | null; refused?: boolean; readonly ids: Map<string, number>; waits: { readonly id: string; readonly asks: boolean; answer(told: Told): void }[] }
 type Done =
   | readonly ["written", key: string, order: number, stamp: string, trouble: Fault | null, broken: boolean] | readonly ["loaded", address: string, answer: Loaded] | readonly ["line", ...News] | readonly ["fetched", address: string, answer: Fetched];
@@ -28,20 +29,19 @@ export default (api: Surroundings) => {
   "use strict";
   const { schemes, clocks: { wall }, disk, office, watch, again, note, place, see, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
-  const { existsSync, promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
-  const { dirname } = process.getBuiltinModule("node:path");
+  const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
+  const { basename, dirname } = process.getBuiltinModule("node:path");
   const ROUND = 1000, SETTLED = 100, RESTLESS = 2000, GLANCE = 20, BATCH = 64, HELD = 3000, PATIENCE = 500, SOON = 5000, LATER = 600_000, LARGE = 1e7, MOST = 64e6, MOVED = "moved";
   const SCREEN = "screen:", CAMERA = "camera:", NONE: readonly unknown[] = Object.freeze([]);
 
   const seen = new Map<string, Seen>(), entries = new Map<string, Entry>(), goals = new Map<string, Goal>(), reads = new Map<string, Map<string, string>>(), known = new Set<string>();
-  const touched = new Set<string>(), fresh = new Set<string>(), tuned = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
-  let looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, refs: ReadonlySet<string> = new Set(), moves = false, later: (() => boolean)[] = [];
+  const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
+  let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, refs: ReadonlySet<string> = new Set(), moves = false, later: (() => boolean)[] = [];
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told = "", playing = false, turned: number | undefined;
 
   const post = (...order: Parameters<Office["post"]>) => (desk ??= office()).post(...order);
   const bufferOf = ({ buffer, byteOffset, byteLength }: Uint8Array) => Buffer.from(buffer, byteOffset, byteLength);
   const owned = (value: unknown): unknown => value instanceof Uint8Array ? bufferOf(value) : Array.isArray(value) ? value.map(owned) : value;
-  const wired = (source: Source) => line(source) && !source.socket;
   const settled = ({ at, since, first }: Seen) => at - since >= SETTLED || since - first >= RESTLESS;
   const under = (spot: Spot, prefix: Spot) => prefix.every((part, i) => spot[i] === part);
 
@@ -83,12 +83,14 @@ export default (api: Surroundings) => {
     return stamp === now || !!goal && stamp === goal.stamp && now === goal.disk;
   }
 
-  function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>) {
+  function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>) {
     if (!files && !reads.has(id)) return;
     known.add(id);
     moves = true;
     if (files) reads.set(id, new Map(files));
     else reads.delete(id);
+    if (paths) opened.set(id, paths);
+    else opened.delete(id);
   }
 
   const readersOf = (key: string) => reads.entries().filter(([, files]) => files.has(key)).map(([id]) => id);
@@ -181,7 +183,7 @@ export default (api: Surroundings) => {
     if (!live) stand(() => !entry.stamp && entry.loading);
     if (entry.kind === "kept" && !entry.stamp) throw { message: "Gemma still reads what was kept", passing: "late" } satisfies Fault;
     const held = live || !line(entry) ? laid(entry.held, acts.map(({ piece }) => piece)) : stands(entry), old = entry.lent.get(id);
-    if (node?.draft) (node.draft.files ??= new Map()).set(entry.key, acts.at(-1)?.stamp ?? entry.stamp);
+    if (node?.draft) schemes.observed(node.draft, source, entry.key, acts.at(-1)?.stamp ?? entry.stamp);
     if (held.fault !== undefined) throw held.fault;
     if (old?.from === held) return old.value;
     const value = lent(source, held.value);
@@ -238,16 +240,15 @@ export default (api: Surroundings) => {
   const working = () => later.length > 0 || pending() || loads.values().some(({ size }) => size === undefined);
   const drain = () => stand(pending);
 
-  function tune() {
-    const names = new Set([...entries.values(), ...goals.values()].filter(({ socket }) => socket && playing).map(({ name }) => name));
-    for (const name of tuned.difference(names)) {
-      tuned.delete(name);
-      post("part", name);
-    }
-    for (const name of names.difference(tuned)) {
-      tuned.add(name);
-      post("join", name);
-    }
+  function tune(controls?: string[]) {
+    const names = new Set<string>();
+    const add = ({ name, socket }: Source, to = "") => {
+      if (!socket) controls?.push(to + name);
+      else if (playing) names.add(name);
+    };
+    for (const entry of entries.values()) if (line(entry)) add(entry);
+    for (const goal of goals.values()) if (line(goal) || goal.name.startsWith(SCREEN) && isShown(goal)) add(goal, "to ");
+    if (names.size !== tuned.size || !names.isSubsetOf(tuned)) post("listen", tuned = names);
   }
 
   function poll() {
@@ -310,7 +311,7 @@ export default (api: Surroundings) => {
       goal.waits = [...more ? goal.waits : [], [++orders, weigh(value)]];
       post("write", key, orders, value, more, kind === "kept");
     } else if (socket) {
-      tune();
+      if (!tuned.has(name)) tune();
       post("send", name, messages, more);
     } else if (!sight(goal)) says.push([name, messages.map(message => [...message as Buffer]), more]);
   }
@@ -431,13 +432,13 @@ export default (api: Surroundings) => {
     const from = origin(address), { label, path } = from;
     if (watch.node) fail("download", "only an async execute can load a file");
     took("", label, path);
-    return existsSync(path) ? Promise.resolve(path) : Promise.reject(missing(from));
+    return cached(path) ? Promise.resolve(path) : Promise.reject(missing(from));
   }
 
   function fetchFor(id: string, address: string, { job, mode, number }: Errand<Doer>, answer: (told: Told) => void) {
     const from = origin(address), { label, path } = from;
     took(id, label, path);
-    if (existsSync(path)) return answer({ path });
+    if (cached(path)) return answer({ path });
     const load = loads.get(address) ?? { ...from, ids: new Map<string, number>(), waits: [] };
     load.ids.set(id, number);
     if (mode === "rehearsal") {
@@ -456,14 +457,12 @@ export default (api: Surroundings) => {
     for (const { asks, answer } of waits) if (refused || !asks) answer({ fault: asks ? `${name}${amount(size)} was not loaded` : missing(load, size) });
   }
 
-  function fetched(address: string, { path, size, refused, status, trouble }: Fetched) {
+  function fetched(address: string, result: Fetched) {
     const load = loads.get(address);
     if (!load) return;
-    const { name, host, waits } = load, full = ["ENOSPC", "EDQUOT"].includes(trouble?.code ?? "");
-    if (size !== undefined) return decide(Object.assign(load, { size, refused }));
+    if ("size" in result) return decide(Object.assign(load, result));
     loads.delete(address);
-    const fault = full ? `The disk is full: ${name}` : status ? `${host} doesn't give ${name} (${status})` : trouble ? `${name} came only in part. Try it again.` : `${host} can't be reached`;
-    for (const { answer } of waits) answer(path ? { path } : { fault });
+    for (const { answer } of load.waits) answer(result);
   }
 
   function allow(address: string, yes: boolean) {
@@ -515,7 +514,7 @@ export default (api: Surroundings) => {
       function register(key: string, stamp: string) {
         run?.reads.set(key, stamp);
         if (run) run.seen = wall();
-        saw(id, [...reads.get(id) ?? [], [key, stamp]]);
+        saw(id, [...reads.get(id) ?? [], [key, stamp]], opened.get(id));
       }
       if ("reads" in asks) {
         const entry = entryOf(asks.reads, mode);
@@ -690,8 +689,9 @@ export default (api: Surroundings) => {
     },
     said: () => says.splice(0),
     lines() {
-      const screens = (goal: Goal) => goal.name.startsWith(SCREEN) && isShown(goal);
-      const controls = [...entries.values().filter(wired).map(({ name }) => name), ...goals.values().filter(goal => wired(goal) || screens(goal)).map(({ name }) => "to " + name)], news = [...fresh], now = controls.join("\n");
+      const controls: string[] = [];
+      tune(controls);
+      const news = [...fresh], now = controls.join("\n");
       if (now === told && !news.length) return undefined;
       told = now;
       fresh.clear();
@@ -705,7 +705,7 @@ export default (api: Surroundings) => {
     clear() {
       drain();
       reset();
-      for (const known of [entries, goals, reads, taken, seen]) known.clear();
+      for (const known of [entries, goals, reads, opened, taken, seen]) known.clear();
       known.clear();
       moves = true;
     },
@@ -716,7 +716,7 @@ export default (api: Surroundings) => {
       }
       for (const entry of entries.values()) Object.assign(entry, { key: place(entry.key) });
       for (const goal of goals.values()) Object.assign(goal, { key: place(goal.key) });
-      for (const [id, files] of reads) saw(id, files.entries().map(([key, stamp]) => [place(key), key === place(key) ? stamp : MOVED]));
+      for (const [id, files] of reads) saw(id, files.entries().map(([key, stamp]) => [place(key), key === place(key) ? stamp : MOVED]), opened.get(id));
     },
     news() {
       const news = new Set(touched);
@@ -732,10 +732,19 @@ export default (api: Surroundings) => {
       return goal && isShown(goal) ? { image: goal.holders.get(goal.top ?? "")?.value as Picture } : undefined;
     },
     asked: () => loads.values().filter(({ size, ids }) => size !== undefined && ids.size).map(({ address, name, from, label, size, ids, refused }) => ({ address, name, from, label, size, nodes: [...ids.keys()], refused: !!refused })).toArray(),
-    taken: () => [...taken].flatMap(([path, { name }]) => {
-      const { size } = statSync(path, { throwIfNoEntry: false }) ?? {};
-      return size === undefined ? [] : [[name, path, size]];
-    }),
+    taken(plan: Plan) {
+      const files = new Map<string, readonly [string, string, number]>(), read = new Map<string, [string, string, string]>();
+      for (const [id, { def, kind }] of plan) {
+        const title = def.title ?? kind;
+        for (const { file, size } of def.assets) files.set(file, [`${title} (${basename(file)})`, file, size]);
+        for (const name of opened.get(id) ?? []) read.set(name, [title, api.resolve(name), digest(name)]);
+      }
+      for (const [file, { name }] of taken) {
+        const size = statSync(file, { throwIfNoEntry: false })?.size;
+        if (size !== undefined) files.set(file, [name, file, size]);
+      }
+      return { kept: [...files.values()], read: [...read.values()] };
+    },
     async settled() { for (gather(); pending(); gather()) await Bun.sleep(1); },
     close() {
       drain();

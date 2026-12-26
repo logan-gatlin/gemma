@@ -4,7 +4,7 @@ use super::{
     packages, projects,
     sources::{Paths, Sources},
     stash::{alike, bring, equal},
-    workspace::Workspace,
+    workspace::{Workspace, neighbors},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -12,8 +12,6 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-
-const NEIGHBORS: [&str; 2] = ["gltf", "obj"];
 
 #[derive(Default)]
 pub struct Luggage {
@@ -150,16 +148,33 @@ impl Workspace {
     ) -> Vec<String> {
         let root = &catalog.sources.project.root;
         let mut stay = BTreeSet::new();
-        self.each_file(catalog, |path, wanted| {
+        let mut take = |path: &str, slot: &gemma::FileSlot| {
             let whole = Path::new(path);
             let theirs = from.is_some_and(|from| whole.starts_with(from) && whole.exists());
             if !theirs {
                 return projects::home::within(root, whole).unwrap_or_else(|_| path.to_owned());
             }
-            let ending = whole.extension().unwrap_or_default().to_string_lossy();
-            let alone = wanted && !NEIGHBORS.contains(&&*ending.to_lowercase());
-            let copy = alone.then(|| {
-                brought.make_room(&root.join("assets"))?;
+            let copy = slot.accepts(whole).then(|| {
+                let assets = root.join("assets");
+                brought.make_room(&assets)?;
+                let near = neighbors(whole, slot.role)?;
+                if !near.is_empty() {
+                    let from = whole.parent().unwrap_or(whole);
+                    let folder = tempfile::Builder::new()
+                        .prefix("model-")
+                        .tempdir_in(&assets)?;
+                    let mut copies = Luggage::default();
+                    for path in near.iter().map(PathBuf::as_path).chain([whole]) {
+                        let relative = path.strip_prefix(from).map_err(io::Error::other)?;
+                        copies.copy(path, &folder.path().join(relative))?;
+                    }
+                    let folder = folder.keep();
+                    brought.folders.push(folder.clone());
+                    brought.folders.extend(copies.folders);
+                    brought.files.extend(copies.files);
+                    let to = folder.join(whole.file_name().unwrap_or_default());
+                    return projects::home::within(root, &to);
+                }
                 let (path, new) = bring(whole, root)?;
                 if new {
                     let file = (whole.to_owned(), root.join(&path));
@@ -175,7 +190,15 @@ impl Workspace {
             let name = whole.file_name().unwrap_or_default().to_string_lossy();
             stay.insert((name.into_owned(), why));
             path.to_owned()
-        });
+        };
+        for pick in &self.files {
+            if pick.slot.role != gemma::FileRole::Target
+                && let Some(path) = pick.path(&mut self.graph)
+                && Path::new(path).is_absolute()
+            {
+                *path = take(path, &pick.slot);
+            }
+        }
         let other = from.and_then(Path::file_name).unwrap_or_default();
         let other = other.to_string_lossy();
         let stay = stay.into_iter();

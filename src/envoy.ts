@@ -66,7 +66,7 @@ export default (api: Surroundings) => {
     if (sight(source)) throw `An async execute can't read ${source.name}`;
     if (run.over) return null;
     const { held = { value: null }, stamp = "" } = local(source) ? looked(source, run) : asked(source, run), { value = null, fault } = held;
-    (draft.files ??= new Map()).set(key, stamp);
+    schemes.observed(draft, source, key, stamp);
     if (fault !== undefined) throw fault;
     return still(lent(source, value));
   }

@@ -26,11 +26,11 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const REST: Duration = Duration::from_millis(1500);
 
 pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
-    Store::open()?.load(&project.real().ok()?)
+    Store::open()?.load(project)
 }
 
 pub(super) fn extent(project: &Path) -> Option<(u32, u32)> {
-    let head = Store::open()?.start(&project.real().ok()?)?;
+    let head = Store::open()?.start(project)?;
     let side = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
     Some((side(16)?, side(20)?))
 }

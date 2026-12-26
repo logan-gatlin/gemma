@@ -1,6 +1,6 @@
 import { kindsOf, memo, plural } from "../libraries/core/internal.ts";
 import type { Kind, Literal, Shape, Table, Word } from "../libraries/core/index.ts";
-import type { Buffers, Columnar, Config, Layout, List, Loose, Memory, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
+import type { Buffers, Columnar, Config, Draft, Layout, List, Loose, Memory, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
 
 type Extra = "refuse" | "drop" | "keep";
 interface Above { readonly value: object; readonly above: Above | null }
@@ -519,19 +519,24 @@ export default (api: Shared) => {
     return value;
   }
 
-  function checkedOutputs(outputs: Table<Kind>, answer: unknown, old?: Memory | null, loose?: Loose, media?: Step["media"]): Results {
+  function checkedOutputs(outputs: Table<Kind>, answer: unknown, old?: Memory | null, draft?: Draft, media?: Step["media"]): Results {
+    const columns = draft?.columns;
     if (answer === undefined) {
       if (media && Object.keys(outputs).length) media.remembers = true;
-      return old?.outputs ?? emptyOutputs(outputs);
+      if (!columns) return old?.outputs ?? emptyOutputs(outputs);
+    } else if (answer === null) {
+      if (!columns) return emptyOutputs(outputs);
+    } else {
+      if (typeof answer !== "object" || Array.isArray(answer)) fail("answer", `expected names with values, such as { ${Object.keys(outputs)[0] ?? "name"}: … }`);
+      if (typeof (answer as Partial<Promise<unknown>>).then === "function") fail("answer", "expected a plain object, not a promise. Write async in front of execute");
     }
-    if (answer === null) return emptyOutputs(outputs);
-    if (typeof answer !== "object" || Array.isArray(answer)) fail("answer", `expected names with values, such as { ${Object.keys(outputs)[0] ?? "name"}: … }`);
-    if (typeof (answer as Partial<Promise<unknown>>).then === "function") fail("answer", "expected a plain object, not a promise. Write async in front of execute");
-    const given = answer as Results, value: Record<string, unknown> = {};
+    const given = answer as Results | null | undefined, value: Record<string, unknown> = columns ?? {};
     for (const name in outputs) {
-      const item = given[name];
+      const item = given === null ? null : given?.[name];
       if (item === undefined && media) media.remembers = true;
-      value[name] = fitting(outputs[name], item, name, old, loose);
+      const checked = fitting(outputs[name], item, name, old, draft?.loose);
+      if (columns) columns[name][draft.at!] = checked;
+      else put(value, name, checked);
     }
     return value;
   }

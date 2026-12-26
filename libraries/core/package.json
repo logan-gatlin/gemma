@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./internal.ts": "./internal.ts"
+    "./internal.ts": "./internal.ts",
+    "./transfer.ts": "./transfer.ts"
   }
 }

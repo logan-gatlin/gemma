@@ -511,6 +511,10 @@ impl Canvas {
         self.opening = true;
     }
 
+    pub fn preparing(&self) -> bool {
+        self.opening
+    }
+
     pub fn ready(&self, id: &str) -> bool {
         let printed = |shown: &Shown| !shown.case.print.blank();
         !self.opening || self.cards.get(id).is_some_and(printed)

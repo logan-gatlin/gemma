@@ -288,16 +288,11 @@ impl Tree<'_> {
                     let Some(old) = spec.config.get(&target.key) else {
                         return;
                     };
-                    if let Press::File { filters, .. } = &action {
-                        this.choose_file(target.clone(), filters, window, cx);
-                        return;
-                    }
-                    if let Press::Folder { .. } = &action {
-                        this.choose_folder(target.clone(), window, cx);
-                        return;
-                    }
-                    if let Press::Target { endings, .. } = &action {
-                        this.choose_target(target.clone(), endings, window, cx);
+                    if matches!(
+                        action,
+                        Press::File { .. } | Press::Folder { .. } | Press::Target { .. }
+                    ) {
+                        this.choose_for(target.clone(), &action, window, cx);
                         return;
                     }
                     if let Press::Learn { wish, .. } = &action {

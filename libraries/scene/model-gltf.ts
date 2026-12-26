@@ -1,3 +1,4 @@
+import { openGltf, packs } from "./model-sources.ts";
 import { createMesh, createTexture, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, light } from "@gemma/core/internal.ts";
 import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.ts";
@@ -39,7 +40,7 @@ interface Moves {
   readonly name?: string; readonly samplers: readonly { readonly input: number; readonly output: number; readonly interpolation?: string }[];
   readonly channels: readonly { readonly sampler: number; readonly target: { readonly node: number; readonly path: string } }[];
 }
-interface Gltf {
+export interface Gltf {
   readonly asset?: { readonly version: string }; readonly extensionsRequired?: readonly string[]; readonly extensionsUsed?: readonly string[];
   readonly scene?: number; readonly scenes?: readonly { readonly nodes?: readonly number[] }[]; readonly nodes?: readonly Node[];
   readonly buffers?: readonly { readonly uri?: string; readonly extensions?: Packs }[]; readonly bufferViews?: readonly (Slice & { readonly byteStride?: number; readonly extensions?: Packs })[];
@@ -53,9 +54,6 @@ const readers: Readonly<Record<number, readonly [read: "getInt8" | "getUint8" | 
   5125: ["getUint32", 4, 1], 5126: ["getFloat32", 4, 1],
 };
 const widths = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
-const packs = ["EXT_meshopt_compression", "KHR_meshopt_compression"] as const;
-const known = new Set<string>([...packs, "KHR_draco_mesh_compression", "KHR_mesh_quantization", "KHR_texture_transform", "EXT_texture_webp", "KHR_texture_basisu",
-  "KHR_lights_punctual", "KHR_materials_variants", "KHR_xmp_json_ld", "KHR_animation_pointer", "KHR_node_visibility"]);
 const flat = { ...standard, source: `fn shade(s: Surface) -> vec3f {
   return s.color;
 }` };
@@ -89,27 +87,6 @@ function leaning({ width, height, data }: Pixels, scale: number) {
     data[i + 2] = 128.5 + reach * z;
   }
   return createTexture({ width, height }, data);
-}
-
-function open(bytes: Uint8Array) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts: Record<number, Uint8Array> = {};
-  let text = bytes;
-  if (bytes.length > 12 && view.getUint32(0) === 0x676c5446) {
-    if (view.getUint32(4, true) !== 2) throw "This is an old glTF file. Gemma reads version 2";
-    for (let at = 12; at + 8 <= bytes.length;) {
-      const size = view.getUint32(at, true);
-      parts[view.getUint32(at + 4, true)] ??= bytes.subarray(at + 8, at + 8 + size);
-      at += 8 + size;
-    }
-    text = parts[0x4e4f534a];
-  }
-  let json: Gltf | null;
-  try { json = JSON.parse(new TextDecoder().decode(text)); } catch { throw damaged; }
-  if (!json?.asset) throw "This is not a glTF file";
-  if (!String(json.asset.version).startsWith("2")) throw "This is an old glTF file. Gemma reads version 2";
-  const missing = json.extensionsRequired?.find(name => !known.has(name) && !name.startsWith("KHR_materials_"));
-  if (missing) throw `This file needs ${missing}, which Gemma does not read`;
-  return { json, rest: parts[0x004e4942] };
 }
 
 async function unpacker(json: Gltf) {
@@ -156,7 +133,7 @@ function corners(mode: number, index: Data | null, count: number) {
 }
 
 export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixels }: Help): Promise<Solid[]> {
-  const { json, rest } = open(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials = [], skins = [], textures = [], images = [], animations = [] } = json;
+  const { json, rest } = openGltf(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials = [], skins = [], textures = [], images = [], animations = [] } = json;
   const { MeshoptDecoder, module } = await unpacker(json);
   const buffers = await Promise.all((json.buffers ?? []).map(({ uri, extensions }, i) =>
     uri ? fetch(uri) : packs.some(name => extensions?.[name]) ? null : i ? Promise.reject(damaged) : rest));

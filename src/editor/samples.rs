@@ -103,7 +103,7 @@ pub const NODES: &[(&str, &str)] = &[
         r#"import { watchFile } from "@gemma/core/internal.ts";
 export default {
     name: "Image", restart: ["file"],
-    inputs: { file: input(string(), "") }, outputs: { image: texture() },
+    inputs: { file: input(address(".png"), "") }, outputs: { image: texture() },
     async execute({ file }) {
         if (!file) return null;
         const bytes = await Bun.file(watchFile(file)).bytes();

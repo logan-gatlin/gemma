@@ -111,14 +111,14 @@ impl Editor {
             let lay = Choice::new(Item::Lay(errand, drawing()?), text);
             Some(lay.side(Some("Adds a Cel".into())))
         };
-        let film = match &self.shoot {
+        let film = match self.saving_film() {
             None => order(Errand::Film, "Save film"),
             Some(shoot) => {
                 let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
                 let state = if shoot.waits {
                     "Waits for free graphics memory".to_owned()
                 } else {
-                    shoot.name()
+                    crate::export::name(&shoot.file)
                 };
                 let stop = Choice::new(Item::StopFilm, "Stop saving").under(state);
                 here.then_some(stop)

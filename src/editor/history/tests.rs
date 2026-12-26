@@ -234,6 +234,7 @@ impl Desk {
         let saved = Workspace::capture(
             &self.worker.snapshot.graph,
             &self.worker.library,
+            &self.worker.snapshot.interfaces,
             &self.worker.previews.displays,
             Layout::default(),
         );
@@ -729,7 +730,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     let root = desk.folder.path().real().unwrap();
     std::fs::create_dir(root.join(".private")).unwrap();
     let source = r#"export default {
-        name: "Page", settings: { file: setting(string(), "") }, outputs: { file: string() },
+        name: "Page", settings: { file: setting(address(".txt"), "") }, outputs: { file: string() },
         execute: ({ file }) => ({ file }),
         display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pages", ["txt"]]] }) })],
     }"#;

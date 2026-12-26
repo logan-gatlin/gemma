@@ -1,8 +1,12 @@
+use super::{Errand, Start, names, takes::free};
 use crate::editor::{
-    disk::is_folder,
+    disk::{PATIENCE, each},
     projects::{self, home},
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Place {
@@ -11,6 +15,12 @@ pub struct Place {
 }
 
 impl Place {
+    fn named(name: &str, path: PathBuf) -> Self {
+        Self {
+            name: name.into(),
+            path,
+        }
+    }
     fn new(path: PathBuf) -> Self {
         let name = path.file_name().unwrap_or(path.as_os_str());
         let name = name.to_string_lossy().into_owned();
@@ -18,45 +28,110 @@ impl Place {
     }
 }
 
-pub fn find(kind: &str) -> Vec<Vec<Place>> {
-    let home = dirs::home_dir();
-    let named = |name: &str, path| Place {
-        name: name.into(),
-        path,
-    };
-    let mut usual = vec![];
-    usual.extend(home.clone().map(|dir| named("Home", dir)));
-    usual.extend(home::folder().map(|dir| named("Projects", dir)));
-    let system = [
-        dirs::document_dir(),
-        dirs::picture_dir(),
-        dirs::audio_dir(),
-        dirs::video_dir(),
-        dirs::download_dir(),
-    ];
-    let system = system.into_iter().flatten();
-    usual.extend(
-        system
-            .filter(|dir| home.as_ref() != Some(dir))
-            .map(Place::new),
-    );
-    usual.retain(|place| is_folder(&place.path));
-    let mut seen: Vec<_> = usual.iter().map(|place| place.path.clone()).collect();
-    let mut fresh = |place: &Place| {
-        let new = !seen.contains(&place.path);
-        seen.push(place.path.clone());
-        new
-    };
-    let mut drives = drives();
-    drives.retain(&mut fresh);
-    let mounted = |dir: &Path| drives.iter().any(|drive| dir.starts_with(&drive.path));
-    let recent = projects::folders(kind).into_iter();
-    let recent = recent.filter(|dir| mounted(dir) || is_folder(dir));
-    let recent = recent.map(Place::new).filter(&mut fresh).collect();
-    if cfg!(unix) {
-        drives.push(named("Computer", "/".into()));
+impl Start {
+    pub(in crate::editor::view::files) fn find(
+        errand: Errand,
+        root: &Path,
+        current: &str,
+        known: Vec<PathBuf>,
+    ) -> Self {
+        let home = dirs::home_dir().unwrap_or("/".into());
+        let root = if errand == Errand::Package {
+            &home
+        } else {
+            root
+        };
+        let projects = home::folder();
+        let path = match errand {
+            Errand::Save => home::suggest(root).unwrap_or_else(|| root.to_owned()),
+            _ => root.join(current),
+        };
+        let field = matches!(errand, Errand::File | Errand::Package);
+        let basename = field && !current.is_empty() && path.parent() == Some(root);
+        let near = match errand {
+            Errand::Open => projects::around(root, projects.as_deref()),
+            Errand::Save => path.parent(),
+            _ if current.is_empty() => None,
+            Errand::Folder => Some(path.as_path()),
+            _ if basename => Some(path.as_path()),
+            _ if field || errand == Errand::Target => path.parent(),
+            _ => None,
+        };
+        let extra = match errand {
+            Errand::Page => home::beside("Web pages"),
+            Errand::Show => dirs::desktop_dir(),
+            _ => None,
+        };
+        let fallback = if field || matches!(errand, Errand::Target | Errand::Folder) {
+            root
+        } else {
+            &home
+        };
+        let mut usual = vec![Place::named("Home", home.clone())];
+        usual.extend(projects.map(|p| Place::named("Projects", p)));
+        let system = [
+            dirs::document_dir(),
+            dirs::picture_dir(),
+            dirs::audio_dir(),
+            dirs::video_dir(),
+            dirs::download_dir(),
+        ];
+        let dirs = system.into_iter().flatten().filter(|p| p != &home);
+        usual.extend(dirs.map(Place::new));
+        let known = known.iter().map(PathBuf::as_path);
+        let mut candidates = near
+            .into_iter()
+            .chain(known.clone())
+            .chain(extra.as_deref());
+        let mut seen = HashSet::new();
+        let all = candidates
+            .clone()
+            .chain(usual.iter().map(|p| p.path.as_path()));
+        let paths: Vec<_> = all
+            .filter(|p| seen.insert(*p))
+            .map(Path::to_owned)
+            .collect();
+        let specific = basename.then(|| path.clone());
+        let check = move |p: &Path| {
+            let ok = if Some(p) == specific.as_deref() {
+                p.is_file()
+            } else {
+                p.is_dir()
+            };
+            ok.then(|| p.to_owned())
+        };
+        let checked = each(paths, PATIENCE, check, || true);
+        let valid: HashSet<_> = checked.into_iter().flatten().flatten().collect();
+        let picked = candidates.find(|p| valid.contains(*p)).unwrap_or(fallback);
+        let folder = if basename && picked == path {
+            root
+        } else {
+            picked
+        };
+        usual.retain(|p| valid.contains(&p.path));
+        let fresh = |p: &&Path| valid.contains(*p) && !usual.iter().any(|place| place.path == **p);
+        let recent = known
+            .filter(fresh)
+            .map(|p| Place::new(p.to_owned()))
+            .collect();
+        if cfg!(unix) {
+            usual.push(Place::named("Computer", "/".into()));
+        }
+        let name = match errand {
+            Errand::Open | Errand::Folder => String::new(),
+            Errand::Save => names::name(&path),
+            Errand::Page => current.to_lowercase().replace([' ', '/'], "-"),
+            Errand::Show => free(folder, &projects::title(root), ""),
+            Errand::Picture | Errand::Film => free(folder, current, &errand.suffix()),
+            _ => names::name(Path::new(current)),
+        };
+        Self {
+            folder: folder.to_owned(),
+            name,
+            places: vec![usual, recent],
+            ..Self::default()
+        }
     }
-    vec![usual, recent, drives]
 }
 
 pub fn twins(places: &[Vec<Place>], place: &Place) -> bool {
@@ -71,7 +146,7 @@ pub fn around<'a>(places: &'a [Vec<Place>], folder: &Path) -> Option<&'a Place> 
 }
 
 #[cfg(target_os = "linux")]
-fn drives() -> Vec<Place> {
+pub(super) fn drives() -> Vec<Place> {
     let table = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
     mounted(&table)
 }
@@ -101,7 +176,7 @@ fn mounted(table: &str) -> Vec<Place> {
 }
 
 #[cfg(target_os = "macos")]
-fn drives() -> Vec<Place> {
+pub(super) fn drives() -> Vec<Place> {
     let drives = std::fs::read_dir("/Volumes")
         .into_iter()
         .flatten()
@@ -110,7 +185,7 @@ fn drives() -> Vec<Place> {
 }
 
 #[cfg(windows)]
-fn drives() -> Vec<Place> {
+pub(super) fn drives() -> Vec<Place> {
     let drives = ('A'..='Z').map(|letter| PathBuf::from(format!("{letter}:\\")));
     drives
         .filter(|drive| drive.exists())

@@ -33,7 +33,6 @@ pub(super) struct Spot {
 #[derive(Default)]
 pub(super) struct Poster {
     pub spots: Vec<Spot>,
-    pub cuts: Vec<f32>,
     pub high: f32,
 }
 
@@ -45,7 +44,6 @@ struct Band {
     room: f32,
     high: f32,
     below: f32,
-    cut: f32,
 }
 
 struct Type {
@@ -246,10 +244,6 @@ impl Poster {
                 1 => (gap * 1.25).round(),
                 _ => (gap * 0.85).round(),
             };
-            let less = match level {
-                0 => (gap * 0.3).min(after * 0.2),
-                _ => gap * 0.34,
-            };
             bands.push(Band {
                 from,
                 till,
@@ -258,7 +252,6 @@ impl Poster {
                 room,
                 high,
                 below,
-                cut: top + high + after - less,
             });
             top += high + after;
         }
@@ -289,7 +282,6 @@ impl Poster {
                 let spot = entry.spot(&kind, (row, band.level), cell, window);
                 poster.spots.push(spot);
             }
-            poster.cuts.push(band.cut);
         }
         (poster, whole)
     }

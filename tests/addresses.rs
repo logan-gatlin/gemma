@@ -581,7 +581,7 @@ fn what_is_kept_is_there_in_the_next_run_of_gemma() {
     for told in [json!([null, null]), json!([[1, 2, 1], null])] {
         let mut live = place.live(&[KEEPER], graph.clone());
         live.gives("a", &json!({"told":told}));
-        let kept = live.0.kept().unwrap();
+        let kept = live.0.inventory().unwrap().kept;
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].0, "numbers");
     }

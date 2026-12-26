@@ -29,7 +29,7 @@ pub use graph::{
     States, TRANSMITS, View, Zone, node_id, on_air, same_value,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, Kept, LiveGraph, Load,
+    CompiledGraph, DisplayFrame, Engine, Error, Feeds, Inventory, Kept, LiveGraph, Load,
     MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};

@@ -75,7 +75,7 @@ export type Trail = readonly (string | number)[];
 export type Spot = readonly [id: string, ...rest: Trail];
 export type Mode = "live" | "exact" | "rehearsal";
 export interface Outside extends Pick<Core, "read" | "write" | "keep" | "download"> {
-  fits(path: string, stamp: string): boolean; saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>): void; stays(items: Trail, count: number, ids: ArrayLike<unknown> | null): void; lost(items: Trail): void; heed(): void;
+  fits(path: string, stamp: string): boolean; saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>): void; stays(items: Trail, count: number, ids: ArrayLike<unknown> | null): void; lost(items: Trail): void; heed(): void;
   within<T>(draft: Draft, items: Trail, work: () => T): T;
 }
 export type Told = { readonly path: string; readonly fault?: undefined } | { readonly path?: undefined; readonly fault: string };
@@ -180,6 +180,7 @@ export interface Known extends Ports { readonly order: Readonly<Record<keyof Por
 export interface Read { readonly values: Set<string>; readonly types: Set<string> }
 export interface Facts { readonly types: Table<Kind>; readonly def: Pick<Instance, "names">; readonly read?: Set<string> }
 export interface Def {
+  readonly assets: readonly { readonly file: string; readonly size: number }[];
   readonly title?: string; readonly accent: string; readonly open: boolean; first: Ports; known: Known; readonly heard: Read; readonly verdicts: Map<string, Verdict>; name?(settings: Config): unknown;
   readonly declares: { settings(values: Config): Table<Slot>; inputs(values: Config): Table<Slot | Row>; outputs(values: Config): Table<Slot> };
   execute(given: Results, last: Results): unknown; connect?(connection: object): unknown;
@@ -200,13 +201,17 @@ export interface Passing { readonly error?: string; readonly busy?: boolean; rea
 export interface Memory { readonly inputs: Results; readonly outputs: Results; state: unknown }
 export interface Played { readonly sound: unknown; readonly device: string | null }
 export type Driven = readonly [control: string, value: unknown];
-export interface Until { readonly files: readonly (readonly [path: string, stamp: string])[]; readonly due: number | null }
+export interface Until { readonly paths?: readonly string[]; readonly files: readonly (readonly [path: string, stamp: string])[]; readonly due: number | null }
+export interface Effects {
+  files?: Map<string, string>; paths?: Set<string>; due?: number; played?: Played[]; driven?: Driven[]; drawn?: unknown; passing?: Passing; late?: boolean;
+}
 export interface Draft {
+  effects?: Effects; columns?: Table<unknown[]>;
   first?: number; chosen?: number; curve?: Curve & { readonly picks: readonly number[] };
   runner?: Runner; step?: Step; inputs?: Results; both?: readonly [given: Results, last: Results]; whole?: { (draft: Draft): readonly [given: Results, held: Results]; changed(): boolean }; outer?: Draft; at?: number; state?: unknown; error?: string; loose?: Loose;
   came?: Results; report?: (value: Results) => void; told?: Results; signal?: AbortSignal; again?: boolean; heard?: (name: string) => void; read?: Iterable<string>; film?: { readonly tick: number; readonly hz: number } | null;
-  ticking?: boolean; fresh?: boolean; idle?: boolean; timed?: number; due?: number; files?: Map<string, string>; readonly notes?: (() => void)[];
-  recorded?: () => unknown; played?: Played[]; driven?: Driven[]; drawn?: unknown; saver?: Saver; late?: boolean; passing?: Passing; fault?: string;
+  ticking?: boolean; fresh?: boolean; idle?: boolean; timed?: number; readonly notes?: (() => void)[];
+  recorded?: () => unknown; saver?: Saver; fault?: string;
 }
 export type Run = (inputs: Results, previous: Memory | null, draft: Draft) => Results | Promise<Results>;
 export interface Runner {

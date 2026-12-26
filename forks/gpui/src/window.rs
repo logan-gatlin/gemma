@@ -1992,6 +1992,17 @@ fn default_bounds(
     window_bounds_ctor(Bounds::new(final_origin, base_size))
 }
 
+#[derive(Default)]
+#[allow(missing_docs)]
+pub struct FrozenPaint(std::cell::OnceCell<(Scene, Vec<RenderImageParams>)>);
+
+impl FrozenPaint {
+    #[allow(missing_docs)]
+    pub fn ready(&self) -> bool {
+        self.0.get().is_some()
+    }
+}
+
 impl Window {
     pub(crate) fn new(
         handle: AnyWindowHandle,
@@ -5168,6 +5179,18 @@ impl Window {
         let result = f(self);
         self.element_opacity = previous_opacity;
         result
+    }
+
+    pub fn paint_frozen(&mut self, saved: &FrozenPaint, draw: impl FnOnce(&mut Self)) {
+        let (scene, images) = saved.0.get_or_init(|| {
+            let outer = std::mem::take(&mut self.next_frame.scene);
+            let start = self.next_frame.painted_images.len();
+            draw(self);
+            let scene = std::mem::replace(&mut self.next_frame.scene, outer);
+            (scene, self.next_frame.painted_images.split_off(start))
+        });
+        self.next_frame.scene.replay(0..scene.len(), scene);
+        self.next_frame.painted_images.extend_from_slice(images);
     }
 
     pub fn with_placing<R>(

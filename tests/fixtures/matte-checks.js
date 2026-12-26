@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { recall, remember } from "../../libraries/graphics/matte-files.ts";
-import { download, folder, make, size } from "../../libraries/graphics/onnx-files.ts";
+import { transfer } from "../../libraries/core/transfer.ts";
+import { folder, make } from "../../libraries/graphics/onnx-files.ts";
 import { sweep } from "../../libraries/graphics/onnx-runtime.ts";
 
 const file = Uint8Array.from({ length: 300_000 }, (_, i) => i * 31 % 251);
@@ -17,9 +18,9 @@ async function served(respond, more = {}) {
     respond(asked.length, response, Number(range?.slice(6, -1)), target + ".part");
   }).listen(0, "127.0.0.1", opened.resolve);
   await opened.promise;
-  const job = { url: `http://127.0.0.1:${server.address().port}/model`, size: file.length, sha256, file: target, pause: 1, ...more };
+  const job = { resume: true, url: `http://127.0.0.1:${server.address().port}/model`, size: file.length, sha256, file: target, pause: 1, ...more };
   try {
-    await download(job);
+    await transfer(job);
     return { asked, left: readdirSync(place), same: Buffer.from(file).equals(readFileSync(target)) };
   } catch (error) {
     return { asked: asked.length, left: readdirSync(place), error };
@@ -35,7 +36,7 @@ const rest = (response, from) => response.writeHead(206).end(file.subarray(from)
 const silent = response => response.write(file.subarray(0, 100_000));
 const cut = async (response, part) => {
   silent(response);
-  while (size(part) < 100_000) await Bun.sleep(1);
+  while ((statSync(part, { throwIfNoEntry: false })?.size ?? 0) < 100_000) await Bun.sleep(1);
   response.destroy();
 };
 const damaged = response => response.end(file.map(byte => byte ^ 1));

@@ -1,13 +1,11 @@
-use super::{Kind, Shared};
+use super::{Kind, LOOK, Shared};
 use std::{
     io::{Error, ErrorKind},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket},
     sync::Arc,
-    time::Duration,
 };
 
 pub const OUT: &str = "udp:";
-const LOOK: Duration = Duration::from_secs(1);
 
 fn connect(goal: &str) -> Result<UdpSocket, Error> {
     let goal = goal.to_socket_addrs()?.min_by_key(SocketAddr::is_ipv6);
@@ -40,28 +38,18 @@ pub fn send(socket: &UdpSocket, packets: &[Vec<u8>]) -> bool {
 }
 
 pub fn serve(shared: Arc<Shared>) {
-    let mut busy = false;
-    while let Some(need) = shared.needed(Kind::UdpOut, busy, LOOK) {
-        busy = !need.nothing();
-        let missing: Vec<_> = {
-            let mut state = shared.state();
-            state.sockets.retain(|goal, _| need.is(goal));
-            let missing = need.devices.iter();
-            missing
-                .filter(|goal| !state.sockets.contains_key(*goal))
-                .collect()
-        };
+    for need in shared.requests(Kind::UdpOut, LOOK) {
+        let missing = need.missing(&mut shared.state().sockets, |_, _| true, |_, _| {});
         for goal in missing {
-            let socket = connect(goal).ok();
-            let host = goal.rsplit_once(':').map_or(&**goal, |(host, _)| host);
-            let trouble = socket
-                .is_none()
-                .then(|| format!("{host} can't be reached."));
-            shared.trouble(Kind::UdpOut, goal, trouble);
-            if let Some(socket) = socket {
+            let socket = connect(&goal).map_err(|_| {
+                let host = goal.rsplit_once(':').map_or(&*goal, |(host, _)| host);
+                format!("{host} can't be reached.")
+            });
+            if let Some(socket) = shared.opened(Kind::UdpOut, &goal, socket) {
                 let mut state = shared.state();
-                state.sockets.insert(goal.clone(), socket);
-                state.flush(format!("{OUT}{goal}"));
+                let address = format!("{OUT}{goal}");
+                state.sockets.insert(goal, socket);
+                state.flush(address);
             }
         }
     }

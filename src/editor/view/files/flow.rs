@@ -1,8 +1,11 @@
 use super::{super::kit::answered, names};
 pub(super) use crate::editor::files::{Failure, Put, Ware};
-use crate::editor::worker::FOREIGN;
+use crate::editor::{worker::FOREIGN, workspace::UNLOADED};
 use gpui::{App, EntityId, Keystroke};
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
@@ -125,7 +128,7 @@ pub struct Risk {
     pub unsaved: bool,
     pub blocked: Option<(String, Command)>,
     pub refused: Option<String>,
-    pub film: Option<String>,
+    pub exports: Vec<Arc<PathBuf>>,
     pub renames: bool,
 }
 
@@ -135,7 +138,7 @@ pub struct Stakes {
     pub code: Code,
     pub entry: bool,
     pub running: Option<Request>,
-    pub film: Option<String>,
+    pub exports: Vec<Arc<PathBuf>>,
     pub refused: Option<String>,
 }
 
@@ -148,7 +151,10 @@ impl Stakes {
             && holds(&self.code, &given.code)
             && holds(&self.entry, &given.entry)
             && holds(&self.running, &given.running)
-            && holds(&self.film, &given.film)
+            && self
+                .exports
+                .iter()
+                .all(|job| given.exports.iter().any(|seen| Arc::ptr_eq(job, seen)))
             && holds(&self.refused, &given.refused)
     }
 }
@@ -156,7 +162,7 @@ impl Stakes {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Exit {
     pub given: Code,
-    pub failed: Option<(Request, String)>,
+    pub failed: Option<(Request, Trouble)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -216,7 +222,7 @@ pub enum Step {
     Rest,
     Browsing,
     Making(u64),
-    Choosing(Errand),
+    Choosing,
     Asking(Question, Way),
     Running(Request),
 }
@@ -225,29 +231,57 @@ pub enum Step {
 pub struct Trouble {
     pub title: String,
     pub reason: String,
-    pub ways: &'static [Command],
+    pub recovery: Recovery,
 }
 
-impl Trouble {
-    fn new(request: &Request, reason: String, present: &Path) -> Self {
-        let (verb, path, ways) = match request {
-            Request::Open(path) => ("open", path.as_path(), &[][..]),
-            Request::Put(put) => match put.ware {
-                Ware::Project => ("save", put.path.as_path(), SAVE_AS),
-                _ => ("save", put.path.as_path(), &[][..]),
-            },
-            Request::Save | Request::Stop | Request::Rename => ("save", present, SAVE),
-        };
-        Self {
-            title: format!("Could not {verb} {}", names::known(path)),
-            reason,
-            ways,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Recovery {
+    None,
+    New,
+    Retry,
+    Copy,
+    Again,
+    Changed(bool),
+    Restore,
+}
+
+impl Recovery {
+    pub fn options(self) -> (&'static [Command], Option<Command>) {
+        use Command::{Again, Save, SaveAs};
+        match self {
+            Self::None => (&[], None),
+            Self::New => (&[Command::New], None),
+            Self::Retry => (&[Save, SaveAs], Some(SaveAs)),
+            Self::Copy => (&[SaveAs], Some(SaveAs)),
+            Self::Again => (&[Again], None),
+            Self::Changed(true) => (&[Save, SaveAs, Again], Some(SaveAs)),
+            Self::Changed(false) => (&[SaveAs, Again], Some(SaveAs)),
+            Self::Restore => (&[Save], Some(Save)),
         }
     }
 }
 
-pub const SAVE: &[Command] = &[Command::Save, Command::SaveAs];
-pub const SAVE_AS: &[Command] = &[Command::SaveAs];
+impl Trouble {
+    fn new(request: &Request, reason: String, present: &Path, unloaded: bool) -> Self {
+        let (verb, path, recovery) = match request {
+            Request::Open(path) => ("open", path.as_path(), Recovery::None),
+            Request::Put(put) if put.ware == Ware::Project => {
+                ("save", put.path.as_path(), Recovery::Copy)
+            }
+            Request::Put(put) => ("save", put.path.as_path(), Recovery::None),
+            _ if unloaded => ("save", present, Recovery::Copy),
+            _ => ("save", present, Recovery::Retry),
+        };
+        Self {
+            title: format!("Could not {verb} {}", names::known(path)),
+            reason,
+            recovery,
+        }
+    }
+    pub fn ways(&self) -> &'static [Command] {
+        self.recovery.options().0
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Next {
@@ -269,7 +303,7 @@ pub struct Flow {
     pub step: Step,
     closing: Option<Code>,
     errand: Option<Errand>,
-    pub film: Option<String>,
+    pub exports: Vec<Arc<PathBuf>>,
     pub homeless: bool,
     orders: u64,
 }
@@ -318,8 +352,8 @@ impl Flow {
     }
 
     fn home(&self) -> Step {
-        if let Some(errand) = self.errand {
-            Step::Choosing(errand)
+        if self.errand.is_some() {
+            Step::Choosing
         } else if self.homeless {
             Step::Browsing
         } else {
@@ -353,7 +387,7 @@ impl Flow {
         }
         match (&self.step, command) {
             (Step::Browsing, Command::New) => return self.start(command),
-            (Step::Browsing, Command::Open) => return self.choose(Errand::Open),
+            (Step::Browsing, Command::Open) => return Next::Choose(Errand::Open),
             _ => {}
         }
         self.cancel();
@@ -364,13 +398,13 @@ impl Flow {
         self.start(command)
     }
 
-    pub fn choose(&mut self, errand: Errand) -> Next {
-        if self.busy() {
-            return Next::Nothing;
+    pub fn choose(&mut self, errand: Errand) -> bool {
+        if !matches!(self.step, Step::Rest | Step::Browsing) {
+            return false;
         }
         self.errand = Some(errand);
-        self.step = Step::Choosing(errand);
-        Next::Choose(errand)
+        self.step = Step::Choosing;
+        true
     }
 
     pub fn made(&mut self, order: u64, made: Result<PathBuf, String>) -> Next {
@@ -384,7 +418,7 @@ impl Flow {
                 Next::Failed(Trouble {
                     title: "Could not make a new project".into(),
                     reason,
-                    ways: &[Command::New],
+                    recovery: Recovery::New,
                 })
             }
         }
@@ -406,8 +440,8 @@ impl Flow {
                 self.step = Step::Browsing;
                 Next::Browse
             }
-            Command::SaveAs => self.choose(Errand::Save),
-            Command::Export => self.choose(Errand::Show),
+            Command::SaveAs => Next::Choose(Errand::Save),
+            Command::Export => Next::Choose(Errand::Show),
             command => Next::Shell(command),
         }
     }
@@ -433,7 +467,7 @@ impl Flow {
                 self.closing = None;
                 return Next::Nothing;
             }
-            Step::Choosing(_) => {
+            Step::Choosing => {
                 self.errand = None;
                 Next::Nothing
             }
@@ -446,9 +480,8 @@ impl Flow {
 
     pub fn picked(&mut self, path: PathBuf) -> Next {
         match self.step {
-            Step::Browsing | Step::Making(_) | Step::Choosing(Errand::Open) => {
-                self.send(Request::Open(path))
-            }
+            Step::Choosing if self.errand == Some(Errand::Open) => self.send(Request::Open(path)),
+            Step::Browsing | Step::Making(_) => self.send(Request::Open(path)),
             Step::Running(Request::Open(_)) if self.homeless => self.send(Request::Open(path)),
             _ => Next::Nothing,
         }
@@ -456,7 +489,9 @@ impl Flow {
 
     pub fn put(&mut self, put: Put) -> Next {
         match self.step {
-            Step::Choosing(errand) if errand.saves() => self.send(Request::Put(put)),
+            Step::Choosing if self.errand.is_some_and(Errand::saves) => {
+                self.send(Request::Put(put))
+            }
             _ => Next::Nothing,
         }
     }
@@ -466,11 +501,11 @@ impl Flow {
         Next::Nothing
     }
 
-    pub fn closing(&mut self, risk: Risk, exit: Exit, present: &Path) -> Next {
+    pub fn closing(&mut self, risk: Risk, exit: Exit) -> Next {
         let Exit { given, failed } = exit;
         let code = !risk.code.is_empty() && risk.code != given;
         let safe = !risk.unsaved && risk.blocked.is_none();
-        self.film = risk.film;
+        self.exports = risk.exports;
         if risk.renames && self.running().is_none() {
             self.step = Step::Running(Request::Rename);
         }
@@ -492,14 +527,13 @@ impl Flow {
         }
         let lost = match failed {
             failed @ Some((Request::Put(_), _)) if safe => {
-                return self.stay(Exit { given, failed }, present);
+                return self.stay(Exit { given, failed });
             }
-            Some((request @ Request::Put(_), reason)) => {
-                let trouble = Trouble::new(&request, reason, present);
+            Some((Request::Put(_), trouble)) => {
                 let reason = format!("{}. {}", trouble.title, trouble.reason);
                 Some((reason, Command::SaveAs))
             }
-            Some((_, reason)) if !safe => Some((reason, Command::SaveAs)),
+            Some((_, trouble)) if !safe => Some((trouble.reason, Command::SaveAs)),
             _ => risk.blocked,
         };
         if lost.is_none() && risk.unsaved {
@@ -514,7 +548,7 @@ impl Flow {
             })
         } else if code {
             Next::AskCode
-        } else if self.film.is_some() {
+        } else if !self.exports.is_empty() {
             self.ask(Question::Close {
                 lost: None,
                 refused: None,
@@ -535,19 +569,19 @@ impl Flow {
         self.ask(Question::Again { code })
     }
 
-    pub fn film_over(&mut self) {
-        self.film = None;
-        if let Step::Asking(question, _) = &self.step
+    pub fn finished(&mut self, file: &Arc<PathBuf>) {
+        self.exports.retain(|job| !Arc::ptr_eq(job, file));
+        if self.exports.is_empty()
+            && let Step::Asking(question, _) = &self.step
             && question.is_empty()
         {
             self.cancel();
         }
     }
 
-    pub fn stay(&self, exit: Exit, present: &Path) -> Next {
-        exit.failed.map_or(Next::Nothing, |(request, reason)| {
-            Next::Failed(Trouble::new(&request, reason, present))
-        })
+    pub fn stay(&self, exit: Exit) -> Next {
+        exit.failed
+            .map_or(Next::Nothing, |(_, trouble)| Next::Failed(trouble))
     }
 
     pub fn answered(&mut self, answer: Result<(), Failure>, present: &Path) -> Next {
@@ -559,6 +593,7 @@ impl Flow {
             }
         };
         let closing = self.closing.is_some();
+        let unloaded = matches!(answer, Err(Failure::Unloaded));
         let reason = match (answer, &request) {
             (Ok(()), Request::Open(_)) => {
                 self.errand = self.errand.filter(|_| self.homeless);
@@ -595,14 +630,16 @@ impl Flow {
                 let put = Put { agreed, ..put };
                 return self.ask(Question::Replace { put, again });
             }
+            (Err(Failure::Unloaded), _) => UNLOADED.into(),
             (Err(Failure::Other(reason)), _) => reason,
         };
+        let trouble = Trouble::new(&request, reason, present, unloaded);
         if let Some(given) = self.closing.take() {
-            let failed = Some((request, reason));
+            let failed = Some((request, trouble));
             return Next::Exit(Exit { given, failed });
         }
         self.step = self.home();
-        Next::Failed(Trouble::new(&request, reason, present))
+        Next::Failed(trouble)
     }
 
     pub fn decide(&mut self, way: Way) -> Next {
@@ -726,13 +763,15 @@ mod tests {
         let mut flow = Flow::default();
         flow.choose(Errand::File);
         assert_eq!(flow.begin(Command::SaveAs), Next::Choose(Errand::Save));
-        assert_eq!(flow.step, Step::Choosing(Errand::Save));
+        assert!(flow.choose(Errand::Save));
+        assert_eq!(flow.step, Step::Choosing);
         assert_eq!(flow.cancel(), Next::Nothing);
         assert_eq!(flow.errand(), None);
         assert_eq!(flow.step, Step::Rest);
 
         assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
         assert_eq!(flow.begin(Command::SaveAs), Next::Nothing);
+        assert!(!flow.choose(Errand::Package));
         assert_eq!(flow.cancel(), Next::Nothing);
         assert_eq!(flow.step, Step::Running(Request::Save));
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
@@ -759,10 +798,11 @@ mod tests {
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
         assert_eq!(flow.step, Step::Browsing);
         assert_eq!(flow.begin(Command::Open), Next::Choose(Errand::Open));
+        assert!(flow.choose(Errand::Open));
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
         assert!(flow.opening());
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
-        assert_eq!(flow.step, Step::Choosing(Errand::Open));
+        assert_eq!(flow.step, Step::Choosing);
         assert_eq!(flow.cancel(), Next::Nothing);
         assert_eq!(flow.step, Step::Browsing);
     }
@@ -783,7 +823,7 @@ mod tests {
             panic!("{:?}", flow.step)
         };
         assert_eq!(flow.step, Step::Browsing);
-        assert_eq!(trouble.ways, [Command::New]);
+        assert_eq!(trouble.ways(), [Command::New]);
         flow.begin(Command::New);
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
         assert_eq!(flow.made(3, Ok(new())), Next::Nothing);
@@ -823,15 +863,30 @@ mod tests {
         }
     }
 
+    fn film(seconds: f64) -> Ware {
+        use std::sync::{Arc, LazyLock};
+        Ware::Film(
+            Arc::new(crate::editor::shoot::Shot {
+                root: "/w".into(),
+                from: gemma::Endpoint {
+                    node: "a".into(),
+                    port: "image".into(),
+                },
+                work: Arc::new(LazyLock::new(Box::new(|| Err(String::new())))),
+            }),
+            seconds,
+        )
+    }
+
     #[test]
     fn closing_during_a_collision_check_keeps_the_film_and_its_length() {
         let mut flow = Flow::default();
         flow.choose(Errand::Film);
         let path = "/w/film.mp4";
-        let mut put = Put::new(Ware::Film(19.), path.into());
+        let mut put = Put::new(film(19.), path.into());
         flow.put(put.clone());
         assert_eq!(
-            flow.closing(Risk::default(), Exit::default(), Path::new(SONG)),
+            flow.closing(Risk::default(), Exit::default()),
             Next::Nothing
         );
         put.agreed = there(path);
@@ -848,14 +903,14 @@ mod tests {
     fn nothing_is_replaced_before_someone_agrees() {
         let exists = || Err(Failure::Exists(there("/w/beat.json")));
         let mut flow = Flow::default();
-        flow.begin(Command::SaveAs);
+        assert!(flow.choose(Errand::Save));
         let sent = flow.put(project("/w/beat.json", false));
         assert_eq!(sent, save_as("/w/beat.json", false));
         assert_eq!(answer(&mut flow, exists()), Next::Nothing);
         let asked = Step::Asking(replace("/w/beat.json"), Way::Cancel);
         assert_eq!(flow.step, asked);
         assert_eq!(flow.decide(Way::Cancel), Next::Nothing);
-        assert_eq!(flow.step, Step::Choosing(Errand::Save));
+        assert_eq!(flow.step, Step::Choosing);
         flow.cancel();
         assert_eq!(flow.step, Step::Rest);
 
@@ -868,16 +923,17 @@ mod tests {
         assert_eq!(flow.decide(Way::Agree), save_as("/w/beat.json", true));
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
 
+        let plan = film(14.);
         let film = |replace: bool| {
             let put = Put {
-                ware: Ware::Film(14.),
+                ware: plan.clone(),
                 ..project("/w/beat.mp4", replace)
             };
             Next::Send(Request::Put(put))
         };
         flow.choose(Errand::Film);
         assert_eq!(
-            flow.put(Put::new(Ware::Film(14.), "/w/beat.mp4".into())),
+            flow.put(Put::new(plan.clone(), "/w/beat.mp4".into())),
             film(false)
         );
         for anew in [false, true] {
@@ -950,8 +1006,8 @@ mod tests {
                 | Next::Make(_)
                 | Next::Shell(_)
                 | Next::Send(_)
-                | Next::Choose(_)
                 | Next::Written => {}
+                Next::Choose(errand) => assert!(self.flow.choose(errand)),
             }
             let asks = matches!(self.flow.step, Step::Asking(..));
             if asks {
@@ -964,7 +1020,7 @@ mod tests {
         fn exit(&mut self, exit: Exit) {
             assert!(!self.closed);
             self.asks_code = false;
-            let next = self.flow.closing(self.risk.clone(), exit, Path::new(SONG));
+            let next = self.flow.closing(self.risk.clone(), exit);
             self.follow(next);
         }
 
@@ -1006,7 +1062,7 @@ mod tests {
 
         fn save_copy(&mut self) {
             self.decide(Way::Keep(Command::SaveAs));
-            assert_eq!(self.flow.step, Step::Choosing(Errand::Save));
+            assert_eq!(self.flow.step, Step::Choosing);
             let next = self.flow.put(project(COPY, false));
             self.follow(next);
         }
@@ -1037,7 +1093,7 @@ mod tests {
             |now: &mut Stakes| now.code[0].1 = 3,
             |now: &mut Stakes| now.entry = true,
             |now: &mut Stakes| now.running = Some(Request::Rename),
-            |now: &mut Stakes| now.film = Some("beat.mp4".into()),
+            |now: &mut Stakes| now.exports.push(Arc::new("beat.mp4".into())),
             |now: &mut Stakes| now.refused = Some("Timed out".into()),
         ] {
             assert!(!still(change));
@@ -1056,7 +1112,7 @@ mod tests {
     fn a_film_in_the_making_keeps_the_window_until_someone_decides_or_it_is_done() {
         let rolling = || {
             let mut desk = Desk::new(0, true, None);
-            desk.risk.film = Some("beat.mp4".into());
+            desk.risk.exports = ["beat.mp4", "show"].map(|s| Arc::new(s.into())).to_vec();
             desk.press_close();
             assert_eq!((desk.question(), desk.saves), (("", false), 1));
             desk
@@ -1070,8 +1126,10 @@ mod tests {
         assert!(desk.stays());
 
         let mut desk = rolling();
-        desk.risk.film = None;
-        desk.flow.film_over();
+        desk.flow.finished(&desk.risk.exports.pop().unwrap());
+        assert!(desk.flow.open());
+        assert_eq!(desk.flow.exports, desk.risk.exports);
+        desk.flow.finished(&desk.risk.exports.pop().unwrap());
         assert!(desk.stays());
         desk.press_close();
         assert_eq!((desk.closed, desk.asked), (true, 1));
@@ -1332,20 +1390,20 @@ mod tests {
         let Next::Exit(exit) = answer(&mut desk.flow, failed("Read-only folder")) else {
             panic!("{:?}", desk.flow.step)
         };
-        let next = desk.flow.stay(exit, Path::new(SONG));
+        let next = desk.flow.stay(exit);
         desk.follow(next);
         assert!(desk.stays());
         let trouble = desk.trouble.unwrap();
         assert_eq!(trouble.title, "Could not save copy.json");
         assert_eq!(trouble.reason, "Read-only folder");
-        let next = desk.flow.stay(Exit::default(), Path::new(SONG));
+        let next = desk.flow.stay(Exit::default());
         assert_eq!(next, Next::Nothing);
     }
 
     #[test]
     fn a_copy_of_a_safe_workspace_that_fails_says_so_and_asks_nothing() {
         let mut desk = Desk::new(0, false, None);
-        desk.flow.begin(Command::SaveAs);
+        assert!(desk.flow.choose(Errand::Save));
         desk.flow.put(project(COPY, false));
         desk.press_close();
         desk.answer(failed("Read-only folder"));
@@ -1360,7 +1418,7 @@ mod tests {
     #[test]
     fn an_unanswered_dialog_cannot_block_close_or_act_afterwards() {
         let mut desk = Desk::new(0, true, full());
-        desk.flow.begin(Command::SaveAs);
+        assert!(desk.flow.choose(Errand::Save));
         desk.press_close();
         assert_eq!((desk.closed, desk.asked, desk.saves), (false, 1, 1));
         let question = desk.flow.step.clone();
@@ -1369,7 +1427,7 @@ mod tests {
         desk.decide(Way::Cancel);
         assert!(desk.stays());
         desk.risk.unsaved = false;
-        desk.flow.begin(Command::SaveAs);
+        assert!(desk.flow.choose(Errand::Save));
         desk.press_close();
         assert!(desk.closed);
     }
@@ -1377,7 +1435,7 @@ mod tests {
     #[test]
     fn a_cancelled_picker_cannot_redirect_the_next_command() {
         let mut flow = Flow::default();
-        flow.begin(Command::SaveAs);
+        assert!(flow.choose(Errand::Save));
         flow.cancel();
         assert_eq!(flow.begin(Command::Save), Next::Send(Request::Save));
         assert_eq!(flow.put(project(COPY, false)), Next::Nothing);
@@ -1405,6 +1463,7 @@ mod tests {
                 flow.begin(command);
             }
             if command == Command::SaveAs {
+                assert!(flow.choose(Errand::Save));
                 flow.put(project(path, false));
             }
             let failed = Err(Failure::Other("No such file".into()));
@@ -1413,7 +1472,7 @@ mod tests {
             };
             assert!(!flow.busy());
             assert_eq!(trouble.reason, "No such file");
-            (trouble.title, trouble.ways)
+            (trouble.title, trouble.recovery.options().0)
         };
         assert_eq!(
             trouble(Command::Open, "/w/a.json"),
@@ -1425,7 +1484,10 @@ mod tests {
         );
         assert_eq!(
             trouble(Command::Save, ""),
-            ("Could not save song.json".into(), SAVE)
+            (
+                "Could not save song.json".into(),
+                &[Command::Save, Command::SaveAs][..]
+            )
         );
     }
 

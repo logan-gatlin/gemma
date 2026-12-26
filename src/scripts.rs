@@ -9,9 +9,10 @@ pub type Code = BTreeMap<PathBuf, Vec<u8>>;
 pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
-pub const CORE: [(&str, &str); 2] = [
+pub const CORE: [(&str, &str); 3] = [
     ("core", "libraries/core/index.ts"),
     ("internal", "libraries/core/internal.ts"),
+    ("transfer", "libraries/core/transfer.ts"),
 ];
 const TOOLKIT: &str = "
     alone,
@@ -82,6 +83,7 @@ impl Kit {
             kit.toolkit.clone_from(&shipped.toolkit);
             kit.order.clone_from(&shipped.order);
         }
+        #[cfg(not(target_family = "wasm"))]
         for (name, _) in CORE {
             let text = || shipped.engine[name].clone();
             kit.engine.entry(name.into()).or_insert_with(text);
@@ -225,18 +227,19 @@ mod shipped {
     #[prefix = "ui/"]
     struct Toolkit;
 
+    #[derive(RustEmbed)]
+    #[folder = "libraries/core/"]
+    #[prefix = "libraries/core/"]
+    #[include = "*.ts"]
+    struct Core;
+
     pub fn code() -> Code {
         let files = (Engine::iter().map(|name| (Engine::get(&name), name)))
             .chain(Page::iter().map(|name| (Page::get(&name), name)))
-            .chain(Toolkit::iter().map(|name| (Toolkit::get(&name), name)));
-        let files =
-            files.filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())));
-        let mut code: Code = files.collect();
-        let core = include_bytes!("../libraries/core/index.ts").to_vec();
-        let internal = include_bytes!("../libraries/core/internal.ts").to_vec();
-        code.extend(
-            (super::CORE.iter().zip([core, internal])).map(|((_, path), text)| (path.into(), text)),
-        );
-        code
+            .chain(Toolkit::iter().map(|name| (Toolkit::get(&name), name)))
+            .chain(Core::iter().map(|name| (Core::get(&name), name)));
+        files
+            .filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())))
+            .collect()
     }
 }

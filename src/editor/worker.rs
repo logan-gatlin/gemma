@@ -8,7 +8,6 @@ pub use pack::command as pack;
 pub use play::{Act, Ended, command as play, told};
 
 use std::{
-    cell::LazyCell,
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
@@ -47,7 +46,7 @@ use super::{
     parts::Displays,
     plan::Tracked,
     playback::{Command, Playback, Status},
-    project_preview::{Cards, last},
+    project_preview::Cards,
     shoot::Still,
     sources::{Code, Paths, Sources},
     stash::{Cast, Cue, Fit, Fitted, Goal, Note, Saved},
@@ -56,7 +55,7 @@ use super::{
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
-pub(super) use file::{Arrival, FOREIGN, Fate, close};
+pub(super) use file::{Arrival, FOREIGN, Fate};
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -746,15 +745,10 @@ struct Turn {
     clock: Playback,
     stop: mpsc::Receiver<()>,
     replies: Replies,
-    file: Option<PathBuf>,
+    cards: Option<Arc<Cards>>,
 }
 
 impl Turn {
-    fn cards(&self) -> Option<Arc<Cards>> {
-        let workspace = self.revision.parse().ok()??;
-        last(&self.file.as_ref()?.real().ok()?, &workspace.graph).map(Arc::new)
-    }
-
     fn reuse(&self, stage: Stage) -> Option<Stage> {
         let (mut doc, mut catalog) = stage;
         let from = catalog.sources.project.root.clone();
@@ -800,7 +794,7 @@ fn fresh(
 
 fn open(
     paths: &Paths,
-    revision: &Revision,
+    saved: Result<Option<Workspace>, String>,
     stage: Option<Stage>,
     show: impl Fn(Kinds),
 ) -> Result<Opened, Box<dyn std::error::Error>> {
@@ -811,7 +805,6 @@ fn open(
         }
         None => fresh(paths, show)?,
     };
-    let saved = revision.parse();
     let first_run = matches!(saved, Ok(None));
     let workspace = saved.and_then(|saved| {
         let starter = || Some(Workspace::starter()).filter(|w| catalog.runs(&w.graph));
@@ -851,9 +844,8 @@ fn run(
 ) -> Result<Next, Box<dyn std::error::Error>> {
     let (stage, painter) = stage.unzip();
     let stage = stage.and_then(|stage| turn.reuse(stage));
-    let cards = LazyCell::new(|| turn.cards());
     let show = |mut kinds: Kinds| {
-        kinds.cards.clone_from(&cards);
+        kinds.cards.clone_from(&turn.cards);
         let _ = turn.replies.unbounded_send(Reply::Kinds(Box::new(kinds)));
     };
     let Opened {
@@ -863,7 +855,7 @@ fn run(
         workspace,
         first_run,
         warning,
-    } = open(&turn.paths, &turn.revision, stage, show)?;
+    } = open(&turn.paths, turn.revision.parse().clone(), stage, show)?;
     let Turn {
         paths,
         clock,
@@ -1471,6 +1463,7 @@ fn serve(
         } else if let Job::Restore(revision, file) = job {
             let result = revision
                 .parse()
+                .clone()
                 .and_then(|saved| saved.ok_or_else(|| "Missing project".to_owned()))
                 .and_then(|workspace| {
                     match &file {
@@ -1892,11 +1885,10 @@ pub struct Worker {
     replies: Replies,
     file: Option<file::File>,
     revision: Revision,
-    draft: Option<Workspace>,
     sketched: bool,
     cards: Option<Arc<Cards>>,
     restore: bool,
-    pub workspace_error: Option<String>,
+    pub workspace_error: Option<file::Problem>,
     pub save_error: Option<String>,
     pending: VecDeque<(Stamp, Edit)>,
     step: u64,
@@ -1985,7 +1977,7 @@ impl Worker {
     ) -> (Self, Turn) {
         let (watch, stop) = mpsc::channel();
         let now = Instant::now();
-        let (mut lost_project, mut draft) = (None, None);
+        let (mut lost_project, mut cards) = (None, None);
         let shows = !matches!(origin, Origin::Scene(..));
         let (mut clock, paths, file, revision) = match origin {
             Origin::Show(paths, text) => {
@@ -1995,7 +1987,7 @@ impl Worker {
             }
             Origin::Scene(paths, text) => (Playback::held(now), paths, None, Revision::scene(text)),
             Origin::File(loaded) => {
-                (lost_project, draft) = (loaded.lost_project, loaded.workspace);
+                (lost_project, cards) = (loaded.lost_project, loaded.cards);
                 let clock = Playback::opening(now);
                 (clock, loaded.paths, Some(loaded.file), loaded.revision)
             }
@@ -2012,7 +2004,7 @@ impl Worker {
             clock,
             stop,
             replies: replies.clone(),
-            file: file.as_ref().map(|file| file.path().to_owned()),
+            cards,
         };
         (
             Self {
@@ -2064,7 +2056,6 @@ impl Worker {
                 replies,
                 file,
                 revision,
-                draft,
                 sketched: false,
                 cards: None,
                 restore: false,
@@ -2087,8 +2078,7 @@ impl Worker {
     }
 
     pub fn sketch(&mut self, mut kinds: Kinds) -> Option<Layout> {
-        let draft = || self.draft.clone().or_else(|| self.revision.parse().ok()?);
-        let named = self.file.as_ref().and_then(|_| draft());
+        let named = self.file.as_ref().and(self.revision.loaded()).cloned();
         kinds.cards = kinds.cards.take().or(self.cards.take());
         self.cards.clone_from(&kinds.cards);
         let layout = named.and_then(|Workspace { graph, layout, .. }| {
@@ -2339,9 +2329,13 @@ impl Worker {
         let mut kinds = self.library.values();
         let kind = self.library.get(&node.kind);
         let kind = kind.or_else(|| kinds.find(|kind| kind.stem == node.kind));
-        let own = self.previews.displays.get(&node.id);
-        let displays = kind.map(|kind| &kind.display).into_iter().chain(own);
-        left_behind(node, displays.map(|display| &**display), (from, to))
+        let spec = self.snapshot.interfaces.get(&node.id).map(Arc::as_ref);
+        let files = spec.or_else(|| kind.map(|kind| &kind.interface));
+        left_behind(
+            node,
+            files.map_or(&[], |spec| spec.files.as_slice()),
+            (from, to),
+        )
     }
 
     pub fn travels(&self) -> bool {
@@ -2954,7 +2948,7 @@ impl Worker {
                 self.reconcile_config();
             }
             Reply::RestoreFailed(error) => {
-                self.workspace_error = Some(error);
+                self.workspace_error = Some(file::Problem::Broken(error));
                 self.file.iter_mut().for_each(file::File::refused);
             }
             Reply::ReloadStatus(error) => self.reload_error = error,
@@ -2996,7 +2990,7 @@ impl Worker {
                 interrupt,
                 ..
             } => {
-                (self.sketched, self.draft) = (false, None);
+                self.sketched = false;
                 *self.snapshot = snapshot;
                 self.interrupt = Some(interrupt);
                 let cards = self.cards.take();
@@ -3023,7 +3017,7 @@ impl Worker {
                 if workspace.is_ok() {
                     self.file.iter_mut().for_each(file::File::restored);
                 }
-                self.workspace_error = workspace.err();
+                self.workspace_error = workspace.err().map(file::Problem::Broken);
                 self.reconcile_config();
                 self.install();
             }
@@ -3183,7 +3177,7 @@ impl Worker {
                     self.previews = Previews::default();
                 }
                 self.state = State::Stopped;
-                self.workspace_error = Some(error);
+                self.workspace_error = Some(file::Problem::Broken(error));
             }
         }
         Ok(())
@@ -3450,7 +3444,7 @@ mod tests {
         assert_eq!(graph.connections.len(), 1);
         assert!(worker.snapshot.interfaces["a"].covers(false, "gone"));
         worker.save_workspace(Layout::default());
-        drop(worker);
+        worker.leave(false)();
         let kept = Workspace::read(&file).unwrap().graph;
         assert!(kept.same(&serde_json::from_str(saved).unwrap()));
     }
@@ -3556,7 +3550,7 @@ mod tests {
         worker.set_field("number-4", "value", serde_json::json!(42));
         drain(&mut worker, &mut events, &[]).await;
         worker.save_workspace(Layout::default());
-        drop(worker);
+        worker.leave(false)();
 
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -3667,7 +3661,7 @@ mod tests {
 
         worker.save_workspace(Layout::default());
         let graph = worker.snapshot.graph.clone();
-        drop(worker);
+        worker.leave(false)();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.snapshot.graph.same(&graph));
@@ -4162,7 +4156,7 @@ mod tests {
         let mut worker = Worker::start_with(origin, replies);
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let (mut events, kinds) = worker.take(Arrival::new(file.clone(), paths, None));
+        let (mut events, kinds) = worker.take(Arrival::new(file.clone(), paths));
         worker.receive(kinds).unwrap();
         let known = worker.snapshot.graph.nodes.len();
         assert!(worker.starting() && known > 0 && !worker.unsaved());

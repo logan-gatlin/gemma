@@ -1,5 +1,6 @@
+import { beside } from "./model-sources.ts";
 import { stat } from "node:fs/promises";
-import { basename, dirname, extname, resolve } from "node:path";
+import { basename, extname } from "node:path";
 import { createTexture, type Mesh } from "@gemma/core";
 import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
 import { readGltf } from "./model-gltf.ts";
@@ -27,7 +28,7 @@ export async function readModel(path: string, signal: AbortSignal, watchFile: (p
   };
   async function fetch(uri: string) {
     if (/^data:/i.test(uri)) return new Uint8Array(await (await globalThis.fetch(uri)).arrayBuffer());
-    const plain = uri.replaceAll("\\", "/"), file = resolve(dirname(place), URL.canParse("file:///" + plain) ? decodeURIComponent(plain) : plain);
+    const file = beside(place, uri);
     await watch(file);
     return readBytes(file, signal, uri);
   }
