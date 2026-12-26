@@ -4,7 +4,7 @@ import { fitShadows, type Room } from "./shadow-fit.ts";
 import { seenIn, type Seen } from "./seen.ts";
 import { sameList, type Arranged, type Objects, type Part } from "./things.ts";
 import { aim, createCamera, depthMatrix, type Camera, type Setting } from "./view.ts";
-import { casting } from "./wgsl.ts";
+import { casting, packing } from "./wgsl.ts";
 import { placedOf, type Solid } from "./copies.ts";
 import type { Light } from "./shapes.ts";
 
@@ -109,7 +109,7 @@ export function mostDetail(lamps: readonly Light[]) {
   return points / room;
 }
 
-const castersOf = ({ parts }: Arranged) => parts.filter(({ bare }) => !bare);
+const castersOf = ({ parts }: Arranged) => parts.filter(({ bare }) => !bare), hasVeils = (scene: Arranged) => castersOf(scene).some(({ veiled }) => veiled);
 function laidOut(views: readonly ReturnType<typeof viewOf>[]) {
   const open = new Map<number, { readonly layer: number; at: number }>();
   let layers = 0;
@@ -126,15 +126,22 @@ function cast(scene: Arranged, views: readonly Laid[], layers: number, eye: Vect
   const shown = views.map(({ camera, near, far, layer, area, levels, points, told: own }, i) =>
     ({ layer, area, levels, points, values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, { width: points, height: points }), kept: own === told?.[i] })), seen = seenIn(scene, shown);
   return draw({
-    width: room, height: room, layers, past: sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [],
+    width: room, height: room, layers, past: sheet, targets: { shadows: "depth32f" }, codes: [casting], gather: packing, tables: [things, none, none], sheet: null, samples: 1, clear: [],
     images: parts.map(part => part.art),
     views: shown, picks: seen.picks,
-    parts: parts.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
+    parts: parts.map((part, i) => {
+      const veil = part.wires ? "gemmaVeilLine" : "gemmaVeil";
+      return {
+        ...drawn(seen, part), code: 0, images: [i],
+        ...(!part.clear && { solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null }), ...(part.veiled && { ahead: veil, thin: veil }),
+      };
+    }),
   }).shadows;
 }
 
+const sheetsOf = (views: readonly Laid[]) => 1 + max(...views.map(view => view.layer));
 function castFor(objects: Objects, scene: Arranged, views: readonly Laid[], eye: Vector3) {
-  const [part] = scene.parts, key = (part.soup ?? part).columns.position ?? part.wires?.[0] ?? part, known = cache.get(key) ?? [], told = views.map(view => view.told), layers = 1 + max(...views.map(view => view.layer));
+  const [part] = scene.parts, key = (part.soup ?? part).columns.position ?? part.wires?.[0] ?? part, known = cache.get(key) ?? [], told = views.map(view => view.told), layers = sheetsOf(views) * (hasVeils(scene) ? 2 : 1);
   const still = known.filter(entry => entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i]))), found = still.find(entry => sameList(entry.told, told));
   if (found) return found.sheet;
   const last = still.find(entry => entry.sheet.texture.layers === layers && entry.told.length === told.length && entry.told.some((view, i) => view === told[i])), sheet = cast(scene, views, layers, eye, last);
@@ -151,11 +158,11 @@ export function shadowsOf(objects: Objects, scene: Arranged, lamps: readonly Lig
     views.push(...made.map(view => viewOf(view, own)));
   }
   if (!views.length) return { sheet: null, sights: none, firsts };
-  const placed = laidOut(views), sheet = castFor(objects, scene, placed, eye), sights = new Float32Array(new SharedArrayBuffer(4 * row * views.length));
+  const placed = laidOut(views), sheet = castFor(objects, scene, placed, eye), below = hasVeils(scene) ? sheetsOf(placed) : 0, sights = new Float32Array(new SharedArrayBuffer(4 * row * views.length));
   placed.forEach(({ camera, near, far, margin, points, point, spread, layer, area: [left, top] }, i) => {
     sights.set([
       ...depthMatrix(camera, eye, near, far), ...minus(camera.eye, eye), point, ...camera.forward, Number(camera.angle > 0),
-      left, top, layer, points, margin * points, spread * points,
+      left, top, layer, points, margin * points, spread * points, below,
     ], row * i);
   });
   return { sheet, sights, firsts };

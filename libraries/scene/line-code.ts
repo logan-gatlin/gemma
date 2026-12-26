@@ -37,7 +37,7 @@ fn gemmaInk(t: GemmaThing, i: u32) -> vec4f {
   let paint = gemmaPaints[min(i, arrayLength(&gemmaPaints) - 1u)];
   return vec4f(min(vec3f(1), t.tint.rgb * linearRGB(max(vec3f(0), paint.rgb))), t.tint.a * paint.a);
 }
-fn gemmaAhead(p: vec3f) -> f32 { return select(1.0, dot(p, gemmaView.forward), gemmaView.perspective > 0.0); }
+fn gemmaAhead(p: vec3f) -> f32 { return (gemmaView.matrix * vec4f(p, 1)).w; }
 fn gemmaSeen(p: vec3f) -> vec3f {
   let c = gemmaView.matrix * vec4f(p, 1);
   return vec3f((0.5 + vec2f(0.5, -0.5) * c.xy / c.w) * gemmaView.size, c.z / c.w);

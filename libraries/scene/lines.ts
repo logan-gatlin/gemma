@@ -15,7 +15,7 @@ export const linesOf = memo(({ points, links, width }: Lines) => {
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(points), wide = max(0, width), thickness = wide * widest;
   const ends = columnsOf(links), fades = ends[2] ? fadesOf(ends[2]) : { faint: false, clear: false }, { rows = null, args } = links.length ? usedOnCard(ends, count) : {};
   return {
-    count: links.length, thickness, line: [wide / 2, count, links.length], faint: faint || fades.faint || !least, clear: clear || fades.clear, least: wide * least,
+    count: links.length, thickness, line: [wide / 2, count, links.length], faint: faint || fades.faint, clear: clear || fades.clear, least: wide * least,
     columns: { position: null, normal: null, uv: null, face: rows, color: null }, args, wires: [position, sizes, paints, ...ends],
     box: links.length && thickness ? padded(tableOf(points).box, thickness / 2) : null,
   };

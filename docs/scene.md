@@ -177,7 +177,7 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | object | `geometry` | a mesh, dots or lines |
 | | `placement` | a transform |
 | | `material` | a material |
-| material | `tint` | the color, with opacity |
+| material | `tint` | the color, with opacity. An object throws a shadow as dark as it is opaque |
 | | `image` | the picture that is wrapped around |
 | | `roughness` | from 0 for a mirror to 1 for dull, or a picture where white is dull |
 | | `metal` | from 0 to 1, or a picture where white is metal |

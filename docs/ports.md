@@ -66,7 +66,7 @@ boolean() -> number()
 texture() -> number()
 ```
 
-Gemma never turns one kind into another by itself. A number does not become a text, and `true` does not become 1.
+Gemma turns one kind into another only where there is one obvious way. A number is written as text, and `true` counts as 1 and `false` as 0. A picture never becomes a number.
 
 These also fit:
 

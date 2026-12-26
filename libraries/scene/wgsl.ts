@@ -1,5 +1,5 @@
 import { light } from "@gemma/core";
-import { lighting, shadowing, stages } from "./lighting.ts";
+import { lighting, shadowing, shares, stages, steep } from "./lighting.ts";
 import { breadth } from "./dots.ts";
 import { bumping } from "./bumps.ts";
 import { lining } from "./line-code.ts";
@@ -70,8 +70,9 @@ fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) 
   let sides = mat3x3f(cross(axes[1], axes[2]), cross(axes[2], axes[0]), cross(axes[0], axes[1]));
   let n = sides * normal;
   let paint = min(vec3f(1), t.tint.rgb * linearRGB(max(vec3f(0), mix(color.rgb, spot.color.rgb, spot.color.a))));
-  let nearest = dot(axes * t.middle + origin, gemmaView.forward) - dot(abs(gemmaView.forward * axes), t.reach);
-  let closed = gemmaMarked(t, ${marks.closed}u) && nearest >= gemmaView.near;
+  let rows = transpose(gemmaView.matrix);
+  let ahead = rows[3] - rows[2];
+  let closed = gemmaMarked(t, ${marks.closed}u) && dot(ahead, vec4f(axes * t.middle + origin, 1)) >= dot(abs(ahead.xyz * axes), t.reach);
   return GemmaPoint(gemmaView.matrix * vec4f(p, 1), p, n / max(length(n), 1e-30), uv, vec4f(paint, t.tint.a * spot.opacity * saturate(color.a)),
     uv, thing, u32(face), select(0u, select(1u, 2u, dot(axes[0], sides[0]) < 0.0), closed), 0.0, copy${shifts ? ", gemmaShifted(way, mat3x3f(spot.x, spot.y, spot.z) * position + spot.origin, normal, copy)" : ""});
 }
@@ -144,13 +145,33 @@ export const casting = `diagnostic(off, derivative_uniformity);
 ${light.wgsl}
 ${placing("0.0", "0.0")}
 ${lining("1.0", "0.0")}
-@fragment fn gemmaCast(p: GemmaPoint) {
-  if (p.color.a * gemmaLook(p).a < 0.5 || !gemmaWithin(p)) { discard; }
+@fragment fn gemmaCast(p: GemmaPoint) { if (!gemmaSolid(p)) { discard; } }
+@fragment fn gemmaVeil(p: GemmaPoint, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let art = gemmaLook(p).a;
+  let a = p.color.a * select(step(0.5, art), art, gemmaIs(p, ${marks.soft}u));
+  if (a <= 0.0 || a >= ${whole} || !gemmaWithin(p) || p.hidden == select(1u, 2u, front)) { discard; }
+  return vec4f(a);
 }
 @fragment fn gemmaCastLine(l: GemmaLine) -> @builtin(frag_depth) f32 {
   let form = gemmaTube(l, true);
-  if (!gemmaCovers(l.pixel, l.ends, l.radii, 0.0) || form.color.a < 0.5) { discard; }
+  if (!gemmaCovers(l.pixel, l.ends, l.radii, 0.0) || form.color.a < ${whole}) { discard; }
   return gemmaSeen(form.core).z;
+}
+struct GemmaThrown { @location(0) color: vec4f, @builtin(frag_depth) z: f32 }
+@fragment fn gemmaVeilLine(l: GemmaLine) -> GemmaThrown {
+  let form = gemmaTube(l, true);
+  let a = form.color.a;
+  if (a <= 0.0 || a >= ${whole} || !gemmaCovers(l.pixel, l.ends, l.radii, 0.0) || !gemmaOwns(l, l.pixel, 0.0)) { discard; }
+  return GemmaThrown(vec4f(a), gemmaSeen(form.core).z);
+}`;
+
+export const packing = `@group(0) @binding(0) var fronts: texture_depth_2d;
+@group(0) @binding(1) var throughs: texture_2d<f32>;
+@fragment fn gather(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
+  let through = textureLoad(throughs, vec2u(at.xy), 0).r;
+  if (through > 0.998) { return 0.0; }
+  let told = min(${shares}, -${steep} * log2(max(1e-9, through)));
+  return bitcast<f32>((bitcast<u32>(min(0.99999, textureLoad(fronts, vec2u(at.xy), 0))) & ~${shares}u) | u32(told + 0.5));
 }`;
 
 export const measuring = `diagnostic(off, derivative_uniformity);
@@ -342,6 +363,7 @@ fn gemmaSheerOf(p: GemmaPoint, front: bool) -> GemmaSheer {
   let wide = 2.0 * p.radius / gemmaPixel(p.position);
   let near = clamp(vec2f(0.5 * wide + 0.5) - abs(4.0 * p.middle - 2.0), vec2f(0), vec2f(min(1.0, wide)));
   let a = p.color.a * select(1.0, art.a, soft || fine) * select(1.0, 0.7854 * near.x * near.y, fine);
+  gemmaOwn = min(${whole}, p.color.a * select(1.0, art.a, soft));
   return GemmaSheer(select(a, 0.0, a >= ${whole} || p.hidden == select(1u, 2u, front)), select(holes, 15u, soft), art);
 }
 fn gemmaFineOf(l: GemmaLine) -> GemmaFine {
@@ -351,6 +373,7 @@ fn gemmaFineOf(l: GemmaLine) -> GemmaFine {
   let form = gemmaTube(l, false);
   let at = vec4f(l.at.xy, gemmaSeen(form.position).zz);
   let a = form.color.a * select(1.0, near, fine);
+  gemmaOwn = min(${whole}, form.color.a);
   return GemmaFine(select(a, 0.0, (a >= ${whole} && !fine) || at.z > 1.0), select(gemmaTaps(l, false), 15u, fine), at, form);
 }
 @fragment fn gemmaLay(p: GemmaPoint, @builtin(front_facing) front: bool, @builtin(sample_mask) covered: u32) {

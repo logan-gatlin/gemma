@@ -1,10 +1,10 @@
 import { cornered } from "./corners.ts";
 import { mirroring } from "./sky.ts";
 
-export const stages = { whole: 0, apart: 1, dots: 2, again: 3 };
+export const stages = { whole: 0, apart: 1, dots: 2, again: 3 }, shares = 1023, steep = shares / 12;
 export const shadowing = `
 struct GemmaSight {
-  matrix: mat4x4f, eye: vec3f, point: f32, forward: vec3f, local: f32, corner: vec2f, layer: f32, size: f32, margin: f32, spread: f32,
+  matrix: mat4x4f, eye: vec3f, point: f32, forward: vec3f, local: f32, corner: vec2f, layer: f32, size: f32, margin: f32, spread: f32, below: f32,
 }
 @group(0) @binding(3) var<storage, read> gemmaSights: array<GemmaSight>;
 @group(0) @binding(5) var gemmaCompare: sampler_comparison;
@@ -16,6 +16,8 @@ var<private> gemmaRamp = vec2f(0);
 var<private> gemmaAcross = vec3f(0);
 var<private> gemmaDown = vec3f(0);
 var<private> gemmaKept: array<f32, 4>;
+var<private> gemmaFirst = 0.0;
+var<private> gemmaOwn = 0.0;
 fn gemmaScatter(at: vec2f) {
   let q = floor(at) % 2.0;
   gemmaTurn = fract(52.9829189 * fract(dot(floor(at / 2.0), vec2f(0.06711056, 0.00583715))) + 0.25 * (2.0 * q.x + 3.0 * q.y));
@@ -113,6 +115,7 @@ fn gemmaVisibleFrom(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
     if (close || front <= z) { break; }
   }
   if (front <= z) { return 1.0; }
+  gemmaFirst = front;
   let soft = smoothstep(3.0, 5.0, radius);
   gemmaEven = radius;
   var open = vec2f(0);
@@ -121,6 +124,51 @@ fn gemmaVisibleFrom(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
   if (soft > 0.0) { open.y = gemmaSoft(sight, at, z, slope, radius, min(sight.spread, radius / (front - z))); }
   gemmaRamp = mix(ramp, gemmaRamp, soft);
   return mix(open.x, open.y, soft);
+}
+fn gemmaTold(front: f32) -> f32 { return exp2(-f32(bitcast<u32>(front) & ${shares}u) / ${steep}); }
+fn gemmaBlocking(sight: GemmaSight, at: vec2f, way: vec2f, z: f32, slope: vec2f) -> f32 {
+  let level = clamp(i32(log2(0.35 * max(length(way) * 1.4, gemmaLeast))), 0, 9);
+  let front = gemmaFront(sight, at + way, level);
+  return select(0.0, front, front - z > max(0.0, dot(slope, way) + length(slope) * f32(1 << u32(level)) * f32(level > 0)));
+}
+fn gemmaVeiled(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
+  let solid = gemmaVisibleFrom(sight, at, z, slope);
+  if (sight.below == 0.0 || solid == 0.0) { return solid; }
+  let even = gemmaEven;
+  let ramp = gemmaRamp;
+  var veils = sight;
+  veils.layer += sight.below;
+  gemmaEven = 0.0;
+  gemmaRamp = vec2f(0);
+  let shut = 1.0 - gemmaVisibleFrom(veils, at, z, slope);
+  if (shut == 0.0) {
+    gemmaEven = even;
+    gemmaRamp = ramp;
+    return solid;
+  }
+  var through = vec2f(0);
+  var veiled = vec2f(0);
+  var clear = 0.0;
+  for (var i = 0; i < 16; i++) {
+    let way = gemmaDisc(i, 16);
+    let front = gemmaBlocking(veils, at, max(gemmaEven, gemmaLeast) * way, z, slope);
+    let open = f32(solid == 1.0 || gemmaBlocking(sight, at, max(even, gemmaLeast) * way, z, slope) == 0.0);
+    clear += open;
+    if (front > 0.0) {
+      veiled += vec2f(1, open);
+      through += gemmaTold(front) * vec2f(1, open);
+    }
+  }
+  var told = gemmaTold(gemmaFirst);
+  if (veiled.x > 0.0) { told = through.x / veiled.x; }
+  if (veiled.y > 0.0) { told = through.y / veiled.y; }
+  let dark = 1.0 - min(1.0, told / (1.0 - gemmaOwn));
+  let share = min(1.0 / solid, select(1e9, 16.0 * veiled.y / max(1.0, clear * veiled.x), clear > 0.0 && veiled.x > 0.0));
+  let held = dark * share;
+  let open = 1.0 - dark * mix(select(min(1.0, share * shut), veiled.y / max(1.0, clear), clear > 0.0), min(1.0, share * shut), solid);
+  gemmaRamp = open * ramp + solid * held * gemmaRamp;
+  gemmaEven = max(even, gemmaEven);
+  return solid * open;
 }
 fn gemmaSlope(sight: GemmaSight, q: vec4f, normal: vec3f, step: f32) -> vec2f {
   let side = normalize(cross(normal, select(vec3f(1, 0, 0), vec3f(0, 1, 0), abs(normal.x) > 0.7)));
@@ -151,7 +199,7 @@ fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: 
   if (i == last) { return 1.0; }
   let sight = gemmaSights[i];
   let at = sight.corner + sight.size * (q.xy / q.w * vec2f(0.5, -0.5) + 0.5);
-  let open = gemmaVisibleFrom(sight, at, q.z / q.w, gemmaSlope(sight, q, normal, point));
+  let open = gemmaVeiled(sight, at, q.z / q.w, gemmaSlope(sight, q, normal, point));
   let blur = gemmaEven * point / gemmaPixel(position);
   let steps = vec2f(dot(gemmaRamp, gemmaMoved(sight, q, gemmaAcross)), dot(gemmaRamp, gemmaMoved(sight, q, gemmaDown)));
   let most = vec2f(0.8 / max(blur, 1.0));

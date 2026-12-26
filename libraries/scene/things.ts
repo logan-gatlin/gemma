@@ -18,7 +18,7 @@ interface Body {
   readonly whole: Bounds | null; readonly box: Bounds | null; readonly faint: boolean; readonly clear: boolean;
 }
 export interface Part extends Body {
-  readonly shader: Shader; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean;
+  readonly shader: Shader; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean; readonly veiled: boolean;
   readonly core: Vector3; readonly half: Vector3; readonly middle: Vector3; readonly reach: Vector3; readonly items: number[];
   faint: boolean; first: number; instances: number; longest?: number;
 }
@@ -73,7 +73,7 @@ function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geomet
     const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
       ...body, shader, art, fine, relief, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
-      cut: !!art || faint || flat, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
+      cut: !!art || faint || flat, veiled: faint || blends && !!art, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
       flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });
   }
@@ -136,7 +136,7 @@ export function arrange(objects: Objects, last: Objects | null | undefined, usua
       finish(things, at, part, material, index);
       span[0] = min(span[0], depth - deep);
       span[1] = max(span[1], depth + deep);
-      if (part.least && least < finest) part.faint ||= part.least * spread(placement) * pixels(depth + deep) < finest;
+      if (part.least !== undefined && least < finest) part.faint ||= part.least * spread(placement) * pixels(depth + deep) < finest;
       for (let k = 0; k < 3; k++) {
         low[k] = min(low[k], middle[k] - reach[k]);
         high[k] = max(high[k], middle[k] + reach[k]);

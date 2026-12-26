@@ -1238,6 +1238,38 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
     assert!(center(100, 0.05)[3] > 250);
 }
 
+#[tokio::test]
+async fn a_shadow_is_as_dark_as_its_object_is_opaque() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let mut lit = |opacities: &[f64]| {
+        let camera = json!({"position":[0,900,0],"target":[0,0,-1],"projection":"Orthographic","orthoHeight":20,"frame":[9, 9]});
+        let floor = thing(
+            json!({"shape":"Plane","width":4000,"height":4000,"divisions":1}),
+            json!({"rotation":[-90,0,0]}),
+            [1.; 3],
+        );
+        let places: Vec<_> = (1..)
+            .zip(opacities)
+            .map(|(k, opacity)| json!({"position":[120 * k, 100 * k, 0],"color":[1, 1, 1],"opacity":opacity}))
+            .collect();
+        let scene = Scene::new(camera, json!({"size":3,"lamp":[600,500,0]}), &[floor])
+            .node(
+                "box",
+                "mesh",
+                json!({"width":60,"height":60,"depth":60,"divisions":1}),
+            )
+            .node("copy", "copies", json!({"places":places}))
+            .cable("box:mesh", "copy:original")
+            .cable("copy:copies", "render:object1");
+        shoot(&mut engine, &scene).light[4 * 40]
+    };
+    let [open, shut, faint] = [&[0.][..], &[1.], &[0.5, 0.2]].map(&mut lit);
+    let through = (faint - shut) / (open - shut);
+    assert!((through - 0.4).abs() < 0.01, "{through}");
+}
+
 struct Desk(LiveGraph);
 
 impl Desk {

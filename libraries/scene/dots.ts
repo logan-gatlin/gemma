@@ -109,7 +109,7 @@ export const padded = (box: Bounds | null, half: number): Bounds | null => half 
 export const dotsOf = memo((elements: Places) => {
   const { count, position, sizes, paints, faint, clear, least, widest } = tableOf(elements), thickness = breadth * widest;
   return {
-    count, thickness, faint: faint || !least, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
+    count, thickness, faint, clear, least: breadth * least, columns: { position, normal: null, uv: null, face: sizes, color: paints },
     box: thickness ? padded(tableOf(elements).box, thickness / 2) : null,
   };
 });
