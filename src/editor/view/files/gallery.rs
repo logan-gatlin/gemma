@@ -107,6 +107,8 @@ pub(in crate::editor) struct Gallery {
     looked: bool,
     bare: bool,
     swept: Option<PathBuf>,
+    thrown: Vec<PathBuf>,
+    trusted: Option<(PathBuf, String)>,
     folders: Option<Rc<Folders>>,
     seat: Gap,
     pub(in crate::editor) scene: Scene,
@@ -247,6 +249,8 @@ impl Gallery {
             looked: false,
             bare: false,
             swept: None,
+            thrown: vec![],
+            trusted: None,
             folders: None,
             seat: Gap::default(),
             scene: Scene::default(),
@@ -303,6 +307,33 @@ impl Gallery {
         self.sort(cx);
     }
 
+    pub(in crate::editor::view) fn throw(&mut self, project: PathBuf, cx: &mut Context<Self>) {
+        self.thrown.push(project);
+        self.sort(cx);
+    }
+
+    pub(in crate::editor::view) fn thrown(
+        &mut self,
+        project: &Path,
+        gone: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.thrown.retain(|path| path != project);
+        self.found.retain(|own| !gone || own.path != project);
+        self.sort(cx);
+    }
+
+    pub(in crate::editor::view) fn trust(
+        &mut self,
+        name: Option<(PathBuf, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.trusted != name {
+            self.trusted = name;
+            self.sort(cx);
+        }
+    }
+
     fn found(&mut self, sight: Sight, cx: &mut Context<Self>) {
         self.looked = true;
         if self.ratios != sight.ratios {
@@ -318,8 +349,14 @@ impl Gallery {
     fn sort(&mut self, cx: &mut Context<Self>) {
         let swept = self.swept.as_ref();
         let same = |project: &Project, path: &Path| project.path == path || project.real == path;
-        let kept = |project: &&Project| swept.is_none_or(|path| !same(project, path));
+        let gone: Vec<_> = self.thrown.iter().chain(swept).collect();
+        let kept = |project: &&Project| !gone.iter().any(|path| same(project, path));
         let mut wanted: Vec<_> = self.found.iter().filter(kept).cloned().collect();
+        if let Some((project, name)) = &self.trusted
+            && let Some(own) = wanted.iter_mut().find(|own| own.path == *project)
+        {
+            own.title.clone_from(name);
+        }
         let worked = |project: &Project| self.worked.iter().position(|path| same(project, path));
         wanted.sort_by_key(|project| worked(project).unwrap_or(usize::MAX));
         let mut open = tabs::opened(cx).iter();

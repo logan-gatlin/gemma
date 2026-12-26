@@ -131,10 +131,22 @@ impl Editor {
             Thing::Project(path) if !self.may_remove(&path, cx) => {
                 self.refuse_at(at, "This project is open.");
             }
-            Thing::Project(path) => self.work(at, cx, move || {
-                let name = projects::title(&path);
-                Ok(Some(Note::in_trash(&name, home::remove(&path)?)))
-            }),
+            Thing::Project(path) => {
+                let gallery = self.gallery.clone();
+                if let Some(gallery) = &gallery {
+                    gallery.update(cx, |gallery, cx| gallery.throw(path.clone(), cx));
+                }
+                let project = path.clone();
+                let work = cx.background_spawn(async move {
+                    let name = projects::title(&path);
+                    Ok(Some(Note::in_trash(&name, home::remove(&path)?)))
+                });
+                self.follow_work(at, work, cx, move |done, cx| {
+                    if let Some(gallery) = gallery {
+                        gallery.update(cx, |gallery, cx| gallery.thrown(&project, done, cx));
+                    }
+                });
+            }
         }
     }
 
@@ -159,9 +171,20 @@ impl Editor {
         work: impl FnOnce() -> Result<Option<Note>, Refusal> + Send + 'static,
     ) {
         let work = cx.background_spawn(async move { work() });
+        self.follow_work(at, work, cx, |_, _| {});
+    }
+
+    fn follow_work(
+        &self,
+        at: Pos,
+        work: Task<Result<Option<Note>, Refusal>>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(bool, &mut Context<Self>) + 'static,
+    ) {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
+                then(result.is_ok(), cx);
                 match result {
                     Ok(Some(note)) => this.say(at, note, cx),
                     Ok(None) => {}

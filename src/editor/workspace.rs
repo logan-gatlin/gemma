@@ -1251,7 +1251,7 @@ fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure>
     let path = home::rename(from, name).map_err(|refusal| Failure::Other(refusal.text()))?;
     present.leave();
     drop(turn);
-    let contents = read(&path).map_err(|e| Failure::Other(e.to_string()))?;
+    let contents = read(&path).unwrap_or_else(|e| Err(e.to_string()));
     let folders = folder(from).zip(folder(&path));
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),

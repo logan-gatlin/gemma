@@ -108,7 +108,7 @@ impl FileBar {
     }
 
     pub(super) fn browsing(&self) -> bool {
-        self.flow.step == Step::Browsing
+        matches!(self.flow.step, Step::Browsing | Step::Making)
     }
 
     pub(super) fn opening(&self) -> bool {
@@ -379,7 +379,7 @@ impl FileBar {
         let key = e.keystroke.key.as_str();
         match &self.flow.step {
             Step::Choosing(_) => return false,
-            _ if key == "escape" && self.waiting() => self.cancel(window, cx),
+            _ if key == "escape" && (self.waiting() || self.making()) => self.cancel(window, cx),
             Step::Asking(..) if key == "escape" => self.cancel(window, cx),
             Step::Asking(..) => {
                 if let Some(way) = self.flow.press(key).filter(|_| !e.is_held) {

@@ -9,14 +9,15 @@ use crate::editor::stash::{
     nodes::{self, Own, Twins},
     rename, save, title,
 };
-use crate::editor::tabs::{self, TabEvent};
+use crate::editor::tabs::TabEvent;
 use crate::editor::view::{files::NameSeat, popup::Face, radio::Ask};
-use gpui::Entity;
+use gpui::{Entity, EntityId};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
 const ROW: f32 = 26.;
+const LONG: Duration = Duration::from_millis(600);
 
 enum Goal {
     Save {
@@ -32,7 +33,7 @@ enum Goal {
 
 enum Made {
     Name,
-    Place(PathBuf),
+    Folder(PathBuf),
     Saved(String, Box<Note>),
 }
 
@@ -45,7 +46,7 @@ pub(in crate::editor::view) struct Naming {
     tried: String,
     notes: Vec<String>,
     old: Option<String>,
-    work: Option<Task<()>>,
+    waits: bool,
     scroll: ScrollHandle,
     hint: &'static str,
     over: Option<NameSeat>,
@@ -260,7 +261,7 @@ impl Editor {
             tried: name,
             notes,
             old: None,
-            work: None,
+            waits: false,
             scroll: ScrollHandle::new(),
             hint,
             over: None,
@@ -348,11 +349,14 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor::view) fn popup_busy(&self) -> bool {
-        self.plain_popup().is_some_and(|popup| match &popup.face {
-            Face::Naming(naming) => naming.work.is_some(),
-            _ => false,
-        })
+    pub(in crate::editor::view) fn trust(&self, naming: &Naming, cx: &mut Context<Self>) {
+        if naming.waits
+            && let Goal::Rename(Thing::Project(project)) = &naming.goal
+            && let (Some(gallery), Ok(name)) = (&self.gallery, title(&naming.tried))
+        {
+            let promise = Some((project.clone(), name));
+            gallery.update(cx, |gallery, cx| gallery.trust(promise, cx));
+        }
     }
 
     pub(in crate::editor::view) fn naming_key(
@@ -361,11 +365,12 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let (busy, first) = (self.popup_busy(), !self.held_key.repeats);
+        let busy = self.naming().is_some_and(|naming| naming.waits);
+        let first = !self.held_key.repeats;
         match key {
-            "escape" if !busy => self.shut_popup(window, cx),
+            "escape" => self.shut_popup(window, cx),
             "enter" | "return" if first && !busy => self.submit_name(window, cx),
-            "escape" | "enter" | "return" => {}
+            "enter" | "return" => {}
             "up" | "down" if !busy => {
                 let Some(naming) = self.naming() else {
                     return false;
@@ -451,6 +456,7 @@ impl Editor {
             let foreign = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
             let about = matches!(naming.goal, Goal::Channel(Ask::About | Ask::Category, _));
             let new = naming.old.is_none() && !foreign;
+            let new = new && !naming.waits;
             new && (about || !name.trim().is_empty()) && *name != *naming.tried
         });
         if new {
@@ -494,12 +500,13 @@ impl Editor {
             }
             Goal::Rename(thing) => {
                 let (name, thing) = (name?, thing.clone());
-                if let Thing::Project(project) = &thing
-                    && name != projects::title(project)
-                    && tabs::is_open(project, cx)
-                {
-                    naming.work = Some(Task::ready(()));
-                    cx.emit(TabEvent::Renames(project.clone(), name));
+                if let Thing::Project(project) = &thing {
+                    if name == projects::title(project) {
+                        self.shut_popup(window, cx);
+                    } else {
+                        self.await_name(window, cx);
+                        cx.emit(TabEvent::Renames(project.clone(), name));
+                    }
                     return Ok(None);
                 }
                 let Some((old, path)) = self.named_thing(&thing) else {
@@ -511,7 +518,7 @@ impl Editor {
                     match thing {
                         Thing::Node(_) => nodes::rename(&path, &old, &new)?,
                         Thing::Saved(_) => _ = rename(&path, &new)?,
-                        Thing::Project(_) => return home::rename(&path, &new).map(Made::Place),
+                        Thing::Project(_) => {}
                     }
                     Ok(Made::Name)
                 });
@@ -528,7 +535,7 @@ impl Editor {
                         }
                         _ => error.into(),
                     })?;
-                    Ok(Made::Place(folder))
+                    Ok(Made::Folder(folder))
                 });
                 (name, work)
             }
@@ -570,68 +577,91 @@ impl Editor {
             Ok(None) => return,
             Err(trouble) => return self.refuse(trouble),
         };
-        let work = cx.spawn_in(window, async move |this, cx| {
+        let at = self.popup.as_ref().map(|popup| popup.at);
+        let field = self.await_name(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
             let done = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.named(done, name, window, cx);
+                let here = field.is_some_and(|field| this.names_in(field));
+                this.named(done, name, here, at, window, cx);
             });
-        });
-        if let Some(naming) = self.naming() {
-            naming.work = Some(work);
-        }
+        })
+        .detach();
+    }
+
+    fn names_in(&mut self, field: EntityId) -> bool {
+        self.naming()
+            .is_some_and(|naming| naming.field.entity_id() == field)
+    }
+
+    fn await_name(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<EntityId> {
+        let naming = self.naming()?;
+        naming.waits = true;
+        let field = naming.field.entity_id();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(LONG).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.names_in(field) && this.naming().is_some_and(|naming| naming.waits) {
+                    this.shut_popup(window, cx);
+                }
+            });
+        })
+        .detach();
+        Some(field)
     }
 
     pub(in crate::editor) fn project_named(
         &mut self,
-        result: Result<PathBuf, Refusal>,
+        result: &Result<PathBuf, Refusal>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        self.named(result.map(Made::Place), String::new(), window, cx);
+    ) -> bool {
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, |gallery, cx| gallery.trust(None, cx));
+        }
+        let naming = self.naming();
+        let waits = naming.is_some_and(|naming| {
+            naming.waits && matches!(naming.goal, Goal::Rename(Thing::Project(_)))
+        });
+        if waits {
+            let done = result.as_ref().map(|_| Made::Name).map_err(Clone::clone);
+            self.named(done, String::new(), true, None, window, cx);
+        } else {
+            self.look_again(cx);
+        }
+        waits
     }
 
     fn named(
         &mut self,
         done: Result<Made, Refusal>,
         name: String,
+        here: bool,
+        at: Option<Pos>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let made = |naming: &mut Naming| matches!(naming.goal, Goal::Folder(_));
-        if self.naming().is_some_and(made)
-            && let Ok(Made::Place(folder)) = done
-        {
-            self.shut_popup(window, cx);
-            return self
-                .browser
-                .update(cx, |browser, cx| browser.made(folder, window, cx));
-        }
-        if let Ok(Made::Place(project)) = &done {
-            let goal = self.naming().map(|naming| &naming.goal);
-            if let Some(Goal::Rename(Thing::Project(former))) = goal {
-                let former = former.clone();
-                if let Some(gallery) = &self.gallery {
-                    gallery.update(cx, |gallery, _| gallery.renamed(&former, project));
-                }
-            }
-        }
         self.look_again(cx);
-        let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
-            return;
-        };
-        let Some(naming) = self.naming() else { return };
-        naming.work = None;
-        match done {
-            Ok(made) => {
+        if let Some(naming) = self.naming().filter(|_| here) {
+            naming.waits = false;
+            if done.is_ok() {
                 self.shut_popup(window, cx);
-                if let Made::Saved(main, note) = made {
-                    if self.own_name(&main) != Some(&name) {
-                        self.worker.queue(Edit::Rename(main, name));
-                    }
-                    self.say(at, *note, cx);
-                }
             }
-            Err(refusal) => self.refuse(refusal.text()),
+        }
+        match done {
+            Ok(Made::Name) => {}
+            Ok(Made::Folder(folder)) if here => self
+                .browser
+                .update(cx, |browser, cx| browser.made(folder, window, cx)),
+            Ok(Made::Folder(_)) => {}
+            Ok(Made::Saved(main, note)) => {
+                if self.own_name(&main) != Some(&name) {
+                    self.worker.queue(Edit::Rename(main, name));
+                }
+                self.say(at, *note, cx);
+            }
+            Err(refusal) if here => self.refuse(refusal.text()),
+            Err(refusal) => self.refuse_at(None, refusal.text()),
         }
         cx.notify();
     }
@@ -700,7 +730,7 @@ impl Editor {
         naming: &Naming,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let busy = naming.work.is_some();
+        let busy = naming.waits;
         if let Some(over) = naming.over {
             let high = over.bounds.size.height;
             let look = |line: Input| {
@@ -894,7 +924,7 @@ impl Editor {
                 cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     if let Some(naming) = this.naming()
-                        && naming.work.is_none()
+                        && !naming.waits
                         && let Goal::Save { at: old, .. } = &mut naming.goal
                     {
                         *old = at;

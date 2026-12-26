@@ -365,7 +365,8 @@ impl Worker {
             self.strays()
         } else {
             let astray = file.loaded && self.workspace_error.is_some();
-            self.unsaved() || astray && self.state != State::Stopped
+            let early = self.starting() && self.deeds > 0;
+            early || self.unsaved() || astray && self.state != State::Stopped
         };
         lost.then_some(self.deeds)
     }

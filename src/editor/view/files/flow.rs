@@ -323,6 +323,9 @@ impl Flow {
         if shell {
             return Next::Shell(command);
         }
+        if self.step == Step::Making && command == Command::Open {
+            self.step = self.home();
+        }
         let saves = matches!(command, Command::Save | Command::SaveAs | Command::Export);
         if self.busy() || self.homeless && saves {
             return Next::Nothing;
@@ -410,7 +413,7 @@ impl Flow {
     pub fn picked(&mut self, path: PathBuf) -> Next {
         let replace = false;
         let request = match self.step {
-            Step::Browsing | Step::Choosing(Errand::Open) => Request::Open(path),
+            Step::Browsing | Step::Making | Step::Choosing(Errand::Open) => Request::Open(path),
             Step::Choosing(Errand::Save) => Request::SaveAs { path, replace },
             Step::Choosing(errand) if errand.exports() => Request::Export {
                 path: errand.finish(path),
@@ -712,8 +715,9 @@ mod tests {
         flow.begin(Command::Open);
         assert_eq!(flow.begin(Command::New), Next::Make);
         assert_eq!(flow.made(Ok(new())), open("/w/Untitled/workspace.json"));
+        flow.begin(Command::New);
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
-        assert_eq!(home().made(Ok(new())), Next::Nothing);
+        assert_eq!(flow.made(Ok(new())), Next::Nothing);
     }
 
     #[test]

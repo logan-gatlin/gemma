@@ -153,6 +153,8 @@ pub struct Tabs {
     next: Option<Next>,
     finger: Finger,
     pub(super) naming: Option<Naming>,
+    moving: Vec<PathBuf>,
+    awaited: Option<PathBuf>,
     due: Option<usize>,
     waits: Option<Task<()>>,
 }
@@ -269,6 +271,8 @@ impl Tabs {
             next: None,
             finger: Finger::default(),
             naming: None,
+            moving: vec![],
+            awaited: None,
             due: None,
             waits: None,
         };
@@ -464,6 +468,10 @@ impl Tabs {
     }
 
     fn go_to(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.awaited = self.moving.iter().find(|own| same_file(own, path)).cloned();
+        if self.awaited.is_some() {
+            return;
+        }
         let at = self.tab_of(path).unwrap_or_else(|| {
             let spare = self.spare.take();
             let spare = spare.filter(|spare| !spare.read(cx).stopped());
@@ -514,7 +522,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.wanted = None;
+        (self.wanted, self.awaited) = (None, None);
         if *editor == self.front {
             return;
         }
@@ -1462,10 +1470,21 @@ impl Tabs {
                     field.update(cx, |field, cx| field.focus(window, cx));
                 }
             }
-            cx.notify();
+            return cx.notify();
         }
-        if let Some(home) = &self.home {
-            home.update(cx, |home, cx| home.project_named(result, window, cx));
+        let taken = self.home.clone().is_some_and(|home| {
+            home.update(cx, |home, cx| home.project_named(&result, window, cx))
+        });
+        if let Err(refusal) = result
+            && !taken
+        {
+            let front = self.front.clone();
+            let front = Some(front).filter(|front| self.stands(front));
+            let front = front.unwrap_or_else(|| self.home(window, cx));
+            front.update(cx, |front, cx| {
+                front.refuse_at(None, refusal.text());
+                cx.notify();
+            });
         }
     }
 
@@ -1489,7 +1508,11 @@ impl Tabs {
             tab.moves = true;
             tab.id
         });
-        let path = path.to_owned();
+        let former = path.to_owned();
+        if id.is_none() {
+            self.moving.push(former.clone());
+        }
+        let path = former.clone();
         let named = cx.background_spawn(async move { home::rename(&path, &name) });
         cx.spawn_in(window, async move |this, cx| {
             let named = named.await;
@@ -1497,11 +1520,19 @@ impl Tabs {
                 let at = this.open.iter().position(|tab| Some(tab.id) == id);
                 if let Some(at) = at {
                     this.open[at].moves = false;
-                    if let Ok(path) = &named {
-                        this.moved(at, path, window, cx);
-                    }
                 }
+                match (&named, at) {
+                    (Ok(path), Some(at)) => this.moved(at, path, window, cx),
+                    (Ok(path), None) => this.path_renamed(&former, path, cx),
+                    (Err(_), _) => {}
+                }
+                this.moving.retain(|own| *own != former);
+                let awaited = this.awaited.take_if(|own| *own == former);
+                let next = named.as_ref().ok().filter(|_| awaited.is_some()).cloned();
                 this.renamed(named, window, cx);
+                if let Some(path) = next {
+                    this.go_to(&path, window, cx);
+                }
                 if let Some(tab) = this.wanted.take() {
                     this.show_tab(tab, window, cx);
                 }

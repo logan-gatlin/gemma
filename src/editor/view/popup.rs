@@ -116,12 +116,14 @@ impl Editor {
         self.fold(None);
         if let Some(popup) = self.popup.take() {
             self.popup = popup.under.map(|under| *under);
-            if let Face::Choices(choices) = popup.face {
-                match choices.whose {
+            match popup.face {
+                Face::Choices(choices) => match choices.whose {
                     Whose::Text(writing) => return self.return_to(&writing, window, cx),
                     Whose::Canvas => self.laid = None,
                     _ => {}
-                }
+                },
+                Face::Naming(naming) => self.trust(&naming, cx),
+                _ => {}
             }
         }
         if self.channels().is_some() {
@@ -410,7 +412,7 @@ impl Editor {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
                 this.commit_entry();
-                if !this.popup_busy() && !this.leave_name(window, cx) {
+                if !this.leave_name(window, cx) {
                     this.shut_popup(window, cx);
                 }
             })
