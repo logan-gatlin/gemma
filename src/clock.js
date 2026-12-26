@@ -96,6 +96,7 @@ export default (AsyncLocalStorage) => {
     date: () => now.call(RealDate),
     note: simulated,
     outside: fn => outside.run(true, fn),
+    inside: () => outside.enterWith(false),
     enter(at, rate) {
       tick = at;
       hz = rate;

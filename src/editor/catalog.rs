@@ -6,6 +6,7 @@ use super::{
     controls::Target,
     display::Display,
     document::{Document, NODE_GONE},
+    project_preview::Cards,
     sources::{Sources, path_of, split},
     stash::{
         Note,
@@ -277,6 +278,7 @@ pub struct Kinds {
     pub library: Library,
     pub port_cap: Arc<Drawing>,
     pub project: Arc<Project>,
+    pub cards: Option<Arc<Cards>>,
 }
 
 impl Kinds {
@@ -349,6 +351,7 @@ impl Catalog {
             library: library.clone(),
             port_cap: port_cap.clone(),
             project: sources.project.clone(),
+            cards: None,
         };
         if let Some((library, port_cap)) = Shelf::new(&sources, gemma::SHIPPED_CORE).recalled() {
             show(kinds((&library, &port_cap)));

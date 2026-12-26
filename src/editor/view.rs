@@ -103,6 +103,8 @@ fn in_hand(card: Div) -> Div {
     )
 }
 
+pub(super) type Gap = Rc<Cell<Bounds<Pixels>>>;
+
 type Light = (Flow, Rc<Trail>);
 
 #[derive(Clone, Copy)]
@@ -1086,7 +1088,8 @@ impl Render for Editor {
         let mut connections = Connections::new(&self.cables);
         let snapshot = &self.worker.snapshot;
         let near = world.dilate(Plan::MARGIN);
-        let cables = plan.cables.iter().filter(|_| !covered);
+        let bare = covered || self.canvas.opening();
+        let cables = plan.cables.iter().filter(|_| !bare);
         for cable in cables.filter(|cable| cable.reach.intersects(&near)) {
             let wire = &snapshot.graph.connections[cable.wire];
             if self.lifted(wire) {
@@ -1291,7 +1294,7 @@ impl Render for Editor {
             .children(first)
             .child(workspace)
             .children(layer.flatten())
-            .children((!self.alone).then(under_bar))
+            .children((!self.alone).then(|| under_bar(Some(self.under(cx)))))
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);

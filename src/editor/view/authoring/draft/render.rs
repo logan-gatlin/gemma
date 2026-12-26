@@ -259,7 +259,7 @@ impl Draft {
 
     fn head(&self, lines: Vec<Div>, cx: &Context<Self>) -> Div {
         let leave = if self.nested {
-            icon_button("back.svg", 13., cx, Self::cancel)
+            icon_button("back.svg", 13., INK, cx, Self::cancel)
         } else {
             cross(INK, cx, Self::cancel)
         };

@@ -2,6 +2,7 @@ use super::{Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     catalog::{Checks, Kinds},
     files::Failure,
+    project_preview::{Cards, last},
     projects::home,
     sources::{Code, Paths},
     workspace::{Event, Layout, Revision, Store, Workspace},
@@ -11,7 +12,7 @@ use gemma::{Graph, Project, project::moved};
 use gemma_shared::Real as _;
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -60,6 +61,10 @@ impl File {
         (file, revision)
     }
 
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -94,6 +99,7 @@ pub enum Fate {
 pub struct Arrival {
     pub file: PathBuf,
     pub(super) paths: Paths,
+    pub(super) cards: Option<Arc<Cards>>,
 }
 
 pub fn close<T: Send + 'static>(old: T) {
@@ -104,7 +110,7 @@ pub fn close<T: Send + 'static>(old: T) {
 
 impl Worker {
     pub fn take(&mut self, arrival: Arrival) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
-        let Arrival { file, paths } = arrival;
+        let Arrival { file, paths, cards } = arrival;
         self.interrupt = None;
         let old = &mut self.snapshot.project;
         let project = if old.root.as_os_str().is_empty() {
@@ -119,6 +125,7 @@ impl Worker {
             library: std::mem::take(&mut self.library),
             port_cap: self.snapshot.port_cap.clone(),
             project: project.into(),
+            cards,
         };
         let origin = Origin::File(file);
         let (worker, events) = if self.stopped() {
@@ -443,5 +450,6 @@ fn load(path: &Path) -> Result<Arrival, String> {
     workspace.graph.routes().map_err(|e| e.to_string())?;
     let file = path.real().map_err(|e| e.to_string())?;
     let paths = Paths::of(&file, workspace.project.as_deref());
-    Ok(Arrival { file, paths })
+    let cards = last(&file, &workspace.graph).map(Arc::new);
+    Ok(Arrival { file, paths, cards })
 }

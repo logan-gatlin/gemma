@@ -14,12 +14,13 @@ pub(super) enum Flow {
     Column,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Track {
     width: Pixels,
     grow: bool,
 }
 
+#[derive(Clone)]
 pub(super) struct Tracks {
     columns: Vec<Track>,
     packing: Packing,

@@ -1,4 +1,5 @@
 mod browser;
+mod cover;
 mod field;
 mod flow;
 mod gallery;
@@ -75,10 +76,16 @@ pub(in crate::editor) struct FileBar {
     wait: Option<Task<()>>,
     long: bool,
     title: String,
-    pub(super) hangs: Pixels,
+    pub(super) gap: Gap,
 }
 
 impl EventEmitter<FileEvent> for FileBar {}
+
+impl Editor {
+    pub(super) fn under(&self, cx: &gpui::App) -> Gap {
+        self.file_bar.read(cx).gap.clone()
+    }
+}
 
 fn user_folder() -> Option<PathBuf> {
     dirs::home_dir()
@@ -431,7 +438,7 @@ impl FileBar {
         Some(if covering {
             layer.child(row().absolute().inset_0().justify_center().child(slip))
         } else {
-            let place = gpui::anchored().position(point(self.hangs, px(BAR + APART)));
+            let place = gpui::anchored().position(point(self.gap.get().left(), px(BAR + APART)));
             layer.child(place.snap_to_window_with_margin(px(APART)).child(slip))
         })
     }
@@ -514,7 +521,7 @@ impl FileBar {
         div().child(slip.with_animation("wait", Animation::new(PATIENCE), late))
     }
 
-    fn aside(&self, new: Option<u32>, cx: &Context<Self>) -> Div {
+    fn aside(&self, new: u32, cx: &Context<Self>) -> Div {
         if self.flow.busy()
             && let Some(state) = self.state(INK, cx)
         {
@@ -526,11 +533,11 @@ impl FileBar {
             }
         };
         let browse = quiet_button("Browse…", cx, way(Command::Open));
-        let new = new.map(|face| button(Command::New.name(), face, cx, way(Command::New)));
+        let new = button(Command::New.name(), new, cx, way(Command::New));
         row()
             .flex_none()
             .gap(px(8.))
             .child(browse.h(px(FIELD)))
-            .children(new.map(|new| new.h(px(FIELD))))
+            .child(new.h(px(FIELD)))
     }
 }

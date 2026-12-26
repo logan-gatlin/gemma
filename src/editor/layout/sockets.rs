@@ -1,11 +1,13 @@
 use super::*;
 
+#[derive(Clone)]
 enum Line {
     Control,
     Fraction(f32),
     Offset(f32),
 }
 
+#[derive(Clone)]
 struct Mount {
     input: Option<usize>,
     output: Option<usize>,
@@ -47,7 +49,7 @@ impl Mount {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Sockets {
     mounts: Vec<Mount>,
     sides: [bool; 2],

@@ -19,7 +19,7 @@ const MARK: f32 = 8.;
 enum Phase {
     Loading,
     Settling,
-    Exposing(Vec<String>),
+    Exposing(Vec<String>, Bounds<Pixels>),
 }
 
 pub struct Film {
@@ -103,7 +103,7 @@ impl Editor {
             let phase = match film.phase {
                 Phase::Loading => "loading",
                 Phase::Settling => "working",
-                Phase::Exposing(_) => "drawing",
+                Phase::Exposing(..) => "drawing",
             };
             let mut problems = self.problems();
             if problems.is_empty() {
@@ -142,16 +142,26 @@ impl Editor {
                     && self.worker.busy(&scene.subject) == scene.busy =>
             {
                 let lit = scene.lit && self.light(&scene.subject, cx);
-                if !lit && self.frame_subject(scene.zoom, window) {
+                if !lit
+                    && self.frame_subject(scene.zoom, window)
+                    && let Some(crop) = self.crop()
+                {
                     let problems = self.problems();
                     let film = self.film.as_mut().unwrap();
                     film.frame += 1;
-                    film.phase = Phase::Exposing(problems);
+                    film.phase = Phase::Exposing(problems, crop);
                     look();
                 }
                 cx.notify();
             }
-            Phase::Exposing(_) => {
+            Phase::Exposing(_, crop) => {
+                let still = self.crop() == Some(crop);
+                let film = self.film.as_mut().unwrap();
+                if !still {
+                    film.phase = Phase::Settling;
+                    cx.notify();
+                    return true;
+                }
                 let Some(picture) = seen() else {
                     return true;
                 };
@@ -163,12 +173,11 @@ impl Editor {
                     cx.notify();
                     return true;
                 }
-                let Phase::Exposing(mut problems) =
+                let Phase::Exposing(mut problems, _) =
                     std::mem::replace(&mut film.phase, Phase::Loading)
                 else {
                     unreachable!()
                 };
-                let crop = self.crop().expect("a card");
                 let [x, y] = [crop.origin.x, crop.origin.y];
                 let [x, y, width, height] = [x, y, crop.size.width, crop.size.height]
                     .map(|side| (f32::from(side) * scale).round() as u32);
@@ -234,7 +243,7 @@ impl Editor {
         };
         let drawn = match film.phase {
             Phase::Loading | Phase::Settling => None,
-            Phase::Exposing(_) => self.crop(),
+            Phase::Exposing(_, crop) => Some(crop),
         };
         let Bounds { origin, size } = drawn.unwrap_or_default();
         let marks = film.mark().enumerate().map(|(i, lit)| {
@@ -308,6 +317,7 @@ impl Editor {
             ("Project", &worker.reload_error),
             ("Scene", &worker.workspace_error),
             ("Simulation", &fell),
+            ("Faces", &worker.undrawn()),
         ]
         .into_iter()
         .filter_map(|(what, error)| Some(format!("{what}: {}", error.as_ref()?)))

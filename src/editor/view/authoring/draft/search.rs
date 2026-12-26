@@ -1,5 +1,5 @@
 use super::{
-    super::super::palette::CREASE,
+    super::super::palette::{CREASE, INK},
     render::{MORE, START},
     *,
 };
@@ -223,7 +223,13 @@ impl Draft {
             let step = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
                 this.next_result(previous, window, cx);
             };
-            icon_button(if previous { "up.svg" } else { "down.svg" }, 11., cx, step)
+            icon_button(
+                if previous { "up.svg" } else { "down.svg" },
+                11.,
+                INK,
+                cx,
+                step,
+            )
         });
         let replacing = tool.replacement.is_some();
         let there = goal.then(|| {

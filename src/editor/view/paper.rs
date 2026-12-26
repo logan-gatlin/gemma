@@ -94,46 +94,43 @@ pub(in crate::editor) fn prepare() {
 }
 
 fn lay(
-    image: Arc<RenderImage>,
+    image: &Arc<RenderImage>,
     texels: gpui::Size<u32>,
-    room: gpui::Size<Pixels>,
+    side: f32,
     pan: Pos,
     opacity: f32,
-) -> Option<Div> {
-    let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
-        let start = |pan: Pixels, side: Pixels| px(f32::from(pan).rem_euclid(side.into())) - side;
-        let corner = point(start(pan.x, room.width), start(pan.y, room.height));
-        let rim = size(
-            room.width / texels.width as f32,
-            room.height / texels.height as f32,
-        );
-        window.paint_layer(|window| {
-            let mut y = corner.y;
-            while y < bounds.size.height {
-                let mut x = corner.x;
-                while x < bounds.size.width {
-                    let ends = [point(x, y), point(x + room.width, y + room.height)];
-                    let [from, to] = ends.map(|at| bounds.origin + cards::whole(at, window));
-                    let part = Bounds::from_corners(from, to);
-                    let whole = Bounds::from_corners(
-                        from - point(rim.width, rim.height),
-                        to + point(rim.width, rim.height),
-                    );
-                    let round = Default::default();
-                    let _ = window.paint_image(part, whole, round, image.clone(), 0, false);
-                    x += room.width;
-                }
-                y += room.height;
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    if opacity <= 0. {
+        return;
+    }
+    let start = |pan: Pixels| px(f32::from(pan).rem_euclid(side) - side);
+    let corner = pan.map(start);
+    let rim = size(
+        px(side / texels.width as f32),
+        px(side / texels.height as f32),
+    );
+    let paint = |window: &mut Window| {
+        let mut y = corner.y;
+        while y < bounds.size.height {
+            let mut x = corner.x;
+            while x < bounds.size.width {
+                let ends = [point(x, y), point(x + px(side), y + px(side))];
+                let [from, to] = ends.map(|at| bounds.origin + cards::whole(at, window));
+                let part = Bounds::from_corners(from, to);
+                let whole = Bounds::from_corners(
+                    from - point(rim.width, rim.height),
+                    to + point(rim.width, rim.height),
+                );
+                let _ =
+                    window.paint_image(part, whole, Default::default(), image.clone(), 0, false);
+                x += px(side);
             }
-        });
+            y += px(side);
+        }
     };
-    (opacity > 0.).then(|| {
-        div()
-            .absolute()
-            .size_full()
-            .opacity(opacity)
-            .child(canvas(|_, _, _| (), paint).size_full())
-    })
+    window.with_element_opacity(Some(opacity), |window| window.paint_layer(paint));
 }
 
 pub(super) fn hair(window: &Window) -> Pixels {
@@ -180,45 +177,47 @@ fn rule(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     });
 }
 
-fn blank(pan: Pos, scale: f32) -> Div {
+fn blank(pan: Pos, scale: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     let octave = scale.log2().floor();
     let part = scale.log2() - octave;
     let zoom = part.exp2();
     let turned = rise(0.3, 0.7, part);
-    let layers = |image: &Arc<RenderImage>, texels: gpui::Size<u32>, side: f32, under: f32| {
-        let room = |zoom: f32| size(px(side * zoom), px(side * zoom));
-        let first = lay(image.clone(), texels, room(zoom), pan, under);
-        let next = lay(image.clone(), texels, room(zoom * 0.5), pan, turned);
-        first.into_iter().chain(next)
-    };
     let Paper { wash, grain } = &*PAPER;
-    div()
-        .absolute()
-        .size_full()
-        .children(layers(wash, WASH, 2048., f32::from(turned < 1.)))
-        .children(layers(grain, GRAIN, 512., 1. - turned))
+    let first = f32::from(turned < 1.);
+    for (image, texels, side, under) in [
+        (wash, WASH, 2048. * zoom, first),
+        (grain, GRAIN, 512. * zoom, 1. - turned),
+    ] {
+        lay(image, texels, side, pan, under, bounds, window);
+        lay(image, texels, side * 0.5, pan, turned, bounds, window);
+    }
 }
 
-fn ruled(pan: Pos, scale: f32) -> Div {
-    let lines = canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            window.paint_layer(|window| rule(pan, scale, bounds, window));
-        },
-    );
-    div().absolute().size_full().child(lines.size_full())
+pub(super) fn paint(
+    pan: Pos,
+    scale: f32,
+    inside: bool,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+) {
+    blank(pan, scale, bounds, window);
+    if inside {
+        window.paint_quad(fill(bounds, rgba(SHADOW)));
+    }
+    window.paint_layer(|window| rule(pan, scale, bounds, window));
+}
+
+fn painted(paint: impl FnOnce(Bounds<Pixels>, &mut Window) + 'static) -> Div {
+    let paper = canvas(|_, _, _| (), |bounds, (), window, _| paint(bounds, window));
+    div().absolute().size_full().child(paper.size_full())
 }
 
 pub(super) fn sheet(pan: Pos, scale: f32, inside: bool) -> Div {
-    blank(pan, scale)
-        .when(inside, |s| {
-            s.child(div().absolute().size_full().bg(rgba(SHADOW)))
-        })
-        .child(ruled(pan, scale))
+    painted(move |bounds, window| paint(pan, scale, inside, bounds, window))
 }
 
 pub(super) fn plain() -> Div {
-    blank(Pos::default(), 1.)
+    painted(|bounds, window| blank(Pos::default(), 1., bounds, window))
 }
 
 pub(super) fn scrap() -> Div {

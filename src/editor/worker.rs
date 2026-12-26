@@ -8,6 +8,7 @@ pub use pack::command as pack;
 pub use play::{Act, Ended, command as play, told};
 
 use std::{
+    cell::LazyCell,
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
@@ -44,6 +45,7 @@ use super::{
     parts::Displays,
     plan::Tracked,
     playback::{Command, Playback, Status},
+    project_preview::{Cards, last},
     sources::{Code, Paths, Sources},
     stash::{Cast, Fit, Fitted, Goal, Note, Saved, ends},
     surface::Drawing,
@@ -106,8 +108,18 @@ impl Snapshot {
     }
 
     fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
+        let shown = kinds.cards.as_ref().map(|cards| cards.graph.clone());
+        let graph = shown.unwrap_or(graph);
         let nodes = kinds.interfaces(&graph);
-        Self::of(graph, nodes, kinds.project.clone(), kinds.port_cap.clone()).ok()
+        let sketch = Self::of(graph, nodes, kinds.project.clone(), kinds.port_cap.clone()).ok()?;
+        let Some(cards) = &kinds.cards else {
+            return Some(sketch);
+        };
+        Some(Self {
+            lists: Lists::new(&sketch.graph, &cards.interfaces, &sketch.routes),
+            interfaces: cards.interfaces.clone(),
+            ..sketch
+        })
     }
 
     pub fn of(
@@ -322,6 +334,7 @@ enum Job {
     Layout(Option<Vec<String>>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
+    Cards(mpsc::Sender<gemma::PreviewFrame>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
     Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
     Ends(Vec<Arc<Saved>>, mpsc::Sender<Ends>),
@@ -722,7 +735,7 @@ enum Origin {
 }
 
 type Stage = (Document, Catalog);
-type Next = Option<(Option<Stage>, Turn)>;
+type Next = Option<(Option<(Stage, Painter)>, Turn)>;
 
 struct Turn {
     paths: Paths,
@@ -730,19 +743,26 @@ struct Turn {
     clock: Playback,
     stop: mpsc::Receiver<()>,
     replies: Replies,
+    file: Option<PathBuf>,
 }
 
 impl Turn {
+    fn cards(&self) -> Option<Arc<Cards>> {
+        let workspace = self.revision.parse().ok()??;
+        last(&self.file.as_ref()?.real().ok()?, &workspace.graph).map(Arc::new)
+    }
+
     fn reuse(&self, stage: Stage) -> Option<Stage> {
         let (mut doc, mut catalog) = stage;
         let from = catalog.sources.project.root.clone();
         let to = self.paths.root.real().ok()?;
+        doc.admit(Graph::default()).ok()?;
         doc.live.move_to(&from, &to).ok()?;
         catalog.sources.move_to(&from, &to);
         let files = self.paths.read_again(&catalog.sources).ok()?;
         let same = files.runs_like(&catalog.sources);
         catalog.sources = files;
-        same.then_some((doc, catalog))
+        same.then_some((Document::new(doc.live), catalog))
     }
 }
 
@@ -823,11 +843,14 @@ fn live(mut next: Next, jobs: &mpsc::Receiver<Job>) {
 
 fn run(
     turn: Turn,
-    stage: Option<Stage>,
+    stage: Option<(Stage, Painter)>,
     jobs: &mpsc::Receiver<Job>,
 ) -> Result<Next, Box<dyn std::error::Error>> {
+    let (stage, painter) = stage.unzip();
     let stage = stage.and_then(|stage| turn.reuse(stage));
-    let show = |kinds| {
+    let cards = LazyCell::new(|| turn.cards());
+    let show = |mut kinds: Kinds| {
+        kinds.cards.clone_from(&cards);
         let _ = turn.replies.unbounded_send(Reply::Kinds(Box::new(kinds)));
     };
     let Opened {
@@ -846,7 +869,7 @@ fn run(
         ..
     } = turn;
     doc.windows = std::mem::take(&mut clock.windows);
-    let mut painter = Painter::default();
+    let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
         first_run,
         controls: layouts(&mut doc, None)(&mut painter).ok().map(Box::new),
@@ -1088,7 +1111,7 @@ fn serve(
     type Paint = Box<dyn FnOnce(&mut Painter) -> Option<Reply> + Send>;
     let (paint, frames) = mpsc::channel::<Paint>();
     let decoded = replies.clone();
-    thread::Builder::new()
+    let easel = thread::Builder::new()
         .name("gemma-preview".into())
         .spawn(move || {
             for finish in frames {
@@ -1098,6 +1121,7 @@ fn serve(
                     break;
                 }
             }
+            painter
         })
         .expect("start preview renderer");
     let mut simulation_hz = doc.live.simulation_hz();
@@ -1257,6 +1281,7 @@ fn serve(
             Job::Take(_)
             | Job::StartAhead(_)
             | Job::Picture(..)
+            | Job::Cards(_)
             | Job::Ask(_)
             | Job::Cast(..)
             | Job::Ends(..)
@@ -1287,12 +1312,26 @@ fn serve(
             }
         }
         let reply = if let Job::Take(turn) = job {
-            return Some((Some((doc, catalog)), *turn));
+            drop(paint);
+            let stage = easel.join().ok().map(|painter| ((doc, catalog), painter));
+            return Some((stage, *turn));
         } else if let Job::StartAhead(requests) = job {
             ahead::start(requests, &doc.windows, replies);
             continue;
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
+            continue;
+        } else if let Job::Cards(cards) = job {
+            let ids: Vec<_> = doc.live.interfaces().keys().cloned().collect();
+            let playhead = clock.presentation_time(Instant::now());
+            let frame = doc.live.prepare_frame(&ids, None, false, Some(playhead));
+            let finish = move |painter: &mut Painter| {
+                let _ = cards.send(frame(&mut painter.presenter).ok()?);
+                None
+            };
+            if paint.send(Box::new(finish)).is_err() {
+                break;
+            }
             continue;
         } else if let Job::Ask(ask) = job {
             ask(&mut doc.live);
@@ -1379,8 +1418,9 @@ fn serve(
                 .parse()
                 .and_then(|saved| saved.ok_or_else(|| "Missing project".to_owned()))
                 .and_then(|workspace| {
-                    if let Some(file) = &file {
-                        workspace.belongs(file, &catalog.sources.project.root)?;
+                    match &file {
+                        Some(file) => workspace.belongs(file, &catalog.sources.project.root)?,
+                        None => doc.admit(Graph::default())?,
                     }
                     workspace.apply(&mut doc, &mut catalog)
                 });
@@ -1654,6 +1694,27 @@ impl Refresh {
     }
 }
 
+#[derive(Default)]
+struct Retry {
+    count: u32,
+    at: Option<Instant>,
+}
+
+impl Retry {
+    const PAUSE: Duration = Duration::from_millis(100);
+    const MOST: u32 = 5;
+
+    fn ask(&mut self) {
+        let pause = Self::PAUSE * 2_u32.pow(self.count);
+        self.at = (self.count < Self::MOST).then(|| Instant::now() + pause);
+        self.count = Self::MOST.min(self.count + 1);
+    }
+
+    fn due(&mut self) -> bool {
+        self.at.take_if(|at| *at <= Instant::now()).is_some()
+    }
+}
+
 struct Wait {
     round: u64,
     until: Instant,
@@ -1746,6 +1807,7 @@ pub struct Worker {
     touched: Option<HashSet<String>>,
     painting: Option<HashSet<String>>,
     refresh: Refresh,
+    retry: Retry,
     making: Option<String>,
     unseen: Option<Instant>,
     lag: Duration,
@@ -1769,6 +1831,7 @@ pub struct Worker {
     file: Option<file::File>,
     revision: Revision,
     sketched: bool,
+    cards: Option<Arc<Cards>>,
     restore: bool,
     pub workspace_error: Option<String>,
     pub save_error: Option<String>,
@@ -1868,6 +1931,7 @@ impl Worker {
             clock,
             stop,
             replies: replies.clone(),
+            file: file.as_ref().map(|file| file.path().to_owned()),
         };
         (
             Self {
@@ -1895,6 +1959,7 @@ impl Worker {
                     done: now,
                     cost: Duration::ZERO,
                 },
+                retry: Retry::default(),
                 making: None,
                 unseen: None,
                 lag: Duration::ZERO,
@@ -1918,6 +1983,7 @@ impl Worker {
                 file,
                 revision,
                 sketched: false,
+                cards: None,
                 restore: false,
                 workspace_error: None,
                 save_error: None,
@@ -1938,6 +2004,8 @@ impl Worker {
 
     pub fn sketch(&mut self, mut kinds: Kinds) -> Option<Layout> {
         let named = self.file.as_ref().and_then(|_| self.revision.parse().ok()?);
+        kinds.cards = kinds.cards.take().or(self.cards.take());
+        self.cards.clone_from(&kinds.cards);
         let layout = named.and_then(|Workspace { graph, layout, .. }| {
             kinds.meet(&graph);
             let snapshot = Snapshot::sketch(graph, &kinds)?;
@@ -1945,6 +2013,9 @@ impl Worker {
             let faces =
                 nodes.map(|node| (node.id.clone(), kinds.library[&node.kind].display.clone()));
             self.previews.displays = faces.collect();
+            if let Some(cards) = &kinds.cards {
+                self.previews.displays.extend(cards.displays.clone());
+            }
             *self.snapshot = snapshot;
             Some(layout)
         });
@@ -2008,14 +2079,28 @@ impl Worker {
     }
 
     fn unless_fallen<T>(&mut self, result: Result<T, String>) -> Option<T> {
+        if result.is_ok() {
+            self.retry = Retry::default();
+        }
         result
             .map_err(|error| {
+                self.retry.ask();
                 let known = self
                     .fell
                     .take_if(|(at, why)| *why == error && at.elapsed() < Duration::from_secs(10));
                 self.fell = known.or_else(|| Some((Instant::now(), error)));
             })
             .ok()
+    }
+
+    pub fn tries_again_in(&self) -> Option<Duration> {
+        let at = self.retry.at?;
+        Some(at.saturating_duration_since(Instant::now()))
+    }
+
+    pub fn undrawn(&self) -> Option<String> {
+        let (_, why) = self.fell.as_ref().filter(|_| self.retry.count > 0)?;
+        Some(why.clone())
     }
 
     pub fn fell(&self) -> Option<&(Instant, String)> {
@@ -2044,7 +2129,8 @@ impl Worker {
 
     pub fn drawn(&self) -> bool {
         let frame = self.idle_frame.as_ref();
-        self.settled() && frame.is_some_and(|frame| frame.later.is_empty())
+        let whole = frame.is_some_and(|frame| frame.later.is_empty());
+        self.settled() && whole && self.retry.at.is_none()
     }
 
     pub fn retire(&self) {
@@ -2546,6 +2632,10 @@ impl Worker {
             self.state = State::Rendering;
             return;
         }
+        if self.retry.due() {
+            self.idle_frame = None;
+            self.needs_layout |= self.touched.as_ref().is_none_or(|owed| !owed.is_empty());
+        }
         let mut trace = Trace::None;
         let job = if !self.stale_preview
             && self.paint_due
@@ -2636,6 +2726,12 @@ impl Worker {
     pub fn picture(&self, nodes: Vec<String>) -> mpsc::Receiver<Option<gemma::Picture>> {
         let (picture, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Picture(nodes, picture));
+        answer
+    }
+
+    pub fn cards(&self) -> mpsc::Receiver<gemma::PreviewFrame> {
+        let (cards, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Cards(cards));
         answer
     }
 
@@ -2787,8 +2883,15 @@ impl Worker {
                 self.sketched = false;
                 *self.snapshot = snapshot;
                 self.interrupt = Some(interrupt);
+                let cards = self.cards.take();
                 if let Some(controls) = controls {
                     self.previews = *controls;
+                    for (id, next) in &mut self.previews.displays {
+                        let last = cards.as_ref().and_then(|cards| cards.displays.get(id));
+                        if let Some(last) = last.filter(|last| last.same_layout(next)) {
+                            *next = last.clone();
+                        }
+                    }
                     self.needs_layout = false;
                     self.touched = Some(HashSet::new());
                     self.painting = Some(HashSet::new());
@@ -2896,6 +2999,8 @@ impl Worker {
             Reply::Layout { result, sampled } => {
                 if (sampled || self.pending.is_empty()) && !interrupted {
                     let Some(mut layout) = self.unless_fallen(result) else {
+                        let lost = self.painting.take();
+                        self.owe_faces(lost);
                         return Ok(());
                     };
                     self.refresh.arrive();
@@ -3893,6 +3998,7 @@ mod tests {
         let (mut events, kinds) = worker.take(Arrival {
             file: file.clone(),
             paths,
+            cards: None,
         });
         worker.receive(kinds).unwrap();
         let known = worker.snapshot.graph.nodes.len();
@@ -5161,7 +5267,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_face_left_out_keeps_its_error_and_shows_its_last_value_later() {
+    async fn a_face_left_out_or_lost_keeps_its_error_and_shows_its_last_value_later() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
@@ -5200,6 +5306,31 @@ mod tests {
         assert!(worker.previews.errors.keys().eq(["c"]));
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(both(&worker), [last; 2]);
+
+        worker.queue(Edit::Transport(Command::Step));
+        let mut lost = 0;
+        while !worker.drawn() {
+            worker.request(ids.to_vec(), None);
+            if worker.state != State::Idle {
+                let reply = next(&mut events).await;
+                let frame = matches!(reply, Reply::Frame(_)) && lost < 2;
+                lost += usize::from(frame);
+                let reply = if frame {
+                    Reply::Frame(Err("lost".into()))
+                } else {
+                    reply
+                };
+                worker.receive(reply).unwrap();
+                continue;
+            }
+            assert_eq!(both(&worker), [last; 2]);
+            assert!(worker.tries_again_in().is_some());
+            worker.retry.at = Some(Instant::now());
+        }
+        assert!(lost == 2 && both(&worker)[0] > last);
+        assert!(worker.previews.errors.keys().eq(["c"]));
+        (0..=Retry::MOST).for_each(|_| worker.retry.ask());
+        assert_eq!(worker.tries_again_in(), None);
     }
 
     #[tokio::test]

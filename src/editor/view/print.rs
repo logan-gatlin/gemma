@@ -536,6 +536,10 @@ impl<K: PartialEq> Keep<K> {
         self.0.as_ref()?.print.as_ref()
     }
 
+    pub(super) fn blank(&self) -> bool {
+        self.0.is_none()
+    }
+
     pub(super) fn clear(&mut self) {
         self.0 = None;
     }

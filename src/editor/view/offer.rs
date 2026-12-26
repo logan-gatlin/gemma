@@ -1,6 +1,6 @@
 use super::{
     super::Tabs,
-    palette::{CREAM, CREASE, GREEN, INK, ORANGE, YELLOW},
+    palette::{CREAM, GREEN, INK, ORANGE, YELLOW},
     strip::word,
     *,
 };
@@ -71,6 +71,19 @@ impl Offer {
         (self.alone, self.home) = (alone, home);
     }
 
+    pub fn newer(&self) -> bool {
+        self.ready.is_some()
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub fn show_version(&mut self, cx: &mut Context<Self>) {
+        self.open = Some(Page::Version);
+        cx.notify();
+    }
+
     fn hear(&mut self, news: News, cx: &mut Context<Self>) {
         let before = self.ready.clone();
         match &news {
@@ -108,7 +121,7 @@ impl Offer {
             .font_weight(FontWeight::MEDIUM)
             .when(self.alone, |s| s.bg(rgb(CREAM)).text_color(rgb(INK)))
             .when(open, |s| s.bg(rgb(INK)).text_color(rgb(CREAM)))
-            .when(!open, |s| s.hover(|s| s.bg(rgb(CREASE))))
+            .when(!open, |s| s.hover(|s| s.bg(rgb(bar::PATCH))))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -127,7 +140,7 @@ impl Offer {
                 this.open = (!open).then_some(page);
             })
         });
-        let ready = (self.ready.is_some() && self.home).then(|| {
+        let ready = (self.ready.is_some() && self.home && !self.alone).then(|| {
             let open = self.open == Some(Page::Version);
             self.sign(GREEN, "New version".into(), open, cx, move |this, _| {
                 this.open = (!open).then_some(Page::Version);
@@ -208,15 +221,7 @@ impl Offer {
                 (said.clone(), Some(again))
             }
         };
-        let licenses = release::licenses().map(|folder| {
-            quiet_button("Licenses", cx, move |_: &mut Self, _, cx| {
-                cx.open_with_system(&folder);
-            })
-        });
-        let answers: Vec<_> = act.into_iter().chain(licenses).collect();
-        notice(release::full(), said, close).when(!answers.is_empty(), |s| {
-            s.child(buttons().children(answers))
-        })
+        notice(release::full(), said, close).when_some(act, |s, act| s.child(buttons().child(act)))
     }
 }
 

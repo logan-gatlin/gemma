@@ -84,6 +84,8 @@ pub use worker::{Act, Ended, pack, play};
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
 type Pos = Point<Pixels>;
+type Layouts = HashMap<String, CardLayout>;
+type Measured = (catalog::Library, Layouts);
 fn middle(window: &Window) -> Pos {
     let view = window.viewport_size();
     pos(f32::from(view.width) / 2., f32::from(view.height) / 2.)
@@ -179,7 +181,7 @@ fn snap_to_grid(p: Pos) -> Pos {
     p.map(|v| (v / GRID).round() * GRID)
 }
 
-const BAR: f32 = 34.;
+const BAR: f32 = 48.;
 const SLACK: f64 = 24.;
 const TWICE: std::time::Duration = std::time::Duration::from_millis(600);
 const ADD_INSET: f32 = 16.;
@@ -406,7 +408,8 @@ pub struct Editor {
     worker: Worker,
     focus: FocusHandle,
     layouts: Tracked<HashMap<String, CardLayout>>,
-    library_layouts: HashMap<String, CardLayout>,
+    library_layouts: Layouts,
+    measured: catalog::Library,
     measure_layout: bool,
     crowded: bool,
     typography: layout::Typography,
@@ -630,6 +633,7 @@ impl Editor {
             cursor: Default::default(),
             layouts: Default::default(),
             library_layouts: HashMap::new(),
+            measured: Default::default(),
             measure_layout: false,
             crowded: false,
             typography: layout::Typography::new(window),
@@ -905,12 +909,6 @@ impl Editor {
                 if let Some(moved) = next.get(kind).filter(|other| other.stem != definition.stem) {
                     self.history.rename(&definition.stem, &moved.stem);
                 }
-                if !next
-                    .get(kind)
-                    .is_some_and(|other| std::sync::Arc::ptr_eq(other, definition))
-                {
-                    self.library_layouts.remove(kind);
-                }
             }
         }
         let package = matches!(&reply, Reply::Edited(e) if e.package.is_some());
@@ -970,12 +968,6 @@ impl Editor {
                     changed.insert(node.id.clone());
                 }
             }
-            self.library_layouts.retain(|kind, _| {
-                same_header(kind)
-                    && self.worker.library[kind]
-                        .display
-                        .same_layout(&library[kind].display)
-            });
         }
         if let Some(updates) = updates {
             for (id, next) in updates {
@@ -1235,12 +1227,24 @@ impl Editor {
         Change::All
     }
 
+    fn measured(&self) -> Measured {
+        (self.measured.clone(), self.library_layouts.clone())
+    }
+
+    fn know(&mut self, known: Measured) {
+        (self.measured, self.library_layouts) = known;
+    }
+
     fn meet_library(&mut self) {
         self.stash.melt();
         self.showroom.restale();
-        self.library_layouts
-            .retain(|kind, _| self.worker.library.get(kind).is_some_and(|t| t.listed));
-        for (kind, t) in &self.worker.library {
+        let library = &self.worker.library;
+        self.library_layouts.retain(|kind, _| {
+            let mut both = self.measured.get(kind).zip(library.get(kind)).into_iter();
+            both.any(|(old, new)| new.listed && Arc::ptr_eq(old, new))
+        });
+        self.measured.clone_from(library);
+        for (kind, t) in library {
             if !t.listed || self.library_layouts.contains_key(kind) {
                 continue;
             }

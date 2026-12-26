@@ -362,12 +362,12 @@ export default (api) => {
     }
   }
 
-  function forgetRows(plan) {
-    for (const id of sent.rows.keys()) if (!plan.has(id)) sent.rows.delete(id);
-    for (const id of pictures.rows.keys()) if (!plan.has(id)) pictures.leave(id);
-    for (const id of shown.rows.keys()) if (!plan.has(id)) shown.rows.delete(id);
+  function forgetRows(next) {
+    const { plan } = graph.live, stays = id => next.has(id) && next.get(id).kind === plan.get(id)?.kind;
+    for (const { rows } of [sent, shown]) for (const id of rows.keys()) if (!stays(id)) rows.delete(id);
+    for (const id of pictures.rows.keys()) if (!stays(id)) pictures.leave(id);
     for (const [id, { used }] of shown.displays) {
-      if (plan.has(id)) continue;
+      if (stays(id)) continue;
       shown.displays.delete(id);
       release(used);
     }

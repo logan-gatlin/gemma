@@ -791,6 +791,7 @@ impl Engine {
             let look = self.metadata[&step.node.kind].look(&step.node.config);
             let planned = Arc::new(PlanStep {
                 id: step.node.id.clone(),
+                kind: step.node.kind.clone(),
                 json: gemma_shared::json(&json).into(),
                 look: serde_json::to_vec(&look)?,
             });

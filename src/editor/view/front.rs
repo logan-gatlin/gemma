@@ -5,8 +5,8 @@ use super::{
         motion,
         worker::told,
     },
-    art::{Art, picture},
-    bar::{Lies, cell, piece},
+    art::Art,
+    bar,
     frame::{headed, rims, window_bar},
     *,
 };
@@ -129,26 +129,14 @@ impl Front {
         }
     }
 
-    fn screen_key(&self, cx: &mut Context<Self>) -> Div {
-        let lies = if self.shown { Lies::Front } else { Lies::Under };
+    fn screen_key(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let hint = if self.shown {
             "Close the Screen"
         } else {
             "Open the Screen"
         };
-        let key = piece("screens", lies)
-            .justify_center()
-            .child(picture(Art::Screen, 27.));
-        cell()
-            .flex_none()
-            .w(px(BAR + 8.))
-            .cursor_pointer()
-            .child(key)
-            .child(tipped(
-                div().absolute().inset_0(),
-                "screens-hint".into(),
-                hint,
-            ))
+        bar::key("screens", Art::Screen, self.shown, hint)
+            .mr(px(8.))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -200,7 +188,9 @@ impl Render for Front {
         front
             .child(Self::fingers(cx))
             .child(self.editor.clone())
-            .when(bar, |s| s.child(under_bar()).child(self.row(window, cx)))
+            .when(bar, |s| {
+                s.child(under_bar(None)).child(self.row(window, cx))
+            })
             .children(rims(window))
     }
 }

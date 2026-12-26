@@ -6,6 +6,7 @@ use crate::editor::{packages::Action, playback::Command, worker::Notice};
 
 const APART: f32 = 8.;
 const ANEW: &str = "Started over";
+const HEAVY: &str = "Too heavy";
 
 #[derive(Default)]
 pub(in crate::editor) struct Strip {
@@ -23,7 +24,6 @@ pub(super) enum Cure {
 
 pub(super) struct Lasting {
     word: &'static str,
-    side: String,
     title: String,
     reason: String,
     cures: Vec<Cure>,
@@ -39,7 +39,6 @@ impl Lasting {
     ) -> Self {
         Self {
             word,
-            side: String::new(),
             title: title.into(),
             reason: reason.into(),
             cures,
@@ -60,14 +59,14 @@ impl Editor {
             .children(trouble)
     }
 
-    pub(super) fn state_of_things(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn state_of_things(&self, broad: bool, cx: &mut Context<Self>) -> Div {
         if self.file().is_none() || self.authoring.editing() {
             return row();
         }
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();
         let time = paused.then(|| word(None, format!("Paused at {}", self.time())));
-        let words = self.words(cx);
+        let words = self.words(broad, cx);
         let trail = self.trail(cx);
         let file = self.file_bar.update(cx, |bar, cx| bar.state(INK, cx));
         row()
@@ -148,9 +147,8 @@ impl Editor {
         status.slow.then(|| {
             let reason = format!("It runs at {:.2}× of {}×.", status.speed, status.rate);
             Lasting {
-                side: format!(", {:.2}×", status.speed),
                 quiet: true,
-                ..Lasting::new("Slow", "The simulation is slow", reason, vec![])
+                ..Lasting::new(HEAVY, "Too heavy for this computer", reason, vec![])
             }
         })
     }
@@ -234,7 +232,7 @@ impl Editor {
         open.is_some()
     }
 
-    pub(super) fn words(&self, cx: &Context<Self>) -> Vec<Div> {
+    fn words(&self, broad: bool, cx: &Context<Self>) -> Vec<Div> {
         let words = self.lasting(cx).into_iter().map(|it| {
             let press = move |this: &mut Self,
                               _: &MouseDownEvent,
@@ -251,11 +249,16 @@ impl Editor {
             };
             let open = self.picker.is_none() && self.strip.open == Some(it.word);
             let sign = if it.quiet { ORANGE } else { RED };
-            word(Some(sign), format!("{}{}", it.word, it.side))
+            let whole = if broad && it.word == HEAVY {
+                it.title
+            } else {
+                it.word.into()
+            };
+            word(Some(sign), whole)
                 .cursor_pointer()
                 .font_weight(FontWeight::MEDIUM)
                 .when(open, |s| s.bg(rgb(INK)).text_color(rgb(CREAM)))
-                .when(!open, |s| s.hover(|s| s.bg(rgb(CREASE))))
+                .when(!open, |s| s.hover(|s| s.bg(rgb(bar::PATCH))))
                 .on_mouse_down(MouseButton::Left, cx.listener(press))
         });
         let busy = self.worker.managing();
@@ -303,11 +306,11 @@ impl Editor {
 pub(super) fn word(sign: Option<u32>, text: String) -> Div {
     row()
         .flex_none()
-        .h(px(26.))
+        .h(px(32.))
         .px(px(9.))
-        .gap(px(6.))
-        .rounded_full()
-        .text_size(px(13.))
+        .gap(px(8.))
+        .rounded(px(bar::DROP))
+        .text_size(px(bar::TEXT))
         .children(sign.map(dot))
         .child(text)
 }

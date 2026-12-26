@@ -34,6 +34,7 @@ impl Print {
     }
 }
 
+#[derive(Clone)]
 pub(in crate::editor) struct Legend {
     pub input: bool,
     pub index: usize,

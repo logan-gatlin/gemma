@@ -214,6 +214,7 @@ pub(super) enum Art {
     Save,
     SaveAs,
     Sheet,
+    Words,
     Open,
     Cable,
     Port(u32),
@@ -492,12 +493,18 @@ impl Art {
                     on.bar(RED, [42., 31., 16., 24.], 0.);
                 });
             }
-            Self::Sheet => {
+            Self::Sheet | Self::Words => {
                 on.shape(
                     CREAM,
                     [(26., 10.), (60., 10.), (76., 26.), (76., 76.), (26., 76.)],
                 );
                 on.shape(YELLOW, [(60., 10.), (76., 26.), (60., 26.)]);
+                if self == Self::Words {
+                    for (y, wide) in [(34., 24. + 10. * h), (47., 34.), (60., 26. + 8. * h)] {
+                        on.bar(INK, [34., y, wide, 6.], 0.);
+                    }
+                    return;
+                }
                 on.turned(90. * h, (51., 51.), |on| on.plus(INK, (51., 51.), 30., 10.));
             }
             Self::Cable => on.turned(-32., MIDDLE, |on| {

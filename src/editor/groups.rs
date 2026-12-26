@@ -1056,13 +1056,13 @@ mod tests {
         let window = size(px(1180.), px(760.));
         let camera = view(100., 40., 0.);
         let card = |x: f32, y: f32| Bounds::new(pos(x, y), size(px(300.), px(280.)));
-        for (x, y) in [(400., 200.), (-80., 20.), (760., 420.)] {
+        for (x, y) in [(400., 200.), (-80., 34.), (760., 420.)] {
             assert!(camera.showing(card(x, y), window).is_none(), "{x} {y}");
         }
         for ((x, y), way) in [
             ((640., 520.), pos(0., -128.)),
             ((-300., 100.), pos(256., 0.)),
-            ((900., -200.), pos(-176., 282.)),
+            ((900., -200.), pos(-176., 296.)),
             ((9000., 100.), pos(-8276., 0.)),
         ] {
             let goal = camera.showing(card(x, y), window).unwrap();
@@ -1073,7 +1073,7 @@ mod tests {
         let near = view(0., 0., 2.);
         let goal = near.showing(card(0., 0.), window).unwrap();
         assert!(goal.scale() < near.scale());
-        close(goal.project(card(0., 0.).center()), pos(590., 417.));
+        close(goal.project(card(0., 0.).center()), pos(590., 424.));
         assert!(goal.showing(card(0., 0.), window).is_none());
     }
 

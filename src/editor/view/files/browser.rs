@@ -736,7 +736,7 @@ impl Browser {
         self.go(self.base.clone(), None, window, cx);
     }
 
-    pub(in crate::editor::view) fn travel(&self, now: Instant) -> f32 {
+    pub(in crate::editor) fn travel(&self, now: Instant) -> f32 {
         self.open.at(now)
     }
 
@@ -804,7 +804,7 @@ impl Browser {
             .when(count == 0, |s| s.children(self.nothing(cx)))
             .when(offset > 0., |s| {
                 s.child(
-                    under_bar()
+                    under_bar(None)
                         .top_0()
                         .left(px(SHAPE.edge))
                         .right(px(ADD_INSET)),

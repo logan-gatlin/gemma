@@ -783,7 +783,7 @@ impl Editor {
                     this.choose_package(current, window, cx);
                 }
             };
-            icon_button("folder.svg", 14., cx, browse).mr(px(-7.))
+            icon_button("folder.svg", 14., INK, cx, browse).mr(px(-7.))
         }));
         let submit = submit.h(px(FIELD));
         wide_slip(320.)

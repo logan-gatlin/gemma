@@ -482,16 +482,17 @@ export default (given) => {
       case "look":
         regard(graph.live.plan.get(arg) ?? fail(arg, "unknown node"), config);
         return;
-      case "previewPlan":
-        graph.live.plan = buildPlan(arg, config, graph.live.hz === values ? graph.live : undefined);
-        graph.live.hz = values;
-        forgetRows(graph.live.plan);
+      case "previewPlan": {
+        const plan = buildPlan(arg, config, graph.live.hz === values ? graph.live : undefined);
+        forgetRows(plan);
+        Object.assign(graph.live, { plan, hz: values });
         return;
+      }
       case "forget":
         film.reset();
         eyes.reset();
+        forgetRows(new Map());
         graph.live.plan = new Map();
-        forgetRows(graph.live.plan);
         return;
       case "draw": return drawPictures(arg, config, values, extra, more);
       case "snapshot": return previewSnapshot(arg);
@@ -504,8 +505,8 @@ export default (given) => {
           io.sync();
           published.clear();
         }
+        forgetRows(next.plan);
         graph.live = next;
-        forgetRows(graph.live.plan);
         io.sync(graph.live.plan);
         background.sync(graph.live.plan, graph.live.state);
         return;

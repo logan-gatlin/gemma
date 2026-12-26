@@ -8,16 +8,18 @@ use super::{
     sources::Paths,
     stash::Refusal,
     view::{
-        AskWriting, AskedTab, Command, Exit,
+        AskWriting, AskedTab, Command, Exit, Faces, Gap,
         frame::{headed, rims},
         line_input,
         offer::{Offer, Restart},
+        pictures::Pictures,
     },
 };
 use crate::release::{self, Next};
 use gpui::{
-    App, Context, Entity, EntityId, EventEmitter, Focusable, Global, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Task, Window, div, prelude::*, px,
+    App, AsyncWindowContext, Context, Entity, EntityId, EventEmitter, Focusable, Global,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Task,
+    WeakEntity, Window, div, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use std::{
@@ -25,6 +27,7 @@ use std::{
     collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -38,6 +41,8 @@ pub(super) enum Deed {
 pub(super) enum TabEvent {
     Does(usize, Deed, Pos),
     Names,
+    About(Pos),
+    Version,
     Asks(Command),
     Goes(PathBuf),
     Exports(PathBuf),
@@ -84,6 +89,13 @@ pub(super) struct Tab {
     editor: Option<Entity<Editor>>,
 }
 
+impl Tab {
+    pub fn edition(&self, cx: &App) -> u64 {
+        let editor = self.editor.as_ref();
+        editor.map_or(0, |editor| editor.read(cx).edition())
+    }
+}
+
 pub(super) struct Pull {
     id: usize,
     press: Pixels,
@@ -100,7 +112,6 @@ pub(super) struct Naming {
 
 pub(super) struct Ghost {
     pub at: usize,
-    pub name: String,
     pub width: Slide,
 }
 
@@ -114,6 +125,10 @@ pub struct Tabs {
     over: Option<(usize, Task<()>)>,
     pull: Option<Pull>,
     pub(super) room: Rc<Cell<Pixels>>,
+    pub(super) cut: Gap,
+    pub(super) under: Option<usize>,
+    pub(super) pictures: Pictures<u64>,
+    pub(super) faces: Arc<Faces>,
     count: usize,
     kept: Option<projects::Bar>,
     pub(super) offer: Entity<Offer>,
@@ -121,6 +136,7 @@ pub struct Tabs {
     finger: Finger,
     pub(super) naming: Option<Naming>,
     due: Option<usize>,
+    waits: Option<Task<()>>,
 }
 
 const SLACK: Pixels = px(4.);
@@ -212,6 +228,10 @@ impl Tabs {
             over: None,
             pull: None,
             room: Rc::default(),
+            cut: Rc::default(),
+            under: None,
+            pictures: Pictures::default(),
+            faces: Arc::default(),
             count: 0,
             kept: None,
             offer,
@@ -219,6 +239,7 @@ impl Tabs {
             finger: Finger::default(),
             naming: None,
             due: None,
+            waits: None,
         };
         for path in left.open {
             let shown = left.front.as_ref() == Some(&path);
@@ -264,6 +285,8 @@ impl Tabs {
                         this.begin_name(id, window, cx);
                     }
                 }
+                TabEvent::About(at) => this.ask_about(*at, window, cx),
+                TabEvent::Version => this.offer.update(cx, Offer::show_version),
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Goes(path) => {
                     if let Some(at) = this.tab_of(path) {
@@ -317,7 +340,11 @@ impl Tabs {
         }
         let mut editors = self.open.iter().filter_map(|tab| tab.editor.as_ref());
         if self.home.is_none() && editors.all(|editor| !editor.read(cx).starting()) {
-            self.home(window, cx);
+            let ready = async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                cx.background_executor().timer(LINGER).await;
+                let _ = this.update_in(cx, |this, window, cx| this.home(window, cx));
+            };
+            self.waits.get_or_insert_with(|| cx.spawn_in(window, ready));
         }
     }
 
@@ -356,8 +383,11 @@ impl Tabs {
         {
             drop(broken);
         }
+        self.waits = None;
         let home = self.home.get_or_insert_with(|| {
             let home = cx.new(|cx| Editor::home(window, cx));
+            let known = self.front.read(cx).measured();
+            home.update(cx, |home, _| home.know(known));
             Self::hear(&home, window, cx);
             home
         });
@@ -396,6 +426,11 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let under = enters.then_some(id);
+        if enters || self.under == Some(id) {
+            self.under = under;
+            cx.notify();
+        }
         if !enters {
             if self.over.take_if(|(over, _)| *over == id).is_some() {
                 cx.notify();
@@ -592,10 +627,9 @@ impl Tabs {
     }
 
     fn remove(&mut self, at: usize) {
-        let tab = self.open.remove(at);
+        self.open.remove(at);
         self.ghosts.push(Ghost {
             at,
-            name: projects::title(&tab.path),
             width: Slide::new(1., 0., motion::span(TRAVEL), Instant::now()),
         });
     }
@@ -670,8 +704,8 @@ impl Tabs {
         }
     }
 
-    pub(super) fn has_bar(&self, window: &Window) -> bool {
-        window.is_bare() || !self.open.is_empty() || !self.ghosts.is_empty()
+    pub(super) fn has_bar(&self, cx: &App) -> bool {
+        self.bar_shows(cx) > 0.
     }
 
     fn may_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -731,6 +765,26 @@ impl Tabs {
         };
         self.end_name(window, cx);
         front.update(cx, |front, cx| front.open_tab_menu(asked, at, window, cx));
+    }
+
+    pub(super) fn ask_about(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.front.clone();
+        if front.read(cx).shows_choices() {
+            return front.update(cx, |front, cx| front.shut_choices(window, cx));
+        }
+        self.end_name(window, cx);
+        let newer = self.offer.read(cx).newer();
+        front.update(cx, |front, cx| front.open_about(newer, at, window, cx));
+    }
+
+    pub(super) fn bar_shows(&self, cx: &App) -> f32 {
+        let front = self.front.read(cx);
+        let alone = self.open.is_empty() && self.ghosts.is_empty();
+        if alone && self.at_home() && front.gallery.read(cx).bare() {
+            front.browser.read(cx).travel(Instant::now())
+        } else {
+            1.
+        }
     }
 
     fn asked(&self, id: usize, cx: &App) -> Option<AskedTab> {
@@ -949,7 +1003,7 @@ impl Touched for Tabs {
 
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        headed(self.has_bar(window), cx);
+        headed(self.has_bar(cx), cx);
         div()
             .relative()
             .size_full()
@@ -967,16 +1021,7 @@ impl Render for Tabs {
             }))
             .child(Self::fingers(cx))
             .child(self.front.clone())
-            .map(|s| match self.bar(window, cx) {
-                Some(bar) => s.child(bar),
-                None => s.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .child(self.offer(true, cx)),
-                ),
-            })
+            .child(self.bar(window, cx))
             .children(self.pulling(cx))
             .children(rims(window))
     }

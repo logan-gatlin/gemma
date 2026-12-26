@@ -60,6 +60,9 @@ pub(super) fn said(text: impl Into<String>) -> Div {
         .child(text.into())
 }
 
+const EDGE: u32 = 0x0b1d33a0;
+const BELOW: u32 = 0x0b1d3360;
+
 fn dark() -> gpui::Hsla {
     gpui::Hsla::from(rgb(INK)).opacity(DROP_DARK)
 }
@@ -68,9 +71,23 @@ pub(super) fn cast(depth: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(depth), dark())]
 }
 
-pub(super) fn under_bar() -> Div {
+pub(super) fn under_bar(cut: Option<Gap>) -> Div {
+    let paint = move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
+        let cut = cut.as_ref().map(|cut| cut.get());
+        let cut = cut.filter(|cut| cut.size.width > px(0.));
+        let ends = cut.map_or([bounds.right(); 2], |cut| [cut.left(), cut.right()]);
+        let line = px(1.);
+        for (left, right) in [(bounds.left(), ends[0]), (ends[1], bounds.right())] {
+            for (top, bottom, ink) in [(px(0.), line, EDGE), (line, bounds.size.height, BELOW)] {
+                let from = point(left, bounds.top() + top);
+                let to = point(right, bounds.top() + bottom);
+                window.paint_quad(fill(Bounds::from_corners(from, to), rgba(ink)));
+            }
+        }
+    };
     let strip = div().absolute().top(px(BAR)).left_0().right_0();
-    strip.h(px(LOW)).bg(dark())
+    let line = canvas(|_, _, _| (), paint).size_full();
+    strip.h(px(LOW + 1.)).child(line)
 }
 
 fn pill(text: impl Into<String>) -> Div {
@@ -142,10 +159,11 @@ pub(super) fn cross<T: 'static>(
 pub(super) fn icon_button<T: 'static>(
     name: &'static str,
     size: f32,
+    ink: u32,
     cx: &Context<T>,
     press: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static,
 ) -> Div {
-    round(name, size, INK, cx, press).size(px(PRESS))
+    round(name, size, ink, cx, press).size(px(PRESS))
 }
 
 fn round<T: 'static>(

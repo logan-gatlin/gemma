@@ -817,18 +817,20 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
 
 #[tokio::test]
 async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
-    let Some(engine) = library(&[]).await else {
+    let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let painted = |color: Value, swaps: bool| {
+    let source = VIEW.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("twin", source).await.unwrap();
+    let painted = |kind: &str, color: Value, swaps: bool| {
         let nodes = json!([
             {"id": "flat", "kind": "flat", "config": {"color": color}},
-            {"id": "view", "kind": "view", "config": {"swaps": swaps}}
+            {"id": "view", "kind": kind, "config": {"swaps": swaps}}
         ]);
         graph(nodes, &[("flat:image", "view:image")])
     };
     let (blue, red) = (json!([0.0331, 0.1329, 0.3185, 1]), json!([1, 0, 0, 1]));
-    let mut live = engine.live(&painted(blue.clone(), false)).unwrap();
+    let mut live = engine.live(&painted("view", blue.clone(), false)).unwrap();
     let mut presenter = Presenter::default();
     let mut look = |live: &mut LiveGraph, last: [&str; 2], next: [&str; 2]| {
         live.step().unwrap();
@@ -851,12 +853,14 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let swapped = ["in 51,102,153,255", "out 153,102,51,255"];
     let other = ["in 255,0,0,255", "out 0,0,255,255"];
     look(&mut live, nothing, same);
-    live.update(&painted(blue, true)).unwrap();
+    live.update(&painted("view", blue.clone(), true)).unwrap();
     look(&mut live, same, swapped);
-    live.update(&painted(Value::Null, true)).unwrap();
+    live.update(&painted("view", Value::Null, true)).unwrap();
     look(&mut live, nothing, nothing);
-    live.update(&painted(red, true)).unwrap();
+    live.update(&painted("view", red, true)).unwrap();
     look(&mut live, swapped, other);
+    live.update(&painted("twin", blue, false)).unwrap();
+    look(&mut live, nothing, same);
 }
 
 #[tokio::test]

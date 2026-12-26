@@ -8,7 +8,6 @@ use std::{
 };
 
 const MOST: u64 = 256 << 20;
-const LARGEST: u64 = 12 << 20;
 
 pub fn bounded(path: &Path, most: u64) -> Option<Vec<u8>> {
     if !fs::metadata(path).ok()?.is_file() {
@@ -23,38 +22,51 @@ pub fn bounded(path: &Path, most: u64) -> Option<Vec<u8>> {
 #[derive(Clone)]
 pub struct Store {
     dir: PathBuf,
+    ending: &'static str,
+    largest: u64,
 }
 
 impl Store {
-    pub fn open() -> Option<Self> {
+    fn within(folder: &str, ending: &'static str, largest: u64) -> Option<Self> {
         let dir = dirs::cache_dir().filter(|_| !cfg!(test))?;
-        let dir = dir.join("gemma").join("project-previews");
-        Some(Self { dir })
+        Some(Self {
+            dir: dir.join("gemma").join(folder),
+            ending,
+            largest,
+        })
+    }
+
+    pub fn open() -> Option<Self> {
+        Self::within("project-previews", ".png", 12 << 20)
+    }
+
+    pub fn cards() -> Option<Self> {
+        Self::within("project-cards", "", 48 << 20)
     }
 
     fn file(&self, project: &Path) -> PathBuf {
         let hash = Sha256::digest(project.as_os_str().as_encoded_bytes());
         let name: String = hash[..16].iter().map(|b| format!("{b:02x}")).collect();
-        self.dir.join(name + ".png")
+        self.dir.join(name + self.ending)
     }
 
     pub fn load(&self, project: &Path) -> Option<Vec<u8>> {
         let file = self.file(project);
-        let bytes = bounded(&file, LARGEST)?;
+        let bytes = bounded(&file, self.largest)?;
         if let Ok(file) = fs::File::options().append(true).open(&file) {
             let _ = file.set_modified(SystemTime::now());
         }
         Some(bytes)
     }
 
-    pub fn save(&self, project: &Path, png: Option<&[u8]>) -> io::Result<()> {
+    pub fn save(&self, project: &Path, bytes: Option<&[u8]>) -> io::Result<()> {
         let file = self.file(project);
-        let Some(png) = png else {
+        let Some(bytes) = bytes.filter(|bytes| bytes.len() as u64 <= self.largest) else {
             return fs::remove_file(file);
         };
         fs::create_dir_all(&self.dir)?;
         let mut draft = blank(&self.dir)?;
-        draft.write_all(png)?;
+        draft.write_all(bytes)?;
         draft.persist(&file)?;
         self.prune(MOST)
     }
@@ -88,7 +100,11 @@ mod tests {
     fn a_project_has_one_picture_and_the_least_used_ones_go_first() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let dir = folder.path().join("new");
-        let store = Store { dir };
+        let store = Store {
+            dir,
+            ending: ".png",
+            largest: 1000,
+        };
         let [a, b, c] = ["a", "b", "c"].map(Path::new);
         assert_eq!(store.load(a), None);
         for project in [a, b, c, a] {

@@ -64,8 +64,11 @@ struct Report {
 }
 
 impl Samples {
-    pub fn forget(&mut self, plan: &Plan) {
-        plan.keep(&mut self.rows);
+    pub fn forget(&mut self, plan: &Plan, before: Option<&Plan>) {
+        match before {
+            Some(before) => plan.keep(&mut self.rows, before),
+            None => self.lost = true,
+        }
     }
 
     fn accept(&mut self, report: &mut Report, blocks: Vec<Vec<u8>>) {
@@ -286,7 +289,9 @@ struct Origin {
 impl Basis {
     pub fn update(&mut self, newer: Self) {
         if let Some(origin) = newer.origin {
-            origin.plan.keep(&mut self.rows);
+            if let Some(before) = &self.origin {
+                origin.plan.keep(&mut self.rows, &before.plan);
+            }
             if crowded(&self.rows, newer.rows.keys()) {
                 self.rows.clear();
             }
@@ -506,10 +511,10 @@ impl Presenter {
                     bun.forward(&request)?;
                 }
             }
-            self.plan = Some(snapshot.plan.clone());
-            if let Some(shown) = &mut self.shown {
-                snapshot.plan.keep(&mut shown.rows);
-                snapshot.plan.keep(&mut shown.displays);
+            let before = self.plan.replace(snapshot.plan.clone());
+            if let Some((shown, before)) = self.shown.as_mut().zip(before) {
+                snapshot.plan.keep(&mut shown.rows, &before);
+                snapshot.plan.keep(&mut shown.displays, &before);
             }
         }
         Ok(())

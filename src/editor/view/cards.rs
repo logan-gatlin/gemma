@@ -327,6 +327,36 @@ fn set(
     (drawn, covers)
 }
 
+fn rehearse(
+    editor: &WeakEntity<Editor>,
+    spots: Vec<Spot>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<(Rc<Print>, Pose)> {
+    let start = Instant::now();
+    let cards = editor.update(cx, |editor, _| std::mem::take(&mut editor.canvas.cards));
+    let mut cards = cards.unwrap_or_default();
+    let mut prints = vec![];
+    let mut done = true;
+    for Spot { id, .. } in spots {
+        let shown = cards.get_mut(&id);
+        let Some(shown) = shown.filter(|shown| shown.case.print.blank()) else {
+            continue;
+        };
+        if start.elapsed() > TURN {
+            done = false;
+            break;
+        }
+        prints.extend(shown.prints(editor, &id, window, cx));
+    }
+    let _ = editor.update(cx, |editor, cx| {
+        editor.canvas.cards = cards;
+        editor.canvas.opening = !done;
+        cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+    });
+    prints.into_iter().flatten().collect()
+}
+
 struct Turn {
     id: String,
     until: Instant,
@@ -348,6 +378,7 @@ pub(in crate::editor) struct Canvas {
     owed: HashSet<String>,
     late: HashSet<String>,
     all: bool,
+    opening: bool,
     resent: bool,
     pub(in crate::editor) pixels: f32,
     stale: HashMap<String, Instant>,
@@ -360,6 +391,7 @@ pub(in crate::editor) struct Canvas {
     clock: Clock,
     label: Option<Task<()>>,
     digits: Option<Task<()>>,
+    again: Option<Task<()>>,
     lights: Lights,
     pub(in crate::editor) sent: Sent,
     dark: Option<Task<()>>,
@@ -387,6 +419,7 @@ impl Canvas {
             owed: HashSet::new(),
             late: HashSet::new(),
             all: false,
+            opening: false,
             resent: false,
             pixels: 1.,
             stale: HashMap::new(),
@@ -399,6 +432,7 @@ impl Canvas {
             clock: Clock::default(),
             label: None,
             digits: None,
+            again: None,
             lights: Lights::default(),
             sent: Sent::default(),
             dark: None,
@@ -409,6 +443,14 @@ impl Canvas {
             beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
         }
+    }
+
+    pub fn open(&mut self) {
+        self.opening = true;
+    }
+
+    pub fn opening(&self) -> bool {
+        self.opening
     }
 
     pub fn still(&self) -> bool {
@@ -630,8 +672,11 @@ impl Editor {
         self.worker.pace.whole = self.film.is_some();
         self.worker.unfold(popup);
         let hand = self.turned_nodes();
-        self.worker
-            .request_view(self.canvas.sampled.clone(), source, hand)
+        let asked = self
+            .worker
+            .request_view(self.canvas.sampled.clone(), source, hand);
+        self.canvas.again = Self::redraw_after(self.worker.tries_again_in(), cx);
+        asked
     }
 
     fn shown_by<'a>(&'a self, id: &'a String) -> impl Iterator<Item = &'a String> {
@@ -745,7 +790,7 @@ impl Editor {
                 self.blames(id),
                 self.hauls_to(id),
             ];
-            let live = self.touches(card) || self.in_use(id);
+            let live = !self.canvas.opening && (self.touches(card) || self.in_use(id));
             let stand = Stand {
                 room: self.layouts[id].bounds.size,
                 scale,
@@ -825,6 +870,14 @@ impl Editor {
         self.canvas.drawn = waits.then_some(now);
         if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        if self.canvas.opening {
+            let spots = resting.spots.into_iter().chain(floating.spots).collect();
+            return Decks {
+                resting: vec![self.rehearsed(spots, cx)],
+                floating: vec![],
+                plugs: gpui::Empty.into_any_element(),
+            };
         }
         let [resting, floating] = [resting, floating].map(|layer| {
             let mut cards = layer.cards;
@@ -922,6 +975,21 @@ impl Editor {
         cards
             .filter(|(card, id)| self.touches(card) || self.in_use(id))
             .any(|(_, id)| !old.contains(id))
+    }
+
+    fn rehearsed(&self, spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
+        let editor = cx.weak_entity();
+        let prints = canvas(
+            move |_, window, cx| rehearse(&editor, spots, window, cx),
+            |_, prints, window, cx| {
+                for (print, pose) in prints {
+                    window.with_element_opacity(Some(0.), |window| {
+                        print.paint(Pos::default(), pose, window, cx);
+                    });
+                }
+            },
+        );
+        prints.absolute().size_full().into_any_element()
     }
 
     fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {

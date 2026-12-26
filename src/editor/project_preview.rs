@@ -1,6 +1,8 @@
+mod cards;
 mod store;
 
 use super::{Editor, worker::Snapshot, workspace::Workspace};
+pub(super) use cards::{Cards, last};
 use gemma::{Node, Picture, Shape};
 use gemma_shared::Real as _;
 use gpui::{AsyncApp, Context, Task, WeakEntity};
@@ -26,10 +28,10 @@ pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
 }
 
 pub(super) fn copy_preview(from: &Path, to: &Path) {
-    if let Some(store) = Store::open()
-        && let Some(png) = store.load(from)
-    {
-        let _ = store.save(to, Some(&png));
+    for store in [Store::open(), Store::cards()].into_iter().flatten() {
+        if let Some(bytes) = store.load(from) {
+            let _ = store.save(to, Some(&bytes));
+        }
     }
 }
 
@@ -97,6 +99,7 @@ fn encode(picture: Picture) -> Option<Vec<u8>> {
 pub(super) struct Camera {
     changed: Option<Instant>,
     task: Option<Task<()>>,
+    edition: u64,
 }
 
 impl Editor {
@@ -120,10 +123,31 @@ impl Editor {
         self.develop(own.into_iter().chain(next).collect())
     }
 
-    fn keep_picture(&self, store: Store) -> Option<impl FnOnce() -> bool + Send + use<>> {
+    fn kept_file(&self) -> Option<PathBuf> {
         let worker = &self.worker;
         let ready = worker.sound() && worker.quiet() && !worker.never_loaded() && !worker.unsaved();
-        let file: PathBuf = worker.file().filter(|_| ready)?.to_owned();
+        worker.file().filter(|_| ready).map(Path::to_owned)
+    }
+
+    fn keep_cards(&self) -> Option<impl FnOnce() + Send + use<>> {
+        let file = self.kept_file()?;
+        let shown = &self.worker.snapshot;
+        let (graph, interfaces) = (shown.graph.clone(), shown.interfaces.clone());
+        let frame = self.worker.cards();
+        Some(move || {
+            if let Ok(file) = file.real()
+                && let Ok(frame) = frame.recv_timeout(PATIENCE)
+                && let Some(workspace) = contents(&file)
+            {
+                cards::keep(&file, &workspace.graph, graph, &interfaces, frame);
+            }
+        })
+    }
+
+    fn keep_picture(&self, store: Store) -> Option<impl FnOnce() -> bool + Send + use<>> {
+        let worker = &self.worker;
+        let file = self.kept_file()?;
+        let cards = self.keep_cards();
         let results = results(&worker.snapshot);
         let blank = results.is_empty();
         let picture = self.develop(results);
@@ -136,16 +160,26 @@ impl Editor {
             if kept {
                 let _ = store.save(&file, picture.as_deref());
             }
+            cards.into_iter().for_each(|keep| keep());
             kept
         })
     }
 
+    pub(super) fn edition(&self) -> u64 {
+        self.album.edition
+    }
+
     pub(super) fn part_with_picture(&mut self, cx: &mut Context<Self>) {
         let due = std::mem::take(&mut self.album).task.is_some();
-        let keep = Store::open().filter(|_| due);
-        if let Some(keep) = keep.and_then(|store| self.keep_picture(store)) {
-            let work = async move { keep() };
+        let store = Store::open();
+        if let Some(keep) = store
+            .filter(|_| due)
+            .and_then(|store| self.keep_picture(store))
+        {
+            let work = async move { _ = keep() };
             cx.background_executor().spawn(work).detach();
+        } else if let Some(keep) = self.keep_cards() {
+            cx.background_executor().spawn(async { keep() }).detach();
         }
     }
 
@@ -173,7 +207,11 @@ impl Editor {
                 let Ok(Some(keep)) = keep else { break };
                 let Some(keep) = keep else { continue };
                 let kept = cx.background_executor().spawn(async move { keep() }).await;
-                let changed = editor.update(cx, |editor, _| editor.album.changed.is_some());
+                let changed = editor.update(cx, |editor, cx| {
+                    editor.album.edition += u64::from(kept);
+                    cx.notify();
+                    editor.album.changed.is_some()
+                });
                 match changed {
                     Err(_) => return,
                     Ok(true) => tries = 0,

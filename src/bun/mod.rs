@@ -230,6 +230,7 @@ pub(crate) enum Response {
 
 pub(crate) struct PlanStep {
     pub id: String,
+    pub kind: String,
     pub json: Arc<Vec<u8>>,
     pub look: Vec<u8>,
 }
@@ -271,6 +272,7 @@ impl Plan {
                     }
                     Arc::new(PlanStep {
                         id: step.id.clone(),
+                        kind: step.kind.clone(),
                         json: same.json.clone(),
                         look: step.look.clone(),
                     })
@@ -288,6 +290,7 @@ impl Plan {
             }
             Arc::new(PlanStep {
                 id: step.id.clone(),
+                kind: step.kind.clone(),
                 json: step.json.clone(),
                 look: look.to_vec(),
             })
@@ -302,9 +305,20 @@ impl Plan {
         self.steps.iter().any(|own| Arc::ptr_eq(own, step))
     }
 
-    fn keep<T>(&self, entries: &mut HashMap<String, T>) {
-        let ids: HashSet<_> = self.steps.iter().map(|step| step.id.as_str()).collect();
-        entries.retain(|id, _| ids.contains(id.as_str()));
+    fn kinds(&self) -> HashMap<&str, &str> {
+        let steps = self.steps.iter();
+        steps.map(|step| (&*step.id, &*step.kind)).collect()
+    }
+
+    fn keep<T>(&self, entries: &mut HashMap<String, T>, before: &Plan) {
+        if std::ptr::eq(self, before) {
+            return;
+        }
+        let (old, now) = (before.kinds(), self.kinds());
+        entries.retain(|id, _| {
+            let kind = now.get(&**id);
+            kind.is_some() && kind == old.get(&**id)
+        });
     }
 
     fn request(&self, operation: &str, previous: Option<&Plan>) -> Vec<u8> {
@@ -685,7 +699,7 @@ impl Bun {
             .map(|(_, plan)| plan.clone());
         let plan = Plan::new(steps, hz, previous.as_deref());
         self.call(&plan.request(operation, previous.as_deref()), &[])?;
-        self.samples.forget(&plan);
+        self.samples.forget(&plan, previous.as_deref());
         self.disabled.keep(&plan);
         self.plan = Some((operation, Arc::new(plan)));
         Ok(())

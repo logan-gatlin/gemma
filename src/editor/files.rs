@@ -266,9 +266,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> UnboundedReceiver<Reply> {
-        self.library_layouts.clear();
         let (events, kinds) = self.worker.take(arrival);
         self.viewport = Default::default();
+        self.canvas.open();
         self.popup = None;
         self.showroom.outdate();
         self.focus.focus(window, cx);

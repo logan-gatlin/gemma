@@ -1,5 +1,6 @@
 use super::{
-    palette::{CREAM, CREASE, FIELD, MIST, PRESS, SAYING, SMALL_WORD, YELLOW},
+    cover::Cover,
+    palette::{CREAM, CREASE, MIST, PRESS, SAYING, SMALL_WORD, YELLOW},
     wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
@@ -17,6 +18,7 @@ const HEAD: f32 = BAR + palette::TOP;
 const CAPTION: f32 = 48.;
 const UNDER: f32 = 10.;
 const SPARE: f32 = 0.2;
+const FIRST: Duration = Duration::from_millis(40);
 const SHAPE: Shape = Shape {
     edge: 40.,
     gap: 28.,
@@ -29,7 +31,9 @@ pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
     Menu(PathBuf, Pos),
     Ground(Pos),
+    Name(Pos),
     New,
+    Open,
 }
 
 pub(in crate::editor::view) struct Stage {
@@ -41,6 +45,7 @@ pub(in crate::editor::view) struct Stage {
     pub open: Vec<PathBuf>,
     pub opening: Option<PathBuf>,
     pub covered: bool,
+    pub asks: bool,
     pub faces: Arc<Faces>,
 }
 
@@ -57,6 +62,8 @@ pub(in crate::editor) struct Gallery {
     pictures: Pictures<usize>,
     visit: usize,
     looking: Option<Task<()>>,
+    looked: bool,
+    pub(super) cover: Cover,
 }
 
 impl EventEmitter<GalleryEvent> for Gallery {}
@@ -88,6 +95,8 @@ impl Gallery {
             pictures: Pictures::default(),
             visit: 0,
             looking: None,
+            looked: false,
+            cover: Cover::default(),
         }
     }
 
@@ -117,17 +126,25 @@ impl Gallery {
         let found = cx.background_spawn(async move {
             projects::find(open.as_deref(), &crate::editor::project_root())
         });
+        let wait = if self.looked { Duration::ZERO } else { FIRST };
+        let found = match cx.foreground_executor().block_with_timeout(wait, found) {
+            Ok(found) => return self.found(found, cx),
+            Err(found) => found,
+        };
         self.looking = Some(cx.spawn(async move |this, cx| {
             let found = found.await;
-            let _ = this.update(cx, |this, cx| {
-                this.looking = None;
-                if this.projects != found {
-                    this.projects = found;
-                    this.arrange(false);
-                }
-                cx.notify();
-            });
+            let _ = this.update(cx, |this, cx| this.found(found, cx));
         }));
+    }
+
+    fn found(&mut self, found: Vec<Project>, cx: &mut Context<Self>) {
+        self.looking = None;
+        self.looked = true;
+        if self.projects != found {
+            self.projects = found;
+            self.arrange(false);
+        }
+        cx.notify();
     }
 
     pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -224,8 +241,8 @@ impl Gallery {
         paths.any(|path| path != project && path.starts_with(folder))
     }
 
-    fn bare(&self) -> bool {
-        self.projects.is_empty() && self.looking.is_none()
+    pub(in crate::editor) fn bare(&self) -> bool {
+        self.projects.is_empty() && self.looked
     }
 
     pub(in crate::editor::view) fn travel(&self, now: Instant) -> f32 {
@@ -250,7 +267,7 @@ impl Gallery {
             let known = self.pictures.get(&self.projects[at].path);
             known.is_some_and(|(_, since)| arriving(since, now))
         });
-        let moves = arrives || self.wall.moving(now);
+        let moves = arrives || self.wall.moving(now) || self.cover.moving(now);
         moves || self.open.moving(now) || self.dim.moving(now)
     }
 
@@ -258,7 +275,7 @@ impl Gallery {
         &mut self,
         stage: &Stage,
         aside: Div,
-        pixels: f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let now = stage.now;
@@ -266,6 +283,13 @@ impl Gallery {
         if t <= 0. {
             return None;
         }
+        if self.bare() {
+            let live = stage
+                .live
+                .then_some(stage.opening.is_none() && !stage.asks)?;
+            return self.cover.layer(stage.view, now, live, window, cx);
+        }
+        let pixels = window.scale_factor();
         let offset = self.wall.scroll.at(now);
         let whole = |v: f32| (v * pixels).round() / pixels;
         let count = self.shown.len();
@@ -478,7 +502,7 @@ impl Gallery {
         top_row(cx)
             .pl(first)
             .pr(stage.view.width - last)
-            .when(!self.bare(), |s| s.child(search))
+            .child(search)
             .child(div().flex_1())
             .child(aside)
     }
@@ -497,26 +521,21 @@ impl Gallery {
 
     fn nothing(&self, cx: &Context<Self>) -> Div {
         let room = wall::nothing(self.wall.room);
-        if !self.query.is_empty() {
-            let text = one_line(div()).max_w(px(SEARCH));
-            let text = text.child(format!("No project matches “{}”", self.query));
-            let clear = button("Clear search", YELLOW, cx, Self::clear);
-            return room.child(text.text_color(rgb(CREAM))).child(clear);
+        if self.query.is_empty() {
+            return room;
         }
-        let new = |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-            cx.emit(GalleryEvent::New);
-        };
-        let new = button(Command::New.name(), YELLOW, cx, new);
-        room.when(self.bare(), |s| s.child(new.h(px(FIELD)).px(px(20.))))
+        let text = one_line(div()).max_w(px(SEARCH));
+        let text = text.child(format!("No project matches “{}”", self.query));
+        let clear = button("Clear search", YELLOW, cx, Self::clear);
+        room.child(text.text_color(rgb(CREAM))).child(clear)
     }
 
-    pub(super) fn new_face(&self) -> Option<u32> {
-        let face = if self.shown.is_empty() {
+    pub(super) fn new_face(&self) -> u32 {
+        if self.shown.is_empty() {
             CREASE
         } else {
             YELLOW
-        };
-        (!self.bare()).then_some(face)
+        }
     }
 
     pub(in crate::editor::view) fn name_place(&self, project: &Path) -> Option<Bounds<Pixels>> {

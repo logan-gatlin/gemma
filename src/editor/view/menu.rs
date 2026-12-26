@@ -28,6 +28,7 @@ use crate::editor::{
     surface::Outlet,
     tabs::{self, Deed, TabEvent},
 };
+use crate::release;
 use gpui::Keystroke;
 use std::{
     path::{Path, PathBuf},
@@ -47,6 +48,7 @@ const RATES: [(u32, u8, u32, usize); 4] = [
 pub(super) type Between = (String, Option<Arc<Saved>>);
 
 pub(super) enum Whose {
+    Gemma(bool),
     Start,
     Library,
     Canvas,
@@ -131,6 +133,8 @@ impl Choices {
 
 #[derive(Clone)]
 pub(super) enum Item {
+    Version,
+    Licenses,
     Turn(Page),
     More,
     Reset,
@@ -221,6 +225,8 @@ impl Item {
 
     fn look(&self) -> (Art, u32, Option<usize>) {
         let (art, color, seat) = match self {
+            Self::Version => (Art::Update, GREEN, TOP),
+            Self::Licenses => (Art::Words, SKY, 7),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
             Self::Reset => (Art::Start, SKY, 0),
@@ -804,6 +810,14 @@ impl Editor {
             (_, Page::Rate) => self.rate_choices(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
             (Whose::Tab(tab), _) => self.tab_choices(tab, cx),
+            (Whose::Gemma(newer), _) => {
+                let licenses = Choice::new(Item::Licenses, "Licenses");
+                let licenses = licenses.able(release::licenses().is_some());
+                match newer {
+                    true => vec![Choice::new(Item::Version, "New version"), licenses],
+                    false => vec![licenses.seat(TOP)],
+                }
+            }
             (Whose::Start, _) => vec![
                 Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, ORANGE, TOP),
                 Choice::new(Item::File(File::Open), "Open a file").placed(Art::Open, PINK, 7),
@@ -849,6 +863,7 @@ impl Editor {
             Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &name)
         };
         match &choices.whose {
+            Whose::Gemma(_) => sign(Art::Home, "Gemma"),
             Whose::Start | Whose::Library | Whose::Panel(Spot::Ground) => Heart::default(),
             Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
             Whose::Canvas => Heart::default(),
@@ -1028,6 +1043,16 @@ impl Editor {
         ]
     }
 
+    pub(in crate::editor) fn open_about(
+        &mut self,
+        newer: bool,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_choices(Whose::Gemma(newer), at, window, cx);
+    }
+
     pub(in crate::editor) fn open_tab_menu(
         &mut self,
         tab: Tab,
@@ -1198,6 +1223,12 @@ impl Editor {
             Item::Clear(target) => self.clear_zone(&target, cx),
             Item::Tidy => self.tidy_panel(cx),
             Item::Tab(id, deed) => cx.emit(TabEvent::Does(id, deed, at)),
+            Item::Version => cx.emit(TabEvent::Version),
+            Item::Licenses => {
+                if let Some(folder) = release::licenses() {
+                    cx.open_with_system(&folder);
+                }
+            }
         }
         cx.notify();
     }

@@ -206,6 +206,10 @@ impl Editor {
                 GalleryEvent::New => {
                     bar.update(cx, |bar, cx| bar.command(Command::New, window, cx));
                 }
+                GalleryEvent::Open => {
+                    bar.update(cx, |bar, cx| bar.command(Command::Open, window, cx));
+                }
+                GalleryEvent::Name(at) => cx.emit(TabEvent::About(*at)),
                 GalleryEvent::Menu(path, at) => {
                     let whose = Whose::Thing(Thing::Project(path.clone()));
                     this.open_choices(whose, *at, window, cx);
@@ -340,6 +344,7 @@ impl Editor {
             open: vec![],
             opening: bar.flow.opened().map(Path::to_owned),
             covered: false,
+            asks: false,
             faces: self.faces.clone(),
         };
         if !stage.live && self.browser.read(cx).travel(now) <= 0. {
@@ -397,6 +402,7 @@ impl Editor {
             open: tabs::opened(cx).to_vec(),
             opening: bar.flow.opened().map(Path::to_owned),
             covered: self.browser.read(cx).travel(now) >= 1.,
+            asks: self.popup.is_some(),
             faces: self.faces.clone(),
         };
         if !stage.live && self.gallery.read(cx).travel(now) <= 0. {
@@ -405,10 +411,9 @@ impl Editor {
         }
         let new = self.gallery.read(cx).new_face();
         let aside = self.file_bar.update(cx, |bar, cx| bar.aside(new, cx));
-        let pixels = window.scale_factor();
         let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
             let moving = gallery.advance(&stage);
-            let layer = gallery.layer(&stage, aside, pixels, cx);
+            let layer = gallery.layer(&stage, aside, window, cx);
             (layer, moving)
         });
         if moving || !stage.live {

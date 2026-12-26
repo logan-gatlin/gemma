@@ -1438,7 +1438,7 @@ impl Editor {
             .text_color(rgb(CHALK))
             .child(board)
             .children(sheet)
-            .child(under_bar());
+            .child(under_bar(Some(self.under(cx))));
         if !live {
             let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
             return Some(whole.child(through));

@@ -7,6 +7,7 @@ use std::{
 
 pub const TEXT: &str = "Adwaita Sans";
 pub const TITLE: &str = "Noto Sans";
+pub const SLAB: &str = "Besley";
 pub const CODE: &str = "Cascadia Mono";
 
 pub static DIGITS: LazyLock<Font> = LazyLock::new(|| Font {
@@ -14,9 +15,10 @@ pub static DIGITS: LazyLock<Font> = LazyLock::new(|| Font {
     ..font(TEXT)
 });
 
-const FILES: [&[u8]; 5] = [
+const FILES: [&[u8]; 6] = [
     include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf"),
     include_bytes!("../assets/fonts/CascadiaMono.ttf"),
+    include_bytes!("../assets/fonts/Besley-Title.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Regular.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Medium.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Bold.ttf"),
@@ -31,7 +33,12 @@ pub fn warm(text: &TextSystem) {
         weight,
         ..font(TITLE)
     };
+    let slab = Font {
+        weight: FontWeight::BOLD,
+        ..font(SLAB)
+    };
     let fonts = [
+        slab,
         font(TEXT),
         title(FontWeight::MEDIUM),
         title(FontWeight::BOLD),

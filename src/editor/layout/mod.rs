@@ -42,6 +42,7 @@ struct Measure<'a> {
     feet: &'a [Vec<f32>; 2],
 }
 
+#[derive(Clone)]
 pub(super) struct CardLayout {
     pub bounds: Bounds<Pixels>,
     pub header: Bounds<Pixels>,
@@ -55,6 +56,7 @@ pub(super) struct CardLayout {
     original: Option<PortLayout>,
 }
 
+#[derive(Clone)]
 pub(super) struct TextField {
     pub key: String,
     pub name: String,
@@ -62,6 +64,7 @@ pub(super) struct TextField {
     pub help: Vec<(String, String)>,
 }
 
+#[derive(Clone)]
 pub(super) struct WidgetLayout {
     pub bounds: Bounds<Pixels>,
     pub children: Vec<Self>,

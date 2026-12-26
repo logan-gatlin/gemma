@@ -80,7 +80,24 @@ pub(super) fn window_bar<T: 'static>(
         .children(before)
         .child(grip(name, window, cx))
         .children(after)
-        .children(window_keys(window, cx, close))
+        .children(window_keys(INK, window, cx, close))
+}
+
+pub(super) fn bare_bar<T: 'static>(
+    after: Vec<AnyElement>,
+    close: fn(&mut T, &mut Window, &mut Context<T>),
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> print::Div {
+    row()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(BAR))
+        .child(grip(None, window, cx))
+        .children(after)
+        .children(window_keys(CREAM, window, cx, close))
 }
 
 fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
@@ -119,6 +136,7 @@ fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoEle
 }
 
 fn window_keys<T: 'static>(
+    ink: u32,
     window: &Window,
     cx: &Context<T>,
     close: fn(&mut T, &mut Window, &mut Context<T>),
@@ -143,19 +161,21 @@ fn window_keys<T: 'static>(
         "enlarge.svg"
     };
     let smaller = smaller.then(|| {
-        icon_button("minimize.svg", 11., cx, |_: &mut T, window, _| {
+        icon_button("minimize.svg", 11., ink, cx, |_: &mut T, window, _| {
             window.minimize_window();
         })
     });
     let larger = larger.then(|| {
-        icon_button(square, 11., cx, |_: &mut T, window, _| {
+        icon_button(square, 11., ink, cx, |_: &mut T, window, _| {
             window.zoom_window();
         })
     });
     let keys = row().flex_none().h_full().pl(px(8.)).pr(px(6.)).gap(px(2.));
-    Some(
-        keys.children(smaller)
-            .children(larger)
-            .child(icon_button("close.svg", 11., cx, close)),
-    )
+    Some(keys.children(smaller).children(larger).child(icon_button(
+        "close.svg",
+        11.,
+        ink,
+        cx,
+        close,
+    )))
 }

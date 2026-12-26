@@ -250,6 +250,7 @@ function limit(fn, timeout = budget, again = watch.again) {
     try { return invoke.runInThisContext({ timeout: Math.ceil(wait) }); }
     catch (error) {
       if (error?.code !== LATE) throw error;
+      clocks.inside();
       watch.starved = starved() - before + watch.rested + (watch.awaited?.() ?? 0);
       const passed = wall() - start, had = passed - watch.starved;
       if (had >= NEARLY * timeout) throw error;

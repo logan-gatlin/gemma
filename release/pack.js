@@ -44,7 +44,7 @@ const rule = "\n\n" + "-".repeat(80) + "\n\n";
 
 shelf("Gemma", read("LICENSE"));
 shelf("Bun", read("bundle/BUN-LICENSE.txt"));
-for (const file of ["assets/fonts/AdwaitaSans", "assets/fonts/CascadiaMono", "libraries/graphics/fonts/NotoSans"]) shelf(basename(file), read(`${file}-LICENSE.txt`));
+for (const file of ["assets/fonts/AdwaitaSans", "assets/fonts/CascadiaMono", "assets/fonts/Besley", "libraries/graphics/fonts/NotoSans"]) shelf(basename(file), read(`${file}-LICENSE.txt`));
 shelf("Cable sounds", read("assets/cables/LICENSE.txt"));
 shelf("Remove Background", read("libraries/graphics/matte-LICENSE.txt"));
 
