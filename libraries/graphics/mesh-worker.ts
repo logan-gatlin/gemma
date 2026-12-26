@@ -151,7 +151,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
   async function sheetOf(code: string, entryPoint: string, layout: GPUBindGroupLayout, target?: Partial<GPUColorTargetState> | null, rest?: Partial<GPURenderPipelineDescriptor>) {
     const module = await moduleOf(code);
     return made([entryPoint, serials.get(module), tint].join(), () => device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: "passCorner" },
+      layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), vertex: { module, entryPoint: "gemmaCorner" },
       fragment: { module, entryPoint, targets: target === null ? [] : [{ format: tint, ...target }] }, ...rest,
     }));
   }

@@ -224,10 +224,10 @@ struct GemmaPickLine { @location(0) depth: vec4f, @location(1) which: vec4f, @bu
   return GemmaPickLine(told.depth, told.which, z);
 }`;
 
-export const shading = ({ code, initialize, fields }: Program) => `diagnostic(off, derivative_uniformity);
+export const shading = ({ code, fields }: Program) => `diagnostic(off, derivative_uniformity);
 ${code}
 ${structOf("GemmaSettings", fields)}
-@group(2) @binding(0) var<uniform> settings: GemmaSettings;
+@group(2) @binding(0) var<uniform> gemmaSettings: GemmaSettings;
 ${light.wgsl}
 ${placing("0.0", finest)}
 ${lining("0.0", finest)}
@@ -273,10 +273,9 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
   return form;
 }
 fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
-  size = gemmaView.size;
   gemmaScatter(f.at);
   gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
-  ${initialize}
+  gemmaBegin();
   var t = gemmaThings[f.thing];
   if (gemmaMarked(t, ${bumpy}u)) {
     t.roughness = sqrt(sqrt(min(1.0, pow(max(0.045, t.roughness * f.rough), 4.0) + f.loose)));

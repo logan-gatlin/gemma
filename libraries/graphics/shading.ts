@@ -1,6 +1,7 @@
-import type { Numbers, Picture, Size, Table } from "@gemma/core";
+import type { Numbers, Picture, Table, Vector2 } from "@gemma/core";
 import { passes, shaderOf, whole, type Passes, type PixelShader } from "./pass.ts";
-import { feed, isPicture, language, structOf, type Fed, type Program } from "./program.ts";
+import { feed, framed, isPicture, language, packed, structOf, type Fed, type Program } from "./program.ts";
+import { pixels } from "./size.ts";
 
 type Given = Fed | null;
 export type Inputs = Table<Given>;
@@ -11,42 +12,32 @@ type Answered<T> = null extends T[keyof T] ? [Sized<T>] extends [never] ? Answer
 type Shape = Pick<Passes, "corners"> & Pick<PixelShader, "net" | "format">;
 
 const tools = `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }
-fn toPixel(position: vec2f) -> vec2f { return 0.5 * size + vec2f(position.x, -position.y); }
-fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y); }
-var<private> size: vec2f;`;
+${framed}
+@group(0) @binding(1) var smoothly: sampler;`;
 export const { program, judge, page } = language({
   results: {
-    texture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: whole },
-    f32: { adds: "var<private> NAME: f32;", format: "r32f", value: name => `vec4f(${name}, 0, 0, 1)` },
-    vec2f: { adds: "var<private> NAME: vec2f;", format: "rg32f", value: name => `vec4f(${name}, 0, 1)` },
+    texture: { holds: "vec4f", format: "rgba16f", room: 8, value: whole },
+    f32: { holds: "f32", format: "r32f", room: 4, value: name => `vec4f(${name}, 0, 0, 1)` },
+    vec2f: { holds: "vec2f", format: "rg32f", room: 8, value: name => `vec4f(${name}, 0, 1)` },
   },
-  tools, taken: ["resize", "at", "size", "smoothly", "toPixel", "fromMiddle", "draw"], hint: "Expected fn draw(at: vec2f) -> vec4f",
+  tools, begin: "size = gemmaSettings.size;", taken: ["resize", "at", "draw"], hint: "Expected fn draw(at: vec2f) -> vec4f",
   place: i => `@group(0) @binding(${i + 2})`,
   words: [["at", "This pixel, from the top left"], ["size", "Width and height in pixels"], ["look(image, at)", "The color of a texture there"],
     ["toPixel(position)", "From the middle to a pixel"], ["fromMiddle(at)", "The other way around"]],
 });
 
-export const codeOf = (made: Program, shape: Shape = {}) => shaderOf({
-  ...shape, code: made.code, struct: structOf("PassSettings", ["size: vec2f", ...made.fields]), initialize: "size = settings.size; " + made.initialize, also: made.also,
-});
-
-export const drawn = (made: Program, { numbers, ...given }: NonNullable<ReturnType<typeof feed>>, { width, height }: Size, shape: Shape = {}): Answer =>
-  passes({ ...shape, ...given, width, height, code: codeOf(made, shape), also: made.also, numbers: Float32Array.of(width, height, 0, 0, ...numbers) });
+export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}) => shaderOf({ ...shape, code, struct: structOf("GemmaSettings", ["size: vec2f", ...fields]), also });
 
 export function shaded<const T extends Inputs>(code: string, inputs: T, shape?: Shape): Answered<T>;
-export function shaded(code: string, inputs: Inputs, shape?: Shape) {
-  const made = program(code), { fault, textures, arrays } = made, { size } = inputs;
+export function shaded(code: string, inputs: Inputs, shape: Shape = {}) {
+  const made = program(code), { fault, textures } = made, { size } = inputs;
   if (fault !== null) throw fault;
-  if (size === null || arrays.some(({ name }) => inputs[name] === null)) return null;
-  const given = feed(made, inputs);
+  const given = size === null ? null : feed(made, inputs);
   if (!given) return null;
-  if (size === undefined) {
-    if (!textures.length) throw TypeError("A shader without a texture needs a size: [width, height]");
-    const first = textures.map(({ name }) => inputs[name]).find(isPicture);
-    return first ? drawn(made, given, first.texture, shape) : null;
-  }
-  if (!Array.isArray(size) || size.length !== 2) throw TypeError("size has to be [width, height]");
-  return drawn(made, given, { width: size[0], height: size[1] }, shape);
+  if (size === undefined && !textures.length) throw TypeError("A shader without a texture needs a size: [width, height]");
+  if (size !== undefined && !(Array.isArray(size) && size.length === 2 && size.every(Number.isFinite))) throw TypeError("size has to be [width, height]");
+  const room = pixels(size as Numbers as Vector2 | undefined ?? textures.map(({ name }) => inputs[name]).find(isPicture) ?? null);
+  return room && passes({ ...shape, ...given, width: room[0], height: room[1], code: codeOf(made, shape), also: made.also, numbers: packed(made, given.numbers, [...room, 0, 0]) });
 }
 
 export const pass = <const T extends Inputs>(code: string, inputs: T): Answered<T> => shaded(code, inputs);

@@ -1,7 +1,7 @@
 import { node, output, ui, type Tools, type Vector2 } from "@gemma/core";
 import { board, squareRule, view } from "@gemma/graphics/board.ts";
 import { isColumn } from "@gemma/graphics/pass.ts";
-import { feed, row } from "@gemma/graphics/program.ts";
+import { arrived, feed, row } from "@gemma/graphics/program.ts";
 import { judge, page, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
 import { forceShape } from "./shapes.ts";
 
@@ -53,13 +53,13 @@ export default node({
   inputs: ({ config }) => program(config.source).ports,
   outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
   labels: ({ config }) => ({ title: program(config.source).title }),
-  execute({ config: { source }, inputs }) {
+  execute({ config: { source }, inputs, connected }) {
     const made = program(source);
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, inputs);
+    const given = feed(made, arrived(made, inputs, connected));
     if (!given) return null;
     return { force: {
-      push: source, numbers: Array.from(given.numbers),
+      push: source, numbers: given.numbers,
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },

@@ -1,6 +1,6 @@
 import { input, light, memo, node, output, plural, ui, type Mesh } from "@gemma/core";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.ts";
-import { feed, language, row, structOf, type Program } from "@gemma/graphics/program.ts";
+import { arrived, feed, language, packed, row, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
 import { geometry } from "./shapes.ts";
@@ -11,22 +11,22 @@ fn place(v: Vertex) -> vec3f {
   return v.position + push;
 }`;
 const { program, judge, page } = language({
-  taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
+  taken: ["mesh", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
+@group(0) @binding(1) var smoothly: sampler;
 struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32 }`,
   words: [["v.position", "A point of the mesh"], ["v.normal", "The way out of the surface"], ["v.out", "One way for all faces that meet there, so that they stay together"],
     ["v.uv", "Its place on a texture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a texture there"]],
 });
-const wants = memo(({ body }: Program) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
+const wants = memo(({ bare }: Program) => ({ grain: /\.\s*(uv|face)\b/.test(bare), out: /\.\s*out\b/.test(bare) }));
 const moving = memo((made: Program) => {
   const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
   const first = 2 + made.textures.length + made.arrays.length, triple = (name: string) => threeOf(`gemma${name}`, "a");
   return `${made.code}
 ${light.wgsl}
 ${structOf("GemmaSettings", ["gemmaCount: f32", ...made.fields])}
-@group(0) @binding(0) var<uniform> settings: GemmaSettings;
-@group(0) @binding(1) var smoothly: sampler;
+@group(0) @binding(0) var<uniform> gemmaSettings: GemmaSettings;
 ${names.map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
 @group(0) @binding(${first + names.length}) var<storage, read_write> gemmaMoved: array<f32>;
 @group(0) @binding(${first + names.length + 1}) var<storage, read_write> gemmaTurned: array<f32>;
@@ -48,9 +48,9 @@ fn gemmaBeside(v: Vertex, next: Vertex, share: f32) -> vec3f {
 fn gemmaSlope(v: Vertex, next: Vertex) -> vec3f { return gemmaBeside(v, next, 0.25) - gemmaBeside(v, next, -0.25); }
 @compute @workgroup_size(256)
 fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
-  ${made.initialize}
+  gemmaBegin();
   let i = id.x;
-  if (i >= u32(settings.gemmaCount)) { return; }
+  if (i >= u32(gemmaSettings.gemmaCount)) { return; }
   let v = gemmaVertex(i);
   let a = gemmaVertex(i - i % 3u + (i + 1u) % 3u);
   let b = gemmaVertex(i - i % 3u + (i + 2u) % 3u);
@@ -69,7 +69,7 @@ fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
 function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullable<ReturnType<typeof feed>>) {
   const count = mesh.vertices, { grain, out } = wants(made);
   return computeColumns({
-    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: Float32Array.of(count, 0, 0, 0, ...numbers), images, smooth: true,
+    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: packed(made, numbers, [count, 0, 0, 0]), images, smooth: true,
     tables: [...lists, columnOf(mesh, "position"), columnOf(mesh, "normal"), ...grain ? [grainOf(originOf(mesh))] : [], ...out ? [outOf(mesh)] : []],
     columns: { position: 3 * count, normal: 3 * count },
   });
@@ -91,10 +91,10 @@ export default node({
   outputs: ({ shapes }) => ({ result: output(shapes.mesh, "The bent mesh.") }),
   labels: ({ config }) => ({ title: program(config.source).title }),
   validate: { source: async (text: string) => judge(text, moving) },
-  execute({ config, inputs }) {
+  execute({ config, inputs, connected }) {
     const made = program(config.source), { mesh, ...rest } = inputs;
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, rest);
+    const given = feed(made, arrived(made, rest, connected));
     if (!mesh || !given) return null;
     return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, given)) : mesh };
   },

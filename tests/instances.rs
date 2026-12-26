@@ -407,7 +407,7 @@ async fn near_points_are_joined_once_and_only_within_the_distance() {
 async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
     probe(
         "", r#"
-        const count = 900, reach = 14, points = make({ layout: "Scatter", guide: solid(), count }).map(({ position }) => position.map(n => 100 * n));
+        const count = 900, reach = 40, points = make({ layout: "Scatter", guide: solid(), count }).map(({ position }) => position.map(n => 100 * n));
         const speeds = points.map((_, i) => [i % 7, i % 5, i % 3]), motion = Float32Array.from(speeds.flatMap(speed => [...speed, 0, 0]));
         const source = "input reach: f32 = 50;\nfn meet(p: Particle, other: Particle) -> vec3f { return other.velocity - p.velocity + other.position; }";
         const found = pushed(Float32Array.from(points.flat()), motion, [{ push: source, numbers: [reach, 0, 0, 0], images: [], lists: [] }], count, 1).read();
@@ -419,7 +419,7 @@ async fn particles_meet_all_that_are_within_reach_and_take_the_average() {
             const push = [0, 1, 2].map(k => others.reduce((sum, [j]) => sum + speeds[j][k] - speeds[i][k] + points[j][k], 0) / max(1, others.length));
             expect(push.every((n, k) => abs(speeds[i][k] + n - found[5 * i + k]) < 1e-2), i, others.length, push);
         });
-        expect(met > 3000, met);
+        expect(met > 50000, met);
         "#,
     )
     .await;

@@ -596,14 +596,14 @@ function outputs<T extends Table<Stored>>(width: number, height: number, job: (P
 }
 
 interface Columns<C extends string, B extends string> {
-  readonly code: string; readonly entry?: string; readonly groups: number; readonly numbers?: ArrayBufferView; readonly tables?: readonly Data[]; readonly images?: readonly (Picture | null)[]; readonly smooth?: boolean;
-  readonly columns?: Readonly<Record<C, number>>; readonly brief?: Readonly<Record<B, number>>;
+  readonly code: string; readonly entry?: string; readonly groups: number; readonly numbers?: Float32Array; readonly tables?: readonly Data[]; readonly images?: readonly (Picture | null)[]; readonly smooth?: boolean;
+  readonly columns?: Readonly<Record<C, number>>; readonly brief?: Readonly<Record<B, number>>; readonly split?: { readonly loads: Column; readonly most: number };
 }
 const none = new Float32Array(4);
-export function computeColumns<C extends string = never, B extends string = never>({ code, entry = "main", groups, numbers = none, tables = [], images = [], smooth = false, columns, brief }: Columns<C, B>): Readonly<Record<C | B, Column>> {
+export function computeColumns<C extends string = never, B extends string = never>({ code, entry = "main", groups, numbers = none, tables = [], images = [], smooth = false, columns, brief, split }: Columns<C, B>): Readonly<Record<C | B, Column>> {
   const targets = Object.entries<number>({ ...columns, ...brief }).map(([name, length]) => ({ id: ++serial, name, length }));
   if (![groups, ...targets.map(({ length }) => length)].every(n => Number.isInteger(n) && n > 0)) throw TypeError("Expected whole numbers above zero");
-  const recipe = recipeOf({ code, entry, groups, numbers, tables: tables.map(idOf), smooth, targets }, images.slice(), tables.slice());
+  const recipe = recipeOf({ code, entry, groups, numbers, tables: tables.map(idOf), smooth, targets, ...split && { split: { ...split, loads: idOf(split.loads) } } }, images.slice(), split ? [...tables, split.loads] : tables.slice());
   return Object.fromEntries(targets.map(({ id, name, length }) => {
     const column = new Column({ length }, id);
     Object.assign(column, { handle: column, recipe, brief: !!brief && name in brief });
@@ -665,22 +665,22 @@ export const levelsOf = leveled("brightnessOf(c)");
 export const paintedOf = leveled("paintedOf(c)");
 
 export interface PixelShader {
-  readonly code: string; readonly struct: string; readonly initialize: string; readonly also?: Table<{ readonly format: Stored; readonly value: string }>;
+  readonly code: string; readonly struct: string; readonly also?: Table<{ readonly format: Stored; readonly value: string }>;
   readonly net?: string; readonly format?: Stored;
 }
-export function shaderOf({ code, struct, initialize, also = {}, net, format = "rgba16f" }: PixelShader) {
+export function shaderOf({ code, struct, also = {}, net, format = "rgba16f" }: PixelShader) {
   const more = Object.values(also), answers = ["image", ...more.map((_, i) => "also" + i)];
   return `diagnostic(off, derivative_uniformity);
 ${code}
 ${light.wgsl}
 ${struct}
-@group(0) @binding(0) var<uniform> settings: PassSettings;
-@group(0) @binding(1) var smoothly: sampler;
+@group(0) @binding(0) var<uniform> gemmaSettings: GemmaSettings;
 ${net ?? corner}
-struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
-@fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
-  ${initialize}let passed = draw(at.xy${net ? ", part" : ""});
-  return PassAnswer(${[holdsNumbers(format) ? "passed" : whole("passed"), ...more.map(({ value }) => value)].join(", ")});
+struct GemmaAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
+@fragment fn gemmaPixel(@builtin(position) gemmaAt: vec4f${net ? ", @location(0) gemmaPart: vec2f" : ""}) -> GemmaAnswer {
+  gemmaBegin();
+  let gemmaDrawn = draw(gemmaAt.xy${net ? ", gemmaPart" : ""});
+  return GemmaAnswer(${[holdsNumbers(format) ? "gemmaDrawn" : whole("gemmaDrawn"), ...more.map(({ value }) => value)].join(", ")});
 }`;
 }
 
@@ -698,18 +698,13 @@ export async function awaited(column: Data) {
   await Atomics.waitAsync(column.slot.cells, 0, 0).value;
 }
 
-export async function check(code: string, text: string, hint: string) {
+export async function check(code: string) {
   start();
-  if (Atomics.load(signals, KIND) < 0) return;
+  if (Atomics.load(signals, KIND) < 0) return null;
   const slot = slotOf(0), { cells, note } = slot;
   worker?.postMessage({ check: code, slot });
   await Atomics.waitAsync(cells, 0, 0).value;
-  if (Atomics.load(cells, 0) !== -1) return;
-  const words = card.words(note), message = /\berror: ([^\n]+)/.exec(words)?.[1] ?? words;
-  const before = code.slice(0, code.indexOf(text)).split("\n").length - 1, lines = text.split("\n");
-  const places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)].map(([, line, column]) => [Number(line) - before, Number(column)]);
-  const place = places.find(([line]) => line > 0 && line <= lines.length);
-  if (place) throw { message, place };
-  if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
-  throw { message, place: [lines.length, new TextEncoder().encode(lines[lines.length - 1]).length + 1] };
+  if (Atomics.load(cells, 0) !== -1) return null;
+  const words = card.words(note), places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)];
+  return { message: /\berror: ([^\n]+)/.exec(words)?.[1] ?? words, places: places.map(([, line, column]) => [Number(line), Number(column)] as const) };
 }

@@ -18,13 +18,13 @@ fn slope(t: f32) -> vec4f {
 fn mixed(cell: vec2i, x: vec4f, y: vec4f) -> vec2f {
   var sum = vec2f(0);
   for (var j = 0; j < 4; j++) {
-    for (var i = 0; i < 4; i++) { sum += x[i] * y[j] * knots[(cell.y + j) * i32(settings.cells.x + 3.0) + cell.x + i]; }
+    for (var i = 0; i < 4; i++) { sum += x[i] * y[j] * knots[(cell.y + j) * i32(gemmaSettings.cells.x + 3.0) + cell.x + i]; }
   }
   return sum;
 }
-@vertex fn passCorner(@builtin(vertex_index) index: u32) -> Corner {
-  let cells = vec2i(settings.cells);
-  let steps = vec2i(settings.steps);
+@vertex fn gemmaCorner(@builtin(vertex_index) index: u32) -> Corner {
+  let cells = vec2i(gemmaSettings.cells);
+  let steps = vec2i(gemmaSettings.steps);
   let inner = cells * steps;
   let row = inner.x + 2;
   let rim = 2 * row + 2 * inner.y;
@@ -36,7 +36,7 @@ fn mixed(cell: vec2i, x: vec4f, y: vec4f) -> vec2f {
   let held = clamp(spot - 1, vec2i(0), inner);
   let out = spot - 1 - held;
   let cell = min(held / steps, cells - 1);
-  let t = vec2f(held - cell * steps) / settings.steps;
+  let t = vec2f(held - cell * steps) / gemmaSettings.steps;
   let x = blend(t.x);
   let y = blend(t.y);
   var at = mixed(cell, x, y);
@@ -44,16 +44,16 @@ fn mixed(cell: vec2i, x: vec4f, y: vec4f) -> vec2f {
   if (out.x != 0) {
     let way = mixed(cell, slope(t.x), y);
     let long = max(length(way), 1e-3);
-    at += f32(out.x) * settings.far * way / long;
-    part.x += f32(out.x) * settings.far / long / settings.cells.x;
+    at += f32(out.x) * gemmaSettings.far * way / long;
+    part.x += f32(out.x) * gemmaSettings.far / long / gemmaSettings.cells.x;
   }
   if (out.y != 0) {
     let way = mixed(cell, x, slope(t.y));
     let long = max(length(way), 1e-3);
-    at += f32(out.y) * settings.far * way / long;
-    part.y += f32(out.y) * settings.far / long / settings.cells.y;
+    at += f32(out.y) * gemmaSettings.far * way / long;
+    part.y += f32(out.y) * gemmaSettings.far / long / gemmaSettings.cells.y;
   }
-  return Corner(vec4f(vec2f(2, -2) * at / settings.size + vec2f(-1, 1), 0, 1), part);
+  return Corner(vec4f(vec2f(2, -2) * at / gemmaSettings.size + vec2f(-1, 1), 0, 1), part);
 }`;
 
 const code = (edges: typeof edgeKinds[number], count: number) => scaled(edges, count) + `input cells: vec2f;

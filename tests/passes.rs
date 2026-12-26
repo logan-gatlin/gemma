@@ -46,19 +46,33 @@ const KINDS: &str = "
         input row: array<f32>;
         input spots: array<vec3f>;
         input empty: array<vec2f>;
-        output more: texture;
+        input held: f32, 1 to 3;
+        input drift: vec2f, 2 to 3;
+        input free: gray = 1;
+        input shut: gray = 1;
+        input pair: map;
+        input gaps: array<vec2f>;
+        output passed: texture;
+        fn isGap(n: f32) -> bool { return (bitcast<u32>(n) & 0x7fffffffu) > 0x7f800000u; }
         fn draw(at: vec2f) -> vec4f {
-            let seen = array(factor, f32(turns / 2), select(0.0, 1.0, on), way.y, ink.g, row[rowCount - 1], spots[1].z, f32(emptyCount), look(none, at).a, look(white, at).a);
-            more = vec4f(0.5, 0, 0, 1);
+            let seen = array(factor, f32(turns % 2), select(0.0, 1.0, on), way.y, ink.g, row[rowCount - 1], spots[1].z, f32(emptyCount), look(none, at).a, look(white, at).a,
+                held, drift.x, drift.y, look(free, at).r, look(shut, at).r, look(pair, at).g, f32(gapsCount), f32(isGap(gaps[0].y)), gaps[1].y);
+            passed = vec4f(0.5, 0, 0, 1);
             return vec4f(seen[i32(at.x)], 0, 0, 1);
         }`;
     export default {
         outputs: { seen: array(number()), faults: array(string()) },
         execute() {
-            const white = createTexture({ width: 10, height: 1 }, new Uint8Array(40).fill(255)), read = image => [...readBuffer(image, 'rgba16f')].filter((_, i) => i % 4 === 0);
-            const inputs = { factor: 3, turns: 5, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: null, white };
-            const { image, more } = pass(code, inputs), seen = [...read(image), read(more)[0]];
-            const faults = [{ factor: undefined }, { way: [1, 2, 3] }, { spots: [[1, 2]] }, { white: 1 }, { size: 8 }, { on: null }].map(odd => {
+            const white = createTexture({ width: 19, height: 1 }, new Uint8Array(76).fill(255)), read = image => [...readBuffer(image, 'rgba16f')].filter((_, i) => i % 4 === 0);
+            const pair = createTexture({ width: 1, height: 1, format: 'rg32f' }, [3, 4]);
+            const inputs = {
+                factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: null, white,
+                held: 9, drift: [0, 9], shut: null, pair, gaps: [null, [7, 8]],
+            };
+            const { image, passed } = pass(code, inputs), seen = [...read(image), read(passed)[0]];
+            const faults = [
+                { factor: undefined }, { turns: 3e9 }, { way: [1, 2, 3] }, { spots: 1 }, { spots: [[1, 2, 3], [1, 2]] }, { white: 1 }, { size: 8 }, { on: null }, { row: null },
+            ].map(odd => {
                 try { return String(pass(code, { ...inputs, ...odd })); } catch ({ message }) { return message; }
             });
             return { seen, faults };
@@ -403,15 +417,60 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
     let nodes = graph(json!([{"id": "shader", "kind": "shader"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
     let code = "input image: texture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
-    let level = code.replace("picture", "map = 0.5");
+    let level = code.replace("texture", "map = 0.5");
     for code in [code, &level] {
         assert_eq!(verdict(&mut live, code), Verdict::Sound(true));
     }
+    let noted = "/* ü */ input image: texture; input gain :f32=1,0 to 2 px,\"One; /* two */\"; // name Wrong;\n/* input never: f32;\n/* gemma */ name Never; */\ninput rows: array< vec2f >;\ninput distance: f32;\nfn draw(at: vec2f) -> vec4f { return look(image, at) * gain; }";
+    assert_eq!(verdict(&mut live, noted), Verdict::Sound(true));
     for (right, wrong, line, column, word) in [
         ("* ü", "* u", 5, 43, "'u'"),
         ("* ü;\n}", "* ü;", 5, 46, "'}'"),
-        ("input gain", "input image", 2, 1, "'image'"),
-        ("gain: f32", "gain: flat", 2, 1, "flat"),
+        ("input gain", "input image", 2, 1, "image is there twice"),
+        ("input gain", "/* ü */ input look", 2, 10, "look is taken"),
+        ("gain", "max", 2, 1, "max is taken"),
+        ("input gain", "input gemmaGain", 2, 1, "kept for Gemma"),
+        ("input gain", "input 2nd", 2, 1, "2nd can't be a name"),
+        ("gain: f32", "gain: flat", 2, 1, "no type flat for"),
+        ("gain: f32", "gain: f32px", 2, 1, "no type f32px for"),
+        (
+            "gain: f32",
+            "gain: constructor",
+            2,
+            1,
+            "no type constructor for",
+        ),
+        ("= 1;", "= one;", 2, 1, "can't be the first value"),
+        ("= 1;", "= 1", 2, 1, "needs a ;"),
+        (
+            "input gain: f32 = 1",
+            "output gain: f32 = 1",
+            2,
+            1,
+            "An output has no first value",
+        ),
+        (
+            "texture;",
+            "texture = 1;",
+            1,
+            1,
+            "texture has no first value",
+        ),
+        (
+            "\n\n",
+            "\ninput rows: array<f32>; input rowsCount: f32;\n",
+            3,
+            25,
+            "rowsCount is there twice",
+        ),
+        (
+            "\n\n",
+            "\noutput a: texture; output b: texture;\noutput c: vec2f; output d: f32;\n",
+            4,
+            18,
+            "too much room",
+        ),
+        ("ü = gain", "gemmaGain = gain", 5, 7, "kept for Gemma"),
     ] {
         let found = verdict(&mut live, &code.replace(right, wrong));
         let Verdict::Fault { message, place } = found else {
@@ -440,14 +499,19 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     let results = &values["kinds"];
     assert_eq!(
         results["seen"],
-        json!([3, 2, 1, 5, 0.5, 7, 6, 0, 0, 1, 0.5])
+        json!([
+            3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 1, 0, 4, 2, 1, 8, 0.5
+        ])
     );
     let wanted = [
         "factor has to be a number",
+        "turns has to be a whole number of at most 32 bits",
         "way has to be a vector with 2 numbers",
         "spots has to be a list of vectors with 3 numbers",
+        "spots[1] has to be a vector with 3 numbers",
         "white has to be a texture",
         "size has to be [width, height]",
+        "null",
         "null",
     ];
     assert_eq!(results["faults"], json!(wanted));

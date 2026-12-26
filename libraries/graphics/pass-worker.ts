@@ -20,7 +20,7 @@ export interface Goal { readonly id: number; readonly name: string; readonly for
 export interface Row { readonly id: number; readonly name: string; readonly length: number }
 export interface Passing { readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
-export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: ArrayBufferView; readonly tables: readonly number[]; readonly smooth: boolean }
+export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: Float32Array; readonly tables: readonly number[]; readonly smooth: boolean; readonly split?: { readonly loads: number; readonly most: number } }
 export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
@@ -78,7 +78,7 @@ function live() {
 
 const opening = `${corner}@group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> room: vec3f;
-@fragment fn passPixel(@builtin(position) at: vec4f) -> @location(0) vec4f {
+@fragment fn gemmaPixel(@builtin(position) at: vec4f) -> @location(0) vec4f {
   let p = vec2u(at.xy) + vec2u(0, u32(room.z));
   let size = textureDimensions(source);
   let small = vec2u(room.xy);
@@ -384,7 +384,7 @@ const tool = (name: keyof typeof tools, format: GPUTextureFormat) => known(name 
   const module = device.createShaderModule({ code: apart(format) + opening + tools[name] });
   return device.createRenderPipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-    vertex: { module, entryPoint: "passCorner" }, fragment: { module, entryPoint: "passPixel", targets: [{ format }] },
+    vertex: { module, entryPoint: "gemmaCorner" }, fragment: { module, entryPoint: "gemmaPixel", targets: [{ format }] },
   });
 });
 
@@ -412,8 +412,8 @@ function pipeline({ code, entry, groups, buffers = [], tables = [], mipmaps, smo
     if (entry) return device.createComputePipelineAsync({ layout: whole, compute: { module, entryPoint: entry } });
     return device.createRenderPipelineAsync({
       layout: whole,
-      vertex: { module, entryPoint: "passCorner" },
-      fragment: { module, entryPoint: "passPixel", targets: formats.map(format => ({ format })) },
+      vertex: { module, entryPoint: "gemmaCorner" },
+      fragment: { module, entryPoint: "gemmaPixel", targets: formats.map(format => ({ format })) },
     });
   });
 }
@@ -519,6 +519,25 @@ function cut(batch: Batch) {
   batch.encoder = live().createCommandEncoder();
 }
 
+async function shared(batch: Batch, { buffer, size = 4 }: GPUBufferBinding, most: number) {
+  const { COPY_DST, MAP_READ } = flags.GPUBufferUsage, copy = await memory(size, COPY_DST | MAP_READ), shares = [0];
+  batch.spent.push(copy);
+  batch.encoder.copyBufferToBuffer(buffer, 0, copy.thing, 0, size);
+  cut(batch);
+  await copy.thing.mapAsync(flags.GPUMapMode.READ, 0, size);
+  let left = most;
+  for (const load of new Float32Array(copy.thing.getMappedRange(0, size))) {
+    if (load > left && shares[shares.length - 1]) {
+      shares.push(0);
+      left = most;
+    }
+    shares[shares.length - 1]++;
+    left -= load;
+  }
+  copy.thing.unmap();
+  return shares;
+}
+
 const toolsOf = (device: GPUDevice) => ({ device, flags, smoothly, blank, full, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, cut, back, tight });
 
 async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Kept[]> {
@@ -544,21 +563,28 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
     return views;
   }
   if ("groups" in job) {
-    const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists: List[] = [], { encoder } = batch;
+    const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists: List[] = [], { encoder } = batch, { split } = job;
     for (const target of job.targets) {
       const item = await memory(4 * target.length, columnUse());
       lists.push({ item, binding: bound(item, target) });
     }
     for (const { item: { fresh, thing } } of lists) if (!fresh) encoder.clearBuffer(thing);
-    const tables = job.tables.map(id => {
+    const tableOf = (id: number) => {
       const { binding, fault = full } = pictures.get(id) ?? {};
       if (!binding) throw fault;
       return binding;
-    });
-    const values = await numbers(batch, job.numbers), run = encoder.beginComputePass();
-    bind(run, made, [values, ...(job.smooth ? [smoothly] : []), ...views, ...tables, ...lists.map(({ binding }) => binding)]);
-    run.dispatchWorkgroups(job.groups);
-    run.end();
+    };
+    const tables = job.tables.map(tableOf);
+    let first = 0;
+    for (const groups of split ? await shared(batch, tableOf(split.loads), split.most) : [job.groups]) {
+      if (split) job.numbers[1] = first;
+      if (first) cut(batch);
+      const values = await numbers(batch, job.numbers), run = batch.encoder.beginComputePass();
+      bind(run, made, [values, ...(job.smooth ? [smoothly] : []), ...views, ...tables, ...lists.map(({ binding }) => binding)]);
+      run.dispatchWorkgroups(groups);
+      run.end();
+      first += groups;
+    }
     return lists;
   }
   const { width, height } = job;

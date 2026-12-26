@@ -3,8 +3,9 @@ import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { bindings, each, group, settings, threeOf } from "./on-card.ts";
 
 type Names = readonly string[];
-interface Visit { readonly at: string; readonly wide: string; readonly cells: string; readonly seen?: string }
+interface Visit { readonly at: string; readonly wide: string; readonly cells: string; readonly stride?: string }
 const { ceil, max } = Math, block = 512, digits = 256, least = 24;
+export const share = 64;
 
 const whole = (tables: Names, columns: Names) => bindings(tables, columns).replaceAll("array<f32>", "array<u32>");
 
@@ -100,11 +101,11 @@ export function sorted(position: Data, wide: number) {
 export const lookup = (first: number) => `@group(0) @binding(${first}) var<storage, read> gemmaRows: array<vec4f>;
 @group(0) @binding(${first + 1}) var<storage, read> gemmaSpans: array<vec2u>;
 ${cells}`;
-export const visiting = ({ at, wide, cells, seen = `${least}.0` }: Visit, visit: string) => `  let home = gemmaCell(${at}, ${wide});
+export const visiting = ({ at, wide, cells, stride = "1u" }: Visit, visit: string) => `  let home = gemmaCell(${at}, ${wide});
   for (var c = 0; c < 27; c++) {
     let cell = home + vec3i(c % 3, (c / 3) % 3, c / 9) - 1;
     let span = gemmaSpans[gemmaKey(cell, u32(${cells}))];
-    let stride = max(1u, u32(ceil(f32(span.y - span.x) / ${seen})));
+    let stride = ${stride};
     for (var s = span.x + i % stride; s < span.y; s += stride) {
       let row = gemmaRows[s];
       let j = bitcast<u32>(row.w);
@@ -113,6 +114,34 @@ export const visiting = ({ at, wide, cells, seen = `${least}.0` }: Visit, visit:
 ${visit}
     }
   }`;
+
+const weighing = `${settings(["count", "wide", "cells"])}
+${lookup(1)}
+@group(0) @binding(3) var<storage, read_write> loads: array<f32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let count = u32(settings.count);
+  let first = id.x * ${share}u;
+  if (first >= count) { return; }
+  var most = 0u;
+  var known = vec3i(0x7fffffff);
+  for (var i = first; i < min(count, first + ${share}u); i++) {
+    let home = gemmaCell(gemmaRows[i].xyz, settings.wide);
+    if (all(home == known)) { continue; }
+    known = home;
+    var sum = 0u;
+    for (var c = 0; c < 27; c++) {
+      let span = gemmaSpans[gemmaKey(home + vec3i(c % 3, (c / 3) % 3, c / 9) - 1, u32(settings.cells))];
+      sum += span.y - span.x;
+    }
+    most = max(most, sum);
+  }
+  loads[id.x] = ${share}.0 * f32(most);
+}`;
+export function loadsOf({ count, wide, cells, rows, spans }: ReturnType<typeof sorted>) {
+  const groups = ceil(count / share);
+  return run(weighing, ceil(groups / 64), [count, wide, cells], [rows, spans], { loads: groups }).loads;
+}
 
 const linking = memo(({ each: most }: { readonly each: number }) => `${settings(["count", "wide", "cells", "seen"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;
@@ -126,7 +155,7 @@ ${each(`  let at = ${threeOf("position", "3u * i")};
   var found = 0u;
   var who = array<u32, ${most}>();
   var how = array<f32, ${most}>();
-${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells", seen: "settings.seen" }, `      nearest = min(nearest, far);
+${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells", stride: "max(1u, u32(ceil(f32(span.y - span.x) / settings.seen)))" }, `      nearest = min(nearest, far);
       if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${most}u && far >= how[${most - 1}u])) { continue; }
       var k = min(found, ${most - 1}u);
       for (; k > 0u && how[k - 1u] > far; k--) {

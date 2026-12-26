@@ -1,5 +1,6 @@
 import { memo, vectors, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
 import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
+import { packed } from "@gemma/graphics/program.ts";
 import { cornering } from "./corners.ts";
 import { program } from "./shades.ts";
 import { isAmbient, type Light, type Shader } from "./shapes.ts";
@@ -83,8 +84,8 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
       ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
     })),
     codes: codes.map(code => shading(program(code))),
-    own: shaders.map(({ numbers, images, lists }) =>
-      ({ numbers: Float32Array.from(numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) })),
+    own: shaders.map(({ source, numbers, images, lists }) =>
+      ({ numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) })),
   });
   const solids = scene.parts.filter(part => !part.clear);
   const maps = (size: Size) => draw({

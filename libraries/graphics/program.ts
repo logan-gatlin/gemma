@@ -4,153 +4,208 @@ import { check, levelsOf, paintedOf } from "./pass.ts";
 
 type Worth = number | boolean | Numbers | Color;
 export type Fed = Worth | readonly Worth[] | Float32Array | Picture;
+interface List { readonly item: string; readonly width: number; fill(data: Float32Array, list: ArrayLike<unknown>): number }
 interface Sort {
-  readonly start?: string; readonly range?: string; readonly example: string; readonly adds: string; readonly port: Kind<Fed>; readonly means: string; readonly field?: string;
-  read?(text: string): Worth; readonly none?: Worth; readonly parts?: readonly string[]; give?(value: unknown): Numbers | null; set?(name: string): string;
+  readonly start?: RegExp; readonly range?: RegExp; readonly example: string; readonly port: Kind<Fed>; readonly means: string; readonly holds: string;
+  read?(text: string): Worth; readonly none?: Worth; readonly parts?: readonly string[]; give?(value: unknown): Numbers | null; readonly list?: List;
 }
-interface Line {
-  readonly name: string; readonly type: string; readonly value: Worth | undefined; readonly limits: Vector2 | null;
-  readonly unit: string | undefined; readonly text: string; readonly words: string | undefined;
-}
-export interface Entry extends Line { readonly options: Limits & { readonly span?: Vector2 } }
-interface Lack { readonly text: string; readonly line: string; readonly place: Vector2 }
-type Results = Table<{ readonly format: Stored; readonly adds: string; value(name: string): string }>;
+interface Named { readonly name: string; readonly type: string; readonly words: string | undefined; readonly place: Vector2 }
+interface Told { readonly value: Worth | undefined; readonly limits: Vector2 | null; readonly unit: string | undefined }
+export interface Entry extends Named, Told { readonly options: Limits & { readonly span?: Vector2 } }
+type Results = Table<{ readonly format: Stored; readonly holds: string; readonly room: number; value(name: string): string }>;
 type Help = readonly (readonly [example: string, words: string])[];
 interface Tongue {
-  readonly tools: string; readonly results?: Results; readonly most?: { readonly textures: number; readonly lists: number };
-  place(i: number): string; lacks?(body: string, inputs: readonly Entry[]): Lack | null | undefined;
+  readonly taken: readonly string[]; readonly tools: string; readonly begin?: string; readonly results?: Results; readonly most: { readonly textures: number; readonly lists: number };
+  place(i: number): string; lacks?(bare: string, inputs: readonly Entry[]): readonly [words: string, at: number] | null;
 }
-type Rule = readonly [pattern: RegExp, adds: string | null, fault: string | null];
 export type Program = ReturnType<typeof read>;
-const gap = "[ \\t]*", word = "([A-Za-z][A-Za-z0-9_]*)", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+";
-const common = `settings look toScreen toLight linearRGB displayRGB brightnessOf paintedOf abs acos all any asin atan atan2 ceil clamp cos cosh cross
-  degrees determinant distance dot dpdx dpdy exp exp2 floor fract fwidth length log log2 max min mix modf normalize pow radians reflect refract round saturate select
-  sign sin sinh smoothstep sqrt step tan tanh transpose trunc`.split(/\s+/);
+const gap = "[ \\t]*", numeral = "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)", whole = "[-+]?[0-9]+", mostNumbers = 500, room = 24;
 const paints = `fn toScreen(color: vec4f) -> vec4f { return vec4f(displayRGB(color.rgb / max(color.a, 1e-5)), color.a); }
 fn toLight(color: vec4f) -> vec4f { return vec4f(linearRGB(color.rgb) * color.a, color.a); }`;
-const levels: Table<typeof levelsOf> = { gray: levelsOf, map: paintedOf }, isTexture = ({ type }: { readonly type: string }) => type === "texture" || type in levels;
+export const framed = `var<private> size: vec2f;
+fn toPixel(position: vec2f) -> vec2f { return 0.5 * size + vec2f(position.x, -position.y); }
+fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y); }`;
+const levels = new Map([["gray", levelsOf], ["map", (picture: Picture | null) => picture?.texture.format === "rg32f" ? picture : paintedOf(picture)]]);
 export const isPicture = (value: unknown): value is Picture => typeof value === "object" && !!value && "texture" in value;
-const several = (count: number) => Array(count).fill(numeral).join(`(?:${gap},${gap}|[ \\t]+)`);
-const said = `(?:${gap},${gap}"(?<words>[^"]*)")?${gap};`;
-const range = (one: string) => `(?:${gap},${gap}(?<least>${one})[ \\t]+to[ \\t]+(?<highest>${one}))?(?:${gap}(?<unit>%|°|[A-Za-z]{1,4}))?`;
-const numbers = (text: string) => text.split(/[\s,]+/).map(Number), join = (value: Numbers) => value.join(", ");
+const first = (one: string) => new RegExp(`^=${gap}(${one})`);
+const range = (one: string) => new RegExp(`^(?:${gap},${gap}(?<least>${one})[ \\t]+to[ \\t]+(?<highest>${one}))?(?:${gap}(?<unit>%|°|[A-Za-z]{1,4}))?$`);
 const inks = (hex: string) => (hex.match(/[0-9A-Fa-f]{2}/g) ?? []).map(pair => parseInt(pair, 16) / 255);
-const drawn = (c: Numbers) => {
-  const alpha = c[3] ?? 1;
-  return [...c.slice(0, 3).map(n => light.linear(n) * alpha), alpha];
-};
 const rowOf = (...counts: readonly number[]) => (value: unknown) => {
   const row = value as Numbers | null;
   return counts.includes(row?.length ?? 0) && Array.from(row ?? []).every(Number.isFinite) ? row : null;
 };
-const lists: Table<readonly [kind: Kind<Worth>, width: number, means: string, lay: { lay(value: readonly Worth[]): Numbers }["lay"]]> = {
-  "array<f32>": [number(), 1, "numbers", (value: Numbers) => value], "array<vec2f>": [vector(2), 2, "vectors with 2 numbers", (value: readonly Numbers[]) => value.flatMap(row => [...row])],
-  "array<vec3f>": [vector(3), 4, "vectors with 3 numbers", (value: readonly Numbers[]) => value.flatMap(row => [...row, 0])], "array<color>": [color(), 4, "colors", (value: readonly Numbers[]) => value.flatMap(drawn)],
-};
-
-const vec = (count: number): Sort => ({
-  start: several(count), range: range(numeral), example: `vec${count}f = ${join(Array(count).fill(0))}, -1 to 1`, adds: `var<private> NAME: vec${count}f;`,
-  port: vector(count), means: `a vector with ${count} numbers`, field: `vec${count}f`, read: numbers, none: Array(count).fill(0), parts: ["X", "Y", "Z", "W"].slice(0, count), give: rowOf(count),
-});
-const one = (value: unknown) => rowOf(1)([value]);
-const types: Table<Sort> = {
-  f32: { start: numeral, range: range(numeral), example: "f32 = 1, 0 to 2", adds: "var<private> NAME: f32;", port: number(), means: "a number", field: "f32", read: Number, none: 0, give: one },
-  i32: {
-    start: whole, range: range(whole), example: "i32 = 4, 1 to 12", adds: "var<private> NAME: i32;", port: number(), means: "a number", field: "f32", read: Number, none: 0,
-    give: one, set: name => `i32(settings.${name})`,
-  },
-  bool: {
-    start: "true|false", example: "bool = true", adds: "var<private> NAME: bool;", port: boolean(), means: "true or false", field: "f32", read: (text: string) => text === "true", none: false,
-    give: value => typeof value === "boolean" ? [Number(value)] : null, set: name => `settings.${name} != 0`,
-  },
-  vec2f: vec(2), vec3f: vec(3), vec4f: vec(4),
-  color: {
-    start: "#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", example: "color = #ff8800", adds: "var<private> NAME: vec4f;", port: color(), means: "a color", field: "vec4f",
-    read: inks, none: [1, 1, 1], give: value => {
-      const ink = rowOf(3, 4)(value);
-      return ink && drawn(ink);
-    },
-  },
-  texture: { example: "texture", adds: "var NAME: texture_2d<f32>;", port: texture(), means: "a texture" },
-  ...Object.fromEntries(Object.keys(levels).map(type =>
-    [type, { start: numeral, example: type + " = 1", adds: "var NAME: texture_2d<f32>;", port: texture(), means: "a texture", read: Number }])),
-  ...Object.fromEntries(Object.entries(lists).map(([type, [item, , means]]) => [type, {
-    example: type, adds: `var<storage> NAME: ${type.replace("color", "vec4f")}; var<private> NAMECount: i32;`, port: array(item), means: "a list of " + means,
-  }])),
-};
-const gapped = (kind: string) => `^${gap}${kind}[ \\t]+`, wanted = Object.keys(types).filter(type => !type.startsWith("array")).join(", ");
-const letter = "[^\\t -/:-@\\[-`{-~]";
-const rulesOf = (taken: readonly string[], results: Results | undefined) => ([
-  [`${gapped("name")}(${letter}[^;]*?)${gap};`, null, null],
-  [`${gapped("name")}${letter}[^;]*$`, null, "This line needs a ; at its end."],
-  ...results ? [] : [[`${gapped("output")}[A-Za-z]`, null, "This shader can't have outputs. Remove this line."] as const],
-  [`${gapped("(?:input|output)")}(${["source", ...common, ...taken].join("|")})${gap}:`, null, "The name NAME is taken. Choose another one."],
-  [`${gapped("output")}(image)${gap}:`, null, "The name NAME is taken by what draw returns. Choose another one."],
-  [`${gapped("(?:input|output)")}${word}[^;]*$`, null, "This line needs a ; at its end."],
-  ...Object.entries(types).map(([type, { start: value, range: rest = "", adds }]) =>
-    [`${gapped("input")}${word}${gap}:${gap}${type}${value ? `(?:${gap}=${gap}(?<first>${value}))?${rest}` : ""}${said}`, adds, null] as const),
-  ...Object.entries(results ?? {}).map(([type, { adds }]) => [`${gapped("output")}${word}${gap}:${gap}${type}${said}`, adds, null] as const),
-  ...Object.entries(types).map(([type, { example }]) =>
-    [`${gapped("input")}${word}${gap}:${gap}${type}(?:[^A-Za-z0-9_<]|$)`, null, `Write it like this: input NAME: ${example};`] as const),
-  [`${gapped("input")}[^:]*:${gap}([^ \\t=,;]*)`, null, `There is no type NAME for an input. Choose ${wanted} or a list such as array<f32>.`],
-  [`${gapped("output")}[^:]*:${gap}([^ \\t=,;]*)`, null, `There is no type NAME for an output. Choose ${Object.keys(results ?? {}).join(", ")}.`],
-  [`${gapped("input")}[A-Za-z]`, null, "Write it like this: input gain: f32 = 1, 0 to 2;"],
-  [`${gapped("output")}[A-Za-z]`, null, "Write it like this: output glow: texture;"],
-] as const).map(([pattern, adds, fault]): Rule => [new RegExp(pattern), adds, fault]);
-
-function field(input: Line): Entry {
-  const { type, limits, unit } = input, span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", one = !types[type].parts;
-  const steps: Limits = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
-    : one && type === "f32" ? { step: 0.01 } : {};
-  return { ...input, options: { ...(limits && { min: limits[0], max: limits[1] }), ...(percent ? { format: "percentage" } : unit && { unit }), ...steps, ...(one && span && { span }) } };
+const one = (value: unknown) => rowOf(1)([value]), inkOf = rowOf(3, 4);
+function lit(value: unknown) {
+  const ink = inkOf(value), alpha = ink?.[3] ?? 1;
+  return ink && [...ink.slice(0, 3).map(n => light.linear(n) * alpha), alpha];
 }
 
-function read(code: string, { rules, tools, results, place, most, lacks }: Required<Pick<Tongue, "tools" | "most" | "place">> & Pick<Tongue, "results" | "lacks"> & { readonly rules: readonly Rule[] }) {
-  const inputs: Entry[] = [], outputs: { readonly name: string; readonly type: string; readonly words: string | undefined }[] = [], starts = new Map<number, number>();
-  let fault = null as string | null, spot: Vector2 | undefined, title: string | undefined;
-  const blame = (words: string, line: string, at: Vector2) => {
-    fault ??= words + "\n" + line.trim();
-    spot ??= at;
+const vec = (count: number): Sort => ({
+  start: first(Array(count).fill(numeral).join(`(?:${gap},${gap}|[ \\t]+)`)), range: range(numeral), example: `vec${count}f = ${Array(count).fill(0).join(", ")}, -1 to 1`, holds: `vec${count}f`,
+  port: vector(count), means: `a vector with ${count} numbers`, read: text => text.split(/[\s,]+/).map(Number), none: Array(count).fill(0), parts: ["X", "Y", "Z", "W"].slice(0, count), give: rowOf(count),
+});
+const singles: Table<Sort> = {
+  f32: { start: first(numeral), range: range(numeral), example: "f32 = 1, 0 to 2", holds: "f32", port: number(), means: "a number", read: Number, none: 0, give: one },
+  i32: {
+    start: first(whole), range: range(whole), example: "i32 = 4, 1 to 12", holds: "i32", port: number(), means: "a whole number of at most 32 bits", read: Number, none: 0,
+    give: value => one(typeof value === "number" ? Math.trunc(value) : value),
+  },
+  bool: {
+    start: first("true|false"), example: "bool = true", holds: "bool", port: boolean(), means: "true or false", read: text => text === "true", none: false,
+    give: value => typeof value === "boolean" ? [Number(value)] : null,
+  },
+  vec2f: vec(2), vec3f: vec(3), vec4f: vec(4),
+  color: { start: first("#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?"), example: "color = #ff8800", holds: "vec4f", port: color(), means: "a color", read: inks, none: [1, 1, 1], give: lit },
+  texture: { example: "texture", holds: "texture_2d<f32>", port: texture(), means: "a texture" },
+  ...Object.fromEntries([...levels.keys()].map((type): [string, Sort] => [type, { start: first(numeral), example: type + " = 1", holds: "texture_2d<f32>", port: texture(), means: "a texture", read: Number }])),
+};
+const listOf = (item: string, width: number, put: (data: Float32Array, at: number, item: unknown) => boolean): Sort => ({
+  example: `array<${item}>`, holds: `array<${singles[item].holds}>`, port: array(singles[item].port as Kind<Worth>), means: "a list of " + singles[item].means.replace(/^a (\w+)/, "$1s"),
+  list: { item, width, fill(data, list) {
+    for (let i = 0; i < list.length; i++) {
+      const own = list[i];
+      if (own === null) data.fill(NaN, width * i, width * i + width);
+      else if (!put(data, width * i, own)) return i;
+    }
+    return -1;
+  } },
+});
+const rows = (count: number, width: number) => listOf(`vec${count}f`, width, (data, at, item) => {
+  const row = item as Numbers | undefined;
+  if (row?.length !== count) return false;
+  for (let k = 0; k < count; k++) {
+    const n = row[k];
+    if (typeof n !== "number") return false;
+    data[at + k] = n;
+  }
+  return true;
+});
+const lists = [
+  listOf("f32", 1, (data, at, item) => {
+    data[at] = item as number;
+    return typeof item === "number";
+  }),
+  rows(2, 2), rows(3, 4),
+  listOf("color", 4, (data, at, item) => {
+    const ink = lit(item);
+    if (ink) data.set(ink, at);
+    return !!ink;
+  }),
+];
+const types: Table<Sort> = { ...singles, ...Object.fromEntries(lists.map(list => [list.example, list])) };
+const isTexture = ({ type }: { readonly type: string }) => types[type].holds.startsWith("texture"), isList = ({ type }: { readonly type: string }) => !!types[type].list;
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const ownNames = (text: string) => [...text.matchAll(/^(?:@.*\) )?(?:fn|struct|var(?:<\w+>)?) (\w+)/gm)].map(([, name]) => name);
+const quoted = 'What it does goes to the end, in quotes: input gain: f32, "How bright.";', kept = "Names that begin with gemma are kept for Gemma. Choose another one.";
+const declaring = /(?<=^|[;}])[ \t]*(?:name[ \t]+(?<called>[^\s!-/:-@[-`{-~][^;\n]*)|(?<way>input|output)[ \t]+(?<text>[^\s!%&(*-/:->[^|~](?:"[^"\n]*"|[^;"\n])*))(?<end>;?)/gm;
+
+function withoutNotes(code: string) {
+  const marks = /"[^"\n]*"|\/\/.*|\/\*/g, ends = /\/\*|\*\//g;
+  let plain = "";
+  for (let mark = marks.exec(code); mark; mark = marks.exec(code)) {
+    if (mark[0].startsWith('"')) continue;
+    for (let deep = Number(mark[0] === "/*"); deep;) {
+      ends.lastIndex = marks.lastIndex;
+      const next = ends.exec(code);
+      marks.lastIndex = next ? ends.lastIndex : code.length;
+      deep = !next ? 0 : next[0] === "/*" ? deep + 1 : deep - 1;
+    }
+    plain += code.slice(plain.length, mark.index);
+    plain += code.slice(mark.index, marks.lastIndex).replace(/[^\n]/g, " ");
+  }
+  return plain + code.slice(plain.length);
+}
+
+function optionsOf(type: string, { limits, unit }: Told): Entry["options"] {
+  const span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", single = !types[type].parts;
+  const steps: Limits = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
+    : type === "f32" ? { step: 0.01 } : {};
+  return { ...(limits && { min: limits[0], max: limits[1] }), ...(percent ? { format: "percentage" } : unit && { unit }), ...steps, ...(single && span && { span }) };
+}
+
+function rowFor(type: string, value: unknown, limits: Vector2 | null) {
+  const given = types[type].give?.(value), row = given && limits ? given.map(n => Math.max(limits[0], Math.min(limits[1], n))) : given;
+  return row && (type !== "i32" || row[0] === (row[0] | 0)) ? row : null;
+}
+
+function toldIn(type: string, tail: string): Told | string {
+  const { start, range, none, read, parts } = types[type], [head = "", first = ""] = start?.exec(tail) ?? [], odd = "This can't be the first value. ";
+  if (tail.startsWith("=") && !head) return start ? odd : `The type ${type} has no first value. `;
+  const found = (range ?? /^$/).exec(tail.slice(head.length));
+  if (!found) return "";
+  const { least, highest, unit } = found.groups ?? {}, ends = [Number(least), Number(highest)], limits: Vector2 | null = least === undefined ? null : [Math.min(...ends), Math.max(...ends)];
+  const value = head ? read?.(first) : none, row = range && rowFor(type, value, limits);
+  return row === null ? odd : { value: !row ? value : parts ? row : row[0], limits, unit };
+}
+
+function read(code: string, { taken, tools, begin = "", results, place, most, lacks }: Tongue) {
+  const plain = withoutNotes(code), inputs: Entry[] = [], outputs: Named[] = [], names = new Set(taken);
+  let fault = null as string | null, spot: Vector2 | undefined, title: string | undefined, body = "", bare = "";
+  const placeOf = (at: number): Vector2 => {
+    const lines = code.slice(0, at).split("\n");
+    return [lines.length, 1 + bytes(lines[lines.length - 1])];
   };
-  const lines = code.split("\n").map((line, i) => {
-    const rule = rules.find(([pattern]) => pattern.test(line)), found = rule?.[0].exec(line);
-    if (!rule || !found) return line;
-    const [, adds, wrong] = rule, [all, name] = found, { first, least, highest, unit, words }: Partial<Record<string, string>> = found.groups ?? {};
-    const start: Vector2 = [i + 1, 1 + line.search(/\S/)];
-    if (wrong) {
-      blame(wrong.replaceAll("NAME", name), line, start);
-      return "";
+  function blame(words: string, at: Vector2) {
+    if (fault !== null) return;
+    spot = at;
+    fault = words + "\n" + code.split("\n")[at[0] - 1].trim();
+  }
+  function nameFault(name: string) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return `${name} can't be a name. Take letters, digits and _, with a letter first.`;
+    if (/^gemma/i.test(name)) return kept;
+    if (names.has(name)) return `The name ${name} is ${taken.includes(name) ? "taken" : "there twice"}. Choose another one.`;
+    names.add(name);
+    return null;
+  }
+  function lineFault(way: string, text: string, place: Vector2) {
+    const isInput = way === "input", known: Table<unknown> | undefined = isInput ? types : results, usual = isInput ? "input gain: f32" : "output glow: texture";
+    if (!known) return "This shader can't have outputs. Remove this line.";
+    const [, line, words] = /^([^"]*?)(?:[ \t]*,[ \t]*"([^"]*)")?[ \t]*$/.exec(text) ?? [];
+    if (line === undefined) return quoted;
+    const [, name, kind, tail] = /^([^:]*?)[ \t]*:[ \t]*(\w+(?:[ \t]*<.*>)?)[ \t]*(.*)$/.exec(line) ?? [], type = kind?.replace(/\s/g, "");
+    if (type === undefined) return `Write it like this: ${usual}${isInput ? " = 1, 0 to 2" : ""};`;
+    const wrong = !isInput && name === "image" ? "The name image is taken by what draw returns. Choose another one." : nameFault(name);
+    if (wrong) return wrong;
+    if (!Object.hasOwn(known, type)) return `There is no type ${type} for an ${way}. Choose ${Object.keys(isInput ? singles : known).join(", ")}${isInput ? " or a list such as array<f32>" : ""}.`;
+    const right = `Write it like this: ${way} ${name}: ${isInput ? types[type].example : type};`;
+    if (!isInput) {
+      outputs.push({ name, type, words, place });
+      return !tail ? null : tail.startsWith("=") ? "An output has no first value. " + right : right;
     }
-    starts.set(...start);
-    if (/^\s*name/.test(all)) {
-      title ??= name;
-      return line.slice(all.length);
-    }
-    const rest = line.slice(all.length), type = /:\s*([a-z0-9]+(?:<[a-z0-9]+>)?)/.exec(all)?.[1] ?? "", text = (adds ?? "").replaceAll("NAME", name);
-    if (/^\s*output/.test(all)) {
-      outputs.push({ name, type, words });
-      return text + rest;
-    }
-    const { read, none } = types[type], ends = [Number(least), Number(highest)], limits: Vector2 | null = least === undefined ? null : [Math.min(...ends), Math.max(...ends)];
-    const value = first === undefined ? limits && typeof none === "number" ? Math.max(limits[0], Math.min(limits[1], none)) : none : read?.(first);
-    if (type in lists && inputs.filter(({ type }) => type in lists).length === most.lists) blame(`A shader can take at most ${most.lists} lists.`, line, start);
-    if (isTexture({ type }) && inputs.filter(isTexture).length === most.textures) blame(`A shader can take at most ${most.textures} textures.`, line, start);
-    const input = field({ name, type, value, limits, unit, text, words });
-    inputs.push(input);
-    return { input, rest };
-  });
-  const textures = inputs.filter(isTexture), arrays = inputs.filter(({ type }) => type in lists), bound = [...textures, ...arrays];
-  const body = lines.map(line => {
-    if (typeof line === "string") return line;
-    const { input, rest } = line, i = bound.indexOf(input);
-    return (i < 0 ? "" : place(i) + " ") + input.text + rest;
-  }).join("\n");
-  const settings = inputs.filter(input => !bound.includes(input)), lack = lacks?.(body, inputs);
-  if (lack) blame(lack.text, lack.line, lack.place);
-  const initialize = [...settings.map(({ name, type }) => `${name} = ${types[type].set?.(name) ?? "settings." + name};`),
-    ...arrays.map(({ name }) => `${name}Count = i32(settings.${name}Count);`)].join(" ") + " ";
+    const told = toldIn(type, tail);
+    if (typeof told === "string") return told + right;
+    inputs.push({ name, type, words, place, ...told, options: optionsOf(type, told) });
+    return isList({ type }) ? nameFault(name + "Count") : null;
+  }
+  for (const found of plain.matchAll(declaring)) {
+    const { called, way, text, end } = found.groups ?? {}, at = found.index + found[0].search(/\S/), next = found.index + found[0].length, place = placeOf(at);
+    body += code.slice(bare.length, at) + " ".repeat(bytes(code.slice(at, next)));
+    bare += plain.slice(bare.length, at) + " ".repeat(next - at);
+    const wrong = !end ? plain[next] === '"' ? quoted : "This line needs a ; at its end." : way ? lineFault(way, text, place) : title === undefined ? null : "This shader has a name already. Remove this line.";
+    if (wrong) blame(wrong, place);
+    title ??= called?.trimEnd();
+  }
+  body += code.slice(bare.length);
+  bare += plain.slice(bare.length);
+  const textures = inputs.filter(isTexture), arrays = inputs.filter(isList), bound = [...textures, ...arrays], settings = inputs.filter(input => !bound.includes(input));
+  let left = room;
+  const beyond = outputs.find(({ type }) => (left -= results?.[type]?.room ?? 0) < 0), own = bare.search(/\bgemma/i), lack = lacks?.(bare, inputs);
+  if (textures.length > most.textures) blame(`A shader can take at most ${most.textures} textures.`, textures[most.textures].place);
+  if (arrays.length > most.lists) blame(`A shader can take at most ${most.lists} lists.`, arrays[most.lists].place);
+  if (settings.length + arrays.length > mostNumbers) blame(`A shader can take at most ${mostNumbers} numbers, colors and lists.`, inputs.filter(input => !isTexture(input))[mostNumbers].place);
+  if (beyond) blame(`The outputs take too much room. Besides image they have ${room} bytes for each pixel: a texture or a vec2f takes 8, an f32 takes 4.`, beyond.place);
+  if (own >= 0) blame(kept, placeOf(own));
+  if (lack) blame(lack[0], placeOf(lack[1]));
+  const fields = [...settings, ...arrays.map(({ name }) => ({ name: name + "Count", type: "i32" }))];
+  const heads = [
+    ...settings.map(({ name, type }) => `var<private> ${name}: ${types[type].holds};`), ...outputs.map(({ name, type }) => `var<private> ${name}: ${results?.[type].holds};`),
+    ...bound.map((one, i) => `${place(i)} var${isList(one) ? "<storage>" : ""} ${one.name}: ${types[one.type].holds};${isList(one) ? ` var<private> ${one.name}Count: i32;` : ""}`),
+  ];
   return {
-    title, inputs, outputs, textures, arrays, settings, fields: [...settings.map(({ name, type }) => `${name}: ${types[type].field}`), ...arrays.map(({ name }) => name + "Count: f32")], fault, spot, starts, initialize, body, code: body + "\n" + tools,
+    title, inputs, outputs, textures, arrays, settings, fault, spot, body, bare, declared: [...settings, ...outputs, ...bound],
+    code: [...heads, body, tools, `fn gemmaBegin() { ${[begin, ...fields.map(({ name, type }) => `${name} = gemmaSettings.${name}${type === "bool" ? " != 0" : ""};`)].join(" ")} }`].join("\n"),
+    fields: fields.map(({ name, type }) => `${name}: ${type === "bool" ? "f32" : types[type].holds}`), integers: fields.flatMap(({ type }, i) => type === "i32" ? i : []),
     ports: Object.fromEntries(inputs.map((one): [string, Input<Fed>] =>
       [one.name, bound.includes(one) ? input(types[one.type].port, null, one.words, { role: "optional" }) : input(types[one.type].port, one.value ?? null, one.words)])),
     also: Object.fromEntries(results ? outputs.map(({ name, type }) => [name, { format: results[type].format, value: results[type].value(name) }]) : []),
@@ -163,29 +218,32 @@ const kinds: Help = [["f32 i32 bool vec2f vec3f vec4f color texture gray map arr
   ["map", "The numbers of a texture, as painted or stored"]];
 const colors: Help = [["toScreen(color)", "Its screen colors, from 0 to 1"], ["toLight(color)", "Back again, for maps too"]];
 
-export function language({ taken, tools, results, hint, words, place, most = { textures: 16, lists: 8 }, lacks }: Tongue & { readonly taken: readonly string[]; readonly hint: string; readonly words: Help }) {
-  const known = new Map<string, Program>(), setup = { rules: rulesOf(taken, results), tools: tools + "\n" + paints, results, place, most, lacks };
-  const help: Help = [...heads, ...results ? [["output glow: texture;", "One more output"] as const, ["output depth: f32;", "An output with one exact number per pixel, or two as vec2f"] as const] : [], ...kinds, ...words, ...colors];
+export function language({ hint, words, ...tongue }: Omit<Tongue, "most"> & Partial<Pick<Tongue, "most">> & { readonly hint: string; readonly words: Help }) {
+  const known = new Map<string, Program>(), tools = tongue.tools + "\n" + paints, taken = ["source", ...tongue.taken, ...ownNames(tools + "\n" + light.wgsl)];
+  const help: Help = [...heads, ...tongue.results ? [["output glow: texture;", "One more output"] as const, ["output depth: f32;", "An output with one exact number per pixel, or two as vec2f"] as const] : [], ...kinds, ...words, ...colors];
   function program(code: string) {
     let made = known.get(code);
     if (!made) {
       const [oldest] = known.keys();
       if (known.size === 256) known.delete(oldest);
-      known.set(code, made = read(code, setup));
+      known.set(code, made = read(code, { most: { textures: 16, lists: 8 }, ...tongue, taken, tools }));
     }
     return made;
   }
   return {
     program,
     async judge(text: string, shader: (made: Program) => string) {
-      const made = program(text);
-      if (made.fault) throw { message: made.fault.split("\n")[0], place: made.spot };
-      try {
-        await check(shader(made), made.body, hint);
-      } catch (error) {
-        const line = (error as { readonly place?: Vector2 }).place?.[0], start = line && made.starts.get(line);
-        throw start ? { ...error as object, place: [line, start] } : error;
-      }
+      const made = program(text), { fault, spot, body, declared } = made;
+      if (fault !== null) throw { message: fault.split("\n")[0], place: spot };
+      const whole = shader(made), found = await check(whole);
+      if (!found) return;
+      const { message } = found, before = whole.slice(0, whole.indexOf(made.code)).split("\n").length - 1 + declared.length, lines = body.split("\n");
+      const places = found.places.map(([line, column]): Vector2 => [line - before, column]), place = places.find(([line]) => line > -declared.length && line <= lines.length);
+      const named = place && declared[declared.length - 1 + place[0]];
+      if (named) throw { message: `The name ${named.name} is taken. Choose another one.`, place: named.place };
+      if (place) throw { message, place };
+      if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
+      throw { message, place: [lines.length, bytes(lines[lines.length - 1]) + 1] };
     },
     page: () => ui.textEditor("source", { language: "wgsl", help,
       page: { width: 264, size: 12, monospace: true, wrap: false, footer: false, rows: 4, hint: "Edit code…" } }),
@@ -203,26 +261,36 @@ function evenly(value: number) {
 }
 
 export function feed({ settings, textures, arrays }: Program, values: Table<unknown>) {
-  const wrong = ({ name, type }: Entry) => TypeError(`${name} has to be ${types[type].means}`);
-  if (settings.some(({ name }) => values[name] === null)) return null;
-  const numbers = settings.map(line => {
-    const row = types[line.type].give?.(values[line.name]);
-    if (!row) throw wrong(line);
-    return [...row, 0, 0, 0].slice(0, 4);
+  if ([...settings, ...arrays].some(({ name }) => values[name] === null)) return null;
+  const wrong = (name: string, type: string) => TypeError(`${name} has to be ${types[type].means}`);
+  const numbers = settings.flatMap(({ name, type, limits }) => {
+    const row = rowFor(type, values[name], limits);
+    if (!row) throw wrong(name, type);
+    return [0, 1, 2, 3].map(k => row[k] ?? 0);
   });
-  const images = textures.map(line => {
-    const picture = values[line.name], { type, value } = line;
-    if (picture !== null && !isPicture(picture)) throw wrong(line);
-    return type === "texture" ? picture : levels[type](picture) ?? (typeof value === "number" ? evenly(value) : null);
+  const images = textures.map(({ name, type, value }) => {
+    const picture = values[name];
+    if (picture === undefined && typeof value === "number") return evenly(value);
+    if (picture !== null && !isPicture(picture)) throw wrong(name, type);
+    return levels.get(type)?.(picture) ?? picture;
   });
-  const buffers = arrays.map(line => {
-    const value = (values[line.name] === null ? [] : values[line.name]) as readonly Worth[] | undefined, [, width, , lay] = lists[line.type];
-    const data = typeof value === "object" && Float32Array.from(value.length ? lay(value) : Array(width).fill(0));
-    if (!data || data.length !== width * Math.max(1, value.length)) throw wrong(line);
-    numbers.push([value.length, 0, 0, 0]);
+  const buffers = arrays.map(({ name, type }) => {
+    const { list } = types[type], value = values[name] as readonly unknown[] | undefined;
+    if (!list || typeof value !== "object" || typeof value.length !== "number") throw wrong(name, type);
+    const data = new Float32Array(list.width * Math.max(1, value.length)), odd = list.fill(data, value);
+    if (odd >= 0) throw wrong(`${name}[${odd}]`, list.item);
+    numbers.push(value.length, 0, 0, 0);
     return data;
   });
-  return { numbers: Float32Array.from(numbers.length ? numbers.flat() : Array(4).fill(0)), images, lists: buffers };
+  return { numbers, images, lists: buffers };
+}
+export const arrived = ({ textures, arrays }: Program, inputs: Table<unknown>, connected: readonly string[]): Table<unknown> => ({
+  ...inputs, ...Object.fromEntries([...textures, ...arrays].filter(({ name }) => !connected.includes(name)).map(one => [one.name, isList(one) ? [] : one.value === undefined ? null : undefined])),
+});
+export function packed({ integers }: Program, numbers: Numbers, first: Numbers = []) {
+  const data = Float32Array.from([...first, ...numbers].concat(numbers.length ? [] : [0, 0, 0, 0])), bits = new Int32Array(data.buffer);
+  for (const i of integers) bits[first.length + 4 * i] = numbers[4 * i];
+  return data;
 }
 
 export const structOf = (name: string, fields: readonly string[]) => `struct ${name} { ${(fields.length ? fields : ["none: f32"]).map(field => "@size(16) " + field).join(", ")} }`;
@@ -231,7 +299,7 @@ export function row(context: Face<Table<unknown>, Table<Port>>, { name, type, va
   const port = context.ports[name], { read } = types[type];
   if (!read || isTexture({ type })) {
     const value = port.value as Picture | readonly Worth[] | null;
-    return ui.readout(value && "length" in value ? String(value.length) : instruments.extent(value, type in levels) ?? start?.toString());
+    return ui.readout(value && "length" in value ? String(value.length) : instruments.extent(value, levels.has(type)) ?? (port.connected ? undefined : start?.toString()));
   }
   if (type === "bool") return ui.select(name);
   if (type === "color") return instruments.colorField(context, name, { width: 264 });

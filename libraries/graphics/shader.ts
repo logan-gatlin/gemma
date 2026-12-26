@@ -1,6 +1,6 @@
 import { instruments, node, output, texture, ui, type Input, type Output, type Picture, type Table } from "@gemma/core";
-import { feed, isPicture, row, type Fed } from "./program.ts";
-import { codeOf, drawn, judge, page, program } from "./shading.ts";
+import { arrived, isPicture, row, type Fed } from "./program.ts";
+import { codeOf, judge, page, program, shaded, type Inputs } from "./shading.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 
 const start = `input image: texture, "The texture to work on.";
@@ -28,11 +28,8 @@ export default node({
   labels: ({ config }) => ({ title: program(config.source).title }),
   validate: { source: async (text: string) => judge(text, codeOf) },
   execute({ config, inputs, connected }) {
-    const made = program(config.source), { textures, fault } = made;
-    if (fault !== null) throw fault;
-    const first = connected.includes("size") || config.resize ? null : textures.map(({ name }) => inputs[name]).find(isPicture), size = pixels(first ?? inputs.size);
-    const given = size && feed(made, inputs);
-    return given && drawn(made, given, { width: size[0], height: size[1] });
+    const made = program(config.source), own = connected.includes("size") || config.resize || !made.textures.some(({ name }) => isPicture(inputs[name]));
+    return shaded(config.source, { ...arrived(made, inputs, connected), size: own ? pixels(inputs.size) : undefined } as Inputs);
   },
   display(context) {
     const { config, ports, outputs } = context, { inputs, outputs: added, textures, fault } = program(config.source), [lead, ...rest] = inputs;

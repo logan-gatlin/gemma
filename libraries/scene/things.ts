@@ -8,6 +8,7 @@ import { guessOf, isClosed, isFaint, surfaceOf, type Surfaced } from "./surface.
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Data, Inner } from "@gemma/graphics/pass.ts";
 import type { Laid } from "./laid.ts";
+import { program } from "./shades.ts";
 import type { Material, Shader } from "./shapes.ts";
 import type { Camera } from "./view.ts";
 
@@ -73,7 +74,7 @@ function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geomet
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box || !whole) return null;
     if ((art || fine || relief) && wires) throw called(index) + " is lines, and lines take no picture.";
-    if ((art || fine || relief || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
+    if ((art || fine || relief || /\.uv\b/.test(program(shader.source).bare)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
     const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
       ...body, shader, art, fine, relief, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,

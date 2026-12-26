@@ -1,71 +1,71 @@
 import { light, memo, type Bounds, type Numbers } from "@gemma/core";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
-import { language, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";
-import { lookup, sorted, visiting } from "./near.ts";
+import { language, packed, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";
+import { loadsOf, lookup, share, sorted, visiting } from "./near.ts";
 import { bindings, each, group, look, real, settings, threeOf } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Force } from "./shapes.ts";
 
 export type Pushing = Pick<Force, "push" | "numbers" | "lists" | "images">;
-const { ceil, max, min } = Math, wide = 5, none = new Float32Array(8);
+const { ceil, max, min } = Math, wide = 5, pairs = 2 ** 28, none = new Float32Array(8);
 const near = (value: string) => `clamp(${value}, vec3f(-1e15), vec3f(1e15))`;
 
-const plainOf = (body: string) => body.replace(/\/\/.*|\/\*[^]*?\*\//g, note => note.replace(/[^\n]/g, " "));
-const says = (body: string, name: string) => new RegExp(`^.*\\bfn\\s+${name}\\s*\\(.*$`, "m").exec(plainOf(body));
-function lacks(body: string, inputs: readonly Entry[]) {
-  const meeting = says(body, "meet"), lists = inputs.filter(({ type }) => type.startsWith("array")).length;
-  const text = !meeting ? null : !inputs.some(({ name, type }) => name === "reach" && type === "f32") ? "meet needs this line at the top: input reach: f32 = 50;"
+const placeOf = (bare: string, name: string) => bare.search(new RegExp(`\\bfn\\s+${name}\\s*\\(`));
+function lacks(bare: string, inputs: readonly Entry[]) {
+  const at = placeOf(bare, "meet"), lists = inputs.filter(({ type }) => type.startsWith("array")).length;
+  const words = at < 0 ? null : !inputs.some(({ name, type }) => name === "reach" && type === "f32") ? "meet needs this line at the top: input reach: f32 = 50;"
     : lists > 3 ? "A shader with meet can take at most 3 lists." : null;
-  return meeting && text ? { text, line: meeting[0], place: [body.slice(0, meeting.index).split("\n").length, 1 + meeting[0].search(/\S/)] as const } : null;
+  return words === null ? null : [words, at] as const;
 }
 
 export const { program, judge, page } = language({
-  lacks, taken: ["smoothly", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { textures: 12, lists: 4 },
+  lacks, taken: ["square", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { textures: 12, lists: 4 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
+@group(0) @binding(1) var smoothly: sampler;
 struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
   words: [["p.position", "Where the particle is"], ["p.velocity", "Its way in one second"], ["p.age", "0 at its start, 1 at its end"],
     ["fn meet(p: Particle, other: Particle)", "The push from each particle nearer than reach. Their average counts"], ["look(image, uv)", "The color of a texture there"]],
 });
 
-const meets = memo(({ body }: Program) => !!says(body, "meet"));
+const meets = memo(({ bare }: Program) => placeOf(bare, "meet") >= 0);
 export const reachOf = (made: Program, numbers: Numbers) => meets(made) ? numbers[4 * made.settings.findIndex(({ name }) => name === "reach")] : null;
 const particle = (at: string, i: string) => `Particle(${at}, ${threeOf("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
 const meeting = `      let gemmaOne = meet(me, ${particle("row.xyz", "j")});
-      if (gemmaReal(gemmaOne)) { gemmaMet += f32(stride) * vec4f(gemmaOne, 1); }`;
+      if (gemmaReal(gemmaOne)) { gemmaMet += vec4f(gemmaOne, 1); }`;
 export const pushing = memo((made: Program) => {
   const first = 2 + made.textures.length + made.arrays.length, met = meets(made), last = first + (met ? 4 : 3);
   return `${made.code}
 ${light.wgsl}
-${structOf("GemmaSettings", ["gemmaCount: f32", "gemmaStep: f32", "gemmaCells: f32", ...made.fields])}
-@group(0) @binding(0) var<uniform> settings: GemmaSettings;
-@group(0) @binding(1) var smoothly: sampler;
+${structOf("GemmaSettings", ["gemmaRun: vec2f", "gemmaStep: f32", "gemmaCells: f32", ...made.fields])}
+@group(0) @binding(0) var<uniform> gemmaSettings: GemmaSettings;
 ${["Motion", "Sum", ...met ? [] : ["Position"]].map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
 ${met ? lookup(first + 2) : ""}
 @group(0) @binding(${last}) var<storage, read_write> gemmaPushed: array<f32>;
 ${real}
-@compute @workgroup_size(${group})
+@compute @workgroup_size(${share})
 fn gemmaPush(@builtin(global_invocation_id) id: vec3u) {
-  ${made.initialize}
-  if (id.x >= u32(settings.gemmaCount)) { return; }
-  ${met ? "let spot = gemmaRows[id.x];\n  let i = bitcast<u32>(spot.w);\n  let at = spot.xyz;" : `let i = id.x;\n  let at = ${threeOf("gemmaPosition", "3u * i")};`}
+  gemmaBegin();
+  let count = u32(gemmaSettings.gemmaRun.x);
+  let n = id.x + ${share}u * u32(gemmaSettings.gemmaRun.y);
+  if (n >= count) { return; }
+  ${met ? "let spot = gemmaRows[n];\n  let i = bitcast<u32>(spot.w);\n  let at = spot.xyz;" : `let i = n;\n  let at = ${threeOf("gemmaPosition", "3u * i")};`}
   let me = ${particle("at", "i")};
   var way = vec3f();
-  ${!met || says(made.body, "push") ? "way += push(me);" : ""}
+  ${!met || placeOf(made.bare, "push") >= 0 ? "way += push(me);" : ""}
   ${met ? `var gemmaMet = vec4f();
-  if (settings.gemmaCells > 0) {
-${visiting({ at: "at", wide: "settings.reach", cells: "settings.gemmaCells" }, meeting)}
+  if (gemmaSettings.gemmaCells > 0) {
+${visiting({ at: "at", wide: "gemmaSettings.reach", cells: "gemmaSettings.gemmaCells" }, meeting)}
   } else {
-    let row = gemmaRows[u32(settings.gemmaCount)];
+    let row = gemmaRows[count];
     let j = bitcast<u32>(row.w);
-    let stride = 1u;
-    if (distance(row.xyz, at) < settings.reach) {
+    if (distance(row.xyz, at) < gemmaSettings.reach) {
 ${meeting}
     }
   }
   way += gemmaMet.xyz / max(1.0, gemmaMet.w);` : ""}
   let a = ${wide}u * i;
-  let more = way * settings.gemmaStep;
+  let more = way * gemmaSettings.gemmaStep;
   let velocity = ${near(`${threeOf("gemmaSum", "a")} + select(vec3f(), more, gemmaReal(more))`)};
   for (var k = 0u; k < 3; k++) { gemmaPushed[a + k] = velocity[k]; }
   gemmaPushed[a + 3u] = gemmaMotion[a + 3u];
@@ -90,9 +90,10 @@ export function pushed(position: Data, motion: Data, forces: readonly Pushing[],
   return forces.reduce((sum, { push, numbers, images, lists }): Data => {
     const made = program(push), reach = reachOf(made, numbers), grid = reach === null ? null : gridOf(reach);
     return computeColumns({
-      code: pushing(made), entry: "gemmaPush", groups: ceil(count / group), smooth: true,
-      numbers: Float32Array.of(count, 0, 0, 0, seconds, 0, 0, 0, grid?.cells ?? 0, 0, 0, 0, ...numbers), images: images.map(({ picture }) => picture ?? null),
+      code: pushing(made), entry: "gemmaPush", groups: ceil(count / share), smooth: true,
+      numbers: packed(made, numbers, [count, 0, 0, 0, seconds, 0, 0, 0, grid?.cells ?? 0, 0, 0, 0]), images: images.map(({ picture }) => picture ?? null),
       tables: [...lists.map(({ numbers }) => Float32Array.from(numbers)), motion, sum, ...grid ? [grid.rows, grid.spans] : [position]], columns: { motion: wide * count },
+      ...grid && "wide" in grid && count * count > pairs && { split: { loads: loadsOf(grid), most: pairs } },
     }).motion;
   }, motion);
 }

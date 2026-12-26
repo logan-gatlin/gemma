@@ -299,12 +299,12 @@ export default (api: Shared & Values) => {
     });
     if (!Array.isArray(view)) fail("view", "expected a list of settings");
     for (const key of view) if (!Object.hasOwn(saved, key) || locals.has(key)) fail("view", "unknown setting " + key);
-    const rules = mapRecord(definition.validate ?? {}, "validate", (rule, path) => {
+    const rules: Record<string, Rule> = Object.assign(Object.create(null), mapRecord(definition.validate ?? {}, "validate", (rule, path) => {
       const key = path.slice("validate.".length), port = declared?.[key];
       if (declared && !Object.hasOwn(saved, key) && !(port?.many && port.held))
         fail(path, port ? "this input has no value of its own to check" : "unknown setting");
       return ruleOf(rule, key);
-    });
+    }));
     const hidden = unreadable(view), [plain, seen] = parted(saved, view), check = validator(plain, rules, locals), sees = validator(seen, rules, locals);
     const validate = (config: Config) => check(shut(config, hidden));
     const config = validate(plain);

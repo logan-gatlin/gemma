@@ -1,15 +1,15 @@
-import { language } from "@gemma/graphics/program.ts";
+import { framed, language } from "@gemma/graphics/program.ts";
 
 export const { program, judge, page } = language({
-  taken: ["shade", "size"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { textures: 11, lists: 3 },
+  begin: "size = gemmaView.size;", taken: ["shade"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { textures: 11, lists: 3 },
   place: (i: number) => `@group(2) @binding(${i + 1})`,
   tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSample(picture, gemmaSmooth, vec2f(uv.x, 1 - uv.y)); }
-var<private> size: vec2f;
+${framed}
 struct Surface {
   lit: vec3f, color: vec3f, normal: vec3f, toEye: vec3f, facing: vec2f, position: vec3f, depth: f32, uv: vec2f, at: vec2f, face: u32, objectID: u32,
 }`,
   words: [["s.lit", "The color with the lamps on"], ["s.color", "The color without light"], ["s.normal", "The way out of the surface"],
     ["s.toEye", "The way to the camera"], ["s.facing", "The normal as seen, X and Y"], ["s.position", "Its place in the scene"],
     ["s.uv", "Its place on a texture, 0 to 1"], ["look(image, s.uv)", "The color of a texture there"], ["s.at", "This pixel, from the top left"],
-    ["size", "Width and height in pixels"], ["s.depth", "How far away it is"], ["s.face, s.objectID", "Which face, which object"]],
+    ["size", "Width and height in pixels"], ["fromMiddle(s.at)", "Its place from the middle, up is plus"], ["s.depth", "How far away it is"], ["s.face, s.objectID", "Which face, which object"]],
 });
