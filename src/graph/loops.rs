@@ -1,49 +1,47 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{Endpoint, Graph, NodeGroup, on_air};
+use super::{Endpoint, Graph, NodeGroup, depth_first, on_air};
 
 struct Link {
-    rank: u8,
     from: usize,
     to: usize,
     end: Endpoint,
 }
 
-fn around<'a>(links: &[&'a Link], spots: usize) -> Vec<&'a Link> {
-    let mut links = links.to_vec();
-    for backward in [false, true] {
-        let ends = |link: &&Link| match backward {
-            true => (link.to, link.from),
-            false => (link.from, link.to),
-        };
-        let (mut leaving, mut waiting) = (vec![vec![]; spots], vec![0; spots]);
-        for (from, to) in links.iter().map(ends) {
-            leaving[from].push(to);
-            waiting[to] += 1;
-        }
-        let mut free: Vec<_> = (0..spots).filter(|&spot| waiting[spot] == 0).collect();
-        while let Some(spot) = free.pop() {
-            for &to in &leaving[spot] {
-                waiting[to] -= 1;
-                if waiting[to] == 0 {
-                    free.push(to);
-                }
+fn closing(links: Vec<Link>, spots: usize) -> impl Iterator<Item = Endpoint> {
+    let mut ways = vec![vec![]; spots];
+    for link in &links {
+        ways[link.from].push(link.to);
+    }
+    let starts = links.iter().rev().map(|link| link.to).chain(0..spots);
+    let mut order = depth_first(&ways, starts);
+    order.reverse();
+    let mut places = vec![0; spots];
+    for (place, &spot) in order.iter().enumerate() {
+        places[spot] = place;
+    }
+    ways.iter_mut().for_each(Vec::clear);
+    links.into_iter().filter_map(move |Link { from, to, end }| {
+        let (first, last) = (places[to], places[from]);
+        if first <= last {
+            let (mut seen, mut next) = (HashSet::from([to]), vec![to]);
+            while let Some(spot) = next.pop() {
+                let near = ways[spot].iter().filter(|&&way| places[way] <= last);
+                next.extend(near.filter(|&&way| seen.insert(way)));
+            }
+            if seen.contains(&from) {
+                return Some(end);
+            }
+            let between = order[first..=last].iter();
+            let (after, before): (Vec<_>, Vec<_>) = between.partition(|spot| seen.contains(spot));
+            for (place, spot) in (first..).zip(before.into_iter().chain(after)) {
+                order[place] = spot;
+                places[spot] = place;
             }
         }
-        links.retain(|link| waiting[link.from] > 0 && waiting[link.to] > 0);
-    }
-    links
-}
-
-fn leads(ways: &[Vec<usize>], from: usize, to: usize) -> bool {
-    let (mut seen, mut next) = (HashSet::from([from]), vec![from]);
-    while let Some(spot) = next.pop() {
-        if spot == to {
-            return true;
-        }
-        next.extend(ways[spot].iter().filter(|&&way| seen.insert(way)));
-    }
-    false
+        ways[from].push(to);
+        None
+    })
 }
 
 impl Graph {
@@ -73,54 +71,26 @@ impl Graph {
             .filter_map(|node| Some((node.receives()?, &*node.id)))
             .collect();
         heard.sort_unstable();
-        let heard = heard.into_iter().filter_map(|(channel, id)| {
-            let sender = *sent.get(channel)?;
-            Some((1, (sender, ""), (id, ""), on_air(id)))
-        });
-        let cables = self.connections.iter().map(|wire| {
+        let (late, cables): (Vec<_>, Vec<_>) = self.connections.iter().partition(|wire| wire.late);
+        let mut links = Vec::with_capacity(cables.len() + heard.len());
+        for wire in cables {
             let to = starts.get(&wire.to.node).unwrap_or(&wire.to.node);
-            let from = (&*wire.from.node, &*wire.from.port);
-            (
-                2 * u8::from(wire.late),
-                from,
-                (&**to, &*wire.to.port),
-                wire.to.clone(),
-            )
-        });
-        let mut links: Vec<_> = cables.chain(heard).collect();
-        links.sort_by_key(|(rank, ..)| *rank);
-        let links = links.into_iter().map(|(rank, from, to, end)| Link {
-            rank,
-            from: spot(from.0, from.1),
-            to: spot(to.0, to.1),
-            end,
-        });
-        let links: Vec<_> = links.collect();
-
-        let mut late = HashSet::new();
-        let mut laid: Vec<&Link> = vec![];
-        for new in links.chunk_by(|a, b| a.rank == b.rank) {
-            laid.extend(new);
-            let ring = around(&laid, spots.len());
-            let newest = ring.iter().rfind(|link| link.rank == new[0].rank);
-            if let Some(newest) = newest {
-                let others = ring.iter().filter(|link| link.end != newest.end);
-                if around(&others.copied().collect::<Vec<_>>(), spots.len()).is_empty() {
-                    late.insert(newest.end.clone());
-                    laid.retain(|link| link.end != newest.end);
-                    continue;
-                }
-            }
-            let mut ways = vec![vec![]; spots.len()];
-            for &link in &ring {
-                if link.rank == new[0].rank && leads(&ways, link.to, link.from) {
-                    late.insert(link.end.clone());
-                } else {
-                    ways[link.from].push(link.to);
-                }
-            }
-            laid.retain(|link| !late.contains(&link.end));
+            links.push(Link {
+                from: spot(&*wire.from.node, &*wire.from.port),
+                to: spot(to, &*wire.to.port),
+                end: wire.to.clone(),
+            });
         }
-        late
+        for (channel, id) in heard {
+            if let Some(sender) = sent.get(channel) {
+                links.push(Link {
+                    from: spot(sender, ""),
+                    to: spot(id, ""),
+                    end: on_air(id),
+                });
+            }
+        }
+        let late = late.into_iter().map(|wire| wire.to.clone());
+        late.chain(closing(links, spots.len())).collect()
     }
 }

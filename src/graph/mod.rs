@@ -380,21 +380,7 @@ impl Graph {
             }
         }
 
-        let mut seen = vec![false; steps.len()];
-        let mut order = Vec::with_capacity(steps.len());
-        let mut stack = Vec::new();
-        for start in (0..steps.len()).rev() {
-            stack.push((start, false));
-            while let Some((i, finished)) = stack.pop() {
-                if finished {
-                    order.push(i);
-                } else if !std::mem::replace(&mut seen[i], true) {
-                    stack.push((i, true));
-                    stack.extend(outgoing[i].iter().map(|&j| (j, false)));
-                }
-            }
-        }
-
+        let order = depth_first(&outgoing, (0..steps.len()).rev());
         let mut steps: Vec<_> = steps.into_iter().map(Some).collect();
         let mut groups = Vec::new();
         let mut stack = Vec::new();
@@ -418,6 +404,24 @@ impl Graph {
         }
         Ok(groups)
     }
+}
+
+fn depth_first(ways: &[Vec<usize>], starts: impl Iterator<Item = usize>) -> Vec<usize> {
+    let mut seen = vec![false; ways.len()];
+    let mut order = Vec::with_capacity(ways.len());
+    let mut stack = Vec::new();
+    for start in starts {
+        stack.push((start, false));
+        while let Some((i, finished)) = stack.pop() {
+            if finished {
+                order.push(i);
+            } else if !std::mem::replace(&mut seen[i], true) {
+                stack.push((i, true));
+                stack.extend(ways[i].iter().map(|&j| (j, false)));
+            }
+        }
+    }
+    order
 }
 
 pub(crate) fn extent(outputs: &Ports) -> (usize, usize) {

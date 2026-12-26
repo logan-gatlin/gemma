@@ -415,7 +415,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         plan.set(id, regard(old ?? fail(id, "missing plan entry"), entry.look));
         continue;
       }
-      const { kind, sources, actual: shapes, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], interface: spec } = entry;
+      const { kind, sources, actual: shapes, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], ring = false, interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
       const def: Instance = { ...definitions.get(kind) ?? fail(kind, "unknown node kind"), names: namesOf(variadic), connected: Object.freeze(Object.keys(sources)) };
       const bindings = Object.keys(inputs).map((name): readonly [string, Source | null] => [
@@ -435,7 +435,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       }
 
       const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds.length && !def.everyTick && !def.remembers;
-      const signature = JSON.stringify([kind, sources, held, spec, shapes, spread, single, turns]);
+      const signature = JSON.stringify([kind, sources, held, ring, spec, shapes, spread, single, turns]);
       const reusable = old?.signature === signature ? old : undefined;
       const settings = settingsOf(def, config, entry.look);
       const locals = freezeTree(spec.locals ?? {});
@@ -443,6 +443,8 @@ export default (api: Shared & Values & Kinds & Media) => {
       const step: Step = {
         id, kind,
         held,
+        late: new Set(Object.keys(sources).filter(name => sources[name].late)),
+        ring,
         spread,
         doors,
         wants: inputs,
@@ -503,13 +505,6 @@ export default (api: Shared & Values & Kinds & Media) => {
   const items = make.items({ weaver, lists, rowsOf, empties, mustMatch, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
-    const sample = attempt(step, raw, old, clock, strict, state);
-    if (!sample.anew || !old?.anew) return sample;
-    const again = attempt(step, raw.map((value, i) => step.wires[i][1].late ? null : value), old, clock, strict, state);
-    return { ...again, raw, anew: 2, error: old.anew > 1 ? sample.error : again.error };
-  }
-
-  function attempt(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
     if (step.def.connect && !step.def.answers) {
       const sample: { -readonly [K in keyof Sample]: Sample[K] } = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
@@ -560,17 +555,18 @@ export default (api: Shared & Values & Kinds & Media) => {
         tracePoints = [...points.slice(first), draft.point];
       }
       const passing = draft.passing ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
+      const taken = spread && draft.inputs || inputs;
       return {
-        raw, inputs, value, error: draft.fault ?? passing?.error, passing,
-        tick, anew: draft.anew ? 1 : 0, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
+        raw, inputs: taken, value, error: draft.fault ?? passing?.error, passing,
+        tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread
-          ? Object.freeze({ inputs, outputs: value, config: step.config, state: draft.state }) : null,
+          ? Object.freeze({ inputs: taken, outputs: value, config: step.config, state: draft.state }) : null,
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
       const timed = clocks.leave(), text = excuse(draft, error, clock), passes = troubleOf(error).passing, late = passes === "late";
-      return { raw, inputs, previous: passes === "gone" ? null : previous, tick, anew: draft.anew ? 1 : 0, timed: timeout ? timeout.timed : timed, value: late && old ? old.value : emptyOutputs(step.outputs),
+      return { raw, inputs, previous: passes === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: late && old ? old.value : emptyOutputs(step.outputs),
         tracePoints: old?.tracePoints, traced: old?.traced, told: late ? old?.told : undefined, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);

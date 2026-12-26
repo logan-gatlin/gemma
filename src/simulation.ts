@@ -51,7 +51,7 @@ export default (api: Surroundings) => {
     if (waits(old)) return false;
     const raw = old?.raw;
     if (!raw || step.timeout !== old.timeout || old.passing && old.passing.until <= tick || old.due !== undefined && old.due <= tick) return true;
-    if ((old.timed || old.anew || step.media.timed) && old.tick !== tick) return true;
+    if ((old.timed || step.media.timed) && old.tick !== tick) return true;
     return step.wires.some((wire, i) => !sameValue(valueOf(wire[1], samples, past), raw[i]));
   }
 
@@ -194,7 +194,7 @@ export default (api: Surroundings) => {
 
     continuous(steps: readonly Step[], samples: Samples) {
       return steps.some(({ id, def, timeout, media }) => timeout ? timeout.waiting
-        : def.everyTick && !samples.get(id)?.rest || !!def.connect && awake(id) || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing || !!samples.get(id)?.anew ||
+        : def.everyTick && !samples.get(id)?.rest || !!def.connect && awake(id) || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.passing ||
           !!samples.get(id)?.played);
     }
 

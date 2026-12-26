@@ -57,15 +57,12 @@ export default (api: Surroundings) => {
     }
   }
 
-  function countOf(step: Step, ports: readonly string[], inputs: Results, draft?: Draft): number | undefined {
-    const late = (port: string) => step.wires.some(([name, from]) => name === port && from.late), named = (port: string) => step.labels[port] + (late(port) ? ", a tick late," : "");
+  function countOf(step: Step, ports: readonly string[], inputs: Results): number | undefined {
     let first: string | undefined;
     for (const port of ports) {
       if (inputs[port] === null) continue;
       first ??= port;
-      const [one, other] = [first, port].map(port => inputs[port] as List);
-      if (draft && one.length !== other.length) draft.anew = late(first) || late(port);
-      mustMatch([named(first), named(port)], one, other);
+      mustMatch([step.labels[first], step.labels[port]], inputs[first] as List, inputs[port] as List);
     }
     return first === undefined ? undefined : (inputs[first] as List | undefined)?.length;
   }
@@ -103,6 +100,20 @@ export default (api: Surroundings) => {
     }
     const places = new Map(Array.from<unknown, readonly [unknown, number]>(old.ids, (id, i) => [id, i]));
     return Int32Array.from<unknown>(ids, id => places.get(id) ?? -1);
+  }
+
+  const halvesOf = (step: Step, ports: readonly string[]) => [ports.filter(port => !step.late.has(port)), ports.filter(port => step.late.has(port))] as const;
+
+  function meet(step: Step, [now, late]: ReturnType<typeof halvesOf>, given: Results, old: Held | null) {
+    const past = late.filter(port => given[port] !== null), lengths = past.map(port => (given[port] as List).length);
+    const own = countOf(step, now, given), count = own ?? (past.length ? Math.max(...lengths) : undefined), ids = idsOf(now, given, old?.ids);
+    if (!past.length) return { inputs: given, count, ids };
+    const places = placesOf(ids, old), inputs: Record<string, unknown> = { ...given };
+    if (places || lengths.some(length => length !== count)) for (const port of past) {
+      const list = given[port] as List, item = (place: number) => place >= 0 && place < list.length ? at(list, place) : null;
+      inputs[port] = gather(Array.from({ length: count ?? 0 }, (_, i) => item(places ? places[i] : i)));
+    }
+    return { inputs, count, ids: ids ?? idsOf(past, inputs, old?.ids) };
   }
 
   function movesOf(lists: readonly unknown[], before: readonly unknown[]) {
@@ -221,16 +232,17 @@ export default (api: Surroundings) => {
     const keeps = def.remembers || depth + 1 < step.spread.length;
     const sweeperFor = () => sweeperOf(ports, shared, names, def.names, keeps, def.everyTick), recallerFor = () => recallerOf(ports, shared, names);
     let [sweeper, recaller] = weaver.all ? [sweeperFor(), recallerFor()] : [];
-    return (inputs, clock, previous, draft) => {
-      draft.inputs = inputs;
+    const halves = halvesOf(step, ports);
+    return (given, clock, previous, draft) => {
       const old = previous?.state as Held | null | undefined ?? null, known = old?.count ?? 0;
-      const arrived = countOf(step, ports, inputs, draft), count = arrived ?? (def.remembers ? known : 0);
+      const { inputs, count: arrived, ids: own } = meet(step, halves, given, old), count = arrived ?? (def.remembers && !step.ring ? known : 0);
+      draft.inputs = inputs;
       if (!count && arrived === undefined) {
         draft.state = old && { ...old, by: null };
         draft.rest = draft.idle = true;
         return emptyOutputs(contract);
       }
-      const ids = arrived === undefined ? old?.ids ?? null : idsOf(ports, inputs, old?.ids);
+      const ids = arrived === undefined ? old?.ids ?? null : own;
       const fit = ports.map((port, k) => wholeOf(k, inputs[port])), lists: readonly unknown[] = ports.map((port, k) => fit[k] ?? inputs[port]);
       const before: readonly unknown[] = ports.map((port, k) => wholeOf(k, previous?.inputs[port]) ?? previous?.inputs[port] ?? null);
       const places = placesOf(ids, old) ?? (def.background && !keeps && !ids && old ? movesOf(lists, before) : null);
@@ -316,7 +328,6 @@ export default (api: Surroundings) => {
       }
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
-        draft.anew ||= one.anew;
         const passes = troubleOf(error).passing, late = passes === "late", place = late ? placeOf(i) : -1;
         for (let k = 0; k < names.length; k++) columns[k][i] = place < 0 ? null : at(past[k], place);
         if (kept) kept[i] = passes === "gone" ? null : one.last ?? null;
@@ -467,10 +478,10 @@ export default (api: Surroundings) => {
   const pickEach = (ports: readonly string[], values: Results, i: number): Record<string, unknown> =>
     ({ ...values, ...Object.fromEntries(ports.map(port => [port, at(values[port], i)])) });
 
-  function runs(step: Step, inputs: Results, count: (ports: readonly string[], values: Results, state?: Held | null) => number, node?: Kept) {
+  function runs(step: Step, inputs: Results, node?: Kept) {
     return step.spread.reduce<readonly Place[]>((runs, ports) => runs.flatMap(({ values, path, node }) => {
       const state = node?.state as Held | null | undefined;
-      return Array.from({ length: count(ports, values, state) }, (_, i) => ({ values: pickEach(ports, values, i), path: [...path, i], node: state?.items?.[i] }));
+      return Array.from({ length: lengthOf(ports, values, state) }, (_, i) => ({ values: pickEach(ports, values, i), path: [...path, i], node: state?.items?.[i] }));
     }), [{ values: inputs, path: [], node }]);
   }
 
@@ -479,7 +490,7 @@ export default (api: Surroundings) => {
     if (!taken.length && !given.length) return;
     const all = { at: item[0][0], inputs: {} as Record<string, List>, outputs: {} as Record<string, List> }, [ports, inner] = step.spread;
     const each = inner
-      ? runs(step, inputs, lengthOf, node).map(({ values, path }) => ({ values, path })) : null;
+      ? runs(step, inputs, node).map(({ values, path }) => ({ values, path })) : null;
     if (each) all.at = Math.max(0, each.findIndex(({ path }) => path.every((i, depth) => i === item[depth][0])));
     const mild = (name: string, list: List) => step.unsure.has(name) && step.parts.has(name)
       ? gather(Array.from({ length: list.length }, (_, i) => mend(step, name, at(list, i)))) : list;
@@ -524,8 +535,12 @@ export default (api: Surroundings) => {
     return told;
   }
 
-  const rows = (step: Step, inputs: Results) => runs(step, inputs, (ports, values) => countOf(step, ports, values) ?? 0)
-    .map(({ values }) => {
+  const rows = (step: Step, inputs: Results) => step.spread
+    .reduce<readonly Results[]>((rows, ports) => rows.flatMap(row => {
+      const { inputs, count = 0 } = meet(step, halvesOf(step, ports), row, null);
+      return Array.from({ length: count }, (_, i) => pickEach(ports, inputs, i));
+    }), [inputs])
+    .map(values => {
       const row: Record<string, unknown> = { ...values };
       for (const name of step.unsure) if (step.parts.has(name)) row[name] = fitted(step, name, row[name]);
       return Object.freeze(row);

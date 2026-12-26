@@ -642,11 +642,13 @@ impl Document {
         if original.to == to {
             return Ok(());
         }
-        if let Some(other) = graph.connections.iter_mut().find(|c| c.to == to) {
-            if other.from == original.from {
+        if let Some(other) = graph.connections.iter().position(|c| c.to == to) {
+            let from = graph.connections[other].from.clone();
+            if from == original.from {
                 return Ok(());
             }
-            graph.connections[index].from = std::mem::replace(&mut other.from, original.from);
+            graph.connections[other] = Connection::new(original.from, to.clone());
+            graph.connections[index] = Connection::new(from, original.to.clone());
         } else {
             let moved = graph.connections.remove(index);
             let moved = Connection::new(moved.from, to.clone());

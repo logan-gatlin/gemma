@@ -145,7 +145,7 @@ export interface Spec {
   readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly labels: { readonly title?: string; readonly inputs: Table<string> };
 }
 export interface Entry {
-  readonly id: string; readonly kind: string; readonly sources: Table<Source>; readonly actual: Table<Kind>; readonly held?: readonly string[];
+  readonly id: string; readonly kind: string; readonly sources: Table<Source>; readonly actual: Table<Kind>; readonly held?: readonly string[]; readonly ring?: boolean;
   readonly unsure?: readonly string[]; readonly single?: readonly string[]; readonly turns?: Table<Way | undefined>; readonly spread?: readonly (readonly string[])[]; readonly doors?: readonly string[];
   readonly interface: Spec; readonly look?: Config;
 }
@@ -183,7 +183,7 @@ export type Point = readonly [seconds: number, input: Trace, output: Trace];
 export interface Until { readonly files: readonly (readonly [path: string, stamp: string])[]; readonly due: number | null }
 export interface Draft {
   inputs?: Results; last?: Memory | null; state?: unknown; came?: Results; clock?: Clock | null; report?: (value: unknown) => void; signal?: AbortSignal; again?: boolean; film?: { readonly tick: number; readonly hz: number } | null;
-  ticking?: boolean; anew?: boolean; fresh?: boolean; quiet?: boolean; idle?: boolean; rest?: boolean; timed?: boolean; due?: number; files?: Map<string, string>;
+  ticking?: boolean; fresh?: boolean; quiet?: boolean; idle?: boolean; rest?: boolean; timed?: boolean; due?: number; files?: Map<string, string>;
   told?: unknown; recorded?: () => unknown; played?: Played[]; driven?: Driven[]; drawn?: unknown; saver?: Saver; passing?: Passing; fault?: string; point?: Point; mould?: Copied | null; loose?: Loose;
 }
 export type Run = (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft) => Results | Promise<Results>;
@@ -200,7 +200,7 @@ export interface Errand<S extends Doer = Step> extends Wanted<S> {
 export interface Sample {
   readonly value: Results; readonly raw?: readonly unknown[]; readonly inputs?: Results; readonly rows?: readonly Results[]; readonly came?: Results; readonly previous?: Memory | null;
   readonly error?: string | null; readonly refused?: boolean; readonly passing?: Passing; readonly timeout?: Timeout; readonly job?: Job;
-  readonly tick?: number; readonly anew?: number; readonly timed?: boolean; readonly due?: number; readonly rest?: boolean;
+  readonly tick?: number; readonly timed?: boolean; readonly due?: number; readonly rest?: boolean;
   readonly tracePoints?: readonly Point[]; readonly traced?: readonly number[]; readonly told?: unknown; readonly recorded?: () => unknown; readonly played?: readonly Played[]; readonly driven?: readonly Driven[]; readonly drawn?: unknown;
 }
 export type Samples = Map<string, Sample>;
@@ -212,7 +212,7 @@ export interface Look {
 }
 export type Answer = { readonly rule: Rule; readonly value: unknown; verdict: "late" | true | { readonly message: string; readonly place?: readonly number[] } };
 export interface Step {
-  readonly id: string; readonly kind: string; readonly held: readonly string[]; readonly spread: readonly (readonly string[])[]; readonly doors: readonly string[]; readonly wants: Table<Kind>; readonly labels: Table<string>; readonly roles: Table<Role>;
+  readonly id: string; readonly kind: string; readonly held: readonly string[]; readonly late: ReadonlySet<string>; readonly ring: boolean; readonly spread: readonly (readonly string[])[]; readonly doors: readonly string[]; readonly wants: Table<Kind>; readonly labels: Table<string>; readonly roles: Table<Role>;
   readonly bindings: readonly (readonly [name: string, from: Source | null])[]; readonly wires: readonly Wire[]; readonly fixed: Results; readonly def: Instance; readonly swift: ((clock: Clock | null, draft: Draft) => object) | false; readonly alone?: Run;
   readonly locals: Config; readonly wired: ReadonlySet<string>; readonly parts: ReadonlySet<string>; readonly unsure: ReadonlySet<string>; readonly single: ReadonlySet<string>; readonly turns: Table<Way | undefined>;
   readonly seen: Record<string, WeakMap<object, { readonly value: unknown; readonly error?: undefined } | { readonly value?: undefined; readonly error: Error }>>; run: Run; readonly stands?: (value: unknown, draft: Draft) => boolean;

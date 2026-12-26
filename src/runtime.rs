@@ -812,6 +812,7 @@ impl Engine {
                 "kind": step.node.kind,
                 "sources": sources,
                 "held": step.held,
+                "ring": feedback,
                 "doors": step.doors,
                 "unsure": inputs.unsure,
                 "single": inputs.single,

@@ -2,7 +2,7 @@ use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-const NODES: [(&str, &str); 8] = [
+const NODES: [(&str, &str); 9] = [
     ("plus", "export default { inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: (x ?? 0) + 1 }) }"),
     ("told", "export default { inputs: { x: number() }, outputs: { was: string() }, execute: ({ inputs: { x } }) => ({ was: String(x) }) }"),
     ("adds", "export default { remembers: true, inputs: { x: number(), step: number() }, outputs: { y: number(), runs: number() },
@@ -11,6 +11,7 @@ const NODES: [(&str, &str); 8] = [
         export default { config: { list: [] }, outputs: { list: array(union(number(), literal(null))) }, execute: ({ config: { list } }) => ({ list: withGaps(list) }) }"),
     ("same", "export default { remembers: true, inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x }) }"),
     ("slow", "export default { inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) { return { y: (x ?? 0) + 1 }; } }"),
+    ("rows", "export default { config: { list: [] }, outputs: { list: array(array(number())) }, execute: ({ config: { list } }) => ({ list }) }"),
     ("sender", "export default { channel: 'transmits', inputs: { value: any() }, outputs: {}, execute: () => ({}) }"),
     ("receiver", "export default { channel: 'receives', inputs: { value: any() }, outputs: { value: any() }, execute: ({ inputs }) => ({ value: inputs.value ?? null }) }"),
 ];
@@ -60,7 +61,10 @@ fn the_cable_that_closes_a_loop_brings_what_was_there_a_tick_ago() {
         (["a.y > b.x", "b.y > a.x", "b.y > told.x"], &first),
         (["b.y > a.x", "a.y > b.x", "b.y > told.x"], &second),
         (["~a.y > b.x", "b.y > a.x", "b.y > told.x"], &second),
-        (["a.y > b.x", "~b.y > a.x", "~b.y > told.x"], &first),
+        (
+            ["a.y > b.x", "~b.y > a.x", "~b.y > told.x"],
+            &json!([[1, 2, "null"], [3, 4, "2"], [5, 6, "4"]]),
+        ),
     ] {
         let mut graph = graph(nodes.clone(), &cables);
         for _ in 0..2 {
@@ -158,32 +162,43 @@ fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
 }
 
 #[test]
-fn a_loop_whose_list_grows_fails_for_one_tick_and_begins_again() {
-    let of = |list: Value| {
-        let nodes = json!([{"id": "list", "kind": "list", "config": {"list": list}}, {"id": "adds", "kind": "adds"}, {"id": "same", "kind": "same"}]);
-        graph(
-            nodes,
-            &[
-                "list.list > adds.step",
-                "adds.y > same.x",
-                "same.y > adds.x",
-            ],
-        )
-    };
-    let mut live = live(of(json!([1, 2])));
-    play(&mut live, &["adds.y"]);
-    live.update(&serde_json::from_value(of(json!([1, 2, 3]))).unwrap())
-        .unwrap();
-    let mut seen = vec![];
-    for tick in 3..6 {
-        live.refresh_at(&["adds".into()], Duration::from_millis(tick))
+fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
+    for (cables, list, expected) in [
+        (
+            ["adds.y > same.x", "~same.y > adds.x"],
+            json!([[1, 2, 3], [10]]),
+            json!([
+                [[[4, 8, 3], [40]], 0],
+                [[[5, 10, 6], [50]], 0],
+                [[[6, 12, 9], [60]], 0]
+            ]),
+        ),
+        (
+            ["~adds.y > same.x", "same.y > adds.x"],
+            json!([[1, 2, 3], [10, 20]]),
+            json!([
+                [[null, [40, 80]], 1],
+                [[[1, 2, 3], [50, 100]], 0],
+                [[[2, 4, 6], [60, 120]], 0]
+            ]),
+        ),
+    ] {
+        let of = |list: Value| {
+            let nodes = json!([{"id": "rows", "kind": "rows", "config": {"list": list}}, {"id": "adds", "kind": "adds"}, {"id": "same", "kind": "same"}]);
+            graph(nodes, &["rows.list > adds.step", cables[0], cables[1]])
+        };
+        let mut live = live(of(json!([[1, 2], [10, 20]])));
+        play(&mut live, &["adds.y"]);
+        live.update(&serde_json::from_value(of(list)).unwrap())
             .unwrap();
-        seen.push(json!([live.results()["adds"]["y"], live.errors().len()]));
+        let mut seen = vec![];
+        for tick in 3..6 {
+            live.refresh_at(&["adds".into()], Duration::from_millis(tick))
+                .unwrap();
+            seen.push(json!([live.results()["adds"]["y"], live.errors().len()]));
+        }
+        assert_eq!(json!(seen), expected, "{cables:?}");
     }
-    assert_eq!(
-        json!(seen),
-        json!([[null, 1], [[1, 2, 3], 0], [[2, 4, 6], 0]])
-    );
 }
 
 #[test]

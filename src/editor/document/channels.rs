@@ -243,7 +243,7 @@ impl Document {
             .sender(id)
             .ok_or("Nobody sends on this channel.")?;
         let from = self.graph.feed(id).ok_or("Its transmitter has no cable.")?;
-        let routes = self.routes();
+        let (routes, late) = (self.routes(), self.graph.late());
         let way = |node: &str| -> Vec<String> {
             let up = std::iter::successors(routes.home(node), |home| routes.home(home));
             let mut way: Vec<_> = up.map(str::to_owned).collect();
@@ -263,9 +263,11 @@ impl Document {
                 continue;
             }
             let here = lead(&mut graph, &mut known, &way(&from.node), &way(receiver))?;
+            let late = [&sender.id, receiver].map(|id| late.contains(&on_air(id)));
             for wire in &mut graph.connections {
                 if leaves(wire) {
                     wire.from.clone_from(&here);
+                    wire.late |= late.contains(&true);
                 }
             }
         }
