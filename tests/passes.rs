@@ -242,10 +242,10 @@ const LINE: &str = "
     };";
 
 const BLURS: &str = "
-    import { lens } from 'ROOT/libraries/graphics/lens.js';
-    import { smearer } from 'ROOT/libraries/graphics/smear.js';
-    import { stream } from 'ROOT/libraries/graphics/stream.js';
-    import { surface } from 'ROOT/libraries/graphics/surface.js';
+    import { lens } from 'ROOT/libraries/graphics/lens.ts';
+    import { smearer } from 'ROOT/libraries/graphics/smear.ts';
+    import { stream } from 'ROOT/libraries/graphics/stream.ts';
+    import { surface } from 'ROOT/libraries/graphics/surface.ts';
     const width = 160, height = 100, flat = texel => createTexture({ width, height }, Uint8Array.from({ length: 4 * width * height }, (_, i) => texel(i >> 2)));
     const white = flat(() => 255), glass = flat(() => 128), spot = flat(i => Math.hypot(i % width - 79.5, (i / width | 0) - 49.5) < 6 ? 255 : 0);
     const motion = createTexture({ width, height, format: 'rg32f' }, Float32Array.from({ length: 2 * width * height }, (_, i) => i % 2 ? 0 : 60));

@@ -74,7 +74,7 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
     let _stage = Stage::new();
     let mut engine = Engine::new().unwrap();
     let libraries = concat!(env!("CARGO_MANIFEST_DIR"), "/../libraries");
-    let webcam = format!("export {{ default }} from '{libraries}/graphics/virtual-webcam.js';");
+    let webcam = format!("export {{ default }} from '{libraries}/graphics/virtual-webcam.ts';");
     let paper = PAPER.replace("ROOT", libraries);
     for (kind, source) in [
         ("teller", TELLER.into()),

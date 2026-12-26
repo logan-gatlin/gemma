@@ -26,7 +26,7 @@ export interface Press { readonly type: string }
 export interface Named extends Press { readonly type: "action"; readonly name: string }
 export type Look = (look: Box) => Box;
 export interface Limits { readonly format?: "default" | "integer" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
-type Cursor = "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize" | "Arrow" | "DragCopy" | "ResizeUpLeftDownRight" | "ResizeUpRightDownLeft";
+type Cursor = "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize" | "Arrow" | "OperationNotAllowed" | "DragCopy" | "ResizeUpLeftDownRight" | "ResizeUpRightDownLeft";
 export interface Edit extends Limits {
   readonly path?: Path; readonly text?: string; readonly action?: string; readonly below?: Path; readonly next?: Path; readonly previous?: Path; readonly words?: boolean;
 }
@@ -113,7 +113,7 @@ export interface Slot extends Part { readonly width: number; readonly height: nu
 export interface Ends { readonly input?: string; readonly output?: string; readonly at?: number }
 type Gap = "joined" | "tight" | "normal" | "section" | number;
 export interface Pane { readonly label?: string; readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly unused?: boolean }
-export interface Field extends Pane, Limits { readonly path?: Path; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
+export interface Field extends Pane, Limits { readonly path?: Path; readonly action?: string; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
 export interface Choices { readonly label?: string; readonly options?: Iterable<string | number | boolean | null>; readonly labels?: readonly string[] }
 export interface Widgets {
   fixed(width: number, height: number, drawing: Box): Slot;

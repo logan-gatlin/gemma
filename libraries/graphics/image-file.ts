@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
-import { fileFault, type Table } from "@gemma/core";
+import { fileFault, type Size, type Table } from "@gemma/core";
 import { toSrgb } from "./color-profile.ts";
 import { isDeep } from "./deep-png.ts";
 import type { Answer, Kind, Reader } from "./light-worker.ts";
@@ -92,7 +92,7 @@ export async function readBytes(path: string, signal?: AbortSignal, name = path)
   }
 }
 
-export async function readImage(path: string, signal?: AbortSignal, name = path) {
+export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly format?: "rgba16f"; readonly brightest?: number }> {
   const bytes = await readBytes(path, signal, name);
   try {
     const kind = kindOf(bytes);

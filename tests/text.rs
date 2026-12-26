@@ -504,7 +504,7 @@ async fn the_library_takes_its_fonts_along() {
     let mut engine = library("text-layout").await;
     let source = format!(
         "export {{ default }} from {:?};",
-        package.join("text-layout.js")
+        package.join("text-layout.ts")
     );
     engine.register("copy", source).await.unwrap();
     let mut set = |kind: &str, weight: &str| {
@@ -549,7 +549,7 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     engine.register_at("float", float, None).unwrap();
     let source = format!(
         "export {{ default }} from {:?};",
-        package.join("text-layout.js")
+        package.join("text-layout.ts")
     );
     engine.register_at("text-layout", &source, None).unwrap();
     engine

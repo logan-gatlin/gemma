@@ -3,7 +3,7 @@ import { passes, type Passes } from "./pass.ts";
 
 type Given = Picture | number | boolean | Numbers | readonly Numbers[] | Float32Array | null;
 type List = Float32Array | readonly Numbers[];
-interface Shading { readonly size: Picture | Numbers; readonly inputs?: Table<Given>; readonly code: string }
+export interface Shading { readonly size: Picture | Numbers; readonly inputs?: Table<Given>; readonly code: string }
 export const tools = `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }
 fn toPixel(position: vec2f) -> vec2f { return 0.5 * size + vec2f(position.x, -position.y); }
 fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y); }

@@ -6,7 +6,7 @@ their authors: BiRefNet_HR-matting (MIT) and vitmatte-base-distinctions-646
 ================================================================================
 
 BiRefNet, https://github.com/ZhengPeng7/BiRefNet
-matte-birefnet.js
+matte-birefnet.ts
 
 MIT License
 
@@ -33,7 +33,7 @@ SOFTWARE.
 ================================================================================
 
 Swin Transformer, https://github.com/microsoft/Swin-Transformer
-matte-birefnet.js
+matte-birefnet.ts
 
 MIT License
 
@@ -60,7 +60,7 @@ SOFTWARE
 ================================================================================
 
 PyMatting, https://github.com/pymatting/pymatting
-matte-pixels.js
+matte-pixels.ts
 
 MIT License
 
@@ -88,7 +88,7 @@ SOFTWARE.
 
 ViTMatte and ViTDet in Hugging Face Transformers,
 https://github.com/huggingface/transformers
-matte-vitmatte.js, rewritten in JavaScript as a generator of ONNX graphs
+matte-vitmatte.ts, rewritten in TypeScript as a generator of ONNX graphs
 
 Copyright 2023 HUST-VL and The HuggingFace Inc. team. All rights reserved.
 Copyright 2023 Meta AI and The HuggingFace Inc. team. All rights reserved.

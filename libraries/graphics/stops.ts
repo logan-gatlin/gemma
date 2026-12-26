@@ -1,4 +1,4 @@
-import { clamp, gp, type Color, type Kind, type Numbers, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp, gp, type Color, type Kind, type Numbers, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 
 export type Stop = readonly [at: number, r: number, g: number, b: number, a: number];
 type Held = Readonly<Record<string, number>>;
@@ -10,8 +10,9 @@ export const seeThrough = ({ shapes, names, connected }: Colored) => shapes.colo
 
 export const rgba = ([r, g, b, a = 1]: Color): Vector4 => [r, g, b, clamp(a)];
 
-export const tint = (i: number) => [[1, 0.62, 0.42], [0.42, 1, 0.62], [0.62, 0.42, 1]][i % 3];
-export const fresh = (i: number) => i > 1 ? tint(i) : [i, i, i];
+const tints: readonly Vector3[] = [[1, 0.62, 0.42], [0.42, 1, 0.62], [0.62, 0.42, 1]];
+export const tint = (i: number) => tints[i % 3];
+export const fresh = (i: number): Vector3 => i > 1 ? tint(i) : [i, i, i];
 
 export function places(stops: Held, names: readonly string[], { ends = false }: { readonly ends?: boolean } = {}) {
   const last = names.length - 1;
@@ -69,7 +70,7 @@ export function grabbed(spots: readonly Vector2[], stops: Numbers, held: number,
   return (forward < 0 ? inner.find(i => stops[i] > 0) : inner.findLast(i => stops[i] < 1)) ?? end;
 }
 
-export function drop(p: Tools, at: Vector2, [r, g, b]: Color, radius: number, locked: boolean) {
+export function drop(p: Tools, at: Vector2, [r, g, b]: Color, radius: number, locked = false) {
   p.bead(...at, radius, locked);
   p.draw.circle(...at, radius - 2.5, { fill: gp.hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
 }

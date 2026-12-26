@@ -1,9 +1,9 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { recall, remember } from "../../libraries/graphics/matte-files.js";
-import { download, folder, make, size } from "../../libraries/graphics/onnx-files.js";
-import { sweep } from "../../libraries/graphics/onnx-runtime.js";
+import { recall, remember } from "../../libraries/graphics/matte-files.ts";
+import { download, folder, make, size } from "../../libraries/graphics/onnx-files.ts";
+import { sweep } from "../../libraries/graphics/onnx-runtime.ts";
 
 const file = Uint8Array.from({ length: 300_000 }, (_, i) => i * 31 % 251);
 const sha256 = new Bun.CryptoHasher("sha256").update(file).digest("hex");

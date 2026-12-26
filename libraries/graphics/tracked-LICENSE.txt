@@ -6,7 +6,7 @@ downloads ONNX Runtime (MIT) from npm.
 ================================================================================
 
 MediaPipe, https://github.com/google-ai-edge/mediapipe
-tracked-find.js and tracked-hands.js, rewritten in JavaScript
+tracked-find.ts and tracked-hands.ts, rewritten in TypeScript
 
 Copyright The MediaPipe Authors.
 

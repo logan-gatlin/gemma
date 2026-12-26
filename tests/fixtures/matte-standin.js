@@ -1,5 +1,5 @@
-import { cutOut } from "../../libraries/graphics/matte.js";
-import { face } from "../../libraries/graphics/matte-face.js";
+import { cutOut } from "../../libraries/graphics/matte.ts";
+import { face } from "../../libraries/graphics/matte-face.ts";
 
 const models = { missing: () => [], module: new URL("./matte.js", import.meta.url).href };
 

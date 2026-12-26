@@ -76,7 +76,7 @@ fn every_film_shows_its_own_colors() {
     let mut engine = Engine::new().unwrap();
     let library = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../libraries/graphics/video.js"
+        "/../libraries/graphics/video.ts"
     );
     let source = format!("export {{ default }} from {library:?};");
     engine.register_at("video", &source, None).unwrap();

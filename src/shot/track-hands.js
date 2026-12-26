@@ -1,4 +1,4 @@
-import node, { card, find } from "../../libraries/graphics/track-hands.js";
+import node, { card, find } from "../../libraries/graphics/track-hands.ts";
 
 const all = [
   { right: 0, flat: [[454, 577], [511, 515], [548, 449], [570, 382], [579, 323], [457, 355], [457, 261], [456, 205], [448, 152], [390, 355], [367, 261], [349, 200], [333, 145], [332, 387], [293, 305], [271, 255], [247, 209], [286, 438], [244, 382], [213, 345], [184, 310]] },

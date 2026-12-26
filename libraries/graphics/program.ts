@@ -4,7 +4,7 @@ import { check, levelsOf, pack, paintedOf } from "./pass.ts";
 import { common, paints } from "./shading.ts";
 
 type Worth = number | boolean | Numbers | Color;
-type Fed = Worth | readonly Worth[] | Picture;
+export type Fed = Worth | readonly Worth[] | Picture;
 interface Sort {
   readonly start?: string; readonly range?: string; readonly example: string; readonly adds: string; readonly port: Kind<Fed>;
   read?(text: string): Worth; readonly none?: Worth; readonly parts?: readonly string[]; give?(value: Worth): number | Numbers; set?(name: string): string;

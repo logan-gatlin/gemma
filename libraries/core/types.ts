@@ -271,10 +271,11 @@ export interface Hand {
   turned(degrees: number, near: number): number;
   taken(place: Vector2, reach: number): Vector2 | null;
 }
+type Started<C, V> = { readonly [K in keyof C | keyof V]: (K extends keyof C ? C[K] : never) | (K extends keyof V ? V[K] : never) };
 export interface Action<C = unknown, I = {}, D = unknown> extends Hand {
   readonly config: C;
   readonly inputs: Values<I>;
-  readonly start: Flat<Omit<C, keyof I> & Values<I>>;
+  readonly start: Started<C, Values<I>>;
   readonly names: Names<I>;
   readonly connected: readonly Name<I>[];
   readonly data: D;
@@ -355,11 +356,11 @@ export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Dri
   readonly when?: Table<(facts: Pick<Facts<Config<C, V, I, W>, I>, "config" | "connected">) => boolean>;
   readonly inFilm?: true | ((facts: { readonly config: Config<C, V, I, W> }) => boolean);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  settingsFor?(given: { readonly value: unknown }): Partial<Config<C, V, I, W>>;
+  settingsFor?(given: { readonly value: unknown }): Partial<Config<C, V, I, W>> | null;
   execute?(context: Always<Config<C, V, I, W>, I, T>
     & If<Remembers, Remembering<Config<C, V, I, W>, I, O, T>> & If<Ticks, Ticking> & If<Plays, Playing> & If<Drives, Driving> & If<Saves, Saving> & (Ahead extends string ? Recording : unknown)): Async<Only<R, keyof O>>;
   connect?(context: Connection<Config<C, V, I, W>, O, T>): Async<void | ((sample: Sample<I>) => Async<void>)>;
   preview?(context: Facts<Config<C, V, I, W>, I> & { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly report: Typed<T, "report"> | null }): L;
-  readonly actions?: { readonly [K in keyof A]: (event: Action<Config<C, V, I, W>, I, K extends keyof Typed<T, "data"> ? Typed<T, "data">[K] : unknown>) => Only<A[K], keyof Config<C, V, I, W>> };
+  readonly actions?: { readonly [K in keyof A]: (event: Action<Config<C, V, I, W>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<C, V, I, W>> };
   readonly display?: readonly Part[] | ((context: Display<Config<C, V, I, W>, I, O, T, L>) => readonly Part[]);
 }

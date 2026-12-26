@@ -25,11 +25,12 @@ export function fitted(config: { readonly square: number }, box: Vector4 | null,
   return { ...instruments.ruling(config.square, need), square: instruments.ruling(config.square, last.need).square };
 }
 export const kept = (n: number, limit: number, from = 0) => ({ min: Math.min(n, -limit - from), max: Math.max(n, limit - from) });
-interface Sliding extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: { readonly position: Vector2 }; readonly data: { readonly square: number } }
+interface Sliding extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: { readonly position: Vector2 | null }; readonly data: { readonly square: number } }
 export const slid = (size: Size) => ({ start: { position }, dx, dy, moved, data: { square } }: Sliding) => {
+  if (!position || !dx && !dy) return {};
   const most = limits(size, square);
   const slide = (way: number, axis: 0 | 1) => moved(position[axis], way, square / pitch, kept(position[axis], most[axis]));
-  return dx || dy ? { position: [slide(dx, 0), slide(-dy, 1)] as const, square } : {};
+  return { position: [slide(dx, 0), slide(-dy, 1)] as const, square };
 };
 
 export const blank = ({ draw }: Pick<Tools, "draw">, { width, height }: Size) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });

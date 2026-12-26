@@ -17,7 +17,7 @@ interface Cut {
   readonly text: string; readonly position: Vector2; readonly path: Path; readonly placed: readonly Contour[]; readonly span: readonly number[];
   at: readonly number[]; piece: Piece | null;
 }
-interface Kept { rows?: Map<string, readonly Cut[]>; fill?: Vector4 }
+export interface Kept { rows?: Map<string, readonly Cut[]>; fill?: Vector4 }
 
 const { round } = Math, { freeze } = Object;
 const tidy = (n: number) => round(n * 1e6) / 1e6 || 0;

@@ -1,4 +1,4 @@
-import { drawn, flatten, loose, trimap, unsure } from "../../libraries/graphics/matte-pixels.js";
+import { drawn, flatten, loose, trimap, unsure } from "../../libraries/graphics/matte-pixels.ts";
 
 const near = 30, far = 80;
 
