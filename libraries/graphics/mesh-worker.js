@@ -146,7 +146,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets, again)
       if (!(stage in part) || !part.runs.some(([, many]) => many)) continue;
       const skin = [part.spots, ...part.images, ...part.wires ?? []].join();
       if (!skins.has(skin)) skins.set(skin, await skinOf(part));
-      steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], args: part.args && stored(part.args), index: part.index && stored(part.index), pipe: await pipes.get(nameOf(part, stage)),
+      steps.push({ ...part, skin: skins.get(skin), own: owns[part.own], args: part.args && stored(part.args), levels: part.levels?.map(({ index, count }) => ({ index: stored(index), count })), pipe: await pipes.get(nameOf(part, stage)),
         buffers: part.columns.map((id, i) => id ? stored(id) : i === tints || part.each ? kit.ones : kit.zeros) });
     }
     return steps;
@@ -186,17 +186,17 @@ export async function drawMeshes(card, batch, { pictures }, job, targets, again)
       if (area || tiled) pass.setViewport(...area ?? [-left, -top, width, height], 0, 1);
       pass.setScissorRect(...area ? within(area) : [0, from, wide, rows]);
       let last;
-      for (const { pipe, skin, own, args, index, buffers, count, instances, runs, copied } of steps) {
-        const [first, seen] = runs[at], times = copied ? instances : seen;
+      for (const { pipe, skin, own, args, levels, buffers, count, instances, runs, copied } of steps) {
+        const [first, seen, coarse] = runs[at], times = copied ? instances : seen, level = levels?.[coarse];
         if (!seen) continue;
         if (pipe !== last) pass.setPipeline(last = pipe);
         pass.setBindGroup(1, skin);
         if (own) pass.setBindGroup(2, own);
         buffers.forEach((buffer, i) => pass.setVertexBuffer(i, buffer));
         pass.setVertexBuffer(columns.length, picks.thing, 4 * first);
-        if (index) pass.setIndexBuffer(index, "uint32");
+        if (level) pass.setIndexBuffer(level.index, "uint32");
         if (args) pass.drawIndirect(args, 0);
-        else if (index) pass.drawIndexed(count, times);
+        else if (level) pass.drawIndexed(level.count, times);
         else pass.draw(count, times);
       }
     }

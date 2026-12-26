@@ -1,4 +1,5 @@
 import { clamp, light, transforms, vectors } from "@gemma/core";
+import { longestOf } from "./coarse.js";
 import { boxOf, isMesh, recipeOf } from "./copies.js";
 import { dotsOf } from "./dots.js";
 import { linesOf } from "./lines.js";
@@ -30,7 +31,7 @@ function bodyOf(geometry, last) {
   }
   const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = base.vertices ? guessOf(base, last && baseOf(last)) : null;
   return {
-    ...welded(surfaceOf(base)), soup: surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, copies: recipe?.count ?? 1, guessed: !!guess,
+    ...welded(surfaceOf(base)), soup: surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, laid: recipe?.laid, copies: recipe?.count ?? 1, guessed: !!guess,
     whole: guess && recipe ? recipe.laid.span(guess) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
     faint: !!drawn?.faint || isFaint(base), clear: !!drawn?.clear, closed: () => isClosed(base),
   };
@@ -103,6 +104,7 @@ export function arrange(objects, last, usual, { eye, forward }, pixels, { least 
     for (const index of part.items) {
       const item = objects[index], at = row * count;
       if (!place(things, at, item.placement ?? still, eye, part, middle, reach)) continue;
+      if (part.levels) part.longest = max(part.longest ?? 0, longestOf(item.placement ?? still) * (part.laid?.sizes.longest ?? 1));
       const depth = dot(middle, forward), deep = dot(reach, away);
       finish(things, at, part, item.material, index);
       span[0] = min(span[0], depth - deep);

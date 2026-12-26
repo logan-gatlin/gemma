@@ -70,10 +70,12 @@ export const aimed = {
   intensity: input(number(), 1, "How bright the light is, where 1 is normal."),
   color: input(color(), [1, 1, 1], "The color of the light."),
   shadows: input(boolean(), true, "Whether things cast shadows in this light."),
+  shadowDetail: input(number(), 1, "How finely the shadows are drawn; less is coarser and faster."),
 };
+export const casts = ({ config, connected }) => connected.includes("shadows") || config.shadows;
 export const actions = { aim };
-export const beam = ({ rotation, tilt, intensity, color, size, shadows }) =>
-  ({ toward: lightFrom(rotation, tilt), color: color.slice(0, 3), intensity: Math.max(0, intensity), size: Math.max(0, size), shadows });
+export const beam = ({ rotation, tilt, intensity, color, size, shadows, shadowDetail }) =>
+  ({ toward: lightFrom(rotation, tilt), color: color.slice(0, 3), intensity: Math.max(0, intensity), size: Math.max(0, size), shadows, detail: shadowDetail });
 
 export function panel(context, unit, round = false) {
   const values = Object.fromEntries(Object.keys(aimed).map(key => [key, instruments.sample(context, key)]));
@@ -90,5 +92,6 @@ export function panel(context, unit, round = false) {
     ui.ports(instruments.colorField(context, "color", { width: wide + 8 + dish, alpha: false }), { input: "color" }),
     ui.number("size", { ...unit, min: 0 }),
     ui.select("shadows", { labels: ["No shadows", "Shadows"] }),
+    ui.number("shadowDetail", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
   ];
 }

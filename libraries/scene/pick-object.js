@@ -1,5 +1,5 @@
 import { boolean, clamp, gp, input, instruments, mediaError, number, output, ui, variadic, vector } from "@gemma/core";
-import { mount, thingRows } from "./panels.js";
+import { countsOf, mount, thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { hitOf, mark, pick } from "./picking.js";
 import { sized } from "./portrait.js";
@@ -45,8 +45,9 @@ export default {
     position: output(vector(3), "The place in space that was hit."),
     over: output(boolean(), "Whether there is an object under the point."),
   },
-  execute({ inputs, connected, changed, previous, saveState, rest }) {
+  execute({ inputs, connected, changed, previous, saveState, report, rest }) {
     const { object, position, size } = inputs, camera = connected.includes("camera") ? inputs.camera : plain;
+    report(countsOf(object));
     if (!camera || !position || !object.some(Boolean) || connected.includes("size") && !size) return saveState(null), null;
     const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
     const spot = spotOf(camera, position, size), anew = !before || Object.keys(inputs).some(changed);
@@ -87,7 +88,7 @@ export default {
     if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "size"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
-      thingRows(ports.object),
+      thingRows(ports.object, context.report),
       ui.column(["object", "item", "copy", "over"].map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },

@@ -93,11 +93,11 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, corners: false, lamp: null }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill, size, corners, lamp: position } }) => ({ lights: [
-            { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0 },
+        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, detail: 1, corners: false, lamp: null }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position } }) => ({ lights: [
+            { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
             { color: [1, 1, 1], intensity: fill, corners },
-            ...(position ? [{ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: 1, size, shadows: true }] : []),
+            ...(position ? [{ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: 1, size, shadows: true, detail }] : []),
         ] }),
     };";
 const SPOTS: &str = "
@@ -845,15 +845,16 @@ async fn a_scene_looks_the_same_whatever_was_drawn_before() {
     let Some(mut engine) = library().await else {
         return;
     };
-    let seen = |x: usize| {
+    let seen = |(x, detail): (usize, f64)| {
         let camera = json!({"position":[310 + x, 260, 530],"frame":[96, 54]});
-        Scene::new(camera, json!({"size":3,"lamp":[120, 300, 200]}), &things())
+        let light = json!({"size":3,"lamp":[120, 300, 200],"detail":detail});
+        Scene::new(camera, light, &things())
     };
-    let steps = [0, 1, 3, 40];
-    let fresh = steps.map(|x| shoot(&mut engine, &seen(x)).light.clone());
-    let mut live = engine.live(&seen(0).graph()).unwrap();
-    for (x, fresh) in steps.into_iter().zip(fresh) {
-        live.update(&seen(x).graph()).unwrap();
+    let steps = [(0, 1.), (1, 1.), (3, 1.), (40, 1.), (40, 0.6)];
+    let fresh = steps.map(|step| shoot(&mut engine, &seen(step)).light.clone());
+    let mut live = engine.live(&seen(steps[0]).graph()).unwrap();
+    for (step, fresh) in steps.into_iter().zip(fresh) {
+        live.update(&seen(step).graph()).unwrap();
         live.refresh(&["render".into()]).unwrap();
         let light = live.read_buffer("render", "image", Some("rgba16f"));
         let light = floats(light.unwrap());
@@ -861,7 +862,7 @@ async fn a_scene_looks_the_same_whatever_was_drawn_before() {
             .iter()
             .zip(&fresh)
             .filter(|(a, b)| (*a - *b).abs() > 0.02);
-        assert!(far.count() < 8, "{x}");
+        assert!(far.count() < 8, "{step:?}");
     }
 }
 
@@ -1364,10 +1365,10 @@ async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
     let Some(mut desk) = Desk::new(&scene).await else {
         return;
     };
-    for resolution in ["Half", "Quarter"] {
+    for detail in [0.5, 0.25, 0.01] {
         let mut scene = scene.clone();
         for node in scene.nodes.iter_mut().filter(|node| node["id"] == "render") {
-            node["config"] = json!({"resolution":resolution});
+            node["config"] = json!({"detail":detail});
         }
         let (results, _) = desk.show(&scene, "render");
         for port in ["image", "depthMap", "objectMap"] {
@@ -1375,7 +1376,7 @@ async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
             assert_eq!(
                 [&made["width"], &made["height"]],
                 [64, 36],
-                "{resolution} {port}"
+                "{detail} {port}"
             );
         }
     }

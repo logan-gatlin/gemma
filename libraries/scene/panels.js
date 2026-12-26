@@ -1,5 +1,7 @@
 import { gp, instruments, plural, ui, vectors } from "@gemma/core";
 import { crop } from "./clipping.js";
+import { geometryOf, recipeOf } from "./copies.js";
+import { withoutGaps } from "./places.js";
 import { program } from "./pushes.js";
 import { projectLine, trim, unproject } from "./view.js";
 
@@ -7,9 +9,15 @@ export const finderSize = { width: 284, height: 158 };
 const { axisGlow, ivory } = instruments, { plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
 
-const told = things => !things ? null : things.points ? plural(things.length, "dot") : plural(things.filter(Boolean).length, "object");
-export const thingRows = rows => ui.column([
-  ...rows.map(({ name, value }) => ui.ports(ui.readout(told(value)), { input: name })), instruments.addInput("object"),
+const areDots = shape => !!shape.points && !shape.links;
+export const countsOf = rows => rows.map(things => {
+  if (!things) return null;
+  const shapes = areDots(things) ? [things] : things.filter(Boolean).map(geometryOf);
+  const many = shapes.reduce((sum, shape) => sum + (areDots(shape) ? withoutGaps(shape).length : recipeOf(shape)?.count ?? 1), 0);
+  return plural(many, shapes.length && shapes.every(areDots) ? "dot" : "object");
+});
+export const thingRows = (rows, counts) => ui.column([
+  ...rows.map(({ name, value }, i) => ui.ports(ui.readout(value && counts?.[i]), { input: name })), instruments.addInput("object"),
 ]);
 
 const titled = forces => forces?.filter(Boolean).map(({ push }) => program(push).title ?? "Force").join(" · ") || null;

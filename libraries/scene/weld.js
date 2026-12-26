@@ -54,5 +54,5 @@ export function welded(surface) {
   if (done === undefined) return surface;
   const { index, kept } = known.weld;
   known.weld = null;
-  return known.made = done ? { ...surface, index, columns: Object.fromEntries(Object.entries(columns).map(([name, data]) => [name, pick(data, count, kept)])) } : surface;
+  return known.made = done ? { ...surface, levels: [{ index, count, error: 0 }], columns: Object.fromEntries(Object.entries(columns).map(([name, data]) => [name, pick(data, count, kept)])) } : surface;
 }

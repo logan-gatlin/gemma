@@ -107,12 +107,12 @@ fn gemmaVisibleFrom(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f) -> f32 {
   var front = 1.0;
   for (var i = 0; i < 5; i++) {
     front = gemmaNearest(sight, at, z, slope, radius);
-    if (front <= z) { return 1.0; }
     let next = max((front - z) * sight.spread, 1.0);
     let close = next > 0.7 * radius && radius > gemmaLeast;
     radius = min(radius, next);
-    if (close) { break; }
+    if (close || front <= z) { break; }
   }
+  if (front <= z) { return 1.0; }
   let soft = smoothstep(3.0, 5.0, radius);
   gemmaEven = radius;
   var open = vec2f(0);
@@ -138,21 +138,26 @@ fn gemmaMoved(sight: GemmaSight, q: vec4f, way: vec3f) -> vec2f {
 }
 fn gemmaVisible(first: u32, count: u32, position: vec3f, normal: vec3f, toward: vec3f) -> f32 {
   let out = select(-normal, normal, dot(normal, toward) >= 0.0);
-  for (var i = first; i < first + count; i++) {
+  let last = first + count;
+  var i = first;
+  var point = 0.0;
+  var q = vec4f(0);
+  for (; i < last; i++) {
     let sight = gemmaSights[i];
-    let point = sight.point * select(1.0, dot(position - sight.eye, sight.forward), sight.local > 0.0);
-    let q = sight.matrix * vec4f(position + point * (out + 0.5 * toward), 1);
-    if (q.w <= 0.0 || max(abs(q.x), abs(q.y)) > q.w * (1.0 - (2.0 + 2.0 * gemmaTurn) * sight.margin / sight.size)) { continue; }
-    let at = sight.corner + sight.size * (q.xy / q.w * vec2f(0.5, -0.5) + 0.5);
-    let open = gemmaVisibleFrom(sight, at, q.z / q.w, gemmaSlope(sight, q, normal, point));
-    let blur = gemmaEven * point / gemmaPixel(position);
-    let steps = vec2f(dot(gemmaRamp, gemmaMoved(sight, q, gemmaAcross)), dot(gemmaRamp, gemmaMoved(sight, q, gemmaDown)));
-    let most = vec2f(0.8 / max(blur, 1.0));
-    gemmaRamp = clamp(steps, -most, most);
-    gemmaEven = smoothstep(4.0, 10.0, blur);
-    return open;
+    point = sight.point * select(1.0, dot(position - sight.eye, sight.forward), sight.local > 0.0);
+    q = sight.matrix * vec4f(position + point * (out + 0.5 * toward), 1);
+    if (q.w > 0.0 && max(abs(q.x), abs(q.y)) <= q.w * (1.0 - (2.0 + 2.0 * gemmaTurn) * sight.margin / sight.size)) { break; }
   }
-  return 1.0;
+  if (i == last) { return 1.0; }
+  let sight = gemmaSights[i];
+  let at = sight.corner + sight.size * (q.xy / q.w * vec2f(0.5, -0.5) + 0.5);
+  let open = gemmaVisibleFrom(sight, at, q.z / q.w, gemmaSlope(sight, q, normal, point));
+  let blur = gemmaEven * point / gemmaPixel(position);
+  let steps = vec2f(dot(gemmaRamp, gemmaMoved(sight, q, gemmaAcross)), dot(gemmaRamp, gemmaMoved(sight, q, gemmaDown)));
+  let most = vec2f(0.8 / max(blur, 1.0));
+  gemmaRamp = clamp(steps, -most, most);
+  gemmaEven = smoothstep(4.0, 10.0, blur);
+  return open;
 }`;
 
 export const lighting = `${mirroring}

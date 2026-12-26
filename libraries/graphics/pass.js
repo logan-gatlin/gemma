@@ -527,9 +527,9 @@ export function compute({ width, height, code, buffers = [], targets, images = [
 }
 
 export function draw({ width, height, targets, images = [], tables, parts, own = [], previews, past, ...job }) {
-  const columns = [...parts.flatMap(part => [...part.columns, part.index, part.spots, part.args, ...part.wires ?? []]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
+  const columns = [...parts.flatMap(part => [...part.columns, ...part.levels?.map(({ index }) => index) ?? [], part.spots, part.args, ...part.wires ?? []]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
   const made = outputs(width, height, {
-    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), index: idOf(part.index), spots: idOf(part.spots), args: idOf(part.args), ...(part.wires && { wires: part.wires.map(idOf) }) })),
+    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), levels: part.levels?.map(({ index, count }) => ({ index: idOf(index), count })), spots: idOf(part.spots), args: idOf(part.args), ...(part.wires && { wires: part.wires.map(idOf) }) })),
     own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
   }, images, [...new Set([...tables, ...columns])], targets, previews);
   if (!past) return made;
