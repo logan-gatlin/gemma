@@ -91,18 +91,11 @@ pub(in crate::editor) fn name_top() -> f32 {
 impl Plan {
     fn new(view: gpui::Size<Pixels>, window: &Window) -> Self {
         let [wide, high] = [view.width, view.height].map(f32::from);
-        let slim = wide < 700.;
-        let side = if slim { 22. } else { (wide * 0.08).round() };
-        let tall = if slim {
-            (high * 0.09).min(58.)
-        } else {
-            (high * 0.074).min(wide * 0.1).clamp(46., 92.)
-        };
-        let tall = tall.round();
+        let side = (wide * 0.08).round();
+        let tall = (high * 0.074).min(wide * 0.1).clamp(46., 92.).round();
         let word = (tall * 21. / 50.).round();
-        let red = (high * if slim { 0.5 } else { 0.47 }).round();
-        let step = (high * if slim { 0.125 } else { 0.105 }).max(tall * 1.5);
-        let step = step.round();
+        let red = (high * 0.47).round();
+        let step = (high * 0.105).max(tall * 1.5).round();
         let lean = tall * 0.6;
         let [file, new] = WORDS.map(|text| {
             let own = label(text, window).1 * word;
@@ -110,11 +103,7 @@ impl Plan {
         });
         let cover = side + (wide * 0.1).min(160.);
         let from = (cover + 2. * lean).min(wide - new - 24.);
-        let next = if slim {
-            (lean + 8.).round()
-        } else {
-            (from + new + 2. * lean).min(wide - file - lean)
-        };
+        let next = (from + new + 2. * lean).min(wide - file - lean);
         let tab = |edge, from, till| Tab { edge, from, till };
         let name = wide - 2. * side;
         let meet = from + new + 2. * lean > next && next + file + 2. * lean > from;

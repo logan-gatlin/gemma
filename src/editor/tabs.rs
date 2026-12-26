@@ -47,8 +47,8 @@ pub(super) enum TabEvent {
     Goes(PathBuf),
     Exports(PathBuf),
     Fails(String),
-    Renames(PathBuf, String),
-    Renamed(Result<PathBuf, Refusal>),
+    Renames(PathBuf, String, EntityId),
+    Renamed(Result<PathBuf, Refusal>, EntityId),
     Calls,
     Back,
     Gone,
@@ -56,8 +56,8 @@ pub(super) enum TabEvent {
 
 impl EventEmitter<TabEvent> for Editor {}
 
-#[derive(Default)]
-struct Opened(Vec<PathBuf>);
+#[derive(Default, PartialEq)]
+struct Opened(Vec<PathBuf>, Vec<Option<WeakEntity<Editor>>>);
 
 impl Global for Opened {}
 
@@ -81,6 +81,23 @@ pub(super) fn is_open(path: &Path, cx: &App) -> bool {
     opened(cx).iter().any(|open| same_file(open, path))
 }
 
+pub(super) fn ships(path: &Path, cx: &App) -> bool {
+    let known = cx
+        .try_global::<Opened>()
+        .and_then(|Opened(files, editors)| {
+            let at = files.iter().position(|open| same_file(open, path))?;
+            editors.get(at)?.as_ref()?.upgrade()
+        });
+    has_goods(known.as_ref(), cx)
+}
+
+fn has_goods(editor: Option<&Entity<Editor>>, cx: &App) -> bool {
+    editor.is_none_or(|editor| {
+        let editor = editor.read(cx);
+        editor.starting() || editor.ships(cx)
+    })
+}
+
 pub(super) fn may_rename(project: &Path, cx: &App) -> bool {
     let alone = |own: PathBuf| {
         let mut others = opened(cx).iter().filter(|open| *open != project);
@@ -95,7 +112,7 @@ pub(super) struct Tab {
     pub calls: bool,
     editor: Option<Entity<Editor>>,
     moves: bool,
-    due: Option<String>,
+    due: Option<(String, EntityId)>,
 }
 
 impl Tab {
@@ -108,6 +125,7 @@ impl Tab {
 pub(super) struct Pull {
     id: usize,
     press: Pixels,
+    at: Pixels,
     from: f32,
     began: bool,
     held: bool,
@@ -127,6 +145,17 @@ enum Aim {
     Quit,
 }
 
+#[derive(Clone, PartialEq)]
+enum Goal {
+    Tab(usize),
+    File(PathBuf),
+}
+
+struct Wanted {
+    goal: Goal,
+    deed: Option<(Deed, Pos)>,
+}
+
 pub struct Tabs {
     home: Option<Entity<Editor>>,
     spare: Option<Entity<Editor>>,
@@ -138,11 +167,14 @@ pub struct Tabs {
     coming: Option<usize>,
     leaving: Option<usize>,
     aim: Aim,
-    wanted: Option<usize>,
+    wanted: Option<Wanted>,
     over: Option<(usize, Task<()>)>,
     pull: Option<Pull>,
     pub(super) cut: Gap,
     pub(super) end: Gap,
+    pub(super) rolled: f32,
+    pub(super) swift: bool,
+    shown: [Option<usize>; 2],
     settled: Option<bool>,
     pub(super) under: Option<usize>,
     pub(super) pictures: Pictures<u64>,
@@ -154,8 +186,6 @@ pub struct Tabs {
     finger: Finger,
     pub(super) naming: Option<Naming>,
     moving: Vec<PathBuf>,
-    awaited: Option<PathBuf>,
-    due: Option<usize>,
     waits: Option<Task<()>>,
 }
 
@@ -261,6 +291,9 @@ impl Tabs {
             pull: None,
             cut: Gap::default(),
             end: Gap::default(),
+            rolled: 0.,
+            swift: false,
+            shown: [None; 2],
             settled: None,
             under: None,
             pictures: Pictures::default(),
@@ -272,8 +305,6 @@ impl Tabs {
             finger: Finger::default(),
             naming: None,
             moving: vec![],
-            awaited: None,
-            due: None,
             waits: None,
         };
         for path in left.open {
@@ -326,15 +357,18 @@ impl Tabs {
                 TabEvent::About(at) => this.ask_about(*at, window, cx),
                 TabEvent::Version => this.offer.update(cx, Offer::show_version),
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
-                TabEvent::Goes(path) => this.go_to(path, window, cx),
+                TabEvent::Goes(path) => this.go_to(path, None, window, cx),
                 TabEvent::Exports(path) => {
-                    this.go_to(path, window, cx);
-                    this.front
-                        .update(cx, |front, cx| front.export_soon(middle(window), cx));
+                    let deed = Some((Deed::Export, middle(window)));
+                    this.go_to(path, deed, window, cx);
                 }
                 TabEvent::Fails(text) => this.give_up(editor, text.clone(), window, cx),
-                TabEvent::Renames(path, name) => this.rename(path, name.clone(), window, cx),
-                TabEvent::Renamed(result) => this.renamed(result.clone(), window, cx),
+                TabEvent::Renames(path, name, field) => {
+                    this.rename(path, name.clone(), *field, window, cx);
+                }
+                TabEvent::Renamed(result, field) => {
+                    this.renamed(result.clone(), *field, window, cx);
+                }
                 TabEvent::Calls => {
                     if this.stands(editor) {
                         this.show(editor, window, cx);
@@ -355,7 +389,7 @@ impl Tabs {
 
     fn settle(&mut self, editor: Entity<Editor>, window: &mut Window, cx: &mut Context<Self>) {
         self.tell(cx);
-        self.pay_due(window, cx);
+        self.pay(window, cx);
         self.name_due(&editor, window, cx);
         let faces = editor.update(cx, |editor, _| editor.new_faces());
         if faces.is_some_and(|faces| self.faces.learn(&faces)) {
@@ -433,8 +467,11 @@ impl Tabs {
         let files: Vec<_> = self.open.iter().map(|tab| tab.path.clone()).collect();
         let front = self.open.iter().find(|tab| self.shows(tab));
         let front = front.map(|tab| tab.path.clone());
-        if opened(cx) != files {
-            cx.set_global(Opened(files.clone()));
+        let editors = self.open.iter().map(|tab| tab.editor.as_ref());
+        let editors = editors.map(|editor| editor.map(Entity::downgrade));
+        let opened = Opened(files.clone(), editors.collect());
+        if cx.try_global::<Opened>() != Some(&opened) {
+            cx.set_global(opened);
             cx.notify();
         }
         if copied && let Some(home) = &self.home {
@@ -467,9 +504,16 @@ impl Tabs {
         home
     }
 
-    fn go_to(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        self.awaited = self.moving.iter().find(|own| same_file(own, path)).cloned();
-        if self.awaited.is_some() {
+    fn go_to(
+        &mut self,
+        path: &Path,
+        deed: Option<(Deed, Pos)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(own) = self.moving.iter().find(|own| same_file(own, path)) {
+            let goal = Goal::File(own.clone());
+            self.wanted = Some(Wanted { goal, deed });
             return;
         }
         let at = self.tab_of(path).unwrap_or_else(|| {
@@ -483,7 +527,7 @@ impl Tabs {
             self.coming = self.at_home().then_some(self.count);
             self.open.len() - 1
         });
-        self.show_at(at, window, cx);
+        self.reach(at, deed, window, cx);
     }
 
     fn give_up(
@@ -500,8 +544,8 @@ impl Tabs {
         if self.front == *editor {
             self.show(&home, window, cx);
         }
-        if self.open[at].due.take().is_some() {
-            self.renamed(Err(Refusal::Other(text.clone())), window, cx);
+        if let Some((_, field)) = self.open[at].due.take() {
+            self.renamed(Err(Refusal::Other(text.clone())), field, window, cx);
         }
         self.remove(at);
         self.last.take_if(|last| last == editor);
@@ -522,7 +566,7 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        (self.wanted, self.awaited) = (None, None);
+        self.wanted = None;
         if *editor == self.front {
             return;
         }
@@ -709,6 +753,18 @@ impl Tabs {
     }
 
     fn sit(&mut self, at_once: bool, window: &Window, cx: &App) {
+        let front = self.open.iter().find(|tab| self.shows(tab));
+        let shown = [
+            front.map(|tab| tab.id),
+            self.naming.as_ref().map(|naming| naming.id),
+        ];
+        let before = std::mem::replace(&mut self.shown, shown);
+        for (tab, before) in shown.into_iter().zip(before) {
+            if let Some(tab) = tab.filter(|_| tab != before) {
+                self.reveal(tab, window, cx);
+            }
+        }
+        let at_once = std::mem::take(&mut self.swift) && !self.ways.open() || at_once;
         let goals = self.goals(window, cx);
         let held = self.pull.as_ref().filter(|pull| pull.held && pull.began);
         let held = held.map(|pull| pull.id);
@@ -775,6 +831,9 @@ impl Tabs {
                 self.ways.lift(gallery.risen().or(brings.then_some(0)));
             }
         } else {
+            if !self.ways.moving() {
+                self.tow(window, cx);
+            }
             self.sit(anew, window, cx);
             if !ways::lead(cx) {
                 self.front.update(cx, |front, cx| front.rouse(cx));
@@ -792,6 +851,8 @@ impl Tabs {
         self.ways.clear(|tab| known.contains(&tab));
         if self.ways.moving() {
             cx.on_next_frame(window, |_, _, cx| cx.notify());
+        } else {
+            self.pull.take_if(|pull| !pull.held);
         }
         let mut pose = self.ways.pose();
         if let Some(gallery) = gallery {
@@ -991,13 +1052,55 @@ impl Tabs {
     }
 
     fn show_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        match self.open.get(at) {
-            Some(tab) if tab.moves => self.wanted = Some(tab.id),
-            Some(_) => {
-                let editor = self.editor(at, window, cx);
-                self.show(&editor, window, cx);
-            }
-            None => {}
+        self.reach(at, None, window, cx);
+    }
+
+    fn reach(
+        &mut self,
+        at: usize,
+        deed: Option<(Deed, Pos)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tab) = self.open.get(at) else { return };
+        let (goal, moves) = (Goal::Tab(tab.id), tab.moves);
+        if !moves {
+            let editor = self.editor(at, window, cx);
+            self.show(&editor, window, cx);
+        }
+        if moves || deed.is_some() {
+            self.wanted = Some(Wanted { goal, deed });
+        }
+        self.pay(window, cx);
+    }
+
+    fn pay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Wanted {
+            goal: Goal::Tab(id),
+            deed: Some((deed, at)),
+        }) = self.wanted
+        else {
+            return;
+        };
+        let tab = self.open.iter().find(|tab| tab.id == id);
+        if tab.is_some_and(|tab| tab.moves) {
+            return;
+        }
+        if !tab.is_some_and(|tab| self.shows(tab)) {
+            self.wanted = None;
+            return;
+        }
+        let front = self.front.clone();
+        let ready = match deed {
+            Deed::Export => front.read(cx).may_export(cx),
+            _ => !front.read(cx).starting(),
+        };
+        if ready {
+            self.wanted = None;
+            front.update(cx, |front, cx| match deed {
+                Deed::Export => front.begin_exports(at, window, cx),
+                _ => front.command(Command::SaveAs, window, cx),
+            });
         }
     }
 
@@ -1012,6 +1115,7 @@ impl Tabs {
         self.pull = Some(Pull {
             id,
             press: at,
+            at,
             from: self.ways.seat(id).map_or(0., |[left, _]| left),
             began: false,
             held: true,
@@ -1023,29 +1127,40 @@ impl Tabs {
         let Some(pull) = self.pull.as_mut().filter(|pull| pull.held) else {
             return;
         };
+        pull.at = to;
         pull.began |= (to - pull.press).abs() >= SLACK;
-        if !pull.began {
-            return;
-        }
-        let (id, left) = (pull.id, pull.from + f32::from(to - pull.press));
-        let goals = self.goals(window, cx);
+        self.tow(window, cx);
+        cx.notify();
+    }
+
+    fn tow(&mut self, window: &Window, cx: &App) {
+        let pull = self.pull.as_ref().filter(|pull| pull.held && pull.began);
+        let Some(pull) = pull else { return };
+        let (id, left) = (pull.id, pull.from + f32::from(pull.at - pull.press));
+        let [from, till] = self.strip(window, cx);
+        let goals = self.slots(window, cx);
         let Some(here) = goals.iter().position(|(tab, _)| *tab == id) else {
             return;
         };
         let wide = goals[here].1[1];
         let ends = goals.first().zip(goals.last());
         let (least, most) = ends.map_or((0., 0.), |(first, last)| {
-            (first.1[0], last.1[0] + last.1[1] - wide)
+            (
+                first.1[0].max(from),
+                (last.1[0] + last.1[1]).min(till) - wide,
+            )
         });
         let left = left.clamp(least, most.max(least));
         let far = |[from, own]: [f32; 2]| (from + own / 2. - left - wide / 2.).abs();
         let there = (0..goals.len()).min_by(|a, b| far(goals[*a].1).total_cmp(&far(goals[*b].1)));
-        if let Some(there) = there {
+        if let Some(there) = there.filter(|there| *there != here) {
             let tab = self.open.remove(here);
             self.open.insert(there, tab);
         }
+        if !self.ways.moving() {
+            self.reveal(id, window, cx);
+        }
         self.ways.hold(id, left);
-        cx.notify();
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
@@ -1070,6 +1185,9 @@ impl Tabs {
             .occlude()
             .when(!pull.began, |s| s.cursor_pointer())
             .when(pull.began, |s| s.cursor_grabbing())
+            .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
+                this.roll(e, window, cx);
+            }))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
                 if e.dragging() {
                     this.pull(e.position.x, window, cx);
@@ -1262,13 +1380,13 @@ impl Tabs {
         self.tell(cx);
         self.last.take_if(|last| *last == editor);
         let due = self.open[at].due.take();
-        let renames = editor.read(cx).files.renaming();
+        let field = editor.read(cx).files.named_in();
         self.remove(at);
-        if let Some(name) = due {
-            self.rename(&left, name, window, cx);
-        } else if renames {
+        if let Some((name, field)) = due {
+            self.rename(&left, name, field, window, cx);
+        } else if let Some(field) = field {
             let reason = "The project was closed before it had its new name.".into();
-            self.renamed(Err(Refusal::Other(reason)), window, cx);
+            self.renamed(Err(Refusal::Other(reason)), field, window, cx);
         }
         home.update(cx, |home, cx| {
             home.leave_out(swept, cx);
@@ -1355,12 +1473,11 @@ impl Tabs {
 
     fn asked(&self, id: usize, cx: &App) -> Option<AskedTab> {
         let tab = self.open.iter().find(|tab| tab.id == id)?;
-        let editor = tab.editor.as_ref().map(|editor| editor.read(cx));
         Some(AskedTab {
             id,
             path: tab.path.clone(),
             front: self.shows(tab),
-            ships: editor.is_none_or(|editor| editor.ships(cx)),
+            ships: has_goods(tab.editor.as_ref(), cx),
         })
     }
 
@@ -1374,23 +1491,11 @@ impl Tabs {
     ) {
         match deed {
             Deed::Rename => self.begin_name(id, window, cx),
-            Deed::SaveAs => {
-                self.show_tab(id, window, cx);
-                self.due = Some(id);
-                self.pay_due(window, cx);
+            Deed::SaveAs | Deed::Export => {
+                if let Some(tab) = self.open.iter().position(|tab| tab.id == id) {
+                    self.reach(tab, Some((deed, at)), window, cx);
+                }
             }
-            Deed::Export => {
-                self.show_tab(id, window, cx);
-                self.front.update(cx, |front, cx| front.export_soon(at, cx));
-            }
-        }
-    }
-
-    fn pay_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let front = self.front.clone();
-        let due = self.due.take_if(|_| !front.read(cx).starting());
-        if due.is_some_and(|id| self.open.iter().any(|tab| tab.id == id && self.shows(tab))) {
-            front.update(cx, |front, cx| front.command(Command::SaveAs, window, cx));
         }
     }
 
@@ -1450,7 +1555,8 @@ impl Tabs {
         match path {
             Some(path) if stays || naming.trouble.is_none() => {
                 naming.busy = true;
-                self.rename(&path, name, window, cx);
+                let field = naming.field.entity_id();
+                self.rename(&path, name, field, window, cx);
             }
             _ => self.end_name(window, cx),
         }
@@ -1459,14 +1565,15 @@ impl Tabs {
     fn renamed(
         &mut self,
         result: Result<PathBuf, Refusal>,
+        field: EntityId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.naming.as_ref().is_some_and(|naming| naming.busy) {
+        let own = self.naming.as_mut();
+        if let Some(naming) = own.filter(|naming| naming.field.entity_id() == field) {
             match &result {
                 Ok(_) => self.end_name(window, cx),
                 Err(refusal) => {
-                    let naming = self.naming.as_mut().expect("a name");
                     naming.trouble = Some(refusal.clone().text());
                     naming.busy = false;
                     let field = naming.field.clone();
@@ -1476,7 +1583,9 @@ impl Tabs {
             return cx.notify();
         }
         let taken = self.home.clone().is_some_and(|home| {
-            home.update(cx, |home, cx| home.project_named(&result, window, cx))
+            home.update(cx, |home, cx| {
+                home.project_named(&result, field, window, cx)
+            })
         });
         if let Err(refusal) = result
             && !taken
@@ -1491,18 +1600,26 @@ impl Tabs {
         }
     }
 
-    fn rename(&mut self, path: &Path, name: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn rename(
+        &mut self,
+        path: &Path,
+        name: String,
+        field: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut tabs = self.open.iter_mut();
         let tab = tabs.find(|tab| same_file(&tab.path, path));
         let editor = tab.as_ref().and_then(|tab| tab.editor.clone());
         if let Some(editor) = editor {
             let known = editor.read(cx);
             if known.file().is_none() {
-                return tab.into_iter().for_each(|tab| tab.due = Some(name.clone()));
+                let due = Some((name, field));
+                return tab.into_iter().for_each(|tab| tab.due.clone_from(&due));
             }
             if !known.stopped() || known.unsaved() {
                 return editor.update(cx, |editor, cx| {
-                    editor.rename_file(name, true, cx);
+                    editor.rename_file(name, Some(field), cx);
                     editor.answer_rename(window, cx);
                 });
             }
@@ -1530,14 +1647,22 @@ impl Tabs {
                     (Err(_), _) => {}
                 }
                 this.moving.retain(|own| *own != former);
-                let awaited = this.awaited.take_if(|own| *own == former);
-                let next = named.as_ref().ok().filter(|_| awaited.is_some()).cloned();
-                this.renamed(named, window, cx);
-                if let Some(path) = next {
-                    this.go_to(&path, window, cx);
-                }
-                if let Some(tab) = this.wanted.take() {
-                    this.show_tab(tab, window, cx);
+                this.renamed(named.clone(), field, window, cx);
+                let mine = match id {
+                    Some(id) => Goal::Tab(id),
+                    None => Goal::File(former),
+                };
+                let wanted = this.wanted.take_if(|wanted| wanted.goal == mine);
+                match (wanted, id, named) {
+                    (Some(Wanted { deed, .. }), Some(id), _) => {
+                        if let Some(at) = this.open.iter().position(|tab| tab.id == id) {
+                            this.reach(at, deed, window, cx);
+                        }
+                    }
+                    (Some(Wanted { deed, .. }), None, Ok(path)) => {
+                        this.go_to(&path, deed, window, cx);
+                    }
+                    _ => {}
                 }
             });
         })
@@ -1563,8 +1688,8 @@ impl Tabs {
             .place(editor)
             .filter(|_| editor.read(cx).file().is_some());
         let due = at.and_then(|at| Some((self.open[at].path.clone(), self.open[at].due.take()?)));
-        if let Some((path, name)) = due {
-            self.rename(&path, name, window, cx);
+        if let Some((path, (name, field))) = due {
+            self.rename(&path, name, field, window, cx);
         }
     }
 

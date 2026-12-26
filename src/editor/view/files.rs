@@ -108,7 +108,7 @@ impl FileBar {
     }
 
     pub(super) fn browsing(&self) -> bool {
-        matches!(self.flow.step, Step::Browsing | Step::Making)
+        matches!(self.flow.step, Step::Browsing | Step::Making(_))
     }
 
     pub(super) fn opening(&self) -> bool {
@@ -132,7 +132,7 @@ impl FileBar {
     }
 
     fn mind(&mut self, cx: &mut Context<Self>) {
-        let waits = self.status.loading || self.flow.step == Step::Making || self.opening();
+        let waits = self.status.loading || self.making() || self.opening();
         if !waits {
             self.wait = None;
             self.long = false;
@@ -156,7 +156,7 @@ impl FileBar {
     }
 
     pub(super) fn making(&self) -> bool {
-        self.flow.step == Step::Making
+        self.flow.making()
     }
 
     pub(super) fn learn(&mut self, status: Status, cx: &mut Context<Self>) {
@@ -294,7 +294,7 @@ impl FileBar {
             Next::Shell(command) => cx.emit(FileEvent::Shell(command)),
             Next::Close => cx.emit(FileEvent::Close),
             Next::Browse => cx.emit(FileEvent::Browse),
-            Next::Make => {
+            Next::Make(order) => {
                 let made = cx.background_spawn(async {
                     let made = home::begin();
                     home::share();
@@ -304,7 +304,7 @@ impl FileBar {
                     let made = made.await.map_err(|error| error.to_string());
                     let _ = this.update_in(cx, |this, window, cx| {
                         let fresh = made.as_ref().ok().cloned();
-                        let next = this.flow.made(made);
+                        let next = this.flow.made(order, made);
                         if let (Next::Nothing, Some(fresh)) = (&next, fresh) {
                             cx.background_spawn(async move { home::sweep(&fresh) })
                                 .detach();
@@ -395,8 +395,8 @@ impl FileBar {
     pub(super) fn state(&self, ink: u32, cx: &Context<Self>) -> Option<Div> {
         let opening = |path: &Path| (format!("Opening {}", names::known(path)), None);
         let (text, sign) = match &self.flow.step {
-            Step::Making | Step::Running(Request::Open(_)) if !self.long => return None,
-            Step::Making => ("Making a project".into(), None),
+            Step::Making(_) | Step::Running(Request::Open(_)) if !self.long => return None,
+            Step::Making(_) => ("Making a project".into(), None),
             Step::Running(Request::Open(path)) => opening(path),
             Step::Running(Request::Rename) => ("Renaming".into(), None),
             Step::Running(_) => ("Saving".into(), None),
@@ -408,7 +408,8 @@ impl FileBar {
             .max_w(px(220.))
             .text_size(px(13.))
             .child(text);
-        let cancel = self.flow.opening().then(|| cross(ink, cx, Self::cancel));
+        let cancels = self.flow.opening() || self.making();
+        let cancel = cancels.then(|| cross(ink, cx, Self::cancel));
         let state = row()
             .min_w_0()
             .flex_none()

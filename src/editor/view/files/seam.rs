@@ -68,7 +68,6 @@ impl Editor {
                 return cx.emit(TabEvent::Fails(text));
             }
             FileEvent::Failed(trouble) => {
-                self.exports = None;
                 cx.emit(TabEvent::Calls);
                 let bar = bar.read(cx);
                 if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
@@ -148,7 +147,6 @@ impl Editor {
         };
         self.remember_file(cx);
         self.answer_rename(window, cx);
-        self.export_now(window, cx);
         self.file_bar
             .update(cx, |bar, cx| bar.update(status, window, cx));
         self.settle_strip(cx);
@@ -193,7 +191,7 @@ impl Editor {
             .outcome
             .take_if(|outcome| matches!(outcome.operation, Operation::Rename(Some(_))));
         let Some(Outcome {
-            operation: Operation::Rename(Some(former)),
+            operation: Operation::Rename(Some((former, field))),
             result,
         }) = outcome
         else {
@@ -203,10 +201,11 @@ impl Editor {
             self.record_title(former, projects::title(project));
         }
         let answer = result.as_ref().map(drop).map_err(Clone::clone);
-        cx.emit(TabEvent::Renamed(result.map_err(|failure| match failure {
+        let result = result.map_err(|failure| match failure {
             Failure::Other(reason) => Refusal::Other(reason),
             Failure::Exists(path) => Refusal::Taken(projects::title(&path)),
-        })));
+        });
+        cx.emit(TabEvent::Renamed(result, field));
         if self.file_bar.read(cx).running() == Some(&Request::Rename) {
             if let Some(status) = self.file_status() {
                 self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
@@ -479,21 +478,21 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn export_soon(&mut self, at: Pos, cx: &mut Context<Self>) {
-        self.exports = Some(at);
-        cx.notify();
+    pub(in crate::editor) fn may_export(&self, cx: &gpui::App) -> bool {
+        let settled = self.worker.ready() && !self.worker.awaits_faces();
+        settled && self.file().is_some() && !self.file_bar.read(cx).busy()
     }
 
-    fn export_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let settled = self.worker.ready() && !self.worker.awaits_faces();
-        if !settled || self.file().is_none() || self.file_bar.read(cx).busy() {
-            return;
-        }
-        if let Some(at) = self.exports.take() {
-            cx.on_next_frame(window, move |this, window, cx| {
-                this.open_exports(at, window, cx)
-            });
-        }
+    pub(in crate::editor) fn begin_exports(
+        &mut self,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.on_next_frame(window, move |this, window, cx| {
+            this.open_exports(at, window, cx)
+        });
+        cx.notify();
     }
 
     pub(in crate::editor) fn open_soon(

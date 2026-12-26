@@ -26,22 +26,22 @@ pub(super) const PATCH: u32 = 0xead9b8;
 const PRESSED: u32 = 0xdfcb9f;
 const TALL: f32 = 34.;
 const BROAD: f32 = 1100.;
-const SLIM: f32 = 640.;
 const WHITE: u32 = 0xffffff;
 const CROSS: f32 = 24.;
 const LETTERS: f32 = 1.6;
 const SHADES: [u32; 2] = [0x7d5512, 0x020c1f];
 const KEY: f32 = 142.;
+const SEARCH: f32 = 220.;
 const MOST: f32 = 220.;
+const FRONT: f32 = 150.;
+const LEAST: f32 = SMALL.width + 2. * INSET;
+const APART: f32 = 10.;
+const EDGE: f32 = 4.;
 
 type Tool = Stateful<gpui::Div>;
 
 pub(super) fn broad(window: &Window) -> bool {
     window.viewport_size().width >= px(BROAD)
-}
-
-fn slim(window: &Window) -> bool {
-    window.viewport_size().width < px(SLIM)
 }
 
 pub(super) fn key(
@@ -87,6 +87,11 @@ impl Editor {
 
 fn small(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     likeness(preview(path), || contents(path), faces, room, 1.)
+}
+
+struct Row {
+    seats: Vec<(usize, [f32; 2])>,
+    most: f32,
 }
 
 struct Label {
@@ -147,56 +152,95 @@ fn cross(ink: u32, paper: u32) -> Div {
 }
 
 impl Tabs {
-    pub(in crate::editor) fn goals(&self, window: &Window, cx: &App) -> Vec<(usize, [f32; 2])> {
-        let slim = slim(window);
+    pub(in crate::editor) fn strip(&self, window: &Window, cx: &App) -> [f32; 2] {
         let edge = margin(window.viewport_size().width.into());
-        let from = edge + KEY + if slim { 12. } else { 22. };
-        let gap = if slim { 8. } else { 10. };
-        let count = self.open.len() as f32;
-        let whole = (self.till(window, cx) - from - gap * (count - 1.)).max(0.);
-        let front = |whole: f32, count: f32| {
-            if slim {
-                whole.min(74.).max((whole - 46. * (count - 1.)).min(190.))
-            } else {
-                (whole - 52. * (count - 1.))
-                    .min(150.)
-                    .max(whole / count)
-                    .min(MOST)
-            }
+        [edge + KEY + 22., self.till(window, cx)]
+    }
+
+    fn named(&self) -> Option<usize> {
+        self.naming.as_ref().map(|naming| naming.id)
+    }
+
+    fn row(&self, [from, till]: [f32; 2]) -> Row {
+        let named = self.named();
+        let named = |tab: &Tab| named == Some(tab.id);
+        let mut count = self.open.len().max(1) as f32;
+        let mut whole = till - from - APART * (count - 1.);
+        if self.open.iter().any(|tab| named(tab) && !self.shows(tab)) {
+            (whole, count) = (whole - MOST, (count - 1.).max(1.));
+        }
+        let front = match self.open.iter().any(|tab| named(tab) && self.shows(tab)) {
+            true => MOST,
+            false => (whole / count).clamp(FRONT, MOST),
         };
-        let most = if slim { 46. } else { MOST };
-        let share = |whole: f32, front: f32, count: f32| {
-            ((whole - front) / (count - 1.).max(1.)).clamp(0., most)
-        };
-        let named = self.naming.as_ref().map(|naming| naming.id);
-        let named = self.open.iter().find(|tab| Some(tab.id) == named);
-        let line = named.map(|tab| (tab.id, whole.min(if slim { 170. } else { MOST })));
-        let (front, other) = match line {
-            Some((_, line)) if named.is_some_and(|tab| self.shows(tab)) => {
-                (line, share(whole, line, count))
-            }
-            Some((_, line)) if count > 1. => {
-                let (whole, count) = (whole - line, count - 1.);
-                let front = front(whole, count);
-                (front, share(whole, front, count))
-            }
-            _ => {
-                let front = front(whole, count);
-                (front, share(whole, front, count))
-            }
-        };
+        let other = ((whole - front) / (count - 1.).max(1.)).clamp(LEAST, MOST);
         let mut left = from;
-        let goals = self.open.iter().map(|tab| {
-            let wide = match line {
-                Some((id, line)) if id == tab.id => line,
-                _ if self.shows(tab) => front,
-                _ => other,
+        let seats = self.open.iter().map(|tab| {
+            let wide = match () {
+                () if named(tab) => MOST,
+                () if self.shows(tab) => front,
+                () => other,
             };
-            let goal = [left, wide];
-            left += wide + gap;
-            (tab.id, goal)
+            let seat = [left, wide];
+            left += wide + APART;
+            (tab.id, seat)
         });
-        goals.collect()
+        let seats = seats.collect();
+        Row {
+            seats,
+            most: (left - APART - till).max(0.),
+        }
+    }
+
+    pub(in crate::editor) fn slots(&self, window: &Window, cx: &App) -> Vec<(usize, [f32; 2])> {
+        let row = self.row(self.strip(window, cx));
+        let by = self.rolled.min(row.most);
+        let seats = row.seats.into_iter();
+        let seats = seats.map(|(id, [left, wide])| (id, [left - by, wide]));
+        seats.collect()
+    }
+
+    pub(in crate::editor) fn goals(&self, window: &Window, cx: &App) -> Vec<(usize, [f32; 2])> {
+        let [from, till] = self.strip(window, cx);
+        let front = self.open.iter().find(|tab| self.shows(tab));
+        let front = front.map(|tab| tab.id);
+        let mut goals = self.slots(window, cx);
+        if let Some((_, [left, wide])) = goals.iter_mut().find(|(id, _)| Some(*id) == front) {
+            *left = left.min(till - *wide).max(from);
+        }
+        goals
+    }
+
+    pub(in crate::editor) fn reveal(&mut self, id: usize, window: &Window, cx: &App) {
+        let [from, till] = self.strip(window, cx);
+        let row = self.row([from, till]);
+        let wide = |id: usize| {
+            let seat = row.seats.iter().find(|(own, _)| *own == id);
+            seat.map(|(_, seat)| *seat)
+        };
+        let Some([left, own]) = wide(id) else { return };
+        let front = self.open.iter().find(|tab| self.shows(tab));
+        let beside = front.filter(|tab| tab.id != id);
+        let beside = beside.and_then(|tab| wide(tab.id));
+        let room = APART + beside.map_or(LEAST, |[_, wide]| wide);
+        let least = left + own + room - till;
+        let rolled = self.rolled.max(least).min(left - room - from);
+        self.rolled = rolled.min(row.most).max(0.);
+    }
+
+    pub(in crate::editor) fn roll(
+        &mut self,
+        e: &ScrollEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        let row = self.row(self.strip(window, cx));
+        let by = e.delta.pixel_delta(px(LEAST + APART));
+        let by = if by.x.abs() > by.y.abs() { by.x } else { by.y };
+        self.rolled = (self.rolled.min(row.most) - f32::from(by)).clamp(0., row.most);
+        self.swift |= e.delta.precise();
+        cx.notify();
     }
 
     fn side(window: &Window, cx: &App) -> f32 {
@@ -269,7 +313,6 @@ impl Tabs {
                 said: said.collect(),
                 patch: None,
                 till: left + wide,
-                below: false,
             },
             face: self.photo(&tab.path, cx),
             short: name.width() > room,
@@ -370,6 +413,47 @@ impl Tabs {
                     this.ask_tab(id, e.position, window, cx);
                 }),
             )
+    }
+
+    fn tabs(&self, window: &Window, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let [from, till] = self.strip(window, cx);
+        let front = self.open.iter().position(|tab| self.shows(tab));
+        let front = front.map(|at| (at, &self.open[at]));
+        let seat = front.and_then(|(_, tab)| self.ways.seat(tab.id));
+        let seat = seat.filter(|_| !front.is_some_and(|(_, tab)| self.lifts(tab)));
+        let before = seat.map_or(till, |[left, _]| left - APART);
+        let after = seat.map_or(from, |[left, wide]| left + wide + APART);
+        let cut = |tab: &Tab, room: [f32; 2], cx: &mut Context<Self>| {
+            let [left, wide] = self.ways.seat(tab.id)?;
+            let [from, till] = [room[0] - EDGE, room[1] + EDGE];
+            let shown = left < till && left + wide > from;
+            let room = div()
+                .absolute()
+                .top_0()
+                .left(px(from))
+                .w(px(till - from))
+                .h(px(BAR))
+                .overflow_x_hidden();
+            shown.then(|| room.child(self.tab(tab, [left, wide], window, cx).ml(px(-from))))
+        };
+        let ghosts = self.ghosts.iter();
+        let mut tabs: Vec<_> = ghosts
+            .filter_map(|tab| cut(tab, [from, till], cx))
+            .map(IntoElement::into_any_element)
+            .collect();
+        for (at, tab) in self.open.iter().enumerate() {
+            let room = match front {
+                Some((front, _)) if at < front => [from, before],
+                Some((front, _)) if at > front => [after, till],
+                Some(_) => continue,
+                None => [from, till],
+            };
+            tabs.extend(cut(tab, room, cx).map(IntoElement::into_any_element));
+        }
+        let front = front.and_then(|(_, tab)| Some((tab, self.ways.seat(tab.id)?)));
+        let front = front.map(|(tab, seat)| self.tab(tab, seat, window, cx));
+        tabs.extend(front.map(IntoElement::into_any_element));
+        tabs
     }
 
     fn naming(naming: &Naming) -> Div {
@@ -540,9 +624,9 @@ impl Tabs {
         let line = || row().absolute().right(px(side)).h(px(BAR)).gap(px(18.));
         let rest = (drum < 1.).then(|| {
             let seat = gallery.filter(|_| home);
-            let seat = seat.and_then(|gallery| gallery.read(cx).seat(slim(window)));
-            let seat = seat.map(|(wide, seat)| {
-                let place = div().relative().flex_none().w(px(wide)).h(px(TALL));
+            let seat = seat.and_then(|gallery| gallery.read(cx).seat());
+            let seat = seat.map(|seat| {
+                let place = div().relative().flex_none().w(px(SEARCH)).h(px(TALL));
                 place.child(measured(seat))
             });
             line()
@@ -552,23 +636,7 @@ impl Tabs {
                 .children(seat)
         });
         let tools = (drum > 0.).then(|| {
-            let ghosts = self
-                .ghosts
-                .iter()
-                .map(|tab| self.tab(tab, self.ways.seat(tab.id).unwrap_or_default(), window, cx));
-            let ghosts: Vec<_> = ghosts.collect();
-            let tabs = self
-                .open
-                .iter()
-                .filter_map(|tab| Some((tab, self.ways.seat(tab.id)?)));
-            let held = |tab: &&(&Tab, [f32; 2])| self.lifts(tab.0);
-            let tabs: Vec<_> = tabs.collect();
-            let last = tabs.iter().find(held);
-            let first = tabs.iter().filter(|tab| !held(tab));
-            let tabs = first
-                .chain(last)
-                .map(|(tab, seat)| self.tab(tab, *seat, window, cx));
-            let tabs: Vec<_> = tabs.collect();
+            let tabs = self.tabs(window, cx);
             let end = (!home).then(|| {
                 let notes = state(self, &self.front, cx).flex_none();
                 line()
@@ -583,7 +651,9 @@ impl Tabs {
                 .right_0()
                 .top(px(BAR * (1. - drum)))
                 .h(px(BAR))
-                .children(ghosts)
+                .on_scroll(cx.listener(|this, e: &ScrollEvent, window, cx| {
+                    this.roll(e, window, cx);
+                }))
                 .children(tabs)
                 .children(end)
         });

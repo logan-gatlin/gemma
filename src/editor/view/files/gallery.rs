@@ -1,6 +1,6 @@
 use super::{
     cover::{Folders, GROUND, NamePlace, Plan, Stack},
-    poster::{Entry, Poster, Sheet, Spot, TIGHT, margin, seated},
+    poster::{Entry, Poster, Sheet, Spot, margin, seated},
     *,
 };
 use crate::editor::{
@@ -17,7 +17,7 @@ use crate::editor::{
     },
     ways::{Ground, Line},
 };
-use gpui::{App, ContentMask, Focusable, SharedString};
+use gpui::{App, ContentMask, EntityId, Focusable, SharedString};
 use gpui_component::input::InputEvent;
 
 const FIRST: Duration = Duration::from_millis(40);
@@ -81,6 +81,26 @@ struct Stir {
     slide: Slide,
 }
 
+struct Stand {
+    from: Bounds<Pixels>,
+    cell: Bounds<Pixels>,
+}
+
+impl Stand {
+    fn scale(&self) -> f32 {
+        self.cell.size.height / self.from.size.height
+    }
+
+    fn own(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let at = |at: Pos| self.cell.origin + (at - self.from.origin) * self.scale();
+        Bounds::from_corners(at(bounds.origin), at(bounds.bottom_right()))
+    }
+
+    fn look(&self, look: &Look) -> Look {
+        look.scaled(self.from.origin, self.cell.origin, self.scale())
+    }
+}
+
 pub(in crate::editor) struct Gallery {
     search: Entity<InputState>,
     query: String,
@@ -108,7 +128,7 @@ pub(in crate::editor) struct Gallery {
     bare: bool,
     swept: Option<PathBuf>,
     thrown: Vec<PathBuf>,
-    trusted: Option<(PathBuf, String)>,
+    trusted: Option<(PathBuf, String, EntityId)>,
     folders: Option<Rc<Folders>>,
     seat: Gap,
     pub(in crate::editor) scene: Scene,
@@ -202,15 +222,13 @@ impl Drawn {
 }
 
 impl Spot {
-    fn look(&self, lit: bool, wide: f32, by: Pos) -> Look {
-        let look = Look {
+    fn look(&self, lit: bool, wide: f32) -> Look {
+        Look {
             picture: self.picture,
             said: self.said.clone(),
             patch: lit.then_some(self.patch),
             till: wide + 400.,
-            below: self.below,
-        };
-        look.moved(by)
+        }
     }
 }
 
@@ -325,11 +343,18 @@ impl Gallery {
 
     pub(in crate::editor::view) fn trust(
         &mut self,
-        name: Option<(PathBuf, String)>,
+        name: (PathBuf, String, EntityId),
         cx: &mut Context<Self>,
     ) {
-        if self.trusted != name {
-            self.trusted = name;
+        if self.trusted.as_ref() != Some(&name) {
+            self.trusted = Some(name);
+            self.sort(cx);
+        }
+    }
+
+    pub(in crate::editor::view) fn forget_name(&mut self, field: EntityId, cx: &mut Context<Self>) {
+        let own = self.trusted.take_if(|(_, _, own)| *own == field);
+        if own.is_some() {
             self.sort(cx);
         }
     }
@@ -352,7 +377,7 @@ impl Gallery {
         let gone: Vec<_> = self.thrown.iter().chain(swept).collect();
         let kept = |project: &&Project| !gone.iter().any(|path| same(project, path));
         let mut wanted: Vec<_> = self.found.iter().filter(kept).cloned().collect();
-        if let Some((project, name)) = &self.trusted
+        if let Some((project, name, _)) = &self.trusted
             && let Some(own) = wanted.iter_mut().find(|own| own.path == *project)
         {
             own.title.clone_from(name);
@@ -361,8 +386,7 @@ impl Gallery {
         wanted.sort_by_key(|project| worked(project).unwrap_or(usize::MAX));
         let mut open = tabs::opened(cx).iter();
         self.bare = self.looked && wanted.is_empty() && open.all(|path| Some(path) == swept);
-        let tight = self.view().width < px(TIGHT);
-        let projects = seated(&self.projects, &wanted, tight);
+        let projects = seated(&self.projects, &wanted);
         if self.projects != projects {
             self.projects = projects;
             self.index();
@@ -522,17 +546,15 @@ impl Gallery {
                 high: self.room(),
                 need: folders.plan.need(),
             };
-            let entry = |at: usize| {
+            let entry = |&at: &usize| {
                 let project = &self.projects[at];
                 Entry {
                     name: Name::of(&project.title, project.origin.as_deref(), window),
                     ratio: self.ratios.get(&project.path).copied().unwrap_or(USUAL),
                 }
             };
-            let entries: Vec<_> = self.shown.iter().map(|&at| entry(at)).collect();
-            let first = (!self.projects.is_empty()).then(|| entry(0));
-            let all = (self.projects.len(), first.as_ref());
-            (self.poster, self.whole) = Poster::new(all, &entries, &sheet, window);
+            let entries: Vec<_> = self.shown.iter().map(entry).collect();
+            (self.poster, self.whole) = Poster::new(self.projects.len(), &entries, &sheet, window);
             let paths = self.shown.iter().map(|&at| self.projects[at].path.clone());
             self.paths = paths.collect();
             let same = self.laid.is_some_and(|(before, ..)| before == view);
@@ -565,6 +587,30 @@ impl Gallery {
         from.map_or(spot.cell, |(from, t)| {
             let from = *from + pos(0., self.scroll.at(now));
             motion::between(from, spot.cell, t)
+        })
+    }
+
+    fn stand(&self, path: &Path, spot: &Spot, now: Instant) -> Stand {
+        Stand {
+            from: spot.cell,
+            cell: self.stirred(path, spot, now) + pos(0., BAR - self.scroll.at(now)),
+        }
+    }
+
+    fn stands(&self, now: Instant) -> impl DoubleEndedIterator<Item = (&PathBuf, &Spot, Stand)> {
+        let scene = &self.scene;
+        let room = Bounds::from_corners(pos(-60., BAR - 60.), pos(f32::MAX, scene.stack.page));
+        let spots = self.paths.iter().zip(&self.poster.spots);
+        let there = spots.filter(|(path, _)| !scene.flown.contains(path));
+        let stands = there.map(move |(path, spot)| {
+            let mut stand = self.stand(path, spot, now);
+            let shift = scene.shifts.get(path).copied().unwrap_or(0.);
+            stand.cell.origin.y += px(scene.sheet + shift);
+            (path, spot, stand)
+        });
+        stands.filter(move |(_, spot, stand)| {
+            let whole = stand.cell.union(&stand.own(spot.patch));
+            room.intersects(&whole)
         })
     }
 
@@ -638,7 +684,7 @@ impl Gallery {
                 f32::from(spot.cell.left()) - pad,
                 f32::from(spot.cell.size.width) + 2. * pad,
             ],
-            look: spot.look(lit, wide, pos(0., level)),
+            look: self.stand(&path, spot, now).look(&spot.look(lit, wide)),
         };
         Some((path, line))
     }
@@ -664,7 +710,6 @@ impl Gallery {
             said: words.collect(),
             patch: None,
             till: 0.,
-            below: false,
         };
         let line = edge - plan.tall * 0.47 + (RISE - FALL) / 2. * plan.word;
         let wide = f32::from(plan.view.width);
@@ -696,14 +741,10 @@ impl Gallery {
         if at.y < px(self.scene.sheet + BAR) || at.y > px(self.scene.stack.page) {
             return None;
         }
-        let at = at - pos(0., self.level() + self.scene.sheet);
-        let mut spots = self.paths.iter().zip(&self.poster.spots);
-        let own = spots.find(|(path, spot)| {
-            let at = at - pos(0., self.scene.shifts.get(*path).copied().unwrap_or(0.));
-            let line = if spot.below { spot.line } else { spot.patch };
-            spot.cell.contains(&at) || line.contains(&at)
+        let own = self.stands(Instant::now()).find(|(_, spot, stand)| {
+            stand.cell.contains(&at) || stand.own(spot.patch).contains(&at)
         });
-        own.map(|(path, _)| Mark::Project(path.clone()))
+        own.map(|(path, ..)| Mark::Project(path.clone()))
     }
 
     fn lit(&self) -> Option<Mark> {
@@ -792,7 +833,8 @@ impl Gallery {
             None => first()?,
         };
         let spot = &self.poster.spots[self.place(&path)?];
-        let corner = spot.picture.origin + pos(24., 24. + self.level());
+        let stand = self.stand(&path, spot, Instant::now());
+        let corner = stand.own(spot.picture).origin + pos(24., 24.);
         Some((path, corner))
     }
 
@@ -834,10 +876,7 @@ impl Gallery {
         let spot = &self.poster.spots[self.place(project)?];
         let (left, line) = (spot.patch.left(), spot.line);
         let spare = (spot.size * 0.15).round();
-        let first = match spot.below {
-            true => line.top(),
-            false => line.bottom() - px(spot.step),
-        };
+        let first = line.bottom() - px(spot.step);
         let wide = line.right() - left + px(14.);
         let corner = point(left, first - px(spare)) + pos(0., self.level());
         Some(NameSeat {
@@ -875,17 +914,12 @@ impl Gallery {
         self.arrange();
     }
 
-    pub(in crate::editor) fn seat(&self, slim: bool) -> Option<(f32, Gap)> {
+    pub(in crate::editor) fn seat(&self) -> Option<Gap> {
         let shown = self.projects.len() > MANY || !self.query.is_empty();
-        let wide = match (slim, self.query.is_empty()) {
-            (false, _) => 220.,
-            (true, true) => 40.,
-            (true, false) => 170.,
-        };
         if !shown {
             self.seat.set(Bounds::default());
         }
-        shown.then(|| (wide, self.seat.clone()))
+        shown.then(|| self.seat.clone())
     }
 
     fn field(&self, live: bool, cx: &Context<Self>) -> gpui::AnyElement {
@@ -926,25 +960,10 @@ impl Gallery {
         let (scene, view) = (&self.scene, self.view());
         let lit = self.lit();
         let stir = self.stir.as_ref().filter(|stir| stir.slide.moving(now));
-        let room = Bounds::from_corners(pos(-60., BAR - 60.), pos(f32::MAX, scene.stack.page));
         let mut drawn = vec![];
-        for (path, spot) in self.paths.iter().zip(&self.poster.spots).rev() {
-            if scene.flown.contains(path) {
-                continue;
-            }
-            let shift = scene.shifts.get(path).copied().unwrap_or(0.);
-            let by = pos(0., self.level() + scene.sheet + shift);
-            let cell = self.stirred(path, spot, now);
-            if !room.intersects(&(cell.union(&spot.patch) + by)) {
-                continue;
-            }
+        for (path, spot, stand) in self.stands(now).rev() {
             let marked = lit == Some(Mark::Project(path.clone()));
-            let mut look = spot.look(marked, view.width.into(), Pos::default());
-            if cell != spot.cell {
-                let scale = cell.size.height / spot.cell.size.height;
-                look = look.scaled(spot.cell.origin, cell.origin, scale);
-            }
-            look = look.moved(by);
+            let mut look = stand.look(&spot.look(marked, view.width.into()));
             let renames = renamed == Some(path);
             if renames {
                 look.said.clear();
@@ -1028,13 +1047,14 @@ impl Gallery {
             return None;
         };
         let spot = &self.poster.spots[self.place(&path)?];
+        let Stand { cell, .. } = self.stand(&path, spot, Instant::now());
         let text = SharedString::from(self.told(&path));
         let area = div()
             .absolute()
-            .left(spot.cell.left())
-            .top(spot.cell.top() + px(self.level()))
-            .w(spot.cell.size.width)
-            .h(spot.cell.size.height);
+            .left(cell.left())
+            .top(cell.top())
+            .w(cell.size.width)
+            .h(cell.size.height);
         let id = format!("project:{}", path.display());
         Some(tipped_after(LINGER, area, id, &text))
     }

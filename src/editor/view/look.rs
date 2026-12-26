@@ -36,7 +36,6 @@ pub(in crate::editor) struct Look {
     pub said: Vec<Said>,
     pub patch: Option<Bounds<Pixels>>,
     pub till: f32,
-    pub below: bool,
 }
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
@@ -110,7 +109,6 @@ impl Look {
                 pos(left + wide - 36., 36.),
             )),
             till: left + wide - if wide < 100. { wide - 46. } else { 32. },
-            below: false,
         }
     }
 
@@ -132,7 +130,6 @@ impl Look {
             picture: Bounds::new(pos(start, middle - SMALL.height * by / 2.), small),
             patch: None,
             till: wide + 400.,
-            below: false,
         }
     }
 
@@ -143,28 +140,17 @@ impl Look {
         };
         let slip = pos(left(side) - left(k), lift * (1. - k));
         let bounds = |a, b| motion::between(a, b, k.clamp(0., 1.)) + slip;
-        let foot = |look: &Self| f32::from(look.picture.bottom());
         let said = self.said.iter().zip(&other.said).map(|(a, b)| {
             let size = mix(a.2, b.2, k);
             let [from, to] = [a, b].map(|said| said.1.map(f32::from));
-            let y = if self.below {
-                let hangs = mix(
-                    (from.y - foot(self)) * size / a.2,
-                    to.y - foot(other),
-                    k.powi(4),
-                );
-                mix(foot(self), foot(other), k) + hangs
-            } else {
-                mix(from.y, to.y, k)
-            };
-            (a.0.clone(), pos(mix(from.x, to.x, k), y) + slip, size)
+            let at = pos(mix(from.x, to.x, k), mix(from.y, to.y, k));
+            (a.0.clone(), at + slip, size)
         });
         Self {
             said: said.collect(),
             picture: bounds(self.picture, other.picture),
             patch: self.patch.zip(other.patch).map(|(a, b)| bounds(a, b)),
             till: mix(self.till, other.till, k) + f32::from(slip.x),
-            below: false,
         }
     }
 
@@ -177,7 +163,6 @@ impl Look {
             picture: self.picture + by,
             patch: self.patch.map(|patch| patch + by),
             till: self.till + f32::from(by.x),
-            below: self.below,
         }
     }
 
@@ -194,7 +179,6 @@ impl Look {
             picture: bounds(self.picture),
             patch: self.patch.map(bounds),
             till: self.till,
-            below: self.below,
         }
     }
 

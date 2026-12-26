@@ -4,7 +4,7 @@ use super::{
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{Context, Window};
+use gpui::{Context, EntityId, Window};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,7 +12,7 @@ pub(super) enum Operation {
     Open(PathBuf),
     Save,
     SaveAs(PathBuf),
-    Rename(Option<String>),
+    Rename(Option<(String, EntityId)>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +72,12 @@ impl Files {
         begun
     }
 
-    pub fn rename(&mut self, worker: &Worker, name: String, from: Option<String>) -> bool {
+    pub fn rename(
+        &mut self,
+        worker: &Worker,
+        name: String,
+        from: Option<(String, EntityId)>,
+    ) -> bool {
         let begun = self.begin(worker, Operation::Rename(from));
         if begun {
             self.step = Step::Rename(name, None);
@@ -84,6 +89,15 @@ impl Files {
         let done = self.outcome.as_ref().map(|outcome| &outcome.operation);
         let mut both = self.running.iter().chain(done);
         both.any(|operation| matches!(operation, Operation::Rename(_)))
+    }
+
+    pub fn named_in(&self) -> Option<EntityId> {
+        let done = self.outcome.as_ref().map(|outcome| &outcome.operation);
+        let mut both = self.running.iter().chain(done);
+        both.find_map(|operation| match operation {
+            Operation::Rename(Some((_, field))) => Some(*field),
+            _ => None,
+        })
     }
 
     pub fn cancel(&mut self) {
@@ -222,8 +236,13 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn rename_file(&mut self, name: String, step: bool, cx: &mut Context<Self>) {
-        let from = self.file().filter(|_| step).map(projects::title);
+    pub(super) fn rename_file(
+        &mut self,
+        name: String,
+        field: Option<EntityId>,
+        cx: &mut Context<Self>,
+    ) {
+        let from = self.file().map(projects::title).zip(field);
         if self.files.rename(&self.worker, name, from) {
             self.worker.holds = true;
             self.advance_files(cx);

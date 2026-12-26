@@ -38,7 +38,8 @@ impl Editor {
             Thing::Saved(saved) => list.push(place.able(self.kinds().trouble(saved).is_none())),
             Thing::Project(project) => {
                 list.push(Choice::new(Item::Copy(project.clone()), "Duplicate"));
-                list.push(Choice::new(Item::Export(project.clone()), "Export"));
+                let export = Choice::new(Item::Export(project.clone()), "Export");
+                list.push(export.able(asked.ships));
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);

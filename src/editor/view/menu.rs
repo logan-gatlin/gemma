@@ -112,6 +112,7 @@ pub(super) struct Asked {
     pub owned: bool,
     pub renames: bool,
     pub removes: bool,
+    pub ships: bool,
 }
 
 impl Choices {
@@ -731,6 +732,9 @@ impl Editor {
                     Thing::Project(path) => (tabs::may_rename(path, cx), self.may_remove(path, cx)),
                     _ => (true, true),
                 };
+                if let Thing::Project(path) = thing {
+                    asked.ships = tabs::ships(path, cx);
+                }
             }
             _ => {}
         }

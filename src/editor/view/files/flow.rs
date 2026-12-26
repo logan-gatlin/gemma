@@ -210,7 +210,7 @@ pub enum Step {
     #[default]
     Rest,
     Browsing,
-    Making,
+    Making(u64),
     Choosing(Errand),
     Asking(Question, Way),
     Running(Request),
@@ -246,7 +246,7 @@ pub const SAVE_AS: &[Command] = &[Command::SaveAs];
 pub enum Next {
     Nothing,
     Browse,
-    Make,
+    Make(u64),
     Choose(Errand),
     Send(Request),
     Written,
@@ -264,11 +264,16 @@ pub struct Flow {
     errand: Option<Errand>,
     pub film: Option<String>,
     pub homeless: bool,
+    orders: u64,
 }
 
 impl Flow {
     pub fn busy(&self) -> bool {
-        matches!(self.step, Step::Making | Step::Running(_))
+        matches!(self.step, Step::Making(_) | Step::Running(_))
+    }
+
+    pub fn making(&self) -> bool {
+        matches!(self.step, Step::Making(_))
     }
 
     pub fn opening(&self) -> bool {
@@ -323,7 +328,7 @@ impl Flow {
         if shell {
             return Next::Shell(command);
         }
-        if self.step == Step::Making && command == Command::Open {
+        if self.making() && command == Command::Open {
             self.step = self.home();
         }
         let saves = matches!(command, Command::Save | Command::SaveAs | Command::Export);
@@ -346,8 +351,8 @@ impl Flow {
         Next::Choose(errand)
     }
 
-    pub fn made(&mut self, made: Result<PathBuf, String>) -> Next {
-        if self.step != Step::Making {
+    pub fn made(&mut self, order: u64, made: Result<PathBuf, String>) -> Next {
+        if self.step != Step::Making(order) {
             return Next::Nothing;
         }
         match made {
@@ -371,8 +376,9 @@ impl Flow {
         match command {
             Command::Save => self.send(Request::Save),
             Command::New => {
-                self.step = Step::Making;
-                Next::Make
+                self.orders += 1;
+                self.step = Step::Making(self.orders);
+                Next::Make(self.orders)
             }
             Command::Open => {
                 self.step = Step::Browsing;
@@ -413,7 +419,7 @@ impl Flow {
     pub fn picked(&mut self, path: PathBuf) -> Next {
         let replace = false;
         let request = match self.step {
-            Step::Browsing | Step::Making | Step::Choosing(Errand::Open) => Request::Open(path),
+            Step::Browsing | Step::Making(_) | Step::Choosing(Errand::Open) => Request::Open(path),
             Step::Choosing(Errand::Save) => Request::SaveAs { path, replace },
             Step::Choosing(errand) if errand.exports() => Request::Export {
                 path: errand.finish(path),
@@ -701,23 +707,32 @@ mod tests {
         let new = || PathBuf::from("/w/Untitled/workspace.json");
         let mut flow = home();
         flow.begin(Command::Open);
-        assert_eq!(flow.begin(Command::New), Next::Make);
+        assert_eq!(flow.begin(Command::New), Next::Make(1));
         assert_eq!(flow.begin(Command::New), Next::Nothing);
-        assert_eq!(flow.made(Ok(new())), open("/w/Untitled/workspace.json"));
+        assert_eq!(flow.made(1, Ok(new())), open("/w/Untitled/workspace.json"));
         assert_eq!(flow.step, Step::Browsing);
 
         flow.begin(Command::New);
-        let Next::Failed(trouble) = flow.made(Err("Disk full".into())) else {
+        let Next::Failed(trouble) = flow.made(2, Err("Disk full".into())) else {
             panic!("{:?}", flow.step)
         };
         assert_eq!(flow.step, Step::Browsing);
         assert_eq!(trouble.ways, [Command::New]);
-        flow.begin(Command::Open);
-        assert_eq!(flow.begin(Command::New), Next::Make);
-        assert_eq!(flow.made(Ok(new())), open("/w/Untitled/workspace.json"));
         flow.begin(Command::New);
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
-        assert_eq!(flow.made(Ok(new())), Next::Nothing);
+        assert_eq!(flow.made(3, Ok(new())), Next::Nothing);
+    }
+
+    #[test]
+    fn a_new_project_that_was_given_up_does_not_answer_for_the_next() {
+        let new = || PathBuf::from("/w/Untitled/workspace.json");
+        let mut flow = home();
+        flow.begin(Command::New);
+        flow.cancel();
+        assert_eq!(flow.begin(Command::New), Next::Make(2));
+        assert_eq!(flow.made(1, Err("Disk full".into())), Next::Nothing);
+        assert_eq!(flow.made(1, Ok(new())), Next::Nothing);
+        assert_eq!(flow.made(2, Ok(new())), open("/w/Untitled/workspace.json"));
     }
 
     #[test]
@@ -817,7 +832,7 @@ mod tests {
                 }
                 Next::Nothing
                 | Next::Browse
-                | Next::Make
+                | Next::Make(_)
                 | Next::Shell(_)
                 | Next::Send(_)
                 | Next::Choose(_)

@@ -354,7 +354,7 @@ impl Editor {
             && let Goal::Rename(Thing::Project(project)) = &naming.goal
             && let (Some(gallery), Ok(name)) = (&self.gallery, title(&naming.tried))
         {
-            let promise = Some((project.clone(), name));
+            let promise = (project.clone(), name, naming.field.entity_id());
             gallery.update(cx, |gallery, cx| gallery.trust(promise, cx));
         }
     }
@@ -504,8 +504,10 @@ impl Editor {
                     if name == projects::title(project) {
                         self.shut_popup(window, cx);
                     } else {
-                        self.await_name(window, cx);
-                        cx.emit(TabEvent::Renames(project.clone(), name));
+                        let project = project.clone();
+                        if let Some(field) = self.await_name(window, cx) {
+                            cx.emit(TabEvent::Renames(project, name, field));
+                        }
                     }
                     return Ok(None);
                 }
@@ -613,23 +615,21 @@ impl Editor {
     pub(in crate::editor) fn project_named(
         &mut self,
         result: &Result<PathBuf, Refusal>,
+        field: EntityId,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if let Some(gallery) = &self.gallery {
-            gallery.update(cx, |gallery, cx| gallery.trust(None, cx));
+            gallery.update(cx, |gallery, cx| gallery.forget_name(field, cx));
         }
-        let naming = self.naming();
-        let waits = naming.is_some_and(|naming| {
-            naming.waits && matches!(naming.goal, Goal::Rename(Thing::Project(_)))
-        });
-        if waits {
+        let here = self.names_in(field);
+        if here {
             let done = result.as_ref().map(|_| Made::Name).map_err(Clone::clone);
             self.named(done, String::new(), true, None, window, cx);
         } else {
             self.look_again(cx);
         }
-        waits
+        here
     }
 
     fn named(

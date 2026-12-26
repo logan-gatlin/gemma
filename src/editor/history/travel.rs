@@ -148,7 +148,7 @@ impl Editor {
                     return self.refuse(refusal);
                 }
                 if self.file().map(projects::title) == Some(from) {
-                    return self.rename_file(to, false, cx);
+                    return self.rename_file(to, None, cx);
                 }
                 continue;
             }
