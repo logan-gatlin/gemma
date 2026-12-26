@@ -80,7 +80,7 @@ test:
           if (!await Bun.file(file.replace("package.json", `node_modules/${name}/package.json`)).exists()) missing.add(name);
       }
       if (missing.size) console.error(`Packages are missing here: ${[...missing].join(", ")}. Run "bun install --frozen-lockfile".`), process.exit(1);'
-    if find libraries/core libraries/basics libraries/data libraries/graphics libraries/math libraries/scene libraries/signals ui -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
+    if find libraries ui -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check

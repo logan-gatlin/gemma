@@ -115,6 +115,7 @@ export interface Points<T = unknown> {
 }
 export interface Sound { readonly sound: string; readonly voice: string }
 
+type One = Sound | readonly Sound[];
 type Sounds = Sound | null | readonly (Sound | null)[];
 type Level = number | null;
 export interface SoundOptions {
@@ -124,18 +125,18 @@ export interface SoundOptions {
   input: { readonly device: string };
   mix: { readonly from: Sounds; readonly levels?: readonly Level[] };
   product: { readonly from: Sounds };
-  filter: { readonly from: Sounds; readonly pass: "low" | "high" | "band" | "notch"; readonly frequency: Level; readonly resonance: Level };
-  echo: { readonly from: Sounds; readonly time: Level; readonly feedback: Level };
-  room: { readonly from: Sounds; readonly size: Level; readonly duration: Level };
-  pan: { readonly from: Sounds; readonly position: Level };
+  filter: { readonly from: One; readonly pass: "low" | "high" | "band" | "notch"; readonly frequency: Level; readonly resonance: Level };
+  echo: { readonly from: One; readonly time: Level; readonly feedback: Level };
+  room: { readonly from: One; readonly size: Level; readonly duration: Level };
+  pan: { readonly from: One; readonly position: Level };
 }
-type Planned<O> = { readonly [K in keyof O]: K extends "from" ? readonly (Plan | null)[] : O[K] };
-export type Plan = { [K in keyof SoundOptions]: { readonly kind: K; readonly key?: unknown } & Planned<SoundOptions[K]> }[keyof SoundOptions];
+type Planned<O> = { readonly [K in keyof O]-?: K extends "from" ? readonly Plan[] : K extends "loop" ? boolean | null : O[K] };
+export type Plan = { [K in keyof SoundOptions]: { readonly kind: K } & Planned<SoundOptions[K]> & (K extends "clip" ? { readonly seconds: number | null } : unknown) }[keyof SoundOptions];
 
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
 export interface Media {
   createTexture<F extends Format = "rgba8">(size: Size & { readonly format?: F }, samples: Samples[F] | Numbers | (() => Samples[F]), preview?: (picture: Picture) => Picture): Picture;
-  createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: unknown }): Sound;
+  createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: string }): Sound;
   describeSound(sound: Sound): Plan;
   createMesh(attributes: Table<Kind>, columns: Table<Numbers | Float32Array>, vertices?: number, options?: { readonly faces?: readonly Patch[]; readonly box?: Bounds; readonly closed?: boolean }): Mesh;
   createPoints<F extends Table<Kind>>(attributes: F, columns: { readonly [K in keyof F]: Numbers | Float32Array | Float64Array | readonly string[] | readonly boolean[] }, length?: number, options?: { readonly box?: Bounds }): Points<Fields<F>>;
@@ -188,7 +189,7 @@ export type Wave = "transmits" | "receives";
 type Settings<C, V, W extends Wave> = { readonly [K in W]: string | null } & { readonly [K in keyof C]: K extends keyof V ? V[K] extends Kind<infer T> ? T : Frozen<C[K]> : Frozen<C[K]> };
 export type Config<C, V, I, W extends Wave = never> = Flat<Settings<C, V, W> & Held<I>>;
 
-export interface Types { readonly state?: unknown; readonly report?: unknown; readonly arrived?: unknown; readonly data?: Table<unknown> }
+export interface Types { readonly state?: unknown; readonly report?: unknown; readonly data?: Table<unknown> }
 type Typed<T, K extends keyof Types> = K extends keyof T ? T[K] : unknown;
 
 interface Facts<C, I> {
@@ -198,10 +199,10 @@ interface Facts<C, I> {
   readonly connected: readonly Name<I>[];
 }
 
-interface Always<C, I, T> extends Facts<C, I> {
+interface Always<C, I, O, T> extends Facts<C, I> {
   readonly inputs: Values<I>;
   readonly exporting: boolean;
-  readonly arrived: Typed<T, "arrived"> | null;
+  readonly arrived: Made<O>;
   readonly signal: AbortSignal;
   readonly again: boolean;
   forward<K extends Name<I>>(input: K): K extends keyof I ? Given<I[K]> | null : unknown;
@@ -209,6 +210,7 @@ interface Always<C, I, T> extends Facts<C, I> {
   column(input: Name<I>, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: Name<I>, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: Name<I>, field: string, type?: "number" | "string" | "boolean" | "any"): readonly unknown[] | null;
+  listen(sound: Sound): Heard;
   listen(sound: Sound | null): Heard | null;
   realTime(): number;
   openSound(path: string): SoundFile | null;
@@ -311,12 +313,12 @@ interface Display<C, I, O, T, L> extends Face<C, Ports<I>> {
 }
 
 interface Sample<I> { readonly inputs: Values<I>; readonly time: number; readonly sequence: number }
-export interface Connection<C = unknown, O = {}, T = {}> {
+export interface Connection<C = unknown, O = {}> {
   readonly id: string;
   readonly config: C;
   readonly signal: AbortSignal;
-  emit(values: ("arrived" extends keyof T ? T["arrived"] : Partial<Made<O>>) | null): void;
-  watch(control: string, callback: (value: unknown, outputs: Results<O>) => void): () => void;
+  emit(values: Made<O>): void;
+  watch<V>(control: string, callback: (value: V, outputs: Results<O>) => void): () => void;
   complain(words: string | null): void;
   sent(): void;
 }
@@ -357,9 +359,9 @@ export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Dri
   readonly inFilm?: true | ((facts: { readonly config: Config<C, V, I, W> }) => boolean);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
   settingsFor?(given: { readonly value: unknown }): Partial<Config<C, V, I, W>> | null;
-  execute?(context: Always<Config<C, V, I, W>, I, T>
+  execute?(context: Always<Config<C, V, I, W>, I, O, T>
     & If<Remembers, Remembering<Config<C, V, I, W>, I, O, T>> & If<Ticks, Ticking> & If<Plays, Playing> & If<Drives, Driving> & If<Saves, Saving> & (Ahead extends string ? Recording : unknown)): Async<Only<R, keyof O>>;
-  connect?(context: Connection<Config<C, V, I, W>, O, T>): Async<void | ((sample: Sample<I>) => Async<void>)>;
+  connect?(context: Connection<Config<C, V, I, W>, O>): Async<void | ((sample: Sample<I>) => Async<void>)>;
   preview?(context: Facts<Config<C, V, I, W>, I> & { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly report: Typed<T, "report"> | null }): L;
   readonly actions?: { readonly [K in keyof A]: (event: Action<Config<C, V, I, W>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<C, V, I, W>> };
   readonly display?: readonly Part[] | ((context: Display<Config<C, V, I, W>, I, O, T, L>) => readonly Part[]);

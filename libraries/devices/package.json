@@ -19,20 +19,20 @@
       "Send": ["control-out", "lights", "notes-out", "osc-out"]
     },
     "nodes": {
-      "control": "./control.js",
-      "control-out": "./control-out.js",
-      "lights": "./lights.js",
-      "notes": "./notes.js",
-      "notes-out": "./notes-out.js",
-      "osc": "./osc.js",
-      "osc-out": "./osc-out.js",
-      "page-area": "./page-area.js",
-      "page-out": "./page-out.js",
-      "page-value": "./page-value.js",
-      "pointer": "./pointer.js",
-      "preferences": "./preferences.js",
-      "scroll": "./scroll.js",
-      "serial": "./serial.js"
+      "control": "./control.ts",
+      "control-out": "./control-out.ts",
+      "lights": "./lights.ts",
+      "notes": "./notes.ts",
+      "notes-out": "./notes-out.ts",
+      "osc": "./osc.ts",
+      "osc-out": "./osc-out.ts",
+      "page-area": "./page-area.ts",
+      "page-out": "./page-out.ts",
+      "page-value": "./page-value.ts",
+      "pointer": "./pointer.ts",
+      "preferences": "./preferences.ts",
+      "scroll": "./scroll.ts",
+      "serial": "./serial.ts"
     }
   }
 }

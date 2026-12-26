@@ -20,21 +20,21 @@
       "Vary": ["falloff", "noise", "stagger"]
     },
     "nodes": {
-      "clock": "./clock.js",
-      "progress": "./progress.js",
-      "curve": "./curve.js",
-      "oscillator": "./oscillator.js",
-      "tempo": "./tempo.js",
-      "alarm": "./alarm.js",
-      "stagger": "./stagger.js",
-      "falloff": "./falloff.js",
-      "smooth": "./smooth.js",
-      "spring": "./spring.js",
-      "envelope": "./envelope.js",
-      "accumulate": "./accumulate.js",
-      "noise": "./noise.js",
-      "history": "./history.js",
-      "tape": "./tape.js"
+      "clock": "./clock.ts",
+      "progress": "./progress.ts",
+      "curve": "./curve.ts",
+      "oscillator": "./oscillator.ts",
+      "tempo": "./tempo.ts",
+      "alarm": "./alarm.ts",
+      "stagger": "./stagger.ts",
+      "falloff": "./falloff.ts",
+      "smooth": "./smooth.ts",
+      "spring": "./spring.ts",
+      "envelope": "./envelope.ts",
+      "accumulate": "./accumulate.ts",
+      "noise": "./noise.ts",
+      "history": "./history.ts",
+      "tape": "./tape.ts"
     }
   }
 }

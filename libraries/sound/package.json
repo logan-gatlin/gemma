@@ -19,19 +19,19 @@
       "Change": ["echo", "pan", "room", "sound-filter", "sound-mix"]
     },
     "nodes": {
-      "sound": "./sound.js",
-      "sound-input": "./sound-input.js",
-      "strike": "./strike.js",
-      "speaker": "./speaker.js",
-      "tone": "./tone.js",
-      "sound-filter": "./sound-filter.js",
-      "echo": "./echo.js",
-      "room": "./room.js",
-      "sound-mix": "./sound-mix.js",
-      "pan": "./pan.js",
-      "sound-level": "./sound-level.js",
-      "spectrum": "./spectrum.js",
-      "waveform": "./waveform.js"
+      "sound": "./sound.ts",
+      "sound-input": "./sound-input.ts",
+      "strike": "./strike.ts",
+      "speaker": "./speaker.ts",
+      "tone": "./tone.ts",
+      "sound-filter": "./sound-filter.ts",
+      "echo": "./echo.ts",
+      "room": "./room.ts",
+      "sound-mix": "./sound-mix.ts",
+      "pan": "./pan.ts",
+      "sound-level": "./sound-level.ts",
+      "spectrum": "./spectrum.ts",
+      "waveform": "./waveform.ts"
     }
   }
 }
