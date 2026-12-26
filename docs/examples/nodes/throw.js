@@ -28,7 +28,7 @@ export default {
     speed: input(number({ span: [0, 22], unit: "m/s" }), 20, "How fast it flies off."),
   },
   outputs: { distance: output(number(), "How far it comes down again, in meters.") },
-  execute({ inputs: { angle, speed } }) {
+  execute({ angle, speed }) {
     if (angle === null || speed === null) return null;
     const turn = (angle * Math.PI) / 180;
     return { distance: (speed ** 2 * Math.sin(2 * turn)) / gravity };

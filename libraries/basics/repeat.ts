@@ -1,4 +1,4 @@
-import { any, array, gp, input, instruments, node, number, output, ui, withGaps, type Good, type Kind, typeOf } from "@gemma/core";
+import { any, array, gp, input, instruments, node, number, output, ui, type Good, type Kind, typeOf } from "@gemma/core";
 import { atMost, clamp, itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { example } from "./lists.ts";
 
@@ -65,7 +65,7 @@ export default node({
   outputs: ({ count }) => ({
     repeated: output(array(itemOf(typeOf("list")), typeOf("count") ? undefined : outputLength(lengthOf(typeOf("list")), countOf(count))), "The list with every item repeated."),
   }),
-  execute({ inputs: { list, count: given } }) {
+  execute({ list, count: given }) {
     if (list === null || given === null) return null;
     const copies = countOf(given);
     if (copies === 1) return { repeated: list };
@@ -73,7 +73,7 @@ export default node({
     const repeated = new Array(list.length * copies);
     for (let i = 0; i < list.length; ++i)
       repeated.fill(list[i], i * copies, (i + 1) * copies);
-    return { repeated: withGaps(repeated) };
+    return { repeated };
   },
   display(context) {
     const { ports } = context, preview = !ports.list.connected;

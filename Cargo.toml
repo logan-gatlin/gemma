@@ -1,5 +1,5 @@
 [workspace]
-members = ["film", "film/length", "live", "shared", "sound", "start", "tests/measure", "website/engine"]
+members = ["film", "film/length", "live", "release", "shared", "sound", "start", "tests/measure", "website/engine"]
 default-members = [".", "film", "film/length", "live", "shared", "sound", "start", "tests/measure"]
 exclude = ["forks"]
 
@@ -34,6 +34,7 @@ lyon_geom = "1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 memmap2 = "0.9"
 midir = "0.11.2"
+naga = { version = "31", features = ["glsl-out", "wgsl-in"] }
 pollster = "1"
 regex = "1"
 resvg = { version = "0.51", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }

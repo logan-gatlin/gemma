@@ -180,5 +180,5 @@ export function surfacePoints(handle: Mesh) {
 export function stepsOf(n: number): number;
 export function stepsOf(n: number | null): number | null;
 export function stepsOf(n: number | null) {
-  return n === null ? null : Math.max(1, Math.min(32, Math.round(n)));
+  return n === null ? null : Math.max(1, Math.min(32, Math.floor(n)));
 }

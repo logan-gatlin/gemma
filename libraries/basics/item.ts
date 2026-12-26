@@ -37,7 +37,7 @@ export default node({
     index: input(number({ step: 1 }), 0, "Which item to take, counted from 0."),
   },
   outputs: () => ({ item: output(itemOf(typeOf("list")), "The item at that index.") }),
-  execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
+  execute: ({ list, index }) => ({ item: at(list, index) }),
   actions: {
     roll({ start, connected, data: { pitch }, dx }) {
       const list = connected.includes("list") ? start.list : example;

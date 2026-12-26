@@ -17,9 +17,9 @@ export default node({
     tolerance: input(number({ min: 0.02, max: 1, unit: "%" }), 0.1, "How different two pixels may be and still mix, from 0 to 1."),
   },
   outputs: { image: output(texture(), "The smoothed picture.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, radius, tolerance } = inputs;
+  execute(given) {
+    if (!filled(given)) return null;
+    const { image, radius, tolerance } = given;
     return { image: surface(image, radius, tolerance) };
   },
   actions: { pull },

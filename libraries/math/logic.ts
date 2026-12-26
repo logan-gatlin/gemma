@@ -60,7 +60,7 @@ export default node({
     ...op !== "NOT" && { b: input(boolean(), null, "The second signal.") },
   }),
   outputs: { result: output(boolean(), "Whether the rule holds for the signals.") },
-  execute({ inputs: { a, b }, config: { op } }) {
+  execute({ a, b, op }) {
     if (a === null || b === null) return null;
     return { result: { AND: a && !!b, OR: a || !!b, XOR: a !== b, NOT: !a }[op] };
   },

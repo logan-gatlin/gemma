@@ -22,11 +22,10 @@ export default node({
   accent: "#61e3c2",
   name: "Previous", description: "The value from before the last change",
   tags: ["last", "before", "earlier", "old", "past", "history", "delta", "memory", "change", "difference", "moment ago"],
-  remembers: true,
   inputs: { value: input(union(any(), array(any())), null, "The value to watch.") },
   outputs: () => ({ previous: output(typeOf("value"), "What the value was before its last change.") }),
-  execute({ previous, changed }) {
-    return { previous: (changed("value") ? previous?.inputs.value : previous?.outputs.previous) ?? null };
+  execute({ value }, { value: before = null }) {
+    if (value !== before) return { previous: before };
   },
   display: context => [instruments.mount(ui.fixed(width, height, film(context)), { value: y }, { previous: y })],
 });

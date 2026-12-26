@@ -97,8 +97,8 @@ fn async_writes_stay_in_order() {
         .register_at(
             "reader",
             r#"
-        export default {everyTick:true,outputs:{n:number()},
-            execute:({tick})=>({n:tick ? Math.min(3,tick) : null})};
+        export default {outputs:{n:number()},
+            execute:()=>({n:performance.now() ? Math.min(3,performance.now()) : null})};
     "#,
             None,
         )
@@ -108,7 +108,7 @@ fn async_writes_stay_in_order() {
             "combine",
             r#"
         export default {inputs: { a:number(), b:number() },outputs:{total:number()},
-            execute:({inputs:{a,b}})=>({total:a===null||b===null?null:a+2*b})};
+            execute:({ a, b })=>({total:a===null||b===null?null:a+2*b})};
     "#,
             None,
         )
@@ -347,6 +347,7 @@ fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
             "knob",
             r#"
         import {appendFileSync} from "node:fs";
+        import {arrived} from "@gemma/core/internal.ts";
         export default {settings: { control: setting(string(), "Knob"), level: setting(number(), 0.25) },outputs:{n:number(),on:boolean()},
             connect({config,watch,emit}) {
                 appendFileSync("log",config.control + " ");
@@ -355,7 +356,7 @@ fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
                     emit({n,on:n > 0.5});
                 });
             },
-            execute:({config,arrived}) => arrived ?? {n:config.level,on:false},
+            execute:({level}) => arrived() ?? {n:level,on:false},
         };
     "#,
             None,
@@ -503,7 +504,7 @@ fn an_export_refuses_only_the_live_input_it_needs() {
         ),
         (
             "dial",
-            "{settings: { device: setting(string(), ''), n: setting(number(), 3) },outputs:{n:number()},connect() {},inFilm:true,execute:({config:{n},arrived})=>arrived??{n}}",
+            "{settings: { device: setting(string(), ''), n: setting(number(), 3) },outputs:{n:number()},connect() {},inFilm:true,execute:({n})=>arrived()??{n}}",
         ),
         (
             "ear",
@@ -511,14 +512,16 @@ fn an_export_refuses_only_the_live_input_it_needs() {
         ),
         (
             "speaker",
-            "{inputs: { s:sound() },speaker:true,execute({inputs:{s},play}) { play(s); return {}; }}",
+            "{inputs: { s:sound() },speaker:true,execute({s}) { play(s); return {}; }}",
         ),
         (
             "face",
-            "{inputs: { n:input(number(),0) },outputs:{n:number()},execute:({inputs})=>inputs}",
+            "{inputs: { n:input(number(),0) },outputs:{n:number()},execute:(given)=>given}",
         ),
     ] {
-        let source = format!("export default {source}");
+        let source = format!(
+            "import {{ arrived, play }} from '@gemma/core/internal.ts'; export default {source}"
+        );
         engine.register_at(kind, &source, None).unwrap();
     }
     for (source, device, sound, told) in [
@@ -545,7 +548,7 @@ fn an_export_refuses_only_the_live_input_it_needs() {
             node: "face".into(),
             port: "n".into(),
         };
-        let made = film.export_only(&from, sound, &shown);
+        let made = film.export_only(&from, sound, &shown, 60);
         let made = made.and_then(|()| film.run());
         let made = made.map(|made| made["face"]["n"].as_f64().unwrap());
         match (made, told) {

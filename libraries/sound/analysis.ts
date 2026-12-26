@@ -1,5 +1,5 @@
-import { instruments, type Heard, type Tools } from "@gemma/core";
-import { clamp, memo } from "@gemma/core/internal.ts";
+import { instruments, type Tools } from "@gemma/core";
+import { clamp, memo, type Heard } from "@gemma/core/internal.ts";
 
 const { PI, cos, floor, log10, max, min, sin, sqrt } = Math;
 const size = 4096, half = size / 2, quarter = size / 4, rise = 3584;

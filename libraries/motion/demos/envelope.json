@@ -14,7 +14,7 @@
     "history": {
       "kind": "history",
       "inputs": { "value": "envelope.value" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "envelope": {
       "kind": "envelope",
@@ -37,7 +37,7 @@
     "history-2": {
       "kind": "history",
       "inputs": { "value": "switch.selected" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "switch": {
       "kind": "@gemma/signals#switch",

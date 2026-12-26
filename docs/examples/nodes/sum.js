@@ -5,8 +5,8 @@ export default {
   description: "Add as many numbers as you like",
   inputs: { term: i => input(i ? optional(number()) : number(), null, "A number to add.") },
   outputs: { sum: output(number(), "All numbers together.") },
-  execute({ inputs: { term } }) {
-    const given = term.filter(one => one !== undefined);
+  execute({ term }) {
+    const given = Object.values(term).filter(one => one !== undefined);
     if (!given.length || given.includes(null)) return null;
     return { sum: given.reduce((sum, one) => sum + one) };
   },

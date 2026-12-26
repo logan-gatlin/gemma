@@ -120,7 +120,7 @@ function withoutNotes(code: string) {
 
 function optionsOf(type: string, { limits, unit }: Told): Entry["options"] {
   const span = limits && limits[1] > limits[0] ? limits : null, percent = unit === "%", single = !types[type].parts;
-  const steps: Limits = type === "i32" ? { format: "integer", step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
+  const steps: Limits = type === "i32" ? { step: 1 } : percent ? {} : span ? { step: gp.roundUp((span[1] - span[0]) / 200) }
     : type === "f32" ? { step: 0.01 } : {};
   return { ...(limits && { min: limits[0], max: limits[1] }), ...(percent ? { format: "percentage" } : unit && { unit }), ...steps, ...(single && span && { span }) };
 }

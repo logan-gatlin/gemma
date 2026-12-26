@@ -1,10 +1,12 @@
 import type { Fields, Format, Kind, Mesh, Picture, Points, Samples, Size, Table } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
 import { corner } from "./corner.ts";
+import { foresee } from "./foresee.ts";
 import type { Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
 import type { Place } from "./shared.ts";
+import { BUILDS, DONE, HELD, KIND, LOST, OWN, ROOM, SHARED, SIDE, signalled, WAITS } from "./signals.ts";
 
 type Unseen = "depth32f" | "rgba8n";
 export interface Inner { readonly texture: Size & { readonly format: Unseen; readonly layers?: number } }
@@ -15,7 +17,7 @@ export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner 
 interface Trouble { readonly message: string; readonly passing?: string; by?: string }
 interface Engine {
   readonly card: {
-    readonly patient: boolean; readonly hurried: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
+    readonly patient: boolean; readonly hurried: boolean; readonly strict: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
     wait(cells: Int32Array, cell: number, old: number, builds?: () => boolean): number;
     stand(cells: Int32Array, cell: number, old: number): Promise<void>;
     answer(slot: Slot, builds?: () => boolean): boolean;
@@ -42,10 +44,9 @@ interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
 const { card, columnOf, lateMesh, createTexture, createPoints }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN, BUILDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 export const most = 32768;
-const signals = new Int32Array(new SharedArrayBuffer(36)), note = new Uint8Array(new SharedArrayBuffer(4096));
+const signals = signalled(), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
 export { columnOf, createPoints, lateMesh };
@@ -84,7 +85,8 @@ const needsOf = ({ images, tables }: Recipe) => [...images.filter(image => image
 const again = (picture?: Sheet) => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 const weightOf = ({ picture, size }: Held) => picture?.weight ?? size;
 
-const builds = () => Atomics.load(signals, KIND) >= 0 && (Atomics.load(signals, BUILDS) > 0 || trials.some(({ slot }) => !isDone(slot)));
+export const building = () => Atomics.load(signals, KIND) >= 0 && Atomics.load(signals, BUILDS) > 0;
+const builds = () => building() || Atomics.load(signals, KIND) >= 0 && trials.some(({ slot }) => !isDone(slot));
 
 function start() {
   if (worker || Atomics.load(signals, KIND) < 0) return;
@@ -105,12 +107,16 @@ function opened(signal: number) {
   try {
     if (!Atomics.load(signals, KIND)) card.wait(signals, KIND, 0, builds);
   } catch (error) {
-    if (!card.hurried && card.maker) throw error;
+    if (card.strict && card.maker) throw error;
   }
   return Atomics.load(signals, signal);
 }
 export const widest = () => opened(SIDE) || most;
-export const ownTextures = () => opened(OWN) || Infinity;
+export const ownTextures = () => ({ most: opened(OWN) || Infinity, shared: Atomics.load(signals, SHARED) > 0 });
+export async function awake() {
+  start();
+  if (!Atomics.load(signals, KIND)) await Atomics.waitAsync(signals, KIND, 0).value;
+}
 
 function resync() {
   const count = Atomics.load(signals, LOST);
@@ -162,7 +168,7 @@ function flush(uses?: ReadonlyMap<number, Held>, waits = true) {
   if (waits) try {
     for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done, builds);
   } catch (error) {
-    if (!card.hurried && card.maker) throw error;
+    if (card.strict && card.maker) throw error;
   }
   batch = empty();
   worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, mipmaps, last: endings(jobs, reads, uses), ended: ended.splice(0), patient: card.patient });
@@ -609,7 +615,8 @@ function programOf(job: Plan, images: number) {
 const idOf = (data: Data) => columnFor(data).id, idFor = (data: Data | null | undefined) => data ? idOf(data) : null;
 type Bare<J> = J extends { readonly program: number } ? Omit<J, "program"> : never;
 function recipeOf(job: Bare<Task>, images: Recipe["images"], tables: readonly Data[]): Recipe {
-  const program = programOf(job, images.length);
+  const program = programOf(job, images.length), slots = Atomics.load(signals, SHARED), many = images.length + tables.length + ("buffers" in job ? job.buffers?.length ?? 0 : 0);
+  if (slots > 0 && many > slots && !("parts" in job)) throw `This graphics card takes only ${slots} textures and lists at once, not ${many}.`;
   start();
   return { images, tables, program, made: [], by: card.maker, job: { ...job, program: program.id } };
 }
@@ -675,6 +682,7 @@ export function draw<const T extends Table<Stored>>({ width, height, targets, im
 const plain: Table<string> = { r8: "c.r", r32f: "c.r", rg32f: "length(c.xy)" };
 export const alike = (a: Picture, b: Picture) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
 export const toneOf = ({ texture: { format } }: Picture, colored = "paintedOf(c)") => plain[format] ?? colored;
+export const tonesOf = (colored = "paintedOf(c)") => ["c.r", "length(c.xy)", colored];
 const leveling = (tone: string) => `${light.wgsl}
 @group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;
 @group(0) @binding(1) var picture: texture_2d<f32>;
@@ -689,6 +697,7 @@ function leveled(colored: string) {
   function level(picture: Picture): Picture;
   function level(picture: Picture | null): Picture | null;
   function level(picture: Picture | null) {
+    foresee(() => tonesOf(colored).slice(1).map(leveling));
     if (!picture || gray(picture.texture.format)) return picture;
     const { width, height } = picture.texture;
     let made = levels.get(picture);

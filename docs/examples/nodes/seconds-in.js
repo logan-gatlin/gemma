@@ -9,8 +9,8 @@ export default {
   settings: { way: setting(choice(...Object.keys(ways)), "Clock") },
   inputs: ({ way }) => Object.fromEntries(ways[way].map(name => [name, input(number(), 1)])),
   outputs: { seconds: output(number(), "The time in seconds.") },
-  execute({ inputs }) {
-    const parts = Object.entries(inputs);
+  execute(given) {
+    const parts = ways[given.way].map(name => [name, given[name]]);
     if (parts.some(([, value]) => value === null)) return null;
     return { seconds: parts.reduce((sum, [name, n]) => sum + n * worth[name], 0) };
   },

@@ -9,6 +9,7 @@
     "typescript/ban-ts-comment": "error"
   },
   "overrides": [
+    { "files": ["libraries/core/types.ts"], "rules": { "typescript/no-explicit-any": "off" } },
     { "files": ["website/site/**", "website/make/saved.js", "page/**"], "env": { "browser": true } },
     { "files": ["target/ui.ts"], "globals": { "currentMotion": "readonly", "host": "readonly" } }
   ]

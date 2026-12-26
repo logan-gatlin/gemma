@@ -74,11 +74,10 @@ export default node({
   inputs: ({ text }) => Object.fromEntries(names(text).map(name =>
     [name, input(optional(union(number(), string(), boolean())), null, "What goes in the place of this name.", { label: name })])),
   outputs: { text: output(string(), "The text with every name filled in.") },
-  execute({ config, inputs, connected }) {
-    if (connected.some(name => inputs[name] === null)) return null;
-    let text = "";
-    for (const part of partsOf(config.text)) text += part.name && connected.includes(part.name) ? written(inputs[part.name], part) : part.whole;
-    return { text };
+  execute({ text, ...values }) {
+    const parts = partsOf(text);
+    if (parts.some(({ name }) => name && values[name] === null)) return null;
+    return { text: parts.map(part => part.name && values[part.name] !== undefined ? written(values[part.name], part) : part.whole).join("") };
   },
   display({ config: { text }, ports }) {
     const jacks = names(text), { jack } = instruments, rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;

@@ -1,5 +1,5 @@
 import { boolean, input, instruments, node, number, output, texture, ui, optional, address } from "@gemma/core";
-import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
+import { clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
 
 const width = 266, height = 172, rim = 10, foot = 22;
 
@@ -19,20 +19,17 @@ export default node({
     image: output(texture(), "The picture of the film at this moment."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  types: {} as { report: { readonly seconds: number } },
-  lasts: "duration",
-  execute(context) {
-    const { inputs: { file: path, loop }, openFilm, report } = context;
+  execute(given) {
+    const { file: path, loop } = given;
     if (!path?.trim()) return null;
     const film = openFilm(path);
     if (!film) return null;
-    const { seconds } = film, at = wrapped(momentOf(context), seconds, loop);
-    report({ seconds });
+    const { seconds } = film, at = wrapped(momentOf(given), seconds, loop);
     return { image: at === null ? null : film.show(at), duration: seconds };
   },
   display(context) {
-    const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const image = context.outputs.image, seconds = path && !error ? report?.seconds : undefined;
+    const { error, outputs: { image, duration } } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
+    const seconds = path && !error && duration || undefined;
     const at = seconds === undefined ? null : wrapped(momentOf(context), seconds, loop);
     const panel = instruments.picturePanel(image, { width, height, foot, fault: error, paint(p) {
       instruments.reelFoot(p, { width, base: height - 8, seconds, at });

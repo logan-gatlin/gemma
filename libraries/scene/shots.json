@@ -161,7 +161,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute.places" },
-          "settings": { "delay": 1, "duration": 34, "from": "Last" }
+          "settings": { "delay": 1, "each": 34, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 34 } },
         "distribute": { "kind": "distribute", "settings": { "layout": "Line", "count": 35 } }
@@ -2883,7 +2883,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute-2.places" },
-          "settings": { "delay": 1, "duration": 6, "from": "Last" }
+          "settings": { "delay": 1, "each": 6, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 6 } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 7 } }
@@ -2908,7 +2908,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute-2.places" },
-          "settings": { "delay": 1, "duration": 5, "from": "Last" }
+          "settings": { "delay": 1, "each": 5, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 6 } }
@@ -2990,7 +2990,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute-2.places" },
-          "settings": { "delay": 1, "duration": 2, "from": "Last" }
+          "settings": { "delay": 1, "each": 2, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 3 } }
@@ -3312,7 +3312,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute-2.places" },
-          "settings": { "delay": 1, "duration": 6, "from": "Last" }
+          "settings": { "delay": 1, "each": 6, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 6 } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 7 } }
@@ -3342,7 +3342,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute-2.places" },
-          "settings": { "delay": 1, "duration": 5, "from": "Last" }
+          "settings": { "delay": 1, "each": 5, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
         "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 6 } }
@@ -4279,7 +4279,7 @@
       "inputs": { "places": "pose.items", "force0": "force.force", "force1": "turbulence.force" },
       "settings": {
         "rate": 3000,
-        "duration": 1.6,
+        "life": 1.6,
         "velocity": [0, 600, 0],
         "spread": 14,
         "variation": 0.4
@@ -4324,7 +4324,7 @@
       },
       "settings": {
         "rate": 700,
-        "duration": 4,
+        "life": 4,
         "velocity": [0, 0, 0],
         "variation": 0.5,
         "view": [0, 0]
@@ -4378,7 +4378,7 @@
     },
     "fall": {
       "inputs": { "force0": "force.force" },
-      "settings": { "duration": 3.3 },
+      "settings": { "life": 3.3 },
       "after": 4,
       "nodes": { "force": { "kind": "force" } }
     },
@@ -4574,7 +4574,7 @@
   "trail": {
     "sparks": {
       "inputs": { "points": "particles.places" },
-      "settings": { "duration": 0.25, "thickness": 3 },
+      "settings": { "life": 0.25, "thickness": 3 },
       "after": 2.5,
       "nodes": {
         "particles": {
@@ -4586,7 +4586,7 @@
           },
           "settings": {
             "rate": 400,
-            "duration": 1.6,
+            "life": 1.6,
             "velocity": [0, 600, 0],
             "spread": 14,
             "variation": 0.4
@@ -4623,7 +4623,7 @@
     },
     "swarm": {
       "inputs": { "points": "particles.places" },
-      "settings": { "duration": 0.6, "thickness": 2, "view": [0, 0] },
+      "settings": { "life": 0.6, "thickness": 2, "view": [0, 0] },
       "after": 2.5,
       "nodes": {
         "particles": {
@@ -4634,7 +4634,7 @@
             "force1": "turbulence.force",
             "force2": "wind.force"
           },
-          "settings": { "rate": 700, "duration": 4, "velocity": [0, 0, 0], "variation": 0.5 }
+          "settings": { "rate": 700, "life": 4, "velocity": [0, 0, 0], "variation": 0.5 }
         },
         "pose": {
           "kind": "pose",
@@ -4683,7 +4683,7 @@
     },
     "gone": {
       "inputs": { "points": "particles.places" },
-      "settings": { "duration": 0.5, "thickness": 6 },
+      "settings": { "life": 0.5, "thickness": 6 },
       "after": 1.5,
       "nodes": {
         "particles": {
@@ -4695,7 +4695,7 @@
           },
           "settings": {
             "rate": 30,
-            "duration": 0.4,
+            "life": 0.4,
             "velocity": [0, 600, 0],
             "spread": 14,
             "variation": 0.4
@@ -5160,7 +5160,7 @@
         "particles": {
           "kind": "particles",
           "inputs": { "places": "pose.items" },
-          "settings": { "rate": 45, "duration": 8, "velocity": [0, 0, 0], "spread": 60 }
+          "settings": { "rate": 45, "life": 8, "velocity": [0, 0, 0], "spread": 60 }
         },
         "pose": {
           "kind": "pose",

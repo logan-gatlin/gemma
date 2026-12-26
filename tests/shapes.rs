@@ -174,7 +174,7 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
           label:optional(union(string(),literal(null))), mood:optional(choice("Calm","Loud")), sample:union(vector(2),literal(null))
         });
         export default {settings: { value: setting(any()) },outputs: () => ({data:array(Note)}),
-          execute:({ config: {value} })=>({data:value&&value.map(note=>({...note}))})}
+          execute:({ value })=>({data:value&&value.map(note=>({...note}))})}
     "#,
         )
         .await

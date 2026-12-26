@@ -19,7 +19,7 @@ export default {
     ink: input(color(), [0.35, 0.74, 0.95], "The color of the rings."),
   },
   outputs: { image: output(texture(), "The rings.") },
-  execute({ inputs: { speed, ink } }) {
+  execute({ speed, ink }) {
     if (speed === null) return null;
     return pass(code, { size: [640, 400], time: performance.now() / 1000 * speed, ink });
   },

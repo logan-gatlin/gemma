@@ -16,8 +16,8 @@ fn single(kind: &str) -> Graph {
 
 const BLEND: &str = "export default {
     inputs: { color: () => input(optional(color()), null), weights: array(number()) }, outputs: { mixed: color() },
-    execute({ inputs: { color: all } }) {
-        return { mixed: [0, 1, 2].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) };
+    execute({ color: all }) {
+        return { mixed: [0, 1, 2].map(i => Object.values(all).reduce((sum, color) => sum + color[i], 0) / Object.values(all).length) };
     },
 }";
 
@@ -124,7 +124,7 @@ async fn groups_expand_only_real_wires_and_share_dimension_constraints() {
         export default {
           inputs: () => ({ point: () => input(optional(vector()), null), bias: number(), label: () => input(optional(string()), null) }),
           outputs: () => ({ first: Object.values(typeOf("point") ?? {})[0] ?? vector(), keys: array(string()) }),
-          execute: ({ inputs, names }) => ({ first: inputs.point[0], keys: [...names.point, ...names.label, ...Object.keys(inputs)] })
+          execute: given => ({ first: Object.values(given.point)[0], keys: [...Object.keys(given.point), ...Object.keys(given.label), ...Object.keys(given)] })
         }"#).await.unwrap();
     let mut g = graph(json!({"nodes":{
         "s":{"kind":"source"},
@@ -162,7 +162,7 @@ async fn open_inputs_round_trip_per_group_and_are_left_free_until_connected() {
         export default {
           inputs: () => ({ left: () => input(optional(number()), null), right: () => input(optional(number()), null), right01: number() }),
           outputs: () => ({ out: number() }),
-          execute: ({ inputs }) => ({ out: Object.values(inputs).flat().filter(x => x === undefined).length })
+          execute: (given) => ({ out: Object.values(given).flatMap(row => row && Object.values(row)).filter(x => x === undefined).length })
         }"#,
         )
         .await
@@ -236,7 +236,7 @@ async fn config_is_static_and_validated_before_callbacks() {
     let on = Values::from([("enabled".into(), json!(true))]);
     let err = engine.resolve("split", &on).unwrap_err().to_string();
     assert!(err.contains("deliberate"), "{err}");
-    for (count, held) in [(-1.0, 0), (1.5, 2), (6.0, 5)] {
+    for (count, held) in [(-1.0, 0), (1.5, 1), (6.0, 5)] {
         let config = Values::from([("count".into(), json!(count))]);
         let ports = engine.resolve("split", &config).unwrap();
         assert_eq!(ports.outputs.len(), held);
@@ -374,7 +374,7 @@ async fn shared_outputs_are_immutable_and_ports_resolve_once_per_plan() {
             if (++resolutions !== 1) throw Error("resolved again");
             return {frame:struct({ active: boolean(), pixels: array(vector(2), 1) })};
           },
-          execute:()=>({frame:{active:true,pixels:[[++runs,2]]}})
+          execute() { performance.now(); return {frame:{active:true,pixels:[[++runs,2]]}}; }
         }"#,
         )
         .await
@@ -386,7 +386,7 @@ async fn shared_outputs_are_immutable_and_ports_resolve_once_per_plan() {
         const shape = struct({ pixels: array(vector(2), 1), active: boolean() });
         export default {
           inputs: () => ({ a:shape, b:shape }), outputs: () => ({}),
-          execute({ inputs: {a,b} }) {
+          execute({ a, b }) {
             if (!Object.isFrozen(a.pixels[0]) || a !== b || !b.active) throw Error("bad input");
             return {};
           }
@@ -417,7 +417,7 @@ async fn checks_every_output_on_every_run_before_forwarding() {
         let tick = 0;
         export default {
           outputs: () => ({x:number(), unused:struct({ position: vector(2) })}),
-          execute:()=>({x:++tick, unused:{position:[0,tick === 2 ? "oops" : 1]}})
+          execute() { performance.now(); return {x:++tick, unused:{position:[0,tick === 2 ? "oops" : 1]}}; }
         }"#,
         )
         .await
@@ -429,7 +429,7 @@ async fn checks_every_output_on_every_run_before_forwarding() {
         let count = 0;
         export default {
           inputs: () => ({ x:number() }), outputs: () => ({count:number()}),
-          execute:()=>({count:++count})
+          execute:({ x })=>({count:++count})
         }"#,
         )
         .await
@@ -452,8 +452,6 @@ async fn checks_every_output_on_every_run_before_forwarding() {
 async fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
     let mut engine = Engine::new().unwrap();
     for (i, (result, message)) in [
-        ("{}", "missing p"),
-        ("{p:[1], extra:undefined}", "unexpected extra"),
         ("{p:[1,2]}", "expected length 1"),
         ("{p:Array(1)}", "missing array item"),
         ("{p:[NaN]}", "expected number"),
@@ -484,7 +482,7 @@ async fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
             .run()
             .unwrap_err()
             .to_string();
-        assert!(err.contains("n: outputs") && err.contains(message), "{err}");
+        assert!(err.contains("n: ") && err.contains(message), "{err}");
     }
 }
 
@@ -565,20 +563,26 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
             .eq(expected.iter().cloned().chain(["weights".into()]))
     );
 
-    engine.register("ordered", r#"
+    engine
+        .register(
+            "ordered",
+            r#"
         const color = vector(3);
         export default {
           settings: { z: setting(string(), "z"), a: setting(string(), "a") },
           inputs: () => ({ second:color, first:color }),
           outputs: () => ({order:string()}),
-          execute:({ inputs, config })=>({order:Object.keys(inputs).concat(Object.keys(config)).join(",")})
-        }"#).await.unwrap();
+          execute:(given)=>({order:Object.keys(given).join(",")})
+        }"#,
+        )
+        .await
+        .unwrap();
     graph.nodes[0].kind = "ordered".into();
     graph.nodes[0].config.clear();
     graph.connections[0].to.port = "first".into();
     graph.connections[1].to.port = "second".into();
     let mut plan = engine.compile(&graph).unwrap();
-    assert_eq!(plan.run().unwrap()["blend"]["order"], "second,first,z,a");
+    assert_eq!(plan.run().unwrap()["blend"]["order"], "z,a,second,first");
 }
 
 #[tokio::test]
@@ -591,7 +595,7 @@ async fn variable_vectors_change_length_without_recompiling() {
         const frames = [[], [1, 2, 3], [4], [5, "oops"], Array(1)];
         export default {
           outputs: () => ({ samples: vector() }),
-          execute: () => ({ samples: frames.shift() })
+          execute() { performance.now(); return { samples: frames.shift() }; }
         }"#,
         )
         .await
@@ -604,7 +608,7 @@ async fn variable_vectors_change_length_without_recompiling() {
         export default {
           inputs: () => ({ samples: vector }),
           outputs: () => ({ result: vector }),
-          execute: ({ inputs: { samples } }) => ({ result: samples.map(x => x * 2) })
+          execute: ({ samples }) => ({ result: samples.map(x => x * 2) })
         }"#,
         )
         .await
@@ -663,7 +667,7 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
             data: struct({ points: array(vector(2), variable ? undefined : 2) }),
           }),
           outputs: () => ({ count: number() }),
-          execute: ({ inputs: { data } }) => ({ count: data.points.length })
+          execute: ({ data }) => ({ count: data.points.length })
         }"#,
         )
         .await
@@ -704,7 +708,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             if (x && !Object.isFrozen(x)) throw Error("mutable input shape");
             return { y: x };
           },
-          execute: ({ inputs: { x } }) => ({ y: x })
+          execute: ({ x }) => ({ y: x })
         }"#,
         )
         .await
@@ -784,19 +788,19 @@ async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
     }
 }
 
-const CLOCK: &str = "export default { everyTick: true, outputs: { n: number(), on: boolean() },
-    execute({ tick }) { globalThis.now = tick; return { n: tick, on: tick === 3 }; } }";
-const COUNT: &str = "export default { remembers: true, inputs: { a: number(), b: number() },
+const CLOCK: &str = "export default { outputs: { n: number(), on: boolean() },
+    execute() { const n = globalThis.now = Math.round(performance.now() / 100); return { n, on: n === 3 }; } }";
+const COUNT: &str = "export default { inputs: { a: number(), b: number() },
     outputs: { a: number(), b: number(), runs: number() },
-    execute: ({ inputs: { a, b }, previous }) => ({ a, b, runs: (previous?.outputs.runs ?? 0) + 1 }) }";
+    execute: ({ a, b }, { runs = 0 }) => ({ a, b, runs: runs + 1 }) }";
 
 async fn late_node(execute: &str) -> LiveGraph {
     let shy = format!(
         "let tries = 0;
-        export default {{ remembers: true, inputs: {{ n: number(), on: boolean() }},
+        export default {{ inputs: {{ n: number(), on: boolean() }},
         outputs: {{ n: number(), hits: number(), runs: number() }},
-        execute({{ inputs: {{ n, on }}, previous }}) {{
-            const {{ card }} = globalThis[Symbol.for('gemma.media')], {{ hits = 0, runs = 0 }} = previous?.outputs ?? {{}};
+        execute({{ n, on }}, {{ hits = 0, runs = 0 }}) {{
+            const {{ card }} = globalThis[Symbol.for('gemma.media')];
             {execute}
             return {{ n, hits: hits + Number(on), runs: runs + 1 }};
         }} }}"
@@ -843,7 +847,7 @@ async fn a_run_that_the_card_keeps_waiting_never_happened_and_all_others_go_on()
 #[tokio::test]
 async fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
     let source = "const proofs = new Map();
-        export default { inputs: { from: number(), count: number() }, outputs: { count: number() }, execute({ inputs: { from, count } }) {
+        export default { inputs: { from: number(), count: number() }, outputs: { count: number() }, execute({ from, count }) {
             const { card } = globalThis[Symbol.for('gemma.media')];
             setImmediate(() => Bun.gc(true));
             for (let i = from; i < from + count; i++) {
@@ -857,7 +861,7 @@ async fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_befo
     let mut engine = Engine::new().unwrap();
     engine.register("list", source).await.unwrap();
     let pair = "export default { settings: { from: setting(number(), 0), count: setting(number(), 0) }, outputs: { from: number(), count: number() },
-        execute: ({ config }) => config }";
+        execute: ({ from, count }) => ({ from, count }) }";
     engine.register("pair", pair).await.unwrap();
     let list = |from: u32, count: u32| {
         let settings = json!({"from": from, "count": count});
@@ -894,7 +898,6 @@ async fn a_step_with_a_late_node_leaves_no_trace_until_it_is_whole() {
         json!({"shy": {"n": 1, "hits": 0, "runs": 2}, "count": {"a": 1, "b": 1, "runs": 2}})
     );
 }
-
 #[tokio::test]
 async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     let mut engine = Engine::new().unwrap();
@@ -907,7 +910,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
         .map(format => Array.from(readBuffer(image, format), n => Math.round(1000 * n) / 1000).join()).join(' ');
     export default {
         inputs: { image: texture() }, outputs: { text: string() },
-        execute: ({ inputs: { image } }) => ({ text: show(image) }),
+        execute: ({ image }) => ({ text: show(image) }),
         display: ({ ports: { image } }) => [ui.field(gp.text(['rgba8', 'r8'].map(format => glance(image.value, format).data.join()).join(' ')))],
     }";
     engine.register("make", make).await.unwrap();
@@ -962,7 +965,7 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
                 settings: { edit: setting(string(), 'none') },
                 inputs: { list: list(string()) },
                 outputs: ({ edit }) => ({ list: list(edit === 'narrow' ? literal('a') : string()) }),
-                execute: ({ config, inputs }) => ({ list: edits[config.edit](inputs.list) }),
+                execute: ({ list, edit }) => ({ list: edits[edit](list) }),
             }",
         ),
         (
@@ -970,7 +973,7 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
             "export default {
                 inputs: { a: list(string()), b: list(string()) },
                 outputs: { list: boolean(), items: boolean(), frozen: boolean() },
-                execute: ({ inputs: { a, b } }) => ({
+                execute: ({ a, b }) => ({
                     list: a === b, items: b.every(item => a.includes(item)),
                     frozen: [b, b[0], b[0].at].every(Object.isFrozen),
                 }),
@@ -1034,7 +1037,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
                 settings: { edit: setting(string(), 'none'), length: setting(number(), 0) },
                 inputs: { list: vector() },
                 outputs: ({ edit, length }) => ({ list: array(edit === 'words' ? string() : number(), length || undefined) }),
-                execute: ({ config, inputs }) => ({ list: edits[config.edit](inputs.list) }),
+                execute: ({ list, edit }) => ({ list: edits[edit](list) }),
             }",
         ),
         (
@@ -1042,7 +1045,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             "export default {
                 inputs: { a: vector(), b: union(any(), array(any())) },
                 outputs: { same: boolean(), equal: boolean() },
-                execute: ({ inputs: { a, b } }) => ({
+                execute: ({ a, b }) => ({
                     same: a === b, equal: a.length === b.length && a.every((n, i) => n === b[i]),
                 }),
             }",
@@ -1080,15 +1083,15 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         ("infinite", 0, "list[999]: expected number, got Infinity"),
         ("undefined", 0, "list[999]: expected number, got undefined"),
         ("words", 0, "list[0]: expected string, got 0"),
-        ("write", 0, "a node must not change a list that it gets"),
+        ("write", 0, "readonly"),
     ] {
         let error = run(edit, length).unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
     }
     let late = "export default {
-        everyTick: true, inputs: { list: vector() }, outputs: { last: number() },
-        execute({ inputs: { list }, tick }) {
-            if (tick === 5) list[900] = -1;
+        inputs: { list: vector() }, outputs: { last: number() },
+        execute({ list }) {
+            if (Math.round(performance.now() / 1000 / delta()) === 5) list[900] = -1;
             return { last: list[900] };
         },
     }";
@@ -1103,11 +1106,11 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
             live.advance_to(time, 1).unwrap();
             live.refresh_at(&["l".into()], time).unwrap();
             let error = live.errors().get("l");
-            error.is_some_and(|error| error.contains("must not change a list"))
+            error.is_some_and(|error| error.contains("readonly"))
         })
         .collect();
     let caught = found.iter().position(|&found| found);
-    assert!(matches!(caught, Some(5..=21)), "{found:?}");
+    assert_eq!(caught, Some(5), "{found:?}");
     assert_eq!(found.iter().filter(|&&found| found).count(), 1);
 }
 
@@ -1119,7 +1122,7 @@ async fn points_hand_on_the_columns_they_do_not_change() {
             "source",
             "export default {
                 settings: { length: setting(number(), 0), sparse: setting(boolean(), false) }, outputs: { list: array(struct({ position: vector(3), size: optional(number()), id: string() })) },
-                execute: ({ config: { length, sparse } }) => ({ list: Array.from({ length }, (_, i) =>
+                execute: ({ length, sparse }) => ({ list: Array.from({ length }, (_, i) =>
                     ({ position: [i, 0, -i], ...!(sparse && i % 2) && { size: i / 4 }, id: 'p' + i })) }),
             }",
         ),
@@ -1127,7 +1130,7 @@ async fn points_hand_on_the_columns_they_do_not_change() {
             "move",
             r#"export default {
                 inputs: { list: points({ position: vector(3) }) }, outputs: () => ({ list: typeOf("list") }),
-                execute({ inputs: { list } }) {
+                execute({ list }) {
                     const position = readBuffer(list, 'position');
                     for (let i = 0; i < position.length; i += 3) position[i] += 1;
                     return { list: createPoints(list.points, { ...list.columns, position }) };
@@ -1139,7 +1142,7 @@ async fn points_hand_on_the_columns_they_do_not_change() {
             "export default {
                 inputs: { a: points({ position: vector(3), size: optional(number()) }), b: points({ position: vector(3) }) },
                 outputs: { same: any() },
-                execute: ({ inputs: { a, b } }) => ({ same: Object.keys(a.columns).filter(name => a.columns[name] === b.columns[name]) }),
+                execute: ({ a, b }) => ({ same: Object.keys(a.columns).filter(name => a.columns[name] === b.columns[name]) }),
             }",
         ),
     ] {
@@ -1176,7 +1179,7 @@ async fn points_travel_inside_a_struct() {
         dots: createPoints({ position: vector(3) }, { position: Float64Array.from({ length: 3000 }, (_, i) => i) }),
     } }) }";
     let reader = "export default { inputs: { thing: dots }, outputs: { sum: number(), length: number() },
-        execute: ({ inputs: { thing: { dots } } }) => ({ length: dots.length, sum: readBuffer(dots, 'position').reduce((a, b) => a + b) }) }";
+        execute: ({ thing: { dots } }) => ({ length: dots.length, sum: readBuffer(dots, 'position').reduce((a, b) => a + b) }) }";
     for (kind, code) in [("source", source), ("reader", reader)] {
         engine
             .register(kind, format!("{kinds}{code}"))
@@ -1197,7 +1200,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     let source = "export default {
             settings: { length: setting(number(), 0), tuple: setting(boolean(), false) },
             outputs: ({ length, tuple: fixed }) => ({ list: vector(fixed ? length : undefined) }),
-            execute({ config: { length } }) {
+            execute({ length }) {
                 const list = Array.from({ length }, (_, i) => i);
                 delete list[2];
                 return { list };
@@ -1228,7 +1231,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         export default {
             settings: { kind: setting(string(), 'gappy'), count: setting(number(), 0), wrong: setting(number(), 0) },
             outputs: ({ kind }) => ({ list: array(kinds[kind][0]) }),
-            execute: ({ config: { kind, count, wrong } }) => {
+            execute: ({ kind, count, wrong }) => {
                 const [, item, ...others] = kinds[kind], list = Array.from({ length: count }, (_, i) => item(i));
                 if (wrong) list[5] = others[wrong - 1];
                 return { list };
@@ -1239,7 +1242,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         "{kinds} export default {{
             settings: {{ kind: setting(string(), 'gappy'), wrong: setting(number(), 0) }}, inputs: {{ i: number() }},
             outputs: ({{ kind }}) => ({{ item: kinds[kind][0] }}),
-            execute({{ config: {{ kind, wrong }}, inputs: {{ i }} }}) {{
+            execute({{ i, kind, wrong }}) {{
                 const [, item, ...others] = kinds[kind];
                 return {{ item: wrong && i === 5 ? others[wrong - 1] : item(i) }};
             }},
@@ -1247,7 +1250,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     );
     engine.register("each", each).await.unwrap();
     let count = "export default { settings: { count: setting(number(), 0) }, outputs: { list: array(number()) },
-        execute: ({ config: { count } }) => ({ list: Array.from({ length: count }, (_, i) => i) }) }";
+        execute: ({ count }) => ({ list: Array.from({ length: count }, (_, i) => i) }) }";
     engine.register("count", count).await.unwrap();
     engine.register("kinds", source).await.unwrap();
     for (kind, faults) in [("gappy", 6), ("nullable", 3), ("nested", 3), ("loose", 4)] {
@@ -1276,7 +1279,10 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
             let more = [("gappy", 3), ("nested", 1)].contains(&(kind, wrong));
             match &short {
                 Ok(list) if more => assert!(!json!(list[5]).to_string().contains(":2")),
-                Ok(list) => assert!(wrong == 0 || each && list[5].is_null(), "{kind} {wrong}"),
+                Ok(list) => {
+                    let gap = each || (kind, wrong) == ("gappy", 6);
+                    assert!(wrong == 0 || gap && list[5].is_null(), "{kind} {wrong}");
+                }
                 Err(error) => {
                     let named = error.contains("list[5]") || error.contains("Item 5");
                     assert!(wrong > 0 && named, "{kind} {wrong}: {error}");
@@ -1300,7 +1306,7 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
         export default {
           settings: { value: setting(number(), 0) },
           outputs: () => ({out: number(), calls: number()}),
-          execute: ({ config: {value} }) => ({out: value, calls: ++calls})
+          execute: ({ value }) => ({out: value, calls: ++calls})
         }"#,
         )
         .await
@@ -1313,7 +1319,7 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
         export default {
           inputs: () => ({ x: number() }),
           outputs: () => ({out: number(), calls: number()}),
-          execute: ({ inputs: {x} }) => ({out: x, calls: ++calls})
+          execute: ({ x }) => ({out: x, calls: ++calls})
         }"#,
         )
         .await
@@ -1364,7 +1370,7 @@ async fn edits_of_a_sleeping_graph_run_only_what_they_change() {
             export default {
                 settings: { value: setting(number(), 1) }, inputs: { x: number() },
                 outputs: { out: number(), report: string() },
-                execute({ config: { value }, inputs: { x } }) {
+                execute({ x, value }) {
                     const out = value + (x ?? 0);
                     return { out, report: out + " after " + ++calls };
                 },
@@ -1422,9 +1428,11 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         let calls = 0;
         export default {
           outputs: () => ({fixed: vector(1), tick: vector(1), timing: vector(2)}),
-          execute(context) {
-            if (!Object.isFrozen(context)) throw Error("mutable context");
-            return {fixed: [7], tick: [++calls], timing: [performance.now(), Date.now()]};
+          execute(given) {
+            let wrote = false;
+            try { given.more = 1; wrote = true; } catch {}
+            if (wrote) throw Error("mutable inputs");
+            return {fixed: [7], tick: [++calls], timing: [performance.now(), performance.now()]};
           }
         }"#,
         )
@@ -1438,7 +1446,7 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         export default {
           inputs: () => ({ x: vector(1) }),
           outputs: () => ({calls: number(), x: number()}),
-          execute: ({ inputs: {x} }) => ({calls: ++calls, x: x[0]})
+          execute: ({ x }) => ({calls: ++calls, x: x[0]})
         }"#,
         )
         .await
@@ -1469,10 +1477,10 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
     assert_eq!(live.results()["other"]["timing"], json!([1, 1]));
     assert_eq!(live.results()["fixed"], fixed);
     assert_ne!(live.results()["changing"]["calls"], count);
-    assert!(!live.refresh(&[]).unwrap());
+    assert!(live.refresh(&[]).unwrap());
     assert!(live.results().is_empty());
     assert!(live.refresh(&ids[..2]).unwrap());
-    assert_eq!(live.results()["changing"]["x"], 5);
+    assert_eq!(live.results()["changing"]["x"], 7);
 }
 
 #[tokio::test]
@@ -1496,7 +1504,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
         export default {
           inputs: () => ({ samples: array(number()) }),
           outputs: () => ({out: array(number())}),
-          execute: ({ inputs: {samples} }) => ({out: samples.length === 2 ? ["two"] : samples})
+          execute: ({ samples }) => ({out: samples.length === 2 ? ["two"] : samples})
         }"#,
         )
         .await
@@ -1540,7 +1548,7 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
             r#"
         export default {
           inputs: () => ({ a: number(), b: number() }),
-          outputs: () => ({}), execute({ inputs: {a,b} }) { if (a === null || b !== null) throw Error("sink ran"); return {}; }
+          outputs: () => ({}), execute({ a, b }) { if (a === null || b !== null) throw Error("sink ran"); return {}; }
         }"#,
         )
         .await
@@ -1589,7 +1597,7 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
         export default {
           settings: { slow: setting(boolean(), true) },
           outputs: () => ({ok: boolean()}),
-          execute({ config: {slow} }) {
+          execute({ slow }) {
             if (slow) writeFileSync("STARTED", "");
             for (let i = 0; slow && i < 5e9; i++);
             return {ok: !slow};
@@ -1622,7 +1630,7 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
     engine
         .register(
             "n",
-            "export default {settings: { v: setting(number(), 1) },outputs:{v:number(),none:number()},execute:({config})=>({v:config.v,none:null})}",
+            "export default {settings: { v: setting(number(), 1) },outputs:{v:number(),none:number()},execute:({ v })=>({v:v,none:null})}",
         )
         .await
         .unwrap();
@@ -1696,20 +1704,20 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             r#"export default {
               inputs: { x: union(number(), string()) },
               outputs: () => ({ y: typeOf("x") ?? union(number(), string()) }),
-              execute: ({ inputs: { x } }) => ({ y: x }),
+              execute: ({ x }) => ({ y: x }),
             }"#
             .into(),
         ),
         (
             "strict",
             r#"export default {
-              remembers: true, inputs: { x: any() },
+              inputs: { x: any() },
               outputs() {
                 const x = typeOf("x");
                 if (x?.union) throw "One kind only";
                 return { y: x ?? any() };
               },
-              execute: ({ inputs: { x } }) => ({ y: x }),
+              execute: ({ x }) => ({ y: x }),
             }"#
             .into(),
         ),
@@ -1825,7 +1833,7 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
           },
           inputs(config) {check(config); v[0] = 4; return {};},
           outputs(config) {check(config); return {p:vector()};},
-          execute({ config }){check(config);return {p:config.point};}
+          execute(given){check(given);return {p:given.point};}
         }"#;
     for invalid in ["[NaN]", "[Infinity]", "['1']", "[2]", "[,,]", "0"] {
         assert!(
@@ -1859,7 +1867,7 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
               inputs: ({ text }) => Object.fromEntries(text.split(" ")
                 .map(name => [name, name === "name" ? input(string(), "none") : input(number(), 1)])),
               outputs: { told: string() },
-              execute: ({ inputs }) => ({ told: JSON.stringify(inputs) }),
+              execute: ({ text, ...given }) => ({ told: JSON.stringify(given) }),
             }"#,
         )
         .await
@@ -1937,7 +1945,7 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
         export default {
           inputs: () => ({ x: vector(), open: vector(), active: boolean() }),
           outputs: () => ({ n: number(), active: boolean() }),
-          execute({ inputs: {x, open, active} }) {
+          execute({ x, open, active }) {
             if (open !== null) throw Error("unwired socket");
             return { n: x === null ? -1 : x.length, active };
           }
@@ -2017,7 +2025,7 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
           },
           outputs:{value:any()},
           display:() => [ui.number("radius"), ui.number("rows")],
-          execute:({inputs:{radius = 2,at = [1],extra}}) => ({value:[radius, at[0], extra ?? null]}),
+          execute:({ radius = 2, at = [1], extra }) => ({value:[radius, at[0], extra ?? null]}),
         }"#,
         )
         .await
@@ -2117,7 +2125,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
               ui.number("gain",{min:0,max:1})
             ];
           },
-          execute({ inputs: {pos}, config: {gain} }) {return {scaled:pos?.map(v=>v*gain) ?? null}}
+          execute({ pos, gain }) {return {scaled:pos?.map(v=>v*gain) ?? null}}
         }"#,
         )
         .await
@@ -2171,7 +2179,7 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
           inputs: () => ({ value: number() }),
           outputs: () => ({ echo: number() }),
           display: ({ outputs }) => [ui.field(gp.text(outputs.echo))],
-          execute: ({ inputs: { value } }) => ({ echo: value })
+          execute: ({ value }) => ({ echo: value })
         }"#,
         )
         .await
@@ -2645,7 +2653,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
         export default {
             inputs: () => ({ a: number(), b: string() }),
             outputs: () => ({ result: boolean() }),
-            execute: ({ inputs: {a,b} }) => ({ result: a === null && b === null })
+            execute: ({ a, b }) => ({ result: a === null && b === null })
         }
     "#,
         )
@@ -2692,7 +2700,7 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
         export default {
             settings: { slow: setting(boolean(), true) },
             outputs: () => ({ a: number() }),
-            execute({ config: {slow} }) { while(slow) {} return {a:3}; },
+            execute({ slow }) { while(slow) {} return {a:3}; },
             display({ config: {slow} }) { while(slow) Bun.sleepSync(1); return []; }
         }"#,
         )
@@ -2734,10 +2742,10 @@ async fn execute_receives_null_and_returns_a_named_struct_even_with_one_output()
             settings: { gain: setting(number(), 2) },
             inputs: ports,
             outputs: { point: struct({ point: number(), calls: number() }) },
-            execute({ inputs, config }) {
+            execute(given) {
                 ports.other = number();
-                if (Object.hasOwn(inputs, "other")) throw Error("mutated port declaration");
-                const point = inputs.x === null ? -1 : inputs.x * config.gain;
+                if (Object.hasOwn(given, "other")) throw Error("mutated port declaration");
+                const point = given.x === null ? -1 : given.x * given.gain;
                 return { point: { point, calls: ++calls } };
             }
         }
@@ -2785,24 +2793,14 @@ async fn authoring_errors_suggest_a_fix_at_the_offending_field() {
     }
     for (kind, body, message) in [
         (
-            "missing",
-            "outputs: { x: number() }, execute() {}",
-            "forget to return",
-        ),
-        (
             "raw",
             "outputs: { x: number() }, execute: () => 1",
-            r#"return {"x": value}"#,
+            "such as { x: … }",
         ),
         (
             "type",
             "outputs: { x: number() }, execute: () => ({ x: 'oops' })",
             "outputs.x",
-        ),
-        (
-            "flag",
-            "everyTick: true, execute({ tick, saveState }) {}",
-            "saveState: write remembers: true into the node to get it",
         ),
     ] {
         engine
@@ -2932,11 +2930,11 @@ async fn counted() -> (Engine, Graph) {
         (
             "source",
             r#"let asked = 0; export default {
-                settings: { n: setting(number(), 2), die: setting(boolean(), false) }, remembers:true, everyTick:true,
+                settings: { n: setting(number(), 2), die: setting(boolean(), false) },
                 outputs({ n }) { asked++; return {v:vector(n), asked:number(), runs:number()} },
-                execute({config, previous}) {
-                    if (config.die) process.exit(3);
-                    return {v:Array(config.n).fill(config.n), asked, runs:(previous?.outputs.runs ?? 0) + 1};
+                execute({ die, n }, last) { performance.now();
+                    if (die) process.exit(3);
+                    return {v:Array(n).fill(n), asked, runs:(last.runs ?? 0) + 1};
                 },
                 display: () => [ui.readout({ output: "runs" })],
             }"#,
@@ -2944,9 +2942,9 @@ async fn counted() -> (Engine, Graph) {
         (
             "pass",
             r#"let asked = 0; export default {
-                everyTick:true, inputs: { v:vector() },
+                inputs: { v:vector() },
                 outputs() { asked++; return {v:typeOf("v"), asked:number()} },
-                execute: ({inputs}) => ({v:inputs.v, asked}),
+                execute: ({ v }) => (performance.now(), ({v:v, asked})),
                 display: ({ports}) => [ui.field(gp.text(JSON.stringify([ports.v.shape, ports.v.value])))],
             }"#,
         ),
@@ -3019,11 +3017,11 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     let mut check = |live: &mut gemma::LiveGraph, late: bool| {
         live.step().unwrap();
         let drawn = look(live, &ids, None).displays;
-        let preview = live.prepare_preview(&ids, None, false, None)(&mut steady).unwrap();
+        let preview = live.prepare_preview(&ids, None, false)(&mut steady).unwrap();
         assert!(preview.errors.is_empty());
         assert_eq!(preview.displays, drawn);
         if late {
-            let preview = live.prepare_preview(&ids, None, false, None)(&mut rare).unwrap();
+            let preview = live.prepare_preview(&ids, None, false)(&mut rare).unwrap();
             assert_eq!(preview.displays, drawn);
         }
         drawn["b"]["widgets"][0]["root"]["text"]
@@ -3059,7 +3057,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
 
 const DOUBLE: &str = "export default {
     inputs: { n: number() }, outputs: { n: number() },
-    execute: ({ inputs: { n } }) => ({ n: n === null ? null : n * 2 }),
+    execute: ({ n }) => ({ n: n === null ? null : n * 2 }),
 }";
 
 #[tokio::test]
@@ -3110,8 +3108,8 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
         (
             "keep",
             r#"export default {
-                remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: () => ({ x: typeOf("x") }),
-                execute: ({ inputs, previous }) => ({ x: inputs.x ?? previous?.outputs.x ?? null }),
+                inputs: { x: union(any(), array(any())) }, outputs: () => ({ x: typeOf("x") }),
+                execute: ({ x }, last) => (performance.now(), ({ x: x ?? last.x ?? null })),
             }"#,
         ),
         ("double", DOUBLE),

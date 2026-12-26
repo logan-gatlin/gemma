@@ -20,7 +20,7 @@ interface Body {
   readonly whole: Bounds | null; readonly box: Bounds | null; readonly faint: boolean; readonly clear: boolean;
 }
 export interface Part extends Body {
-  readonly shader: Shader; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean; readonly veiled: boolean;
+  readonly shader: Shader; readonly art: Picture | null; readonly fine: Picture | Inner | null; readonly relief: Picture | Inner | null; readonly wrapped: boolean; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean; readonly veiled: boolean;
   readonly core: Vector3; readonly half: Vector3; readonly middle: Vector3; readonly reach: Vector3; readonly items: number[];
   faint: boolean; first: number; instances: number; longest?: number;
 }
@@ -28,7 +28,7 @@ export type Objects = readonly (Solid | null)[];
 export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
 const clay: Numbers = [0.84, 0.84, 0.82], white: Numbers = [1, 1, 1], still = transforms.identity(3), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
-export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, repeat: 8, fine: 16, relief: 32 };
+export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
 
 export const lit = (n: number) => light.linear(max(0, n));
 
@@ -36,7 +36,7 @@ const middleOf = (box: Bounds) => three(k => (box[k][0] + box[k][1]) / 2), reach
 
 export const sameList = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) => a === b || !!a && !!b && a.length === b.length && a.every((item, i) => item === b[i]);
 const alike = (a: Shader, b: Shader) => a === b || a.source === b.source && sameList(a.numbers, b.numbers)
-  && sameList(a.images.map(({ picture }) => picture), b.images.map(({ picture }) => picture)) && sameList(a.lists.map(({ numbers }) => numbers), b.lists.map(({ numbers }) => numbers));
+  && sameList(a.images.map(item => item?.picture), b.images.map(item => item?.picture)) && sameList(a.lists.map(list => list?.numbers), b.lists.map(list => list?.numbers));
 
 const round = { vertex: "gemmaDot", each: true, count: 6, width: 4 }, stroke = { vertex: "gemmaStroke", each: true, count: 6, width: 4 };
 const baseOf = (mesh: Mesh) => recipeOf(mesh)?.base ?? mesh;
@@ -63,14 +63,14 @@ const bumpsOf = ({ normalMap, heightMap, roughness, metal, repeat }: Partial<Mat
 });
 export const paintsOf = memo((material: Material) => {
   const { fine, relief } = bumpsOf(material), { image, shader } = material;
-  return [image, fine, relief, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => !!picture);
+  return [image, fine, relief, ...shader?.images.map(item => item?.picture) ?? []].filter(picture => !!picture);
 });
 function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geometry | null, material: Material | undefined, usual: Shader, called: (index: number) => string, index: number) {
   let known = groups.get(geometry);
   if (!known) groups.set(geometry, known = []);
   const shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && (material?.tint[3] ?? 1) < 1;
-  const art = !bare && material?.image || null, soft = material?.alpha === "Blend", { fine, relief } = bumpsOf(bare ? undefined : material);
-  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.fine === fine && g.relief === relief && g.soft === soft && g.clear === clear && g.bare === bare);
+  const art = !bare && material?.image || null, soft = material?.alpha === "Blend", { fine, relief } = bumpsOf(bare ? undefined : material), wrapped = !!(art || fine || relief) && !!material?.repeat;
+  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.fine === fine && g.relief === relief && g.wrapped === wrapped && g.soft === soft && g.clear === clear && g.bare === bare);
   if (!group) {
     const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
     if (!box || !whole) return null;
@@ -78,7 +78,7 @@ function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geomet
     if ((art || fine || relief || /\.uv\b/.test(program(shader.source).bare)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
     const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
     known.push(group = {
-      ...body, shader, art, fine, relief, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
+      ...body, shader, art, fine, relief, wrapped, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
       cut: !!art || faint || flat, veiled: faint || blends && !!art, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
       flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
     });
@@ -106,7 +106,7 @@ function finish(data: Float32Array, at: number, { soft, art, fine, relief, close
   data[at + 3] = index + 1;
   data[at + 7] = typeof roughness === "number" ? max(0.045, min(1, roughness)) : 1;
   data[at + 11] = typeof metal === "number" ? clamp(metal) : 1;
-  data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.repeat * Number(!!material?.repeat) + marks.fine * Number(!!fine) + marks.relief * Number(!!relief);
+  data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.fine * Number(!!fine) + marks.relief * Number(!!relief);
   data[at + 19] = clamp(tint[3] ?? 1);
   for (let k = 0; k < 3; k++) {
     data[at + 16 + k] = lit(tint[k]);

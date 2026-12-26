@@ -15,9 +15,9 @@ export default {
     past: output(number(), "The number of the day, 1 on New Year's Day."),
     left: output(number(), "How many days of the year are left."),
   },
-  execute({ config }) {
-    const begin = Date.UTC(config.year, 0, 1), end = Date.UTC(config.year + 1, 0, 1);
-    const past = (Date.UTC(config.year, config.month - 1, config.day) - begin) / day + 1;
+  execute(given) {
+    const begin = Date.UTC(given.year, 0, 1), end = Date.UTC(given.year + 1, 0, 1);
+    const past = (Date.UTC(given.year, given.month - 1, given.day) - begin) / day + 1;
     return { past, left: (end - begin) / day - past };
   },
   display({ outputs }) {

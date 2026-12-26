@@ -48,8 +48,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6.4 2h5.2l3 14H3.4zM4.4 11.6h9.2M9 11.4L14.6 4"/>
   </svg>`,
-  types: {} as { state: { first: number; tempo: number; at: number; count: number } },
-  remembers: true,
   settings: {
     first: setting(number(), 0),
     taps: setting(struct({ count: number(), last: number(), sum: number(), lean: number(), tempo: number() }), { count: 0, last: 0, sum: 0, lean: 0, tempo: 0 }),
@@ -63,12 +61,14 @@ export default node({
     barPosition: output(number(), "How far the present bar has come, counted in beats."),
     beatDuration: output(number(), "How long a beat lasts, in seconds."),
   },
-  execute({ inputs: { tempo, beatsPerBar }, config: { first }, previous, saveState }) {
+  execute({ tempo, beatsPerBar, first }, { since }: { readonly since?: { readonly first: number; readonly tempo: number; readonly at: number; readonly count: number } }) {
     if (tempo === null || beatsPerBar === null) return null;
-    const at = performance.now() / 1000, old = previous?.state, known = old?.first === first;
-    const count = known ? old.count + (at - old.at) * old.tempo / 60 : (at - first) * tempo / 60;
-    if (!known || old.tempo !== tempo) saveState({ first, tempo, at, count });
-    return { beatPhase: wrap(count, 1), barPosition: wrap(count, Math.round(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null };
+    const at = performance.now() / 1000, known = since?.first === first;
+    const count = known ? since.count + (at - since.at) * since.tempo / 60 : (at - first) * tempo / 60;
+    return {
+      beatPhase: wrap(count, 1), barPosition: wrap(count, Math.floor(beatsPerBar)), beatDuration: tempo > 0 ? 60 / tempo : null,
+      since: known && since.tempo === tempo ? since : { first, tempo, at, count },
+    };
   },
   actions: {
     tap({ config: { taps, tempo: set }, connected }) {
@@ -87,7 +87,7 @@ export default node({
   display(context) {
     const beats = instruments.sample(context, "beatsPerBar"), { beatPhase, barPosition, beatDuration } = context.outputs;
     return [
-      instruments.mount(ui.fixed(width, height, measure(beatPhase, barPosition, beatDuration, beats && Math.round(beats))), {},
+      instruments.mount(ui.fixed(width, height, measure(beatPhase, barPosition, beatDuration, beats && Math.floor(beats))), {},
         { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),
       instruments.springKeys([[ui.action("tap"), pad(beatPhase), false, { joins: pause }]], { width, height: 58 }),
       instruments.encoder(context, "tempo", { min: 0, step: 1 }),

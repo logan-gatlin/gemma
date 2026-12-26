@@ -7,7 +7,7 @@ import { real, row, threeOf } from "./on-card.ts";
 import { finest, marks } from "./things.ts";
 import { structOf, type Program } from "@gemma/graphics/program.ts";
 
-const ranks = [0, 1, 2, 3], tiny = 3, bumpy = marks.fine + marks.relief, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
+const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
 const past = `@group(1) @binding(2) var<storage, read> gemmaPast: array<f32>;
 @group(1) @binding(3) var<storage, read> gemmaFrom: array<f32>;
@@ -26,6 +26,7 @@ fn gemmaDrifted(way: mat3x3f, now: vec3f, copy: u32) -> vec4f {
 const placing = (least: string | number, fine: string | number, shifts = false) => `
 override gemmaCurved: bool = false;
 override gemmaBare: bool = false;
+override gemmaBumpy: bool = false;
 struct GemmaView {
   matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f,
 }
@@ -40,6 +41,7 @@ struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, co
 @group(0) @binding(7) var gemmaTiled: sampler;
 @group(1) @binding(0) var gemmaArt: texture_2d<f32>;
 @group(1) @binding(1) var<storage, read> gemmaSpots: array<GemmaSpot>;
+@group(1) @binding(10) var gemmaWrapped: sampler;
 struct GemmaPoint {
   @builtin(position) @invariant at: vec4f,
   @location(0) @interpolate(perspective, centroid) position: vec3f,
@@ -113,8 +115,7 @@ fn gemmaPainted(picture: texture_2d<f32>, p: GemmaPoint, uv: vec2f, dx: vec2f, d
   let t = gemmaThings[p.thing];
   let many = vec2f(t.across, t.down);
   let at = vec2f(uv.x * many.x, 1.0 - uv.y * many.y);
-  if (gemmaMarked(t, ${marks.repeat}u)) { return textureSampleGrad(picture, gemmaTiled, at, many * dx, many * dy); }
-  return textureSampleGrad(picture, gemmaSmooth, at, many * dx, many * dy);
+  return textureSampleGrad(picture, gemmaWrapped, at, many * dx, many * dy);
 }
 fn gemmaLook(p: GemmaPoint) -> vec4f {
   let dx = dpdx(p.middle) * vec2f(1, -1);
@@ -252,7 +253,7 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
   let side = select(-1.0, 1.0, front);
   form.plain = out / max(length(out), 1e-30) * side;
   form.normal = form.plain;
-  if (gemmaIs(p, ${bumpy}u)) {
+  if (gemmaBumpy) {
     let bump = gemmaBumped(p, side * form.plain, toEye, side);
     form.normal = bump.normal;
     form.rough = bump.rough;
@@ -277,7 +278,7 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
   gemmaBegin();
   var t = gemmaThings[f.thing];
-  if (gemmaMarked(t, ${bumpy}u)) {
+  if (gemmaBumpy) {
     t.roughness = sqrt(sqrt(min(1.0, pow(max(0.045, t.roughness * f.rough), 4.0) + f.loose)));
     t.metal *= f.metal;
   }
@@ -393,12 +394,12 @@ fn gemmaFineOf(l: GemmaLine) -> GemmaFine {
 struct GemmaBlend { @location(0) color: vec4f, @builtin(frag_depth) z: f32 }
 @group(3) @binding(0) var<uniform> gemmaRank: vec4u;
 @group(3) @binding(1) var gemmaUnder: texture_depth_multisampled_2d;
-${ranks.map(k => `@group(3) @binding(${k + 2}) var gemmaPeel${k}: texture_depth_2d;`).join("\n")}
+@group(3) @binding(2) var gemmaBefore: texture_depth_2d;
+@group(3) @binding(3) var gemmaHere: texture_depth_2d;
 fn gemmaInTurn(at: vec4f) -> bool {
+  let p = vec2u(at.xy);
   let z = at.z * 1.000001 + 1e-7;
-  var nearer = 0u;
-${ranks.map(k => `  nearer += u32(textureLoad(gemmaPeel${k}, min(vec2u(at.xy), textureDimensions(gemmaPeel${k}) - 1u), 0) > z);`).join("\n")}
-  return nearer == gemmaRank.x;
+  return (gemmaRank.x == 0u || textureLoad(gemmaBefore, p, 0) > z) && textureLoad(gemmaHere, min(p, textureDimensions(gemmaHere) - 1u), 0) <= z;
 }
 fn gemmaPeeled(at: vec4f, a: f32, taps: u32) -> f32 {
   if (a <= 0.0 || taps == 0u || !gemmaInTurn(at) || at.z <= textureLoad(gemmaUnder, vec2u(at.xy), 0)) { discard; }

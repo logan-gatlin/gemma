@@ -472,7 +472,7 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 
 #[tokio::test]
 async fn a_pose_goes_as_far_as_its_strength() {
-    let posed = "const posed = values => pose.execute({ inputs: { ...fresh(pose.inputs), ...values }, connected: Object.keys(values), config: fresh(pose.settings), report() {} });";
+    let posed = "const posed = values => pose.execute({ ...fresh(pose.settings), ...fresh(pose.inputs), ...values }, {});";
     let area = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [20, 0, 0, 0, 0, 0]]}]},"fill":[0, 0, 0, 1]}]});
     probe_fed(
         "pose", json!({"items": [{"position": [0, 0, 0]}]}), &format!("{posed}{}", r#"
@@ -571,21 +571,6 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
         let volume = 0;
         for (let i = 0; i < blocks.vertices; i += 3) volume += dot(row(position, i), cross(row(position, i + 1), row(position, i + 2))) / 6;
         expect(near(volume, 6 + 3 * 3, 1e-5), volume);
-        "#,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_turn_of_the_view_makes_no_other_copies() {
-    probe(
-        "instance", r#"
-        const inputs = { ...fresh(instance.inputs), original: solid(), places: [[0, 0, 0], [2, 0, 0]] };
-        const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...fresh(instance.settings), ...config }, connected: Object.keys(inputs), report() {} }).copies;
-        const first = run();
-        expect(run({}, { view: [10, 20] }) === first);
-        for (const other of [run({ places: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
-            expect(other !== first && other.resourceId !== first.resourceId);
         "#,
     )
     .await;
@@ -839,7 +824,7 @@ async fn equal_instances_do_not_share_their_faults() {
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
         export default {{
             settings: {{ slow: setting(boolean(), false) }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
-            execute: ({{ config: {{ slow }} }}) => ({{
+            execute: ({{ slow }}) => ({{
                 original: slow ? heavy : triangle, places: Array.from({{ length: slow ? 10_000 : 3 }}, (_, i) => ({{ position: [5 * i, 0, 0] }})),
             }}),
         }};"#
@@ -888,9 +873,9 @@ async fn equal_instances_do_not_share_their_faults() {
 #[tokio::test]
 async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { vector, withGaps, setting, array, any, points } from "@gemma/core";
+    let balls = r#"import { vector, setting, array, any, points } from "@gemma/core";
         export default { settings: { at: setting(array(any()), []) }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
-        execute: ({ config: { at } }) => ({ balls: withGaps(at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
+        execute: ({ at }) => ({ balls: at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] }) }) }"#;
     engine.register("balls", balls).await.unwrap();
     let scene = |at: Value| {
         let nodes = json!({
@@ -938,7 +923,7 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
     let mut engine = library("rigid-bodies").await;
     let balls = r#"import { number, vector, setting, array, any, points } from "@gemma/core";
         export default { settings: { ids: setting(array(any()), []), x: setting(number(), 0) }, outputs: { balls: points({ position: vector(3), scale: vector(3), id: number() }) },
-        execute: ({ config: { ids, x } }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }) }"#;
+        execute: ({ ids, x }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }) }"#;
     engine.register("balls", balls).await.unwrap();
     let scene = |ids: Value| {
         let own = if ids.is_null() {

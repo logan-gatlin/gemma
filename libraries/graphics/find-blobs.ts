@@ -1,31 +1,36 @@
-import { createPoints, createTexture, gp, input, instruments, node, number, output, points, readBuffer, texture, ui, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
-import { light, vectors } from "@gemma/core/internal.ts";
-import { compute, order, toneOf } from "./pass.ts";
+import { createPoints, createTexture, gp, input, instruments, node, number, output, points, readBuffer, texture, ui, vector, delta, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { keysOf, light, vectors } from "@gemma/core/internal.ts";
+import { foresee } from "./foresee.ts";
+import { compute, order } from "./pass.ts";
 
 type Look = ReturnType<typeof look>;
 interface Found { readonly position: Vector2; readonly size: number }
-interface Known extends Found { readonly id: number; readonly tick: number; readonly speed: Vector2 }
+interface Known extends Found { readonly id: number; readonly at: number; readonly speed: Vector2 }
 interface Seen { readonly picture: Picture; readonly size: Vector2 }
-interface State { readonly looks: readonly Look[]; readonly known: readonly Known[]; readonly seen: Seen | null; readonly size: Vector2 }
+interface State { readonly looks: readonly Look[]; readonly known: readonly Known[]; readonly seen: Seen | null }
 
-const drawings = { rg32f: "rg32float", r32f: "r32float", rgba16f: "rgba16float" };
-const code = (level: string, ratio: number, drawing: keyof typeof drawings) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
-@group(0) @binding(1) var small: texture_storage_2d<${drawings[drawing]}, write>;
+const finest = 320, drawings = { r32f: ["r32float", "c.r"], rg32f: ["rg32float", "length(c.xy)"], rgba16f: ["rgba16float", "paintedOf(c)"] } as const;
+const code = (drawing: keyof typeof drawings) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;
+@group(0) @binding(1) var small: texture_storage_2d<${drawings[drawing][0]}, write>;
 @group(0) @binding(2) var picture: texture_2d<f32>;
 ${light.wgsl}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= textureDimensions(cells))) { return; }
-  let end = min((id.xy + 1u) * ${ratio}u, textureDimensions(picture));
+  let size = textureDimensions(picture);
+  let ratio = (max(size.x, size.y) + ${finest - 1}u) / ${finest}u;
+  let skip = max(1u, ratio >> 3u);
+  let share = f32(skip * skip) / f32(ratio * ratio);
+  let end = min((id.xy + 1u) * ratio, size);
   var lit = 0.0;
   var sum = vec4f(0);
   var count = 0.0;
-  for (var y = id.y * ${ratio}u; y < end.y; y += ${max(1, ratio >> 3)}u) {
-    for (var x = id.x * ${ratio}u; x < end.x; x += ${max(1, ratio >> 3)}u) {
+  for (var y = id.y * ratio; y < end.y; y += skip) {
+    for (var x = id.x * ratio; x < end.x; x += skip) {
       let c = textureLoad(picture, vec2u(x, y), 0);
       sum += c;
       count += 1.0;
-      if (${level} >= 0.5) { lit += ${max(1, ratio >> 3) ** 2 / ratio ** 2}; }
+      if (${drawings[drawing][1]} >= 0.5) { lit += share; }
     }
   }
   textureStore(cells, id.xy, vec4f(lit));
@@ -33,17 +38,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 const { ceil, hypot, max, min, PI, sqrt } = Math, { minus, plus, times } = vectors;
-const finest = 320, least = 0.125, most = 200, late = 2, memory = 0.25, patient = 0.8;
+const least = 0.125, most = 200, late = 2, memory = 0.25, patient = 0.8, near = 1e-9;
 const blob = { position: vector(2), size: number(), id: number() };
 
-function look(image: Picture, tick: number) {
+function look(image: Picture, at: number) {
   const { width, height, format } = image.texture, ratio = ceil(max(width, height) / finest);
   const drawing = format === "r8" ? "r32f" : format === "rg32f" || format === "r32f" ? format : "rgba16f", shown: Format = drawing === "rgba16f" ? "rgba8" : drawing;
   const { cells, small } = compute({ width: ceil(width / ratio), height: ceil(height / ratio), images: [image],
-    code: code(toneOf(image), ratio, drawing), targets: { cells: "r32f", small: drawing } });
+    code: code(drawing), targets: { cells: "r32f", small: drawing } });
   order(cells);
   order(small, shown);
-  return { cells, small, shown, tick, ratio, size: [width, height] as const };
+  return { cells, small, shown, at, ratio, size: [width, height] as const };
 }
 
 function areas({ cells, ratio, size }: Look): Found[] {
@@ -86,9 +91,9 @@ function areas({ cells, ratio, size }: Look): Found[] {
   });
 }
 
-function follow(found: readonly Found[], known: readonly Known[], smallest: number, reach: number, tick: number, hold: number): Known[] {
+function follow(found: readonly Found[], known: readonly Known[], smallest: number, reach: number, at: number): Known[] {
   const pairs = found.flatMap((now, i) => known.flatMap((old, k) => {
-    const far = hypot(...minus(minus(now.position, old.position), times(old.speed, tick - old.tick)));
+    const far = hypot(...minus(minus(now.position, old.position), times(old.speed, at - old.at)));
     return far < reach + (now.size + old.size) / 2 ? { far, i, k } : [];
   })).sort((a, b) => a.far - b.far);
   const names = new Map<number, Known>(), kept = new Set<number>();
@@ -96,22 +101,22 @@ function follow(found: readonly Found[], known: readonly Known[], smallest: numb
     names.set(i, known[k]);
     kept.add(k);
   }
-  const lost = known.filter((old, k) => !kept.has(k) && tick - old.tick < hold), taken = new Set([...names.values(), ...lost].map(({ id }) => id));
+  const lost = known.filter((old, k) => !kept.has(k) && at - old.at < memory - near), taken = new Set([...names.values(), ...lost].map(({ id }) => id));
   let id = 1;
   return [...lost, ...found.flatMap((now, i): Known | [] => {
     const old = names.get(i);
     if (old) {
-      const [x, y] = minus(now.position, old.position), since = tick - old.tick;
-      return { ...now, id: old.id, tick, speed: [x / since, y / since] };
+      const [x, y] = minus(now.position, old.position), since = at - old.at;
+      return { ...now, id: old.id, at, speed: [x / since, y / since] };
     }
     if (now.size < smallest) return [];
     while (taken.has(id)) id++;
     taken.add(id);
-    return { ...now, id, tick, speed: [0, 0] };
+    return { ...now, id, at, speed: [0, 0] };
   })];
 }
 
-const none: Pick<State, "looks" | "known" | "seen"> = { looks: [], known: [], seen: null };
+const none: State = { looks: [], known: [], seen: null };
 const listed = (blobs: readonly Known[]) => createPoints(blob, {
   position: blobs.flatMap(({ position }) => position), size: blobs.map(({ size }) => size), id: blobs.map(({ id }) => id),
 });
@@ -125,33 +130,30 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>
   </svg>`,
-  types: {} as { state: State; report: Seen | null },
-  remembers: true,
-  everyTick: true,
   inputs: {
     image: input(texture(), null, "The picture to search for bright areas."),
     smallest: input(number({ min: 0, unit: "px" }), 20, "How wide an area must be to count, in pixels."),
   },
   outputs: { blobs: output(points(blob, "blob"), "The place, size and number of each area.") },
-  execute({ inputs: { image, smallest }, changed, tick, simulationHz, previous, saveState, report, rest }) {
+  execute({ image, smallest }, last) {
+    foresee(() => keysOf(drawings).map(code));
     if (!image || smallest === null) return null;
-    const size: Vector2 = [image.texture.width, image.texture.height], old = previous?.state, same = old && `${old.size}` === `${size}`;
-    let { looks, known, seen } = same ? old : none, blobs = same ? previous.outputs.blobs : null;
-    if (!previous || changed("image") || changed("smallest")) looks = [...looks, look(image, tick)];
-    if (tick - looks[0]?.tick >= late) {
+    const size: Vector2 = [image.texture.width, image.texture.height], same = `${last.size}` === `${size}`, fresh = image !== last.image || smallest !== last.smallest;
+    let { looks, known, seen }: State = same ? last as State & typeof last : none, blobs = same ? last.blobs : null;
+    if (!fresh && !looks.length) return;
+    const now = performance.now() / 1000;
+    if (fresh) looks = [...looks, look(image, now)];
+    if (now - looks[0].at >= late * delta() - near) {
       const [first, ...others] = looks, found = areas(first).filter(({ size }) => size >= patient * smallest).sort((a, b) => b.size - a.size).slice(0, most);
       looks = others;
       seen = { picture: createTexture({ ...first.small.texture, format: first.shown }, () => readBuffer(first.small, first.shown)), size: first.size };
-      known = follow(found, known, smallest, 0.03 * max(...first.size), first.tick, memory * simulationHz).sort((a, b) => a.id - b.id);
-      blobs = listed(known.filter(({ tick }) => tick === first.tick));
+      known = follow(found, known, smallest, 0.03 * max(...first.size), first.at).sort((a, b) => a.id - b.id);
+      blobs = listed(known.filter(({ at }) => at === first.at));
     }
-    report(seen);
-    saveState({ looks, known, seen, size });
-    if (!looks.length) rest();
-    return { blobs: blobs ?? listed([]) };
+    return { blobs: blobs ?? listed([]), looks, known, seen, size };
   },
-  display(context) {
-    const { ports, outputs, report } = context, seen = ports.image.value ? report : null, blobs = seen && outputs.blobs;
+  display({ ports, outputs }, { seen: found = null }: Partial<State>) {
+    const seen = ports.image.value ? found : null, blobs = seen && outputs.blobs;
     const { at, scale } = gp.fit(seen ? seen.size : face, face, rim);
     const position = blobs && readBuffer(blobs, "position"), size = blobs && readBuffer(blobs, "size"), id = blobs && readBuffer(blobs, "id");
     const rings = position && size && id ? Array.from({ length: size.length }, (_, i) => {

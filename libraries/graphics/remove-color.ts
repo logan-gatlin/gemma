@@ -1,5 +1,6 @@
 import { color, glance, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
 import { clamp, filled, keysOf, light } from "@gemma/core/internal.ts";
+import { foresee } from "./foresee.ts";
 import { compute } from "./pass.ts";
 
 const code = `struct Settings { key: vec3f, tolerance: f32, order: vec3f, softness: f32, lean: f32, full: f32, tinted: f32 }
@@ -114,9 +115,10 @@ export default node({
     image: output(texture(), "The picture without that color."),
     mask: output(texture(), "White where the picture stays, black where it vanished."),
   },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, color: value, tolerance, softness } = inputs, { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);
+  execute(given) {
+    foresee(() => [code]);
+    if (!filled(given)) return null;
+    const { image, color: value, tolerance, softness } = given, { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);
     return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
       buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
   },

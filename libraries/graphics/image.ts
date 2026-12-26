@@ -1,4 +1,5 @@
 import { createTexture, input, instruments, node, output, texture, ui, type Format, address } from "@gemma/core";
+import { signal, watchFile } from "@gemma/core/internal.ts";
 import { readImage } from "./image-file.ts";
 
 const height = 148;
@@ -6,17 +7,15 @@ const height = 148;
 export default node({
   name: "Image",
   inputs: { file: input(address("image/*"), "", "The path of the picture.") },
-  types: {} as { report: { readonly brightest: number } },
   restart: ["file"],
   outputs: { image: output(texture(), "The picture in the file.") },
-  async execute({ inputs: { file }, signal, watchFile, report }) {
+  async execute({ file }) {
     if (!file?.trim()) return null;
-    const { data, brightest = 1, ...size } = await readImage(watchFile(file), signal, file.trim());
-    report({ brightest });
-    return { image: createTexture<Format>(size, data) };
+    const { data, brightest = 1, ...size } = await readImage(watchFile(file), signal(), file.trim());
+    return { image: createTexture<Format>(size, data), brightest };
   },
-  display(context) {
-    const { brightest = 1 } = context.report ?? {}, above = !context.busy && brightest > 1 && context.outputs.image;
+  display(context, { brightest = 1 }: { readonly brightest?: number }) {
+    const above = !context.busy && brightest > 1 && context.outputs.image;
     return [
       instruments.mount(instruments.picturePanel(context.outputs.image, {
         width: 212, height, sized: true,

@@ -18,7 +18,7 @@
     "history": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "wave.result" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "wave": {
       "kind": "@gemma/math#math",
@@ -69,7 +69,7 @@
     "history-2": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "sample.stored" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "sample": { "kind": "sample", "inputs": { "trigger": "tick.result", "value": "wave.result" } },
     "tick": {
@@ -87,7 +87,7 @@
     "history-3": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "switch.selected" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "switch": {
       "kind": "switch",

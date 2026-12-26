@@ -1,0 +1,12 @@
+[package]
+name = "gemma-icons"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "gemma-icons"
+path = "icons.rs"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["ico"] }
+resvg = { version = "0.51", default-features = false }

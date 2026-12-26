@@ -1,10 +1,11 @@
 import { choice, input, instruments, node, number, ui, setting, string } from "@gemma/core";
+import { drive } from "@gemma/core/internal.ts";
 import { channelField, channelInput, chosen, onChannel, towards } from "./learn.ts";
 
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
 function part(kind: string, knob: number | null | undefined, channel: number | null) {
   if (kind !== "Knob") return onChannel(kind, channel);
-  return knob == null ? null : onChannel(`Knob ${Math.round(knob)}`, channel);
+  return knob == null ? null : onChannel(`Knob ${Math.floor(knob)}`, channel);
 }
 
 export default node({
@@ -22,7 +23,7 @@ export default node({
     channel: channelInput,
   }),
   outputs: {},
-  execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {
+  execute({ value, number: knob, channel, device, kind }) {
     const to = part(kind, knob, channel);
     if (device && to && value !== null) drive(towards(to, device), value);
     return {};

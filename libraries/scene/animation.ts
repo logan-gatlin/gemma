@@ -1,5 +1,5 @@
-import { array, boolean, gp, input, instruments, literal, node, number, optional, output, string, struct, ui, union, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
-import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
+import { array, boolean, gp, input, instruments, node, number, optional, output, string, struct, ui, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { dense, clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { reachOf } from "./copies.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
@@ -16,7 +16,7 @@ const thing = struct({ ...objectShape.fields, rig: optional(rigShape) }, "object
 
 function animationsOf(objects: Actors) {
   const found = new Map<string, number>();
-  for (const object of objects) for (const { name, seconds } of object?.rig?.animations ?? []) found.set(name, max(seconds, found.get(name) ?? 0));
+  for (const object of objects) for (const { name, seconds } of dense(object?.rig?.animations ?? [])) found.set(name, max(seconds, found.get(name) ?? 0));
   return found;
 }
 
@@ -25,18 +25,18 @@ function played(objects: Actors, name: string | undefined, at: number, loop: boo
   return objects.map(object => {
     if (!object) return null;
     const { rig, ...rest } = object;
-    const index = rig ? rig.animations.findIndex(animation => animation.name === name) : -1;
+    const index = rig ? rig.animations.findIndex(animation => animation?.name === name) : -1;
     if (!rig || index < 0) return rest;
     let own = poses.get(rig.tracks);
-    if (!own) poses.set(rig.tracks, own = pose(rig, index, wrapped(at, rig.animations[index].seconds, loop) ?? 0));
+    if (!own) poses.set(rig.tracks, own = pose(rig, index, wrapped(at, rig.animations[index]!.seconds, loop) ?? 0));
     return { ...rest, ...posed({ geometry: rest.geometry as Mesh, rig }, own) };
   });
 }
 
 const nameOf = (objects: Actors, animation: string) => animation || animationsOf(objects).keys().next().value;
-const boxOf = (objects: Actors, name: string | undefined) => around(objects.filter(thing => thing !== null).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box as Bounds | undefined ?? reachOf([thing])));
+const boxOf = (objects: Actors, name: string | undefined) => around(objects.filter(thing => thing !== null).map(thing => thing.rig?.animations.find(animation => animation?.name === name)?.box as Bounds | undefined ?? reachOf([thing])));
 
-const things = array(union(thing, literal(null)));
+const things = array(thing);
 
 export default node({
   name: "Animation",
@@ -59,24 +59,26 @@ export default node({
     objects: output(typeOf<typeof things>("objects") ?? things, "The objects as they stand at this moment."),
     duration: output(number(), "How long it lasts, in seconds."),
   }),
-  execute(context) {
-    const { objects, animation, loop } = context.inputs;
+  execute(given) {
+    const { objects, animation, loop } = given;
     if (!objects || animation === null) return null;
-    const name = nameOf(objects, animation), at = momentOf(context);
-    return { objects: at === null || loop === null ? null : played(objects, name, at, loop), duration: name === undefined ? null : animationsOf(objects).get(name) ?? null };
+    const name = nameOf(objects, animation), at = momentOf(given);
+    return {
+      objects: at === null || loop === null ? null : played(objects, name, at, loop), duration: name === undefined ? null : animationsOf(objects).get(name) ?? null,
+      picture: ({ objects: given, animation, view }, { objects }) =>
+        objects && given && animation !== null ? portrait(objects.filter(thing => thing !== null), view, { box: boxOf(given, nameOf(given, animation)) }) : null,
+    };
   },
-  preview: ({ inputs: { objects: given, animation }, outputs: { objects }, config: { view } }) =>
-    objects && given && animation !== null ? portrait(objects.filter(thing => thing !== null), view, { box: boxOf(given, nameOf(given, animation)) }) : null,
   actions: {
     look: lookAround,
     scroll: ({ start, dy, data: most }) => ({ top: max(0, min(most, round(start.top + dy * (most + rows) / glass))) }),
   },
-  display(context) {
-    const { config, ports, preview, error } = context, { mint, low, ivory, amber } = instruments;
+  display(context, { picture }) {
+    const { config, ports, error } = context, { mint, low, ivory, amber } = instruments;
     const objects = ports.objects.value, found = [...objects ? animationsOf(objects) : []], wanted = instruments.sample(context, "animation"), wired = ports.animation.connected;
     const loop = instruments.sample(context, "loop"), time = objects ? momentOf(context) : null, longest = max(...found.map(([, seconds]) => seconds));
     const chosen = wanted || (wanted === null ? undefined : found[0]?.[0]), missing = found.length > 0 && wanted && !found.some(([name]) => name === wanted);
-    const all: readonly (readonly [string, number?])[] = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(config.top, most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
+    const all: readonly (readonly [string, number?])[] = missing ? [[wanted], ...found] : found, most = max(0, all.length - rows), top = min(Math.floor(config.top), most), seen = all.slice(top, top + rows), right = width - (most ? lane + 8 : 4);
     const paper = instruments.face(width, glass, p => {
       p.well(0, 0, width, glass);
       if (!all.length) p.note(objects ? "No animations" : "—");
@@ -97,7 +99,7 @@ export default node({
       .hover(look => look.bg("#ffffff10")).onPress(ui.set("animation", name))));
     if (most) face.child(gp.div().absolute().left(width - lane - 6).top(0).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
     return [ui.column([
-      instruments.mount(solidScreen(preview, { error }), { objects: height / 2 }, { objects: height / 2 }),
+      instruments.mount(solidScreen(picture, { error }), { objects: height / 2 }, { objects: height / 2 }),
       instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, time: glass / 2 + 23 }, { duration: glass / 2 }),
       ui.select("loop", { width }),
     ])];

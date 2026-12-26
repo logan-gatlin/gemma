@@ -1,4 +1,5 @@
 import { boolean, gp, instruments, node, output, ui, setting } from "@gemma/core";
+import { arrived } from "@gemma/core/internal.ts";
 
 const { jack, low, mint } = instruments, width = 236, height = 2 * jack, page = 78, left = 12, top = 8, tall = height - 2 * top;
 const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground: "#161d2b", line: "#55607a", mark: "#8fb4ff" }];
@@ -21,7 +22,7 @@ export default node({
     watch("Preferences", ([dark, lessMotion]: readonly [boolean, boolean]) => emit({ dark, lessMotion }));
   },
   inFilm: true,
-  execute: ({ config: { dark, lessMotion }, arrived }) => arrived ?? { dark, lessMotion },
+  execute: ({ dark, lessMotion }) => arrived() ?? { dark, lessMotion },
   display({ config, outputs }) {
     const rows = ([["dark", "Dark"], ["lessMotion", "Less motion"]] as const).map(([name, said]) => [name, said, outputs[name] ?? config[name]] as const);
     const [[, , dark], [, , still]] = rows, { ground, line, mark } = inks[Number(dark)], calm = instruments.travel("calm", still ? 0 : 1);

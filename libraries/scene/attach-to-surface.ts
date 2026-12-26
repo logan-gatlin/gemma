@@ -1,5 +1,4 @@
 import { input, instruments, node, number, output, transform, ui, type Mesh } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
 import { locate, pose, type Faces, type Seat } from "./attachment.ts";
 import { viewSetting } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
@@ -42,9 +41,9 @@ export default node({
     rotation: input(number({ unit: "°" }), 0, "How far it is turned on the face, in degrees."),
   },
   outputs: { transform: output(transform(3), "The place and direction on the face, to put something there.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { mesh, face, across, up, rotation } = inputs, spot = locate(mesh.faces, { face, u: across, v: up });
+  execute({ mesh, face, across, up, rotation }) {
+    if (!mesh || face === null || across === null || up === null || rotation === null) return null;
+    const spot = locate(mesh.faces, { face, u: across, v: up });
     return standing(mesh, spot, face, rotation);
   },
   actions: actions(height),

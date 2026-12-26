@@ -490,17 +490,23 @@ impl FileBar {
                 "Replace",
             ),
             Question::Replace { put, again } => {
-                let known: Vec<_> = put.agreed.iter().map(|(path, _)| path).collect();
-                let title = known.iter().map(|path| names::known(path));
-                let title = format!("Replace {}?", title.collect::<Vec<_>>().join(" and "));
-                let there = known.into_iter().map(|path| {
-                    let place = names::full(path, user_folder().as_deref());
-                    match again {
-                        true => format!("{place} has changed in the meantime."),
-                        false => format!("{place} is already there."),
+                let names = put.agreed.iter().map(|(path, _)| names::known(path));
+                let list = gemma::words::list(names, put.agreed.len()).unwrap_or_default();
+                let home = user_folder();
+                let mut notes: Vec<_> = put
+                    .agreed
+                    .iter()
+                    .map(|(path, _)| names::full(path, home.as_deref()))
+                    .collect();
+                match (&mut notes[..], again) {
+                    ([place], true) => *place += " has changed in the meantime.",
+                    ([place], false) => *place += " is already there.",
+                    (_, true) => {
+                        notes.push("Some of these files have changed in the meantime.".into())
                     }
-                });
-                (title, there.collect(), "Replace")
+                    (_, false) => notes.push("These files are already there.".into()),
+                }
+                (format!("Replace {list}?"), notes, "Replace")
             }
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";

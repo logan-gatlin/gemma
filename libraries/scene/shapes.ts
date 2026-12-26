@@ -1,18 +1,18 @@
-import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type Gappy, type ValueOf, type Vector2 } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { namedDots } from "./dots.ts";
 import { named, spots, type Listed } from "./places.ts";
 import { cameraShape } from "./view.ts";
 
 export type Light = ValueOf<typeof lightShape>;
-export type Shader = ValueOf<typeof shaderShape>;
-export type Force = ValueOf<typeof forceShape>;
+export type Shader = Gappy<ValueOf<typeof shaderShape>>;
+export type Force = Gappy<ValueOf<typeof forceShape>>;
 export type Lines = ValueOf<typeof linesShape>;
-export type Material = ValueOf<typeof materialShape>;
-export type Thing = ValueOf<typeof objectShape>;
-export type Things = ValueOf<typeof thingsShape>;
-export type Item = ValueOf<typeof things> extends readonly (infer Each)[] ? Each : never;
-export type Scene = ValueOf<typeof sceneShape>;
+export type Material = Gappy<ValueOf<typeof materialShape>>;
+export type Thing = Gappy<ValueOf<typeof objectShape>>;
+export type Things = Gappy<ValueOf<typeof thingsShape>>;
+export type Item = Gappy<ValueOf<typeof things>> extends readonly (infer Each)[] ? Each : never;
+export type Scene = Gappy<ValueOf<typeof sceneShape>>;
 export const lightShape = struct({
   color: vector(3), intensity: number(), toward: optional(vector(3)),
   position: optional(vector(3)), cone: optional(number()), size: optional(number()), shadows: optional(boolean()), detail: optional(number()), corners: optional(boolean()), image: optional(texture()),
@@ -42,9 +42,9 @@ export const objectShape = struct({
   geometry: union(geometry, points(named, "place"), linesShape), placement: optional(placement), material: optional(materialShape),
 }, "object");
 
-const things = array(union(objectShape, geometry, linesShape, literal(null)));
+const things = array(union(objectShape, geometry, linesShape));
 export const thingsShape = union(things, spots);
-export const sceneShape = struct({ camera: cameraShape, objects: things, depthMap: texture(), objectMap: texture() }, "scene");
+export const sceneShape = struct({ camera: cameraShape, objects: array(union(objectShape, geometry, linesShape, literal(null))), depthMap: texture(), objectMap: texture() }, "scene");
 
 type List = readonly Item[];
 export type Wired = readonly (Things | null | undefined)[];

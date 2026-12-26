@@ -42,7 +42,7 @@
     "spring": {
       "kind": "spring",
       "inputs": { "value": "goal.item" },
-      "settings": { "duration": 0.6, "bounce": 0.6 }
+      "settings": { "settle": 0.6, "bounce": 0.6 }
     }
   }
 }

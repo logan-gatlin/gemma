@@ -1,4 +1,4 @@
-import { boolean, gp, input, instruments, node, number, output, ui, type Port, type Vector2, setting, optional } from "@gemma/core";
+import { boolean, gp, input, instruments, node, number, output, ui, type Port, type Remembered, type Vector2, setting, optional, delta } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
 import { key } from "./transport.ts";
 
@@ -43,14 +43,14 @@ function corners(values: Record<Name, number>): Record<"start" | Name, Vector2> 
   return { start: [x[0], bottom], attack: [x[1], top], decay: [x[2], low], sustain: [x[2] + plateau, low], release: [x[2] + plateau + r, bottom] };
 }
 
-function bead({ stage, level, from = 0 }: State, { start, attack, decay, sustain, release }: ReturnType<typeof corners>): Vector2 {
+function bead({ stage, level = 0, from = 0 }: Partial<State>, { start, attack, decay, sustain, release }: ReturnType<typeof corners>): Vector2 {
   const y = bottom - tall * level, between = ([a]: Vector2, [b]: Vector2, share: number) => a + (b - a) * clamp(share), low = (bottom - decay[1]) / tall;
   if (stage === "attack") return [between(start, attack, level), y];
   if (stage === "decay") return [between(attack, decay, (1 - level) / (1 - low)), y];
   return stage === "sustain" ? [(decay[0] + sustain[0]) / 2, y] : [between(sustain, release, 1 - level / from), y];
 }
 
-function screen(values: { readonly [K in Name]: number | null }, ports: { readonly [K in Name]: Port }, state: State | null) {
+function screen(values: { readonly [K in Name]: number | null }, ports: { readonly [K in Name]: Port }, state: Partial<State> & Remembered) {
   const { mint, amber, ivory } = instruments, at = filled(values) ? corners(values) : null;
   const free = (name: Name) => !ports[name].connected || name === "decay" && !ports.sustain.connected;
   const face = instruments.face(width, height, p => {
@@ -60,7 +60,7 @@ function screen(values: { readonly [K in Name]: number | null }, ports: { readon
     const points = Object.values(at), line = gp.trail(points);
     p.draw.path(line + "Z", { fill: gp.fade(mint, 0.12) });
     p.trace(line, mint, 2.2);
-    if (state && state.stage !== "idle") {
+    if (state.stage && state.stage !== "idle") {
       const [x, y] = bead(state, at);
       p.line(x, y, x, bottom, gp.fade(ivory, 0.5), 1.2);
       p.draw.circle(x, y, 4, { fill: ivory });
@@ -78,9 +78,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 15 5.4 3l3 5.4h4L16.2 15"/>
   </svg>`,
-  types: {} as { state: State; report: State; data: { pull: typeof times[number] } },
-  remembers: true,
-  everyTick: true,
+  types: {} as { data: { pull: typeof times[number] } },
   settings: { startPressed: setting(boolean(), false) },
   inputs: {
     start: input(optional(boolean()), null, "Rises when this turns on, and falls when it turns off."),
@@ -90,16 +88,10 @@ export default node({
     release: input(lasting, 0.5, "How long it takes to fall to 0 after Start turns off, in seconds."),
   },
   outputs: { value: output(number(), "The rising and falling number, from 0 to 1.") },
-  execute({ inputs: { start, ...values }, config, previous, delta, saveState, report, rest }) {
-    if (!filled(values)) {
-      rest();
-      return null;
-    }
-    const state = advance(previous?.state ?? idle, !!start || config.startPressed, values, delta);
-    saveState(state);
-    report(state);
-    if (state.stage === "sustain" || state.stage === "idle") rest();
-    return { value: state.level };
+  execute({ start, startPressed, ...values }, { stage = "idle", level = 0, from }: Partial<State>) {
+    if (!filled(values)) return null;
+    const on = !!start || startPressed, state = advance({ stage, level, from }, on, values, stage === (on ? "sustain" : "idle") ? 0 : delta());
+    return { ...state, value: state.level };
   },
   actions: {
     pull({ start, dx, dy, moved, data: name }) {
@@ -112,10 +104,10 @@ export default node({
       return { [name]: moved(last, dx, time), ...name === "decay" && { sustain: moved(start.sustain, -dy, 1 / tall, { min: 0, max: 1 }) } };
     },
   },
-  display(context) {
-    const { config, ports, report } = context;
+  display(context, last) {
+    const { config, ports } = context;
     return [
-      ui.ports(screen(instruments.samples(context, names), ports, report), { output: "value" }),
+      ui.ports(screen(instruments.samples(context, names), ports, last), { output: "value" }),
       ui.ports(key("start", config.startPressed || ports.start.value === true, width), { input: "start" }),
       ...names.map(name => ui.number(name)),
     ];

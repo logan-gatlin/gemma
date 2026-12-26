@@ -93,10 +93,10 @@ export const sceneView = (matrix: Numbers, camera: Camera, count: number, { widt
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, width, 0, 0);
 
 export const drawn = ({ runs }: Seen, part: Part) => {
-  const { vertex, columns, width, count, levels, instances, spots, each, wires, args, bare } = part;
+  const { vertex, columns, width, count, levels, instances, spots, each, wires, args, bare, fine, relief, wrapped } = part;
   return {
-    vertex, constants: { gemmaCurved: Number(!!each), gemmaBare: Number(!!bare) }, columns: Object.values(columns), wide: width === 4, count, levels: levels?.map(({ index, count }) => ({ index, count })),
-    instances, spots, each, wires, args, copied: !!(spots || each), runs: runs.get(part) ?? [],
+    vertex, constants: { gemmaCurved: Number(!!each), gemmaBare: Number(!!bare), gemmaBumpy: Number(!!(fine || relief)) }, columns: Object.values(columns), wide: width === 4, count, levels: levels?.map(({ index, count }) => ({ index, count })),
+    instances, spots, each, wires, args, wrapped, copied: !!(spots || each), runs: runs.get(part) ?? [],
   };
 };
 

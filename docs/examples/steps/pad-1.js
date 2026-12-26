@@ -15,7 +15,7 @@ export default {
   name: "Pad",
   inputs: { place: input(vector(2), [0, 0]) },
   outputs: { place: vector(2) },
-  execute: ({ inputs }) => ({ place: inputs.place }),
+  execute: ({ place }) => ({ place }),
   actions: {
     put({ x, y }) {
       return { place: view.from([x, y]) };

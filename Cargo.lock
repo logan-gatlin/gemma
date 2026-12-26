@@ -2105,6 +2105,7 @@ dependencies = [
  "lzma-rust2",
  "memmap2",
  "midir",
+ "naga",
  "objc2-foundation 0.3.2",
  "pollster",
  "raw-window-handle",
@@ -2153,6 +2154,14 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "gemma-icons"
+version = "0.0.0"
+dependencies = [
+ "image",
+ "resvg 0.51.0",
 ]
 
 [[package]]

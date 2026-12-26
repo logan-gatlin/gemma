@@ -76,9 +76,9 @@ export default node({
   outputs: ({ count }) => ({
     numbers: output(array(number(), typeOf("count") ? undefined : whole(count)), "The numbers in order, evenly spaced."),
   }),
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { from, to, count } = inputs;
+  execute(given) {
+    if (!filled(given)) return null;
+    const { from, to, count } = given;
     atMost(whole(count), limit, "numbers");
     if (!Number.isFinite(to - from)) throw "The numbers are too large";
     return { numbers: spread(from, to, count) };

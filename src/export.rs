@@ -381,7 +381,7 @@ impl Export {
         beside: &mut Vec<String>,
     ) -> Result<Shot, Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
-        plan.export_only(&self.from, film, &self.shown)?;
+        plan.export_only(&self.from, film, &self.shown, self.fps)?;
         let start = self.time(self.frames.start);
         let recorder = || {
             let film = FilmFormat {
@@ -479,26 +479,7 @@ impl Export {
             recorder.record(&plan.sound())?;
             return recorder.expose(taken, at).map(|()| None);
         }
-        let given = values.get(node).and_then(|given| given.get(port));
-        let size = given.map(|given| &given["texture"]);
-        let size = size.filter(|size| size.is_object());
-        let size = size.map(|size| {
-            let side = |side| size[side].as_u64().unwrap_or(0) as u32;
-            (side("width"), side("height"))
-        });
-        let taken = match size {
-            Some((width, height)) => match plan.read_buffer(node, port, None) {
-                Ok(MediaBuffer::Bytes(pixels)) => Some(Picture {
-                    width,
-                    height,
-                    pixels,
-                }),
-                Ok(MediaBuffer::F32(_)) => None,
-                Err(error) => return Err(when(&error, at)),
-            },
-            None => None,
-        };
-        let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
+        let taken = read_frame(plan, &self.from, &values, at)?;
         self.still(taken, frame, pictures)
     }
 
@@ -545,6 +526,35 @@ impl Export {
     }
 }
 
+pub fn read_frame(
+    plan: &mut CompiledGraph<'_>,
+    from: &Endpoint,
+    values: &BTreeMap<String, Values>,
+    at: f64,
+) -> Result<Picture, Failure> {
+    let Endpoint { node, port } = from;
+    let given = values.get(node).and_then(|given| given.get(port));
+    let size = given.map(|given| &given["texture"]);
+    let size = size.filter(|size| size.is_object());
+    let size = size.map(|size| {
+        let side = |side| size[side].as_u64().unwrap_or(0) as u32;
+        (side("width"), side("height"))
+    });
+    let taken = match size {
+        Some((width, height)) => match plan.read_buffer(node, port, None) {
+            Ok(MediaBuffer::Bytes(pixels)) => Some(Picture {
+                width,
+                height,
+                pixels,
+            }),
+            Ok(MediaBuffer::F32(_)) => None,
+            Err(error) => return Err(when(&error, at)),
+        },
+        None => None,
+    };
+    taken.ok_or_else(|| format!("There is no picture at {at:.2} s.").into())
+}
+
 pub fn refused(file: &Path, error: Failure) -> Failure {
     match error.downcast::<io::Error>() {
         Ok(error) if error.kind() == io::ErrorKind::AlreadyExists => taken(file).into(),
@@ -569,7 +579,13 @@ mod tests {
         fs::create_dir(folder.path().join("nodes")).unwrap();
         for (kind, source) in nodes {
             let file = folder.path().join("nodes").join(format!("{kind}.js"));
-            fs::write(file, format!("export default {source}")).unwrap();
+            fs::write(
+                file,
+                format!(
+                    "import {{ warn }} from '@gemma/core/internal.ts'; export default {source}"
+                ),
+            )
+            .unwrap();
         }
         let cards = nodes.iter().map(|(kind, _)| (kind, json!({"kind": kind})));
         let graph = json!({"nodes": cards.collect::<BTreeMap<_, _>>()});
@@ -592,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_picture_tells_what_its_nodes_warn_of_and_a_broken_one_beside_them_does_not_stop_it() {
-        let paint = "{ name: 'Paint', outputs: { image: texture(1, 1) }, async execute({ warn }) {
+        let paint = "{ name: 'Paint', outputs: { image: texture(1, 1) }, async execute() {
             for (const n of [1, 2, 2, 3, 4, 5]) warn('Old paint ' + n);
             return { image: createTexture({ width: 1, height: 1 }, new Uint8Array([1, 2, 3, 4])) }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
@@ -606,8 +622,8 @@ mod tests {
 
     #[test]
     fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
-        let paint = "{ name: 'Paint', everyTick: true, outputs: { image: texture(2, 2) }, execute({ tick }) {
-            if (tick > 30) throw Error('No paint left');
+        let paint = "{ name: 'Paint', outputs: { image: texture(2, 2) }, execute() {
+            if (performance.now() > 250) throw Error('No paint left');
             return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
@@ -626,7 +642,7 @@ mod tests {
     #[test]
     fn a_film_never_gets_lost_nor_covers_a_file_that_came_while_it_was_made() {
         for taken in [Taken::Next, Taken::Refuse, Taken::Replace] {
-            let paint = "{ name: 'Paint', everyTick: true, outputs: { image: texture(2, 2) }, execute() {
+            let paint = "{ name: 'Paint', outputs: { image: texture(2, 2) }, execute() { performance.now();
                 process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
                 return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
             let (folder, mut job) = job(&[("paint", paint)]);

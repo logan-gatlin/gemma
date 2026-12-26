@@ -202,14 +202,9 @@ impl Editor {
         };
         self.browse_files(wish, start, window, cx);
         if let Some(woven) = woven {
-            let going = woven.as_ref().ok().map(|(_, going)| going.try_clone());
-            let plan = || {
-                let (weave, going) = woven.map_err(|error| error.to_string())?;
-                weave.web(going).map(|web| Goods::Page(Arc::new(web)))
-            };
-            let held = going.and_then(Result::ok);
+            let plan = |leash: &_| woven.web(leash).map(|web| Goods::Page(Arc::new(web)));
             self.browser
-                .update(cx, |browser, cx| browser.weigh(plan, held, cx));
+                .update(cx, |browser, cx| browser.weigh(plan, cx));
         }
     }
 

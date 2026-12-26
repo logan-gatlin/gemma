@@ -38,9 +38,9 @@ export default node({
     zoom: input(number({ min: 0, unit: "%" }), 0, "How far it grows while it smears."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, position, spin, zoom } = inputs, { width, height } = image.texture, angle = spin / degrees, grown = log(1 + zoom);
+  execute(given) {
+    if (!filled(given)) return null;
+    const { image, position, spin, zoom } = given, { width, height } = image.texture, angle = spin / degrees, grown = log(1 + zoom);
     const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },

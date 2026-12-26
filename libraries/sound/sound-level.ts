@@ -1,5 +1,5 @@
 import { input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
-import { clamp, filled } from "@gemma/core/internal.ts";
+import { clamp, filled, listen } from "@gemma/core/internal.ts";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.ts";
 import { lamps } from "./meter.ts";
 
@@ -51,18 +51,18 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M3 15v-2.5M7 15V9M11 15V5.5M15 15V3"/>
   </svg>`,
-  types: {} as { report: readonly number[] | null },
   inputs: {
     sound: input(sound(), null, "The sound to measure."),
     low: input(pitches, lowest, "The lowest pitch that counts, in hertz."),
     high: input(pitches, highest, "The highest pitch that counts, in hertz."),
   },
   outputs: { level: output(number(), "How loud it is at this moment, from 0 to 1.") },
-  execute({ inputs: { sound, low, high }, listen, report }) {
+  execute({ sound, low, high }) {
     const heard = listen(sound);
-    report(heard && levels(heard, edges).map(level => round(level * (room.h - 2))));
-    if (!heard || low === null || high === null) return null;
-    return { level: levels(heard, [min(low, high), max(low, high)])[0] };
+    return {
+      level: !heard || low === null || high === null ? null : levels(heard, [min(low, high), max(low, high)])[0],
+      columns: heard && levels(heard, edges).map(level => round(level * (room.h - 2))),
+    };
   },
   actions: {
     slide({ connected, start: values, from, dx, moved }) {
@@ -75,9 +75,9 @@ export default node({
       return Object.fromEntries(held.map((key, i) => [key, moved(values[key], dx, way => pitch(ends[i] + step(way)))]));
     },
   },
-  display(context) {
-    const { ports, outputs, report } = context, { low, high } = instruments.samples(context, keys), band: Vector2 | null = low === null || high === null ? null : [low, high];
-    const face = scope(band, keys.map(key => !ports[key].connected), report ?? []);
+  display(context, { columns }) {
+    const { ports, outputs } = context, { low, high } = instruments.samples(context, keys), band: Vector2 | null = low === null || high === null ? null : [low, high];
+    const face = scope(band, keys.map(key => !ports[key].connected), columns ?? []);
     if (band) face.cursor("ew-resize").onDrag(!keys.every(key => ports[key].connected) && ui.action("slide"));
     const field = (key: string, i: number) => ui.number(key, {
       width: rail, height: row, inset: 23,

@@ -4,8 +4,8 @@ export default {
   name: "Shout",
   inputs: { text: string() },
   outputs: { loud: string() },
-  execute({ inputs }) {
-    return { loud: inputs.text === null ? null : inputs.text.toUpperCase() };
+  execute({ text }) {
+    return { loud: text === null ? null : text.toUpperCase() };
   },
   display: ({ outputs }) => [ui.readout(outputs.loud)],
 };

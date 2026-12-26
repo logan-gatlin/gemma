@@ -1,5 +1,5 @@
-import { input, instruments, node, number } from "@gemma/core";
-import { bent, chase, draw, follow, followed, followedOf, stretch, type State, type Step } from "./follow.ts";
+import { input, instruments, node, number, delta } from "@gemma/core";
+import { bent, chase, draw, follow, followed, followedOf, stretch, type Step } from "./follow.ts";
 
 function dampingOf(bounce: number) {
   const loss = -Math.log(bounce);
@@ -23,25 +23,22 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 1.5V3l5 1.8-10 3 10 3-10 3L9 15v1.5"/>
   </svg>`,
-  types: {} as { state: State },
-  remembers: true,
-  everyTick: true,
   inputs: {
     value: input(followed, null, "The value to follow."),
-    duration: input(number({ min: 0, unit: "s" }), 0.5, "How long it takes to get there, in seconds."),
+    settle: input(number({ min: 0, unit: "s" }), 0.5, "How long it takes to get there, in seconds."),
     bounce: input(number({ min: 0, max: 1, unit: "%" }), 0.3, "How far it swings past the value, from 0 to 1."),
   },
   outputs: followedOf,
-  execute: context => follow(context, (state, shift) => {
-    const { inputs: { duration, bounce }, delta } = context;
-    if (!duration || bounce === null) return null;
-    const next = swing(state, bounce, delta / duration);
+  execute: (given, last) => follow(given, last, (state, shift) => {
+    const { settle, bounce } = given;
+    if (!settle || bounce === null) return null;
+    const next = swing(state, bounce, delta() / settle);
     return { gap: next.gap + shift, speed: next.speed };
   }),
-  display(context) {
+  display(context, last) {
     return [
-      chase(context),
-      bent("duration", (p, plot) => {
+      chase(context, last),
+      bent("settle", (p, plot) => {
         const reach = stretch(plot.value);
         draw(p, plot, t => 1 - swing({ gap: 1, speed: 0 }, 0, t / reach).gap);
         p.draw.circle(plot.x + plot.w * reach, plot.y, 3.6, { fill: plot.color });

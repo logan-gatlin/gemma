@@ -5,58 +5,56 @@ use serde_json::{Value, json};
 use std::{fs, time::Duration};
 
 const NODES: &[(&str, &str)] = &[
-    ("double", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => x === null ? null : { y: x * 2 }"),
+    ("double", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ x }) => x === null ? null : { y: x * 2 }"),
     ("add", "inputs: { a: number(), b: input(number(), 100) }, outputs: { y: number() },
-        execute: ({ inputs: { a, b } }) => a === null || b === null ? null : { y: a + b }"),
+        execute: ({ a, b }) => a === null || b === null ? null : { y: a + b }"),
     ("plus", "inputs: { a: number(), b: number() }, outputs: { y: number() },
-        execute: ({ inputs: { a, b } }) => ({ y: (a ?? 0) + (b ?? 0) })"),
+        execute: ({ a, b }) => ({ y: (a ?? 0) + (b ?? 0) })"),
     ("sum", "inputs: { list: array(number()) }, outputs: { y: number() },
-        execute: ({ inputs: { list } }) => list === null ? null : { y: list.reduce((a, b) => a + b, 0) }"),
+        execute: ({ list }) => list === null ? null : { y: list.reduce((a, b) => a + b, 0) }"),
     ("length", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() },
-        execute: ({ inputs: { list } }) => ({ y: list?.length ?? -1 })"),
+        execute: ({ list }) => ({ y: list?.length ?? -1 })"),
     ("norm", "inputs: { v: vector(3) }, outputs: { y: number() },
-        execute: ({ inputs: { v } }) => v === null ? null : { y: Math.hypot(...v) }"),
+        execute: ({ v }) => v === null ? null : { y: Math.hypot(...v) }"),
     ("either", "inputs: { v: union(number(), vector(3)) }, outputs: { y: string() },
-        execute: ({ inputs: { v } }) => ({ y: v === null ? 'none' : typeof v === 'number' ? 'number' : 'vector' })"),
+        execute: ({ v }) => ({ y: v === null ? 'none' : typeof v === 'number' ? 'number' : 'vector' })"),
     ("place", "inputs: { at: input(vector(2), [1, 2]) }, outputs: { at: vector(2) },
-        execute: ({ inputs: { at } }) => ({ at })"),
-    ("total", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
-        execute: ({ inputs: { x }, previous }) => ({ y: (previous?.outputs.y ?? 0) + (x ?? 0) })"),
-    ("tally", "remembers: true, everyTick: true, inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
-        execute({ inputs: { item }, previous, saveState, rest }) {
-            const seen = (previous?.state ?? 0) + (item?.x ?? 0);
-            saveState(seen);
-            if (item?.x < 1) rest();
-            return { y: seen };
+        execute: ({ at }) => ({ at })"),
+    ("total", "inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ x }, { y = 0 }) => (performance.now(), { y: y + (x ?? 0) })"),
+    ("tally", "inputs: { item: struct({ id: any(), x: number() }) }, outputs: { y: number() },
+        execute({ item }, { seen = 0 }) {
+            if (!(item?.x < 1)) performance.now();
+            return { y: seen + (item?.x ?? 0), seen: seen + (item?.x ?? 0) };
         }"),
-    ("idle", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
-        execute({ inputs: { x }, rest }) { appendFileSync('log', x + ' '); if (x !== 5) rest(); return { y: x }; }"),
-    ("runs", "remembers: true, inputs: { x: number() }, outputs: { y: number() },
-        execute: ({ previous }) => ({ y: (previous?.outputs.y ?? 0) + 1 })"),
-    ("terms", "remembers: true, inputs: { term: () => input(optional(number()), null) }, outputs: { y: string() },
-        execute: ({ inputs: { term }, previous, changed, names }) => ({ y: JSON.stringify([term, previous?.inputs.term, changed('term'), names.term]) })"),
-    ("age", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
-        execute: ({ inputs: { x }, tick }) => ({ y: x + 100 * tick })"),
+    ("idle", "inputs: { x: number() }, outputs: { y: number() },
+        execute({ x }) { appendFileSync('log', x + ' '); if (x === 5) performance.now(); return { y: x }; }"),
+    ("runs", "inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ x }, { y = 0 }) => ({ y: y + 1 })"),
+    ("terms", "inputs: { term: () => input(optional(number()), null) }, outputs: { y: string() },
+        execute: ({ term }, last) => ({ y: JSON.stringify([Object.values(term), last.term && Object.values(last.term), last.term !== undefined && term !== last.term, Object.keys(term)]) })"),
+    ("age", "inputs: { x: number() }, outputs: { y: number() },
+        execute: ({ x }) => ({ y: x + 100 * performance.now() })"),
     ("strict", "inputs: { x: number() }, outputs: { y: number() },
-        execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
+        execute({ x }) { if (x < 0) throw Error('below zero: ' + x); return x === null ? null : { y: x }; }"),
     ("log", "inputs: { x: number(), by: input(number(), 1) }, outputs: { y: number() },
-        execute({ inputs: { x, by } }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
+        execute({ x, by }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
     ("tag", "inputs: { x: number() }, outputs: { name: string(), spot: struct({ at: vector(2), odd: boolean() }) },
-        execute: ({ inputs: { x } }) => ({ name: x === 1 ? null : 'n' + x, spot: x === 0 ? null : { at: [x, 0], odd: x === 1 } })"),
-    ("later", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
-        execute({ inputs: { x }, previous, saveState }) { const [next, y] = previous?.state ?? [null, null]; saveState([x, next]); return { y }; }"),
-    ("say", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("keep", "remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: { y: string() },
-        execute({ inputs: { x }, previous, saveState }) {
-            const past = [...(previous?.state ?? []), x], seen = globalThis.seen ??= [];
+        execute: ({ x }) => ({ name: x === 1 ? null : 'n' + x, spot: x === 0 ? null : { at: [x, 0], odd: x === 1 } })"),
+    ("later", "inputs: { x: number() }, outputs: { y: number() },
+        execute({ x }, { state: [next, y] = [null, null] }) { performance.now(); return { y, state: [x, next] }; }"),
+    ("say", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ x }) => ({ y: x })"),
+    ("first", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ x }) => ({ y: x?.[0] ?? null })"),
+    ("keep", "inputs: { x: union(any(), array(any())) }, outputs: { y: string() },
+        execute({ x }, old) { performance.now();
+            const past = [...(old.state ?? []), x], seen = globalThis.seen ??= [];
             past.slice(0, -1).forEach((item, i) => { if (seen[i] !== undefined && item !== seen[i]) throw Error('copied ' + i); seen[i] = item; });
-            saveState(past);
-            const last = past.at(-1), mine = previous?.state.at(-1);
+            const last = past.at(-1), mine = old.state?.at(-1);
             if (mine && !(Object.isFrozen(mine) && mine.every(row => typeof row !== 'object' || Object.isFrozen(row)))) throw Error('open');
-            return { y: JSON.stringify(past.map(list => list.length)) + last.length };
+            return { y: JSON.stringify(past.map(list => list.length)) + last.length, state: past };
         }"),
-    ("set", "settings: { to: setting(array(any()), []) }, outputs: { out: array(number()) }, execute: ({ config: { to } }) => ({ out: to })"),
-    ("slow", "inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) {
+    ("set", "settings: { to: setting(array(any()), []) }, outputs: { out: array(number()) }, execute: ({ to }) => ({ out: to })"),
+    ("slow", "inputs: { x: number() }, outputs: { y: number() }, async execute({ x }) {
             await Bun.sleep(1);
             appendFileSync('log', x + ' ');
             if (x < 0) throw Error('below zero');
@@ -65,46 +63,44 @@ const NODES: &[(&str, &str)] = &[
     ("send", "inputs: { x: number() }, outputs: {},
         connect: () => ({ inputs: { x } }) => appendFileSync('log', x + ' ')"),
     ("gate", r#"inputs: { x: any(), open: input(boolean(), true) }, outputs: () => ({ y: typeOf("x") }),
-        execute: ({ inputs: { x, open } }) => ({ y: open ? x : null })"#),
-    ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
-        execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
-    ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
+        execute: ({ x, open }) => ({ y: open ? x : null })"#),
+    ("gaps", "inputs: { list: array(number()) }, outputs: { list: array(number()) },
+        execute: ({ list }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
+    ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ x }) => ({ y: x * 2 }),
         display: ({ ports, outputs, allOutputs, item }) => [ui.field(gp.text(ports.x.value + ' to ' + outputs.y +
             ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + allOutputs.y[i]).join(' ')))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
-        execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
-    ("before", r#"remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }),
-        execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"#),
-    ("recall", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: string() },
-        execute({ inputs: { x }, previous, changed, tick, saveState, rest }) {
-            if (tick === 2 && x < 0) throw Error('below zero');
-            const { state, inputs, outputs } = previous ?? {}, runs = (state?.runs ?? 0) + 1;
-            saveState(x === 1 ? null : { runs, last: x === 0 ? null : 'at ' + x });
-            if (runs > 3) rest();
-            return { y: JSON.stringify([runs, state?.last ?? null, inputs?.x ?? null, outputs?.y.length ?? 0, changed('x')]) };
+        execute: ({ v }) => v === null ? null : { v: v.toReversed() }"),
+    ("before", r#"inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }),
+        execute: (_, last) => (performance.now(), { y: last.x ?? null })"#),
+    ("recall", "inputs: { x: number() }, outputs: { y: string() },
+        execute({ x }, { x: before = null, y = '', runs: ran = 0, words = null }) {
+            const runs = ran + 1;
+            if (runs <= 3 && performance.now() === 2 && x < 0) throw Error('below zero');
+            return { y: JSON.stringify([runs, words, before, y?.length ?? 0, before !== null && x !== before]), runs, words: x === 0 ? null : 'at ' + x };
         }"),
-    ("same", "inputs: { a: any(), b: any() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
-    ("loose", "inputs: { x: union(any(), array(any())) }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("spoil", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
-    ("break", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ inputs: { list } }) { list[2].more.tags[1] = 'x'; return { y: 1 }; }"),
+    ("same", "inputs: { a: any(), b: any() }, outputs: { y: boolean() }, execute: ({ a, b }) => ({ y: equalValues(a, b) })"),
+    ("loose", "inputs: { x: union(any(), array(any())) }, outputs: { y: any() }, execute: ({ x }) => ({ y: x })"),
+    ("spoil", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ list }) { list[0] = 9; return { y: 1 }; }"),
+    ("break", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ list }) { list[2].more.tags[1] = 'x'; return { y: 1 }; }"),
     ("cells", "inputs: { rows: union(any(), array(any())) }, outputs: { name: array(string()), n: array(number()) },
-        execute: ({ inputs, column }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? withGaps(inputs.rows.map(row => row[key]))]))"),
-    ("many", r#"inputs: { list: array(any()) }, outputs: () => ({ list: typeOf("list") }), execute: ({ inputs: { list } }) => ({ list })"#),
-    ("nest", "inputs: { list: array(array(number())) }, outputs: { list: array(array(number())) }, execute: ({ inputs: { list } }) => ({ list })"),
-    ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ inputs: { list } }) => ({ list })"),
-    ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ inputs: { list } }) => ({ list })"),
-    ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ inputs: { list } }) { return { list: [...list] }; }"),
-    ("pass", r#"inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }), execute: ({ forward }) => ({ y: forward('x') })"#),
+        execute: ({ rows }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? rows.map(row => row[key])]))"),
+    ("many", r#"inputs: { list: array(any()) }, outputs: () => ({ list: typeOf("list") }), execute: ({ list }) => ({ list })"#),
+    ("nest", "inputs: { list: array(array(number())) }, outputs: { list: array(array(number())) }, execute: ({ list }) => ({ list })"),
+    ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ list }) => ({ list })"),
+    ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ list }) => ({ list })"),
+    ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ list }) { return { list: [...list] }; }"),
+    ("pass", r#"inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }), execute: ({ x }) => ({ y: x })"#),
     ("kind", "inputs: { x: number() }, outputs: { y: struct({ kind: union(literal('dot'), literal('line')), x: number() }) },
-        execute: ({ inputs: { x } }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
+        execute: ({ x }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
     ("peek", "inputs: { x: struct({ id: number(), at: union(vector(2), literal(null)) }) }, outputs: { y: string() },
-        execute: ({ inputs: { x } }) => ({ y: JSON.stringify(x) })"),
-    ("fussy", "remembers: true, everyTick: true, inputs: { x: struct({ at: vector(2), id: number() }) }, outputs: { y: any() },
-        execute: ({ inputs: { x }, previous }) => ({ y: [x, previous?.inputs.x ?? null] })"),
-    ("wrap", "remembers: true, everyTick: true, inputs: { x: number() },
+        execute: ({ x }) => ({ y: JSON.stringify(x) })"),
+    ("fussy", "inputs: { x: struct({ at: vector(2), id: number() }) }, outputs: { y: any() },
+        execute: ({ x }, last) => (performance.now(), ({ y: [x, last.x ?? null] }))"),
+    ("wrap", "inputs: { x: number() },
         outputs: { y: struct({ at: union(vector(2), literal(null)), more: optional(struct({ tags: array(string()) })) }), any: any() },
-        execute({ inputs: { x }, previous }) {
-            const tags = [...previous?.outputs.y?.more?.tags ?? [], 't' + x];
+        execute({ x }, last) { performance.now();
+            const tags = [...last.y?.more?.tags ?? [], 't' + x];
             return { y: x === 0 ? { at: null } : { at: x < 0 ? [x] : [x, 1], more: { tags } }, any: x === 1 ? null : [{ x }, tags.length] };
         }"),
 ];
@@ -140,8 +136,9 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
     let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     let mut add = |kind: &str, body: &str| {
-        let source =
-            format!("import {{ appendFileSync }} from 'node:fs'; export default {{ {body} }}");
+        let source = format!(
+            "import {{ appendFileSync }} from 'node:fs'; import {{ column }} from '@gemma/core/internal.ts'; export default {{ {body} }}"
+        );
         engine.register_at(kind, &source, None).unwrap();
     };
     for (kind, body) in NODES {
@@ -151,8 +148,8 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
         add(
             kind,
             &format!(
-                "everyTick: true, settings: {{ ticks: setting(array(any()), []) }}, outputs: {{ out: {shape} }},
-                execute: ({{ config: {{ ticks }}, tick }}) => ({{ out: ticks[Math.min(tick, ticks.length - 1)] }})"
+                "settings: {{ ticks: setting(array(any()), []) }}, outputs: {{ out: {shape} }},
+                execute: ({{ ticks }}) => ({{ out: ticks[Math.min(performance.now(), ticks.length - 1)] }})"
             ),
         );
     }
@@ -447,7 +444,7 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
         let [from, to] = [from, to].map(|end| end.map(str::to_owned));
         let [from, to] = [from, to].map(|[node, port]| Endpoint { node, port });
         let wire = Connection::new(from, to);
-        let paint = lab.live.prepare_preview(&[], Some(&wire), false, None);
+        let paint = lab.live.prepare_preview(&[], Some(&wire), false);
         let frame = paint(&mut Presenter::default()).unwrap();
         assert_eq!(frame.sample.as_deref(), Some(tip));
     }
@@ -655,8 +652,9 @@ fn the_inputs_of_a_group_arrive_as_a_list() {
     );
     let first = r#"[[1,2],null,false,["term0","term2"]]"#;
     let next = r#"[[5,2],[1,2],true,["term0","term2"]]"#;
-    assert_eq!(lab.ticks(3, "whole", "y"), [first, next, next]);
-    let items = [3, 4].map(|n| format!(r#"[[{n},2],null,false,["term0","term2"]]"#));
+    let still = r#"[[5,2],[5,2],false,["term0","term2"]]"#;
+    assert_eq!(lab.ticks(3, "whole", "y"), [first, next, still]);
+    let items = [3, 4].map(|n| format!(r#"[[{n},2],[{n},2],false,["term0","term2"]]"#));
     assert_eq!(lab.see("items", "y"), json!(items));
 }
 
@@ -698,7 +696,7 @@ fn an_item_that_fails_leaves_a_hole_and_the_others_go_on() {
     );
     lab.step();
     assert_eq!(lab.see("double", "y"), json!([2, null, 6, null]));
-    assert_eq!(lab.see("sum", "y"), Value::Null);
+    assert_eq!(lab.see("sum", "y"), json!(4));
     assert_eq!(lab.see("length", "y"), json!(4));
     let error = lab.error("strict").unwrap();
     assert!(
@@ -736,10 +734,7 @@ fn a_node_decides_what_an_empty_item_means() {
     assert_eq!(lab.see("plus", "y"), json!([1, 0, 3]));
     assert_eq!(lab.see("gaps", "list"), json!([1, null, 0, 3]));
     assert_eq!(lab.see("after", "y"), json!([1, 0, 0, 3]));
-    assert_eq!(lab.see("sum", "y"), Value::Null);
-    let error = lab.error("sum").unwrap();
-    assert_eq!(error, "Item 1 of List is empty.");
-    assert_eq!(lab.error("gaps"), None);
+    assert_eq!(lab.see("sum", "y"), json!(4));
     assert_eq!(lab.see("none", "y"), Value::Null);
 }
 
@@ -842,7 +837,7 @@ fn a_card_shows_one_item_and_can_read_them_all() {
     let mut presenter = Presenter::default();
     let mut card = |picks: &[usize], id: &str| {
         lab.live.pick(picks.to_vec());
-        let show = lab.live.prepare_preview(&[id.into()], None, false, None);
+        let show = lab.live.prepare_preview(&[id.into()], None, false);
         show(&mut presenter).unwrap().displays[id].clone()
     };
     for (id, picks, item, text) in [
@@ -886,7 +881,7 @@ fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round(
         lab.step().refresh();
         let next = plan(json!({"source": feeds[to], "face": "face"}), &wires);
         lab.live.update(&next).unwrap();
-        let show = lab.live.prepare_preview(&["face".into()], None, true, None);
+        let show = lab.live.prepare_preview(&["face".into()], None, true);
         let frame = show(&mut Presenter::default()).unwrap();
         let card = frame.displays["face"].to_string();
         assert_eq!(card.contains("null to null"), from != to, "{card}");
@@ -1029,9 +1024,8 @@ fn a_long_list_gives_what_a_short_one_gives() {
             seen.push(json!(lab.error("fussy")));
         }
         for node in ["spoil", "break"] {
-            let said = ["readonly", "must not change a list"][usize::from(count > 64)];
             let error = lab.error(node).unwrap();
-            assert!(error.contains(said), "{error}");
+            assert!(error.contains("readonly"), "{error}");
         }
         let mut slow = lab.see("slow", "y");
         slow.as_array_mut().unwrap().truncate(3);

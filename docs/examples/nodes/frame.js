@@ -9,9 +9,9 @@ export default {
     ...sides === "Free" && { ratio: input(number(), 1.5, "How much wider than high it is.") },
   }),
   outputs: { height: output(number(), "How high it is.") },
-  execute({ inputs: { width, ratio }, config }) {
+  execute({ width, ratio, sides }) {
     if (width === null) return null;
-    if (config.sides === "Square") return { height: width };
+    if (sides === "Square") return { height: width };
     if (ratio === null) return null;
     if (ratio === 0) throw "The ratio must not be 0";
     return { height: width / ratio };

@@ -1,6 +1,7 @@
 mod editor;
 mod export;
 mod fonts;
+mod glsl;
 mod icons;
 mod keeping;
 #[cfg(all(test, target_os = "linux"))]
@@ -223,7 +224,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(shown.bounds(cx))),
                 window_min_size: Some(shown.least()),
                 app_id: Some("gemma".into()),
-                icon: icons::program(),
+                icon: Some(icons::program().into()),
                 ..Default::default()
             },
             move |window, cx| {

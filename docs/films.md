@@ -74,7 +74,7 @@ With `--size` the picture is made smooth when it gets larger or smaller. Its wid
 
 ## How long is it
 
-```node nodes/rise length=4
+```node nodes/rise duration=4
 ```
 
 ```js nodes/rise
@@ -82,15 +82,11 @@ With `--size` the picture is made smooth when it gets larger or smaller. Its wid
 
 This node is done after four seconds. A longer film of it would stand still at the end.
 
-### lasts
+### duration
 
-Names the port that says how long a film of this node is, in seconds.
-
-The port can be an input or an output. When you choose "Save film", Gemma asks every node that the picture needs. The longest answer stands in the field for the length, and you can change it.
+An input or output called `duration` says how long a film of this node is, in seconds. When you choose "Save film", Gemma asks every node that the picture needs. The longest answer stands in the field for the length, and you can change it.
 
 When no node says anything, the length of the last film of this project stands there, and otherwise 10 seconds.
-
-The nodes Video, Sound, Tape and Progress have such a port.
 
 ### instead
 

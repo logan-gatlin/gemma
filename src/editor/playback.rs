@@ -16,6 +16,7 @@ pub(super) enum Command {
     Step,
     Reset,
     Rehearse {
+        item: usize,
         until: Duration,
         busy: Option<String>,
     },
@@ -267,14 +268,6 @@ impl Playback {
         })
     }
 
-    pub fn presentation_time(&self, now: Instant) -> Duration {
-        Duration::from_secs_f64(if self.progress.next.is_none() {
-            self.wall_position(now)
-        } else {
-            self.progress.time
-        })
-    }
-
     fn sleep_until(&self, position: f64, now: Instant) -> Duration {
         Duration::from_secs_f64(((position - self.wall_position(now)) / self.status.rate).max(0.))
     }
@@ -483,13 +476,14 @@ impl Playback {
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
             }
-            Command::Rehearse { until, busy } => {
+            Command::Rehearse { item, until, busy } => {
                 self.status.running = false;
                 live.perform(false).map_err(|e| e.to_string())?;
+                live.pick(vec![item]);
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
                 while !self.progress.reached {
-                    match live.rehearse_to(until, crate::shot::NOW, busy.as_deref()) {
+                    match live.rehearse_to(until, busy.as_deref()) {
                         Ok(progress) => self.observe(now, progress),
                         Err(Error::Late(why)) => {
                             live.reset().map_err(|e| e.to_string())?;
@@ -870,7 +864,6 @@ mod tests {
             let dispatch = start + Duration::from_millis(ms + 500);
             let position = clock.target(submitted);
             assert_eq!(position, Duration::from_millis(ms));
-            assert_eq!(clock.presentation_time(submitted), position);
             clock.observe(
                 dispatch,
                 Progress {
@@ -880,17 +873,6 @@ mod tests {
                 },
             );
             assert_eq!(clock.sleep_until_next(dispatch), None);
-        }
-    }
-
-    #[test]
-    fn displays_show_the_tick_of_the_values_and_never_the_time_after_it() {
-        let start = Instant::now();
-        let mut clock = single(start);
-        clock.observe(start, tick(0.039, 0.001));
-        for us in [0, 400, 999, 1000, 5000] {
-            let now = start + Duration::from_micros(us);
-            assert_eq!(clock.presentation_time(now), Duration::from_millis(39));
         }
     }
 
@@ -937,9 +919,9 @@ mod tests {
             .register(
                 "tick",
                 r#"export default {
-            remembers:true, everyTick:true, outputs:{n:number()},
-            execute({previous}) {
-              return {n:(previous?.outputs.n ?? 0)+1};
+            outputs:{n:number()},
+            execute(_, last) { performance.now();
+              return {n:(last.n ?? 0)+1};
             }
         }"#,
             )
@@ -983,13 +965,14 @@ mod tests {
         engine
             .register(
                 "slow",
-                "export default { inputs: { n:input(number(), 1) }, outputs:{n:number()},
-                    async execute({inputs, report}) {
+                "import { report } from '@gemma/core/internal.ts';
+                export default { inputs: { n:input(number(), 1) }, outputs:{n:number()},
+                    async execute({n}) {
                         await Bun.sleep(30);
-                        report(inputs.n);
-                        if (inputs.n === 0) await Promise.withResolvers().promise;
+                        report({done:n});
+                        if (n === 0) await Promise.withResolvers().promise;
                         await Bun.sleep(30);
-                        return {n:inputs.n === null ? null : inputs.n + 1};
+                        return {n:n === null ? null : n + 1};
                     } }",
             )
             .await
@@ -1010,7 +993,11 @@ mod tests {
         for ms in [0, 2, 90] {
             let until = Duration::from_millis(ms);
             let busy = Some("c".into());
-            let rehearse = Command::Rehearse { until, busy };
+            let rehearse = Command::Rehearse {
+                item: 0,
+                until,
+                busy,
+            };
             clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
             live.refresh_at(&ids, until).unwrap();
@@ -1074,9 +1061,9 @@ mod tests {
             .register(
                 "log",
                 r#"export default {
-            remembers:true, everyTick:true, settings: { level: setting(number(), 0) }, outputs:{log:any()},
-            execute({previous, config, tick}) {
-              return {log:[...(previous?.outputs.log ?? []), [tick, config.level]]};
+            settings: { level: setting(number(), 0) }, outputs:{log:any()},
+            execute({ level }, last) {
+              return {log:[...(last.log ?? []), [performance.now(), level]]};
             }
         }"#,
             )

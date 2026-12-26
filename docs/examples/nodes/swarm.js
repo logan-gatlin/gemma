@@ -1,12 +1,12 @@
-import { array, createSound, input, literal, number, output, sound, ui, union } from "@gemma/core";
+import { array, createSound, input, number, output, sound, ui } from "@gemma/core";
 
 export default {
   name: "Swarm",
   description: "One tone for every number of a list",
   accent: "#f0a35e",
-  inputs: { pitches: input(array(union(number(), literal(null))), null, "The tones, in hertz.") },
+  inputs: { pitches: input(array(number()), null, "The tones, in hertz.") },
   outputs: { sound: output(sound(), "All tones together.") },
-  execute({ inputs: { pitches } }) {
+  execute({ pitches }) {
     if (!pitches) return null;
     const tones = pitches.map((frequency, i) =>
       frequency ? createSound("tone", { tone: "sine", frequency, key: `tone ${i}` }) : null);

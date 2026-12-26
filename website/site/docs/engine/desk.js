@@ -8,7 +8,7 @@ export default {
   name: "Given",
   settings: { value: setting(any(), null), shape: setting(any(), any()) },
   outputs: ({ shape }) => ({ value: shape }),
-  execute: ({ config }) => ({ value: config.value }),
+  execute: ({ value }) => ({ value }),
 };
 `;
 
@@ -45,6 +45,11 @@ export class Desk {
   get ids() { return this.nodes.map(({ id }) => id); }
   get titles() { return Object.fromEntries(this.nodes.map(({ id, kind, title }) => [id, title ?? this.facts?.[kind]?.name ?? id])); }
   node(id) { return this.nodes.find(node => node.id === id); }
+
+  note(id) {
+    const { gave, ...note } = this.notes[this.node(id).kind] ?? {}, { outputs = {} } = this.interfaces?.[id] ?? {}, all = Object.entries(gave ?? {});
+    return { ...note, gave: gave && Object.fromEntries(all.filter(([name]) => name in outputs)), kept: all.filter(([name]) => !(name in outputs)).map(([name, value]) => `${name}: ${value}`).join(", ") };
+  }
 
   graph() {
     const nodes = [...this.nodes], cables = [...this.cables], groups = this.groups.map(group => ({ ...group, members: [...group.members] }));

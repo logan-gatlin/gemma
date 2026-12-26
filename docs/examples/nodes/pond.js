@@ -10,7 +10,7 @@ export default {
     depth: input(number(), 0.6, "How long the mirror image is, where 1 is as long as the drawing."),
   },
   outputs: { drawing: output(drawing(), "The drawing with the water.") },
-  execute({ inputs: { drawing, depth } }) {
+  execute({ drawing, depth }) {
     if (!drawing || depth === null) return null;
     const box = bounds(drawing);
     if (!box) return { drawing };

@@ -6,14 +6,14 @@ const POINTS: &str = "export default {
     settings: { value: setting(any(), [0, 0]) },
     outputs: ({ value }) => ({ value: !value.length ? array(vector(2), 0)
         : value[0].length ? array(vector(value[0].length), value.length) : vector(value.length) }),
-    execute: ({ config }) => ({ value: config.value }),
+    execute: ({ value }) => ({ value: value }),
 }";
 
 const TURNED: &str = "import { transform, transforms, setting, any } from '@gemma/core';
 export default {
     settings: { by: setting(any(), {}) },
     outputs: ({ by }) => ({ transform: transform(Array.isArray(by.rotation) ? 3 : 2) }),
-    execute: ({ config: { by } }) => ({ transform: transforms.from(by) }),
+    execute: ({ by }) => ({ transform: transforms.from(by) }),
 }";
 
 async fn library(kinds: &[&str]) -> Engine {
@@ -292,7 +292,7 @@ async fn nodes_can_use_the_same_arithmetic() {
         export default {
         inputs: { t: transform(3) },
         outputs: { matrix: vector(16), rest: vector(16), turn: transform(3), flat: vector(3), mixed: array(vector(3)) },
-        execute({ inputs: { t } }) {
+        execute({ t }) {
           const both = transforms.join(t, transforms.inverse(t));
           return { matrix: transforms.matrix(t), rest: transforms.matrix(both), turn: transforms.rotation(t),
             flat: transforms.point(transforms.from({ position: [1, 2] }), [1, 1, 1]),

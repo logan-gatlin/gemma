@@ -1,4 +1,5 @@
 import { boolean, input, sound, ui } from "@gemma/core";
+import { play } from "@gemma/core/internal.ts";
 
 export default {
   name: "Loudspeaker",
@@ -10,8 +11,8 @@ export default {
     on: input(boolean(), true, "Plays while this is on."),
   },
   outputs: {},
-  execute({ inputs, play }) {
-    if (inputs.sound && inputs.on) play(inputs.sound);
+  execute({ sound, on }) {
+    if (sound && on) play(sound);
     return {};
   },
   display: () => [ui.ports(ui.readout("Speaker"), { input: "sound" }), ui.select("on")],

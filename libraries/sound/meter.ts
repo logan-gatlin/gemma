@@ -1,4 +1,5 @@
-import { instruments, type Heard, type Tools } from "@gemma/core";
+import { instruments, type Tools } from "@gemma/core";
+import type { Heard } from "@gemma/core/internal.ts";
 import { loudness } from "./analysis.ts";
 
 export const width = 212;

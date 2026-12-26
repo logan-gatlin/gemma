@@ -64,7 +64,7 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "list-2.value" },
-      "settings": { "duration": 1.1, "thickness": 34 }
+      "settings": { "life": 1.1, "thickness": 34 }
     },
     "list-2": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-3.value" } },
     "list-3": {
@@ -148,7 +148,7 @@
     "trail-2": {
       "kind": "trail",
       "inputs": { "points": "list-5.value" },
-      "settings": { "duration": 1.1, "thickness": 34 }
+      "settings": { "life": 1.1, "thickness": 34 }
     },
     "list-5": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-6.value" } },
     "list-6": {
@@ -214,7 +214,7 @@
     "trail-3": {
       "kind": "trail",
       "inputs": { "points": "list-8.value" },
-      "settings": { "duration": 1.1, "thickness": 34 }
+      "settings": { "life": 1.1, "thickness": 34 }
     },
     "list-8": { "kind": "@gemma/basics#list", "inputs": { "in0": "list-9.value" } },
     "list-9": {

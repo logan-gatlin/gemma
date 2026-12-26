@@ -14,13 +14,13 @@
     "history": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "sound-level.level" },
-      "settings": { "duration": 0.7, "count": 43 }
+      "settings": { "back": 0.7, "count": 43 }
     },
     "sound-level": { "kind": "sound-level", "inputs": { "sound": "room.sound" } },
     "room": {
       "kind": "room",
       "inputs": { "sound": "math.result" },
-      "settings": { "size": 30, "duration": 1.6 }
+      "settings": { "size": 30, "decay": 1.6 }
     },
     "math": {
       "kind": "@gemma/math#math",

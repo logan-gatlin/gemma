@@ -11,16 +11,16 @@ const CUT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { image: texture(), mask: texture() }, outputs: { image: texture() },
-        execute: ({ inputs }) => pass(`input image: texture;
+        execute: (given) => pass(`input image: texture;
             input mask: texture;
-            fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, inputs),
+            fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, given),
     };";
 const INK: &str = r#"globalThis.painted = 0;
 export default {
     inputs: { width: input(number(), 1), height: input(number(), 1) },
     outputs: { image: texture(), painted: number() },
-    execute({ inputs }) {
-        const tick = Math.round(performance.now()), width = inputs.width ?? 1, height = inputs.height;
+    execute(given) {
+        const tick = Math.round(performance.now()), width = given.width ?? 1, height = given.height;
         return { painted, image: createTexture({ width, height }, () => {
             painted++;
             return Uint8Array.from({ length: 4 * width * height }, (_, i) => [painted, tick, 0, 255][i % 4]);
@@ -31,7 +31,7 @@ const TALLY: &str = r#"let painted = 0;
 export default {
     settings: { fails: setting(number(), -1) },
     outputs: { image: texture(), painted: number() },
-    execute({ config: { fails } }) {
+    execute({ fails }) {
         const tick = Math.round(performance.now());
         return { painted, image: createTexture({ width: 40, height: 1 }, () => {
             painted++;
@@ -44,7 +44,7 @@ export default {
 }"#;
 const SIZE: &str = "export default {
     inputs: { image: texture() }, outputs: { width: number() },
-    execute: ({ inputs: { image } }) => ({ width: image.texture.width }),
+    execute: ({ image }) => ({ width: image.texture.width }),
 }";
 
 fn ms(ms: u64) -> Duration {
@@ -105,10 +105,10 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     let mut live = run(nodes, &wires).await;
     let mut presenter = Presenter::default();
     let cards = ["over", "cut"].map(String::from);
-    for (tick, frames) in [(1000, 1), (1500, 2), (1500, 2), (2100, 3)] {
+    for (tick, frames) in [(100, 1), (150, 2), (150, 2), (210, 3)] {
         play(&mut live, tick, &["over", "cut", "front"]);
         assert_eq!(live.results()["front"]["painted"], 2 * (frames - 1));
-        let frame = live.prepare_preview(&cards, None, false, None)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&cards, None, false)(&mut presenter).unwrap();
         for (id, display) in &frame.displays {
             assert_eq!(display["error"], Value::Null, "{id}");
         }

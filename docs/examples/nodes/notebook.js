@@ -1,4 +1,5 @@
 import { input, instruments, output, string, ui, setting, boolean } from "@gemma/core";
+import { saver } from "@gemma/core/internal.ts";
 
 export default {
   name: "Notebook",
@@ -11,13 +12,13 @@ export default {
     file: input(string(), "note.txt", "The path of the file."),
   },
   outputs: { saved: output(string(), "The path of the file, once it is written.") },
-  execute({ inputs: { text, file }, config: { pressed }, saver }) {
-    if (saver.turned("key", pressed) && text !== null && file) {
-      saver.start(file);
-      saver.text(text);
-      saver.finish();
+  execute({ text, file, pressed }) {
+    if (saver().turned("key", pressed) && text !== null && file) {
+      saver().start(file);
+      saver().text(text);
+      saver().finish();
     }
-    return { saved: saver.saved };
+    return { saved: saver().saved };
   },
   display({ outputs }) {
     return [

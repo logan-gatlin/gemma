@@ -14,7 +14,7 @@ export default {
   accent: "#6db8ff",
   inputs: { image: input(texture(), null, "The picture to look at.") },
   outputs: { image: output(texture(), "The same picture.") },
-  execute({ inputs: { image } }) {
+  execute({ image }) {
     return image && { image };
   },
   display({ ports }) {

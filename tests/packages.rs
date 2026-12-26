@@ -297,8 +297,8 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         export default {
             inputs: { elements: array(struct(fields, "place")) },
             outputs: { names: array(string()), first: array(number()) },
-            execute: ({ inputs }) => ({
-                names: inputs.elements.map(({ id }) => id),
+            execute: ({ elements }) => ({
+                names: elements.map(({ id }) => id),
                 first: Array.from(readBuffer(arrange(ring), "position").slice(0, 3)),
             }),
         };"#,
@@ -396,7 +396,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
         r#"
         import { number, setting } from "@gemma/core";
         import {twice} from "../modules/scale.ts";
-        export default {settings: { n: setting(number(), 0) },outputs:{result:number()},execute:({config})=>({result:twice(config.n)})};
+        export default {settings: { n: setting(number(), 0) },outputs:{result:number()},execute:({ n })=>({result:twice(n)})};
     "#,
     );
     let project = Project::open(&root).unwrap();

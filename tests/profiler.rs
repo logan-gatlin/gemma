@@ -10,17 +10,17 @@ async fn a_recording_tells_which_node_is_slow() {
     let mut engine = Engine::new().unwrap();
     let source = |ms: u32| {
         format!(
-            "export default {{ everyTick:true, outputs:{{n:number()}},
-              execute({{tick}}) {{ Bun.sleepSync({ms}); return {{n:tick}}; }},
+            "export default {{ outputs:{{n:number()}},
+              execute() {{ Bun.sleepSync({ms}); return {{n:performance.now()}}; }},
               display: ({{outputs}}) => [ui.field(gp.text(String(outputs.n)))] }}"
         )
     };
     engine.register("slow", source(3)).await.unwrap();
     engine.register("quick", source(0)).await.unwrap();
-    let picture = "export default { everyTick:true, outputs:{image:texture()}, display: ({outputs}) => (glance(outputs.image), []),
-        execute: () => ({ image: createTexture({width:1,height:1}, () => { Bun.sleepSync(3); return new Uint8Array(4); }) }) }";
+    let picture = "export default { outputs:{image:texture()}, display: ({outputs}) => (glance(outputs.image), []),
+        execute: () => (performance.now(), ({ image: createTexture({width:1,height:1}, () => { Bun.sleepSync(3); return new Uint8Array(4); }) })) }";
     let reader = "export default { inputs: { image:texture() }, outputs:{n:number()},
-        execute: ({inputs:{image}}) => ({n:readBuffer(image)[0]}) }";
+        execute: ({ image }) => ({n:readBuffer(image)[0]}) }";
     engine.register("picture", picture).await.unwrap();
     engine.register("reader", reader).await.unwrap();
     let graph: Graph = serde_json::from_str(
@@ -40,7 +40,7 @@ async fn a_recording_tells_which_node_is_slow() {
     let mut work = |ticks: usize| {
         live.advance_to(Duration::from_secs(60), ticks).unwrap();
         for _ in 0..2 {
-            live.prepare_frame(&ids, None, false, None)(&mut presenter).unwrap();
+            live.prepare_frame(&ids, None, false)(&mut presenter).unwrap();
         }
     };
     work(1);

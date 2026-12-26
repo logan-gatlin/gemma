@@ -356,7 +356,7 @@ async fn sizes_that_run_out_of_range_stay_usable() {
         result(&mut engine, json!({}), json!({"width": -2})).unwrap()["mesh"]["faces"],
         result(&mut engine, json!({}), json!({"width": 0})).unwrap()["mesh"]["faces"]
     );
-    for (given, used) in [(0., 1.), (2.6, 3.)] {
+    for (given, used) in [(0., 1.), (2.6, 2.)] {
         let mut made = |n: f64| made(&mut engine, json!({ "divisions": n })).vertices.len();
         assert_eq!(made(given), made(used), "{given}");
     }
@@ -383,9 +383,9 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
         export default {{
             inputs: {{ mesh: Surface, spots: input(array(vector(3)), []) }},
             outputs: {{ points: array(array(array(number()))) }},
-            execute({{ inputs }}) {{
-                const find = surfacePoints(inputs.mesh);
-                return {{ points: inputs.spots.map(spot => {{
+            execute({{ mesh, spots }}) {{
+                const find = surfacePoints(mesh);
+                return {{ points: spots.map(spot => {{
                     const p = find(...spot);
                     return p ? [p.position, p.normal, p.tangent, p.bitangent].map(v => [...v]) : [];
                 }}) }};

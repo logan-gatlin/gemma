@@ -15,16 +15,16 @@ fn ms(n: u64) -> Duration {
 
 const SUM: &str = "export default {
     inputs: { in: () => input(optional(number()), null) }, outputs: { total: number() },
-    execute: ({ inputs }) => ({ total: inputs.in.reduce((a, b) => a + (b ?? 0), 0) }),
+    execute: ({ in: wires }) => ({ total: Object.values(wires).reduce((a, b) => a + (b ?? 0), 0) }),
 }";
 const LOUD: &str = "export default {
     inputs: { text: string() }, outputs: { text: string() },
-    execute: ({ inputs }) => ({ text: (inputs.text ?? 'nothing').toUpperCase() }),
+    execute: ({ text }) => ({ text: (text ?? 'nothing').toUpperCase() }),
 }";
 
 const ABOVE: &str = "export default {
     inputs: { a: number(), b: number() }, outputs: { result: boolean() },
-    execute: ({ inputs: { a, b } }) => ({ result: a > b }),
+    execute: ({ a, b }) => ({ result: a > b }),
 }";
 
 const SENDER: &str = "export default {
@@ -33,7 +33,7 @@ const SENDER: &str = "export default {
 }";
 const RECEIVER: &str = "export default {
     channel: 'receives', inputs: { value: union(any(), array(any())) }, outputs: { value: any() },
-    execute: ({ inputs }) => ({ value: inputs.value ?? null }),
+    execute: ({ value }) => ({ value: value ?? null }),
 }";
 
 fn engine() -> Engine {
@@ -493,7 +493,7 @@ fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
     presenter.motion = true;
     presenter.faces = faces.into();
     let mut moves = |live: &mut LiveGraph| {
-        let draw = live.prepare_frame(&["n".into()], None, false, None);
+        let draw = live.prepare_frame(&["n".into()], None, false);
         draw(&mut presenter).unwrap().transitioning
     };
     assert!(!moves(&mut live));

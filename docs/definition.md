@@ -75,7 +75,6 @@ The color of the sign, written as `"#ffb45f"`.
 | `window` | that it shows its picture on a monitor | [Files and devices](files.md#window) |
 | `camera` | that other programs see its picture as a camera | [Files and devices](files.md#camera) |
 | `channel` | whether it sends on a channel or listens to one | [Order on the canvas](order.md#channel) |
-| `lasts` | the port that says how long a film of it is | [Exported films](films.md) |
 | `instead` | the setting that takes the place of some cables in a film | [Exported films](films.md#instead) |
 | `ahead` | the input that goes through a run which is worked out first | [Memory](memory.md#ahead) |
 | `display` | the face | [The face of a node](faces.md#display) |
@@ -114,6 +113,6 @@ Some fields want opposite things. Gemma refuses the file and says which.
 A field with a wrong name is a fault, not a field that nobody reads. When the name is close to a real one, Gemma asks.
 
 ```repair repairs/no-such-field
-Gemma refuses this file and says `evryTick: unknown property. Did you mean everyTick?`.
+Gemma refuses this file and says `acent: unknown property. Did you mean accent?`.
 One letter is missing in the name of a field.
 ```

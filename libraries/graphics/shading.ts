@@ -1,4 +1,5 @@
 import type { Numbers, Picture, Table, Vector2 } from "@gemma/core";
+import { foresee } from "./foresee.ts";
 import { passes, shaderOf, whole, type Passes, type PixelShader } from "./pass.ts";
 import { feed, framed, isPicture, language, packed, structOf, type Fed, type Program } from "./program.ts";
 import { pixels } from "./size.ts";
@@ -27,6 +28,8 @@ export const { program, judge, page } = language({
 });
 
 export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}) => shaderOf({ ...shape, code, struct: structOf("GemmaSettings", ["size: vec2f", ...fields]), also });
+
+export const foreseePass = (codes: () => readonly string[], shape?: Shape) => foresee(() => codes().map(code => codeOf(program(code), shape)));
 
 export function shaded<const T extends Inputs>(code: string, inputs: T, shape?: Shape): Answered<T>;
 export function shaded(code: string, inputs: Inputs, shape: Shape = {}) {

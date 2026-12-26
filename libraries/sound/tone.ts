@@ -59,7 +59,7 @@ export default node({
   settings: { wave: setting(choice(...kinds), "Sine") },
   inputs: ({ wave }) => ({ ...wave !== "Noise" && { frequency: input(number({ unit: "Hz" }), 440, "How high the tone is, in hertz.") } }),
   outputs: { sound: output(sound(), "The tone.") },
-  execute({ inputs: { frequency }, config: { wave } }) {
+  execute({ frequency, wave }) {
     if (frequency === undefined) return { sound: createSound("noise") };
     return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase() as Lowercase<Wave>, frequency }) };
   },

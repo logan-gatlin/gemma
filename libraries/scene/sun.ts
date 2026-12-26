@@ -13,7 +13,7 @@ export default node({
   </svg>`,
   inputs: ({ shadows }) => ({ ...lit(!!shadows), size: input(number({ min: 0, max: 90, unit: "°" }), 3, "How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges.") }),
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute: ({ inputs }) => filled(inputs) ? { light: beam(inputs) } : null,
+  execute: given => filled(given) ? { light: beam(given) } : null,
   actions: { aim: event => aim(event) },
   display: context => panel(context),
 });

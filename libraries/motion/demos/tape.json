@@ -14,7 +14,7 @@
     "history": {
       "kind": "history",
       "inputs": { "value": "tape.value" },
-      "settings": { "duration": 1.5, "count": 81 }
+      "settings": { "back": 1.5, "count": 81 }
     },
     "tape": { "kind": "tape", "settings": { "file": "libraries/motion/demos/hand.tape" } },
     "math": {

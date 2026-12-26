@@ -43,6 +43,7 @@ use winit::{
     dpi::PhysicalPosition,
     event::{ButtonSource, ElementState, MouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    icon::{Icon, RgbaIcon},
     keyboard::{Key, NamedKey},
     monitor::{Fullscreen, MonitorHandle},
     window::{Window, WindowAttributes, WindowId},
@@ -378,16 +379,27 @@ impl Screens {
         handle: MonitorHandle,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let monitor = connector(&handle);
+        let logo = crate::icons::program();
+        let (width, height) = logo.dimensions();
+        let icon = Icon::from(RgbaIcon::new(logo.into_raw(), width, height)?);
         #[allow(unused_mut)]
         let mut look = WindowAttributes::default()
             .with_title("Gemma")
             .with_fullscreen(Some(Fullscreen::Borderless(Some(handle))));
+        #[cfg(target_os = "windows")]
+        {
+            let taskbar = winit::platform::windows::WindowAttributesWindows::default()
+                .with_taskbar_icon(Some(icon.clone()));
+            look = look.with_platform_attributes(Box::new(taskbar));
+        }
         #[cfg(target_os = "linux")]
         if events.is_wayland() {
             let named = WindowAttributesWayland::default().with_name("gemma", "");
             look = look.with_platform_attributes(Box::new(named));
         }
-        let window: Arc<dyn Window> = events.create_window(look)?.into();
+        let window: Arc<dyn Window> = events
+            .create_window(look.with_window_icon(Some(icon)))?
+            .into();
         window.set_cursor_visible(false);
         window.focus_window();
         let gpu = match &self.gpu {

@@ -25,7 +25,7 @@ export default {
   accent: "#b98154",
   inputs: { things: input(array(any()), null, "What to put on the shelf.") },
   outputs: { count: output(number(), "How many things there are.") },
-  execute({ inputs: { things } }) {
+  execute({ things }) {
     return { count: things ? things.length : null };
   },
   display({ ports: { things } }) {

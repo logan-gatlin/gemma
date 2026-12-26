@@ -8,7 +8,7 @@ export default {
     mode: input(choice("Add", "Subtract"), "Add"),
   },
   outputs: { result: number() },
-  execute({ inputs: { a, b, mode } }) {
+  execute({ a, b, mode }) {
     if (a == null || b == null || mode == null) return null;
     return { result: mode === "Add" ? a + b : a - b };
   },

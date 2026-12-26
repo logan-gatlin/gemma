@@ -34,7 +34,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
         r#"import {{ path }} from "{ROOT}/libraries/graphics/index.ts";
         export default {{
             settings: {{ value: setting(any()) }}, outputs: {{ value: path() }},
-            execute: ({{ config: {{ value }} }}) => ({{ value }}),
+            execute: ({{ value }}) => ({{ value }}),
         }};"#
     );
     engine.register("path", source).await.unwrap();
@@ -153,9 +153,10 @@ async fn library(kind: &str, code: &str) -> Value {
           pipe: path(disk(60), hole(disk(40))), twin: path(disk(24, {{ position: [-18, 0] }}), disk(24, {{ position: [18, 0] }})),
           beside: disk(30, {{ position: [40, 10] }}), ribbon: d.line({{ width: 60, height: 0 }}),
         }};
-        const run = (node, inputs, config) => node.execute({{
-          inputs: {{ depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...inputs }}, config: {{ ...node.config, ...config }},
-        }});
+        const run = (node, given) => node.execute({{
+          ...Object.fromEntries(Object.entries(node.settings).map(([name, {{ value }}]) => [name, value])),
+          depth: 100, rotation: 0, start: 0, end: 1, curveSteps: node.inputs.curveSteps.value, ...given,
+        }}, {{}});
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
           const [position, normal, uv, face] = ["position", "normal", "uv", "face"].map(key => readBuffer(mesh, key));
@@ -353,7 +354,7 @@ async fn a_tube_covers_what_paint_strokes() {
         };
         const profile = d.line({ width: 40, height: 0 });
         return Object.entries(lines).flatMap(([name, path]) => Object.keys({ Sharp: 0, Round: 0, Cut: 0 }).map(join =>
-          [name + " " + join, facing(run(sweep, { path: mapped(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32 }, { join })),
+          [name + " " + join, facing(run(sweep, { path: mapped(path, [0.9, 0, 0, 0.9, 0, 0]), profile, curveSteps: 32, join })),
             covered({ path: mapped(path, [0.9, 0, 0, 0.9, 0, 0]), stroke: { ...stroke, join } })]));
 "#,
     )
@@ -423,10 +424,10 @@ async fn a_growing_tube_ends_at_its_tip_and_leaves_the_rest_alone() {
         const smooth = { straight: 0, wave: 0, circle: 0, spiral: 0, pair: 0 };
         const found = [], line = ({ id, u }) => id + " " + u, numbers = ({ position, normal, v }) => [...position, ...normal, 1000 * v];
         for (const [name, path] of Object.entries({ ...ways, pair: ways.wave })) for (const join of name in smooth ? ["Sharp"] : ["Sharp", "Round", "Cut"]) {
-          const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft }, { join })), line), way = d.ruler(path.contours[0]);
+          const whole = Map.groupBy(columns(run(sweep, { path, profile: profiles.soft, join })), line), way = d.ruler(path.contours[0]);
           for (const [key, points] of whole) whole.set(key, points.map(numbers).sort((a, b) => a[6] - b[6]));
           for (const [start, end] of [[0, 0.07], [0, 0.312], [0, 0.65], [0, 0.999], [0.24, 0.8], [0.5, 1]]) {
-            const solid = run(sweep, { path, profile: profiles.soft, start, end }, { join }), points = columns(solid);
+            const solid = run(sweep, { path, profile: profiles.soft, start, end, join }), points = columns(solid);
             const known = point => {
               const own = numbers(point), others = whole.get(line(point));
               let low = 0, high = others.length;
@@ -586,7 +587,7 @@ async fn tubes_in_tight_bends_cover_the_way_of_their_profile() {
         for (const [name, path] of Object.entries({ ...tight, bend: ways.bend, zigzag: ways.zigzag, wave: ways.wave, frame: ways.frame })) {
           if (["scribble", "back", "waves"].includes(name)) continue;
           const [contour] = path.contours, way = d.ruler(contour), n = 600, line = Array.from({ length: n + 1 }, (_, i) => way.at(i / n * way.length));
-          const points = columns(run(sweep, { path, profile: profiles.round }, { join: "Round" })).map(({ position }) => position);
+          const points = columns(run(sweep, { path, profile: profiles.round, join: "Round" })).map(({ position }) => position);
           const low = [0, 1, 2].map(k => min(...points.map(at => at[k])) - 6), high = [0, 1, 2].map(k => max(...points.map(at => at[k])) + 6);
           const triangles = Array.from({ length: points.length / 3 }, (_, k) => points.slice(3 * k, 3 * k + 3));
           let inside = 0, outside = 0, faults = 0;
@@ -1221,7 +1222,7 @@ async fn the_face_of_a_tube_draws_whatever_arrives() {
 const PARTS: &str = "import { readBuffer, any, string } from '@gemma/core';
 export default {
     inputs: { objects: union(any(), array(any())) }, outputs: { text: string() },
-    execute: ({ inputs: { objects } }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
+    execute: ({ objects }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
         const read = key => geometry.mesh[key] ? [...readBuffer(geometry, key)] : null;
         const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
         return [name, row(read('position')), row(read('normal').slice(0, 3)), row(read('uv')), row(read('color')?.slice(0, 3)),
@@ -1384,7 +1385,7 @@ async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
 const part = struct({{ geometry: mesh({{ position: vector(3) }}), material: optional(materialShape) }}, 'object');
 const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(readBuffer(value, value.texture.format));
 export default {{ inputs: {{ objects: array(part) }}, outputs: {{ text: string() }},
-    execute: ({{ inputs }}) => ({{ text: JSON.stringify(inputs.objects.map(({{ geometry, material: {{ image, roughness, metal, normalMap }} }}) =>
+    execute: ({{ objects }}) => ({{ text: JSON.stringify(objects.map(({{ geometry, material: {{ image, roughness, metal, normalMap }} }}) =>
         [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.mesh.uv])) }}) }}"
     );
     let mut engine = Engine::new().unwrap();
@@ -1465,12 +1466,13 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     let kind = "animation";
     engine.register(kind, library_node(kind)).await.unwrap();
     let things = format!(
-        "import {{ readModel }} from '{ROOT}/libraries/scene/model-file.ts';
+        "import {{ signal, watchFile }} from '@gemma/core/internal.ts';
+import {{ readModel }} from '{ROOT}/libraries/scene/model-file.ts';
 import {{ rigShape }} from '{ROOT}/libraries/scene/rig.ts';
 import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.ts';
 const thing = struct({{ name: string(), ...objectShape.fields, rig: optional(rigShape) }}, 'object');
 export default {{ settings: {{ file: setting(string(), '') }}, outputs: {{ objects: array(thing) }},
-    async execute({{ config: {{ file }}, signal, watchFile }}) {{ return {{ objects: (await readModel(file, signal, watchFile)).objects }}; }} }}"
+    async execute({{ file }}) {{ return {{ objects: (await readModel(file, signal(), watchFile)).objects }}; }} }}"
     );
     engine.register("things", things).await.unwrap();
     let time = "import { number } from '@gemma/core';

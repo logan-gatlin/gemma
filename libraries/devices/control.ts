@@ -1,5 +1,5 @@
 import { boolean, instruments, node, number, output, ui, setting, string } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { arrived, clamp } from "@gemma/core/internal.ts";
 import { learn, parted, plate, tall, width } from "./learn.ts";
 
 type Turned = number | { readonly by: number };
@@ -22,7 +22,7 @@ export default node({
     watch(config.control, (turned: Turned, shown) => emit(answer(typeof turned === "number" ? turned : clamp((shown.value ?? 0) + turned.by))));
   },
   inFilm: true,
-  execute: ({ config, arrived }) => arrived ?? answer(config.value),
+  execute: ({ value }) => arrived() ?? answer(value),
   display(context) {
     const { config, outputs } = context;
     const min = bothWays(config.control) ? -1 : 0, value = outputs.value ?? config.value;

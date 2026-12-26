@@ -1,5 +1,6 @@
 import type { Numbers } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { bindings, each, group, settings, threeOf } from "./on-card.ts";
 
@@ -89,6 +90,7 @@ ${each(`  rows[i] = vec4f(${threeOf("position", "3u * order[i]")}, bitcast<f32>(
   if (i == 0u || keys[i - 1u] != keys[i]) { spans[keys[i]].x = i; }
   if (i + 1u == u32(settings.count) || keys[i + 1u] != keys[i]) { spans[keys[i]].y = i + 1u; }`)}`;
 
+export const sortings = [keying, tallying, summing, joining, running, sorting, laying];
 export function sorted(position: Data, wide: number) {
   const count = position.length / 3, blocks = ceil(count / block), bits = count > digits / 2 ? 16 : 8, held = 2 ** bits;
   let { keys, order } = run(keying, ceil(count / group), [count, wide, held], [position], { keys: count, order: count });
@@ -139,6 +141,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   loads[id.x] = ${share}.0 * f32(most);
 }`;
+export const visits = [...sortings, weighing];
 export function loadsOf({ count, wide, cells, rows, spans }: ReturnType<typeof sorted>) {
   const groups = ceil(count / share);
   return run(weighing, ceil(groups / 64), [count, wide, cells], [rows, spans], { loads: groups }).loads;
@@ -174,6 +177,7 @@ ${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells", stride: "
   loose[i] = smoothstep(0.7, 1.0, nearest / settings.wide);`)}`);
 
 const usual = 16, mostLinks = 2 ** 21, mostExtra = 2 ** 17, mostVisits = 2 ** 18, kinds = Array.from({ length: 9 }, (_, i) => ({ each: 1024 >> i }));
+export const foreseePairs = () => foresee(() => [...sortings, ...kinds.map(linking)]);
 export function pairs(position: Data, wide: number) {
   const { count, cells, rows, spans } = sorted(position, wide), kind = kinds.find(({ each }) => each > usual ? each < count && each * count <= mostExtra : each * count <= mostLinks) ?? kinds[kinds.length - 1], length = kind.each * count;
   const { one, two, opacity, loose } = computeColumns({

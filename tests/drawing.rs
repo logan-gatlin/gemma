@@ -925,7 +925,7 @@ const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/i
     const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
     export default {
         settings: { open: setting(boolean(), false) }, outputs: { path: path() },
-        execute: ({ config: { open } }) => ({ path: polyline(open ? box.slice(0, 2) : box, !open) }),
+        execute: ({ open }) => ({ path: polyline(open ? box.slice(0, 2) : box, !open) }),
     };";
 
 struct Board {
@@ -1322,7 +1322,7 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
         if ready {
             live.advance_to(Duration::ZERO, 1).unwrap();
         }
-        let show = live.prepare_preview(&["disc".into()], None, false, None);
+        let show = live.prepare_preview(&["disc".into()], None, false);
         let face = show(&mut presenter).unwrap().displays["disc"].clone();
         assert_eq!(face["error"], Value::Null, "{face}");
         assert!(face.to_string().contains(r#""text":"100""#), "{face}");

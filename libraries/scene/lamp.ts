@@ -18,10 +18,10 @@ export default node({
     size: input(number({ min: 0 }), 40, "How large the lamp itself is; a larger one makes softer shadow edges."),
   }),
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { position, cone } = inputs;
-    return { light: { ...beam(inputs), position, cone } };
+  execute(given) {
+    if (!filled(given)) return null;
+    const { position, cone } = given;
+    return { light: { ...beam(given), position, cone } };
   },
   actions: { aim: event => aim(event) },
   display: context => [

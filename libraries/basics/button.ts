@@ -30,7 +30,7 @@ export default node({
   tags: ["gate", "trigger", "manual", "press", "click", "push"],
   settings: { pressed: setting(boolean(), false) },
   outputs: { pressed: output(boolean(), "On while the button is held down.") },
-  execute: ({ config }) => ({ pressed: config.pressed }),
+  execute: ({ pressed }) => ({ pressed }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, plunger(config.pressed).onPress(ui.hold("pressed"))), { output: "pressed" })];
   },

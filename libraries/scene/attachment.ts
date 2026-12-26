@@ -152,7 +152,7 @@ export function nearest({ points, lines, links }: Pick<Cell, "points" | "lines" 
 
 export function locate(faces: Faces, { face, u, v }: Asked) {
   if (face === null || u === null || v === null) return null;
-  const surface = plan(faces), { cells, sheets, slack } = surface, home = surface.index.get(face);
+  const surface = plan(faces), { cells, sheets, slack } = surface, home = surface.index.get(floor(face));
   if (home === undefined || !sheets[home].points.length) return null;
   const goal: Vector2 = [u * sheets[home].size[0], v * sheets[home].size[1]];
   let spot: Spot | null = null, near = Infinity;

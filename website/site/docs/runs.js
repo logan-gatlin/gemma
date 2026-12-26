@@ -18,14 +18,14 @@ const HOW = { whole: "It fits.", list: "It fits. The node gets a list with this 
 export const reason = ({ sure, how, why }) => why ?? (how === "whole" && !sure ? "It can be plugged in. What comes is only known later." : HOW[how]);
 
 export async function walked(call, desk, rows, last = Infinity) {
-  const [{ id, kind, given }] = desk.nodes, count = Math.max(...Object.values(rows).map(row => row.length)), notes = [];
+  const [{ id, given }] = desk.nodes, count = Math.max(...Object.values(rows).map(row => row.length)), notes = [];
   await call("reset", desk.stage);
   for (let i = 0; i < count && i <= last; i++) {
     for (const [port, row] of Object.entries(rows)) given[port] = row[i] ?? null;
     await desk.update();
     desk.time = i / HZ + LATER;
     await desk.play(1);
-    const { got = {}, gave, kept, times = 0 } = desk.notes[kind] ?? {};
+    const { got = {}, gave, kept, times = 0 } = desk.note(id);
     notes.push({ got, gave, kept, times, error: desk.errors[id] ?? desk.displays[id]?.error });
   }
   return notes.map((note, i) => ({ ...note, ran: note.times > (notes[i - 1]?.times ?? 0) }));
@@ -42,7 +42,7 @@ export async function tried(call, kind, source, tries) {
     await desk.update();
     desk.time = 1;
     await desk.play(1000);
-    answers.push({ gave: desk.notes[kind]?.gave ?? null, error: desk.errors.a ?? desk.displays.a?.error });
+    answers.push({ gave: desk.note("a").gave ?? null, error: desk.errors.a ?? desk.displays.a?.error });
     await desk.close();
   }
   return answers;
@@ -50,7 +50,7 @@ export async function tried(call, kind, source, tries) {
 
 const cell = (at, i, attrs, ...inner) => el("td", { ...attrs, "data-tick": i, "data-on": i === at ? "" : undefined }, inner);
 export function reel({ rows }, notes, at, { live = false, fresh = new Set() } = {}) {
-  const outputs = [...new Set(notes.flatMap(({ gave }) => Object.keys(gave ?? {})))], kept = notes.some(({ kept }) => kept && kept !== "null"), told = value => value ?? "null";
+  const outputs = [...new Set(notes.flatMap(({ gave }) => Object.keys(gave ?? {})))], kept = notes.some(({ kept }) => kept), told = value => value ?? "null";
   const row = (name, port, look, text) => el("tr", { class: look, "data-port": port }, el("th", { scope: "row" }, el("span", null, name), port && el("b", null, port)), notes.map((note, i) => cell(at, i, { "data-fresh": fresh.has(`${look} ${port} ${i}`) ? "" : undefined }, text(note, i))));
   return el("table", { class: "reel" },
     el("thead", null, el("tr", null, el("th", { scope: "col" }, "Tick"), notes.map((_, i) => cell(at, i, {}, String(i))))),

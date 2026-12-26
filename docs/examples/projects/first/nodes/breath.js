@@ -24,10 +24,10 @@ export default {
   settings: { way: setting(choice(...Object.keys(ways)), "Calm") },
   inputs: { pace: input(number(), 12, "How many breaths a minute.") },
   outputs: { level: output(number(), "How full the breath is, from 0 to 1.") },
-  execute({ inputs, config }) {
-    if (inputs.pace === null) return null;
+  execute({ pace, way }) {
+    if (pace === null) return null;
     const minutes = performance.now() / 1000 / 60;
-    return { level: ways[config.way](inputs.pace * minutes) };
+    return { level: ways[way](pace * minutes) };
   },
   display(context) {
     return [

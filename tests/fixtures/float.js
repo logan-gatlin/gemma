@@ -5,7 +5,7 @@ export default {
   name: "Float",
   inputs: { elements: pieces(), phase: input(number(), 0), height: input(number(), 20) },
   outputs: { drawing: drawing(), elements: pieces() },
-  execute({ inputs: { elements, phase, height } }) {
+  execute({ elements, phase, height }) {
     if (elements === null || phase === null || height === null) return null;
     const floating = elements.map(element => {
       const [x, y] = element.position;

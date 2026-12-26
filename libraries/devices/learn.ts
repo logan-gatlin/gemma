@@ -46,6 +46,6 @@ export const channelInput = input(number({ min: 1, max: 16, step: 1 }), 1, "The 
 export const channelField = () => ui.number("channel");
 export function onChannel(part: string, given: number | null) {
   if (given === null) return null;
-  const channel = Math.round(given);
+  const channel = Math.floor(given);
   return channel === 1 ? part : `${part} (channel ${channel})`;
 }

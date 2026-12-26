@@ -1,7 +1,7 @@
 import type { Mesh, Points, Table } from "@gemma/core";
 import { atMost, memo } from "@gemma/core/internal.ts";
 import { columnOf, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
-import { lookup, sorted } from "./near.ts";
+import { lookup, sorted, sortings } from "./near.ts";
 import { each, group, settings, threeOf } from "./on-card.ts";
 
 const { ceil } = Math, origins = new WeakMap<Mesh, Mesh>(), shared = new WeakMap<Mesh, Column>(), grains = new WeakMap<Mesh, Float32Array>(), span = 256;
@@ -45,7 +45,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     boxes[6u * id.x + 3u + k] = high[k];
   }
 }`;
-const [fromPoints, fromBoxes] = [boxing(3), boxing(6)];
+export const boxings = [boxing(3), boxing(6)];
+const [fromPoints, fromBoxes] = boxings;
 
 export const boxAround = memo((position: Column) => {
   let points: Column = position, count = position.length / 3;
@@ -81,6 +82,7 @@ ${each(`  let p = ${threeOf("position", "3u * i")};
   let way = select(${threeOf("normal", "3u * i")}, sum / max(length(sum), 1e-30), length(sum) > 2e-4);
   for (var k = 0u; k < 3u; k++) { out[3u * i + k] = way[k]; }`)}`;
 
+export const sharings = [sharing, ...sortings];
 const meeting = memo((position: Data) => sorted(position, 0));
 export function outOf(mesh: Mesh) {
   const known = shared.get(mesh);

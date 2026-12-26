@@ -1,6 +1,6 @@
 import type { Picture, Vector2 } from "@gemma/core";
 import { fold } from "./blur.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const taps = 24, tiles = 64;
 const field = `input map: texture;
@@ -118,6 +118,8 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 
 export function stream(image: Picture, map: Picture, amount: Vector2) {
+  foreseePass(() => [largest, spread, fine, gather]);
+  if (!amount.some(Boolean)) return image;
   const { width, height } = image.texture, frame = [width, height], most = Math.max(width, height);
   const cells = frame.map(n => Math.max(1, Math.round(tiles * n / most)));
   const fastest = pass(largest, { size: cells, map, amount }).image;

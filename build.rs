@@ -70,6 +70,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=bundle");
     println!("cargo:rerun-if-env-changed=GEMMA_BUN_ARCHIVE");
+    if let Some(icon) = option_env!("GEMMA_ICON") {
+        println!("cargo::rerun-if-changed={icon}");
+        println!("cargo::rustc-link-arg-bin=gemma={icon}");
+    }
     if env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
         println!("cargo:rerun-if-changed=ui");
     }

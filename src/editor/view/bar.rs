@@ -12,7 +12,7 @@ use super::{
     kit::written_line,
     lettering::Name,
     look::{Face, INSET, LABEL, Look, SMALL, START},
-    palette::{CREAM, INK, ORANGE, RED, ROYAL, SKY, VIOLET, YELLOW},
+    palette::{CREAM, INK, ORANGE, SKY},
     pictures::{Likeness, Pictures, likeness},
     *,
 };
@@ -114,21 +114,6 @@ fn measured(seat: Gap) -> impl IntoElement {
         }
     };
     canvas(measure, |_, (), _, _| ()).absolute().inset_0()
-}
-
-fn squares() -> impl IntoElement {
-    let paint = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-        let unit = bounds.size.width / 18.;
-        for (at, color) in [ROYAL, RED, YELLOW, VIOLET].into_iter().enumerate() {
-            let corner = point(
-                unit * (9.8 * (at % 2) as f32),
-                unit * (9.8 * (at / 2) as f32),
-            );
-            let side = Bounds::new(bounds.origin + corner, size(unit * 8.2, unit * 8.2));
-            window.paint_quad(fill(side, rgb(color)).corner_radii(unit * 2.));
-        }
-    };
-    canvas(|_, _, _| (), paint).size(px(20.))
 }
 
 fn cross(ink: u32, paper: u32) -> Div {
@@ -526,7 +511,13 @@ impl Tabs {
             .h(px(36.))
             .rounded(px(DROP))
             .when(!here, |s| s.cursor_pointer().hover(|s| s.bg(rgb(PATCH))))
-            .child(div().absolute().left(px(10.)).top(px(8.)).child(squares()))
+            .child(
+                image(&crate::icons::TAB_LOGO)
+                    .absolute()
+                    .left(px(10.))
+                    .top(px(8.))
+                    .size(px(20.)),
+            )
             .child(canvas(|_, _, _| (), word).absolute().inset_0())
             .on_mouse_down(
                 MouseButton::Left,

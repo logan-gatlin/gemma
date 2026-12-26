@@ -11,7 +11,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let points = "export default {
         settings: { value: setting(array(vector(3)), []) },
         outputs: { value: array(vector(3)), first: vector(3) },
-        execute: ({ config: { value } }) => ({ value, first: value[0] ?? null }),
+        execute: ({ value }) => ({ value, first: value[0] ?? null }),
     }";
     engine.register("points", points).await.unwrap();
     let balls = format!("export {{ default }} from '{ROOT}/tests/fixtures/balls.js';");
@@ -22,9 +22,9 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
             inputs: {{ lens: input(optional(lensShape), null, '') }},
             settings: Object.fromEntries(Object.entries({{ ...stand, ...optics, projection: 'Perspective' }}).map(([name, value]) => [name, setting(any(), value)])),
             outputs: {{ camera: cameraShape }},
-            execute({{ inputs, connected, config }}) {{
-                const lens = connected.includes('lens') ? inputs.lens : config;
-                return {{ camera: createCamera({{ ...stand, up: [0, 1, 0], ...config, ...lens, lens: lens.projection }}) }};
+            execute(given) {{
+                const lens = !!typeOf('lens') ? given.lens : given;
+                return {{ camera: createCamera({{ ...stand, up: [0, 1, 0], ...given, ...lens, lens: lens.projection }}) }};
             }},
         }}"
     );

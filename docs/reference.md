@@ -24,7 +24,13 @@ node input output setting typeOf
 ## Numbers and lists
 
 ```exports
-equalValues withGaps
+equalValues all
+```
+
+## Time
+
+```exports
+delta
 ```
 
 ## Sentences for faults

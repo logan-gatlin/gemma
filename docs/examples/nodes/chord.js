@@ -9,9 +9,9 @@ export default {
   settings: { kind: setting(choice(...Object.keys(chords)), "Major") },
   inputs: { pitch: input(number({ unit: "Hz" }), 220, "The lowest tone, in hertz.") },
   outputs: { sound: output(sound(), "The chord.") },
-  execute({ inputs: { pitch }, config }) {
+  execute({ pitch, kind }) {
     if (pitch === null) return null;
-    const tones = chords[config.kind].map(ratio =>
+    const tones = chords[kind].map(ratio =>
       createSound("tone", { tone: "sine", frequency: pitch * ratio }));
     return { sound: createSound("mix", { from: tones, levels: [0.4, 0.3, 0.3] }) };
   },

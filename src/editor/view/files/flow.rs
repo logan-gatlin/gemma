@@ -110,6 +110,8 @@ impl Errand {
         let given = given.is_some_and(|given| given.eq_ignore_ascii_case(ending));
         if self != Self::Target && !given {
             path.as_mut_os_string().push(self.suffix());
+        } else if self == Self::Page {
+            path.set_extension(ending);
         }
         path
     }

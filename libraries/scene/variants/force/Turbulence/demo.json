@@ -50,14 +50,14 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "bits.places" },
-      "settings": { "duration": 2.6, "thickness": 5 }
+      "settings": { "life": 2.6, "thickness": 5 }
     },
     "bits": {
       "kind": "particles",
       "inputs": { "force0": "turbulence.force", "places": "distribute.places" },
       "settings": {
         "rate": 34,
-        "duration": 3.4,
+        "life": 3.4,
         "velocity": [330, 0, 0],
         "spread": 0,
         "variation": 0.1,

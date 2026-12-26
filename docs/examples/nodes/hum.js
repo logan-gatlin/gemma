@@ -6,9 +6,9 @@ export default {
   accent: "#f0a35e",
   inputs: { pitch: input(number({ unit: "Hz" }), 220, "How high the tone is, in hertz.") },
   outputs: { sound: output(sound(), "The tone.") },
-  execute({ inputs }) {
-    if (inputs.pitch === null) return null;
-    const tone = createSound("tone", { tone: "triangle", frequency: inputs.pitch });
+  execute({ pitch }) {
+    if (pitch === null) return null;
+    const tone = createSound("tone", { tone: "triangle", frequency: pitch });
     return { sound: tone };
   },
   display(context) {

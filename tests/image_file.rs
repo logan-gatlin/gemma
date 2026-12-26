@@ -197,7 +197,7 @@ fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
         import { array, input, string } from "@gemma/core";
         export default {
           inputs: { paths: input(array(string()), []) }, outputs: { paths: array(string()) },
-          execute: ({ inputs }) => inputs,
+          execute: (given) => given,
         };"#;
     fs::write(folder.path().join("nodes/paths.js"), paths).unwrap();
     let mut lab = Lab::open(folder);

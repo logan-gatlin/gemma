@@ -1,16 +1,17 @@
-import { glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { delta, glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Table, type Vector2 } from "@gemma/core";
 import { clamp, vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { budget, paintedOf } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 import { pixels } from "./size.ts";
 
 interface Kept { readonly image: Picture; readonly from: number; readonly until: number | null }
+interface Known { readonly shelf?: readonly Kept[]; readonly hz?: number; readonly calm?: number | null }
 interface Sheet { readonly age: number; readonly image: Picture | null }
 
-const { ceil, floor, hypot, log, max, min } = Math, { plus } = vectors;
-const most = 120, group = 14;
+const { ceil, floor, hypot, log, max, min, round } = Math, { plus } = vectors;
+const most = 120, group = 13;
 const strides: Table<number> = { rgba16f: 8, r8: 1 };
 
 const codes = new Map<string, string>();
@@ -91,38 +92,35 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M7.5 5V2H16V10.5H13M4.7 8V5H13V13.3H10.5" stroke-opacity=".55"/><path d="M2 8H10.3V16H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14C6 14 7 9.5 10.3 9.5"/>
   </svg>`,
-  types: {} as { state: readonly Kept[]; report: { readonly kept: number; readonly every: number; readonly sheets: readonly Sheet[] } },
-  remembers: true,
-  everyTick: true,
   inputs: {
     image: input(texture(), null, "The moving picture whose past is shown."),
     map: input(texture(), null, "How long ago each pixel is shown: black is now, white the longest ago."),
-    duration: input(number({ min: 0, unit: "s" }), 1, "How long ago the white parts are shown, in seconds."),
+    delay: input(number({ min: 0, unit: "s" }), 1, "How long ago the white parts are shown, in seconds."),
   },
   outputs: { image: output(texture(), "The picture put together from different moments.") },
-  execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
-    if (!image || duration === null) return null;
-    const span = duration * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
-    const kept = shelve(previous?.state ?? [], image, tick, every, span, room);
-    saveState(kept);
-    if (!map) return null;
-    const shelf = kept[0].until === null ? kept : [{ image, from: tick, until: null }, ...kept];
-    report({ kept: kept.length, every: every / simulationHz, sheets: span ? sheets(shelf, tick, span) : [] });
-    if (shelf.length > 1 && span) return { image: cut(shelf, map, span, tick) };
-    if (tick - shelf[0].from >= span) rest();
-    return { image };
+  execute({ image, map, delay }, { shelf: old = [], hz: known = 0, calm }: Known) {
+    foreseePass(() => Array.from({ length: group }, (_, i) => i + 1).flatMap(count => [true, false].flatMap(first => (count < group ? [true] : [true, false]).map(last => codeOf(count, first, last)))));
+    if (!image || delay === null) return null;
+    if (calm === delay && old[0]?.image === image) return { image: map && image };
+    const hz = max(known, round(1 / delta())), tick = round(performance.now() / 1000 * hz), span = delay * hz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
+    const shelf = shelve(hz > known ? [] : old, image, tick, every, span, room), seen = shelf[0].until === null ? shelf : [{ image, from: tick, until: null }, ...shelf];
+    const still = tick - seen[0].from >= span;
+    return {
+      image: map && (seen.length > 1 && !still ? cut(seen, map, span, tick) : image), shelf, hz, calm: still ? delay : null,
+      kept: shelf.length, every: every / hz, sheets: span ? sheets(seen, tick, span) : [],
+    };
   },
   actions: {
-    stretch({ start: { duration }, dx, dy, moved }) {
-      if (duration === null) return {};
-      const part = (pull: number) => clamp(share(duration) + pull / long);
-      return { duration: moved(duration, (dx * way[0] + dy * way[1]) / long, pull => (201 ** part(pull) - 1) / 20) };
+    stretch({ start: { delay }, dx, dy, moved }) {
+      if (delay === null) return {};
+      const part = (pull: number) => clamp(share(delay) + pull / long);
+      return { delay: moved(delay, (dx * way[0] + dy * way[1]) / long, pull => (201 ** part(pull) - 1) / 20) };
     },
   },
-  display(context) {
-    const { ports, outputs, report } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
-    const duration = instruments.sample(context, "duration"), locked = ports.duration.connected, fault = instruments.faultOf(result);
-    const shown = image && map && duration !== null && report, part = shown ? share(duration) : 0;
+  display(context, { kept = 0, every = 0, sheets = [] }: { readonly kept?: number; readonly every?: number; readonly sheets?: readonly Sheet[] }) {
+    const { ports, outputs } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
+    const delay = instruments.sample(context, "delay"), locked = ports.delay.connected, fault = instruments.faultOf(result);
+    const shown = image && map && delay !== null && kept > 0, part = shown ? share(delay) : 0;
     const [, , w, h] = shown ? gp.fit(image.texture, box).box : [0, 0, 0, 0];
     const back = (age: number): Vector2 => [box.left + age * part * way[0], box.bottom - h + age * part * way[1]];
     const corner = (age: number) => plus(back(age), [w, h]), knob = corner(1);
@@ -133,7 +131,7 @@ export default node({
       if (result) p.picture(result, second + 6, 6, well.width - 12, well.height - 12, { backed: true });
       else p.note("—", { x: second + well.width / 2, room: well.width });
       if (!shown) return p.note("—", { x: well.width / 2, room: well.width });
-      for (const { age, image } of [...report.sheets].reverse()) {
+      for (const { age, image } of [...sheets].reverse()) {
         if (image) p.draw.image(image, ...back(age), w, h, { opacity: 0.6 });
         p.draw.rect(...back(age), w, h, { stroke: image ? "#0b1013" : dim, strokeWidth: 1 });
       }
@@ -144,13 +142,13 @@ export default node({
       for (const along of [0, far]) p.line(...aside(along, 3), ...aside(along, 10.5), color, 1.2);
       p.span(...aside(0, 8), ...aside(far, 8), color);
       pin(p, knob, { locked, dot: amber });
-      p.text(`${report.kept} ${report.kept === 1 ? "picture" : "pictures"}, every ${time(report.every)}`, 12, well.height - 9, low, 11, "start", well.width - 24);
+      p.text(`${kept} ${kept === 1 ? "picture" : "pictures"}, every ${time(every)}`, 12, well.height - 9, low, 11, "start", well.width - 24);
     });
     return [
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
         : ui.fixed(width, well.height, face.children(shown ? [instruments.grip(knob, !locked && "stretch")] : [])),
       { image: 56, map: 116 }, { image: well.height / 2 }),
-      ui.number("duration"),
+      ui.number("delay"),
     ];
   },
 });

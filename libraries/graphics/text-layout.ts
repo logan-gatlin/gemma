@@ -1,11 +1,11 @@
 import { choice, color, input, instruments, node, number, output, string, ui, vector, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
-import { filled, keysOf, memo } from "@gemma/core/internal.ts";
+import { filled, keysOf } from "@gemma/core/internal.ts";
 import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { weights } from "./font.ts";
 import { rgba } from "./stops.ts";
 import { path } from "./knots.ts";
-import { assemble, compose, cut, groups, pieces, silhouette, units, type Kept, type Unit } from "./pieces.ts";
+import { assemble, compose, cut, groups, pieces, silhouette, units, type Rows, type Unit } from "./pieces.ts";
 import { typeset, type Align } from "./typeset.ts";
 
 const { hypot, max, min } = Math;
@@ -18,7 +18,6 @@ function corner({ rows: [first], cap }: Layout, align: Align, [x, y]: Vector2): 
   return [(align === "Right" ? first.left : first.right) - x, first.y + cap - y];
 }
 
-const earlier = memo((): Kept => ({}));
 const holding = ([left, bottom, right, top]: Vector4, [x, y]: Vector2): Vector4 => [min(left, x), min(bottom, y), max(right, x), max(top, y)];
 
 const ruled = (layout: Layout | null, by: Unit, at: View) => (p: Tools, size: Size) => {
@@ -65,11 +64,11 @@ export default node({
     path: output(path(), "The outlines of the letters."),
     textPieces: output(pieces(), "The letters, words or lines, one by one."),
   },
-  execute({ inputs, config }) {
-    const { align, weight, unit } = config;
-    if (!filled(inputs)) return null;
-    const fill = rgba(inputs.color), { elements, path } = compose(typeset({ ...inputs, align, weight }), unit, fill, earlier(config));
-    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements };
+  execute({ text, position, size, leading, tracking, color, align, weight, unit }, { rows: known }: { readonly rows?: Rows }) {
+    const type = { text, position, size, leading, tracking };
+    if (!filled(type) || !color) return null;
+    const fill = rgba(color), { elements, path, rows } = compose(typeset({ ...type, align, weight }), unit, fill, known);
+    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements, rows };
   },
   actions: {
     move: slid(sheet),

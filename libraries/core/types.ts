@@ -5,7 +5,6 @@ declare const holds: unique symbol;
 export type Table<T> = Readonly<Record<string, T>>;
 export type Literal = string | number | boolean | null;
 type Flat<T> = { [K in keyof T]: T[K] };
-type If<Flag, T> = Flag extends true ? T : unknown;
 
 export type Word = "any" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "transform" | "path" | "drawing" | "optional" | "union" | "choice" | "literal";
 export interface Range { readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
@@ -135,6 +134,8 @@ export type Plan = { [K in keyof SoundOptions]: { readonly kind: K } & Planned<S
 
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
 export interface Media {
+  all<G = Remembered, L = G>(): readonly [given: G, last: L & { readonly item: number }];
+  delta(): number;
   createTexture<F extends Format = "rgba8">(size: Size & { readonly format?: F }, samples: Samples[F] | Numbers | (() => Samples[F]), preview?: (picture: Picture) => Picture): Picture;
   createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: string }): Sound;
   describeSound(sound: Sound): Plan;
@@ -149,8 +150,6 @@ export interface Media {
   glance<F extends Format>(picture: Picture, format: F): Glance<F>;
   mediaError(picture: Picture): string | null;
   equalValues(a: unknown, b: unknown): boolean;
-  typeOf(input: string): unknown;
-  withGaps<T>(list: readonly (T | null)[]): readonly T[];
   read(address: "pointer:"): { readonly x: number; readonly y: number; readonly down: boolean; readonly wheel: number; readonly width: number; readonly height: number } | null;
   read(address: "key:"): readonly string[] | null;
   read(address: "screen:"): readonly { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] | null;
@@ -165,13 +164,9 @@ export interface Media {
   keep<T>(name: string, value: T): T;
   keep<T = unknown>(name: string): T | null;
   download(address: string): Promise<string>;
+  typeOf(input: string): unknown;
 }
 export interface Glance<F extends Format> extends Size { readonly format: F; readonly data: Samples[F] }
-
-export interface SoundFile { readonly seconds: number; readonly shape: readonly number[] }
-export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
-export interface Live extends Size { readonly picture: Picture }
-export interface Heard { readonly rate: number; readonly samples: Float32Array }
 
 export interface Door<Sent, Taken> {
   onmessage: ((event: { readonly data: Taken }) => void) | null;
@@ -193,7 +188,10 @@ type Many = (i: number, count: number) => unknown;
 type Given<P> = [P] extends [undefined] ? unknown : P extends Many ? Given<ReturnType<P>> : P extends Input<infer T> ? T : P extends Output<infer T> ? T : P extends Setting<infer T> ? T : ValueOf<P>;
 type Each<P, One, All> = P extends undefined ? undefined : P extends Many ? All : One;
 type Name<I> = Of<I, true> extends never ? never : { [K in keyof I & string]: I[K] extends Many ? `${K}${number}` : K }[keyof I & string];
-export type Values<I> = { readonly [K in keyof I as Of<I, K>]: Each<I[K], Given<I[K]> | null, readonly (Given<I[K]> | null)[]> };
+type Several<K, V> = { readonly [N in `${K & string}${number}`]: V };
+export type Gappy<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly (Gappy<Item> | null)[] : T : T extends Table<unknown> ? { [K in keyof T]: Gappy<T[K]> } : T;
+type Taken<P> = Gappy<Given<P>> | null;
+export type Values<I> = { readonly [K in keyof I as Of<I, K>]: Each<I[K], Taken<I[K]>, Several<K, Taken<I[K]>>> };
 export type Filled<T, K extends keyof T = keyof T> = T & { readonly [N in K]: Exclude<T[N], null> };
 export type Names<I> = { readonly [K in keyof I as I[K] extends Many ? Of<I, K> : never]: readonly `${K & string}${number}`[] };
 type Own<T, V> = Exclude<T, undefined> | (null extends V ? null : never);
@@ -203,78 +201,19 @@ type Hold<P> = P extends Input<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, n
 type Held<I> = { readonly [K in keyof I as Holds<Exclude<I[K], undefined>> extends true ? Of<I, K> : never]-?: Hold<Exclude<I[K], undefined>> };
 type Results<O> = { readonly [K in keyof O]: Given<O[K]> | null };
 type Loose<T> = T extends Points<infer Item> ? T | readonly Item[] : T;
-export type Made<O> = { readonly [K in keyof O]: Loose<Given<O[K]>> | null } | null;
+export type Made<O> = { readonly [K in keyof O]: Gappy<Loose<Given<O[K]>>> | null } | null;
 
 export type Wave = "transmits" | "receives";
 type Chosen<S, W extends Wave> = { readonly [K in W]: string | null } & { readonly [K in keyof S]: S[K] extends Setting<infer T, infer V> ? Own<T, V> : Own<ValueOf<S[K]>, null> };
 export type Config<S, I, W extends Wave = never> = Flat<Chosen<S, W> & Held<I>>;
 
-export interface Types { readonly state?: unknown; readonly report?: unknown; readonly data?: Table<unknown> }
-type Typed<T, K extends keyof Types> = K extends keyof T ? T[K] : unknown;
-
-interface Facts<C, I> {
-  readonly config: C;
-  readonly names: Names<I>;
-  readonly connected: readonly Name<I>[];
-}
-
-interface Always<C, I, O, T> extends Facts<C, I> {
-  readonly inputs: Values<I>;
-  readonly exporting: boolean;
-  readonly arrived: Made<O>;
-  readonly signal: AbortSignal;
-  readonly again: boolean;
-  forward<K extends Name<I>>(input: K): K extends keyof I ? Given<I[K]> | null : unknown;
-  column(input: Name<I>, field: string, type: "number"): readonly (number | null)[] | null;
-  column(input: Name<I>, field: string, type: "string"): readonly (string | null)[] | null;
-  column(input: Name<I>, field: string, type: "boolean"): readonly (boolean | null)[] | null;
-  column(input: Name<I>, field: string, type?: "number" | "string" | "boolean" | "any"): readonly unknown[] | null;
-  listen(sound: Sound): Heard;
-  listen(sound: Sound | null): Heard | null;
-  realTime(): number;
-  openSound(path: string): SoundFile | null;
-  openFilm(path: string): Film | null;
-  openLive(device: string): Live | null;
-  report(value: Typed<T, "report">): void;
-  watchFile(path: string): string;
-  againIn(seconds: number): void;
-  warn(words: string): void;
-}
-interface Past<C, I, O, T> { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly config: C; readonly state: Typed<T, "state"> | null }
-interface Remembering<C, I, O, T> {
-  readonly previous: Past<C, I, O, T> | null;
-  changed(input: keyof I): boolean;
-  rises(input: Name<I>): boolean;
-  saveState(value: Typed<T, "state"> | null): void;
-}
-export interface Ticking {
-  readonly tick: number;
-  readonly delta: number;
-  readonly simulationHz: number;
-  ticksFor(seconds: number): number;
-  rest(): void;
-  recordTrace(input: unknown, output: unknown): void;
-}
-export type Trace = number | boolean | null | readonly Trace[];
-interface Playing { play(sound: Sound | null, device?: string | null): void }
-interface Driving { drive(control: string, value: unknown): void }
-interface Saving { readonly saver: Saver }
-interface Recording { readonly recorded: unknown; record(make: () => unknown): void }
-export interface Saver {
-  readonly playing: boolean;
-  readonly seconds: number | null;
-  readonly busy: boolean;
-  readonly refused: boolean;
-  readonly name: string | null;
-  readonly saved: string | null;
-  turned<T>(name: string, value: T): T | null;
-  start(path: string, setting?: string): void;
-  picture(picture: Picture | null): void;
-  sound(sound: Sound | null): void;
-  text(words: string, end?: string): void;
-  finish(): void;
-  complain(words: string | null): void;
-}
+export interface Types { readonly data?: Table<unknown> }
+export type Arriving<S, I, W extends Wave = never> = Flat<Gappy<Chosen<S, W>> & Values<I>>;
+type Kept<S, I, O, W extends Wave> = { readonly [K in keyof Arriving<S, I, W> as string extends K ? never : K extends Of<O, keyof O> ? never : K]?: Arriving<S, I, W>[K] };
+export type Remembered = Table<any>;
+export type Last<S, I, O, W extends Wave = never> = Kept<S, I, O, W> & { readonly [K in keyof O]?: Taken<O[K]> } & { readonly error?: string | null } & Remembered;
+type Asked<S, I, O, W extends Wave> = ((given: Arriving<S, I, W>, last: Last<S, I, O, W>) => unknown) | {} | null | undefined;
+export type Answer<S, I, O, W extends Wave = never> = { readonly [K in keyof Kept<S, I, O, W>]?: never } & { readonly [K in keyof O]?: Gappy<Loose<Given<O[K]>>> | null } & { readonly error?: string | null } & Table<Asked<S, I, O, W>>;
 
 export interface Hand {
   readonly x: number;
@@ -319,15 +258,12 @@ export interface Face<C = Table<unknown>, P = Table<Port | readonly Port[]>> {
   readonly busy: boolean;
   readonly item: number;
   readonly windows: { readonly monitors: readonly Monitor[]; readonly open: string | null };
-  readonly trace: { readonly points: readonly (readonly [number, Trace, Trace])[]; readonly now: number; readonly span: number } | null;
   keep<T>(view: T, fits: (view: T) => boolean): T;
   open(name: string, build: () => Part): Press;
 }
-interface Display<C, I, O, T, L> extends Face<C, Ports<I>> {
+interface Display<C, I, O> extends Face<C, Ports<I>> {
   readonly outputs: Results<O>;
   readonly allOutputs: { readonly [K in keyof O]: readonly (Given<O[K]> | null)[] };
-  readonly report: Typed<T, "report"> | null;
-  readonly preview: L | null;
 }
 
 interface Sample<I> { readonly inputs: Values<I>; readonly time: number; readonly sequence: number }
@@ -344,23 +280,20 @@ type Fit = (picture: Picture, size: Size) => Picture;
 type Only<T, K extends PropertyKey> = T & (T extends object ? { readonly [P in keyof T as string extends P ? never : P extends K ? never : P]: never } : null);
 type Async<T> = T | Promise<T>;
 
-export interface Definition<S, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W extends Wave> {
+export interface Definition<S, I, O, T, R, A, W extends Wave> {
   readonly name?: string | ((settings: Chosen<S, W>) => string | undefined);
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly icon?: string;
   readonly accent?: string;
   readonly types?: T;
-  readonly remembers?: Remembers;
-  readonly everyTick?: Ticks;
-  readonly speaker?: Plays;
-  readonly drives?: Drives;
-  readonly saves?: Saves;
-  readonly ahead?: Ahead;
+  readonly speaker?: boolean;
+  readonly drives?: boolean;
+  readonly saves?: boolean;
+  readonly ahead?: string;
   readonly settings?: S | ((values: Table<undefined>) => S);
   readonly channel?: W;
   readonly heavy?: number;
-  readonly lasts?: string;
   readonly restart?: readonly string[];
   readonly instead?: Table<readonly string[]>;
   readonly window?: { readonly monitor: keyof S; readonly fit?: Fit };
@@ -369,10 +302,8 @@ export interface Definition<S, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives
   readonly outputs?: O | ((values: Config<S, I, W>) => O);
   readonly inFilm?: true | ((facts: { readonly config: Config<S, I, W> }) => boolean);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  execute?(context: Always<Config<S, I, W>, I, O, T>
-    & If<Remembers, Remembering<Config<S, I, W>, I, O, T>> & If<Ticks, Ticking> & If<Plays, Playing> & If<Drives, Driving> & If<Saves, Saving> & (Ahead extends string ? Recording : unknown)): Async<Only<R, keyof O>>;
+  execute?(given: Arriving<S, I, W>, last: Last<S, I, O, W>): Async<R>;
   connect?(context: Connection<Config<S, I, W>, O>): Async<void | ((sample: Sample<I>) => Async<void>)>;
-  preview?(context: Facts<Config<S, I, W>, I> & { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly report: Typed<T, "report"> | null }): L;
   readonly actions?: { readonly [K in keyof A]: (event: Action<Config<S, I, W>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<S, I, W>> };
-  display?(context: Display<Config<S, I, W>, I, O, T, L>): readonly Part[];
+  readonly display?: readonly Part[] | { of(context: Display<Config<S, I, W>, I, O>, last: Last<S, I, O, W>): readonly Part[] }["of"];
 }

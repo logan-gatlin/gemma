@@ -1,7 +1,7 @@
-import { input, instruments, node, number, output, ui } from "@gemma/core";
+import { input, instruments, node, number, output, ui, delta } from "@gemma/core";
 import { keys } from "./transport.ts";
 
-const panelWidth = 228;
+const panelWidth = 228, near = 1e-9;
 
 function bar(progress: number | null) {
   const screen = instruments.screen(42, ({ draw, width, text, line }) => {
@@ -27,32 +27,22 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 14.5h3L13 5.5h3.5M9 1.5v15"/><circle cx="9" cy="9.8" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
-  types: {} as { state: number },
-  remembers: true,
-  everyTick: true,
   settings: keys.settings,
   inputs: {
     duration: input(number({ min: 0, unit: "s" }), 1, "How long a run takes, in seconds."),
     ...keys.inputs,
   },
   outputs: { progress: output(number(), "How far the run has come, from 0 to 1.") },
-  lasts: "duration",
-  execute(context) {
-    const { inputs: { duration }, previous, tick, simulationHz, saveState, rest } = context;
-    const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? null;
-    let first = reset ? null : pressed || held && prior === null ? tick : prior;
-    const length = duration === null ? Infinity : Math.max(1, duration * simulationHz);
-    let ran = first === null ? 0 : tick - first;
-    if (ran > 0 && ran >= length - 1e-6) {
-      if (held) {
-        ran %= length;
-        if (ran < 1e-6 || ran >= length - 1e-6) ran = 0;
-        first = tick - ran;
-      } else ran = length;
-    }
-    if (first !== prior) saveState(first);
-    if (first === null || duration === null || !held && ran === length) rest();
-    return duration === null ? null : { progress: ran / length };
+  execute({ duration, ...given }, { began = null, duration: before, progress, ...last }) {
+    const { held, pressed, reset } = keys.read(given, last), starts = pressed || held && began === null, idle = duration === null ? null : 0;
+    if (reset || began === null && !starts) return { began: null, progress: idle };
+    if (duration === null) return { began: starts ? performance.now() / 1000 : began, progress: null };
+    if (progress === 1 && !held && !starts && duration === before) return;
+    const now = performance.now() / 1000, first = starts ? now : began, length = Math.max(delta(), duration), ran = now - first;
+    if (ran < length - near) return { began: first, progress: ran / length };
+    if (!held) return { began: first, progress: 1 };
+    const over = ran % length, rest = over < near || over >= length - near ? 0 : over;
+    return { began: now - rest, progress: rest / length };
   },
   display: context => [
     bar(context.outputs.progress),

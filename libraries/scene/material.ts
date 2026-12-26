@@ -43,12 +43,12 @@ export default node({
     },
   }),
   outputs: { material: output(materialShape, "The look, for Object.") },
-  execute({ config, inputs }) {
-    const { tint = [1, 1, 1], image, normalMap, heightMap, height = 10, repeat = [1, 1], surfaceShader: shader, roughness = 1, metalness: metal = 0 } = inputs;
+  execute(given) {
+    const { tint = [1, 1, 1], image, normalMap, heightMap, height = 10, repeat = [1, 1], surfaceShader: shader, roughness = 1, metalness: metal = 0 } = given;
     if (!tint || roughness === null || metal === null || height === null || repeat === null || [image, normalMap, heightMap, shader].includes(null)) return null;
     const many = typeof repeat === "number" ? [repeat, repeat] as const : repeat;
     return { material: {
-      tint: [tint[0], tint[1], tint[2], tint[3] ?? 1], alpha: config.alpha, roughness, metal,
+      tint: [tint[0], tint[1], tint[2], tint[3] ?? 1], alpha: given.alpha, roughness, metal,
       ...(image && { image }), ...(shader && { shader }), ...(normalMap && { normalMap }), ...(heightMap && { heightMap, height }),
       ...(many.some(n => n !== 1) && { repeat: many }),
     } };

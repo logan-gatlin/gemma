@@ -1,4 +1,4 @@
-import { any, array, boolean, gp, input, instruments, literal, node, number, output, ui, union, type Kind, optional, typeOf } from "@gemma/core";
+import { any, array, boolean, gp, input, instruments, node, number, output, ui, type Kind, optional, typeOf } from "@gemma/core";
 import { itemOf, mustMatch } from "@gemma/core/internal.ts";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + instruments.jack, pit: 101 };
@@ -64,10 +64,10 @@ export default node({
   </svg>`,
   inputs: {
     list: input(array(any()), null, "The list to choose from."),
-    keep: input(optional(array(union(boolean(), literal(null)))), null, "For each item, whether it stays."),
+    keep: input(optional(array(boolean())), null, "For each item, whether it stays."),
   },
   outputs: () => ({ kept: output(array(itemOf(typeOf("list"))), "The items that stay.") }),
-  execute({ inputs: { list, keep } }) {
+  execute({ list, keep }) {
     if (!list || keep === null) return null;
     if (keep) mustMatch(["List", "Keep"], list, keep);
     const passes = kept(list, keep);

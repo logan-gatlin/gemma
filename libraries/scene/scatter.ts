@@ -1,6 +1,7 @@
 import { transforms, type Mesh, type Transform } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { bounds, dash, layersOf, outline } from "@gemma/graphics";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { columnOf, computeColumns, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { luck } from "./chance.ts";
 import { numbersOf, originOf } from "./moved.ts";
@@ -11,7 +12,7 @@ import type { Drawing, Look } from "@gemma/graphics/drawing.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
 import type { Thing } from "./shapes.ts";
 
-export type Guide = Path | Drawing | Mesh | Thing | readonly Thing[];
+export type Guide = Path | Drawing | Mesh | Thing | readonly (Thing | null)[];
 interface Solid { readonly mesh: Mesh; readonly placement?: Transform<3> }
 type Corners = Float32Array | Float64Array;
 interface Picks { readonly count: number; readonly seed: number; readonly length: number; readonly spots: Float32Array }
@@ -27,6 +28,7 @@ export const areasOf = memo((guide: Path | Drawing) => !("layers" in guide) ? [c
   fill ? [closed(path)] : stroke && stroke.width > 0 ? [drawn(path, stroke)] : []));
 
 export const solidsOf = memo((guide: Guide) => isFlat(guide) ? null : [guide].flat().flatMap((thing): Solid[] => {
+  if (!thing) return [];
   const [mesh, placement] = "geometry" in thing ? [thing.geometry, thing.placement] : [thing];
   return "vertices" in mesh && mesh.vertices ? [{ mesh, placement: placement && transforms.solid(placement) }] : [];
 }));
@@ -115,6 +117,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 export function scatter(guide: Guide, { count, seed, laid, follow }: { readonly count: number; readonly seed: number; readonly laid: boolean; readonly follow: boolean }) {
+  foresee(() => [standing]);
   const solids = solidsOf(guide);
   if (isFlat(guide)) areasOf(guide).forEach(fitting);
   const corners = cornersOf("mesh" in guide ? originOf(guide) : guide), { length, spots } = picked(corners, count, seed);

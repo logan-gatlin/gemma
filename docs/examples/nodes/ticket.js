@@ -30,7 +30,7 @@ export default {
     to: input(string(), "Bergen", "Where it ends."),
   },
   outputs: { journey: output(string(), "Both places in one sentence.") },
-  execute({ inputs: { from, to } }) {
+  execute({ from, to }) {
     if (!from || !to) return null;
     return { journey: `From ${from} to ${to}` };
   },

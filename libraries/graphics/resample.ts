@@ -1,6 +1,6 @@
 import type { Numbers, Picture } from "@gemma/core";
 import { keysOf } from "@gemma/core/internal.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const { ceil, log2, max, min } = Math;
 
@@ -41,8 +41,10 @@ fn draw(at: vec2f) -> vec4f {
   return clamp(sum / total, least, most);
 }`;
 
-export function resample(image: Picture, [width, height]: Numbers, { start = [0, 0], length = [width, height], filter = "cubic" }: { readonly start?: Numbers; readonly length?: Numbers; readonly filter?: "cubic" | "tent" } = {}): Picture {
-  const shader = `${kernels}fn weigh(at: f32) -> f32 { return ${filter}(at); }\n${code}`;
+type Filter = "cubic" | "tent";
+export const resampling = (filter: Filter) => `${kernels}fn weigh(at: f32) -> f32 { return ${filter}(at); }\n${code}`;
+export function resample(image: Picture, [width, height]: Numbers, { start = [0, 0], length = [width, height], filter = "cubic" }: { readonly start?: Numbers; readonly length?: Numbers; readonly filter?: Filter } = {}): Picture {
+  const shader = resampling(filter);
   const wide = pass(shader, { size: [width, image.texture.height], image, way: [1, 0], start: start[0], long: length[0] }).image;
   return pass(shader, { size: [width, height], image: wide, way: [0, 1], start: start[1], long: length[1] }).image;
 }
@@ -101,8 +103,13 @@ ${Array.from({ length: count }, (_, i) => `    ${i === count - 1 ? "default" : `
   }
 }
 `;
+const mostCopies = 8;
+export const foreseeCopies = (code: (count: number) => string, shape?: Parameters<typeof foreseePass>[1]) => {
+  foreseePass(() => [resampling("tent")]);
+  foreseePass(() => Array.from({ length: mostCopies }, (_, i) => code(i + 1)), shape);
+};
 export function copies(image: Picture, steepest: number) {
-  const made = [image], count = min(8, ceil(log2(max(image.texture.width, image.texture.height))), max(1, ceil(log2(steepest))));
+  const made = [image], count = min(mostCopies, ceil(log2(max(image.texture.width, image.texture.height))), max(1, ceil(log2(steepest))));
   while (made.length < count) {
     const { width, height } = made[made.length - 1].texture;
     made.push(resample(made[made.length - 1], [max(1, ceil(width / 2)), max(1, ceil(height / 2))], { filter: "tent" }));

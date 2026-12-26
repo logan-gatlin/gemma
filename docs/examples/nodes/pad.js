@@ -17,7 +17,7 @@ export default {
   accent: "#ffb45f",
   inputs: { place: input(vector(2), [0, 0], "Where the ball is.") },
   outputs: { place: output(vector(2), "The same two numbers.") },
-  execute: ({ inputs }) => ({ place: inputs.place }),
+  execute: ({ place }) => ({ place }),
   actions: {
     pull({ start, dx, dy, moved }) {
       const [x, y] = start.place, share = 1 / view.scale, limits = { min: -1, max: 1, stops: [0] };

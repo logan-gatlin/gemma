@@ -1,4 +1,5 @@
-import type { Film, Picture } from "../libraries/core/index.ts";
+import type { Picture } from "../libraries/core/index.ts";
+import type { Film } from "../libraries/core/internal.ts";
 import type { Exposed } from "../libraries/graphics/develop.ts";
 import type { Line, Reader } from "./helper.ts";
 import type { Fail, RanAt, Reels } from "./types.ts";

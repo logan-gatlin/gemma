@@ -14,7 +14,7 @@
     "history": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "level.item" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "level": {
       "kind": "@gemma/basics#item",
@@ -70,7 +70,7 @@
     "history-2": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "switch.selected" },
-      "settings": { "duration": 3, "count": 91 }
+      "settings": { "back": 3, "count": 91 }
     },
     "switch": {
       "kind": "switch",

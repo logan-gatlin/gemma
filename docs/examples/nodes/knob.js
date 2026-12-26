@@ -1,4 +1,5 @@
 import { instruments, number, output, ui, setting, string } from "@gemma/core";
+import { arrived } from "@gemma/core/internal.ts";
 
 export default {
   name: "Knob",
@@ -12,8 +13,8 @@ export default {
     });
   },
   inFilm: true,
-  execute({ arrived }) {
-    return arrived ?? { value: 0 };
+  execute() {
+    return arrived() ?? { value: 0 };
   },
   display({ config, outputs }) {
     return [

@@ -5,7 +5,7 @@ export default {
   name: "Beads",
   inputs: { path: path(), gap: input(number(), 40) },
   outputs: { path: path() },
-  execute({ inputs: { path, gap } }) {
+  execute({ path, gap }) {
     if (path === null || !(gap > 0)) return null;
     const { length, at } = measure(path), count = length ? Math.floor(length / gap) + 1 : 0;
     const places = Array.from({ length: count }, (_, i) => at(i * gap).position);

@@ -14,7 +14,7 @@
     "stagger": {
       "kind": "stagger",
       "inputs": { "list": "number-series.numbers", "time": "math.result" },
-      "settings": { "delay": 0.09, "duration": 0.5 }
+      "settings": { "delay": 0.09, "each": 0.5 }
     },
     "math": {
       "kind": "@gemma/math#math",

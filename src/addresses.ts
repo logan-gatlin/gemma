@@ -446,7 +446,7 @@ export default (api: Surroundings) => {
     }
     load.waits.push({ id, asks: !!job, answer });
     if (load.size !== undefined) return decide(load);
-    if (!loads.has(address)) post("fetch", address, path, answerTo(address), LARGE);
+    if (!loads.has(address)) post("fetch", address, path, answerTo(address).name, LARGE);
     loads.set(address, load);
   }
 
@@ -470,7 +470,9 @@ export default (api: Surroundings) => {
     const load = loads.get(address);
     if (!load || load.size === undefined || load.refused && !yes) return;
     const { ids, path, size, refused } = load;
-    post("write", answerTo(address), 0, Buffer.from(yes ? "yes" : "no"), false, true);
+    const answer = answerTo(address), key = keyOf(answer);
+    put(here(), answer, Buffer.from(yes ? "yes" : "no"), false, "live");
+    stand(() => goals.get(key)?.waits.length);
     load.refused = !yes;
     if (!yes) return decide(load);
     load.size = undefined;

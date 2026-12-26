@@ -1,5 +1,5 @@
-import { array, gp, instruments, literal, node, output, texture, ui, union, type Tools, input, optional } from "@gemma/core";
-import { plural } from "@gemma/core/internal.ts";
+import { array, gp, instruments, node, output, texture, ui, type Tools, input, optional } from "@gemma/core";
+import { dense, plural } from "@gemma/core/internal.ts";
 import { picture as sketch } from "./board.ts";
 import { drawing, stacked, type Drawing } from "./drawing.ts";
 import { picture } from "./picture.ts";
@@ -17,15 +17,15 @@ export default node({
     <path d="M5.5 2H16V11H5.5Z" stroke="#ffd27a"/><path d="M2 6V16H13" stroke="#7fd6d0"/>
   </svg>`,
   inputs: {
-    drawing: (i, count) => input(optional(array(union(drawing(), literal(null)))), null, "A drawing to lay on the sheet, from back to front.", { label: count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i }),
+    drawing: (i, count) => input(optional(array(drawing())), null, "A drawing to lay on the sheet, from back to front.", { label: count === 1 ? "Drawing" : i === 0 ? "Back" : i === count - 1 ? "Front" : "Layer " + i }),
     size: sizePort,
   },
   outputs: { image: output(texture(), "The sheet as a picture.") },
-  execute({ inputs }) {
-    const size = pixels(inputs.size);
+  execute(given) {
+    const size = pixels(given.size);
     if (!size) return null;
-    const [width, height] = size, drawings = stacked(inputs.drawing);
-    return { image: picture(drawings, { width, height }) };
+    const [width, height] = size, drawings = stacked(Object.values(given.drawing));
+    return { image: picture(dense(drawings), { width, height }) };
   },
   display(context) {
     const { ports } = context, image = context.outputs.image;

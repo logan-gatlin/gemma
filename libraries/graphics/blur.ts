@@ -1,5 +1,5 @@
 import { input, instruments, node, number, output, texture, ui, union, vector, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 import { pull, ring } from "./ring.ts";
 
 export const fold = `var<private> whole: vec2f;
@@ -90,7 +90,8 @@ export default node({
     radius: input(union(number({ min: 0, unit: "px" }), vector(2, { names: ["Across", "Up"], min: 0, unit: "px" })), 20, "How far each pixel spreads, in pixels."),
   },
   outputs: { image: output(texture(), "The softened picture.") },
-  execute({ inputs: { image, radius } }) {
+  execute({ image, radius }) {
+    foreseePass(() => [shrink, soften]);
     if (!image || radius === null) return null;
     return { image: blur(image, sides(radius)) };
   },

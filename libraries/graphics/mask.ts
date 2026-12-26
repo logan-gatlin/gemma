@@ -1,8 +1,8 @@
-import { boolean, choice, input, instruments, mediaError, node, output, texture, ui, type Picture, setting } from "@gemma/core";
+import { boolean, choice, input, instruments, mediaError, node, output, texture, ui, type Picture, setting, typeOf } from "@gemma/core";
 import { levels, monitors } from "./monitor.ts";
-import { toneOf } from "./pass.ts";
+import { toneOf, tonesOf } from "./pass.ts";
 import { channels, laid } from "./pixels.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const code = (level: string, invert: boolean) => `input image: texture;
 input mask: texture;
@@ -28,10 +28,12 @@ export default node({
     invert: input(boolean({ names: ["Keep", "Cut out"] }), false, "Cuts out what the mask covers instead of keeping it."),
   },
   outputs: { image: output(texture(), "The cut-out picture.") },
-  execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
-    if (image === null || !connected.includes("mask")) return { image };
+  execute({ image, mask, invert, channel }) {
+    if (image === null || !typeOf("mask")) return { image };
+    const colored = channel === "Alpha" ? "c.a" : undefined;
+    foreseePass(() => tonesOf(colored).flatMap(level => [true, false].map(invert => code(level, invert))));
     if (mask === null || invert === null) return null;
-    const level = toneOf(mask, channel === "Alpha" ? "c.a" : undefined);
+    const level = toneOf(mask, colored);
     return pass(code(level, invert), { image, mask });
   },
   display(context) {

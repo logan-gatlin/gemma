@@ -3,30 +3,30 @@ use serde_json::{Value, json};
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
-    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ forward }) => ({ value: forward('value') })"),
-    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color() }, execute: ({ forward }) => ({ color: forward('color') })"),
+    ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ value }) => ({ value })"),
+    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color() }, execute: ({ color }) => ({ color })"),
     ("fixed", "settings: { value: setting(any(), 0), shape: setting(any(), 0) },
         outputs: ({ value, shape }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
-        execute: ({ config }) => ({ value: config.value })"),
+        execute: ({ value }) => ({ value: value })"),
     ("window", "settings: { start: setting(number(), 0), width: setting(number(), 1) }, outputs: { value: boolean() },
-        execute({ config: { start, width } }) {
+        execute({ start, width }) {
             const now = performance.now();
             return { value: now >= start * 1000 && now < start * 1000 + width };
         }"),
     ("now", "outputs: { value: number() }, execute: () => ({ value: performance.now() / 1000 })"),
     ("both", "inputs: { a: boolean(), b: boolean() }, outputs: { value: boolean() },
-        execute: ({ inputs: { a, b } }) => ({ value: a && b })"),
-    ("tally", "remembers: true, everyTick: true, inputs: { count: boolean() }, outputs: { value: number() },
-        execute: ({ previous, rises }) => ({ value: (previous?.outputs.value ?? 0) + (rises('count') ? 1 : 0) })"),
-    ("capture", "remembers: true, everyTick: true, inputs: { value: number(), trigger: boolean() }, outputs: { value: number() },
-        execute: ({ inputs, previous, rises }) => ({ value: rises('trigger') ? inputs.value : previous?.outputs.value ?? null })"),
-    ("last", "remembers: true, everyTick: true, inputs: { value: number() }, outputs: { value: number() },
-        execute: ({ previous }) => ({ value: previous?.inputs.value ?? null })"),
+        execute: ({ a, b }) => ({ value: a && b })"),
+    ("tally", "inputs: { count: boolean() }, outputs: { value: number() },
+        execute: ({ count }, last) => ({ value: (last.value ?? 0) + (count && last.count === false ? 1 : 0) })"),
+    ("capture", "inputs: { value: number(), trigger: boolean() }, outputs: { value: number() },
+        execute: ({ value, trigger }, last) => trigger && last.trigger === false ? { value } : undefined"),
+    ("last", "inputs: { value: number() }, outputs: { value: number() },
+        execute: ({ value }, { before = null }) => (performance.now(), { value: before, before: value })"),
     ("first", "inputs: { a: any(), b: any(), c: any() }, outputs() {
             const known = ['a', 'b', 'c'].map(name => typeOf(name)).filter(Boolean);
             return { value: known.length ? union(...known) : any() };
         },
-        execute: ({ inputs: { a, b, c } }) => ({ value: a ?? b ?? c })"),
+        execute: ({ a, b, c }) => ({ value: a ?? b ?? c })"),
 ];
 
 pub fn wire([from, output, to, input]: [&str; 4]) -> Connection {

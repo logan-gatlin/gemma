@@ -1,5 +1,5 @@
 import { any, array, choice, gp, input, instruments, node, number, output, points, readBuffer, transforms, ui, union, vector, type Hand, type Kind, type Tools, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
-import { filled, keysOf, plural, rangeOf, vectors, kindsOf } from "@gemma/core/internal.ts";
+import { dense, filled, keysOf, plural, rangeOf, vectors, kindsOf } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, steady, view, type Scaled } from "@gemma/graphics/board.ts";
 import { copied, reachOf, type Solid } from "./copies.ts";
@@ -205,14 +205,19 @@ export default node({
     const count = known ? total(config.layout, config) : Infinity;
     return { places: output(points(fields, "place", count > limit ? undefined : count), "The places in order.") };
   },
-  execute: ({ inputs, config: { layout, plane, turn } }) => ({ places: arrange({ layout, plane, turn, ...inputs }) }),
-  preview({ inputs: { guide }, outputs: { places }, config: { layout, view } }) {
-    const solids = layout === "Scatter" && guide && solidsOf(guide);
-    return solids ? covered(solids, places, view) : null;
-  },
+  execute: given => ({
+    places: arrange({
+      layout: given.layout, plane: given.plane, turn: given.turn, guide: given.guide && ("layers" in given.guide || "contours" in given.guide) ? dense(given.guide) : given.guide, items: given.items, count: given.count, rows: given.rows,
+      spacing: given.spacing, radius: given.radius, rotation: given.rotation, position: given.position, seed: given.seed,
+    }),
+    picture: ({ guide, layout, view }, { places }) => {
+      const solids = layout === "Scatter" && guide && !("layers" in guide || "contours" in guide) && solidsOf(guide);
+      return solids ? covered(solids, places, view) : null;
+    },
+  }),
   actions: { look: event => lookAround(event), move: event => actions.move(event), pull: event => actions.pull(event) },
-  display(context) {
-    const { config, ports, preview, error } = context, { layout, plane } = config, connected = keysOf(ports).filter(key => ports[key].connected);
+  display(context, { picture }) {
+    const { config, ports, error } = context, { layout, plane } = config, connected = keysOf(ports).filter(key => ports[key].connected);
     const guided = guidedBy.includes(layout), scattered = layout === "Scatter";
     const { items } = ports, sampled = instruments.samples(context, keys), own = { ...sampled, ...items.connected && { items: items.value } };
     const values = filled(own) ? { ...own, ...sized(layout, own) } : null;
@@ -233,7 +238,7 @@ export default node({
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
     const note = !made ? "—" : guide && !count && values && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length");
-    const face = solid ? solidScreen(preview, { error }) : board({ ...sheet, note }, p => {
+    const face = solid ? solidScreen(picture, { error }) : board({ ...sheet, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(letters[0], paper.width - 10, cy - 5, axisInk[0], 12);

@@ -1,5 +1,5 @@
 import { input, instruments, literal, node, output, struct, ui, union, type Kind, type Vector4, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
+import { dense, memo } from "@gemma/core/internal.ts";
 import { blockOf, columnsOf, entryOf } from "./formats.ts";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
@@ -14,7 +14,6 @@ function roomy(fields: Fields) {
   return fields;
 }
 const titlesOf = (fields: Fields) => columnsOf(fields.map(({ name }) => name), "Value");
-const wiredTo = memo((connected: readonly string[]) => new Set(connected));
 const typed = memo((fields: Fields) => {
   const titles = titlesOf(fields);
   return fields.map((field, i) => ({ port: key(field), title: titles[i], ...entryOf(field.text) }));
@@ -39,10 +38,8 @@ export default node({
     });
     return { record: output(struct(Object.fromEntries(kinds)), "All names and values together.") };
   },
-  execute({ config: { fields }, inputs, connected }) {
-    const record: Record<string, unknown> = {}, wired = wiredTo(connected);
-    for (const { port, title, value } of typed(fields)) record[title] = wired.has(port) ? inputs[port] : value;
-    return { record };
+  execute({ fields, ...given }) {
+    return { record: Object.fromEntries(typed(dense(fields)).map(({ port, title, value }) => [title, given[port] === undefined ? value : given[port]])) };
   },
   actions: {
     fill({ config, path, text, gesture }) {

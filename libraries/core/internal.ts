@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Filled, Kind, Numbers, Points, Port, Same, Table, Vector3, Vectors } from "./types.ts";
+import type { Filled, Kind, Numbers, Picture, Points, Port, Remembered, Same, Size, Sound, Table, Vector3, Vectors } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -33,10 +33,10 @@ export function plural(count: number, thing: string) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }
 
-type Clocked = { readonly inputs: { readonly time?: number | null } } | { readonly ports: { readonly time: Port<number> } };
-export function momentOf(context: Clocked) {
-  if ("ports" in context) return context.ports.time.connected ? context.ports.time.value : performance.now() / 1000;
-  return context.inputs.time === undefined ? performance.now() / 1000 : context.inputs.time;
+type Clocked = { readonly time?: number | null } | { readonly ports: { readonly time: Port<number> } };
+export function momentOf(given: Clocked) {
+  if ("ports" in given) return given.ports.time.connected ? given.ports.time.value : performance.now() / 1000;
+  return given.time === undefined ? performance.now() / 1000 : given.time;
 }
 export function wrapped(position: number, length: number): number;
 export function wrapped(position: number | null, length: number | null, loop?: boolean | null): number | null;
@@ -49,9 +49,35 @@ export function wrapped(position: number | null, length: number | null, loop: bo
 
 export const keysOf = <T extends object>(table: T) => Object.keys(table) as (keyof T & string)[];
 
+type Dense<T> = T extends readonly (infer Item)[] ? number extends T["length"] ? readonly Dense<Exclude<Item, null>>[] : T : T extends Table<unknown> ? { [K in keyof T]: Dense<T[K]> } : T;
+const complete = new WeakSet<object>();
+export function dense<T>(value: T): Dense<T> {
+  if (value && typeof value === "object" && !complete.has(value) && !ArrayBuffer.isView(value)) {
+    if (Array.isArray(value) && value.includes(null)) throw "This list needs a value in every place";
+    for (const item of Array.isArray(value) ? value : Object.values(value)) dense(item);
+    if (Object.isFrozen(value)) complete.add(value);
+  }
+  return value as Dense<T>;
+}
+
 export function filled<T extends object, K extends keyof T = keyof T>(values: T, ...names: readonly K[]): values is Filled<T, K> {
   return !(names.length ? names.map(name => values[name]) : Object.values(values)).some(value => value === null);
 }
+
+const traceSpan = 4;
+export interface Curve { points?: readonly (readonly [at: number, input: unknown, output: unknown])[]; now?: number }
+export function traced(input?: unknown, output?: unknown, rate?: number) {
+  const curve = plot();
+  if (!curve) return;
+  const { points = [], now = 0 } = curve;
+  if (output === undefined && !(points.length && now - points[points.length - 1][0] < traceSpan)) return;
+  const at = curve.now = performance.now() / 1000;
+  if (output === undefined || rate && Math.floor(at * rate + 1e-9) === Math.floor(now * rate + 1e-9)) return;
+  let first = Math.max(0, points.length - 511);
+  while (first + 1 < points.length && points[first + 1][0] <= at - traceSpan) first++;
+  curve.points = [...points.slice(first), [at, input, output]];
+}
+export const traceOf = ({ curve }: Remembered): Required<Curve> & { readonly span: number } => ({ points: curve?.points ?? [], now: curve?.now ?? 0, span: traceSpan });
 
 export const clamp = (n: number, low = 0, high = 1) => Math.max(low, Math.min(high, n));
 export function rangeOf(list: Iterable<number>): [number, number] {
@@ -68,6 +94,75 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
     return old.made;
   };
 }
+
+export interface SoundFile { readonly seconds: number; readonly shape: readonly number[] }
+export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
+export interface Live extends Size { readonly picture: Picture }
+export interface Heard { readonly rate: number; readonly samples: Float32Array }
+
+export interface Saver {
+  readonly playing: boolean;
+  readonly seconds: number | null;
+  readonly busy: boolean;
+  readonly refused: boolean;
+  readonly name: string | null;
+  readonly saved: string | null;
+  turned<T>(name: string, value: T): T | null;
+  start(path: string, setting?: string): void;
+  picture(picture: Picture | null): void;
+  sound(sound: Sound | null): void;
+  text(words: string, end?: string): void;
+  finish(): void;
+  complain(words: string | null): void;
+}
+
+interface Tools {
+  plot(): Curve | undefined;
+  forward<T = unknown>(input: string): T;
+  column(input: string, field: string, type: "number"): readonly (number | null)[] | null;
+  column(input: string, field: string, type: "string"): readonly (string | null)[] | null;
+  column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
+  column(input: string, field: string, type?: "any"): readonly unknown[] | null;
+  listen(sound: Sound): Heard;
+  listen(sound: Sound | null): Heard | null;
+  openSound(path: string): SoundFile | null;
+  openFilm(path: string): Film | null;
+  openLive(device: string): Live | null;
+  exporting(): boolean;
+  play(sound: Sound | null, device?: string | null): void;
+  drive(control: string, value: unknown): void;
+  saver(): Saver;
+  recorded(): unknown;
+  record(make: () => unknown): void;
+  arrived(): Remembered | null;
+  signal(): AbortSignal;
+  again(): boolean;
+  report(values: Table<unknown>): void;
+  watchFile(path: string): string;
+  againIn(seconds: number): void;
+  warn(words: string): void;
+}
+const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
+const plot = tool("plot");
+export const forward = tool("forward");
+export const column = tool("column");
+export const listen = tool("listen");
+export const openSound = tool("openSound");
+export const openFilm = tool("openFilm");
+export const openLive = tool("openLive");
+export const exporting = tool("exporting");
+export const play = tool("play");
+export const drive = tool("drive");
+export const saver = tool("saver");
+export const recorded = tool("recorded");
+export const record = tool("record");
+export const arrived = tool("arrived");
+export const signal = tool("signal");
+export const again = tool("again");
+export const report = tool("report");
+export const watchFile = tool("watchFile");
+export const againIn = tool("againIn");
+export const warn = tool("warn");
 
 type Items<T> = T extends readonly (infer I)[] ? I : T extends Points<infer I> ? I : unknown;
 export const kindsOf = (type?: Kind): readonly Kind[] => !type || type.literal === null ? [] : type.union?.flatMap(kindsOf) ?? [type];

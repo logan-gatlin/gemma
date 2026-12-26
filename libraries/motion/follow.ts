@@ -1,16 +1,12 @@
-import { any, boolean, typeOf, color, gp, instruments, number, output, ui, union, vector, type Face, type Kind, type Numbers, type Port, type Table, type Ticking, type Tools, type Trace, type Vector2 } from "@gemma/core";
-import { clamp, memo, kindsOf, oneOf } from "@gemma/core/internal.ts";
+import { any, boolean, typeOf, color, gp, instruments, number, output, ui, union, vector, type Kind, type Numbers, type Port, type Table, type Remembered, type Tools, type Vector2, type Vector3, type Vector4, delta } from "@gemma/core";
+import { dense, clamp, memo, kindsOf, oneOf, traceOf, traced } from "@gemma/core/internal.ts";
 
-export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Numbers>;
+export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Vector2 | Vector3 | Vector4>;
 
 export interface Step { readonly gap: number; readonly speed: number }
 type Move = (last: Step, shift: number) => { readonly gap: number; readonly speed?: number } | null;
-export interface State { readonly gap: Numbers; readonly speed: Numbers; readonly moving: boolean; readonly target: Trace }
-interface Following extends Ticking {
-  readonly inputs: { readonly value: Trace } & Table<unknown>;
-  readonly previous: { readonly outputs: { readonly result: number | Numbers | null }; readonly state: State | null } | null;
-  saveState(state: State | null): void;
-}
+type Followed = number | boolean | Numbers;
+export interface State { readonly result?: number | readonly (number | null)[] | null; readonly target?: Followed | null; readonly gap?: Numbers; readonly speed?: Numbers; readonly moving?: boolean }
 
 export function followedOf() {
   const given = typeOf("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
@@ -26,11 +22,11 @@ const thick = ([r, g, b, alpha = 1]: Numbers) => [r * alpha, g * alpha, b * alph
 const between = (n: number, to: number) => Math.max(Math.min(0, to), Math.min(Math.max(1, to), n));
 
 function chased(last: Step | null, shift: number, target: number, move: Move) {
-  const { gap, speed = 0 } = last && move(last, shift) || still, least = 1e-12 * Math.max(1, Math.abs(target));
+  const { gap, speed = 0 } = last && (last.gap || last.speed || shift) && move(last, shift) || still, least = 1e-12 * Math.max(1, Math.abs(target));
   return !Number.isFinite(gap + speed) || Math.abs(gap) < least && Math.abs(speed) < least ? still : { gap, speed };
 }
 
-function chasedAll(last: Pick<State, "gap" | "speed"> | null, before: Numbers, target: Numbers, isColor: boolean, move: Move) {
+function chasedAll(last: { readonly gap: Numbers; readonly speed: Numbers } | null, before: Numbers, target: Numbers, isColor: boolean, move: Move) {
   const [from, to] = isColor ? [thick(before), thick(target)] : [before, target], known = last && from.length === to.length;
   const gap: number[] = [], speed: number[] = [], value: number[] = [];
   let over = true;
@@ -46,24 +42,23 @@ function chasedAll(last: Pick<State, "gap" | "speed"> | null, before: Numbers, t
   return { gap, speed, value: target.map((n, k) => k > 2 ? alpha : between(alpha ? value[k] / alpha : n, n)) };
 }
 
-const parts = (value: Trace): Numbers => Array.isArray(value) ? value : [Number(value)];
+const parts = (value: Followed): Numbers => Array.isArray(value) ? value : [Number(value)];
 
-export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace, rest }: Following, move: Move) {
-  const { value: aim } = inputs, last = previous?.state, held = previous?.outputs.result ?? null;
-  if (aim === null) saveState(null);
-  if (Object.values(inputs).includes(null)) {
-    rest();
-    return null;
-  }
-  const listed = Array.isArray(aim), type = typeOf("value"), target = parts(aim);
-  const known = last && Array.isArray(last.target) === listed ? last : null, before = known ? parts(known.target) : target;
-  const { gap, speed, value } = chasedAll(known, before, target, listed && !!type && colored(type), move), result = listed ? value : value[0];
-  const same = held !== null && Array.isArray(held) === listed && value.length === parts(held).length && value.every((n, k) => n === parts(held)[k]);
+export function follow(given: { readonly value: Followed | null } & Table<unknown>, last: State, move: Move) {
+  const { value: aim } = given, { gap: gaps, speed: speeds, result: previous = null, target: prior } = last, held = dense(previous);
+  if (aim === null) return { result: null, target: null };
+  if (Object.values(given).includes(null)) return null;
+  const listed = Array.isArray(aim), type = listed && typeOf("value"), target = parts(aim);
+  const known = prior != null && gaps && speeds && Array.isArray(prior) === listed ? { gap: gaps, speed: speeds } : null, before = known ? parts(prior!) : target;
+  const { gap, speed, value } = chasedAll(known, before, target, !!type && colored(type), move), result = listed ? value : value[0];
+  const was = held !== null && Array.isArray(held) === listed ? parts(held) : null;
+  const same = was !== null && value.length === was.length && value.every((n, k) => n === was[k]);
   const moving = !same || !known || target.some((n, k) => n !== before[k]);
-  saveState({ gap, speed, moving, target: aim });
-  if (!moving && value === target) rest();
-  if (moving !== last?.moving || moving && tick % Math.max(1, Math.round(simulationHz / rate)) === 0) recordTrace(aim, result);
-  return { result: same ? held : result };
+  if (moving || value !== target) delta();
+  if (moving !== last.moving) traced(aim, result);
+  else if (moving) traced(aim, result, rate);
+  else traced();
+  return { result: same ? held : result, gap, speed, moving, target: aim };
 }
 
 const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;
@@ -76,19 +71,19 @@ export function scaleOf(low: number, high: number): Vector2 {
 }
 
 type Row = readonly [at: number, target: Numbers, value: Numbers];
-interface Chase extends Pick<Face, "trace"> {
-  readonly ports: { readonly value: Port<Trace> };
-  readonly outputs: { readonly result: Trace };
+interface Chase {
+  readonly ports: { readonly value: Port<Followed> };
+  readonly outputs: { readonly result: Followed | null };
 }
 
-export function chase({ trace, ports, outputs }: Chase) {
+export function chase({ ports, outputs }: Chase, last: Remembered) {
   const target = ports.value.value, value = outputs.result;
   const { mint, amber, travel, screen, dim, axisGlow } = instruments;
-  const { now: time, span, points } = trace ?? { now: 0, span: 4, points: [] };
+  const { now: time, span, points } = traceOf(last);
   const end: Row | null = target === null || value === null ? null : [time, parts(target), parts(value)], count = end ? end[2].length : 1;
   const first = Math.max(0, points.findLastIndex(([at]) => at <= time - span)), tick = (now - edge) / span;
   const x = (at: number) => gp.round(Math.max(edge, now - (time - at) * tick));
-  const seen = points.slice(first).flatMap(([at, a, b]): Row[] => a === null || b === null || parts(b).length !== count ? [] : [[at, parts(a), parts(b)]]);
+  const seen = (points.slice(first) as readonly (readonly [number, Followed, Followed])[]).flatMap(([at, a, b]): Row[] => parts(b).length !== count ? [] : [[at, parts(a), parts(b)]]);
   if (end && Array.isArray(value) && colored(ports.value.shape)) return ui.ports(screen(height, ribbon([...seen, end], x), width), { input: "value", output: "result" });
   const levels = [...seen, ...end ? [end] : []].flatMap(([, a, b]) => [...a, ...b]);
   const range = levels.length ? scaleOf(Math.min(...levels), Math.max(...levels)) : [0, 1];

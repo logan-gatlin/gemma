@@ -1,4 +1,5 @@
 import { any, array, equalValues, gp, input, instruments, node, output, struct, ui, union, type Kind, type Press, type Tools, setting, number, typeOf } from "@gemma/core";
+import { dense, column } from "@gemma/core/internal.ts";
 import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
@@ -71,10 +72,10 @@ export default node({
   },
   inputs: { data: input(union(any(), struct({}), array(struct({}))), null, "The record, or list of records, to take values from.") },
   outputs: ({ picks }) => Object.fromEntries(picks.map(pick => [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label: pick.port })])),
-  execute: ({ config, inputs, column }) => Object.fromEntries(config.picks.map(chosen => {
+  execute: ({ data, picks }) => Object.fromEntries(dense(picks).map(chosen => {
     const pick = given(typeOf("data"), chosen), { port, path: [every, name, ...rest], type, lists } = pick;
-    const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type) : null;
-    return [port, whole ?? pickFrom(inputs.data, pick)];
+    const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
+    return [port, whole ?? pickFrom(data, pick)];
   })),
   actions: {
     toggle(event) {
@@ -93,7 +94,7 @@ export default node({
   display({ config: { picks, place, top: wanted }, ports, outputs }) {
     const { mint, amber, low, dim, red, ink } = instruments, { value: data, shape } = ports.data;
     const isPicked = (path: Path) => picks.some(pick => equalValues(pick.path, path)), toggled = (path: Path, tint: ReturnType<typeof tintAt>) => ui.action("toggle", { path, ...tint && { tint } });
-    const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(wanted, most);
+    const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(Math.floor(wanted), most);
     const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
       const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
       const tint = tintAt(shape, path, data);

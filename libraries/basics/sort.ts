@@ -1,4 +1,4 @@
-import { any, array, boolean, choice, input, instruments, literal, node, number, output, string, ui, union, withGaps, type Kind, type Table, type Tools, setting, optional, typeOf } from "@gemma/core";
+import { any, array, boolean, choice, input, instruments, node, number, output, string, ui, union, type Kind, type Table, type Tools, setting, optional, typeOf } from "@gemma/core";
 import { itemOf, lengthOf, mustMatch } from "@gemma/core/internal.ts";
 import { cord, cordColors, example } from "./lists.ts";
 
@@ -104,18 +104,18 @@ export default node({
   settings: { way: setting(choice(...ways), "Rising") },
   inputs: {
     list: input(array(any()), null, "The list to put in order."),
-    by: input(optional(array(union(number(), string(), boolean(), literal(null)))), null, "A number or text for each item to sort by, instead of the items themselves."),
+    by: input(optional(array(union(number(), string(), boolean()))), null, "A number or text for each item to sort by, instead of the items themselves."),
   },
   outputs: () => ({
     sorted: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "The list in its new order."),
     order: output(array(number(), lengthOf(typeOf("list"))), "The old index of each item, in the new order."),
   }),
-  execute({ inputs: { list, by }, config }) {
+  execute({ list, by, way }) {
     const keys = by === undefined ? list : by;
     if (!list || !keys || !keys.every(sortable)) return null;
     mustMatch(["List", "By"], list, keys);
-    const order = orderOf(keys, config.way);
-    return { sorted: withGaps(order.map(i => list[i])), order };
+    const order = orderOf(keys, way);
+    return { sorted: order.map(i => list[i]), order };
   },
   display(context) {
     const { ports: { list, by }, config: { way } } = context, preview = !list.connected && !by.connected;

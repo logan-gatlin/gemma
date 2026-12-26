@@ -8,7 +8,7 @@ export default {
   accent: "#6db8ff",
   inputs: { image: input(texture(), null, "The picture to look at.") },
   outputs: { color: output(color(), "Its color in the middle.") },
-  execute({ inputs: { image } }) {
+  execute({ image }) {
     if (!image) return null;
     const { width, height } = image.texture;
     const at = 4 * (Math.floor(height / 2) * width + Math.floor(width / 2));

@@ -1,5 +1,6 @@
 import { number, vector, type Bounds, type Points } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { columnOf, computeColumns, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { dressed, onlyDots, tableOf, told, type Table3D } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
@@ -113,6 +114,7 @@ function boxesOf(old: readonly Since[] | null, given: Listed, table: Table3D, ti
 }
 
 export function trailed(elements: Places, state: Tail, { span, width, ticks }: { readonly span: number; readonly width: number; readonly ticks: number }): { readonly state: Tail; readonly lines: Lines } {
+  foresee(() => [keeping, drawing, linking]);
   const all = withoutGaps(elements), given = usable(onlyDots(all)), { length: live } = given;
   atMost(live, most, "points");
   const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);

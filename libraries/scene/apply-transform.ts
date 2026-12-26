@@ -41,8 +41,8 @@ export default node({
     const point = typeOf("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(n => vector(n))) : vector(unique[0]), "What it becomes.") };
   },
-  execute({ inputs: { transform: through, point: given }, config: { kind, to }, connected }) {
-    const point = operand({ point: given, through, wired: connected.includes("point") });
+  execute({ transform: through, point: given, kind, to }) {
+    const point = operand({ point: given, through, wired: !!typeOf("point") });
     return { result: convert({ through, point, kind, to }) };
   },
   actions: {

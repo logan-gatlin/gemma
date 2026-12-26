@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { input, number, output, string, ui } from "@gemma/core";
+import { watchFile } from "@gemma/core/internal.ts";
 
 export default {
   name: "Line Count",
@@ -7,7 +8,7 @@ export default {
   accent: "#9bd3a6",
   inputs: { file: input(string(), "", "The path of the text file.") },
   outputs: { lines: output(number(), "How many lines it has.") },
-  async execute({ inputs: { file }, watchFile }) {
+  async execute({ file }) {
     if (!file) return null;
     const path = watchFile(file);
     try {

@@ -17,8 +17,8 @@ export default {
   settings: { place: setting(number(), 0) },
   inputs: { stream: input(number(), 0, "How far the water has carried the boat.") },
   outputs: { x: output(number(), "Where the boat is. 0 is the middle.") },
-  execute({ inputs: { stream }, config }) {
-    return stream === null ? null : { x: config.place + stream };
+  execute({ stream, place }) {
+    return stream === null ? null : { x: place + stream };
   },
   actions: {
     row({ start, inputs, dx, moved }) {

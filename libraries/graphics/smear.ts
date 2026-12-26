@@ -1,6 +1,6 @@
 import type { Numbers, Picture, Table } from "@gemma/core";
 import { fold } from "./blur.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const most = 24;
 const codeOf = (moved: string) => `input image: texture;
@@ -18,6 +18,7 @@ input span: f32;
 export function smearer(moved: string) {
   const code = codeOf(moved);
   return (image: Picture, length: number, inputs: Table<number | Numbers>) => {
+    foreseePass(() => [code]);
     if (!(length > 0)) return image;
     const turns = Math.max(1, Math.ceil(Math.log(length + 1) / Math.log(most)));
     const count = Math.ceil((length + 1) ** (1 / turns));

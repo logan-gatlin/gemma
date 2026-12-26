@@ -1,7 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { array, choice, gp, input, instruments, node, output, string, ui, setting, address } from "@gemma/core";
-import { endings, fileFault, filled, keysOf, plural } from "@gemma/core/internal.ts";
+import { endings, fileFault, filled, keysOf, plural, watchFile } from "@gemma/core/internal.ts";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
 const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -18,7 +18,7 @@ export default node({
     files: output(array(string()), "The paths of the files in the folder."),
     folders: output(array(string()), "The paths of the folders in it."),
   },
-  async execute({ config: { kind }, inputs: { folder: path }, watchFile }) {
+  async execute({ folder: path, kind }) {
     if (!path?.trim()) return null;
     const folder = watchFile(path), near = /^\s*file:/i.test(path) ? folder : path.trim();
     const entries = await readdir(folder, { withFileTypes: true }).catch(error => { throw fileFault(error, path.trim(), "folder"); });

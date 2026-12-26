@@ -20,7 +20,7 @@ const CAMERA: &str = "
         settings: Object.fromEntries(Object.entries({ ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip })
             .map(([name, value]) => [name, setting(any(), value)])),
         outputs: { camera: cameraShape },
-        execute: ({ config: { projection, viewAngle, orthoHeight, clipping, ...rest } }) => ({
+        execute: ({ projection, viewAngle, orthoHeight, clipping, ...rest }) => ({
             camera: createCamera({ ...rest, up: [0, 1, 0], lens: projection, angle: viewAngle, height: orthoHeight, clip: clipping }),
         }),
     };";
@@ -35,7 +35,7 @@ const MESH: &str = "
           depth: setting(number(), 100),
           divisions: setting(number(), 16),
         }, outputs: { mesh: Surface },
-        execute: ({ config: { shape, width, height, depth, divisions } }) => ({
+        execute: ({ shape, width, height, depth, divisions }) => ({
             mesh: surfaceOf(shape, [width, height, shape === 'Plane' ? 0 : depth], divisions),
         }),
     };";
@@ -48,14 +48,14 @@ const PLACE: &str = "
           scale: setting(array(number()), [1, 1, 1]),
           pivot: setting(array(number()), [0, 0, 0]),
         }, outputs: { transform: transform(3) },
-        execute: ({ config }) => ({ transform: transforms.from(config) }),
+        execute: (given) => ({ transform: transforms.from(given) }),
     };";
 const PROJECT: &str = "
     import { cameraShape, covered, project } from 'ROOT/libraries/scene/view.ts';
     export default {
         inputs: { camera: cameraShape, points: array(vector(3)), depthMap: texture() },
         outputs: { screen: array(vector(2)), depth: array(number()), visible: array(boolean()) },
-        execute({ inputs: { camera, points, depthMap } }) {
+        execute({ camera, points, depthMap }) {
             const depths = readBuffer(depthMap, 'r32f'), { frame: [width, height] } = camera, seen = points.map(point => project(camera, point));
             return {
                 screen: seen.map(({ position: [x, y] }) => [x - width / 2, height / 2 - y]), depth: seen.map(({ depth }) => depth),
@@ -69,13 +69,13 @@ const COPIES: &str = "
     export default { settings: { places: setting(array(any()), []) },
         inputs: { original: Surface },
         outputs: { copies: any() },
-        execute: ({ inputs: { original }, config: { places } }) => ({ copies: copied(original, places, 'Origin').copies }),
+        execute: ({ original, places }) => ({ copies: copied(original, places, 'Origin').copies }),
     };";
 const GAPS: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.ts';
     export default {
-        inputs: { mesh: Surface }, outputs: { meshes: array(union(Surface, literal(null))) },
-        execute: ({ inputs: { mesh } }) => ({ meshes: [mesh, null] }),
+        inputs: { mesh: Surface }, outputs: { meshes: array(Surface) },
+        execute: ({ mesh }) => ({ meshes: [mesh, null] }),
     };";
 const EMPTY: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.ts';
@@ -98,8 +98,8 @@ const STAGE: &str = "
         settings: { colors: setting(array(any()), []) },
         inputs: { mesh: () => input(optional(Surface), null), place: () => input(optional(transform(3)), null) },
         outputs: { objects: array(objectShape) },
-        execute: ({ inputs, config: { colors } }) => ({ objects: colors.map((color, i) =>
-            ({ geometry: painted(inputs.mesh[i], color), placement: inputs.place[i] })) }),
+        execute: ({ colors, mesh, place }) => ({ objects: colors.map((color, i) =>
+            ({ geometry: painted(Object.values(mesh)[i], color), placement: Object.values(place)[i] })) }),
     };";
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.ts';
@@ -114,7 +114,7 @@ const LIGHTS: &str = "
           lamp: setting(any()),
           dark: setting(number(), 0),
         }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position, dark } }) => ({ lights: [
+        execute: ({ rotation, tilt, fill, size, detail, corners, lamp: position, dark }) => ({ lights: [
             { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
             { color: [1, 1, 1], intensity: fill, corners },
             ...(position ? Array.from({ length: 1 + dark }, (_, i) => ({ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: i ? 0 : 1, size, shadows: true, detail })) : []),
@@ -126,26 +126,26 @@ const SPOTS: &str = "
     export default { settings: { spots: setting(array(any()), []) },
         inputs: { mesh: Surface, place: transform(3) },
         outputs: { points: array(vector(3)) },
-        execute({ inputs, config }) {
-            const find = surfacePoints(inputs.mesh);
-            return { points: config.spots.map(spot => transforms.point(inputs.place, find(...spot).position)) };
+        execute({ mesh, place, spots }) {
+            const find = surfacePoints(mesh);
+            return { points: spots.map(spot => transforms.point(place, find(...spot).position)) };
         },
     };";
 
 const OBJECTS: &str = "export default {
     inputs: { a: union(any(), array(any())), b: union(any(), array(any())), c: union(any(), array(any())) }, outputs: { objects: any() },
-    execute: ({ inputs }) => ({ objects: Object.values(inputs).filter(Boolean).map(geometry => ({ geometry })) }),
+    execute: (given) => ({ objects: Object.values(given).filter(Boolean).map(geometry => ({ geometry })) }),
 }";
 const PICTURED: &str = "export default {
     inputs: { lines: union(any(), array(any())) }, outputs: { objects: any() },
-    execute: ({ inputs: { lines: geometry } }) => ({ objects: withGaps([null, {
+    execute: ({ lines: geometry }) => ({ objects: [null, {
         geometry, material: { tint: [1, 1, 1, 1], image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4)) },
-    }]) }),
+    }] }),
 }";
 const STANDS: &str = "export default {
     settings: { stands: setting(array(any()), []) },
     outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
-    execute: ({ config: { stands } }) => ({
+    execute: ({ stands }) => ({
         elements: stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
         positions: stands.map(([position]) => position),
     }),
@@ -155,7 +155,7 @@ const STRINGS: &str = "
     export default {
         settings: { points: setting(array(any()), []), links: setting(array(any()), []), width: setting(number(), 1), opacity: setting(number(), 1) },
         outputs: { lines: linesShape },
-        execute: ({ config: { points, links, width, opacity } }) => ({ lines: {
+        execute: ({ points, links, width, opacity }) => ({ lines: {
             points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
             links: createPoints({ from: number(), to: number(), opacity: number() },
                 { from: links.map(link => link[0]), to: links.map(link => link[1]), opacity: links.map(() => opacity) }),
@@ -198,7 +198,7 @@ const WRAPPED: &str = "
     };";
 const AIMS: &str = "export default {
     settings: { spots: setting(array(any()), []) },
-    outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
+    outputs: { spots: array(vector(2)) }, execute: ({ spots }) => ({ spots }),
 }";
 const SQUARES: &str = "
 import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
@@ -207,7 +207,7 @@ export default {
     outputs: ({ wall }) => ({
         mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }), object: objectShape,
     }),
-    execute({ config: { squares, wall, tint } }) {
+    execute({ squares, wall, tint }) {
         const position = [], normal = [], color = [], size = wall.length;
         const square = (x, z, colors) => [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
             position.push(100 * (x + u), 100 * v, 100 * z);
@@ -1606,7 +1606,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     };
     let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.ts';
         export default { settings: { source: setting(string(), '') }, outputs: { shader: shaderShape },
-            execute: ({ config: { source } }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
+            execute: ({ source }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
     let shader = shader.replace("ROOT", ROOT);
     engine.register("shader", shader).await.unwrap();
     let ids = ["render".to_owned()];
@@ -1624,7 +1624,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         live.update(&graph(shade)).unwrap();
         let card = until(|| {
             live.refresh_at(&ids, Duration::ZERO).unwrap();
-            let mut frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+            let mut frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
             let card = frame.displays.remove("render").unwrap();
             let reason = card["media_error"].as_str().unwrap_or_default();
             if reason.is_empty() == cause.is_empty() {
@@ -1651,7 +1651,7 @@ async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
     let source = library_node("particles");
     engine.register("particles", source).await.unwrap();
     let config =
-        json!({"rate": 300, "duration": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
+        json!({"rate": 300, "life": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
     let nodes = json!({"particles":{"kind":"particles","settings":config}});
     let mut live = engine.live(&wired(nodes, [])).unwrap();
     let mut ticks: Vec<BTreeMap<u64, f64>> = vec![];

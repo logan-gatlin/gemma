@@ -11,9 +11,9 @@ use std::{
 };
 
 const PAINT: &str =
-    "export default { everyTick: true, outputs: { image: texture(18, 16) }, execute({ tick }) {
+    "export default { outputs: { image: texture(18, 16) }, execute() {
     const data = new Float16Array(18 * 16 * 4).fill(1);
-    for (let i = 0; i < 288; i++) data[4 * i] = tick % 256 / 255, data[4 * i + 1] = 4.5;
+    for (let i = 0; i < 288; i++) data[4 * i] = performance.now() % 256 / 255, data[4 * i + 1] = 4.5;
     return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
 } }";
 const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -88,8 +88,7 @@ impl Desk {
 
     fn go(&mut self) {
         self.time = self.start.elapsed();
-        let began = Duration::ZERO;
-        self.live.rehearse_to(self.time, began, None).unwrap();
+        self.live.rehearse_to(self.time, None).unwrap();
         again();
     }
 
@@ -424,16 +423,17 @@ fn a_picture_and_a_table_need_no_playing_project() {
 
 #[test]
 fn a_file_ends_with_the_item_that_writes_it() {
-    const WRITER: &str =
-        "export default { saves: true, inputs: { name: string() }, outputs: { name: string() },
-        execute({ inputs: { name }, saver }) {
-            if (!saver.name) saver.start(name + '.txt');
-            saver.text('.');
-            return { name: saver.name };
+    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
+        export default { saves: true, inputs: { name: string() }, outputs: { name: string() },
+        execute({ name }) {
+            performance.now();
+            if (!saver().name) saver().start(name + '.txt');
+            saver().text('.');
+            return { name: saver().name };
         } }";
     const NAMES: &str =
         "export default { settings: { count: setting(number(), 2) }, outputs: { names: array(string()) },
-        execute: ({ config: { count } }) => ({ names: ['a', 'b'].slice(0, count) }) }";
+        execute: ({ count }) => ({ names: ['a', 'b'].slice(0, count) }) }";
     let folder = tempfile::tempdir_in("target").unwrap();
     let prelude = include_str!("../src/prelude.ts");
     let budget = Some(Duration::from_secs(5));
@@ -466,16 +466,17 @@ fn a_file_ends_with_the_item_that_writes_it() {
 
 #[test]
 fn a_run_that_the_card_keeps_waiting_records_nothing() {
-    const WRITER: &str = "export default { saves: true, everyTick: true, execute({ tick, saver }) {
-        const { card } = globalThis[Symbol.for('gemma.media')];
-        if (tick === 0) saver.start('a.txt');
+    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
+        export default { saves: true, execute() {
+        const { card } = globalThis[Symbol.for('gemma.media')], tick = Math.round(performance.now() / 100);
+        if (tick === 0) saver().start('a.txt');
         else if (tick < 4) {
-            saver.start('b.txt');
-            saver.finish();
+            saver().start('b.txt');
+            saver().finish();
             throw card.trouble('late');
         }
-        if (tick < 5) saver.text(String(tick));
-        if (tick === 4) saver.finish();
+        if (tick < 5) saver().text(String(tick));
+        if (tick === 4) saver().finish();
     } }";
     let folder = tempfile::tempdir_in("target").unwrap();
     let prelude = include_str!("../src/prelude.ts");
@@ -500,14 +501,16 @@ fn a_run_that_the_card_keeps_waiting_records_nothing() {
 
 #[test]
 fn a_step_that_was_not_made_writes_nothing() {
-    const WRITER: &str = "export default { saves: true, everyTick: true, outputs: { n: number() }, execute({ tick, saver }) {
-        saver.start('a' + tick + '.txt');
-        saver.text(String(tick));
-        saver.finish();
+    const WRITER: &str = "import { saver } from '@gemma/core/internal.ts';
+        export default { saves: true, outputs: { n: number() }, execute() {
+        const tick = Math.round(performance.now() / 100);
+        saver().start('a' + tick + '.txt');
+        saver().text(String(tick));
+        saver().finish();
         return { n: tick };
     } }";
     const SHY: &str = "let tries = 0;
-        export default { inputs: { n: number() }, outputs: { n: number() }, execute({ inputs: { n } }) {
+        export default { inputs: { n: number() }, outputs: { n: number() }, execute({ n }) {
         const { card } = globalThis[Symbol.for('gemma.media')];
         if (n === 0 && tries++ < 2) throw card.trouble('late');
         return { n };
@@ -518,7 +521,7 @@ fn a_step_that_was_not_made_writes_nothing() {
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     engine.register_at("writer", WRITER, None).unwrap();
     engine.register_at("shy", SHY, None).unwrap();
-    let graph = json!({"nodes": {
+    let graph = json!({"ticks": 10, "nodes": {
         "writer": {"kind": "writer"},
         "shy": {"kind": "shy", "inputs": {"n": "writer.n"}}
     }});

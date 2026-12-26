@@ -60,7 +60,7 @@ export function ellipse({ position: [x, y] = [0, 0], width, height }: Shape) {
 
 export const maxSides = 1000;
 export function polygon({ position: [x, y] = [0, 0], width, height, sides, cornerRadius = 0 }: Shape & { readonly sides: number; readonly cornerRadius?: number }) {
-  const w = abs(width) / 2, h = abs(height) / 2, n = max(3, min(maxSides, Math.round(sides)));
+  const w = abs(width) / 2, h = abs(height) / 2, n = max(3, min(maxSides, Math.floor(sides)));
   return alone(rounded(Array.from({ length: n }, (_, i) => {
     const angle = PI / 2 + 2 * PI * i / n;
     return [x + w * cos(angle), y + h * sin(angle)];

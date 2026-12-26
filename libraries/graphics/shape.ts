@@ -54,8 +54,9 @@ export default node({
     ...shape === "Polygon" && { sides: input(number({ min: 3, max: maxSides, step: 1 }), 6, "How many sides the polygon has.") },
   }),
   outputs: { path: output(path(), "The outline of the shape.") },
-  execute({ inputs, config: { shape } }) {
-    const path = draw(shape, inputs);
+  execute(given) {
+    const { shape } = given;
+    const path = draw(shape, given);
     return path && { path };
   },
   actions: {

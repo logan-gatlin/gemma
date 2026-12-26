@@ -2,7 +2,6 @@ import { input, node, number, output, texture, optional } from "@gemma/core";
 import { cutOut, widest } from "./matte.ts";
 import { face } from "./matte-face.ts";
 import { models } from "./matte-sources.ts";
-import type { Progress } from "./model-card.ts";
 
 export default node({
   name: "Remove Background", accent: "#7fd6a4",
@@ -22,10 +21,9 @@ export default node({
     image: output(texture(), "The subject on a clear background."),
     mask: output(texture(), "White where the subject is, black elsewhere."),
   },
-  types: {} as { report: Progress | null },
   downloads: models.parts,
-  async execute(context) {
-    return cutOut(context, models);
+  async execute(given) {
+    return cutOut(given, models);
   },
-  display: context => face(context, models),
+  display: (context, last) => face(context, last, models),
 });

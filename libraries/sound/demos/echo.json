@@ -14,7 +14,7 @@
     "history": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "sound-level.level" },
-      "settings": { "duration": 2, "count": 90 }
+      "settings": { "back": 2, "count": 90 }
     },
     "sound-level": { "kind": "sound-level", "inputs": { "sound": "echo.sound" } },
     "echo": {

@@ -1,4 +1,5 @@
-import { array, input, instruments, node, number, output, sound, ui, type Heard } from "@gemma/core";
+import { array, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { listen, type Heard } from "@gemma/core/internal.ts";
 
 const width = 266, lane = 58, rim = 9, longest = 0.1, most = 1000, search = 0.025, calm = 0.0008;
 const { abs, floor, max, min, round } = Math;
@@ -52,17 +53,17 @@ export default node({
   </svg>`,
   inputs: {
     sound: input(sound(), null, "The sound to look at."),
-    duration: input(number({ min: 0.001, max: longest, unit: "s" }), 0.02, "How much of the sound the lists hold, in seconds."),
+    window: input(number({ min: 0.001, max: longest, unit: "s" }), 0.02, "How much of the sound the lists hold, in seconds."),
     count: input(number({ min: 1, max: most, step: 1 }), 128, "How many values each list has."),
   },
   outputs: {
     left: output(array(number()), "The shape of the left side, as values from -1 to 1."),
     right: output(array(number()), "The shape of the right side, as values from -1 to 1."),
   },
-  execute({ inputs: { sound, duration, count }, listen }) {
+  execute({ sound, window, count }) {
     const heard = listen(sound);
-    if (!heard || duration === null || count === null) return null;
-    const points = floor(count), frames = heard.rate * duration;
+    if (!heard || window === null || count === null) return null;
+    const points = floor(count), frames = heard.rate * window;
     if (!frames) return { left: Array<number>(points).fill(0), right: Array<number>(points).fill(0) };
     const from = begin(heard, Math.ceil(frames) + 1), step = frames / points;
     return { left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };
@@ -84,7 +85,7 @@ export default node({
     });
     return [
       instruments.mount(ui.fixed(width, 2 * lane, panel), { sound: lane }, { left: lane / 2, right: 1.5 * lane }),
-      ui.number("duration"),
+      ui.number("window"),
       ui.number("count"),
     ];
   },

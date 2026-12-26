@@ -1,8 +1,8 @@
 import { choice, gp, input, instruments, node, output, texture, transform, transforms, ui, type Picture, type Transform, type Vector2, setting } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { clip, pin } from "./board.ts";
-import { edgeKinds, resample, taps, type Edges } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { edgeKinds, resample, resampling, taps, type Edges } from "./resample.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const code = (edges: Edges) => `input image: texture;
 input across: vec3f;
@@ -70,7 +70,8 @@ export default node({
   },
   types: {} as { data: { grow: { readonly i: number } } },
   outputs: { image: output(texture(), "The moved picture, in the same frame.") },
-  execute({ inputs: { image, transform: through }, config: { edges } }) {
+  execute({ image, transform: through, edges }) {
+    foreseePass(() => [nothing, code(edges), resampling("tent")]);
     if (!image || !through) return null;
     const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
     return { image: same ? image : place(image, through, edges) };

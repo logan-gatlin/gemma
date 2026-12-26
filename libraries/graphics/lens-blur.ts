@@ -26,9 +26,10 @@ export default node({
     highlights: input(number({ min: 1, step: 0.1, unit: "×" }), 4, "How many times brighter bright points shine in the blur."),
   },
   outputs: { image: output(texture(), "The blurred picture.") },
-  execute({ inputs, config: { blades } }) {
-    if (!filled(inputs, "image", "radius", "rotation", "highlights") || inputs.radiusMap === null) return null;
-    const { image, radiusMap, radius, rotation, highlights } = inputs;
+  execute(given) {
+    const { blades } = given;
+    if (!filled(given, "image", "radius", "rotation", "highlights") || given.radiusMap === null) return null;
+    const { image, radiusMap, radius, rotation, highlights } = given;
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   },
   actions: {

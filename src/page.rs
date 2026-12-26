@@ -1,47 +1,56 @@
 use crate::{
     editor::{self, amount, blank},
-    export::{Export, Setting, Trouble, closed, plainly, taken},
-    keeping::{self, Taken},
+    export::{Setting, Trouble, closed, plainly, read_frame, taken},
+    glsl::{Noted, words},
     saving::Failure,
 };
 use gemma::{
-    CORE, Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
-    embedded_prelude, libraries, project::linked, toolkit,
+    CORE, Endpoint, Engine, Graph, Interface, Interfaces, Interrupt, Kit, Project, Shape,
+    bun_command, embedded_prelude, libraries, project::linked, toolkit,
 };
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, Sequence, Stamp};
 use image::{
     ExtendedColorType, ImageEncoder as _, codecs::jpeg::JpegEncoder, imageops::FilterType,
 };
 use indexmap::{IndexMap, IndexSet};
-use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, value::RawValue};
+use sha2::{Digest as _, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, HashSet},
     fs, io,
-    ops::Range,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Arc,
+    time::Duration,
 };
 
 const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
 const WIDEST: u32 = 1920;
 const BLOCK: usize = 16;
 const FPS: u32 = 60;
-const SETTLED: u32 = 10;
-const SCROLL: &str = "@gemma/devices#scroll";
-const SCROLLED: [f64; 4] = [0.75, 0.625, 0.5, 0.375];
+const TELLS: &str = "@gemma/devices#page-out";
+const TOLD: &str = "Page value ";
 const BARE: &str = "There is no picture in this project.";
-pub const GUIDE: &str = "gemma.js";
+const STILL: &str = "Browsers without WebGPU show the still picture. ";
+const LATER: &str = "Browsers without WebGPU may change to the still picture later. ";
+const GUIDE: &str = "gemma.js";
+const CHANGED: &str = "The files changed during the export.";
 const ELEMENT: &str = "gemma-scene";
-const WHOLE: &str = "scene";
+pub const WHOLE: &str = "scene";
 const READY: &str = "ready";
 
-pub struct Subject {
-    pub name: String,
-    pub root: PathBuf,
-    pub graph: Graph,
-    pub from: Option<Endpoint>,
-    pub at: Option<f64>,
+enum View {
+    Photo(Option<Still>),
+    At(Duration),
+}
+
+struct Subject {
+    name: String,
+    root: PathBuf,
+    graph: Graph,
+    from: Option<Endpoint>,
+    view: View,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -50,6 +59,7 @@ pub struct Job {
     pub graph: Graph,
     pub from: Endpoint,
     pub to: PathBuf,
+    pub still: Option<Still>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -64,6 +74,7 @@ struct Scene {
     root: PathBuf,
     kinds: IndexMap<String, usize>,
     live: Vec<Box<RawValue>>,
+    needed: HashSet<String>,
     shown: (String, String),
     recorded: BTreeMap<String, PathBuf>,
     still: Option<Still>,
@@ -73,8 +84,8 @@ struct Scene {
     notes: Vec<Trouble>,
 }
 
-#[derive(Serialize)]
-struct Still {
+#[derive(Serialize, Deserialize)]
+pub struct Still {
     size: (u32, u32),
     colors: PathBuf,
     cover: Option<PathBuf>,
@@ -95,11 +106,14 @@ struct Order<'a> {
 struct Made {
     sizes: Vec<(String, u64)>,
     faults: BTreeMap<String, Vec<(String, String)>>,
+    lacks: BTreeMap<String, Vec<(String, String)>>,
+    plains: BTreeMap<String, Noted>,
+    broken: BTreeMap<String, String>,
 }
 
 fn drawn<'a>(interfaces: &'a Interfaces, node: &str) -> Option<&'a String> {
     let mut outputs = interfaces.get(node)?.outputs.iter();
-    let drawn = outputs.find(|(_, shape)| matches!(shape, Shape::Texture));
+    let drawn = outputs.find(|(_, shape)| shape.is_picture());
     drawn.map(|(port, _)| port)
 }
 
@@ -113,7 +127,7 @@ pub fn picture(
         let node = graph.nodes.iter().find(|node| node.id == wire.to.node)?;
         let from = routes.source(&wire.from).filter(|_| hangs(&node.kind))?;
         let shape = interfaces.get(&from.node)?.outputs.get(&from.port)?;
-        matches!(shape, Shape::Texture).then(|| from.clone())
+        shape.is_picture().then(|| from.clone())
     });
     if screen.is_some() {
         return Ok(screen);
@@ -176,7 +190,7 @@ fn record(
                         let (own, other) = (title(&id), title(&moves));
                         notes.push(Trouble {
                             card: Some(id),
-                            text: format!("{own} is worked out in the page, forward only, because {other} keeps changing what goes in."),
+                            text: format!("{own} is worked out in the page, forward only, because {other} keeps changing what goes in. With fixed values, such as in two {own} with a Switch behind them, it is worked out beforehand."),
                         });
                     }
                 }
@@ -249,68 +263,24 @@ fn jpeg(
     Ok(())
 }
 
-fn shoot(
-    (project, engine): (&Project, &mut Engine),
+fn at_time(
+    engine: &mut Engine,
     graph: &Graph,
     from: &Endpoint,
-    frames: Range<u32>,
-    fps: u32,
-    file: PathBuf,
-    stop: &Interrupt,
-) -> Result<Vec<PathBuf>, Failure> {
-    let named = |frame: u32| file.with_extension(format!("{frame:04}.png"));
-    let files = frames.clone().map(named).collect();
-    let job = Export {
-        root: project.root.clone(),
-        graph: graph.clone(),
-        shown: BTreeMap::new(),
-        from: from.clone(),
-        file: file.with_extension("%04d.png"),
-        frames,
-        fps,
-        size: None,
-        taken: Taken::Refuse,
-    };
-    job.write(project, engine, stop, None)?;
-    Ok(files)
+    at: Duration,
+    folder: &Path,
+) -> Result<Still, Failure> {
+    let needed = graph.feeding([&*from.node])?;
+    let mut plan = engine.compile_loosely(&graph.clone().only(&needed))?;
+    plan.export_only(from, false, &BTreeMap::new(), FPS)?;
+    let values = plan.run_at(at)?;
+    let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
+    let paper = image::RgbaImage::from_raw(shot.width, shot.height, shot.pixels);
+    let own = tempfile::tempdir_in(folder)?.keep();
+    still_of(paper.ok_or(BARE)?.into(), &own)
 }
 
-fn finished(
-    (project, engine): (&Project, &mut Engine),
-    graph: &Graph,
-    from: &Endpoint,
-    own: &Path,
-    stop: &Interrupt,
-) -> Result<PathBuf, Failure> {
-    let mut graph = graph.clone();
-    let mut shots = vec![];
-    for (i, page) in SCROLLED.iter().enumerate() {
-        let scrolls = graph.nodes.iter_mut().filter(|node| node.kind == SCROLL);
-        let scrolls = scrolls.map(|node| node.config.insert("page".into(), json!(page)));
-        if scrolls.count() == 0 && i > 0 {
-            break;
-        }
-        let first = if i == 0 { 0 } else { SETTLED };
-        let file = own.join(format!("still-{i}"));
-        shots.extend(shoot(
-            (project, engine),
-            &graph,
-            from,
-            first..SETTLED + 1,
-            1,
-            file,
-            stop,
-        )?);
-    }
-    let much = |file: &PathBuf| fs::metadata(file).map_or(0, |file| file.len());
-    let fullest = shots.iter().max_by_key(|file| much(file));
-    let (last, fullest) = (&shots[SETTLED as usize], fullest.ok_or(BARE)?);
-    let last = Some(last).filter(|last| 2 * much(last) >= much(fullest));
-    Ok(last.unwrap_or(fullest).clone())
-}
-
-fn still_of(file: &Path, own: &Path) -> Result<Still, Failure> {
-    let mut paper = image::open(file)?;
+pub fn still_of(mut paper: image::DynamicImage, own: &Path) -> Result<Still, Failure> {
     if paper.width().max(paper.height()) > WIDEST {
         paper = paper.resize(WIDEST, WIDEST, FilterType::CatmullRom);
     }
@@ -336,6 +306,58 @@ fn still_of(file: &Path, own: &Path) -> Result<Still, Failure> {
     Ok(still)
 }
 
+fn bared(
+    engine: &mut Engine,
+    graph: &Graph,
+    before: &Interfaces,
+) -> Result<Vec<Box<RawValue>>, Failure> {
+    let routes = graph.routes()?;
+    let unused = |spec: &Interface| spec.unused.clone();
+    let unused = before.iter().map(|(id, spec)| (id, unused(spec)));
+    let mut covered: BTreeMap<_, _> = unused.collect();
+    for wire in &graph.connections {
+        let from = routes.source(&wire.from);
+        let given = from.and_then(|from| before.get(&from.node).zip(Some(&from.port)));
+        let given = given.is_some_and(|(spec, port)| !spec.covers(false, port));
+        let Endpoint { node, port } = &wire.to;
+        let takes =
+            |spec: &Arc<Interface>| !spec.misfits.contains_key(port) && !spec.covers(true, port);
+        if let Some(ports) = covered.get_mut(node)
+            && given
+            && before.get(node).is_some_and(takes)
+        {
+            ports.insert(port.clone());
+        }
+    }
+    loop {
+        let mut plain = graph.clone();
+        for node in &mut plain.nodes {
+            if let Some(ports) = covered.get(&node.id) {
+                node.config.retain(|key, _| !ports.contains(key));
+            }
+        }
+        let (after, plan) = engine.recorded(&plain)?;
+        let whole = covered.len();
+        covered.retain(|id, _| {
+            let (old, new) = (&before[*id], &after[*id]);
+            let takes = |spec: &Interface| {
+                let inputs = spec.inputs.iter();
+                let inputs = inputs.filter(|(name, _)| !old.unused.contains(*name));
+                inputs
+                    .map(|(name, shape)| (name.clone(), shape.clone()))
+                    .collect::<Vec<_>>()
+            };
+            takes(old) == takes(new)
+                && old.outputs == new.outputs
+                && old.groups == new.groups
+                && old.misfits.len() == new.misfits.len()
+        });
+        if covered.len() == whole {
+            return Ok(serde_json::from_slice::<Vec<_>>(&plan)?.split_off(1));
+        }
+    }
+}
+
 fn scene(
     subject: Subject,
     files: &mut IndexSet<PathBuf>,
@@ -347,7 +369,7 @@ fn scene(
         root,
         mut graph,
         from,
-        at,
+        view,
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
@@ -370,16 +392,22 @@ fn scene(
     let mut from = from.ok_or(BARE)?;
     graph = engine.settled(graph);
     let drives = |node: &gemma::Node| engine.metadata(&node.kind).is_some_and(|kind| kind.drives);
-    let driving = graph.nodes.iter().filter(|node| drives(node));
-    let needed = graph.feeding(driving.map(|node| &*node.id).chain([&*from.node]))?;
+    let tells = |node: &gemma::Node| {
+        let own = || fs::read_to_string(project.nodes.get(&node.kind)?).ok();
+        node.kind == TELLS || drives(node) && own().is_some_and(|text| text.contains(TOLD))
+    };
+    let telling = graph.nodes.iter().filter(|node| tells(node));
+    let needed = graph.feeding(telling.map(|node| &*node.id).chain([&*from.node]))?;
     let mut notes = vec![];
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
         let silent = kind.is_some_and(|kind| kind.speaker);
         let bare = kind.is_some_and(|kind| !kind.downloads.is_empty()) && needed.contains(&node.id);
-        let why = match (silent, bare) {
-            (true, _) => "A web page can't play sounds yet.",
-            (_, true) => "A web page can't use its downloaded models yet.",
+        let far = drives(node) && !needed.contains(&node.id);
+        let why = match (silent, bare, far) {
+            (true, _, _) => "A web page can't play sounds yet.",
+            (_, true, _) => "A web page can't use its downloaded models yet.",
+            (_, _, true) => "A web page can't reach devices yet.",
             _ => continue,
         };
         let title = engine.name(&node.kind).unwrap_or(&node.id);
@@ -392,43 +420,28 @@ fn scene(
     let mut kinds = IndexMap::new();
     for node in &graph.nodes {
         project.equip(&mut engine, &node.kind)?;
-        let file = project.nodes[&node.kind].real()?;
-        kinds.insert(node.kind.clone(), files.insert_full(file).0);
+        if needed.contains(&node.id) {
+            let file = project.nodes[&node.kind].real()?;
+            kinds.insert(node.kind.clone(), files.insert_full(file).0);
+        }
     }
-    let (interfaces, plan) = engine.recorded(&graph)?;
+    let (interfaces, _) = engine.recorded(&graph)?;
     if from.port.is_empty() {
         let port = drawn(&interfaces, &from.node);
         from.port = port
             .ok_or_else(|| format!("{} gives no picture.", from.node))?
             .clone();
     }
-    if !matches!(
-        interfaces[&from.node].outputs.get(&from.port),
-        Some(Shape::Texture)
-    ) {
+    let shape = interfaces[&from.node].outputs.get(&from.port);
+    if !shape.is_some_and(Shape::is_picture) {
         return Err(format!("{}.{} is not a picture.", from.node, from.port).into());
     }
     let (recorded, more) = record(&mut engine, &graph, folder)?;
     notes.extend(more);
-    let own = tempfile::tempdir_in(folder)?.keep();
-    let still = match at {
-        None => finished((&project, &mut engine), &graph, &from, &own, stop),
-        Some(at) => {
-            let frame = (at * f64::from(FPS)).round() as u32;
-            let frames = frame..frame.saturating_add(1);
-            let shot = shoot(
-                (&project, &mut engine),
-                &graph,
-                &from,
-                frames,
-                FPS,
-                own.join("still"),
-                stop,
-            );
-            shot.map(|mut files| files.remove(0))
-        }
+    let still = match view {
+        View::Photo(still) => still.ok_or_else(|| "The node shows no picture now.".into()),
+        View::At(at) => at_time(&mut engine, &graph, &from, at, folder),
     };
-    let still = still.and_then(|file| still_of(&file, &own));
     let still = still.inspect_err(|error| {
         notes.push(Trouble {
             card: None,
@@ -442,6 +455,7 @@ fn scene(
         Some((node.id.clone(), title.to_owned()))
     };
     let names: BTreeMap<_, _> = graph.nodes.iter().filter_map(title).collect();
+    let live = bared(&mut engine, &graph, &interfaces)?;
     for (node, spec) in &interfaces {
         for error in spec.misfits.values() {
             let title = names.get(node).unwrap_or(node);
@@ -457,7 +471,8 @@ fn scene(
         name,
         root,
         kinds,
-        live: serde_json::from_slice::<Vec<_>>(&plan)?.split_off(1),
+        live,
+        needed,
         shown: (from.node, from.port),
         recorded,
         still: still.ok(),
@@ -506,129 +521,215 @@ fn make(
         .map(|subject| scene(subject, &mut files, folder, stop))
         .collect();
     let mut scenes = scenes?;
+    let out = folder.join(READY);
     let order = Order {
         sources: folder.join("src"),
         libraries: libraries().ok_or("The libraries of Gemma are missing.")?,
         linked,
-        out: folder.join(READY),
+        out: out.clone(),
         prelude: embedded_prelude(),
         files,
         scenes: &scenes,
     };
     let mut made = pack(&order, Kit::shipped(), folder)?;
     for scene in &mut scenes {
-        for (node, said) in made.faults.remove(&scene.name).into_iter().flatten() {
+        let faults = made.faults.remove(&scene.name).unwrap_or_default();
+        let lacks = made.lacks.remove(&scene.name).unwrap_or_default();
+        let whole = lacks.is_empty();
+        let faults = faults.into_iter().map(|own| (own, ""));
+        for ((node, said), before) in faults.chain(lacks.into_iter().map(|own| (own, STILL))) {
             let title = scene.names.get(&node).unwrap_or(&node);
-            let text = format!("{title}: {}", closed(&said));
+            let text = format!("{before}{title}: {}", closed(&said));
             let card = Some(node);
             scene.notes.push(Trouble { card, text });
         }
+        let words = match words(&made.plains[&scene.name]) {
+            _ if !whole => json!(null),
+            Ok((words, mut lost)) => {
+                let broke = made.broken.remove(&scene.name);
+                lost.extend(broke.map(|said| format!("The trial run broke off: {said}")));
+                for fault in lost {
+                    let text = format!("{LATER}{fault}");
+                    scene.notes.push(Trouble { card: None, text });
+                }
+                let text = serde_json::to_string(&words)?;
+                let name = format!("words-{}.json", mark(&text));
+                fs::write(out.join(&name), &text)?;
+                made.sizes.push((name.clone(), text.len() as u64));
+                json!(name)
+            }
+            Err(fault) => {
+                scene.notes.push(Trouble {
+                    card: None,
+                    text: format!("{STILL}{fault}"),
+                });
+                json!(null)
+            }
+        };
+        let file = out.join(&scene.name).with_added_extension("json");
+        let plan = fs::read_to_string(&file)?;
+        fs::write(&file, plan.replacen("\"$words\"", &words.to_string(), 1))?;
     }
     Ok((made.sizes.iter().map(|(_, size)| size).sum(), scenes))
 }
 
-#[derive(Deserialize)]
-struct Put {
-    engine: String,
-    nodes: String,
-    assets: BTreeMap<String, String>,
-    recorded: BTreeMap<String, String>,
-    #[serde(rename = "live")]
-    _live: IgnoredAny,
-}
-
-impl Put {
-    fn files(&self) -> impl Iterator<Item = &String> {
-        let files = self.assets.values().chain(self.recorded.values());
-        files.chain([&self.nodes])
+fn guided(folder: &Path) -> io::Result<()> {
+    use io::ErrorKind::{NotADirectory, NotFound};
+    let path = folder.join(GUIDE);
+    if fs::symlink_metadata(&path).is_ok_and(|data| !data.is_file()) {
+        return Err(io::Error::other(foreign(GUIDE)));
     }
-}
-
-fn put(folder: &Path) -> io::Result<BTreeMap<String, Put>> {
-    let mut found = BTreeMap::new();
-    for entry in fs::read_dir(folder)? {
-        let path = entry?.path();
-        let name = path.file_stem().and_then(|name| name.to_str());
-        let Some(name) = name.filter(|_| path.extension().is_some_and(|end| end == "json")) else {
-            continue;
-        };
-        let text = fs::read(&path).ok();
-        if let Some(own) = text.and_then(|text| serde_json::from_slice(&text).ok()) {
-            found.insert(name.to_owned(), own);
-        }
-    }
-    Ok(found)
-}
-
-pub fn clash(folder: &Path, name: &str) -> Option<PathBuf> {
-    let guide = folder.join(GUIDE);
-    let foreign = fs::read_to_string(&guide).is_ok_and(|text| !text.contains(ELEMENT));
-    let own = ["json", "svg"].map(|end| folder.join(format!("{name}.{end}")));
-    let mut taken = own.into_iter().filter(|file| file.exists());
-    taken.next().or(foreign.then_some(guide))
-}
-
-pub fn place(
-    made: &Path,
-    name: Option<&str>,
-    out: &Path,
-    scene: impl Fn(&Path) -> Taken,
-) -> io::Result<Vec<String>> {
-    let ready = made.join(READY);
-    fs::create_dir_all(out)?;
-    let (before, after) = (put(out)?, put(&ready)?);
-    let named = |own: &str| name.unwrap_or(own).to_owned();
-    let fresh: BTreeSet<_> = after.keys().map(|own| named(own)).collect();
-    let mut files: Vec<_> = fs::read_dir(&ready)?.collect::<Result<_, _>>()?;
-    let last = |file: &fs::DirEntry| {
-        let path = file.path();
-        let stem = path.file_stem().and_then(|stem| stem.to_str());
-        match stem.is_some_and(|stem| after.contains_key(stem)) {
-            true if path.extension().is_some_and(|end| end == "json") => 2,
-            true => 1,
-            false => 3 * u8::from(file.file_name() == GUIDE),
+    let own = |(head, code): (&str, &str)| head == format!("\"Gemma {}\";", mark(code));
+    let reason = match fs::read_to_string(path) {
+        Ok(text) if text.split_once('\n').is_some_and(own) => return Ok(()),
+        Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(()),
+        Ok(_) => foreign(GUIDE),
+        Err(error) => {
+            let error = editor::plain(error);
+            format!("The {GUIDE} in this folder can't be read. {error}")
         }
     };
-    files.sort_by_key(last);
-    let (mut drafts, mut said) = (vec![], vec![]);
-    for file in files {
-        let path = file.path();
-        let whole = path.file_stem().and_then(|stem| stem.to_str());
-        let (to, taken) = match whole.filter(|stem| after.contains_key(*stem)) {
-            Some(stem) => {
-                let mut to = out.join(named(stem)).into_os_string();
-                to.push(".");
-                to.push(path.extension().unwrap_or_default());
-                let to = PathBuf::from(to);
-                let taken = scene(&to);
-                (to, taken)
-            }
-            None => (out.join(file.file_name()), Taken::Replace),
+    Err(io::Error::other(reason))
+}
+
+fn foreign(name: &str) -> String {
+    format!("There is another {name} in this folder.")
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    let size = |path| {
+        fs::symlink_metadata(path)
+            .ok()
+            .filter(|data| data.is_file())
+            .map(|data| data.len())
+    };
+    let read = |path| fs::read(path).ok();
+    size(one) == size(other) && read(one).is_some_and(|text| read(other) == Some(text))
+}
+
+fn mark(text: impl AsRef<[u8]>) -> String {
+    let mark = Sha256::digest(text);
+    let mark = mark.iter().take(5);
+    mark.map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn there(path: &Path) -> io::Result<Option<Stamp>> {
+    match Stamp::entry(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(_) if path.is_dir() => Err(io::ErrorKind::IsADirectory.into()),
+        stamp => stamp.map(Some),
+    }
+}
+
+pub struct Files {
+    out: PathBuf,
+    goals: Vec<(PathBuf, PathBuf, Option<Stamp>)>,
+    same: Vec<(PathBuf, Stamp)>,
+}
+
+pub fn files<'a>(
+    made: &Path,
+    names: impl IntoIterator<Item = (&'a str, &'a str)>,
+    out: &Path,
+) -> io::Result<Files> {
+    let ready = made.join(READY);
+    let names: BTreeMap<_, _> = names.into_iter().collect();
+    let mut files = vec![];
+    for entry in fs::read_dir(&ready)? {
+        let path = entry?.path();
+        let stem = path.file_stem().and_then(|stem| stem.to_str());
+        let name = stem.and_then(|stem| names.get(stem));
+        let (order, goal) = match (name, path.extension().and_then(|end| end.to_str())) {
+            (Some(name), Some("svg")) => (1, out.join(format!("{name}.svg"))),
+            (Some(name), Some("json")) => (2, out.join(format!("{name}.json"))),
+            _ if path.ends_with(GUIDE) => (3, out.join(GUIDE)),
+            _ => (0, out.join(path.file_name().unwrap())),
         };
-        let mut draft = blank(out)?;
-        io::copy(&mut fs::File::open(&path)?, &mut draft)?;
-        drafts.push((draft.into_temp_path(), to, taken));
+        files.push((order, path, goal));
     }
-    for (draft, to, taken) in drafts {
-        said.extend(keeping::put(draft, &to, &taken)?.1);
-    }
-    let stays = |(name, _): &(&String, &Put)| !fresh.contains(*name);
-    let kept = before.iter().filter(stays).map(|(_, put)| put);
-    let mut used: BTreeSet<_> = kept.chain(after.values()).flat_map(Put::files).collect();
-    used.extend(after.values().map(|put| &put.engine));
-    let old = before
-        .values()
-        .flat_map(|put| put.files().chain([&put.engine]));
-    for file in old.filter(|file| !used.contains(file)) {
-        if let Some(file) = Path::new(file).file_name() {
-            let _ = fs::remove_file(out.join(file));
+    files.sort();
+    let mut goals = vec![];
+    let mut kept = vec![];
+    for (order, path, goal) in files {
+        let stamp = there(&goal)?;
+        if let Some(stamp) = &stamp
+            && same(&path, &goal)
+        {
+            kept.push((goal, stamp.clone()));
+            continue;
         }
+        if stamp.is_some() && order == 0 {
+            let name = goal.file_name().unwrap().to_string_lossy();
+            return Err(io::Error::other(foreign(&name)));
+        }
+        goals.push((path, goal, stamp));
     }
-    let engine = after.values().next().map(|put| &put.engine);
-    let strange = before.iter().filter(stays);
-    let strange = strange.filter(|(_, put)| Some(&put.engine) != engine);
-    said.extend(strange.map(|(name, _)| outdated(name)));
-    Ok(said)
+    guided(out)?;
+    Ok(Files {
+        out: out.to_owned(),
+        goals,
+        same: kept,
+    })
+}
+
+impl Files {
+    pub fn current(&self) -> io::Result<bool> {
+        for (_, goal, stamp) in &self.goals {
+            if there(goal)? != *stamp {
+                return Ok(false);
+            }
+        }
+        for (goal, stamp) in &self.same {
+            if there(goal)?.as_ref() != Some(stamp) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn found(&self) -> Vec<(PathBuf, Stamp)> {
+        self.goals
+            .iter()
+            .filter_map(|(_, goal, stamp)| Some((goal.clone(), stamp.clone()?)))
+            .collect()
+    }
+
+    pub fn place(
+        self,
+        agreed: &[(PathBuf, Stamp)],
+        held: impl Fn() -> io::Result<()>,
+    ) -> io::Result<Vec<String>> {
+        held()?;
+        if self.found().iter().any(|file| !agreed.contains(file)) {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        let mut drafts = Sequence::default();
+        for (path, goal, stamp) in &self.goals {
+            drafts.stage(
+                blank(&self.out)?,
+                &fs::read(path)?,
+                goal.clone(),
+                stamp.clone(),
+            )?;
+        }
+        let mut notes = vec![];
+        let drafts = drafts.finish()?;
+        held()?;
+        if !self.current()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        for (_, saved) in drafts {
+            match saved {
+                Ok(note) => notes.extend(note),
+                Err(error) if notes.is_empty() => return Err(error),
+                Err(error) => {
+                    notes.push(editor::plain(error).to_string());
+                    return Err(io::Error::other(notes.join("\n")));
+                }
+            }
+        }
+        Ok(notes)
+    }
 }
 
 pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -650,7 +751,7 @@ pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     lines
 }
 
-fn subject(word: &str, at: Option<f64>) -> Result<Subject, Failure> {
+fn subject(word: &str, at: Duration) -> Result<Subject, Failure> {
     let (path, asked) = match word.rsplit_once('#') {
         Some((path, asked)) if !Path::new(word).exists() => (path, Some(asked)),
         _ => (word, None),
@@ -687,14 +788,14 @@ fn subject(word: &str, at: Option<f64>) -> Result<Subject, Failure> {
         root,
         graph,
         from,
-        at,
+        view: View::At(at),
     })
 }
 
 #[derive(Default)]
 struct Wish {
     settings: Vec<Setting>,
-    at: Option<f64>,
+    at: Duration,
 }
 
 fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result<(), Failure> {
@@ -715,13 +816,34 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
             return Err(format!("Two of the scenes are called {}.", subject.name).into());
         }
     }
-    let mut own = names.iter().filter_map(|name| clash(out, name));
-    if let Some(file) = own.next().filter(|_| !replace) {
-        return Err(taken(&file).into());
+    guided(out)?;
+    let own = |name| ["json", "svg"].map(|end| out.join(name).with_added_extension(end));
+    let guide = out.join(GUIDE);
+    let mut agreed = vec![];
+    for path in names.iter().flat_map(own).chain([guide.clone()]) {
+        if let Some(stamp) = there(&path)? {
+            if replace {
+                agreed.push((path, stamp));
+            } else if path != guide {
+                return Err(taken(&path).into());
+            }
+        }
     }
     let folder = tempfile::tempdir()?;
     let (_, scenes) = make(subjects, folder.path(), &Interrupt::default())?;
-    let said = place(folder.path(), None, out, |_| Taken::Replace)?;
+    fs::create_dir_all(out)?;
+    let scenes_to_write = names.iter().map(|name| (name.as_str(), name.as_str()));
+    let batch = files(folder.path(), scenes_to_write, out)?;
+    let notes = batch.place(&agreed, || Ok(())).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            return io::Error::other(if replace {
+                CHANGED.into()
+            } else {
+                taken(&guide)
+            });
+        }
+        error
+    })?;
     let mut files = fs::read_dir(folder.path().join(READY))?.collect::<Result<Vec<_>, _>>()?;
     files.sort_by_key(fs::DirEntry::file_name);
     for file in files {
@@ -733,15 +855,11 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
             println!("{}: {note}", scene.name);
         }
     }
-    for said in said {
-        println!("{said}");
+    for note in notes {
+        println!("{note}");
     }
     print!("\n{}", lines(names.iter().map(|name| &**name)));
     Ok(())
-}
-
-fn outdated(name: &str) -> String {
-    format!("{name} was exported by another version of Gemma. Export it again.")
 }
 
 fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
@@ -751,7 +869,7 @@ fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
         match &*word {
             "--force" => force = true,
             "--set" => wish.settings.push(value()?.parse()?),
-            "--at" => wish.at = Some(value()?.parse()?),
+            "--at" => wish.at = Duration::try_from_secs_f64(value()?.parse()?)?,
             _ if word.starts_with("--") => return Err(USAGE.into()),
             _ => places.push(word),
         }
@@ -771,7 +889,7 @@ pub fn command(words: impl Iterator<Item = String>) -> i32 {
                 root: job.root,
                 graph: job.graph,
                 from: Some(job.from),
-                at: None,
+                view: View::Photo(job.still),
             };
             let (size, scenes) = make(vec![subject], &job.to, stop)?;
             let notes = scenes.into_iter().flat_map(|scene| scene.notes);
@@ -797,11 +915,15 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join("Dot");
         fs::create_dir_all(project.join("nodes")).unwrap();
-        let dot = "interface Size { width: number; height: number }
+        let dot = "import { readFile } from 'node:fs/promises';
+            import { watchFile } from '@gemma/core/internal.ts';
+            interface Size { width: number; height: number }
             const size: Size = { width: 1, height: 1 };
-            export default { name: 'Dot', outputs: { image: texture(size) }, execute() {
-            return { image: createTexture(size, new Uint8Array(4)) }; } }";
+            export default { name: 'Dot', description: __dirname, inputs: { file: input(string(), 'dot.bin') },
+            outputs: { image: texture(size) }, async execute({ file }) {
+            return { image: createTexture(size, new Uint8Array(await readFile(watchFile(file)))) }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
+        fs::write(project.join("dot.bin"), [0; 4]).unwrap();
         fs::write(
             project.join("nodes/broken.js"),
             "export default { outputs: 5 ",
@@ -817,20 +939,156 @@ mod tests {
             let files = fs::read_dir(&out).unwrap();
             files.filter(|file| !file.as_ref().unwrap().path().ends_with("Dot.svg"))
         };
-        assert_eq!(files().count(), 5);
-        let refused = export(false).unwrap_err().to_string();
-        assert!(refused.ends_with("exists already. Use --force."));
-        let old =
-            r#"{"engine":"engine-0.js","nodes":"nodes-0.js","assets":{},"recorded":{},"live":[]}"#;
-        fs::write(out.join("Dot.json"), old).unwrap();
-        fs::write(out.join("Other.json"), old).unwrap();
-        fs::write(out.join("engine-0.js"), "").unwrap();
-        fs::write(out.join("nodes-0.js"), "").unwrap();
+        assert_eq!(files().count(), 8);
+        let place = home.path().display().to_string();
+        assert!(files().all(|file| {
+            let bytes = fs::read(file.unwrap().path()).unwrap();
+            !String::from_utf8_lossy(&bytes).contains(&place)
+        }));
+        let refused = |replace| export(replace).unwrap_err().to_string();
+        assert!(refused(false).ends_with("Dot.json exists already. Use --force."));
+        let guide = fs::read(out.join(GUIDE)).unwrap();
+        fs::write(out.join(GUIDE), "document.querySelector('gemma-scene')").unwrap();
+        assert_eq!(refused(true), "There is another gemma.js in this folder.");
+        fs::write(out.join(GUIDE), guide).unwrap();
         export(true).unwrap();
-        assert!(!out.join("engine-0.js").exists());
-        assert!(out.join("nodes-0.js").exists());
-        assert_eq!(files().count(), 7);
+        assert_eq!(files().count(), 8);
         let scene = fs::read_to_string(out.join("Dot.json")).unwrap();
         assert!(!scene.contains("broken"));
+    }
+
+    #[test]
+    fn an_export_asks_once_for_all_it_replaces_and_loses_no_file() {
+        let home = tempfile::tempdir().unwrap();
+        let [made, out] = ["made", "page"].map(|name| home.path().join(name));
+        let ready = made.join(READY);
+        fs::create_dir_all(&ready).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        let sealed = |text: &str| format!("nodes-{}.js", mark(text));
+        let plan = |engine: &str, nodes: &str| {
+            json!({ "engine": engine, "nodes": nodes, "assets": {}, "recorded": {}, "live": [] })
+                .to_string()
+        };
+        let signed = |text: &str| format!("\"Gemma {}\";\n{text}", mark(text));
+        let guide = signed("new");
+        let (old, new, shared) = (sealed("old"), sealed("new"), sealed("shared"));
+        for (name, text) in [
+            ("scene.json", &*plan(&new, &new)),
+            ("scene.svg", "new"),
+            ("scene.js", "script"),
+            (GUIDE, &guide),
+            (&new, "new"),
+        ] {
+            fs::write(ready.join(name), text).unwrap();
+        }
+        let batch = || files(&made, [(WHOLE, "demo")], &out);
+        let place = |agreed: &[(PathBuf, Stamp)]| batch()?.place(agreed, || Ok(()));
+        let write = |name: &str, text: &str| fs::write(out.join(name), text).unwrap();
+        let read = |name: &str| fs::read_to_string(out.join(name)).ok();
+        let asks = |agreed: &[(PathBuf, Stamp)]| {
+            assert_eq!(
+                place(agreed).unwrap_err().kind(),
+                io::ErrorKind::AlreadyExists
+            );
+            let there = batch().unwrap().found();
+            let names = there
+                .iter()
+                .map(|(file, _)| file.file_name().unwrap().to_owned());
+            (names.collect::<Vec<_>>(), there)
+        };
+
+        write("demo.svg", "mine");
+        write("demo.json", &plan(&old, "notes.txt"));
+        write("other.json", &plan(&shared, "engine-0.js"));
+        for (name, text) in [(&old, "old"), (&shared, "shared")] {
+            write(name, text);
+        }
+        write("notes.txt", "mine");
+        write(GUIDE, "customElements.define(\"gemma-scene\", Other)");
+        assert_eq!(place(&[]).unwrap_err().to_string(), foreign(GUIDE));
+        write(GUIDE, &guide.replace("new", "changed"));
+        assert_eq!(place(&[]).unwrap_err().to_string(), foreign(GUIDE));
+        write(GUIDE, &signed("old"));
+        let (names, there) = asks(&[]);
+        assert_eq!(names, ["demo.svg", "demo.json", GUIDE]);
+        write("demo.svg", "changed");
+        let (names, again) = asks(&there);
+        assert_eq!(names.len(), 3);
+        assert_eq!(read(&new), None);
+        assert!(place(&again).unwrap().is_empty());
+        assert_eq!(read("demo.svg").unwrap(), "new");
+        assert_eq!(read("scene.js").unwrap(), "script");
+        assert_eq!(read(&old).unwrap(), "old");
+        assert_eq!(read(&shared).unwrap(), "shared");
+        assert_eq!(read("notes.txt").unwrap(), "mine");
+        assert!(place(&[]).unwrap().is_empty());
+        write(&new, "mine");
+        assert_eq!(place(&[]).unwrap_err().to_string(), foreign(&new));
+    }
+
+    #[test]
+    fn a_page_tells_nothing_that_its_scene_does_not_use() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("Open");
+        let place = |path: &str| project.join(path);
+        fs::create_dir_all(place("nodes")).unwrap();
+        fs::create_dir_all(place("photos/quokka-folder")).unwrap();
+        fs::write(place("photos/quokka.csv"), "quokka numbers").unwrap();
+        let photo = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 60, 30, 255]));
+        photo.save(place("photos/visible.png")).unwrap();
+        let (aside, last) = (|said: &str| ["/", said, "/"].join("*"), "/".repeat(2));
+        let own = [
+            &aside("quokka in a script"),
+            " const code = `",
+            &aside(&format!("quokka {} a program", aside(" in "))),
+            "fn double(x: f32) -> f32 { return 2 * x; } ",
+            &last,
+            " quokka at an end`;
+            export default { name: 'Own', inputs: { file: input(string(), '') },
+            outputs: { file: string() }, execute: ({ file }) => ({ file: code ? file : '' }) }",
+        ];
+        fs::write(place("nodes/own.ts"), own.concat()).unwrap();
+        let shader = format!(
+            "name Quokka; {last} quokka in {}\ninput photo: texture, \"quokka {last} words\"; input far: f32, \"quokka\";\n{}",
+            home.path().display(),
+            "fn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2u(at), 0); }",
+        );
+        let cards = json!({
+            "panel": [{ "name": "quokka panel", "controls": { "text.text": [0, 0, 2, 1] }, "labels": { "text.text": "quokka label" } }],
+            "nodes": {
+                "folder": { "kind": "@gemma/data#folder", "name": "quokka name",
+                    "settings": { "kind": "Images", "folder": place("photos") } },
+                "item": { "kind": "@gemma/basics#item", "inputs": { "list": "folder.files" } },
+                "own": { "kind": "own", "inputs": { "file": "item.item" }, "settings": { "file": "quokka under a cable" } },
+                "image": { "kind": "@gemma/graphics#image", "inputs": { "file": "own.file" }, "settings": { "file": "quokka.png" } },
+                "shader": { "kind": "@gemma/graphics#shader", "inputs": { "photo": "image.image" }, "settings": { "source": shader } },
+                "quokka": { "name": "quokka group", "nodes": {
+                    "text": { "kind": "@gemma/basics#text", "settings": { "text": "quokka text" } },
+                    "serial": { "kind": "@gemma/devices#serial", "settings": { "device": "quokka" } },
+                    "sender": { "kind": "@gemma/signals#transmitter", "inputs": { "value": "text.text" },
+                        "settings": { "transmits": "quokka channel" } },
+                } },
+            },
+        });
+        fs::write(place("workspace.json"), cards.to_string()).unwrap();
+        let out = home.path().join("page");
+        let words = [project.display().to_string()];
+        export(&words, &out, &Wish::default(), false).unwrap();
+        let place = home.path().display().to_string();
+        let mut photos = 0;
+        for file in fs::read_dir(&out).unwrap() {
+            let path = file.unwrap().path();
+            let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).to_lowercase();
+            photos += usize::from(path.extension().unwrap() == "png");
+            let found = text.find("quokka").or(text.find(&place.to_lowercase()));
+            let near = |at: usize| {
+                text[at.saturating_sub(40)..]
+                    .chars()
+                    .take(120)
+                    .collect::<String>()
+            };
+            assert_eq!(found.map(near), None, "{}", path.display());
+        }
+        assert_eq!(photos, 1);
     }
 }

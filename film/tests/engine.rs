@@ -3,9 +3,10 @@ use gemma::{Engine, Graph, LiveGraph, MediaBuffer};
 use serde_json::{Value, json};
 use std::{fs, path::Path, process::Command, time::Duration};
 
-const TELLER: &str = "export default {
+const TELLER: &str = "import { openFilm } from '@gemma/core/internal.ts';
+export default {
     settings: { path: setting(string(), ''), times: setting(array(number()), [0]) }, outputs: { number: number() },
-    execute({ config: { path, times }, openFilm }) {
+    execute({ path, times }) {
         const film = openFilm(path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
         if (!picture) return null;

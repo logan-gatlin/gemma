@@ -1,5 +1,5 @@
-import { array, color, createPoints, gp, input, instruments, literal, node, number, output, readBuffer, struct, transforms, ui, union, vector, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
-import { clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, vectors } from "@gemma/core/internal.ts";
+import { array, color, createPoints, gp, input, instruments, node, number, output, readBuffer, struct, transforms, ui, union, vector, type Gappy, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { dense, clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, type Drawing } from "@gemma/graphics/drawing.ts";
@@ -14,7 +14,7 @@ import { glass } from "./rows.ts";
 
 type Piece = ValueOf<typeof piece>;
 type Item = Drawing | Piece;
-type Items = Drawing | readonly Item[];
+type Items = Gappy<Drawing | readonly Item[]>;
 type Tints = readonly (Color | null)[];
 type Strength = number | readonly (number | null)[];
 type Turned = Change & { readonly transform: Transform<3> };
@@ -27,7 +27,8 @@ const { ceil, floor, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
-const drawingsOf = (given: Items) => "layers" in given ? [given] : given;
+const nothing: Drawing = { layers: [] };
+const drawingsOf = (given: Items): readonly Item[] => "layers" in given ? [dense(given)] : given.map(item => item ? dense(item) : nothing);
 const several = (tint?: Color | Tints | null): tint is Tints => Array.isArray(tint) && typeof tint[0] !== "number";
 const changeOf = ({ move, rotation, scale, color, opacity }: Look): Colored => {
   const change = placeOf({ position: move, rotation, scale, color: several(color) ? null : color, opacity });
@@ -155,11 +156,11 @@ export default node({
   settings: { view: viewSetting },
   inputs: {
     items: input(union(drawing(), array(union(drawing(), piece)), spotsShape), null, "The drawings, text pieces or places to change."),
-    strength: input(union(number({ span: [0, 1], unit: "%" }), array(union(number({ span: [0, 1], unit: "%" }), literal(null)))), 1, "How much of the change each item gets, from 0 to 1."),
+    strength: input(union(number({ span: [0, 1], unit: "%" }), array(number({ span: [0, 1], unit: "%" }))), 1, "How much of the change each item gets, from 0 to 1."),
     move: input(union(vector(2), vector(3)), [0, 0, 0], "How far the items move."),
     rotation: input(union(number({ unit: "°" }), vector(3, { unit: "°" })), [0, 0, 0], "How far each item is turned, in degrees."),
     scale: input(union(number({ step: 0.01 }), vector(2, { step: 0.01 }), vector(3, { step: 0.01 })), [1, 1, 1], "How large each item is, where 1 is unchanged."),
-    color: input(optional(union(color(), array(union(color(), literal(null))))), null, "The color the items take on, or a color for each."),
+    color: input(optional(union(color(), array(color()))), null, "The color the items take on, or a color for each."),
     opacity: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How solid the items are, from 0 for clear to 1."),
   },
   outputs(): { readonly drawing?: Output<Drawing>; readonly items?: Output<Moved> } {
@@ -175,15 +176,17 @@ export default node({
       items: output(array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)) as Kind<Moved>, "The changed items, one by one."),
     };
   },
-  execute({ inputs, connected }): Partial<Pick<Arranged, "drawing" | "items">> | null {
-    const { items: given } = inputs, kind = typeOf("items");
-    if (!given || !kind || !ready(inputs, connected)) return null;
-    const { items, drawing } = arrange({ ...inputs, items: given }, isDrawn(kind));
-    return !drawing ? { items } : "layers" in given ? { drawing } : { drawing, items };
-  },
-  preview({ inputs, outputs: { items }, config: { view }, connected }) {
-    const kind = typeOf("items");
-    return items && inputs.items && kind && ready(inputs, connected) && !isDrawn(kind) ? solid(items as Settled, { ...inputs, items: inputs.items as Places }, view) : null;
+  execute(given) {
+    const { items, strength, move, rotation, scale, color, opacity } = given, values = { strength, move, rotation, scale, color, opacity }, kind = typeOf("items");
+    if (!items || !kind || !ready(values, settings)) return null;
+    const made = arrange({ ...values, items }, isDrawn(kind));
+    return {
+      ...made.drawing && { drawing: made.drawing }, ...!(made.drawing && "layers" in items) && { items: made.items },
+      picture: (given, { items }) => {
+        const kind = typeOf("items");
+        return items && given.items && kind && ready(given, settings) && !isDrawn(kind) ? solid(items as Settled, { ...given, items: given.items as Places }, given.view) : null;
+      },
+    };
   },
   actions: {
     look: lookAround,
@@ -199,10 +202,10 @@ export default node({
       return { move };
     },
   },
-  display(context) {
-    const { ports, preview, error } = context, veiled = !ports.items.connected, given = veiled ? specimen() : ports.items.value;
+  display(context, { picture }) {
+    const { ports, error } = context, veiled = !ports.items.connected, given = veiled ? specimen() : ports.items.value;
     const values = instruments.samples(context, settings), { strength } = values;
-    const drawn = veiled || isDrawn(ports.items.shape), list = drawn && given && !("layers" in given) ? given as readonly Item[] : null;
+    const drawn = veiled || isDrawn(ports.items.shape), list = drawn && given && !("layers" in given) ? drawingsOf(given as Items) : null;
     const made = !given || !drawn || !ready(values, settings.filter(key => ports[key].connected)) ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
     const told = veiled || !given ? null : "layers" in given ? "Drawing"
       : list ? plural(list.length, list.every(item => "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(given as Places).length, "place");
@@ -218,7 +221,7 @@ export default node({
         ui.ports(several(values.color) ? ui.fixed(wide, 28, swatches(values.color, wide, 28)) : instruments.colorField(context, "color", { width: wide }), { input: "color" }),
         ui.number("opacity"),
       ]),
-      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(preview, { error }),
+      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(picture, { error }),
         {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
     ], { gap: "section", align: "start" })];
   },

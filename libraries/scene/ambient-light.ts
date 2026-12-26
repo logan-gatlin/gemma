@@ -31,7 +31,7 @@ export default node({
     corners: input(boolean({ names: ["Even", "Dark corners"] }), true, "Whether less of this light gets into corners and gaps."),
   },
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute({ inputs: { intensity, color, image, corners } }) {
+  execute({ intensity, color, image, corners }) {
     return intensity === null || !color || corners === null || image === null ? null
       : { light: { color: [color[0], color[1], color[2]], intensity, corners, ...(image && { image }) } };
   },

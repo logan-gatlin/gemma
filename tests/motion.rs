@@ -12,7 +12,7 @@ async fn library(names: &[&str]) -> Engine {
         .register(
             "list",
             "export default { settings: { value: setting(array(any()), []) },
-                outputs: { value: array(vector(2)) }, execute: ({ config }) => ({ value: config.value }) }",
+                outputs: { value: array(vector(2)) }, execute: ({ value }) => ({ value: value }) }",
         )
         .await
         .unwrap();
@@ -22,7 +22,7 @@ async fn library(names: &[&str]) -> Engine {
             "export default { settings: { value: setting(array(any()), []) },
                 outputs: ({ value }) => ({ value: array(
                     Array.isArray(value[0]) ? vector(value[0].length) : number(), value.length) }),
-                execute: ({ config }) => ({ value: config.value }) }",
+                execute: ({ value }) => ({ value: value }) }",
         )
         .await
         .unwrap();
@@ -85,7 +85,7 @@ async fn letters_start_40_ms_apart_and_take_300_ms_each() {
 async fn the_earliest_element_starts_at_once_wherever_a_stagger_begins() {
     let mut engine = library(&["stagger"]).await;
     let mut starts = |settings: Value, count: usize| {
-        let mut config = values(json!({"delay":100,"duration":100}));
+        let mut config = values(json!({"delay":100,"each":100}));
         config.extend(values(settings));
         let mut inputs = values(json!({"time":0,"list":vec![0; count]}));
         let total = {
@@ -162,7 +162,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
         ] {
             let mut inputs = row(3);
             inputs["time"] = json!(elapsed);
-            let config = json!({"duration":duration});
+            let config = json!({"each":duration});
             assert_eq!(run(config, inputs), json!([on, 0.08]));
         }
     }
@@ -170,7 +170,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
     for (key, total) in [
         ("time", json!(0.16 + 0.3)),
         ("delay", Value::Null),
-        ("duration", Value::Null),
+        ("each", Value::Null),
     ] {
         let mut inputs = row(5);
         inputs[key] = Value::Null;
@@ -178,7 +178,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
     }
     for delay in [0.1, 0.7, 33.3, 1e-9] {
         for duration in [0.1, 0.3, 16.7] {
-            let settings = json!({"delay":delay,"duration":duration});
+            let settings = json!({"delay":delay,"each":duration});
             let mut inputs = row(7);
             inputs["time"] = run(settings.clone(), inputs.clone())[1].clone();
             assert_eq!(run(settings, inputs)[0], json!([1, 1, 1, 1, 1, 1, 1]));
@@ -216,7 +216,7 @@ async fn a_stagger_handles_empty_and_unusual_settings() {
 async fn distance_uses_points_numbers_and_records_and_order_can_group() {
     let mut engine = library(&["stagger"]).await;
     let mut run = |config: Value, elements: Value| {
-        let mut settings = values(json!({"by":"Distance","delay":100,"duration":100}));
+        let mut settings = values(json!({"by":"Distance","delay":100,"each":100}));
         settings.extend(values(config));
         let elapsed = settings.swap_remove("time");
         let inputs = values(json!({"time":elapsed,"list":elements}));

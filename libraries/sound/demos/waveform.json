@@ -14,7 +14,7 @@
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "sound-mix.mixed" },
-      "settings": { "duration": 0.02, "count": 90 }
+      "settings": { "window": 0.02, "count": 90 }
     },
     "sound-mix": {
       "kind": "sound-mix",
@@ -94,7 +94,7 @@
     "waveform-2": {
       "kind": "waveform",
       "inputs": { "sound": "sound-mix-2.mixed" },
-      "settings": { "duration": 0.02, "count": 90 }
+      "settings": { "window": 0.02, "count": 90 }
     },
     "sound-mix-2": {
       "kind": "sound-mix",

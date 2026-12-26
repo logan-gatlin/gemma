@@ -1,11 +1,12 @@
-import { boolean, createSound, describeSound, gp, input, instruments, node, output, sound, ui, type Plan, type Sound, type Tone, type Tools, setting, optional } from "@gemma/core";
+import { boolean, createSound, describeSound, gp, input, instruments, node, output, sound, ui, type Plan, type Sound, type Tone, type Tools, setting, optional, delta, typeOf } from "@gemma/core";
 
 const width = 236, height = 112, rim = 6, middle = width / 2;
-const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, pace = (middle - rim) / window;
+const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, near = 1e-6, pace = (middle - rim) / window;
 const tones = ["#79e6bf", "#ffb45e", "#7db8ff", "#ff8f7d", "#d9b3ff", "#f2e27a"];
 
 interface Run { readonly since: number; readonly released: number | null; readonly step: number }
 interface Start { readonly at: number; readonly off: number | null; readonly gone: number | null; readonly tree: Plan | null; readonly lane: number; readonly ends?: number | null }
+interface Known { readonly start?: boolean | null; readonly startPressed?: boolean; readonly starts?: readonly Start[]; readonly last?: number | null; readonly due?: boolean }
 interface Shown { readonly since: number; readonly ends: number | null; readonly lane: number }
 
 function tail(plan: Plan) {
@@ -23,7 +24,7 @@ function source(plan: Exclude<Plan, { readonly from: unknown }>, key: string, { 
   const { file, position, loop } = plan, seconds = plan.seconds ?? Infinity;
   if (loop === null) return { sound: createSound("clip", { file, position, key }), ...faded };
   const ends = !loop ? seconds : released === null ? Infinity : seconds * Math.max(1, Math.ceil(released / seconds));
-  return { sound: createSound("clip", { file, loop, position: loop ? since % seconds : since, key }), level: since + step > ends ? 0 : 1, ends };
+  return { sound: createSound("clip", { file, loop, position: loop ? since % seconds : since, key }), level: since + step > ends + near ? 0 : 1, ends };
 }
 
 function build(plan: Plan, key: string, run: Run): { readonly sound: Sound; readonly ends: number } {
@@ -88,38 +89,33 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 9.6q7-3.4 14 0v4q-7 3.4-14 0zM2 9.6q7 3.4 14 0M8.6 9L13.4 2"/><circle cx="13.6" cy="1.9" r=".9" fill="currentColor"/>
   </svg>`,
-  types: {} as { state: { readonly starts: readonly Start[]; readonly last: number | null; readonly due: boolean }; report: { readonly starts: readonly Shown[]; readonly struck: number | null } },
-  remembers: true,
-  everyTick: true,
   settings: { startPressed: setting(boolean(), false) },
   inputs: {
     sound: input(sound(), null, "The sound to start."),
     start: input(optional(boolean()), null, "Starts the sound anew each time this turns on."),
   },
   outputs: { sound: output(sound(), "All starts that still ring, together.") },
-  execute({ inputs, config, connected, previous, tick, simulationHz, saveState, report, rest }) {
-    const step = 1 / simulationHz, held = inputs.start === true || config.startPressed, after = (at: number) => (tick - at) * step;
-    const before = previous?.state ?? { starts: [], last: null, due: false };
-    let { last } = before, due = held && (before.due || inputs.start === true && !previous?.inputs.start || config.startPressed && !previous?.config.startPressed);
-    const struck = due && inputs.sound !== null, starts = before.starts.map((start): Start => start.off === null && (struck || !held) ? { ...start, off: tick } : start);
-    if (inputs.sound) {
-      const tree = describeSound(inputs.sound);
+  execute({ sound, start, startPressed }, { start: started, startPressed: pressed, starts: old = [], last: past = null, due: waits = false }: Known) {
+    const held = start === true || startPressed, wanted = held && (waits || start === true && !started || startPressed && !pressed), struck = wanted && sound !== null;
+    const busy = struck || old.length > 0 || past !== null, now = busy ? performance.now() / 1000 : 0, step = busy ? delta() : 0;
+    const last = struck ? now : past !== null && now - past > window ? null : past, starts = old.map((start): Start => start.off === null && (struck || !held) ? { ...start, off: now } : start);
+    if (sound) {
+      const tree = describeSound(sound);
       if (struck) {
         const taken = new Set(starts.map(start => start.lane)), free = Array.from({ length: lanes }, (_, i) => i).find(i => !taken.has(i));
-        starts.push({ at: tick, off: null, gone: null, tree, lane: free ?? (starts[starts.length - 1].lane + 1) % lanes });
-        [last, due] = [tick, false];
+        starts.push({ at: now, off: null, gone: null, tree, lane: free ?? (starts[starts.length - 1].lane + 1) % lanes });
       } else if (starts.at(-1)?.tree) starts[starts.length - 1] = { ...starts[starts.length - 1], tree };
     }
     const ringing = starts.filter(start => start.tree && start.gone === null);
-    const old = new Set(ringing.slice(0, Math.max(0, ringing.length - most)));
+    const crowd = new Set(ringing.slice(0, Math.max(0, ringing.length - most)));
     const sounds: Sound[] = [], levels: number[] = [], shown: Shown[] = [], next: Start[] = [];
     for (let start of starts) {
-      if (old.has(start)) start = { ...start, gone: tick };
-      const since = after(start.at);
+      if (crowd.has(start)) start = { ...start, gone: now };
+      const since = now - start.at;
       if (start.tree) {
-        const { sound, ends } = build(start.tree, String(start.at), { since, released: start.off === null ? null : (start.off - start.at) * step, step });
-        const gone = start.gone === null ? null : after(start.gone), level = gone === null ? 1 : Math.max(0, 1 - (gone + step) / fade);
-        if (since > ends || gone !== null && gone >= fade) start = { ...start, tree: null, ends: Math.min(ends, since) };
+        const { sound, ends } = build(start.tree, String(start.at), { since, released: start.off === null ? null : start.off - start.at, step });
+        const gone = start.gone === null ? null : now - start.gone, level = gone === null ? 1 : Math.max(0, 1 - (gone + step) / fade);
+        if (since > ends + near || gone !== null && gone > fade - near) start = { ...start, tree: null, ends: Math.min(ends, since) };
         else {
           sounds.push(sound);
           levels.push(level);
@@ -130,16 +126,16 @@ export default node({
       next.push(start);
       shown.push({ since, ends: start.ends ?? null, lane: start.lane });
     }
-    saveState({ starts: next, last, due });
-    report({ starts: shown, struck: last === null ? null : after(last) });
-    if (!next.length && !due && (last === null || after(last) > window)) rest();
-    return { sound: connected.includes("sound") || sounds.length ? createSound("mix", { from: sounds, levels, key: "all" }) : null };
+    return {
+      sound: typeOf("sound") || sounds.length ? createSound("mix", { from: sounds, levels, key: "all" }) : null,
+      starts: next, last, due: wanted && !struck, shown, struck: last === null ? null : now - last,
+    };
   },
-  display({ ports, config, report }) {
+  display({ ports, config }, { shown = [], struck = null }: { readonly shown?: readonly Shown[]; readonly struck?: number | null }) {
     const down = config.startPressed || ports.start.value === true;
     return [
-      instruments.mount(ui.fixed(width, height, strip(report?.starts ?? [], ports.sound.connected)), { sound: height / 2 }, { sound: height / 2 }),
-      ui.ports(pad(down, report?.struck ?? null), { input: "start" }),
+      instruments.mount(ui.fixed(width, height, strip(shown, ports.sound.connected)), { sound: height / 2 }, { sound: height / 2 }),
+      ui.ports(pad(down, struck), { input: "start" }),
     ];
   },
 });

@@ -9,7 +9,7 @@ export default {
     cut: input(number({ unit: "Hz" }), 400, "Everything above this pitch gets quieter, in hertz."),
   },
   outputs: { sound: output(sound(), "The muffled sound.") },
-  execute({ inputs: { sound, cut } }) {
+  execute({ sound, cut }) {
     if (sound === null || cut === null) return null;
     const muffled = createSound("filter", {
       from: sound, pass: "low", frequency: cut, resonance: 0.7,

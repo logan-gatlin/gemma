@@ -13,7 +13,7 @@ export default {
     place: output(string(), "The seat in words."),
     light: output(color(), "The color of the lamp."),
   },
-  execute({ config: { wagon, row, light } }) {
+  execute({ wagon, row, light }) {
     return { place: `${wagon} wagon, row ${row}`, light };
   },
 };

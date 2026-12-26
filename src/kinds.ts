@@ -14,7 +14,7 @@ type Written = Partial<Omit<Def, "name">> & {
 
 export default (api: Shared & Values) => {
   "use strict";
-  const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, limited, memberOf, trace, troubleOf } = api, fail: Fail = api.fail;
+  const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
   const definitions = new Map<string, Def>();
   let lastDefinition: Written | null;
@@ -22,7 +22,7 @@ export default (api: Shared & Values) => {
 
   function suited(kind: Kind, value: unknown, key: string) {
     try {
-      return freezeTree(limited(kind, checkedValue(kind, value, key), true));
+      return freezeTree(limited(kind, checkedValue(kind, value, key)));
     } catch (error) {
       if (error instanceof TypeError) throw sentenceOf(sentence(key), kind, value);
       throw error;
@@ -42,7 +42,7 @@ export default (api: Shared & Values) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "actions", "execute", "connect", "inFilm", "remembers", "everyTick", "speaker", "drives", "saves", "downloads", "channel", "heavy", "restart", "lasts", "ahead", "instead", "preview", "window", "camera", "types",
+    "display", "actions", "execute", "connect", "inFilm", "speaker", "drives", "saves", "downloads", "channel", "heavy", "restart", "ahead", "instead", "window", "camera", "types",
   ];
 
   function checkKey(key: string) {
@@ -92,6 +92,7 @@ export default (api: Shared & Values) => {
     return Object.fromEntries(Object.entries(record(declared, side)).filter(([, given]) => form === "output" ? given !== false : given !== undefined && given !== null && given !== false).map(([key, given]) => {
       const path = side + "." + key;
       if (form !== "setting" && key.startsWith(">")) fail(path, "the name of a port can't begin with >");
+      if (key === "error") fail(path, "a port or setting can't be called error. That is where a node says what is wrong");
       if (Array.isArray(given)) fail(path, `expected a type or ${form}(…)`);
       if (typeof given !== "function") return [key, read(given, form, path)];
       if (made.has(given)) fail(path, "expected a type. Did you mean " + given.name + "()?");
@@ -102,14 +103,12 @@ export default (api: Shared & Values) => {
   }
 
   const barred: Table<string> = {
-    everyTick: "an async execute runs when something changes and not in every tick",
     speaker: "an async execute can't play a sound. Connect a Speaker node to an output instead",
     drives: "an async execute can't move a control. Connect a node without async to an output, and let that one do it",
     saves: "an async execute has no saver. Connect a Save node to an output instead",
   };
 
-  let asked: Facts | null = null, alone: Facts | undefined;
-  const speakFor = (facts: Facts) => { alone = facts; };
+  let asked: Facts | null = null;
   function within<T>(facts: Facts, run: () => T): T {
     const outer = asked;
     asked = facts;
@@ -121,7 +120,7 @@ export default (api: Shared & Values) => {
   }
 
   function typeOf(name: string): Kind | Table<Kind | undefined> | undefined {
-    const { types, def: { names }, read }: Facts = asked ?? watch.node?.step ?? alone ?? fail("typeOf", "only the functions of a node can ask for a type");
+    const { types, def: { names }, read }: Facts = asked ?? watch.node?.step ?? fail("typeOf", "only the functions of a node can ask for a type");
     read?.add(name);
     if (Object.hasOwn(types, name)) return types[name].literal === null ? undefined : named(types[name]);
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
@@ -172,6 +171,7 @@ export default (api: Shared & Values) => {
   }
 
   function judge({ verdicts }: Def, about: unknown, name: string, { waits, asks }: Check, value: unknown): Verdict {
+    if (waits && sure) return true;
     const key = waits ? JSON.stringify([about, name, value]) : "", known = verdicts.get(key);
     if (known) return known;
     const refusal = (error: unknown) => ({ message: trace(error), place: troubleOf(error).place });
@@ -322,8 +322,6 @@ export default (api: Shared & Values) => {
       connect,
       inFilm,
       display = null,
-      remembers = false,
-      everyTick = false,
       speaker = false,
       drives = false,
       saves = false,
@@ -333,8 +331,6 @@ export default (api: Shared & Values) => {
       channel,
       heavy,
       restart = [],
-      preview,
-      lasts,
       ahead,
       instead = {},
     } = definition;
@@ -349,21 +345,16 @@ export default (api: Shared & Values) => {
       fail("accent", "expected #RRGGBB");
     if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
       fail("tags", "expected a list of non-empty strings");
-    for (const [flag, value] of Object.entries({ remembers, everyTick, speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
+    for (const [flag, value] of Object.entries({ speaker, drives, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
     if (window !== undefined && (typeof window?.monitor !== "string" || !["undefined", "function"].includes(typeof window.fit))) fail("window", "expected the name of the setting with the monitor, and fit may be a function that fits the picture");
     if (camera !== undefined && (typeof camera?.name !== "string" || typeof camera.on !== "string" || !["undefined", "function"].includes(typeof camera.fit))) fail("camera", "expected the ports with the name and the switch, and fit may be a function that fits the picture");
-    if (lasts !== undefined && typeof lasts !== "string") fail("lasts", "expected the name of a port with seconds");
     if (ahead !== undefined && typeof ahead !== "string") fail("ahead", "expected the name of an input");
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
-    if (preview !== undefined && typeof preview !== "function") fail("preview", "expected a function");
-    if (connect !== undefined) {
-      if (typeof connect !== "function") fail("connect", "expected a function");
-      if (remembers || everyTick) fail("connect", "a live connection goes without remembers and everyTick. Keep what you need in a variable inside connect");
-    }
+    if (connect !== undefined && typeof connect !== "function") fail("connect", "expected a function");
     if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
       fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
@@ -373,7 +364,7 @@ export default (api: Shared & Values) => {
     if (restart.length && !background) fail("restart", "only an async execute can be stopped");
     if (heavy !== undefined) {
       if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || remembers || everyTick || connect !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+      if (background || connect !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
     }
     if (display !== null && typeof display !== "function") fail("display", "expected a function that gives the card");
     const taken = waves.find(wave => typeof settings === "object" && Object.hasOwn(settings, wave));
@@ -396,9 +387,9 @@ export default (api: Shared & Values) => {
     let first: Ports;
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
-      declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), preview, ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), display, actions, accent, speaker, drives, saves, window, camera, lasts, ahead,
-      background, heavy, restart, request, everyTick, remembers,
+      declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
+      execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), display, actions, accent, speaker, drives, saves, window, camera, ahead,
+      background, heavy, restart, request,
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
     if (open) def.known = explored(def);
@@ -408,7 +399,6 @@ export default (api: Shared & Values) => {
     return JSON.stringify({
       name: within({ ...facts, read: heard.types }, () => titled(def, config)) ?? (typeof name === "string" ? name.trim() : kind),
       name_is_default: definition.name === undefined,
-      remembers,
       connected: connect !== undefined,
       speaker,
       drives,
@@ -557,5 +547,5 @@ export default (api: Shared & Values) => {
     };
   }
 
-  return { definitions, barred, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, within, speakFor, shape, doubtful, judged };
+  return { definitions, barred, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, within, shape, doubtful, judged };
 };

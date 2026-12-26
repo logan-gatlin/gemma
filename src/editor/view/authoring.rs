@@ -36,7 +36,7 @@ export default node({
   name: "New node",
   inputs: { value: input(number(), 1, "The number to give on.") },
   outputs: { value: output(number(), "The same number.") },
-  execute: ({ inputs }) => ({ value: inputs.value }),
+  execute: ({ value }) => ({ value: value }),
 });
 "#,
     ),
@@ -51,9 +51,9 @@ export default node({
     factor: input(number(), 2, "How many times the number is taken."),
   },
   outputs: { result: output(number(), "The product.") },
-  execute({ inputs }) {
-    if (inputs.value === null || inputs.factor === null) return null;
-    return { result: inputs.value * inputs.factor };
+  execute({ value, factor }) {
+    if (value === null || factor === null) return null;
+    return { result: value * factor };
   },
 });
 "#,

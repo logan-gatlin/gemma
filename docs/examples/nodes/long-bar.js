@@ -22,7 +22,7 @@ export default {
   accent: "#76f0cd",
   settings: { value: setting(number(), 7) },
   outputs: { value: output(number(), "How long the bar is.") },
-  execute: ({ config }) => ({ value: config.value }),
+  execute: ({ value }) => ({ value }),
   actions: {
     pull({ start, dx, data: scale, moved }) {
       return { value: moved(start.value, dx, scale / long, { min: 0 }) };

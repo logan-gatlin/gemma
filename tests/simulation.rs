@@ -103,11 +103,11 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("limit", "export default { settings: { top: setting(number(), 5) }, inputs: { x: number() }, outputs: { y: number() },
-            execute: ({ config: { top }, inputs: { x } }) => ({ y: Math.min((x ?? 0) + 1, top) }) }"),
-        ("ticks", "export default { everyTick: true, inputs: { x: number() }, outputs: { at: number() },
-            execute({ tick, rest }) { rest(); return { at: tick }; } }"),
-        ("last", "export default { remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
-            execute({ previous, changed, rest }) { rest(); return { y: changed('x') ? previous.inputs.x : previous?.outputs.y ?? null }; } }"),
+            execute: ({ x, top }) => ({ y: Math.min((x ?? 0) + 1, top) }) }"),
+        ("ticks", "export default { inputs: { x: number() }, outputs: { at: number() },
+            execute: ({ x }, { x: before }) => x === before ? undefined : { at: performance.now() } }"),
+        ("last", "export default { inputs: { x: number() }, outputs: { y: number() },
+            execute: (_, { x = null }) => ({ y: x }) }"),
     ] {
         engine.register(kind, source).await.unwrap();
     }
@@ -133,25 +133,24 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
         (last, seen)
     };
     let (asleep, seen) = settle(&mut live, 0);
-    assert_eq!(seen, [5, 4, 4]);
+    assert_eq!(seen, [5, 5, 5]);
     assert!(asleep < 10);
     g.nodes[0].config.insert("top".into(), json!(7));
     live.update(&g).unwrap();
     let p = live.sleep_to(ms(1000)).unwrap();
     assert_eq!((p.tick, p.steps, p.next), (Some(1000), 0, Some(1.001)));
     let (_, seen) = settle(&mut live, 1001);
-    assert_eq!(seen, [7, 6, 1002]);
+    assert_eq!(seen, [7, 7, 1003]);
 }
 
 #[tokio::test]
 async fn a_node_that_waits_for_an_input_rests_by_itself() {
     let mut engine = library(&[]).await;
     for (kind, source) in [
-        ("gaps", "import { withGaps, setting, array, any, union, number, literal } from '@gemma/core';
-            export default { settings: { list: setting(array(any()), []) }, outputs: { list: array(union(number(), literal(null))) }, execute: ({ config: { list } }) => ({ list: withGaps(list) }) }"),
+        ("gaps", "export default { settings: { list: setting(array(any()), []) }, outputs: { list: array(number()) }, execute: ({ list }) => ({ list }) }"),
         ("waits", "import { input, setting, boolean, number } from '@gemma/core';
-            export default { remembers: true, everyTick: true, settings: { counts: setting(boolean(), false) }, inputs: { x: input(number(), null) }, outputs: { y: number() },
-            execute({ config: { counts }, inputs: { x }, tick, saveState }) { saveState(counts ? tick : 0); return x === null ? null : { y: tick }; } }"),
+            export default { settings: { counts: setting(boolean(), false) }, inputs: { x: input(number(), null) }, outputs: { y: number() },
+            execute({ counts, x }) { return { ticks: counts ? performance.now() : 0, y: x === null ? null : performance.now() }; } }"),
     ] {
         engine.register(kind, source).await.unwrap();
     }
@@ -180,9 +179,9 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
         .register(
             "edge",
             r#"export default {
-        settings: { high: setting(boolean(), true) }, everyTick:true, outputs:{v:boolean()},
-        execute({tick,config}) {
-            return {v:tick===0 ? config.high : !config.high}
+        settings: { high: setting(boolean(), true) }, outputs:{v:boolean()},
+        execute({ high }) {
+            return {v:performance.now()===0 ? high : !high}
         }
     }"#,
         )
@@ -193,7 +192,7 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
             "trap",
             r#"export default {
         inputs: { value:boolean() }, outputs:{ok:boolean()},
-        execute({inputs}){if(inputs.value) throw Error("AND glitched");return {ok:true}}
+        execute({ value }){if(value) throw Error("AND glitched");return {ok:true}}
     }"#,
         )
         .await
@@ -225,9 +224,15 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
 #[tokio::test]
 async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() {
     let mut engine = library(&["delay", "first", "fixed"]).await;
-    engine.register("plus",r#"export default {
-       inputs: { n:number() },outputs:{v:number()},execute:({inputs})=>({v:inputs.n===null?null:inputs.n+1})
-    }"#).await.unwrap();
+    engine
+        .register(
+            "plus",
+            r#"export default {
+       inputs: { n:number() },outputs:{v:number()},execute:({ n })=>({v:n===null?null:n+1})
+    }"#,
+        )
+        .await
+        .unwrap();
     let mut g = graph(
         json!({
             "seed":{"kind":"fixed","settings":{"value":10}},
@@ -326,8 +331,8 @@ async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
         }
     }";
     let memory = "export default {
-        remembers: true, everyTick: true, outputs: { delta: number(), runs: number() },
-        execute: ({ delta, previous }) => ({ delta, runs: (previous?.outputs.runs ?? 0) + 1 })
+        outputs: { delta: number(), runs: number() },
+        execute: (_, last) => ({ delta: delta(), runs: (last.runs ?? 0) + 1 })
     }";
     engine.register("source", source).await.unwrap();
     engine.register("memory", memory).await.unwrap();
@@ -365,7 +370,7 @@ async fn a_large_chain_runs_with_a_flat_stack() {
         .register(
             "pass",
             r#"export default {
-       inputs: { v:number() }, outputs:{v:number()}, execute:({inputs})=>({v:(inputs.v ?? 0)+1})
+       inputs: { v:number() }, outputs:{v:number()}, execute:({ v })=>({v:(v ?? 0)+1})
     }"#,
         )
         .await
@@ -490,8 +495,8 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
         .register(
             "count",
             r#"export default {
-        remembers:true, everyTick:true, outputs:{sample:number(),t:number()},
-        execute({previous}){return {sample:(previous?.outputs.sample ?? 0)+1,t:performance.now()}}
+        outputs:{sample:number(),t:number()},
+        execute(_, last){return {sample:(last.sample ?? 0)+1,t:performance.now()}}
     }"#,
         )
         .await
@@ -524,9 +529,9 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
         .register(
             "sequence",
             r#"export default {
-        everyTick:true, outputs:{value:number(),wait:number()},
-        execute({tick}) {
-            const n = Math.min(tick, 1023);
+        outputs:{value:number(),wait:number()},
+        execute() {
+            const n = Math.min(Math.round(performance.now() * 1000), 1023);
             return {value:n,wait:0.005};
         }
     }"#,
@@ -538,11 +543,11 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
             "observe",
             r#"let failOnce = true;
     export default {
-        remembers:true, everyTick:true, inputs: { v:number() }, outputs:{count:number()},
-        execute({inputs,tick,previous,changed}) {
-            if (!changed("v")) return {count:previous?.outputs.count ?? 0};
-            const n = previous.outputs.count;
-            if (tick !== 5000+n || inputs.v !== n)
+        inputs: { v:number() }, outputs:{count:number()},
+        execute(given, last) {
+            if (given.v === (last.v ?? null)) return {count:last.count ?? 0};
+            const n = last.count;
+            if (Math.round(performance.now() * 1000) !== 5000+n || given.v !== n)
                 throw Error("wrong value or order");
             if (n === 511 && failOnce) {
                 failOnce = false;
@@ -614,7 +619,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         .register(
             "anchor",
             r#"export default {
-      inputs:{n:number()},outputs:{n:number()},execute:({inputs})=>({n:inputs.n ?? 9})
+      inputs:{n:number()},outputs:{n:number()},execute:({ n })=>({n:n ?? 9})
     }"#,
         )
         .await
@@ -623,7 +628,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         .register(
             "pass",
             r#"export default {
-      inputs: { n:union(any(), array(any())) },outputs: () => ({n:typeOf("n")}),execute:({inputs})=>inputs
+      inputs: { n:union(any(), array(any())) },outputs: () => ({n:typeOf("n")}),execute:(given)=>given
     }"#,
         )
         .await
@@ -703,7 +708,7 @@ async fn a_loop_needs_an_output_that_fits() {
             "inc",
             r#"export default {
       inputs: { x:input(number(),42) },outputs:{y:number(),done:string()},
-      execute:({inputs})=>{const y=Math.min((inputs.x ?? 0)+1,3); return {y,done:y===3?"yes":"no"}}
+      execute:({ x })=>{const y=Math.min((x ?? 0)+1,3); return {y,done:y===3?"yes":"no"}}
     }"#,
         )
         .await
@@ -743,7 +748,7 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
         .register(
             "pass",
             r#"export default {
-        inputs: { x:input(number(),42) }, outputs:{y:number()}, execute:({inputs})=>({y:inputs.x})
+        inputs: { x:input(number(),42) }, outputs:{y:number()}, execute:({ x })=>({y:x})
     }"#,
         )
         .await
@@ -807,7 +812,7 @@ async fn feedback_keeps_declared_choices_and_settles_open_ones() {
             "choices",
             r#"export default {
         inputs: { x:union(vector(2),vector(3)) },outputs:{y:union(vector(2),vector(3))},
-        execute:({inputs})=>({y:inputs.x ?? [1,2]})
+        execute:({ x })=>({y:x ?? [1,2]})
     }"#,
         )
         .await
@@ -835,12 +840,12 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
         (
             "either",
             r#"inputs: { a: union(any(), array(any())), b: union(any(), array(any())) }, outputs: () => ({ y: union(...["a", "b"].map(typeOf).filter(Boolean)) }),
-            execute: ({ inputs: { a, b } }) => ({ y: a ?? b })"#,
+            execute: ({ a, b }) => ({ y: a ?? b })"#,
         ),
         (
             "wider",
             "inputs: { x: texture() }, outputs: { y: texture() },
-            execute({ inputs: { x } }) {
+            execute({ x }) {
                 const width = x.texture.width + 1;
                 return { y: createTexture({ width, height: 1 }, new Uint8Array(4 * width)) };
             }",
@@ -914,8 +919,8 @@ async fn a_node_runs_only_once_while_its_inputs_stay_and_another_one_remembers()
         (
             "ticks",
             "export default {
-                remembers: true, everyTick: true, outputs: { ticks: number() },
-                execute: ({ previous }) => ({ ticks: (previous?.outputs.ticks ?? 0) + 1 }),
+                outputs: { ticks: number() },
+                execute: (_, last) => (performance.now(), ({ ticks: (last.ticks ?? 0) + 1 })),
             }",
         ),
     ];
@@ -946,9 +951,9 @@ async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
             "slow",
             r#"export default {
         settings: { blocked: setting(boolean(), true) }, outputs:{time:number()},
-        execute({config}) {
+        execute({ blocked }) {
             const time = performance.now();
-            if (time > 0 && config.blocked) while (true) Bun.sleepSync(1);
+            if (time > 0 && blocked) while (true) Bun.sleepSync(1);
             return {time};
         }
     }"#,
@@ -1020,17 +1025,16 @@ async fn shutter_times_do_not_change_history() {
 }
 
 #[tokio::test]
-async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
+async fn an_exact_run_works_out_every_tick_and_a_failed_one_leaves_nothing() {
     let mut engine = library(&["now", "last"]).await;
     engine
         .register(
             "draw",
             r#"export default {
-        inputs: { x:number() }, outputs:{v:number()},
-        execute({inputs:{x}}) {
+        inputs: { x:number() }, outputs:{drawn:string()},
+        execute({ x }, { drawn = "" }) {
             if (x === 0.04) throw Error("bad exposure");
-            if (x === 0.025 || (x > 1 && x < 36000)) throw Error("unrequested render");
-            return {v:x*3};
+            return {drawn: drawn + x * 1000 + " "};
         }
     }"#,
         )
@@ -1041,10 +1045,8 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
         &[("t", "value", "draw", "x")],
     );
     let mut plan = engine.compile(&g).unwrap();
-    for t in [36000000, 5, 36000001, 0, 17, 17] {
-        let sample = plan.run_at(ms(t)).unwrap();
-        assert_eq!(sample["draw"]["v"], t as f64 / 1000. * 3.);
-    }
+    assert_eq!(plan.run_at(ms(0)).unwrap()["draw"]["drawn"], "0 ");
+    assert_eq!(plan.run_at(ms(4)).unwrap()["draw"]["drawn"], "0 1 2 3 4 ");
     drop(plan);
     g.nodes.push(Node::new("history", "last"));
     g.connections.push(wire(["t", "value", "history", "value"]));
@@ -1057,10 +1059,8 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
             .contains("bad exposure")
     );
     assert_eq!(plan.run_at(ms(20)).unwrap(), start);
-    let end = plan.run_at(ms(42)).unwrap();
-    assert_eq!(end["history"]["value"], 0.041);
-    assert!(plan.run_at(ms(40)).is_err());
-    assert_eq!(plan.run_at(ms(42)).unwrap(), end);
+    assert_eq!(plan.run_at(ms(39)).unwrap()["history"]["value"], 0.038);
+    assert!(plan.run_at(ms(42)).is_err());
 }
 
 #[tokio::test]
@@ -1070,12 +1070,10 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         .register(
             "probe",
             r#"export default {
-        remembers:true,
-        everyTick:true,
         outputs:{time:number(), tick:number(), delta:number(), samples:number()},
-        execute({previous,tick,delta}) {
+        execute(_, last) {
             const time = performance.now() / 1000;
-            return {time,tick,delta,samples:(previous?.outputs.samples ?? 0)+1};
+            return {time,tick: performance.now(),delta: delta(),samples:(last.samples ?? 0)+1};
         },
         display:({outputs}) => [ui.field(gp.text(outputs.time))]
     }"#,
@@ -1125,13 +1123,11 @@ async fn an_integrator_accounts_for_each_microsecond_once() {
         .register(
             "integrator",
             r#"export default {
-        remembers:true,
-        everyTick:true,
         inputs: { gate:boolean(), pressed:boolean() },
         outputs:{total:number(), dt:number()},
-        execute({previous,delta}) {
-            const dt = Math.round(delta*1e6);
-            return {total:(previous?.outputs.total ?? 0)+dt, dt};
+        execute(_, last) {
+            const dt = Math.round(delta()*1e6);
+            return {total:(last.total ?? 0)+dt, dt};
         }
     }"#,
         )
@@ -1150,7 +1146,12 @@ async fn an_integrator_accounts_for_each_microsecond_once() {
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["clock".into()];
-    for (at, total, dt) in [(0, 0, 0), (3, 3000, 1000), (4, 4000, 1000), (6, 6000, 1000)] {
+    for (at, total, dt) in [
+        (0, 1000, 1000),
+        (3, 4000, 1000),
+        (4, 5000, 1000),
+        (6, 7000, 1000),
+    ] {
         live.refresh_at(&ids, ms(at)).unwrap();
         assert_eq!(live.results()["clock"]["total"], total);
         assert_eq!(live.results()["clock"]["dt"], dt);
@@ -1159,40 +1160,33 @@ async fn an_integrator_accounts_for_each_microsecond_once() {
         g.nodes[2].config.insert("value".into(), json!(pressed));
         live.update(&g).unwrap();
         live.refresh_at(&ids, ms(6)).unwrap();
-        assert_eq!(live.results()["clock"]["total"], 6000);
+        assert_eq!(live.results()["clock"]["total"], 7000);
         assert_eq!(live.results()["clock"]["dt"], 1000);
     }
     live.refresh_at(&ids, Duration::from_micros(8333)).unwrap();
-    assert_eq!(live.results()["clock"]["total"], 8000);
+    assert_eq!(live.results()["clock"]["total"], 9000);
     assert_eq!(live.results()["clock"]["dt"], 1000);
     live.refresh_at(&ids, ms(1000)).unwrap();
-    assert_eq!(live.results()["clock"]["total"], 1000000);
+    assert_eq!(live.results()["clock"]["total"], 1001000);
 }
 
 #[tokio::test]
-async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
+async fn off_grid_reads_show_the_last_tick_of_a_clock() {
     let mut engine = library(&["window"]).await;
-    for (kind, ticking) in [("pure", false), ("stored", true)] {
-        engine
-            .register(
-                kind,
-                &format!(
-                    r#"export default {{
-            everyTick:{ticking},
-            outputs:{{v:number()}}, execute:()=>({{v:performance.now()*2}})
-        }}"#
-                ),
-            )
-            .await
-            .unwrap();
-    }
+    engine
+        .register(
+            "pure",
+            "export default { outputs: { v: number() }, execute: () => ({ v: performance.now() * 2 }) }",
+        )
+        .await
+        .unwrap();
     engine
         .register(
             "probe",
             r#"export default {
-        remembers:true, everyTick:true, inputs: { gate:boolean(), x:input(number(),0), y:number() },
-        outputs:{x:number(),y:number()},
-        execute:({inputs:{gate,x,y},previous})=>gate ? {x,y} : previous?.outputs ?? null
+        inputs: { gate:boolean(), x:input(number(),0) },
+        outputs:{x:number()},
+        execute:({gate,x})=>gate ? {x} : undefined
     }"#,
         )
         .await
@@ -1200,14 +1194,12 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
     let g = graph(
         json!({
             "p":{"kind":"pure"},
-            "s":{"kind":"stored"},
             "window":{"kind":"window","settings":{"start":0.039,"width":2}},
             "result":{"kind":"probe"}
         }),
         &[
             ("window", "value", "result", "gate"),
             ("p", "v", "result", "x"),
-            ("s", "v", "result", "y"),
         ],
     );
     let mut live = engine.live(&g).unwrap();
@@ -1218,10 +1210,8 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
         78
     );
     assert_eq!(live.results()["result"]["x"], 78);
-    assert_eq!(live.results()["result"]["y"], 78);
     live.refresh_at(&ids, ms(60)).unwrap();
     assert_eq!(live.results()["result"]["x"], 80);
-    assert_eq!(live.results()["result"]["y"], 80);
 }
 
 #[tokio::test]
@@ -1278,19 +1268,15 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
         .register(
             "memory",
             r#"export default {
-        remembers:true, everyTick:true, settings: { amount: setting(number(), 1) }, outputs:{sum:number(), n:number(), at:number()},
-        execute({config, tick, delta, simulationHz, previous, saveState, changed}) {
+        settings: { amount: setting(number(), 1) }, outputs:{sum:number(), n:number(), at:number()},
+        execute({ amount }, last) {
             const time = performance.now();
-            if (time !== tick * 1000 / simulationHz || delta !== (tick ? 1 / simulationHz : 0))
+            if (time % 1 && !Number.isInteger(Math.round(time * 60) / 1000) || delta() !== 1 / 60)
                 throw Error("wrong clock");
-            if (previous && (!Object.isFrozen(previous) || !Object.isFrozen(previous.state.values)))
-                throw Error("mutable state");
-            if (changed("anything")) throw Error("unexpected input");
-            const sum = (previous?.state.values[0] ?? 0) + config.amount;
-            const values = [sum];
-            saveState({values});
-            values[0] = -1;
-            return {sum, n:tick, at:time};
+            if (last.values && !Object.isFrozen(last.values))
+                throw Error("mutable memory");
+            const sum = (last.values?.[0] ?? 0) + amount;
+            return {sum, n:Math.round(time * 60 / 1000), at:time, values:[sum]};
         }
     }"#,
         )
@@ -1334,21 +1320,19 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
     for (kind, execute) in [
         (
             "late",
-            "({inputs}) => ({value: performance.now() + 1000 * inputs.x})",
+            "({ x }) => ({ value: performance.now() + 1000 * x })",
         ),
         (
             "check",
-            "({inputs}) => {if (inputs.x > 50) throw Error('too much'); return {value:inputs.x};}",
+            "({ x }) => { if (x > 50) throw Error('too much'); return { value: x }; }",
         ),
         (
             "sum",
-            "({inputs, previous}) => ({value:(previous?.outputs.value ?? 0) + inputs.x})",
+            "({ x }, { value = 0 }) => (delta(), { value: value + x })",
         ),
     ] {
         let source = format!(
-            "export default {{ remembers: {0}, everyTick: {0}, inputs: {{ x:number() }}, outputs: {{value:number()}},
-                execute: {execute} }}",
-            kind == "sum"
+            "export default {{ inputs: {{ x: number() }}, outputs: {{ value: number() }}, execute: {execute} }}"
         );
         engine.register(kind, source).await.unwrap();
     }

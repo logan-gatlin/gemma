@@ -21,10 +21,11 @@ cpSync(`${media}/ffmpeg${exe}`, `${programs}/ffmpeg${exe}`);
 cpSync(`${media}/lib`, libraries, { recursive: true });
 if (windows) cpSync(`${built}/gemma-start.exe`, `${whole}/Gemma.exe`);
 else if (mac) {
+  cpSync(`${work}/Gemma.icns`, `${program}/Gemma.icns`);
   for (const [name, to] of Object.entries({ lib: "Frameworks", libraries: "Resources/libraries", licenses: "Resources/licenses" })) symlinkSync(`../${to}`, `${programs}/${name}`);
   const facts = {
     CFBundleDevelopmentRegion: "en", CFBundleExecutable: "gemma", CFBundleIdentifier: "md.logan.gemma", CFBundleInfoDictionaryVersion: "6.0", CFBundleName: "Gemma",
-    CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "13.0",
+    CFBundleIconFile: "Gemma.icns", CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "13.0",
     NSMicrophoneUsageDescription: "A node in your project listens to this microphone.",
   };
   const lines = Object.entries(facts).map(([key, value]) => `<key>${key}</key><string>${value}</string>\n`).join("");

@@ -1,5 +1,5 @@
-import { boolean, createSound, input, instruments, node, number, output, sound, ui, type SoundFile, optional, address } from "@gemma/core";
-import { clamp, memo, momentOf, wrapped } from "@gemma/core/internal.ts";
+import { boolean, createSound, input, instruments, node, number, output, sound, typeOf, ui, optional, address } from "@gemma/core";
+import { clamp, memo, momentOf, openSound, wrapped, type SoundFile } from "@gemma/core/internal.ts";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 
@@ -47,23 +47,17 @@ export default node({
     sound: output(sound(), "The sound of the file."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  types: {} as { report: SoundFile },
-  lasts: "duration",
-  execute(context) {
-    const { inputs: { file: path, loop }, connected, openSound, report } = context;
-    if (!path?.trim()) return null;
-    const file = openSound(path);
-    if (!file) return null;
-    report(file);
-    const own = !connected.includes("time") && loop !== null;
+  execute(given) {
+    const { file: path, loop } = given, track = path?.trim() ? openSound(path) : null;
+    if (!path || !track) return { sound: null, duration: null, track: null };
     return {
-      sound: createSound("clip", { file: path, position: wrapped(momentOf(context), file.seconds, loop), ...own && { loop } }),
-      duration: file.seconds,
+      sound: createSound("clip", { file: path, position: wrapped(momentOf(given), track.seconds, loop), ...!typeOf("time") && loop !== null && { loop } }),
+      duration: track.seconds, track,
     };
   },
-  display(context) {
-    const { report, error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const file = path ? report : null, panel = tape(error, file, file && momentOf(context), loop);
+  display(context, { track = null }: { readonly track?: SoundFile | null }) {
+    const { error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
+    const file = path ? track : null, panel = tape(error, file, file && momentOf(context), loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
       ui.textLine("file"),

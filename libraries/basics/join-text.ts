@@ -1,4 +1,4 @@
-import { array, boolean, choice, input, instruments, literal, node, number, output, string, ui, union, setting } from "@gemma/core";
+import { array, boolean, choice, input, instruments, node, number, output, string, ui, union, setting } from "@gemma/core";
 import { keysOf } from "@gemma/core/internal.ts";
 import { bar, line, slips, tray, width, words } from "./slips.ts";
 
@@ -15,12 +15,12 @@ export default node({
   </svg>`,
   settings: { with: setting(choice(...keysOf(marks)), "Mark") },
   inputs: ({ with: chosen }) => ({
-    parts: input(array(union(number(), string(), boolean(), literal(null))), null, "The texts to put together, in order."),
+    parts: input(array(union(number(), string(), boolean())), null, "The texts to put together, in order."),
     ...chosen === "Mark" && { mark: input(string(), ", ", "What goes between two parts.") },
   }),
   outputs: { text: output(string(), "All parts as one text.") },
-  execute({ inputs: { parts, mark }, config }) {
-    const between = marks[config.with] ?? mark;
+  execute({ parts, mark, with: chosen }) {
+    const between = marks[chosen] ?? mark;
     return parts === null || between == null ? null : { text: joined(parts, between) };
   },
   display({ ports: { parts, mark }, config, outputs }) {

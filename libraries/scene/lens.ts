@@ -53,11 +53,11 @@ export default node({
   }),
   types: {} as { data: { focus: { key: "viewAngle" | "viewHeight"; unit: number } } },
   outputs: { lens: output(lensShape, "The lens, for Camera.") },
-  execute({ inputs, config }) {
-    const { size, clipping, viewAngle: angle = optics.angle, viewHeight: height = optics.height } = inputs;
+  execute(given) {
+    const { size, clipping, viewAngle: angle = optics.angle, viewHeight: height = optics.height } = given;
     if (angle === null || height === null || !size || !clipping) return null;
     return { lens: {
-      projection: config.projection, angle, height,
+      projection: given.projection, angle, height,
       frame: pixels(size), clip: ordered(clipping),
     } };
   },

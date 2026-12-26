@@ -1,5 +1,5 @@
 import { choice, color, gp, input, instruments, node, number, output, ui, vector, type Color, type Table, type Vector2, type Vector4, setting, optional, typeOf } from "@gemma/core";
-import { plural } from "@gemma/core/internal.ts";
+import { dense, plural } from "@gemma/core/internal.ts";
 import { board, clip, fitted, glass, picture, slats, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, joins, recall, type Layer } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
@@ -70,13 +70,13 @@ export default node({
   }),
   outputs: { drawing: output(drawing(), "The painted path.") },
   types: {} as { data: { grade: { readonly i: number; readonly square: number } } },
-  execute({ inputs, names, config }) {
-    const { path } = inputs;
-    return path && { drawing: painted(path, config, inputs, names.fill) };
+  execute(given) {
+    const { path, fill } = given;
+    return path && { drawing: painted(dense(path), given, { ...given, fill: Object.values(fill) }, Object.keys(fill)) };
   },
   actions: {
     grade({ start, names, connected, data: { i, square }, dx, dy, moved }) {
-      const used = usedOf(names.fill, start.fill), path = connected.includes("path") ? start.path : example;
+      const used = usedOf(names.fill, Object.values(start.fill)), path = connected.includes("path") ? dense(start.path) : example;
       if (used.length < 2 || i >= used.length || !path || !closed(path) || !dx && !dy) return {};
       const { from, to, half } = rod(start, path), { at, scale } = view({ ...sheet, square });
       const [a, b] = [at(from), at(to)], along = [b[0] - a[0], b[1] - a[1]], long = hypot(...along);

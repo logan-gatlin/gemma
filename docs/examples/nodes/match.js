@@ -14,9 +14,9 @@ export default {
   },
   inputs: { text: input(string(), null, "The text to test.") },
   outputs: { fits: output(boolean(), "On when the text fits.") },
-  execute({ inputs, config }) {
-    if (inputs.text === null) return null;
-    return { fits: new RegExp(config.pattern).test(inputs.text) };
+  execute({ text, pattern }) {
+    if (text === null) return null;
+    return { fits: new RegExp(pattern).test(text) };
   },
   display({ outputs }) {
     return [

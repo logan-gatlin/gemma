@@ -1,15 +1,16 @@
 import { color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Table, type Vector3, type Vector4, optional } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsSetting, type Stop } from "./stops.ts";
-import { toneOf } from "./pass.ts";
-import { pass } from "./shading.ts";
+import { toneOf, tonesOf } from "./pass.ts";
+import { foreseePass, pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
 
-const code = (level: string, count: number) => ramped(count) + `input image: texture;
+const code = (level: string) => ramped + `input image: texture;
 fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return c.a * ink(ramp(${level}, 0.0));
 }`;
+const colored = "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))";
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 }, needle = 18;
 
 const shaded = (values: readonly (Color | null | undefined)[], names: readonly string[], stops: Table<number>) => ramp(values, names, stops, { ends: true });
@@ -35,16 +36,17 @@ export default node({
     placeColor: output(color(), "The color at the place.", { label: "Color" }),
   },
   types: {} as { data: { slide: { readonly i: number } } },
-  execute(context) {
-    const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
+  execute({ image, place, color, stops }) {
+    foreseePass(() => tonesOf(colored).map(code));
+    const colors = Object.values(color), shade = shaded(colors, Object.keys(color), stops);
     if (!shade) return null;
-    const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(inputs.color) ? [r, g, b, a] : [r, g, b];
-    return { placeColor: place === null ? null : picked, image: image ? pass(code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length), { image, ...inked(shade.colors, shade.stops) }).image : null };
+    const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(colors) ? [r, g, b, a] : [r, g, b];
+    return { placeColor: place === null ? null : picked, image: image ? pass(code(toneOf(image, colored)), { image, ...inked(shade.colors, shade.stops) }).image : null };
   },
   actions: {
     pick: ({ start, dx, moved }) => ({ place: moved(clamp(start.place ?? 0), dx, 1 / room.w, { min: 0, max: 1 }) }),
     slide({ start, names, data: { i }, dx, moved }) {
-      const shade = shaded(start.color, names.color, start.stops);
+      const shade = shaded(Object.values(start.color), names.color, start.stops);
       if (!dx || !shade || i >= shade.used.length) return {};
       const { used, stops } = shade, held = dx > 0 ? stops.lastIndexOf(stops[i]) : stops.indexOf(stops[i]);
       const next = moved(stops[held], dx, 1 / room.w, { min: stops[held - 1] ?? 0, max: stops[held + 1] ?? 1 });

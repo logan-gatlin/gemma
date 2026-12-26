@@ -1,10 +1,10 @@
-import { any, array, input, instruments, node, number, output, ui, withGaps, type Kind, typeOf } from "@gemma/core";
+import { any, array, input, instruments, node, number, output, ui, type Kind, typeOf } from "@gemma/core";
 import { itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { cord, cordColors, example } from "./lists.ts";
 
 const width = 212, height = 112, edge = 8, few = 6, rows = { list: 21, previous: 91 };
 
-const shifted = (list: readonly unknown[]) => list.length ? withGaps([null, ...list.slice(0, -1)]) : [];
+const shifted = (list: readonly unknown[]) => list.length ? [null, ...list.slice(0, -1)] : [];
 
 function face(list: readonly unknown[], kind: Kind, preview = false) {
   const { chipWidth, low, tray } = instruments, count = list.length, whole = count <= few;
@@ -37,7 +37,7 @@ export default node({
   </svg>`,
   inputs: { list: input(array(any()), null, "The list whose neighbors you want.") },
   outputs: () => ({ previous: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "For each item, the one before it.") }),
-  execute: ({ inputs: { list } }) => list && { previous: shifted(list) },
+  execute: ({ list }) => list && { previous: shifted(list) },
   display({ ports: { list } }) {
     const panel = list.connected ? face(list.value ?? [], itemOf(list.shape)) : face(example, number(), true);
     return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list }, { previous: rows.previous })];

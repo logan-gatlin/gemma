@@ -473,28 +473,28 @@ export class Bench {
     this.counted();
     const { desk } = this;
     if (!desk) return;
-    const { id } = this, node = desk.node(id), note = desk.notes[node.kind], spec = desk.interfaces[id], error = desk.errors[id] ?? desk.displays[id]?.error, wrong = Object.values(desk.wrong[id] ?? {})[0] ?? this.wrong;
-    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note?.got, note?.gave, note?.kept, node.given, fault, this.stale, desk.outside, this.heard]);
+    const { id } = this, node = desk.node(id), note = desk.note(id), spec = desk.interfaces[id], error = desk.errors[id] ?? desk.displays[id]?.error, wrong = Object.values(desk.wrong[id] ?? {})[0] ?? this.wrong;
+    const { verdict } = this, fault = verdict?.said || error || wrong || "", shown = JSON.stringify([note.got, note.gave, note.kept, node.given, fault, this.stale, desk.outside, this.heard]);
     if (this.shownNote !== shown) {
       this.shownNote = shown;
       const row = (name, parts) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port, said) => [el("b", null, port), " ", said];
-      const { groups = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(groups)])], gives = Object.keys(spec.outputs), nothing = note?.gave === null;
+      const { groups = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(groups)])], gives = Object.keys(spec.outputs), nothing = note.gave === null;
       const chip = port => {
         const wired = this.members(port).some(port => port in node.given), many = port in groups;
-        return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note?.got?.[port] ?? (many ? "[]" : "null")));
+        return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note.got?.[port] ?? (many ? "[]" : "null")));
       };
       const tree = el("dl", null,
         gets.length > 0 && row("Gets", gets.map(chip)),
         this.outer(desk.outside),
-        gives.length > 0 && row("Gives", gives.map((port, i) => nothing ? el("span", { class: "value", style: i > 0 ? "visibility:hidden" : undefined }, "null") : el("span", { class: "value", "data-word": port }, value(port, note?.gave?.[port] ?? "null")))),
-        /\bsaveState\b/.test(this.code) && row("Keeps", el("span", { class: "value" }, note?.kept || "null")));
+        gives.length > 0 && row("Gives", gives.map((port, i) => nothing ? el("span", { class: "value", style: i > 0 ? "visibility:hidden" : undefined }, "null") : el("span", { class: "value", "data-word": port }, value(port, note.gave?.[port] ?? "null")))),
+        note.kept && row("Keeps", el("span", { class: "value" }, note.kept)));
       if (this.toldTree && this.told.firstChild) patch(this.told.firstChild, this.toldTree, tree);
       else this.told.replaceChildren(make(tree));
       this.toldTree = tree;
       if (!this.stale && verdict) this.complain(fault, verdict.line && this.example.title, verdict.line, this.pane);
-      else if (!this.stale) this.complain(fault, error && note?.fell?.[0] && this.example.title, note?.fell?.[0], this.pane);
+      else if (!this.stale) this.complain(fault, error && note.fell?.[0] && this.example.title, note.fell?.[0], this.pane);
     }
-    const fell = verdict?.line ? { [verdict.line]: fault } : error && note?.fell?.length ? { [note.fell[0]]: error } : {};
+    const fell = verdict?.line ? { [verdict.line]: fault } : error && note.fell?.length ? { [note.fell[0]]: error } : {};
     if (!this.stale && JSON.stringify(fell) !== JSON.stringify(this.lines)) {
       this.lines = fell;
       this.written();

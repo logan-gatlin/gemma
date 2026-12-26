@@ -6,8 +6,8 @@ export default {
   accent: "#ffcf6b",
   settings: { level: setting(number(), 0.6) },
   outputs: { level: output(number(), "How far the fader is pushed.") },
-  execute({ config }) {
-    return { level: config.level };
+  execute({ level }) {
+    return { level };
   },
   actions: {
     push({ start, dx, moved }) {

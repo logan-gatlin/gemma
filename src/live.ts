@@ -1,4 +1,5 @@
-import type { Live, Picture } from "../libraries/core/index.ts";
+import type { Live } from "../libraries/core/internal.ts";
+import type { Picture } from "../libraries/core/index.ts";
 import type { Exposed } from "../libraries/graphics/develop.ts";
 import type { Line } from "./helper.ts";
 import type { Fail, Reels, Viewer } from "./types.ts";

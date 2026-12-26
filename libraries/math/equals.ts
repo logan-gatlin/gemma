@@ -37,6 +37,6 @@ export default node({
     b: input(any(), null, "The value that should match it."),
   },
   outputs: { result: output(boolean(), "Whether both are the same.") },
-  execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),
+  execute: ({ a, b }) => ({ result: equalValues(a, b) }),
   display: context => [instruments.mount(ui.fixed(width, height, lamps(context.outputs.result)), { a, b }, { result: y })],
 });

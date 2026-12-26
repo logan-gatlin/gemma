@@ -1,5 +1,5 @@
 import { any, array, choice, input, instruments, node, number, output, ui, type Numbers, setting, optional, typeOf } from "@gemma/core";
-import { lengthOf, momentOf, rangeOf, wrapped } from "@gemma/core/internal.ts";
+import { lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
 import { adjust, runSheet, type Adjust, type Plan } from "./run-sheet.ts";
 
@@ -10,7 +10,7 @@ interface Task {
   readonly elements: readonly unknown[] | null;
   readonly order?: Order;
   readonly delay: number | null;
-  readonly duration: number | null;
+  readonly each: number | null;
   readonly by: typeof measures[number];
   readonly from: Origin;
 }
@@ -37,21 +37,21 @@ const steps = {
   },
 };
 
-function schedule({ elements, order, delay, duration, by, from }: Task, editing = false): Plan | null {
-  if (elements === null || delay === null || duration === null) return null;
+function schedule({ elements, order, delay, each, by, from }: Task, editing = false): Plan | null {
+  if (elements === null || delay === null || each === null) return null;
   if (!elements.length) return { delays: [], factors: [], length: 0, total: 0 };
   const away = steps[by](elements, from, order);
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => delay * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
-  const total = last - first + duration;
+  const total = last - first + each;
   if (!Number.isFinite(total)) throw "The numbers are too large";
   const delays = starts.map(n => n - first);
-  if (!editing) return { delays, factors: [], length: duration, total };
+  if (!editing) return { delays, factors: [], length: each, total };
   const [low, high] = rangeOf(away);
   const factors = away.map(n => (from === "Edges") !== (delay < 0)
     ? high - n : n - low);
   if (delay < 0) for (let i = 0; i < factors.length; i++) factors[i] = -factors[i];
-  return { delays, factors, length: duration, total };
+  return { delays, factors, length: each, total };
 }
 
 function progressAt(elapsed: number, start: number, length: number) {
@@ -71,25 +71,25 @@ export default node({
     time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself."),
     list: input(array(any()), null, "The items to start one after another."),
     delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds."),
-    duration: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds."),
+    each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds."),
   },
   types: {} as { data: { adjust: Adjust } },
   outputs: () => ({
     progress: output(array(number(), lengthOf(typeOf("list"))), "How far each item has come, from 0 to 1."),
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
   }),
-  execute(context) {
-    const { inputs, config: { by, from }, column } = context, { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;
-    const plan = schedule({ elements: order ?? inputs.list, order, delay, duration, by, from });
+  execute(given) {
+    const { list, delay, each, by, from } = given, order = by === "Order" && column("list", "order", "number") || undefined;
+    const plan = schedule({ elements: order ?? list, order, delay, each, by, from });
     if (!plan) return null;
-    const { delays, length, total } = plan, elapsed = wrapped(momentOf(context), total + 1, inputs.time === undefined);
+    const { delays, length, total } = plan, elapsed = wrapped(momentOf(given), total + 1, given.time === undefined);
     return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
   },
   actions: { adjust },
   display(context) {
     const { ports, config: { by, from } } = context, preview = !ports.list.connected;
-    const { delay, duration } = instruments.samples(context, ["delay", "duration"]), elements = preview ? example : ports.list.value;
-    const made = instruments.attempt(() => schedule({ elements, delay, duration, by, from }, true)), [plan, fault] = made && "fault" in made ? [null, made.fault] : [made, null];
+    const { delay, each } = instruments.samples(context, ["delay", "each"]), elements = preview ? example : ports.list.value;
+    const made = instruments.attempt(() => schedule({ elements, delay, each, by, from }, true)), [plan, fault] = made && "fault" in made ? [null, made.fault] : [made, null];
     const { connected } = ports.time, elapsed = connected || plan ? wrapped(momentOf(context), plan && plan.total + 1, !connected) : null;
     const progress = preview && plan && elapsed !== null
       ? plan.delays.map(start => progressAt(elapsed, start, plan.length)) : context.outputs.progress;
@@ -101,7 +101,7 @@ export default node({
           ui.ports(ui.readout(elapsed, seconds), { input: "time" }),
           ui.ports(ui.readout(preview ? null : elements?.length, { ...window, format: "integer" }), { input: "list" }),
           ui.number("delay", window),
-          ui.number("duration", window),
+          ui.number("each", window),
         ], { gap: "joined" }),
         sheet,
       ], { gap: "tight" }),

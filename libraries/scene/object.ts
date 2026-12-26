@@ -21,9 +21,8 @@ export default node({
     material: input(optional(materialShape), null, "How its surface looks."),
   },
   outputs: { object: output(objectShape, "The object, for Render.") },
-  execute({ inputs, connected }) {
-    const { geometry: given, transform, material } = inputs;
-    if (!given || connected.some(key => inputs[key] == null)) return null;
+  execute({ geometry: given, transform, material }) {
+    if (!given || transform === null || material === null) return null;
     return { object: { geometry: kept(given), ...(transform && { placement: transform }), ...(material && { material }) } };
   },
   display({ ports }) {

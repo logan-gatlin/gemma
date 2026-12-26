@@ -1,4 +1,5 @@
 import { number, node, output, ui, type Tools, type Vector2, setting, string } from "@gemma/core";
+import { dense } from "@gemma/core/internal.ts";
 import { board, squareRule, view } from "@gemma/graphics/board.ts";
 import { isColumn } from "@gemma/graphics/pass.ts";
 import { arrived, feed, row } from "@gemma/graphics/program.ts";
@@ -16,7 +17,7 @@ const paper = { width: 264, height: 150 }, pitch = 26, columns = 10, rows = 6, c
 const spots = Array.from({ length: count }, (_, i): Vector2 => [15 + pitch * (i % columns), 10 + pitch * Math.floor(i / columns)]);
 
 function arrows(force: Pushing, square: number): Pushed {
-  const { from } = view({ ...paper, square }), reach = reachOf(program(force.push), force.numbers), all = reach === null ? spots : [...spots, middle];
+  const { from } = view({ ...paper, square }), reach = reachOf(program(force.push), dense(force.numbers)), all = reach === null ? spots : [...spots, middle];
   const position = Float32Array.from(all.flatMap(spot => [...from(spot), 0])), motions = new Float32Array(5 * all.length);
   if (reach !== null) motions[5 * count] = square;
   const made = pushed(position, motions, [force], count, 1, true), motion = isColumn(made) ? made.read() : made;
@@ -53,21 +54,20 @@ export default node({
   },
   inputs: ({ source }) => program(source).ports,
   outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
-  execute({ config: { source }, inputs }) {
-    const made = program(source);
+  execute(given) {
+    const { source } = given, made = program(source);
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, arrived(made, inputs));
-    if (!given) return null;
+    const fed = feed(made, arrived(made, given));
+    if (!fed) return null;
     return { force: {
-      push: source, numbers: given.numbers,
-      images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
-    } };
+      push: source, numbers: fed.numbers,
+      images: fed.images.map(picture => picture ? { picture } : {}), lists: fed.lists.map(numbers => ({ numbers: Array.from(numbers) })),
+    }, pushes: ({ square }, { force }) => force && arrows(force, square) };
   },
-  preview: ({ outputs: { force }, config: { square } }) => force && arrows(force, square),
-  display(context) {
-    const { config: { source, square }, preview, error } = context;
+  display(context, { pushes }) {
+    const { config: { source, square }, error } = context;
     return [
-      ui.ports(board({ ...paper, square, note: preview && !error ? null : "—" }, p => preview && drawn(p, preview, square)), { output: "force" }),
+      ui.ports(board({ ...paper, square, note: pushes && !error ? null : "—" }, p => pushes && drawn(p, pushes, square)), { output: "force" }),
       page(),
       ...program(source).inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];

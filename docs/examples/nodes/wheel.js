@@ -6,7 +6,7 @@ export default {
   accent: "#83aaff",
   settings: { radius: setting(number(), 35) },
   outputs: { way: output(number(), "How far it rolls, in centimeters.") },
-  execute: ({ config }) => ({ way: 2 * Math.PI * config.radius }),
+  execute: ({ radius }) => ({ way: 2 * Math.PI * radius }),
   actions: {
     across: ({ value }) => ({ radius: value / 2 }),
   },

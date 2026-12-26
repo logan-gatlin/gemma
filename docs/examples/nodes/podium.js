@@ -11,8 +11,8 @@ export default {
     }),
   },
   outputs: { names: output(array(string()), "All names, the first one at the front.") },
-  execute({ inputs }) {
-    return { names: inputs.place.filter(name => name != null) };
+  execute({ place }) {
+    return { names: Object.values(place).filter(name => name != null) };
   },
   display({ ports, outputs }) {
     const rows = ports.place.map(({ name, value }) =>

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 const PICTURE: &str = r#"export default {
     settings: { width: setting(number(), 1), height: setting(number(), 1), format: setting(string(), "rgba8"), bytes: setting(array(any()), []) },
     outputs: { image: texture() },
-    execute: ({ config: { width, height, format, bytes } }) =>
+    execute: ({ width, height, format, bytes }) =>
         ({ image: createTexture({ width, height, format }, bytes) }),
 }"#;
 const NOTHING: &str = "export default {
@@ -375,7 +375,7 @@ async fn shows_without_an_error(node: &str, states: Vec<(Value, Vec<(&str, Wire)
     for (i, (config, wires)) in states.into_iter().enumerate() {
         live.update(&Bench::graph(node, config, wires)).unwrap();
         live.refresh(&["n".into()]).unwrap();
-        let frame = live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
         let shown = &frame.displays["n"];
         assert_eq!(shown["error"], Value::Null, "{i}: {shown}");
         assert_eq!(live.errors(), &Default::default());
@@ -453,8 +453,8 @@ async fn mask_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_r
 async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], controls: [&str; 2]) {
     const INK: &str = r#"export default {
         settings: { torn: setting(boolean(), false) }, outputs: { image: texture() },
-        execute: ({ config }) => ({ image: createTexture({ width: 4, height: 4 }, () => {
-            if (config.torn) throw Error("torn ink");
+        execute: ({ torn }) => ({ image: createTexture({ width: 4, height: 4 }, () => {
+            if (torn) throw Error("torn ink");
             return new Uint8Array(64).fill(255);
         }) }),
     }"#;
@@ -469,7 +469,7 @@ async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], control
     for torn in [[true, false], [false, true], [true, true], [false, false]] {
         live.update(&graph(torn)).unwrap();
         live.refresh(&["n".into()]).unwrap();
-        let frame = live.prepare_preview(&["n".into()], None, false, None)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&["n".into()], None, false)(&mut presenter).unwrap();
         let card = &frame.displays["n"];
         assert_eq!(card["error"], Value::Null, "{node} {torn:?}: {card}");
         let drawn = card.to_string();

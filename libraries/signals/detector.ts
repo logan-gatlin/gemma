@@ -1,12 +1,13 @@
-import { boolean, gp, input, instruments, node, number, output, ui, type Align, type Face, type Kind } from "@gemma/core";
+import { boolean, gp, input, instruments, node, number, output, ui, type Remembered, type Align, type Kind, delta } from "@gemma/core";
+import { traceOf, traced } from "@gemma/core/internal.ts";
 
 const width = 212, height = 116, right = 198, came = 30, went = 72;
 
 type Mode = "rise" | "change";
 type Row = readonly [time: number, input: unknown, output: unknown];
-function scope(history: Face["trace"], input: unknown, output: unknown, mode: Mode) {
+function scope(last: Remembered, input: unknown, output: unknown, mode: Mode) {
   const { mint, amber, low } = instruments, left = mode === "change" ? 14 : 34;
-  const { now, span, points }: { now: number; span: number; points: readonly Row[] } = history ?? { now: 0, span: 4, points: [[0, input, output]] }, start = now - span;
+  const { now, span, points: known } = traceOf(last), points: readonly Row[] = known.length ? known : [[0, input, output]], start = now - span;
   const x = (time: number) => Math.max(left, Math.min(right, left + (time - start) / span * (right - left)));
   const shown = points.slice(Math.max(0, points.findLastIndex(([time]) => time <= start)));
   const numbers = shown.map(([, value]) => value).filter(value => typeof value === "number"), min = Math.min(0, ...numbers), max = Math.max(1, ...numbers);
@@ -48,34 +49,25 @@ function scope(history: Face["trace"], input: unknown, output: unknown, mode: Mo
   }, width);
 }
 
-interface Edges { changed(input: string): boolean; rises(input: string): boolean }
-export function detector<T>(name: string, shape: Kind<T>, fires: (edges: Edges) => boolean, description: string, icon: string, mode: Mode = "change") {
+export function detector<T>(name: string, shape: Kind<T>, fires: (now: unknown, before: unknown) => boolean, description: string, icon: string, mode: Mode = "change") {
   const rise = mode === "rise", port = rise ? "trigger" : "value";
   return node({
     name, description, icon, accent: "#ffbc73", tags: ["edge", "change", "pulse", "event"],
-    types: {} as { state: number },
-    remembers: true,
-    everyTick: true,
     inputs: {
       [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
-      duration: input(number({ min: 0, unit: "s" }), 0.1, "How long the pulse stays on, in seconds."),
+      hold: input(number({ min: 0, unit: "s" }), 0.1, "How long the pulse stays on, in seconds."),
     },
     outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
-    execute(context) {
-      const { inputs, previous, changed, tick, ticksFor, saveState, recordTrace, rest } = context;
-      let until = previous?.state ?? 0;
-      if (inputs.duration !== null && fires(context)) {
-        until = tick + Math.max(1, ticksFor(inputs.duration));
-        saveState(until);
-      }
-      const high = tick < until;
-      if (!high) rest();
-      if (!previous || changed(port) || previous.outputs.pulse !== high) recordTrace(inputs[port], high);
-      return { pulse: high };
+    execute(given, last) {
+      const { hold } = given, value = given[port], before = last[port], fired = hold !== null && before !== undefined && fires(value, before);
+      const lasts = fired || last.pulse === true, now = lasts ? performance.now() / 1000 : 0, until: number = fired ? now + Math.max(delta(), hold as number) : last.until ?? 0, pulse = lasts && now < until - 1e-9;
+      if (value !== before || pulse !== last.pulse) traced(typeof value === "object" ? null : value, pulse);
+      else traced();
+      return { pulse, until };
     },
-    display: context => [
-      instruments.mount(scope(context.trace, context.ports[port].value, context.outputs.pulse, mode), { [port]: came }, { pulse: went }),
-      ui.number("duration", { min: 0.001 }),
+    display: (context, last) => [
+      instruments.mount(scope(last, context.ports[port].value, context.outputs.pulse, mode), { [port]: came }, { pulse: went }),
+      ui.number("hold", { min: 0.001 }),
     ],
   });
 }

@@ -1,4 +1,4 @@
-import { createSound, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { createSound, input, instruments, node, number, output, sound, ui, typeOf } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
 import { seconds, viewOf } from "./timeline.ts";
 
@@ -40,8 +40,8 @@ export default node({
     feedback: input(number({ min: 0, max: most, unit: "%" }), 0.5, "How loud each repeat is next to the one before, from 0 to 1."),
   },
   outputs: { sound: output(sound(), "The sound with its repeats.") },
-  execute({ inputs: { sound, delay, feedback }, connected }) {
-    if (!connected.includes("sound") || delay === null || feedback === null) return null;
+  execute({ sound, delay, feedback }) {
+    if (!typeOf("sound") || delay === null || feedback === null) return null;
     return { sound: createSound("echo", { from: createSound("mix", { from: sound }), time: delay, feedback }) };
   },
   actions: {

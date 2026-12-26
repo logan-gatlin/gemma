@@ -24,7 +24,7 @@ export default {
   accent,
   inputs: { signal: input(number(), 4), gain: input(number(), 1) },
   outputs: { result: number() },
-  execute: ({ inputs }) => ({ result: inputs.signal * inputs.gain }),
+  execute: ({ signal, gain }) => ({ result: signal * gain }),
   actions: {
     reset: ({ shift }) => ({ gain: shift ? 0 : 1 }),
   },

@@ -1,4 +1,5 @@
-import type { Heard, Sound, SoundFile, Table } from "../libraries/core/index.ts";
+import type { Sound, Table } from "../libraries/core/index.ts";
+import type { Heard, SoundFile } from "../libraries/core/internal.ts";
 import type { Fail, Played, RanAt, Reels, Spot } from "./types.ts";
 
 type Level = number | null;
@@ -41,7 +42,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
 
   function enter(id: string, whole: boolean) {
     owner = id;
-    trail.length = 0;
+    if (trail.length) trail.length = 0;
     if (!whole) taking();
   }
   function spot(depth: number, place: string | number) {

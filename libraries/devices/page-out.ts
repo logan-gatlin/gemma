@@ -1,4 +1,5 @@
 import { array, boolean, input, node, number, string, ui, union, setting } from "@gemma/core";
+import { drive } from "@gemma/core/internal.ts";
 import { plate, valueOf } from "./spoken.ts";
 
 const one = union(number(), boolean(), string());
@@ -14,7 +15,7 @@ export default node({
   settings: { name: setting(string(), "value") },
   inputs: { value: input(union(one, array(union(one, array(one)))), null, "What to give to the page.") },
   outputs: {},
-  execute({ inputs: { value }, config: { name }, drive }) {
+  execute({ value, name }) {
     if (value !== null) drive(valueOf(name), value);
     return {};
   },

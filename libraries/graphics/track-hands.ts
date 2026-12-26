@@ -1,11 +1,11 @@
-import { array, createPoints, input, instruments, literal, node, number, output, points, texture, ui, union, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
+import { array, createPoints, input, instruments, node, number, output, points, texture, ui, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
+import { dense } from "@gemma/core/internal.ts";
 import { path, type Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
 import { board, gap, glass, hint, page, picture, rack, wide, type Joints } from "./tracked-card.ts";
-import { modelOf, tracked, type Tracking } from "./tracked.ts";
-import type { Progress } from "./model-card.ts";
-import type { State } from "./tracked-follow.ts";
+import { modelOf, tracked, type Followed, type Tracking } from "./tracked.ts";
+import type { Working } from "./model-card.ts";
 
 const model = modelOf({
   name: "Track Hands", what: "Finds hands with MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
@@ -20,11 +20,11 @@ const model = modelOf({
 });
 
 type Side = typeof sides[number];
-type Report = Progress | { readonly stage?: undefined; readonly sides: readonly (Side | null)[] };
 type Found = Joints | Vector2 | Path | readonly (Joints | null)[] | null;
-interface Finding extends Omit<Tracking, "report"> { readonly config: { readonly picks: readonly string[] }; report(value: Report | null): void }
+interface Finding extends Tracking { readonly picks: readonly string[] }
+interface Known { readonly sides?: readonly (Side | null)[] }
 interface Card extends Face<{ readonly picks: readonly string[] }, { readonly image: Port<Picture>; readonly count: Port<number> }> {
-  readonly outputs: { readonly [name: string]: Found; readonly hands: readonly (Joints | null)[] | null }; readonly report: Report | null;
+  readonly outputs: { readonly [name: string]: Found; readonly hands: readonly (Joints | null)[] | null };
 }
 const joint = { position: vector(3) }, sides = ["Left", "Right"] as const;
 const joints = ["wrist", "thumb base", "thumb knuckle", "thumb joint", "thumb tip",
@@ -44,13 +44,12 @@ function placed({ places }: { readonly places: readonly Vector3[] }, { width, he
   }) });
 }
 
-export async function find(context: Finding, from = model) {
-  const { inputs: { image }, config: { picks }, report } = context, seen = await tracked(context, from);
-  if (!seen || !image) return null;
-  const { width, height } = image.texture, flat = ([x, y]: Numbers): Vector2 => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image.texture));
-  report({ sides: seen.map(one => one && sideOf(one)) });
+export async function find(given: Finding, last: Followed, from = model) {
+  const { image, picks } = given, found = await tracked(given, last, from);
+  if (!found || !image) return null;
+  const { state, seen } = found, { width, height } = image.texture, flat = ([x, y]: Numbers): Vector2 => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image.texture));
   return {
-    hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : [])),
+    state, sides: seen.map(one => one && sideOf(one)), hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : [])),
     ...Object.fromEntries(picks.map(name => {
       const i = seen.findIndex(one => one && name.startsWith(sideOf(one))), one = seen[i], k = joints.indexOf(name.slice(name.indexOf(" ") + 1));
       return [name, !one ? null : k < 0 ? hands[i] : flat(one.places[k])];
@@ -58,15 +57,15 @@ export async function find(context: Finding, from = model) {
   };
 }
 
-export function card(context: Card, from = model) {
-  const { ports, outputs, report, config: { picks } } = context, image = ports.image.value, files = from.missing();
+export function card(context: Card, last: Working & Known, from = model) {
+  const { ports, outputs, config: { picks } } = context, image = ports.image.value, files = from.missing();
   const mounted = (panel: Slot) => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
   const count = ui.number("count", { min: 1, max: 20 });
   if (files.length) {
-    const [panel, key] = page(tall, context, from, files);
+    const [panel, key] = page(tall, context, last, from, files);
     return [ui.column([mounted(panel), key], { gap }), count];
   }
-  const seen = report && "sides" in report ? report.sides : [], hands = outputs.hands ?? [];
+  const seen = last.sides ?? [], hands = outputs.hands ?? [];
   const figures = hands.flatMap((list, i) => list && seen[i] ? {
     list, tag: seen[i][0], lit: joints.flatMap((name, k) => picks.includes(`${seen[i]} ${name}`) && seen.indexOf(seen[i]) === i ? k : []),
   } : []);
@@ -91,24 +90,23 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 9.4V3.6a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.8a1.2 1.2 0 0 1 2.4 0V8M10.8 8.2V4a1.2 1.2 0 0 1 2.4 0v6.4c0 3.4-1.8 5.6-4.6 5.6-2.3 0-3.3-1-4.4-2.9L2.6 10.4c-.8-1.5 1-2.6 2-1.3L6 11"/>
   </svg>`,
-  types: {} as { state: State; report: Report | null; data: { toggle: string } },
-  remembers: true,
+  types: {} as { data: { toggle: string } },
   downloads: model.parts,
   settings: {
     picks: setting(array(choice(...picks)), [], "", { check(list) { if (new Set(list).size < list.length) throw "Every joint is picked once"; } }),
   },
   inputs: { image: input(texture(), null, "The picture to look for hands in."), count: input(number({ step: 1 }), 2, "How many hands to follow at the same time.") },
   outputs: ({ picks }) => ({
-    hands: output(array(union(points(joint, "joint"), literal(null))), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
+    hands: output(array(points(joint, "joint")), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
     bones: output(path(), "The lines between the joints, ready to paint."),
     ...Object.fromEntries(picks.map(name => [name, name.endsWith(" hand")
       ? output(points(joint, "joint"), "The 21 joints of this hand.", { label: name }) : output(vector(2), "Where this joint is in the picture.", { label: name })])),
   }),
-  async execute(context) {
-    return find(context);
+  async execute(given, last) {
+    return find({ ...given, picks: dense(given.picks) }, last);
   },
   actions: {
     toggle: ({ config: { picks }, data: name }) => ({ picks: picks.includes(name) ? picks.filter(other => other !== name) : [...picks, name] }),
   },
-  display: context => card(context),
+  display: (context, last) => card(context, last),
 });

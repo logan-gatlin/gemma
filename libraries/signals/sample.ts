@@ -33,14 +33,13 @@ export default node({
   name: "Sample", accent: "#61e3c2",
   description: "Take over a value whenever Trigger turns on, and keep it",
   tags: ["store", "sample and hold", "edge", "memory", "state", "capture", "timestamp", "time"],
-  remembers: true,
   inputs: {
     value: input(union(any(), array(any())), null, "The value to take over."),
     trigger: input(boolean(), null, "Takes over the value each time this turns on."),
   },
   outputs: () => ({ stored: output(typeOf("value"), "The value taken over last.") }),
-  execute({ inputs, previous, rises }) {
-    return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };
+  execute({ value, trigger }, { trigger: before }) {
+    if (trigger && before === false) return { stored: value };
   },
   display: context => [instruments.mount(ui.fixed(width, height, printer(context)), { value: live, trigger: slip }, { stored: slip })],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

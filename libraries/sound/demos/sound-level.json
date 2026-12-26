@@ -67,7 +67,7 @@
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "beat.result" },
-      "settings": { "duration": 0.03, "count": 25 }
+      "settings": { "window": 0.03, "count": 25 }
     }
   }
 }

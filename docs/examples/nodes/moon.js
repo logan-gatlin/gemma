@@ -25,7 +25,7 @@ export default {
     phase: input(number({ span: [0, 1] }), 0.12, "0 is new moon, 0.5 is full moon, 1 is new too."),
   },
   outputs: { lit: output(number(), "The part that is lit, from 0 to 1.") },
-  execute({ inputs: { phase } }) {
+  execute({ phase }) {
     if (phase === null) return null;
     return { lit: 0.5 - 0.5 * Math.cos(2 * Math.PI * phase) };
   },

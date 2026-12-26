@@ -2,6 +2,20 @@ import { array, input, instruments, number, output, ui } from "@gemma/core";
 
 const columns = 30;
 
+function sizes(numbers) {
+  let least = Infinity, most = -Infinity;
+  for (const number of numbers) {
+    least = Math.min(least, number);
+    most = Math.max(most, number);
+  }
+  const counts = Array(columns).fill(0);
+  for (const number of numbers) {
+    const share = (number - least) / (most - least || 1);
+    counts[Math.min(columns - 1, Math.floor(share * columns))]++;
+  }
+  return counts;
+}
+
 function chart(counts) {
   return instruments.screen(90, ({ draw, note, width, height }) => {
     if (!counts) return note("—");
@@ -20,29 +34,15 @@ export default {
   accent: "#7fd8b4",
   inputs: { numbers: input(array(number()), null, "The numbers to average.") },
   outputs: { average: output(number(), "The sum divided by the count.") },
-  execute({ inputs: { numbers } }) {
-    if (!numbers?.length) return null;
+  execute({ numbers }) {
+    if (!numbers?.length) return { average: null, counts: null };
     let sum = 0;
     for (const number of numbers) sum += number;
-    return { average: sum / numbers.length };
+    return { average: sum / numbers.length, counts: () => sizes(numbers) };
   },
-  preview({ inputs: { numbers } }) {
-    if (!numbers?.length) return null;
-    let least = Infinity, most = -Infinity;
-    for (const number of numbers) {
-      least = Math.min(least, number);
-      most = Math.max(most, number);
-    }
-    const counts = Array(columns).fill(0);
-    for (const number of numbers) {
-      const share = (number - least) / (most - least || 1);
-      counts[Math.min(columns - 1, Math.floor(share * columns))]++;
-    }
-    return counts;
-  },
-  display({ outputs, preview }) {
+  display({ outputs }, { counts }) {
     return [
-      ui.ports(chart(preview), { input: "numbers" }),
+      ui.ports(chart(counts), { input: "numbers" }),
       ui.ports(ui.readout(outputs.average), { output: "average" }),
     ];
   },

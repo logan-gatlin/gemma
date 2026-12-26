@@ -1,5 +1,5 @@
-import { input, instruments, node, number, output, ui, type Hand, type Tools, type Vector2, type Vector4 } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import { type Gappy, input, instruments, node, number, output, ui, type Hand, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { dense } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { path, polygon } from "@gemma/graphics";
@@ -10,7 +10,7 @@ import type { Path } from "@gemma/graphics/knots.ts";
 
 interface Ruler { readonly back: Vector2; readonly front: Vector2; readonly ends: readonly [Vector2, Vector2]; beside(point: Vector2, far: number, on?: number): Vector2 }
 interface Pull extends Pick<Hand, "dx" | "dy" | "moved"> {
-  readonly start: { readonly path: Path | null; readonly depth: number | null; readonly curveSteps: number | null; readonly view: Vector2 }; readonly connected: readonly string[];
+  readonly start: { readonly path: Gappy<Path> | null; readonly depth: number | null; readonly curveSteps: number | null; readonly view: Vector2 }; readonly connected: readonly string[];
 }
 const { ceil, hypot, log, max, min } = Math;
 
@@ -52,7 +52,7 @@ function measured({ path, text }: Tools, { back, front, beside, ends }: Ruler) {
 }
 
 const pull = ({ start, connected, dx, dy, moved }: Pull, side: number) => {
-  const { depth } = start, path = connected.includes("path") ? start.path : example;
+  const { depth } = start, path = connected.includes("path") ? dense(start.path) : example;
   const box = path && sections(path, shown(start.curveSteps)).box, axis = box && depth !== null && along(lookAt(start.view, box, reachOf(box, depth)));
   return axis ? { depth: moved(depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
 };
@@ -72,9 +72,10 @@ export default node({
     curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
   },
   outputs: { mesh: output(Surface, "The finished mesh.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { path, depth, curveSteps } = inputs, { contours } = path;
+  execute({ path: given, depth, curveSteps }) {
+    const path = dense(given);
+    if (!path || depth === null || curveSteps === null) return null;
+    const { contours } = path;
     if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
     return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
   },

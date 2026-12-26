@@ -139,7 +139,7 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     for hz in RATES {
         for bounce in [0., 0.3, 1.] {
-            let config = json!({"duration":0.8,"bounce":bounce});
+            let config = json!({"settle":0.8,"bounce":bounce});
             let run = track(&mut engine, "spring", hz, config, "t >= 1 ? 1 : 0", "value").await;
             let loss = -f64::ln(bounce);
             let damping = if bounce > 0. {
@@ -167,7 +167,7 @@ async fn spring_follows_the_exact_swing_at_every_rate() {
     }
     for (kind, highest) in [("vector", 1.6), ("color", 1.)] {
         let value = format!("{kind}(3) = t < 1 ? [0,0,0] : [1,1,1]");
-        let config = json!({"duration":0.5,"bounce":0.6});
+        let config = json!({"settle":0.5,"bounce":0.6});
         let run = track(&mut engine, "spring", 500, config, &value, "value").await;
         let top = run.iter().map(|out| out["result"][0].as_f64().unwrap());
         let top = top.fold(0., f64::max);
@@ -203,7 +203,7 @@ async fn history_reads_the_past_between_the_ticks() {
             &mut engine,
             "history",
             hz,
-            json!({"duration":0.7,"count":3}),
+            json!({"back":0.7,"count":3}),
             "t",
             "value",
         )
@@ -248,7 +248,7 @@ async fn accumulate_counts_the_ticks_that_a_leap_left_out() {
 
 #[tokio::test]
 async fn history_reads_the_ticks_that_a_leap_left_out() {
-    let config = json!({"duration":1,"count":3});
+    let config = json!({"back":1,"count":3});
     let found = after_a_leap("history", "value", "performance.now() / 1000", config).await;
     for (i, expected) in [1., 1.5, 2.].into_iter().enumerate() {
         near(&found["history"][i], expected, "history");

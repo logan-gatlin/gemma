@@ -27,8 +27,8 @@ const away: Model = { ...here, missing: () => [{ file: "hands", size: 123210416 
 
 export default {
   ...node,
-  async execute(context: Parameters<typeof find>[0]) {
-    return find(context, here);
+  async execute(given: Parameters<typeof find>[0], last: Parameters<typeof find>[1]) {
+    return find(given, last, here);
   },
-  display: (context: Parameters<typeof card>[0]) => card(context, context.ports.image.connected ? here : away),
+  display: (context: Parameters<typeof card>[0], last: Parameters<typeof card>[1]) => card(context, last, context.ports.image.connected ? here : away),
 };

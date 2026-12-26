@@ -11,7 +11,7 @@ export default {
     planet: output(transform(3), "Where the planet is."),
     moon: output(transform(3), "Where the moon is."),
   },
-  execute({ inputs: { day } }) {
+  execute({ day }) {
     if (day === null) return null;
     const around = from({ rotation: [0, day, 0] });
     const planet = join(around, from({ position: [300, 0, 0], scale: 0.4 }));

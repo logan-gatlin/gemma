@@ -8,8 +8,8 @@ export default {
   accent: "#ffb45f",
   settings: { key: setting(number(), 69) },
   outputs: { pitch: output(number(), "How often the string swings in a second.") },
-  execute({ config }) {
-    return { pitch: 440 * 2 ** ((config.key - 69) / 12) };
+  execute({ key }) {
+    return { pitch: 440 * 2 ** ((key - 69) / 12) };
   },
   actions: {
     press: ({ x, y }) => ({ key: instruments.keyAt(x, y, width) }),

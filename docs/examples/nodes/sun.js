@@ -41,9 +41,9 @@ export default {
     color: input(color(), [1, 0.62, 0.2], "The color of the rays and the rim."),
   },
   outputs: { drawing: output(drawing(), "The sun, painted.") },
-  execute({ inputs }) {
-    if (Object.values(inputs).includes(null)) return null;
-    return { drawing: sun(inputs.size, Math.max(0, Math.round(inputs.rays)), inputs.color) };
+  execute(given) {
+    if (Object.values(given).includes(null)) return null;
+    return { drawing: sun(given.size, Math.max(0, Math.round(given.rays)), given.color) };
   },
   display(context) {
     const { drawing } = context.outputs;

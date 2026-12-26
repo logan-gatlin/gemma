@@ -54,7 +54,7 @@ export default node({
     resonance: input(number({ min: least, max: most, step: 0.1 }), 0.7, "How strongly the pitches around Frequency stand out."),
   },
   outputs: { sound: output(sound(), "The filtered sound.") },
-  execute({ inputs: { sound, frequency, resonance }, config: { pass } }) {
+  execute({ sound, frequency, resonance, pass }) {
     if (sound === null || frequency === null || resonance === null) return null;
     return { sound: createSound("filter", { pass: pass.toLowerCase() as Lowercase<Pass>, from: sound, frequency, resonance }) };
   },

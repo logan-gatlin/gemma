@@ -1,5 +1,5 @@
 import { gp, input, instruments, node, number, output, string, ui, typeOf, address } from "@gemma/core";
-import { fileFault } from "@gemma/core/internal.ts";
+import { again, againIn, exporting, fileFault, report, warn, watchFile } from "@gemma/core/internal.ts";
 import type { Answer, Loader, Request } from "./loader.ts";
 import { heightOf, linesOf, print, sheet, width } from "./page.ts";
 import { holdsKey, isAddress, shortAddress } from "./texts.ts";
@@ -43,13 +43,12 @@ export default node({
     file: input(address("text/*"), "", "The path of a file or a web address."),
     ...(typeOf("file") || isAddress(String(file).trim())) && { every: input(number({ min: 1, unit: "s" }), 600, "How long until a web address is asked again, in seconds.") },
   }),
-  types: {} as { report: Omit<Answer, "text" | "next" | "trouble"> & { readonly trouble: string | null } },
   outputs: { text: output(string(), "The whole text found there.") },
   restart: ["file"],
-  async execute({ inputs: { file, every }, again, exporting, watchFile, againIn, report, warn }) {
+  async execute({ file, every }) {
     if (!file?.trim()) return null;
     const path = file.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
-    const { text, next, trouble, ...rest } = await ask({ source, every: every ?? null, again, exporting });
+    const { text, next, trouble, ...rest } = await ask({ source, every: every ?? null, again: again(), exporting: exporting() });
     if (next !== null) againIn(next);
     const state = { ...rest, trouble: trouble && (!web ? fileFault(trouble, path) : typeof trouble === "string" ? trouble : trouble.message) };
     report(state);
@@ -57,10 +56,10 @@ export default node({
     if (state.trouble && state.at !== null) warn(`The text of ${web ? shortAddress(path) : path} is from ${clock(state.at, state.now)}. ${state.trouble}`);
     return { text };
   },
-  display(context) {
-    const { ports, busy, report, outputs, error } = context, { mint, amber, red, low } = instruments;
+  display(context, { at = null, since = null, now = 0, trouble = context.error }: Partial<Omit<Answer, "text" | "next" | "trouble">> & { readonly trouble?: string | null }) {
+    const { ports, busy, outputs } = context, { mint, amber, red, low } = instruments;
     const file = (instruments.sample(context, "file") ?? "").trim(), text = outputs.text, web = isAddress(file), typed = !ports.file.connected;
-    const { at = null, since = null, now = 0, trouble = error } = report ?? {}, failed = !!file && !busy && !!trouble;
+    const failed = !!file && !busy && !!trouble;
     const old = failed && text !== null, lines = text === null ? [] : linesOf(text, { rows: old ? rows - 1 : rows, inks: line => Array<string>(line.length).fill(mint) });
     const paper = instruments.face(width, height, p => {
       const middle = glass + 3 + (height - glass - 3) / 2, time = !file ? "" : old ? at && "from " + clock(at, now) : failed ? since && "since " + clock(since, now) : text !== null && at ? clock(at, now) : "";

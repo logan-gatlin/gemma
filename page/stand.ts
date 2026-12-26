@@ -1,28 +1,33 @@
 import type nodes from "../src/nodes.ts";
 import type lists from "../src/lists.ts";
 import type pictures from "../src/pictures.ts";
-import type { Dispatch, Given, Makes, Probe, Registering, Reply, Sharing, Sheet, Spawned, Telling, Watch } from "../src/types.ts";
-import { Atoms, channel, deserialize, placed, serialize } from "./shims.ts";
+import type { Dispatch, Given, Makes, Probe, Registering, Reply, Sharing, Spawned, Telling, Watch } from "../src/types.ts";
+import { Atoms, bytesIn, channel as common, deserialize, placed, serialize, type Joined } from "./shims.ts";
 
-interface Leaf { readonly file: { readonly bytes: Uint8Array }; readonly at: number; readonly size: number }
 export interface Parts extends Omit<Makes, "pictures"> { readonly nodes: typeof nodes; readonly lists: typeof lists; readonly pictures: typeof pictures }
 export interface Bench { ask(...request: Parameters<Dispatch>): ReturnType<Dispatch>; close(): void }
-interface Surroundings extends Pick<Given, "core" | "clocks" | "toolkit" | "toolkitText" | "graphics" | "programs" | "office" | "denied" | "defaultHz" | "recording">, Partial<Pick<Given, "resolve" | "weaver">> {
-  readonly parts: readonly (keyof Makes)[]; readonly telling: Telling;
+interface Surroundings extends Pick<Given, "core" | "clocks" | "toolkit" | "toolkitText" | "graphics" | "denied" | "defaultHz" | "recording">, Partial<Pick<Given, "office" | "programs" | "resolve" | "weaver">> {
+  readonly parts: readonly (keyof Makes)[]; readonly telling: Telling; readonly channel?: Joined["channel"];
   load<K extends keyof Parts>(name: K): Parts[K]; wall(): number; another(requests: readonly Registering[]): Bench;
 }
 
-export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolkitText, graphics, programs, office, resolve = path => path, denied, defaultHz, another, recording, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
+function unavailable(): never {
+  throw Object.assign(new Error("A web page can't use the programs of a computer."), { alone: true });
+}
+
+export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolkitText, graphics, programs = { live: "live", film: "film", save: "save" }, office = unavailable, resolve = path => path, denied, defaultHz, another, recording, channel = common, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
   const threads: Bench[] = [], leaves: Uint8Array[] = [], limited = !!toolkitText;
   const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, rested: 0, awaited: null, waits: null, rests() {}, hear() {}, starving: () => () => 0, beat() {}, again() {} };
   const probe: Probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
-  const sheet = { put: (block: ArrayBufferView) => block, take: placed, give() {} } as object as Sheet;
-  const sharing = {
-    open: () => 0, lend: () => ({}), drop() {}, makeSheet: () => sheet,
-    page: (size: number) => ({ file: { bytes: new Uint8Array(size) }, get path() { return leaves.push(this.file.bytes) - 1; } }),
-    read: ({ file, at, size }: Omit<Leaf, "file"> & Partial<Leaf>) => file ? file.bytes.slice(at, at + size) : null,
-    write: ({ file, at, size }: Leaf, { buffer, byteOffset }: ArrayBufferView) => file.bytes.set(new Uint8Array(buffer, byteOffset, size), at),
-  } as object as Sharing;
+  const sharing: Sharing = {
+    lend: () => ({ ...placed(0), path: "" }), drop() {},
+    page(size) {
+      const { file } = placed(size);
+      return { file, path: String(leaves.push(bytesIn(file)) - 1) };
+    },
+    read: ({ file, at, size }) => at + size > bytesIn(file).length ? null : bytesIn(file).slice(at, at + size),
+    write: ({ file, at, size }, { buffer, byteOffset }) => bytesIn(file).set(new Uint8Array(buffer, byteOffset, size), at),
+  };
   function spawn(requests: readonly Registering[]): Spawned {
     const [port, own] = channel(), flag = new Int32Array(1);
     const said = (message: Reply) => {
@@ -49,8 +54,8 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
   }
   const dispatch = load("nodes")({
     make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) } as Makes,
-    core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet, graphics, ...telling,
-    resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, mute: true, programs, office, spawn, recording,
+    core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet: { take: placed, give() {} }, graphics, ...telling,
+    resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, mute: true, programs, office, calm: true, sure: true, spawn, recording,
   });
   function ask(...request: Parameters<Dispatch>) {
     try { return dispatch(...request); } finally {

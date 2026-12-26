@@ -1,4 +1,5 @@
 import { createSound, gp, instruments, node, output, sound, ui, type Tools, setting, string } from "@gemma/core";
+import { listen } from "@gemma/core/internal.ts";
 import { measure, meter, width } from "./meter.ts";
 
 const height = 124, middle = height / 2;
@@ -30,16 +31,13 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="6.4" y="1.8" width="5.2" height="8.6" rx="2.6"/><path d="M3.6 8.4a5.4 5.4 0 0 0 10.8 0M9 13.8v2.6M6.4 16.4h5.2"/>
   </svg>`,
-  types: {} as { report: readonly number[] },
   settings: { device: setting(string(), "") },
   outputs: { sound: output(sound(), "The live sound of the input.") },
-  execute({ config: { device }, listen, report }) {
+  execute({ device }) {
     const heard = createSound("input", { device });
-    report(measure(listen(heard)));
-    return { sound: heard };
+    return { sound: heard, levels: measure(listen(heard)) };
   },
-  display({ report, config: { device } }) {
-    const levels = report ?? [0, 0, 0, 0, 0];
+  display({ config: { device } }, { levels = [0, 0, 0, 0, 0] }) {
     const panel = instruments.face(width, height, p => {
       microphone(p, levels[4]);
       meter(p, height, levels);

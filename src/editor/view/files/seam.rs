@@ -380,10 +380,11 @@ impl Editor {
                     Start::at(folder, name)
                 };
                 self.browse_files(wish, start, window, cx);
-                let plan =
-                    || plan().map(|parcel| Goods::Program(Arc::new(parcel), Default::default()));
+                let plan = |_: &_| {
+                    plan().map(|parcel| Goods::Program(Arc::new(parcel), Default::default()))
+                };
                 self.browser
-                    .update(cx, |browser, cx| browser.weigh(plan, None, cx));
+                    .update(cx, |browser, cx| browser.weigh(plan, cx));
             }
             Errand::File
             | Errand::Folder
@@ -952,7 +953,7 @@ mod tests {
             std::fs::create_dir_all(root.join("nodes")).unwrap();
             let node = r#"export default {
                 settings: { view: setting(array(number()), [0, 0]) }, outputs: { x: number() },
-                execute: ({ config }) => ({ x: config.view[0] }),
+                execute: ({ view }) => ({ x: view[0] }),
             }"#;
             for name in ["orbit", "spare"] {
                 std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();

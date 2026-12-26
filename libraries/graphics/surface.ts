@@ -1,6 +1,6 @@
 import type { Numbers, Picture, Table, Vector2 } from "@gemma/core";
 import { fold } from "./blur.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const { ceil, exp, floor, log2, max, min, round, sqrt } = Math;
 const near = 2.5;
@@ -139,6 +139,7 @@ function tapsOf(spread: number) {
 }
 
 export function surface(image: Picture, radius: number, edge: number) {
+  foreseePass(() => [toned, direct, sort, shrink, soften, finish]);
   if (!(radius > 0) || !(edge > 0)) return image;
   const { width, height } = image.texture, tones = pass(toned, { image }).image;
   if (radius <= near) return pass(direct, { image, tones, radius, edge: 2.5 * edge }).image;

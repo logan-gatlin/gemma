@@ -135,7 +135,6 @@ impl Bun {
         visible: &[String],
         inspect: Option<&Connection>,
         layout: bool,
-        playhead: Option<Duration>,
         whole: bool,
         asks: Asks,
     ) -> Result<Snapshot, String> {
@@ -175,7 +174,6 @@ impl Bun {
             } else {
                 self.samples.flowing.clone()
             },
-            playhead: playhead.map(|t| t.as_secs_f64()),
             later,
             rows,
             report,
@@ -192,7 +190,6 @@ pub(crate) struct Snapshot {
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
     flowing: Arc<HashSet<Endpoint>>,
-    playhead: Option<f64>,
     later: HashSet<String>,
     rows: Vec<(String, Arc<Row>)>,
     report: Report,
@@ -240,7 +237,6 @@ impl Snapshot {
                     resets: self.resets,
                     setup: self.setup.clone(),
                     plan: self.plan.clone(),
-                    playhead: self.playhead,
                     tick: self.report.tick.clone(),
                 })),
                 rows: self.rows.iter().cloned().collect(),
@@ -282,7 +278,6 @@ struct Origin {
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
-    playhead: Option<f64>,
     tick: Box<RawValue>,
 }
 
@@ -319,7 +314,6 @@ impl Basis {
             setup: origin.setup.clone(),
             plan: origin.plan.clone(),
             flowing: Arc::default(),
-            playhead: origin.playhead,
             later: HashSet::new(),
             rows: self.rows.into_iter().collect(),
             report: Report {
@@ -357,7 +351,6 @@ struct Paint<'a> {
     fresh: bool,
     whole: bool,
     tick: &'a RawValue,
-    playhead: Option<f64>,
     motion: bool,
     #[serde(skip_serializing_if = "Value::is_null")]
     windows: &'a Value,
@@ -366,6 +359,7 @@ struct Paint<'a> {
     popup: &'a Value,
     faces: &'a Value,
     visible: Vec<&'a str>,
+    later: Vec<&'a str>,
     rows: Vec<PaintedRow<'a>>,
     media: Vec<(u64, &'a RawValue, Option<usize>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -542,6 +536,8 @@ impl Presenter {
             .collect();
         let waits = |id: &str| snapshot.later.contains(id) && shown.displays.contains_key(id);
         let now = snapshot.rows.iter().filter(|(id, _)| !waits(id));
+        let later = snapshot.rows.iter().map(|(id, _)| id.as_str());
+        let later = later.filter(|id| waits(id)).collect();
         let changes =
             |(id, row): &&(String, _)| shown.rows.get(id).is_none_or(|old| !Arc::ptr_eq(old, row));
         let changed: Vec<_> = now.clone().filter(changes).collect();
@@ -567,13 +563,13 @@ impl Presenter {
             fresh,
             whole,
             tick: &report.tick,
-            playhead: snapshot.playhead,
             motion: self.motion,
             windows: &self.windows,
             held: &self.held,
             popup: &self.popup,
             faces: &self.faces,
             visible: now.map(|(id, _)| id.as_str()).collect(),
+            later,
             rows: changed
                 .iter()
                 .map(|(id, row)| {

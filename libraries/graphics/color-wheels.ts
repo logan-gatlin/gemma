@@ -1,6 +1,6 @@
 import { color, gp, input, instruments, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
 import { filled, keysOf } from "@gemma/core/internal.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const code = `input image: texture;
 input shadows: vec3f;
@@ -50,10 +50,10 @@ export default node({
     highlightsLevel: brighter("bright"),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, ...given } = inputs;
-    return pass(code, { image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
+  execute(given) {
+    foreseePass(() => [code]);
+    if (!filled(given)) return null;
+    return pass(code, { image: given.image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
   },
   actions: {
     turn(event) {

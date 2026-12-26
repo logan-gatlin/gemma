@@ -1,4 +1,5 @@
 import { any, array, boolean, input, node, number, output, string, ui, union, setting, optional } from "@gemma/core";
+import { arrived, drive } from "@gemma/core/internal.ts";
 import { chosen, plate, towards } from "./learn.ts";
 import { words } from "./osc-message.ts";
 
@@ -32,10 +33,10 @@ export default node({
     };
   },
   inFilm: ({ config }) => !config.device,
-  execute({ inputs: { value = null, speed }, config: { device }, arrived, drive }) {
+  execute({ value = null, speed, device }) {
     const to = line(speed);
     if (device && to && value !== null) drive(towards(to, device), spelled(value).replace(/[\r\n]+/g, " "));
-    return arrived ?? { value: null };
+    return arrived() ?? { value: null };
   },
   display({ config, outputs, ports }) {
     const value = outputs.value ?? null, sent = ports.value.value ?? null;

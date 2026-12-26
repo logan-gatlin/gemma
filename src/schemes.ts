@@ -117,7 +117,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick
     return { address: address as string, name, host, from, label: `${name} from ${from}`, path: join(cacheFolder("downloads"), digest(address as string), name) };
   }
 
-  const answerTo = (address: string) => keptAt(JSON.stringify([resolve("."), address])).name;
+  const answerTo = (address: string) => keptAt(JSON.stringify([resolve("."), address]));
 
   return { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
 };

@@ -9,22 +9,39 @@ canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; }
 slot, canvas, img, ::slotted(img) { object-fit: inherit; object-position: inherit; }
 canvas { position: absolute; inset: 0; }
 canvas:not(.live), canvas.live ~ slot { visibility: hidden; }`);
-const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)"), none = "This browser has no WebGPU, so this scene is a still picture.";
+const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)"), none = "This browser can't draw in the background, so this scene is a still picture.";
 const valued = (name: string) => `Page value ${name}`;
-let worker: Worker | undefined, count = 0, ending: ReturnType<typeof setTimeout> | undefined, hand: { readonly x: number; readonly y: number; readonly on: GemmaScene | null } | undefined;
+let worker: Worker | undefined, ready = false, count = 0, ending: ReturnType<typeof setTimeout> | undefined, hand: { readonly x: number; readonly y: number; readonly on: GemmaScene | null } | undefined;
 
+function broken(why: string) {
+  worker?.terminate();
+  worker = undefined;
+  for (const scene of [...scenes.values()]) scene.hear([0, "fault", `The engine could not be started, so this scene is a still picture. ${why}`.trim()]);
+}
+function begun() {
+  ready = false;
+  try {
+    const own = new Worker(engine, { type: "module" }), fails = (why = "") => { if (worker === own && !ready) broken(why); };
+    own.onmessage = ({ data }: MessageEvent<Said>) => {
+      ready = true;
+      scenes.get(data[0])?.hear(data);
+    };
+    own.onerror = ({ message }) => fails(message);
+    own.onmessageerror = () => fails();
+    return own;
+  } catch (error) {
+    setTimeout(() => broken(String(error)));
+  }
+}
 function tell(message: Order, moved: Transferable[] = []) {
   clearTimeout(ending);
-  if (!worker) {
-    worker = new Worker(engine, { type: "module" });
-    worker.onmessage = ({ data }: MessageEvent<Said>) => scenes.get(data[0])?.hear(data);
-  }
-  worker.postMessage(message, moved);
+  if (message[0] === "open") worker ??= begun();
+  worker?.postMessage(message, moved);
 }
 
 const place: Watch = (_, { left, top, width, height }, size) => {
   const real = devicePixelRatio, { clientWidth: wide } = document.documentElement;
-  return [...size, real * (left + width / 2 - wide / 2), real * (innerHeight / 2 - top - height / 2), real * wide, real * innerHeight];
+  return [...size, real * (left + width / 2 - wide / 2), real * (innerHeight / 2 - top - height / 2), real * wide, real * innerHeight, real];
 };
 
 function scrolled(scene: HTMLElement, own: DOMRect) {
@@ -92,6 +109,7 @@ class GemmaScene extends HTMLElement {
   readonly #within = new Set<number>();
   readonly #given = new Map<string, readonly unknown[]>();
   readonly #taken = new Map<string, unknown>();
+  readonly #asked: ((state: State | null) => void)[] = [];
   live = false;
   failed: string | null = null;
 
@@ -103,13 +121,15 @@ class GemmaScene extends HTMLElement {
     this.#root.append(slot);
   }
 
+  get #why(): State | null { return this.failed === null ? null : { failed: this.failed }; }
+
   get #src() { return this.getAttribute("src") ?? ""; }
 
   connectedCallback() {
     for (const part of [document.documentElement, document.body]) styled.observe(part, { attributes: true });
     laid.observe(document.body);
     this.#still.src = this.#src.replace(/\.json$/, ".svg");
-    if (!navigator.gpu) {
+    if (!HTMLCanvasElement.prototype.transferControlToOffscreen) {
       if (!this.failed) setTimeout(() => this.#fail(none));
       this.failed = none;
       return;
@@ -138,6 +158,7 @@ class GemmaScene extends HTMLElement {
     watching.delete(this);
     scenes.delete(this.#id);
     this.#id = undefined;
+    for (const answer of this.#asked.splice(0)) answer(this.#why);
     if (!scenes.size) ending = setTimeout(() => {
       worker?.terminate();
       worker = undefined;
@@ -197,10 +218,10 @@ class GemmaScene extends HTMLElement {
 
   get(name: string) { return this.#taken.get(name) ?? null; }
 
-  state() {
-    if (!this.#id) return null;
+  async state() {
+    if (!this.#id) return this.#why;
     tell(["state", this.#id]);
-    return new Promise<State>(done => this.addEventListener("state", event => done((event as CustomEvent<State>).detail), { once: true }));
+    return new Promise<State | null>(done => this.#asked.push(done));
   }
 
   restart() {
@@ -210,15 +231,17 @@ class GemmaScene extends HTMLElement {
   hear([, name, given]: Said) {
     if (name === "watches") this.#watches = given;
     if (name === "value") this.#taken.set(given.name, given.value);
-    if (name === "live") {
-      this.live = true;
-      if (this.#canvas) this.#canvas.className = "live";
+    if (name === "live" || name === "dark") {
+      this.live = name === "live";
+      if (this.#canvas) this.#canvas.className = this.live ? "live" : "";
     }
     if (name === "fault") {
+      this.failed = given;
       if (this.#canvas) this.#canvas.className = "";
       this.#end();
       return this.#fail(given);
     }
+    if (name === "state") return this.#asked.shift()?.(given);
     if (name === "trouble") return console.error(`${this.#src}: ${given}`);
     this.dispatchEvent(new CustomEvent(name, { detail: given }));
   }

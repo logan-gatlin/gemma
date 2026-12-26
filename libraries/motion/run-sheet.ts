@@ -9,7 +9,7 @@ function scaleOf(total: number) {
   return { step, span: Math.max(1, Math.ceil(total / step)) * step };
 }
 
-type Setting = "delay" | "duration";
+type Setting = "delay" | "each";
 export interface Plan { readonly delays: readonly number[]; readonly factors: readonly number[]; readonly length: number; readonly total: number }
 export interface Adjust { readonly key: Setting; readonly unit: number }
 interface Sheet extends Pick<Face, "keep"> {
@@ -23,7 +23,7 @@ interface Sheet extends Pick<Face, "keep"> {
 
 export function adjust({ start, dx, moved, data: { key, unit } }: Hand & { readonly start: { readonly [K in Setting]: number | null }; readonly data: Adjust }) {
   const from = start[key];
-  return from === null ? {} : { [key]: moved(from, dx, unit, { min: key === "duration" ? 0 : undefined }) };
+  return from === null ? {} : { [key]: moved(from, dx, unit, { min: key === "each" ? 0 : undefined }) };
 }
 
 const none = { delays: [], factors: [], length: 0, total: null };
@@ -60,7 +60,7 @@ export function runSheet({ plan, fault, elapsed, progress, ports, preview, keep 
       if (pitch >= 12) {
         draw.rect(start, y - bar / 2, w, bar, { radius, stroke: "#305e55", strokeWidth: 1 });
         if (factor && !ports.delay.connected && w > 18) draw.circle(start + 6, y, 2, { fill: "#254d45" });
-        if (!ports.duration.connected) {
+        if (!ports.each.connected) {
           const edge = Math.max(start + 1, end - 3);
           line(edge, y - bar / 3, edge, y + bar / 3, "#284840", 2);
           if (w > 11) line(edge - 3, y - bar / 3, edge - 3, y + bar / 3, "#284840", 1);
@@ -86,11 +86,11 @@ export function runSheet({ plan, fault, elapsed, progress, ports, preview, keep 
     const grip = (key: Setting, begin: number, end: number, slope: number) => {
       if (!slope || end <= begin) return;
       root.child(instruments.grip([(begin + end) / 2, y], !ports[key].connected && "adjust", { key, unit: unit / slope }, [end - begin, pitch])
-        .cursor(key === "duration" ? "ew-resize" : "grab"));
+        .cursor(key === "each" ? "ew-resize" : "grab"));
     };
     const cut = Math.max(start + 2, end - 10);
     grip("delay", start - 7, cut, factor);
-    grip("duration", cut, end + 8, 1);
+    grip("each", cut, end + 8, 1);
   }
   const gauge = 72, split = height - 28, middle = (top + bottom) / 2;
   const readings = face(gauge, height, p => {

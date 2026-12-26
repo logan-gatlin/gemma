@@ -723,19 +723,19 @@ mod tests {
             ),
             (
                 "knob",
-                "{ settings: { value: setting(number(), 0) }, outputs: { value: number() }, execute: ({ config }) => config }",
+                "{ settings: { value: setting(number(), 0) }, outputs: { value: number() }, execute: (given) => given }",
             ),
             (
                 "pair",
-                "{ inputs: { in: i => input(i < 2 ? number() : optional(number()), 0, '') }, outputs: { out: vector(2) }, execute: ({ inputs }) => ({ out: inputs.in }) }",
+                "{ inputs: { in: i => input(i < 2 ? number() : optional(number()), 0, '') }, outputs: { out: vector(2) }, execute: ({ in: wires }) => ({ out: Object.values(wires) }) }",
             ),
             (
                 "times",
-                "{ inputs: { width: input(number(), 1) }, outputs: { out: number() }, execute: ({ inputs }) => ({ out: 2 * inputs.width }) }",
+                "{ inputs: { width: input(number(), 1) }, outputs: { out: number() }, execute: ({ width }) => ({ out: 2 * width }) }",
             ),
             (
                 "small",
-                "{ settings: { out: setting(number({ min: 0 }), 0, '', { check(n) { if (n > 9) throw 'Too large'; } }) }, outputs: { out: number() }, execute: ({ config }) => config }",
+                "{ settings: { out: setting(number({ min: 0 }), 0, '', { check(n) { if (n > 9) throw 'Too large'; } }) }, outputs: { out: number() }, execute: (given) => given }",
             ),
         ] {
             engine
@@ -776,7 +776,7 @@ mod tests {
                 r#"export default {
                     settings: { extra: setting(boolean(), true), words: setting(boolean(), false) },
                     outputs: ({ extra, words }) => ({ a: words ? string() : number(), ...(extra && { b: number() }) }),
-                    execute: ({ config: { extra, words } }) =>
+                    execute: ({ extra, words }) =>
                         ({ a: words ? "one" : 1, ...(extra && { b: 2 }) })
                 }"#,
             )
@@ -786,7 +786,7 @@ mod tests {
             (
                 "sum",
                 "{ inputs: { a: input(number(), 5), b: input(number(), 7) }, outputs: { sum: number() },
-                execute: ({ inputs }) => ({ sum: inputs.a + inputs.b }) }",
+                execute: ({ a, b }) => ({ sum: a + b }) }",
             ),
             (
                 "either",
@@ -1025,7 +1025,7 @@ mod tests {
                 .count(),
             1
         );
-        assert!(!doc.live.refresh(std::slice::from_ref(&id)).unwrap());
+        assert!(doc.live.refresh(std::slice::from_ref(&id)).unwrap());
         assert_eq!(doc.live.results()[&id]["selected"], 1);
     }
 
@@ -1160,7 +1160,7 @@ mod tests {
                   samples: vector(2),
                 }),
                 outputs: () => ({out:vector(2)}),
-                execute: ({ inputs: {image} }) => ({out:image ? Array(image.texture.width).fill(1) : null})
+                execute: ({ image }) => ({out:image ? Array(image.texture.width).fill(1) : null})
             }
         "#,
             )

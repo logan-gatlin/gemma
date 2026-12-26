@@ -92,12 +92,13 @@ export default node({
     ends: setting(choice("Open", "Closed"), "Open"),
     square: setting(number(), null, "", { check: squareRule }),
   },
-  inputs: { points: input(array(union(vector(2, { step: 10 }), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
+  inputs: { points: input(array(vector(2, { step: 10 })), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
   outputs: { path: output(path(), "The curve.") },
   types: {} as { data: { draw: { readonly square: number }; bend: Bend } },
-  execute({ inputs: { points }, config }) {
+  execute(given) {
+    const { points } = given;
     if (!points) return null;
-    const { points: known, own } = present(points, config);
+    const { points: known, own } = present(points, given);
     return { path: draw(own, known) };
   },
   actions: {

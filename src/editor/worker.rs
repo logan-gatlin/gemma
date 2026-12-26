@@ -465,7 +465,7 @@ fn preview(
     doc: &mut Document,
     visible: &[String],
     inspect: Option<Connection>,
-    playhead: Option<Duration>,
+    layout: bool,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let (windows, held, popup) = (
         doc.windows.shown(),
@@ -473,9 +473,7 @@ fn preview(
         serde_json::json!(doc.popup),
     );
     let faces = doc.faces.clone();
-    let pending = doc
-        .live
-        .prepare_frame(visible, inspect.as_ref(), playhead.is_none(), playhead);
+    let pending = doc.live.prepare_frame(visible, inspect.as_ref(), layout);
     move |painter| {
         painter.presenter.motion = super::motion::enabled();
         painter.presenter.windows = windows;
@@ -533,7 +531,7 @@ fn layouts(
         }
         None => nodes.keys().cloned().collect(),
     };
-    preview(doc, &ids, None, None)
+    preview(doc, &ids, None, true)
 }
 
 fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
@@ -1389,8 +1387,7 @@ fn serve(
             continue;
         } else if let Job::Cards(cards) = job {
             let ids: Vec<_> = doc.live.interfaces().keys().cloned().collect();
-            let playhead = clock.presentation_time(Instant::now());
-            let frame = doc.live.prepare_frame(&ids, None, false, Some(playhead));
+            let frame = doc.live.prepare_frame(&ids, None, false);
             let finish = move |painter: &mut Painter| {
                 let _ = cards.send(frame(&mut painter.presenter).ok()?);
                 None
@@ -1456,12 +1453,11 @@ fn serve(
         } else if let Job::Frame(request) = job {
             notified = false;
             structural_layout = false;
-            let playhead = clock.presentation_time(Instant::now());
             doc.live.pick(request.picks);
             doc.live.show_in(request.rooms);
             doc.live.leave(request.later);
             doc.faces = request.faces;
-            let pending = preview(&mut doc, &request.visible, request.inspect, Some(playhead));
+            let pending = preview(&mut doc, &request.visible, request.inspect, false);
             let status = clock.status.clone();
             let finish = move |painter: &mut Painter| {
                 let frame = pending(painter).map(|previews| (previews, status));
@@ -3468,7 +3464,7 @@ mod tests {
             export default {
               settings: { word: setting(string(), "good", "", { check }) },
               outputs: { value: number() },
-              execute: ({config}) => ({ value: config.word.length }),
+              execute: ({ word }) => ({ value: word.length }),
               display: () => [ui.readout({ output: "value" })] }"#,
         )
         .unwrap();
@@ -3504,7 +3500,7 @@ mod tests {
             r#"export default {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
-              execute: ({inputs}) => ({ value: inputs.value }),
+              execute: ({ value }) => ({ value: value }),
               display: ({config}) => [ui.field(gp.text(String(config.value))),
                 ui.readout({ output: "value" })]
             }"#,
@@ -3704,7 +3700,7 @@ mod tests {
             r#"export default {
               inputs: { value: input(number(), 0) },
               outputs: { value: number() },
-              execute: ({inputs}) => ({ value: inputs.value }),
+              execute: ({ value }) => ({ value: value }),
               display: ({config}) => [ui.field(gp.text(String(config.value)))]
             }"#,
         )
@@ -4035,18 +4031,15 @@ mod tests {
                 "tap",
                 r#"export default {
                     settings: { pressed: setting(boolean(), false) }, outputs: { on: boolean() },
-                    execute: ({ config }) => ({ on: config.pressed }),
+                    execute: ({ pressed }) => ({ on: pressed }),
                     display: ({ outputs }) => [ui.field(gp.text(Number(outputs.on)))],
                 }"#,
             ),
             (
                 "count",
                 r#"export default {
-                    remembers: true, everyTick: true, inputs: { on: boolean() }, outputs: { n: number() },
-                    execute({ inputs, previous, rest }) {
-                        rest();
-                        return { n: (previous?.outputs.n ?? 0) + (inputs.on && !previous?.inputs.on ? 1 : 0) };
-                    },
+                    inputs: { on: boolean() }, outputs: { n: number() },
+                    execute: ({ on }, { on: before, n = 0 }) => ({ n: n + (on && !before ? 1 : 0) }),
                     display: () => [ui.readout({ output: "n" })],
                 }"#,
             ),
@@ -4188,9 +4181,9 @@ mod tests {
             r#"
           import {writeFileSync} from "node:fs";
           export default {
-            name:"Timers", remembers:true, everyTick:true, outputs:{ticks:number()},
-            execute({previous}) {
-              const ticks = (previous?.outputs.ticks ?? 0) + 1;
+            name:"Timers", outputs:{ticks:number()},
+            execute(_, last) { performance.now();
+              const ticks = (last.ticks ?? 0) + 1;
               if (ticks === 5) writeFileSync("fifth", "");
               return {ticks};
             },
@@ -4220,8 +4213,8 @@ mod tests {
     async fn a_project_out_of_sight_stands_still_and_goes_on_from_there() {
         let (folder, paths) = Paths::fixture();
         let source = r#"export default {
-            remembers:true, everyTick:true, outputs:{ticks:number()},
-            execute:({previous}) => ({ticks:(previous?.outputs.ticks ?? 0) + 1}),
+            outputs:{ticks:number()},
+            execute:(_, last) => (performance.now(), ({ticks:(last.ticks ?? 0) + 1})),
             display: () => [ui.readout({ output: "ticks" })],
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
@@ -4419,9 +4412,9 @@ mod tests {
             r#"import { existsSync } from "node:fs";
             export default {
               settings: { depth: setting(number(), 1) }, outputs: { depth: number() },
-              async execute({ config }) {
-                while (!existsSync("done" + config.depth));
-                return { depth: config.depth };
+              async execute({ depth }) {
+                while (!existsSync("done" + depth));
+                return { depth: depth };
               },
               display: ({ busy, outputs }) => [ui.field(gp.text(busy + " " + outputs.depth))],
             }"#,
@@ -4431,7 +4424,7 @@ mod tests {
             folder.path().join("nodes/echo.js"),
             r#"export default {
               settings: { value: setting(number(), 0) }, outputs: { value: number() },
-              execute: ({ config }) => ({ value: config.value }),
+              execute: ({ value }) => ({ value: value }),
               display: () => [ui.readout({ output: "value" })],
             }"#,
         )
@@ -4483,7 +4476,7 @@ mod tests {
                 name:"Busy", outputs:{seconds:number()},
                 execute() {
                     if (existsSync("drawing") && ++ticks === 5) writeFileSync("moving", "");
-                    return {seconds:process.uptime()};
+                    return {seconds:performance.now() / 1000};
                 },
                 display({outputs}) {
                     const seconds = outputs.seconds;
@@ -4523,7 +4516,8 @@ mod tests {
         worker.receive(reply).unwrap();
         assert!(!worker.status.running);
         drain(&mut worker, &mut events, &["busy-4".into()]).await;
-        assert_eq!(reading(&worker, "busy-4"), worker.status.position);
+        let off = reading(&worker, "busy-4") - worker.status.position;
+        assert!(off.abs() < 1e-9, "{off}");
     }
 
     #[tokio::test]
@@ -5205,7 +5199,7 @@ mod tests {
             root.join("nodes/fader.js"),
             r#"export default {
                 settings: { x: setting(number(), 0), at: setting(array(number()), [0, 0, 0]) }, outputs: { x: number() },
-                execute: ({ config }) => ({ x: config.x }),
+                execute: ({ x }) => ({ x: x }),
                 actions: { move: ({ start, dx }) => ({ x: start.x + dx }), jump: ({ x }) => ({ x }) },
                 display: () => [ui.number("x"), ui.readout({ output: "x" })],
             }"#,
@@ -5352,7 +5346,7 @@ mod tests {
             root.join("nodes/gain.js"),
             r#"export default {
                 settings: { k: setting(number(), 2) }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
-                execute: ({ inputs, config }) => ({ x: inputs.x * config.k }),
+                execute: ({ x, k }) => ({ x: x * k }),
                 display: () => [ui.number("k"), ui.readout({ output: "x" })],
             }"#,
         )
@@ -5441,10 +5435,10 @@ mod tests {
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
         let source = r#"export default {
-            everyTick: true, settings: { bad: setting(boolean(), false) }, outputs: { tick: number() },
-            execute({ config, tick }) {
-                if (config.bad) throw Error("bad");
-                return { tick };
+            settings: { bad: setting(boolean(), false) }, outputs: { tick: number() },
+            execute({ bad }) {
+                if (bad) throw Error("bad");
+                return { tick: performance.now() };
             },
             display: () => [ui.readout({ output: "tick" })],
         }"#;

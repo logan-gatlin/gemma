@@ -1,5 +1,5 @@
-import { choice, gp, input, instruments, node, number, output, ui, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
-import { filled, keysOf, memo } from "@gemma/core/internal.ts";
+import { type Gappy, choice, gp, input, instruments, node, number, output, ui, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
+import { dense, filled, keysOf, memo } from "@gemma/core/internal.ts";
 import { around, blank, board, hairline, picture } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { assemble, pieces, silhouette, specimen, type Piece } from "./pieces.ts";
@@ -14,6 +14,8 @@ function split(elements: readonly Piece[], { first, count }: { readonly first: n
   const sets = Map.groupBy(elements, ({ [key]: [a, b] }) => to >= from && a <= to && b >= from);
   return { picked: sets.get(true) ?? [], rest: sets.get(false) ?? [] };
 }
+
+const there = memo((given: readonly (Gappy<Piece> | null)[]) => dense(given.filter(piece => piece !== null)));
 
 function boxes(elements: readonly Piece[]) {
   const rows = new Map<number, { bottom: number; top: number }>(), all = elements.map(({ position: [x, y], drawing, lines: [line] }) => {
@@ -64,15 +66,15 @@ export default node({
     restPieces: output(pieces(), "The other pieces, one by one."),
     restDrawing: output(drawing(), "The other pieces as one drawing."),
   },
-  execute({ inputs: { textPieces: elements, ...range }, config: { by } }) {
-    if (!elements || !filled(range)) return null;
-    const { picked, rest } = split(elements, range, by);
+  execute({ textPieces, by, ...range }) {
+    if (!textPieces || !filled(range)) return null;
+    const { picked, rest } = split(there(textPieces), range, by);
     return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
   },
   actions: {
     pick({ start, connected, from, dx, dy }) {
-      const elements = connected.includes("textPieces") ? start.textPieces : specimen();
-      if (!elements?.length) return {};
+      const elements = connected.includes("textPieces") ? there(start.textPieces ?? []) : specimen();
+      if (!elements.length) return {};
       const { places, at } = still(elements), driven = connected.includes("first");
       const spanAt = (x: number, y: number) => elements[nearest(places, at.from([x, y]))][kinds[start.by]];
       const a = spanAt(from.x, from.y), b = spanAt(from.x + dx, from.y + dy), first = driven ? floor(start.first ?? 0) : min(a[0], b[0]);
@@ -81,7 +83,7 @@ export default node({
   },
   display(context) {
     const { config: { by }, ports } = context, preview = !ports.textPieces.connected;
-    const elements = preview ? specimen() : ports.textPieces.value ?? [], range = instruments.samples(context, ["first", "count"]);
+    const elements = preview ? specimen() : there(ports.textPieces.value ?? []), range = instruments.samples(context, ["first", "count"]);
     const { places, at, outline, picture } = still(elements), known = filled(range) ? split(elements, range, by).picked : null;
     const picked = new Set(known), fixed = ports.first.connected && ports.count.connected;
     const base = (p: Tools, size: Size) => {

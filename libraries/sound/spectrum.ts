@@ -1,4 +1,5 @@
 import { array, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { listen } from "@gemma/core/internal.ts";
 import { axis, levels, scale } from "./analysis.ts";
 
 const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
@@ -23,7 +24,7 @@ export default node({
     count: input(number({ min: 1, max: most, step: 1 }), 32, "How many parts to split the pitches into."),
   },
   outputs: { levels: output(array(number()), "How loud each part is, from 0 to 1, low pitches first.") },
-  execute({ inputs: { sound, count }, listen }) {
+  execute({ sound, count }) {
     const heard = listen(sound);
     return heard && count !== null ? { levels: levels(heard, edgesOf(floor(count))) } : null;
   },

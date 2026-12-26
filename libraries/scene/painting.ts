@@ -1,18 +1,21 @@
 import type { Numbers, Picture, Size, Vector3 } from "@gemma/core";
-import { memo, vectors } from "@gemma/core/internal.ts";
+import { dense, memo, vectors } from "@gemma/core/internal.ts";
+import { corner } from "@gemma/graphics/corner.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
 import { packed } from "@gemma/graphics/program.ts";
 import { cornering } from "./corners.ts";
 import { program } from "./shades.ts";
-import { isAmbient, type Light, type Shader } from "./shapes.ts";
+import { isAmbient, standard, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { seenIn } from "./seen.ts";
-import { hazeOf } from "./sky.ts";
+import { airs, hazeOf } from "./sky.ts";
 import { arrange, lit, paintsOf, type Arranged, type Objects, type Part } from "./things.ts";
 import { depthMatrix, scaleAt, type Camera } from "./view.ts";
-import { gather, measuring, shading } from "./wgsl.ts";
+import { casting, gather, measuring, packing, shading } from "./wgsl.ts";
 import { geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
-import { originOf } from "./moved.ts";
+import { boxings, originOf } from "./moved.ts";
+import { seatings, usings } from "./on-card.ts";
 
 const { cos, max, min, PI, tan } = Math, looks = past as { last?: Objects };
 export const farthest = (2 - 2 ** -23) * 2 ** 127;
@@ -64,6 +67,7 @@ export function arrived(objects: Objects): Objects {
   });
 }
 
+export const foreseePaint = () => foresee(() => [shading(program(standard.source)), measuring, casting, corner + packing, cornering, ...airs(), ...boxings, ...seatings, ...usings]);
 export const stageOf = (part: Pick<Part, "wires" | "cut">, stage: string) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
 export function paint(camera: Camera, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
@@ -85,8 +89,10 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
       ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
     })),
     codes: codes.map(code => shading(program(code))),
-    own: shaders.map(({ source, numbers, images, lists }) =>
-      ({ numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) })),
+    own: shaders.map(shader => {
+      const { source, numbers, images, lists } = dense(shader);
+      return { numbers: packed(program(source), numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) };
+    }),
   });
   const solids = scene.parts.filter(part => !part.clear);
   const maps = (size: Size) => draw({

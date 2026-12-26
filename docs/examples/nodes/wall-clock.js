@@ -7,8 +7,8 @@ export default {
     hour: output(number(), "The hour, from 0 to 23."),
     minute: output(number(), "The minute, from 0 to 59."),
   },
-  execute({ realTime }) {
-    const now = new Date(realTime());
+  execute() {
+    const now = new Date();
     return { hour: now.getHours(), minute: now.getMinutes() };
   },
   display({ outputs }) {

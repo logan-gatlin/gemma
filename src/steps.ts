@@ -1,22 +1,20 @@
-import type { Kind, Sound, Table, Trace } from "../libraries/core/index.ts";
-import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Passing, Plan, Results, Sample, Shared, Source, Step, Timeout, Values, Wire } from "./types.ts";
+import type { Kind, Sound, Table } from "../libraries/core/index.ts";
+import type { Clock, Config, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Values, Wire } from "./types.ts";
 
-interface Contexts { new (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft): object }
-interface Runner { readonly def: Instance; readonly Context: Contexts; readonly stands?: Step["stands"] }
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
-interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; readonly force?: boolean; readonly full?: boolean }
+interface Ticking { readonly edited?: boolean; readonly ticking?: boolean }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
-    core: { any, array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared, barred,
-    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, common, valued, limited, reading, rowsOf, empties, tabled, hand,
-    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
+    core: { array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared,
+    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, common, valued, limited, Reading, Handed, Recalled, portsOf, isolated, hand, pairOf, renewed,
+    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
   let now = 0;
-  function enter(step: Step, raw: readonly unknown[] | undefined, { clock, data, display = false, cache, draft, look }: Partial<Pick<Frame, "clock" | "data" | "display" | "cache" | "draft" | "look">>) {
-    const frame: Frame = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, start: now || clocks.wall(), inner: 0, rested: watch.node?.rested ?? watch.rested };
+  function enter(step: Step, raw: readonly unknown[] | undefined, { clock, data, display = false, cache, draft, look, all }: Partial<Pick<Frame, "clock" | "data" | "display" | "cache" | "draft" | "look" | "all">>) {
+    const frame: Frame = { step, id: step.id, raw, clock, data, display, shut: display, cache, draft, look, all, start: now || clocks.wall(), inner: 0, rested: watch.node?.rested ?? watch.rested };
     watch.node = frame;
     now = 0;
     watch.beat(2 * (step.index ?? 0) + (display ? 2 : 1));
@@ -32,7 +30,6 @@ export default (api: Shared & Values & Kinds & Media) => {
   watch.again = () => {
     clocks.leave();
     watch.node = null;
-    lists.settle();
   };
 
   function each<T>(items: readonly T[], visit: (item: T) => void) {
@@ -67,7 +64,6 @@ export default (api: Shared & Values & Kinds & Media) => {
   function overtime(error: unknown, seen: Set<unknown>) {
     const frame = watch.node, timed = clocks.leave();
     watch.node = null;
-    lists.settle();
     const data = frame?.data, progress = data ?? watch.finished;
     const guilty = frame && clocks.wall() - frame.start - frame.inner - watch.starved >= 0.9 * watch.budget;
     if (!guilty && !seen.has(progress)) {
@@ -77,7 +73,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
     const step = frame && graph.live.plan.get(frame.id);
     if (!step) throw error;
-    if (frame.look) return keepLook(step, frame, stopped(step, "preview"));
+    if (frame.look) return keepLook(step, frame, stopped(step, `function ${frame.look.name}`));
     const timeout = disable(step, { ...frame, timed });
     data?.expire(timeout.error);
   }
@@ -103,7 +99,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const { timeout } = step;
     if (!timeout) return false;
     timeout.raw ??= raw;
-    const same = sameValues(raw, timeout.raw), clock = timeout.timed || step.def.everyTick;
+    const same = sameValues(raw, timeout.raw), clock = !!timeout.timed;
     if (!same && old?.raw && !sameValues(raw, old.raw)) {
       if (edited && !(ticking && timeout.moving)) return false;
       if (!edited) timeout.moving = true;
@@ -112,10 +108,10 @@ export default (api: Shared & Values & Kinds & Media) => {
     return !timeout.waiting || clocks.wall() < timeout.until;
   }
 
-  function keepLook(step: Step, { start, look, draft }: Pick<Frame, "start" | "look" | "draft">, fault: string | null = null) {
-    const at = clocks.wall(), took = at - start, cost = Math.min(took, step.media.look?.took ?? 0);
-    const passing = draft?.passing;
-    step.media.look = { basis: [], made: null, ...look, fault, at, took, cost, drawn: draft?.drawn, late: !!passing, waits: !!passing?.trouble };
+  function keepLook({ media }: Step, { start, look, draft, clock }: Pick<Frame, "start" | "look" | "draft" | "clock">, fault: string | null = null, timed = false) {
+    if (!look) return;
+    const { name, basis, made = null } = look, at = clocks.wall(), took = at - start, cost = Math.min(took, media.looks?.[name]?.took ?? 0);
+    (media.looks ??= {})[name] = { basis, made, fault, at, took, cost, drawn: draft?.drawn, late: !!draft?.late || !!draft?.passing, waits: !!draft?.late, moment: timed ? clock?.tick : undefined };
   }
 
   function note(act: () => void) {
@@ -168,233 +164,196 @@ export default (api: Shared & Values & Kinds & Media) => {
     return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
   }
 
-  const RAW = Symbol("inputs"), PAST = Symbol("previous"), DRAFT = Symbol("draft");
-  interface Able { readonly [RAW]: Results; readonly [PAST]: Memory | null; readonly [DRAFT]: Draft; readonly names: Table<readonly string[]>; readonly tick: number; readonly simulationHz: number }
-  const unseen = () => {};
+  function own(name: string, flag?: "speaker" | "drives" | "saves" | "ahead" | "answers" | "background") {
+    const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
+    if (flag && !draft.runner?.def[flag]) fail(name, flag === "background" ? "only an async execute can use it" : `write ${flag} into the node to use it`);
+    return draft;
+  }
+  function brought(name: string, input: string) {
+    const { inputs, runner } = own(name);
+    runner?.media.reads.note(input);
+    return inputs?.[input];
+  }
   const namesOf = (groups: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(groups).map(([key, { members }]) => [key, [...members]])));
-  const under = (values: Results, key: string, names: Table<readonly string[]>) => Object.hasOwn(names, key) ? Object.entries(values).filter(([name]) => memberOf(key)(name)) : values[key];
-  const abilities = {
-    every: {
-      get [RAW]() { return this[DRAFT].inputs; },
-      get [PAST]() { return this[DRAFT].last; },
-      get forward() {
-        return (input: string) => {
-          if (!Object.hasOwn(this[RAW], input)) fail("forward", "unknown input " + input);
-          return this[RAW][input];
-        };
-      },
-      get column() { return (input: string, field: string, type?: string) => lists.lend(lists.columnOf(this[RAW][input], field, type)); },
-      get listen() {
-        return (value: Sound | null) => {
-          const { clock } = this[DRAFT];
-          if (!clock) fail("listen", "only execute can listen to a sound, and not in the background");
-          if (value === null) return null;
-          clocks.note();
-          return sound.listen(value, clock.tick);
-        };
-      },
-      get realTime() {
-        return () => {
-          const { clock } = this[DRAFT];
-          clocks.note();
-          return !clock ? clocks.date() : clock.date ??= clock.began == null ? clocks.date() : clock.began + clock.tick * 1000 / clock.simulationHz;
-        };
-      },
-      get openSound() { return sound.open; },
-      get openFilm() { return film.open; },
-      get openLive() { return eyes.open; },
-      get exporting() { return !!(graph.compiled || this[DRAFT].film); },
-      get report() {
-        return (value: unknown) => {
-          const draft = this[DRAFT];
-          draft.told = snapshot(value, "report", true);
-          draft.report?.(draft.told);
-        };
-      },
+  const tools: Record<string, (...given: never[]) => unknown> = {
+    all() {
+      const { all, draft } = watch.node ?? {};
+      return (all ?? (draft ? pairOf(draft) : fail("all", "only the functions of a node can use it")))();
     },
-    speaker: {
-      get play() { return (sound: unknown, device: string | null = null) => { (this[DRAFT].played ??= []).push({ sound, device }); }; },
+    plot() {
+      const draft = items.selected(watch.node?.draft);
+      if (draft && !graph.compiled) return draft.curve ??= { picks: items.picks };
     },
-    drives: {
-      get drive() {
-        return (control: string, value: unknown) => {
-          if (typeof control !== "string") fail("drive", "expected the name of a control");
-          (this[DRAFT].driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
-        };
-      },
+    forward: (input: string) => brought("forward", input),
+    column: (input: string, field: string, type?: string) => lists.lend(lists.columnOf(brought("column", input), field, type)),
+    listen(value: Sound | null) {
+      const { clock } = watch.node ?? {};
+      if (!clock || !own("listen")) fail("listen", "only execute can listen to a sound, and not in the background");
+      if (value === null) return null;
+      clocks.note();
+      return sound.listen(value, clock.tick);
     },
-    saves: {
-      get saver() { return this[DRAFT].saver; },
+    openSound: sound.open, openFilm: film.open, openLive: eyes.open,
+    exporting: () => !!(graph.compiled || own("exporting").film),
+    play(sound: unknown, device: string | null = null) { (own("play", "speaker").played ??= []).push({ sound, device }); },
+    drive(control: string, value: unknown) {
+      if (typeof control !== "string") fail("drive", "expected the name of a control");
+      (own("drive", "drives").driven ??= []).push([control, freezeTree(snapshot(value, "drive"))]);
     },
-    ahead: {
-      get recorded() { return recording(watch.node?.id); },
-      get record() { return (make: () => unknown) => { this[DRAFT].recorded = make; }; },
+    saver: () => own("saver", "saves").saver,
+    recorded: () => recording(watch.node?.id),
+    record(make: () => unknown) { own("record", "ahead").recorded = make; },
+    arrived: () => own("arrived", "answers").came ?? null,
+    signal: () => { outside().heed(); return own("signal", "background").signal; },
+    again: () => !!own("again", "background").again,
+    report(value: Results) {
+      const draft = own("report", "background");
+      draft.told = { ...draft.told, ...snapshot(value, "report", true) as Results };
+      draft.report?.(draft.told);
     },
-    answers: {
-      get arrived() { return this[DRAFT].came ?? null; },
+    watchFile(path: string) {
+      if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
+      const files = own("watchFile", "background").files ??= new Map(), file = resolve(path.trim());
+      if (!files.has(file)) files.set(file, disk.stamp(file));
+      return file;
     },
-    background: {
-      get signal() {
-        outside().heed();
-        return this[DRAFT].signal;
-      },
-      get again() { return !!this[DRAFT].again; },
-      get watchFile() {
-        return (path: string) => {
-          if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
-          const files = this[DRAFT].files ??= new Map(), file = resolve(path.trim());
-          if (!files.has(file)) files.set(file, disk.stamp(file));
-          return file;
-        };
-      },
-      get againIn() {
-        return (seconds: number) => {
-          if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
-          const draft = this[DRAFT], { film } = draft;
-          draft.due = Math.min(draft.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
-        };
-      },
-      get warn() {
-        return (text: string) => {
-          if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
-          if (graph.compiled || this[DRAFT].film) warned.push([watch.node?.id, text]);
-        };
-      },
+    againIn(seconds: number) {
+      if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
+      const draft = own("againIn", "background"), { film } = draft;
+      draft.due = Math.min(draft.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
     },
-    remembers: {
-      get changed() { return (key: string) => this[PAST] !== null && !sameValue(under(this[PAST].inputs, key, this.names), under(this[RAW], key, this.names)); },
-      get rises() { return (key: string) => this[PAST]?.inputs[key] === false && this[RAW][key] === true; },
-      get saveState() {
-        return (value: unknown) => {
-          const draft = this[DRAFT];
-          draft.state = draft.mould?.copy(value) || snapshot(value, "saveState", true);
-        };
-      },
+    warn(text: string) {
+      if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
+      if (graph.compiled || own("warn").film) warned.push([watch.node?.id, text]);
     },
-    everyTick: {
-      get tick() { return this[DRAFT].clock?.tick; },
-      get delta() { return this[DRAFT].clock?.delta; },
-      get simulationHz() { return this[DRAFT].clock?.simulationHz; },
-      get ticksFor() { return (seconds: number) => ticksFor(seconds, this.simulationHz); },
-      get rest() { return () => { this[DRAFT].rest = true; }; },
-      get recordTrace() {
-        if (this[DRAFT].quiet) return unseen;
-        const scalar = (n: unknown): Trace => Array.isArray(n) ? n.map(scalar) : typeof n === "number" && Number.isFinite(n) || typeof n === "boolean" ? n : null;
-        return (input: unknown, output: unknown) => { this[DRAFT].point = [this.tick / this.simulationHz, scalar(input), scalar(output)]; };
-      },
-    },
-  } satisfies Table<object> & ThisType<Able>;
-  type Flag = Exclude<keyof typeof abilities, "every">;
-
-  class Past {
-    readonly #raw: Memory; readonly #inputs: (values: Results) => Results; readonly #outputs: (values: Results) => Results;
-    constructor(raw: Memory, inputs: (values: Results) => Results, outputs: (values: Results) => Results) {
-      this.#raw = raw;
-      this.#inputs = inputs;
-      this.#outputs = outputs;
-      Object.freeze(this);
-    }
-    get inputs() { return this.#inputs(this.#raw.inputs); }
-    get outputs() { return this.#outputs(this.#raw.outputs); }
-    get config() { return this.#raw.config; }
-    get state() { return this.#raw.state; }
-  }
-
-  for (const members of Object.values(abilities))
-    for (const name of Object.keys(denied))
-      if (Object.hasOwn(members, name)) Object.defineProperty(members, name, { get: () => () => { throw denied[name]; } });
-
-  const write = (flag: Flag) => `write ${flag}: true into the node to get it`;
-  const wanting: Readonly<Record<Flag, string>> = {
-    remembers: write("remembers"), everyTick: write("everyTick"), speaker: write("speaker"), drives: write("drives"), saves: write("saves"),
-    ahead: "write ahead with the name of an input into the node to get it", answers: "only a node with connect gets it", background: "only an async execute gets it",
   };
-  const lacks = new Map<string, object>();
-  function lacking(def: Instance) {
-    const flags = (Object.keys(wanting) as Flag[]).filter(flag => !def[flag]), key = flags.join();
-    let all = lacks.get(key);
-    if (!all) {
-      all = Object.create(null) as object;
-      for (const flag of flags) for (const name of [...Object.keys(abilities[flag]), ...flag === "remembers" ? ["previous"] : []])
-        Object.defineProperty(all, name, { get() { fail(name, def.background && barred[flag] || wanting[flag]); } });
-      lacks.set(key, all);
+  for (const name of Object.keys(denied)) if (Object.hasOwn(tools, name)) tools[name] = () => { throw denied[name]; };
+
+  const none: Memory = { inputs: {}, outputs: {}, state: null };
+  function handing({ def: { names }, wants, outputs, media }: Pick<Runner, "wants" | "outputs" | "media"> & { readonly def: Pick<Instance, "names"> }) {
+    const bundle = bundler(names), grouped = Object.keys(names).length > 0, bundled = new WeakMap<Results, Results>(), opened = new WeakMap<object, Results>();
+    const long = longPorts(wants), members = new Set(Object.values(names).flat()), bunches = new Set(Object.keys(names).filter(key => names[key].some(name => long.includes(name))));
+    const taken = new Map(long.filter(name => !members.has(name)).map(name => [name, wants[name]])), held = new Map([...taken].filter(([name]) => !Object.hasOwn(outputs, name)).concat(longPorts(outputs).map(name => [name, outputs[name]])));
+    let brought: Results = none.inputs, copies: Map<string, readonly [from: object, copy: unknown]> | undefined;
+    function bunch(inputs: Results, before?: Results | null) {
+      if (!grouped || inputs === none.inputs) return inputs;
+      let known = bundled.get(inputs);
+      if (!known) bundled.set(inputs, known = bundle(inputs, before));
+      return known;
     }
-    return all;
-  }
-
-  function able(base: object, { remembers, background, speaker, drives, saves, everyTick, answers, ahead }: Instance) {
-    const able: Table<unknown> = { every: true, background, speaker, drives, saves, everyTick, answers, ahead, remembers };
-    for (const [name, members] of Object.entries(abilities))
-      if (able[name]) Object.defineProperties(base, Object.getOwnPropertyDescriptors(members));
-    return base;
-  }
-
-  function opener(specs: Table<Kind>, names: Table<readonly string[]>): (values: Results) => Results {
-    const long = new Set(longPorts(specs)), groups = Object.keys(names).filter(key => !names[key].length || names[key].some(name => long.has(name)));
-    const keys = [...long.difference(new Set(Object.values(names).flat())), ...groups], kindOf = (key: string) => specs[names[key][0]] ?? any();
-    if (!keys.length) return values => values;
-    return values => lists.view(values, (value, key) => groups.includes(key) ? (value as readonly unknown[]).map(item => hand(kindOf(key), item)) : hand(specs[key], value), keys, key => !tabled(specs[key]));
-  }
-
-  function contextOf(def: Instance, config: Config, wants: Table<Kind>, gives: Table<Kind>): Contexts {
-    const { remembers, names } = def, groups = Object.keys(names), long = longPorts(wants).length > 0 || groups.length > 0 || remembers && longPorts(gives).length > 0;
-    const bundle = bundler(names), open = opener(wants, names), give = opener(gives, {}), take = (values: Results) => open(bundle(values));
-    const taught = (values: Results) => open(bundler(Object.fromEntries(groups.map(key => [key, Object.keys(values).filter(memberOf(key))])))(values));
-    function Context(this: { inputs: Results; previous?: Memory | Past | null; [DRAFT]: Draft }, inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft) {
-      this.inputs = long ? take(inputs) : inputs;
-      if (remembers) this.previous = long && previous ? new Past(previous, taught, give) : previous;
-      this[DRAFT] = draft;
-      draft.clock = clock;
-      draft.inputs = inputs;
-      draft.last = previous;
+    function open(value: object) {
+      let known = opened.get(value);
+      if (!known) opened.set(value, known = lists.view(value as Results, (item, name) => hand(wants[name], item)));
+      return known;
     }
-    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, names, connected: def.connected })), def);
-    return Context as unknown as Contexts;
-  }
-
-  function swiftOf(def: Instance, config: Config) {
-    const less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, names: def.names, connected: def.connected })), def);
-    return (clock: Clock | null, draft: Draft) => {
-      const context: Results = Object.create(base, { [DRAFT]: { value: draft } }), given: Record<string, unknown> = Object.create(less);
-      given.inputs = null;
-      if (def.remembers) given.previous = null;
-      draft.clock = clock;
-      if (watch.node) watch.node.draft = draft;
-      for (const name in base) given[name] = context[name];
-      return given;
+    const giving = (specs: ReadonlyMap<string, Kind>, other: (value: object, name: string) => unknown) => (value: object, name: string) => {
+      const spec = specs.get(name);
+      return spec ? hand(spec, value) : bunches.has(name) ? open(value) : other(value, name);
+    };
+    function echo(name: string, before: unknown, given = brought) {
+      if (!Object.hasOwn(given, name) || Object.hasOwn(outputs, name)) return;
+      const now = given[name];
+      media.reads.note(name);
+      if (now !== before && !sameValue(now, before)) clocks.echo();
+    }
+    const note = (name: string) => media.reads.note(name), given = new Handed(note, giving(taken, value => value));
+    const recalled = new Recalled(outputs, (name, last) => {
+      if (!media.remembers) media.reads.heard?.("");
+      media.remembers = true;
+      if (Object.hasOwn(brought, name)) echo(name, bunch(last.inputs)[name]);
+    }, giving(held, (value, name) => {
+      const known = copies?.get(name);
+      if (known?.[0] === value) return known[1];
+      const copy = isolated(lists.lend(value));
+      if (copy !== value) (copies ??= new Map()).set(name, [value, copy]);
+      return copy;
+    }), bunch);
+    function takes(now: Results) {
+      brought = now;
+      copies = undefined;
+    }
+    const last = (memory: Memory | null) => new Proxy(memory ?? none, recalled) as unknown as Results;
+    return {
+      echo,
+      both(inputs: Results, previous: Memory | null) {
+        const now = grouped ? bunch(inputs, previous && bunch(previous.inputs)) : inputs;
+        takes(now);
+        return [new Proxy(now, given), last(previous)] as const;
+      },
     };
   }
 
-  function standing({ remembers }: Instance): NonNullable<Step["stands"]> {
-    return (value, { inputs = {}, last, state }) => value === null && Object.values(inputs).includes(null) &&
-      (!remembers || !!last && sameValue(last.inputs, inputs) && sameValue(last.state, state));
-  }
-
-  function runNode({ def, Context, stands }: Runner, inputs: Results, outputs: Table<Kind>, clock: Clock | null, previous: Memory | null = null, draft: Draft = {}): Results | Promise<Results> {
-    let value: unknown;
+  function runNode(runner: Runner, inputs: Results, previous: Memory | null = null, draft: Draft = {}): Results | Promise<Results> {
+    const { def, hands } = runner;
     sound.begin();
+    if (!draft.outer) {
+      draft.runner = runner;
+      draft.inputs = inputs;
+    }
+    runner.media.remembers ??= false;
     if (watch.node) watch.node.draft = draft;
     if (def.saves) draft.saver = savers.here();
-    try {
-      value = def.execute(Object.freeze(new Context(inputs, clock, previous, draft)));
-    } catch (error) {
-      lists.settle();
-      throw error;
-    }
+    const both = draft.both = hands.both(inputs, previous);
+    const answer = def.execute(both[0], both[1]);
     if (def.background)
-      return (value as Promise<unknown>).then(value => endRun(def, outputs, value, draft.loose), error => {
-        lists.settle();
-        throw error;
-      });
-    draft.rest ||= !!stands?.(value, draft);
-    return endRun(def, outputs, value, draft.loose);
+      return (answer as Promise<unknown>).then(answer => endRun(runner, answer, previous, draft));
+    return endRun(runner, answer, previous, draft);
   }
 
-  const spoiled = () => fail("inputs", "a node must not change a list that it gets. Change a copy, such as [...list]");
+  function lookWith(runner: Runner, show: Show, inputs: Results, memory: Memory) {
+    const both = handing({ ...runner, media: { ...runner.media, reads: new Reading([]), remembers: true } }).both({ ...inputs }, memory);
+    return { both, make: () => snapshot(show(...both) ?? null, "display", true) };
+  }
 
-  function endRun(def: Def, outputs: Table<Kind>, value: unknown, loose: Draft["loose"]) {
-    if (!lists.settle(def)) spoiled();
-    return checkedOutputs(outputs, value, loose);
+  function endRun(runner: Runner, answer: unknown, previous: Memory | null, draft: Draft) {
+    const { media, outputs } = runner;
+    const value = checkedOutputs(outputs, answer, previous, draft.loose, media);
+    const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...answer as Results | null } : answer, previous?.state as Results | null, draft);
+    if (media.makes && previous) note(() => shorten(previous, [value, state]));
+    return value;
+  }
+
+  const CHAIN = 256, madeOver = new WeakMap<object, Memory>();
+  const functionsIn = (state: unknown) => new Set(Object.values((state ?? {}) as Results).filter(value => typeof value === "function"));
+  const spent = (name: string) => () => fail(name, "a function in last can use what its own run held, but no function from before it");
+  function shorten(previous: Memory, [outputs, state]: readonly unknown[]) {
+    const stand = functionsIn(state), needed = new Set<Memory>();
+    for (const made of stand) {
+      if (!madeOver.has(made)) madeOver.set(made, previous);
+      needed.add(madeOver.get(made) ?? previous);
+    }
+    for (const made of functionsIn(previous.state)) {
+      const memory = stand.has(made) ? undefined : madeOver.get(made);
+      if (memory && !needed.has(memory)) memory.state = Object.freeze(Object.fromEntries(Object.entries((memory.state ?? {}) as Results).map(([name, value]) => [name, typeof value === "function" ? spent(name) : value])));
+    }
+    const drawn = pictures.openIn([outputs, state]), gone = pictures.openIn([previous.outputs, previous.state]).difference(drawn);
+    let age = Math.max(0, ...gone.values().map(late => late.age));
+    if (age >= CHAIN) {
+      age = 0;
+      for (const late of gone) late.end();
+    }
+    for (const late of drawn) late.age ||= age + 1;
+  }
+
+  function remembered({ id, outputs, slots, def, media }: Runner, answer: unknown, old: Results | null = null, draft: Draft): Results | null {
+    let state: Record<string, unknown> | null = null, grows = false;
+    if (answer) for (const name in answer) {
+      if (Object.hasOwn(outputs, name)) continue;
+      const value = (answer as Results)[name];
+      if (value === undefined) continue;
+      if (Object.hasOwn(slots, name) || Object.hasOwn(def.names, name)) fail(name, "execute cannot change an input or a setting");
+      if (name === "error" && value !== null && typeof value !== "string") fail(name, "expected a sentence, or null");
+      if (typeof value === "function") media.makes = true;
+      const kept = typeof value === "function" ? value : snapshot(value, name, true), was = old?.[name];
+      if (kept === was) continue;
+      grows ||= typeof was !== "number" || typeof kept !== "number";
+      (state ??= { ...old })[name] = typeof kept === "object" && sameValue(kept, was) ? was : kept;
+      media.stores = true;
+    }
+    const now = state && !draft.outer ? Object.freeze(state) : state ?? old;
+    if (state && grows) pictures.remember(id, now, old);
+    draft.error = (now?.error ?? undefined) as string | undefined;
+    return now;
   }
 
   function localValues(raw: Results, locals: Config, wired: ReadonlySet<string>) {
@@ -405,17 +364,21 @@ export default (api: Shared & Values & Kinds & Media) => {
     return values;
   }
 
-  function resolveValues(step: Step, raw: readonly unknown[], refused?: unknown[]): Results {
-    const values: Record<string, unknown> = { ...step.fixed };
+  function resolveValues(step: Step, raw: readonly unknown[], old?: Sample, refused?: unknown[]): Results {
+    const values: Record<string, unknown> = { ...step.fixed }, before = old?.refused || !old?.raw ? undefined : old.now ?? old.raw;
     for (let i = 0; i < raw.length; i++) {
-      const [name] = step.wires[i], turn = step.turns[name];
+      const [name, from] = step.wires[i], turn = step.turns[name];
+      if (before && old?.inputs && !from.late && raw[i] === before[i] && !step.parts.has(name)) {
+        values[name] = old.inputs[name];
+        continue;
+      }
       let value = turn ? lists.turn(turn, raw[i]) : raw[i];
       if (value !== null && step.single.has(name)) value = lists.sole(value);
       value = limited(step.limits[name], value);
       values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
         : items.mend(step, name, value, refused);
     }
-    return Object.freeze(values);
+    return values;
   }
 
   let serial = 0;
@@ -430,38 +393,42 @@ export default (api: Shared & Values & Kinds & Media) => {
         continue;
       }
       const { kind, sources, actual: shapes, typed, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], ring = false, interface: spec } = entry;
-      const { config, groups, labels, words, refused, ...ports } = spec, connected = Object.freeze(Object.keys(sources)), inputs = mapRecord(spec.inputs, "inputs", common), outputs = mapRecord(spec.outputs, "outputs", common);
-      const known = definitions.get(kind) ?? fail(kind, "unknown node kind"), { slots: own, values, judge, facts: { types, def: { names } } } = declared(known, config, [...connected, ...Object.keys(inputs)], typed);
+      const { config, groups, labels, words, refused, locals: own = {}, ...ports } = spec, connected = Object.freeze(Object.keys(sources)), inputs = mapRecord(spec.inputs, "inputs", common), outputs = mapRecord(spec.outputs, "outputs", common);
+      const known = definitions.get(kind) ?? fail(kind, "unknown node kind"), { slots: declares, values, judge, facts: { types, def: { names } } } = declared(known, config, [...connected, ...Object.keys(inputs)], typed);
       const def: Instance = { ...known, names, connected };
       const bindings = Object.keys(inputs).map((name): readonly [string, Source | null] => [
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
       ]);
       freezeTree([shapes, config]);
-      const slots = mapRecord(own, "inputs", slot => ({ ...slot, kind: common(slot.kind) }));
+      const slots = mapRecord(declares, "inputs", slot => ({ ...slot, kind: common(slot.kind) }));
       const limits = Object.fromEntries(connected.map(name => [name, common(spread.filter(ports => ports.includes(name)).reduce<Kind>(kind => array(kind), slots[name].kind))]));
-      const structure = JSON.stringify([kind, sources, held, ring, ports, Object.keys(values), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
-      const reusable = old?.structure === structure && (old.timeout || def.connect ? sameValue(old.values, values) : old.media.reads.fits(values)) ? old : undefined, media = reusable?.media ?? {
-        reads: reading(values, heard), timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined,
+      const settings: Config = Object.freeze(Object.fromEntries(Object.entries(values).filter(([name]) => !Object.hasOwn(inputs, name) || spec.stray?.includes(name))));
+      const structure = JSON.stringify([kind, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
+      const alike = old?.structure === structure && old.def.execute === def.execute ? old : undefined, reusable = alike && (alike.timeout || def.connect ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
+      const members = new Set(Object.values(names).flat());
+      const media: Step["media"] = reusable?.media ?? {
+        reads: alike?.media.reads ?? new Reading([...Object.keys(settings), ...Object.keys(inputs).filter(name => !members.has(name)), ...Object.keys(names)], heard),
+        remembers: alike?.media.remembers, stores: alike?.media.stores, timed: false, last: null, looks: def.execute === old?.def.execute ? old?.media.looks : undefined,
       };
-      media.reads.follow(values);
-      const stands = def.everyTick ? standing(def) : undefined;
-      const self: Runner = { def, Context: contextOf(def, media.reads.config, inputs, outputs), stands };
-      const holds = def.background ? [] : def.remembers ? Object.keys(outputs) : held;
-      function run(values: Results, clock: Clock | null, previous: Memory | null, draft: Draft) {
-        const result = runNode(self, values, outputs, clock, previous, draft);
-        for (const port of holds) pictures.hold((result as Results)[port]);
-        if (def.remembers && draft.state) pictures.remember(id, draft.state, previous?.state ?? null);
+      const runner: Runner = { id, def, slots, wants: inputs, outputs, media, hands: handing({ def, wants: inputs, outputs, media }) };
+      const all = Object.keys(outputs);
+      function run(values: Results, previous: Memory | null, draft: Draft) {
+        const result = runNode(runner, values, previous, draft);
+        if (def.background) return result;
+        for (const port of media.remembers ? all : held) pictures.hold((result as Results)[port]);
         return result;
       }
 
-      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds.length && !def.everyTick && !def.remembers;
+      const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect;
       const signature = entry.signature ?? reusable?.signature ?? String(++serial), same = !!reusable && sameValue(reusable.config, config);
       const free = (name: string, value: unknown = null) => value === null && slots[name].free ? undefined : value, shown = ([name]: readonly [string, unknown]) => ![...spec.unused ?? [], ...spec.stray ?? []].includes(name);
-      const locals = Object.freeze(Object.fromEntries(Object.entries(spec.locals ?? {}).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
+      const locals = Object.freeze(Object.fromEntries(Object.entries(own).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
       const wired = new Set(def.connected);
+      const wires = bindings.filter((binding): binding is Wire => !!binding[1]), asked = Object.fromEntries([...Object.keys(settings), ...Object.keys(inputs)].map((name): readonly [string, string] => [name, name]).concat( Object.entries(def.names).flatMap(([key, names]) => names.map((name): readonly [string, string] => [name, key]))));
       const step: Step = {
         id, kind,
+        asked,
         held,
         late: new Set(Object.keys(sources).filter(name => sources[name].late)),
         ring,
@@ -471,14 +438,16 @@ export default (api: Shared & Values & Kinds & Media) => {
         labels: labels.inputs,
         roles: spec.roles ?? {},
         bindings,
-        wires: bindings.filter((binding): binding is Wire => !!binding[1]),
-        fixed: localValues(Object.fromEntries(bindings.filter(shown).map(([name]) => [name, wired.has(name) ? null : free(name)])), locals, wired),
+        wires,
+        asks: wires.map(([name]) => asked[name]),
+        fixed: { ...settings, ...localValues(Object.fromEntries(bindings.filter(shown).map(([name]) => [name, wired.has(name) ? null : free(name)])), locals, wired) },
         def,
-        swift: calm && spread.length === 1 &&
-          !(def.remembers && (Object.keys(groups).length || longPorts(inputs).some(name => !spread[0].includes(name)))) && swiftOf(def, media.reads.config),
-        alone: stateless ? run : undefined,
+        calm,
+        alone: calm && !held.length ? run : undefined,
+        runner,
+        settings,
         locals,
-        fields: new Set(Object.keys(spec.locals ?? {})),
+        fields: new Set(Object.keys(own)),
         wired,
         parts: new Set(spread.flat()),
         unsure: new Set(unsure),
@@ -486,7 +455,6 @@ export default (api: Shared & Values & Kinds & Media) => {
         turns: Object.assign(Object.create(null), turns),
         seen: Object.create(null),
         run,
-        stands,
         structure,
         signature,
         sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
@@ -517,18 +485,16 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   const isLate = (error: unknown) => troubleOf(error).passing === "late";
-  function excuse(draft: { passing?: Passing }, error: unknown, clock: Clock | null | undefined) {
+  function excuse(draft: Pick<Draft, "late" | "passing">, error: unknown, clock: Clock | null | undefined) {
     const { passing: passes } = troubleOf(error);
     if (passes === "late") {
-      draft.passing = { late: true, trouble: error as Fault, until: clock?.tick ?? 0 };
+      draft.late = true;
       return;
     }
     const text = trace(error);
-    if (passes) draft.passing = { error: text, until: clock ? clock.tick + clock.simulationHz / 2 : 0 };
+    if (passes) draft.passing = { error: text, until: clock ? clock.tick + clock.hz / 2 : 0 };
     return text;
   }
-
-  const TRACE_SECONDS = 4;
 
   const proven = new WeakMap<object, Proofs>();
   let latest: Proofs | undefined;
@@ -548,16 +514,28 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ proofs, weaver, lists, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, outside, clocks });
+  const items = make.items({ proofs, weaver, lists, sameValue, renewed, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, Handed, pictures, spot: sound.spot, outside, clocks, bundler, isolated, now: () => watch.moment ?? null });
+
+  function sentBy(step: Step, inputs: Results) {
+    const given = portsOf(step, inputs);
+    return step.spread.length ? items.rows(step, given) : [given];
+  }
+
+  function act(notes: (() => void)[], all?: (() => void)[]) {
+    const acts = notes.length ? notes.splice(0) : notes;
+    if (!all) return carry(acts);
+    all.push(...acts);
+    return null;
+  }
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
-    const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
+    const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
     if (step.def.connect && !step.def.answers) {
-      const sample: { -readonly [K in keyof Sample]: Sample[K] } = { raw, inputs, value: old?.value ?? emptyOutputs(step.outputs) };
+      const sample: { -readonly [K in keyof Sample]: Sample[K] } = { raw, inputs, value: old?.value ?? empty(), refused: refused.length > 0 };
       try {
         if (refused.length) throw refused[0];
         pictures.land(inputs);
-        sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
+        sample.rows = sentBy(step, inputs);
       } catch (error) {
         if (isLate(error)) throw error;
         if (strict) throw strictly(step, error);
@@ -565,86 +543,76 @@ export default (api: Shared & Values & Kinds & Media) => {
       }
       return sample;
     }
-    if (step.def.background && !strict && refused.length)
-      return { raw, inputs, value: emptyOutputs(step.outputs), error: trace(refused[0]), refused: true };
-    const last = () => {
-      const stood = old?.stood ?? (old && { inputs: old.inputs, value: old.value });
-      return { stood, value: stood ? items.carried(step, stood.value, stood.inputs, inputs) : emptyOutputs(step.outputs) };
-    };
-    if (step.def.background && !strict)
-      return { raw, inputs, ...last(), error: old?.error, job: old?.job ?? { id: step.id } };
+    const stays = () => old?.previous ? items.carried(step, old.previous.outputs, old.previous.inputs, inputs) : empty();
+    if (step.def.background && !strict) return refused.length ? { raw, inputs, value: empty(), error: trace(refused[0]), refused: true, previous: old?.previous }
+      : { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous };
     if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
-      return { raw, inputs, ...last(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous ?? null };
-    const start = probe.on ? probe.now() : 0;
-    const previous = old?.previous ?? null, spread = step.spread.length > 0;
-    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
-    function act() {
-      const acts = notes.splice(0);
-      if (!watch.acts) return carry(acts);
-      watch.acts.push(...acts);
-      return null;
-    }
-    if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force && !step.def.background);
-    const { tick } = clock;
+      return { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id, previous: old?.previous }, previous: old?.previous ?? null };
+    const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
+    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking };
+    if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
     }
-    const { media } = step, before = media.last, frame = media.last = enter(step, raw, { clock, draft });
+    const { media } = step, { reads, last: before } = media, frame = media.last = enter(step, raw, { clock, draft }), runs = !refused.length && !timeout;
+    let whole = true;
+    if (runs) reads.begin();
     if (!step.def.background) sound.enter(step.id, !!watch.acts);
-    clocks.enter(tick, clock.simulationHz);
+    clocks.enter(clock);
     try {
       if (refused.length) throw refused[0];
       if (timeout) throw new Retold(timeout.error);
-      const value = step.def.background ? wait(step, inputs, clock, draft, previous)
-        : Object.freeze(kept(step.run(inputs, clock, previous, draft) as Results, old?.value));
+      const value = step.def.background ? wait(step, inputs, clock, draft, previous) : Object.freeze(kept(step.run(inputs, previous, draft) as Results, old?.value));
       if (strict && draft.fault) throw new Retold(draft.fault);
+      if (strict && draft.error && draft.error !== old?.error) notes.push(() => { warned.push([step.id, draft.error as string]); });
       if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
-      const trouble = act();
+      const trouble = act(notes, watch.acts);
       if (trouble) throw trouble.error;
       outside().saw(step.id, draft.files);
-      let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
-      if (!strict && draft.point) {
-        const points = tracePoints ?? [];
-        const left = draft.point[0] - TRACE_SECONDS;
-        let first = Math.max(0, points.length - 511);
-        while (first + 1 < points.length && points[first + 1][0] <= left) first++;
-        tracePoints = [...points.slice(first), draft.point];
-      }
       [media.proofs, media.checked] = [frame.proofs, undefined];
       const passing = draft.passing ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
       const taken = spread && draft.inputs || inputs;
-      return {
-        raw, inputs: taken, value, error: draft.fault ?? passing?.error, passing,
-        tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
-          ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
-        previous: step.def.remembers || spread
-          ? Object.freeze({ inputs: taken, outputs: value, config: step.values, state: draft.state }) : null,
+      const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
+        raw, inputs: taken, value, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
+        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due: draft.due, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn,
+        previous: { inputs: taken, outputs: value, state: draft.state ?? null },
       };
+      if (step.def.answers) [sample.came, sample.rows] = [old?.came, sentBy(step, inputs)];
+      return sample;
     } catch (error) {
       if (strict && !isLate(error)) throw strictly(step, error);
       const timed = clocks.leave();
       if (isLate(error)) {
+        whole = false;
         media.last = before;
         if (frame.proofs && !(media.checked && frame.proofs.isSubsetOf(media.checked))) media.checked = frame.proofs;
         throw error;
       }
       if (!troubleOf(error).passing) outside().lost([]);
-      act();
+      act(notes, watch.acts);
       outside().saw(step.id, draft.files);
       const text = excuse(draft, error, clock);
-      return { raw, inputs, previous: troubleOf(error).passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
+      return { raw, inputs, tick, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn,
+        previous: troubleOf(error).passing === "gone" ? null : spread ? previous && { ...previous, outputs: empty(), state: previous.state && { ...previous.state, by: null } } : !previous && !runs ? null : { state: null, ...previous, ...runs && { inputs }, outputs: empty() } as Memory };
     } finally {
+      reads.end(whole);
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave(!!watch.acts);
+      frame.draft = undefined;
       leave(null);
     }
   }
 
+  function renew({ media }: Step, old: Sample, clock: Clock): Sample {
+    media.timed = false;
+    const value = renewed(old.value, clock) as Results;
+    return value === old.value ? old : { ...old, value, tick: clock.tick, previous: old.previous && { ...old.previous, outputs: value } };
+  }
+
   return {
-    carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
-    resolveValues, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
+    renew, carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
+    resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };

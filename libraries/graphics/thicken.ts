@@ -46,9 +46,9 @@ export default node({
     amount: input(number({ unit: "px" }), 10, "How far the edges move outward, in pixels; below 0 they move inward."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  execute({ inputs: { image, amount } }) {
+  execute({ image, amount }) {
     if (!image || amount === null) return null;
-    return { image: amount ? spread(image, amount) : image };
+    return { image: spread(image, amount) };
   },
   actions: {
     pull({ start: { image, amount }, dx, moved }) {

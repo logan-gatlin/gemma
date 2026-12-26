@@ -6,8 +6,8 @@ const models: Models = { missing: () => [], parts: () => [], module: new URL("./
 
 export const standin = <T extends object>(node: T) => ({
   ...node,
-  async execute(context: Parameters<typeof cutOut>[0]) {
-    return cutOut(context, models);
+  async execute(given: Parameters<typeof cutOut>[0]) {
+    return cutOut(given, models);
   },
-  display: (context: Parameters<typeof face>[0]) => face(context, models),
+  display: (context: Parameters<typeof face>[0], last: Parameters<typeof face>[1]) => face(context, last, models),
 });

@@ -1,12 +1,12 @@
-import { array, createMesh, mesh, number, optional, string, struct, vector, type Bounds, type Mesh, type Numbers, type Rows, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { atMost, keysOf, memo } from "@gemma/core/internal.ts";
+import { array, createMesh, mesh, number, optional, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Rows, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { dense, atMost, keysOf, memo } from "@gemma/core/internal.ts";
 import { awaited, columnOf, computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { moved, numbersOf as readOf } from "./moved.ts";
 import { around, boundsOf, meshBox } from "./surface.ts";
 import { rowOf, spanOf } from "./recipe.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
-export type Rig = ValueOf<typeof rigShape>;
+export type Rig = Gappy<ValueOf<typeof rigShape>>;
 export type Pose = ReturnType<typeof pose>;
 export type Bare = Omit<Rig, "animations">;
 export interface Rigged<R extends Bare = Bare> { readonly geometry: Mesh; readonly rig: R }
@@ -220,7 +220,7 @@ export function posed({ geometry, rig }: Rigged, { placement, weights, bones: be
   const { node, points, bones, targets } = rig;
   if (!points) return { geometry, placement: placement(node) };
   if (bones) atMost(bones.vertices, mostBones, "bones");
-  const swells = weights(node) ?? rig.weights ?? [], matrices = bones && bend(bones);
+  const swells = weights(node) ?? dense(rig.weights ?? []), matrices = bones && bend(bones);
   const body = targets ? pushed(points, targets, swells) : { position: held(points, "position"), normal: held(points, "normal") };
   const box = matrices ? boneBox(touched, { ...rig, points }, swells, matrices) ?? undefined : boundsOf(body.position);
   return {
@@ -239,7 +239,7 @@ export async function stood(still: Rigged, pose: Pose) {
 
 const steps = 24;
 export const roomOf = ({ geometry, rig }: Rigged, poses: readonly Pose[]) => around(poses.map(({ placement, weights, bones: bend }) => {
-  const { node, points, bones, targets } = rig, swells = weights(node) ?? rig.weights ?? [];
+  const { node, points, bones, targets } = rig, swells = weights(node) ?? dense(rig.weights ?? []);
   if (bones && points) return boneBox(gripped, { ...rig, points }, swells, bend(bones));
   return spanOf(targets && points ? boundsOf(pushed(points, targets, swells).position) : meshBox(geometry), rowOf(placement(node)));
 })) ?? boundsOf([]);

@@ -30,7 +30,7 @@ export default node({
   </svg>`,
   inputs,
   outputs: () => ({ result: output(kindOf(keysOf(ends), ["progress"]), "The value between the two ends.") }),
-  execute: ({ inputs }) => ({ result: remap(inputs) }),
+  execute: given => ({ result: remap(given) }),
   display(context) {
     const progress = context.ports.progress.value, result = context.outputs.result;
     return [rangePanel(context, { given: "progress", first: "toLow", last: "toHigh" }, { value: progress, result, part: result === null ? null : progress })];

@@ -17,6 +17,7 @@ import live from "./live.ts";
 import media from "./media.ts";
 import nodes from "./nodes.ts";
 import office from "./office.ts" with { type: "text" };
+import pace from "./pace.ts";
 import pages from "./pages.ts";
 import pictures from "./pictures.ts";
 import rows from "./rows.ts";
@@ -30,7 +31,7 @@ import telling from "./telling.ts";
 import toolkit from "./ui.ts";
 import values from "./values.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Sharing, Sheet, Spawned, Toolkit, Watch } from "./types.ts";
+import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Spawned, Toolkit, Watch } from "./types.ts";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -172,7 +173,7 @@ async function load(source: string, origin?: string | null): Promise<Loaded> {
   }
 }
 
-let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => string) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: Sharing, sheet: Sheet;
+let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => string) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: ReturnType<typeof makeSharing>, sheet: ReturnType<typeof sharing.makeSheet>;
 const loans: Place[] = [];
 const probe: Probe = {
   on: false,
@@ -415,7 +416,7 @@ async function handle(request: Request): Promise<Result> {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
-        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, addresses, envoy, schemes, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
+        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, addresses, envoy, schemes, film, live, saver, doors, pace, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
         core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);

@@ -14,7 +14,7 @@ export default node({
     high: input(number(), 100, "The number that gives 1."),
   },
   outputs: { progress: output(number(), "How far the number has come from Low to High, as 0 to 1.") },
-  execute({ inputs: { value, low, high } }) {
+  execute({ value, low, high }) {
     if (value === null || low === null || high === null) return null;
     const progress = low === high ? 0 : (value / 2 - low / 2) / (high / 2 - low / 2);
     if (!Number.isFinite(progress)) throw "The result is too large";

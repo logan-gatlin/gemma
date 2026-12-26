@@ -2,7 +2,7 @@ import { choice, glance, gp, input, instruments, node, number, output, texture, 
 import { filled, memo } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
 import { edgeKinds, taps, type Edges } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const push = (seen: string) => `input map: texture;
 fn draw(at: vec2f) -> vec4f {
@@ -61,7 +61,11 @@ const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, fac
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = (map: Picture) => map.texture.format === "rg32f";
 export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
-export const pushOf = memo((map: Picture) => pass(kinds[kindOf(map)].code, { map }).image);
+const pushedBy = memo((map: Picture) => pass(kinds[kindOf(map)].code, { map }).image);
+export function pushOf(map: Picture) {
+  foreseePass(() => Object.values(kinds).map(({ code }) => code));
+  return pushedBy(map);
+}
 
 type Links = Map<number, number[]>;
 const threads = new WeakMap<Picture, { readonly key: string; readonly path: string }>();
@@ -135,11 +139,12 @@ export default node({
     amount: input(union(vector(2), number()), [100, 100], "How far the pixels are pushed at most, in pixels."),
   },
   outputs: { image: output(texture(), "The pushed picture.") },
-  execute({ inputs, config: { edges } }) {
-    if (!filled(inputs)) return null;
-    const { image, map, amount } = inputs, [across, up] = reachOf(map, image.texture, both(amount));
-    if (!across && !up) return { image };
-    return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] });
+  execute(given) {
+    const { edges } = given;
+    foreseePass(() => [code(edges)]);
+    if (!filled(given)) return null;
+    const { image, map, amount } = given, [across, up] = reachOf(map, image.texture, both(amount)), push = pushOf(map);
+    return across || up ? pass(code(edges), { image, push, amount: [across, -up] }) : { image };
   },
   actions: {
     push({ start: { image, amount }, dx, dy, moved }) {

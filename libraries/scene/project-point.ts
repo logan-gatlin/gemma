@@ -141,7 +141,7 @@ export default node({
     depth: output(number(), "How far it is from the camera."),
     visible: output(boolean(), "Whether the camera sees it."),
   },
-  execute({ inputs: { camera, place, depthMap, depthMargin = 0 } }) {
+  execute({ camera, place, depthMap, depthMargin = 0 }) {
     const point = positionOf(place);
     if (camera === null || point === null) return null;
     const clear = isClear(camera, depthMap, depthMargin), { position, depth, state } = survey(camera, point, clear ? depthMap : null, depthMargin);

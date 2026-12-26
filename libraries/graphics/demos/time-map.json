@@ -5,7 +5,7 @@
     "time-map": {
       "kind": "time-map",
       "inputs": { "image": "blades.image", "map": "gradient.image" },
-      "settings": { "duration": 1.5 }
+      "settings": { "delay": 1.5 }
     },
     "blades": {
       "kind": "shader",

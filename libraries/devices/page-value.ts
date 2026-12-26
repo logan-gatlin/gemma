@@ -1,4 +1,5 @@
 import { any, input, instruments, node, number, output, ui, setting, string, union, array, typeOf } from "@gemma/core";
+import { arrived } from "@gemma/core/internal.ts";
 import { middle, plate, valueOf, width } from "./spoken.ts";
 
 export default node({
@@ -15,7 +16,7 @@ export default node({
     watch(valueOf(config.name), ([value]: readonly [unknown]) => emit({ value }));
   },
   inFilm: true,
-  execute: ({ inputs, arrived }) => ({ value: arrived?.value ?? inputs.otherwise }),
+  execute: ({ otherwise }) => ({ value: arrived()?.value ?? otherwise }),
   display({ config, ports: { otherwise }, outputs }) {
     return [
       ui.ports(plate(outputs.value, otherwise.connected ? otherwise.shape : number(), config.name, "in"), { output: "value" }),

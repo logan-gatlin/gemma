@@ -1,6 +1,7 @@
 import {
   any, array, boolean, gp, input, instruments, output, typeOf, ui, union,
 } from "@gemma/core";
+import { forward } from "@gemma/core/internal.ts";
 
 const width = 212, height = 92, post = [30, 60], long = 166;
 
@@ -29,8 +30,8 @@ export default {
     open: input(boolean({ names: ["Closed", "Open"] }), false, "Whether it goes through."),
   },
   outputs: () => ({ value: output(typeOf("value"), "The value, while it is open.") }),
-  execute({ inputs, forward }) {
-    return { value: inputs.open ? forward("value") : null };
+  execute({ open }) {
+    return { value: open ? forward("value") : null };
   },
   display({ ports }) {
     const drawing = ui.fixed(width, height, barrier(ports.open.value));

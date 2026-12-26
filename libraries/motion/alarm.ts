@@ -2,17 +2,12 @@ import { boolean, input, instruments, node, number, output, ui } from "@gemma/co
 import { countdown } from "./alarm-face.ts";
 import { keys } from "./transport.ts";
 
-interface State { readonly due: number | null; readonly rang: number | null }
-
-const idle: State = { due: null, rang: null }, swing = 0.3;
+const swing = 0.3, near = 1e-9;
 
 export default node({
   accent: "#ffbc73",
   name: "Alarm", description: "Ring after a time. Hold Start to repeat",
   tags: ["timer", "boolean", "clock", "alarm", "countdown", "pulse", "loop", "window"],
-  types: {} as { state: State; report: boolean },
-  remembers: true,
-  everyTick: true,
   settings: keys.settings,
   inputs: {
     duration: input(number({ min: 0, unit: "s" }), 1, "How long it counts down, in seconds."),
@@ -22,22 +17,19 @@ export default node({
     ringing: output(boolean(), "On from the end until it starts again or is reset."),
     remaining: output(number(), "The seconds left until it rings."),
   },
-  execute(context) {
-    const { inputs: { duration }, previous, tick, simulationHz, ticksFor, saveState, report, rest } = context;
-    const { held, pressed, reset } = keys.read(context), prior = previous?.state ?? idle;
-    let { due, rang } = reset ? idle : prior;
-    if (due !== null && due <= tick) [due, rang] = [null, tick];
-    if (!reset && duration !== null && (pressed || held && due === null)) {
-      due = tick + ticksFor(duration);
-      if (due === tick) [due, rang] = [null, tick];
-    }
-    if (due !== prior.due || rang !== prior.rang) saveState({ due, rang });
-    if (due === null) rest();
-    report(rang !== null && (due === null || tick - rang < swing * simulationHz));
-    return { ringing: rang !== null && (due === null || rang === tick), remaining: due !== null ? (due - tick) / simulationHz : rang === null ? null : 0 };
+  execute({ duration, ...given }, { due = null, rang = null, ...last }: { readonly due?: number | null; readonly rang?: number | null }) {
+    const { held, pressed, reset } = keys.read(given, last);
+    if (reset) return { due: null, rang: null, rings: false, ringing: false, remaining: null };
+    const starts = duration !== null && (pressed || held), now = starts || due !== null ? performance.now() / 1000 : 0;
+    if (due !== null && due <= now + near) [due, rang] = [null, now];
+    if (starts && (pressed || due === null)) [due, rang] = duration ? [now + duration, rang] : [null, now];
+    return {
+      due, rang, rings: rang !== null && (due === null || now - rang < swing - near),
+      ringing: rang !== null && (due === null || rang === now), remaining: due !== null ? due - now : rang === null ? null : 0,
+    };
   },
-  display: context => [
-    instruments.mount(countdown(context), {}, { remaining: 14, ringing: 14 + instruments.jack }),
+  display: (context, { rings }) => [
+    instruments.mount(countdown(context.outputs.remaining, rings), {}, { remaining: 14, ringing: 14 + instruments.jack }),
     ui.number("duration"),
     keys.display(context, 248),
   ],

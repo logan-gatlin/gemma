@@ -19,7 +19,7 @@ use crate::{
         projects,
         view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
         ways::{LONG as SPAN, Stood},
-        web::Web,
+        web::{Leash, Web},
     },
     naming::flaw,
 };
@@ -36,9 +36,8 @@ use std::{
     collections::BTreeSet,
     ffi::{OsStr, OsString},
     hash::{DefaultHasher, Hash as _, Hasher as _},
-    io::PipeWriter,
     process::Stdio,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
 };
 
 const LENGTHS: [f64; 14] = [
@@ -166,7 +165,7 @@ pub(in crate::editor) struct Browser {
     sieve: Sieve,
     marked: Option<OsString>,
     goods: Option<Result<Goods, String>>,
-    held: Option<PipeWriter>,
+    held: Option<Arc<Leash>>,
     chosen: bool,
     waiting: bool,
     slow: u8,
@@ -363,12 +362,13 @@ impl Browser {
 
     pub(in crate::editor::view) fn weigh(
         &mut self,
-        plan: impl FnOnce() -> Result<Goods, String> + Send + 'static,
-        held: Option<PipeWriter>,
+        plan: impl FnOnce(&Weak<Leash>) -> Result<Goods, String> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.held = held;
-        let plan = apart(plan);
+        let held = Arc::<Leash>::default();
+        let leash = Arc::downgrade(&held);
+        self.held = Some(held);
+        let plan = apart(move || plan(&leash));
         self.weighing = Some(cx.spawn(async move |this, cx| {
             let goods = plan.await;
             let _ = this.update(cx, |this, cx| {

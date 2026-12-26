@@ -730,7 +730,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     std::fs::create_dir(root.join(".private")).unwrap();
     let source = r#"export default {
         name: "Page", settings: { file: setting(string(), "") }, outputs: { file: string() },
-        execute: ({ config: { file } }) => ({ file }),
+        execute: ({ file }) => ({ file }),
         display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pages", ["txt"]]] }) })],
     }"#;
     desk.write("page.js", source);

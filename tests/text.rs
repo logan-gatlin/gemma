@@ -323,7 +323,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 async fn a_changed_text_is_set_as_if_it_were_new() {
     let mut engine = library("text-layout").await;
     engine
-        .register("source", "export default { settings: { text: setting(string(), '') }, outputs: { text: string() }, execute: ({ config }) => config }")
+        .register("source", "export default { settings: { text: setting(string(), '') }, outputs: { text: string() }, execute: (given) => given }")
         .await
         .unwrap();
     let texts = [
@@ -428,7 +428,7 @@ async fn a_range_picks_letters_words_or_lines() {
     let mut engine = library("pick-text").await;
     let pieces = format!(
         "import {{ cut, typeset }} from '{}/libraries/graphics/index.ts';
-        export default {{ settings: {{ unit: setting(string(), '') }}, outputs: {{ pieces: any() }}, execute({{ config: {{ unit }} }}) {{
+        export default {{ settings: {{ unit: setting(string(), '') }}, outputs: {{ pieces: any() }}, execute({{ unit }}) {{
             const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
             return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};
         }} }}",

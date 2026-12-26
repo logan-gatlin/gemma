@@ -1,5 +1,5 @@
 import { input, node, number, output, ui, type Vector2, setting } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { dense, clamp } from "@gemma/core/internal.ts";
 import * as board from "./curve-board.ts";
 import { keypad } from "./keypad.ts";
 import * as curve from "./keys.ts";
@@ -7,7 +7,8 @@ import * as curve from "./keys.ts";
 interface Settings { readonly keys: curve.Keys; readonly selected: number }
 type Held = { readonly key: number; readonly side?: curve.Side } | { readonly time: number; readonly key?: undefined; readonly side?: undefined };
 
-const chosen = ({ keys, selected }: Settings) => Math.min(selected, keys.length - 1), stretchOf = ({ keys, selected }: Settings) => Math.min(selected, keys.length - 2);
+const chosen = ({ keys, selected }: Settings) => Math.min(Math.floor(selected), keys.length - 1);
+const stretchOf = (settings: Settings) => Math.min(chosen(settings), settings.keys.length - 2);
 
 function arms(settings: Settings) {
   const { keys } = settings, selected = chosen(settings), stretch = stretchOf(settings);
@@ -56,8 +57,8 @@ export default node({
   },
   inputs: { progress: input(number(), null, "Where along the curve to read, from 0 to 1.") },
   outputs: { value: output(number(), "How high the curve is there.") },
-  execute({ inputs: { progress }, config: { keys } }) {
-    return { value: progress === null ? null : curve.sample(keys, progress) };
+  execute({ progress, keys }) {
+    return { value: progress === null ? null : curve.sample(dense(keys), progress) };
   },
   actions: {
     edit({ start, from, dx, dy, moved }) {

@@ -38,6 +38,7 @@ const PHOTO: gpui::Size<f32> = gpui::Size {
 pub(super) enum Emblem {
     #[default]
     Bud,
+    Gemma,
     Art(Art),
     Icon(Arc<gpui::RenderImage>, u32),
     Count(usize),
@@ -328,14 +329,15 @@ impl Editor {
         };
         let emblem = match &heart.emblem {
             Emblem::Bud | Emblem::Art(_) => None,
+            Emblem::Gemma => Some(framed(66.).child(image(&crate::icons::MENU_LOGO).size_full())),
             Emblem::Icon(icon, ground) => {
                 let icon = gpui::img(icon.clone()).size_full();
                 let whole = framed(66.).p(extent(10.)).rounded(extent(13.));
-                Some(whole.bg(rgb(*ground)).child(icon))
+                Some(whole.opacity(middle.clear).bg(rgb(*ground)).child(icon))
             }
             Emblem::Count(count) => {
                 let whole = framed(90.).text_size(extent(66.)).line_height(extent(90.));
-                Some(whole.child(count.to_string()))
+                Some(whole.opacity(middle.clear).child(count.to_string()))
             }
         };
         let wide = px(HEART_WORD);
@@ -354,12 +356,11 @@ impl Editor {
             })
             .text_size(px(if long { SIDE_WORD } else { SMALL_WORD }))
             .line_height(px(line))
-            .opacity(middle.word)
+            .opacity(middle.word * middle.clear)
             .child(heart.word.clone());
         div()
             .absolute()
             .inset_0()
-            .opacity(middle.clear)
             .font_family(fonts::TITLE)
             .font_weight(gpui::FontWeight::BOLD)
             .text_color(rgb(INK))

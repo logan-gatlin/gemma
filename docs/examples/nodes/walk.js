@@ -10,7 +10,7 @@ export default {
     breaks: input(number({ span: [0, 0.9], unit: "%" }), 0.2, "Which part of the time is a break."),
   },
   outputs: { time: output(number(), "How long it takes, in seconds.") },
-  execute({ inputs: { way, speed, breaks } }) {
+  execute({ way, speed, breaks }) {
     if ([way, speed, breaks].includes(null)) return null;
     if (speed <= 0 || breaks >= 1) return null;
     return { time: ((way / speed) * 3600) / (1 - breaks) };

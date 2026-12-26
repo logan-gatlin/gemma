@@ -57,14 +57,14 @@
     "trail": {
       "kind": "trail",
       "inputs": { "points": "bits.places" },
-      "settings": { "duration": 2.2, "thickness": 9 }
+      "settings": { "life": 2.2, "thickness": 9 }
     },
     "bits": {
       "kind": "particles",
       "inputs": { "force0": "force.force", "places": "distribute.places" },
       "settings": {
         "rate": 7,
-        "duration": 2.6,
+        "life": 2.6,
         "velocity": [440, 980, 0],
         "spread": 9,
         "variation": 0.12,

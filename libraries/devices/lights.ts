@@ -50,7 +50,7 @@ export default node({
     node.signal.addEventListener("abort", () => clearTimeout(timer));
     return async ({ inputs: { levels, sendTo: host, universe } }) => {
       if (levels === null || host === null || universe === null) return;
-      frame = { levels: levels.flat(), host, universe: Math.round(universe) };
+      frame = { levels: levels.flat().map(level => level ?? 0), host, universe: Math.floor(universe) };
       const wait = due - performance.now();
       if (wait > 0) later(wait);
       else await show();

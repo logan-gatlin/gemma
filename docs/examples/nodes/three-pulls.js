@@ -29,7 +29,7 @@ export default {
     turns: output(number(), "The number in the middle."),
     up: output(boolean(), "Whether the last field was pulled up."),
   },
-  execute: ({ config }) => ({ ...config }),
+  execute: given => ({ ...given }),
   display({ config: { share, turns, up } }) {
     const slide = bar(share).cursor("ew-resize").onDrag(ui.slide("share"));
     const scrub = words(`${turns} turns`).onDrag(ui.scrub("turns", { step: 1, min: 0 }));

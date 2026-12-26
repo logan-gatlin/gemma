@@ -12,9 +12,10 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 const TELLER: &str = "import { read } from '@gemma/core';
+import { openLive } from '@gemma/core/internal.ts';
 export default {
     settings: { device: setting(string(), '') }, outputs: { number: number() },
-    execute({ config: { device }, openLive }) {
+    execute({ device }) {
         const picture = device.startsWith('camera:') ? read(device) : openLive(device)?.picture;
         if (!picture) return null;
         const bytes = readBuffer(picture, 'rgba8'), row = 8 * picture.texture.width;
@@ -26,7 +27,7 @@ const PAPER: &str = "import { write } from '@gemma/core';
 import { pass } from 'ROOT/graphics/index.ts';
 export default {
     settings: { number: setting(number(), 0), on: setting(boolean(), false) }, outputs: { image: texture() },
-    execute({ config: { number, on } }) {
+    execute({ number, on }) {
         const result = pass(`input number: f32;
             fn draw(at: vec2f) -> vec4f { return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }`, { size: [64, 16], number });
         write('camera:Beam', on ? result.image : null);

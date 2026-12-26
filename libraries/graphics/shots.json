@@ -840,7 +840,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute.places" },
-          "settings": { "delay": 1, "duration": 34, "from": "Last" }
+          "settings": { "delay": 1, "each": 34, "from": "Last" }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 34 } },
         "distribute": {
@@ -3296,7 +3296,7 @@
     },
     "wave": {
       "inputs": { "image": "circling.image", "map": "shader.image" },
-      "settings": { "duration": 0.6 },
+      "settings": { "delay": 0.6 },
       "after": 2,
       "nodes": {
         "circling": {
@@ -3334,7 +3334,7 @@
     },
     "large": {
       "inputs": { "image": "circling.image", "map": "ramp.image" },
-      "settings": { "duration": 2.5 },
+      "settings": { "delay": 2.5 },
       "after": 3,
       "nodes": {
         "circling": {
@@ -3419,7 +3419,7 @@
     },
     "zero": {
       "inputs": { "image": "circling.image", "map": "ramp.image" },
-      "settings": { "duration": 0 },
+      "settings": { "delay": 0 },
       "after": 1,
       "nodes": {
         "circling": {
@@ -3434,7 +3434,7 @@
       }
     },
     "wired": {
-      "inputs": { "image": "circling.image", "map": "ramp.image", "duration": "duration.value" },
+      "inputs": { "image": "circling.image", "map": "ramp.image", "delay": "duration.value" },
       "after": 2,
       "nodes": {
         "circling": {
@@ -3482,7 +3482,7 @@
     },
     "long": {
       "inputs": { "image": "circling.image", "map": "ramp.image" },
-      "settings": { "duration": 123456.789 },
+      "settings": { "delay": 123456.789 },
       "after": 1,
       "nodes": {
         "circling": {

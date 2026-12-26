@@ -9,7 +9,7 @@ export default {
     angle: input(number({ unit: "°" }), 30, "Where on the circle the camera is, in degrees."),
   },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
-  execute({ inputs: { angle } }) {
+  execute({ angle }) {
     if (angle === null) return null;
     const turn = (angle * Math.PI) / 180;
     const position = [600 * Math.sin(turn), 300, 600 * Math.cos(turn)];

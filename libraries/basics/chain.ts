@@ -1,4 +1,4 @@
-import { any, array, gp, instruments, node, output, ui, union, withGaps, type Align, type Good, type Kind, type Tools, input, optional, typeOf } from "@gemma/core";
+import { any, array, gp, instruments, node, output, ui, union, type Align, type Good, type Kind, type Tools, input, optional, typeOf } from "@gemma/core";
 import { inWords, isList, itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { common, jackets } from "./lists.ts";
 
@@ -83,9 +83,9 @@ export default node({
     const total = lengths.length ? lengths.reduce<number | undefined>((a, b) => a === undefined || b === undefined ? undefined : a + b, 0) : undefined;
     return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
   },
-  execute({ inputs }) {
-    const types = rows(), lists = inputs.list.map((list, i) => laid(list, types[i])).filter(list => list !== null);
-    return lists.length ? { chain: withGaps(lists.flat()) } : null;
+  execute(given) {
+    const types = rows(), lists = Object.values(given.list).map((list, i) => laid(list, types[i])).filter(list => list !== null);
+    return lists.length ? { chain: lists.flat() } : null;
   },
   display({ ports }) {
     const { panel, height, end } = face(ports.list.map(({ value, shape }) => laid(value, shape)), union(any(), ...ports.list.map(({ shape }) => flat(shape))));

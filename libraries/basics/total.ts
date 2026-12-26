@@ -1,4 +1,4 @@
-import { array, choice, input, instruments, literal, node, number, output, sound, string, struct, texture, ui, union, vector, withGaps, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
+import { array, choice, input, instruments, node, number, output, sound, string, struct, texture, ui, union, vector, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
 import { itemOf, keysOf, lengthOf } from "@gemma/core/internal.ts";
 import { example } from "./lists.ts";
 
@@ -99,7 +99,7 @@ export default node({
     <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
   </svg>`,
   settings: { way: setting(choice(...keysOf(ways)), "Sum") },
-  inputs: { list: input(array(union(...numeric, ...countable, literal(null))), null, "The numbers to combine, or any items to count.") },
+  inputs: { list: input(array(union(...numeric, ...countable)), null, "The numbers to combine, or any items to count.") },
   outputs({ way }) {
     const list = typeOf("list"), item = list && way !== "Count" ? itemOf(list) : number(), value = measures(item) ? item : number();
     return {
@@ -107,11 +107,11 @@ export default node({
       soFar: output(array(value, lengthOf(list)), "The result up to each item, as a list."),
     };
   },
-  execute({ inputs: { list }, config: { way } }) {
+  execute({ list, way }) {
     if (!list) return null;
     const { items, length } = itemOf(typeOf("list")), { value, soFar } = add(list, way, items && typeof length === "number" ? Array<number>(length).fill(0) : 0);
     if (value !== null && !finite(value)) throw "The result is too large";
-    return { value, soFar: withGaps(soFar) };
+    return { value, soFar };
   },
   display(context) {
     const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;

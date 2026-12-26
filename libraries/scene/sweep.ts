@@ -1,5 +1,5 @@
-import { choice, input, instruments, node, number, output, ui, type Hand, type Vector2, setting } from "@gemma/core";
-import { clamp, filled, plural, vectors } from "@gemma/core/internal.ts";
+import { type Gappy, choice, input, instruments, node, number, output, ui, type Hand, type Vector2, setting } from "@gemma/core";
+import { dense, clamp, filled, plural, vectors } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { knot, path, rectangle } from "@gemma/graphics";
@@ -11,7 +11,7 @@ import { fits } from "./trace.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
 
 type Way = "start" | "end";
-interface Setting { readonly path: Path | null; readonly profile: Path | null; readonly start: number | null; readonly end: number | null; readonly curveSteps: number | null; readonly join: string; readonly view: Vector2 }
+interface Setting { readonly path: Gappy<Path> | null; readonly profile: Gappy<Path> | null; readonly start: number | null; readonly end: number | null; readonly curveSteps: number | null; readonly join: string; readonly view: Vector2 }
 interface Slide extends Pick<Hand, "dx" | "dy" | "settled"> { readonly start: Setting; readonly config: Readonly<Record<Way, number>>; readonly connected: readonly string[] }
 interface Turn extends Pick<Hand, "dx" | "dy" | "from" | "turned"> { readonly start: { readonly rotation: number | null }; readonly config: { readonly rotation: number } }
 const { PI, abs, atan2, hypot, max, min } = Math;
@@ -26,7 +26,7 @@ const solids = kept((profile: Path, path: Path, divisions: number, join: string,
 
 const along = (way: NonNullable<ReturnType<typeof guides>>, share: number): { readonly position: Vector2; readonly tangent: Vector2 } => way.at(share * way.length) ?? { position: [0, 0], tangent: [1, 0] };
 const slide = (name: Way) => ({ start, config, connected, dx, dy, settled }: Slide) => {
-  const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : start;
+  const { path, profile } = empty(connected) ? { path: bend, profile: dieShape } : { path: dense(start.path), profile: dense(start.profile) };
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
   const { at, right, up } = lookAt(start, path, profile), spot = (share: number) => at([...along(way, share).position, 0]);
@@ -79,10 +79,9 @@ export default node({
     curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
   },
   outputs: { mesh: output(Surface, "The finished mesh.") },
-  execute({ inputs, config: { join } }) {
-    if (!filled(inputs)) return null;
-    const { path, profile, rotation, start, end, curveSteps } = inputs;
-    return { mesh: solids(profile, path, stepsOf(curveSteps), join, start, end, rotation) };
+  execute({ path, profile, rotation, start, end, curveSteps, join }) {
+    if (!path || !profile || rotation === null || start === null || end === null || curveSteps === null) return null;
+    return { mesh: solids(dense(profile), dense(path), stepsOf(curveSteps), join, start, end, rotation) };
   },
   actions: { look: lookAround, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {

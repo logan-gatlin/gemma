@@ -10,13 +10,15 @@ struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, cou
 fn scaleOf() -> f32 { return 0.5 * view.size.x * length(vec3f(view.matrix[0].x, view.matrix[1].x, view.matrix[2].x)); }
 fn reachAt(depth: f32) -> f32 { return ${reach} * view.size.y / scaleOf() * select(1.0, depth, view.perspective > 0.0); }
 @compute @workgroup_size(8, 8) fn deepen(@builtin(global_invocation_id) id: vec3u) {
-  let to = id.xy + vec2u(view.corner) / 2u;
-  if (any(2u * id.xy >= textureDimensions(drawn)) || any(to >= textureDimensions(deep))) { return; }
-  let z = textureLoad(drawn, 2u * id.xy, 0);
+  let corner = vec2u(view.corner) / 2u;
+  if (any(id.xy < corner) || any(id.xy >= textureDimensions(deep))) { return; }
+  let at = 2u * (id.xy - corner);
+  if (any(at >= textureDimensions(drawn))) { return; }
+  let z = textureLoad(drawn, at, 0);
   let fall = -dot(vec3f(view.matrix[0].z, view.matrix[1].z, view.matrix[2].z), view.forward);
   let start = view.matrix[3].z;
   let depth = select((start - z) / fall, start / (z + fall), view.perspective > 0.0);
-  textureStore(deep, to, vec4f(select(depth, 0.0, z <= 0.0)));
+  textureStore(deep, id.xy, vec4f(select(depth, 0.0, z <= 0.0)));
 }
 fn placed(p: vec2f, depth: f32) -> vec3f {
   let at = 2.0 * p + vec2f(0.375, 0.125) - 0.5 * view.size;
@@ -47,7 +49,7 @@ fn riseAt(at: vec2f, from_: vec3f, v: vec3f, axis: vec3f, lean: vec3f, room: f32
   let p = vec2i(id.xy);
   let depth = textureLoad(given, p, 0).r;
   if (depth <= 0.0) {
-    textureStore(dark, p, vec4f(1, 0, 0, 0));
+    textureStore(dark, id.xy, vec4f(1, 0, 0, 0));
     return;
   }
   let own = placed(vec2f(p), depth);
@@ -100,7 +102,7 @@ fn riseAt(at: vec2f, from_: vec3f, v: vec3f, axis: vec3f, lean: vec3f, room: f32
     open += long * (2.0 * level + 2.0 * (low + high) * sin(bent) - cos(2.0 * low - bent) - cos(2.0 * high - bent));
     whole += 4.0 * long * (level + bent * sin(bent));
   }
-  textureStore(dark, p, vec4f(saturate(open / whole), depth, 0, 0));
+  textureStore(dark, id.xy, vec4f(saturate(open / whole), depth, 0, 0));
 }
 @compute @workgroup_size(8, 8) fn calm(@builtin(global_invocation_id) id: vec3u) {
   if (any(id.xy >= textureDimensions(dark))) { return; }
@@ -125,7 +127,7 @@ fn riseAt(at: vec2f, from_: vec3f, v: vec3f, axis: vec3f, lean: vec3f, room: f32
       total += w;
     }
   }
-  textureStore(dark, p, vec4f(select(1.0, sum / max(total, 1e-6), own.g > 0.0), own.g, 0, 0));
+  textureStore(dark, id.xy, vec4f(select(1.0, sum / max(total, 1e-6), own.g > 0.0), own.g, 0, 0));
 }`;
 
 export const cornered = `

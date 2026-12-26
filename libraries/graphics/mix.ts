@@ -1,11 +1,11 @@
-import { array, color, gp, input, instruments, node, number, output, ui, type Color, type Gradient, type Kind, type Numbers, type Shadow, type Table, type Vector3, type Vector4, setting, any, optional, typeOf } from "@gemma/core";
+import { array, color, gp, input, instruments, node, number, output, ui, type Color, type Gradient, type Kind, type Shadow, type Table, type Vector3, type Vector4, setting, any, optional, typeOf } from "@gemma/core";
 import { kindsOf, mustMatch } from "@gemma/core/internal.ts";
 import { colorOf, seeThrough } from "./stops.ts";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
 
-function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly string[], weights: Table<number>, wired?: Numbers | null) {
+function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly string[], weights: Table<number>, wired?: readonly (number | null)[] | null) {
   if (wired) mustMatch(["Weights", "Color"], wired, colors);
   const given = colors.map((color, i) => !color ? null : wired ? wired[i] : weights[names[i]] ?? 1);
   const known = given.map(n => n === null ? null : max(0, min(1e300, n))), total = known.reduce<number>((sum, n) => sum + (n ?? 0), 0);
@@ -51,25 +51,25 @@ export default node({
     const clear = isClear();
     return { mixed: output(clear === undefined ? color() : colorOf(clear), "The mixed color.") };
   },
-  execute(context) {
-    const { inputs, names, config } = context;
-    if (inputs.weights === null) return null;
-    const shares = sharesOf(inputs.color, names.color, config.faders, inputs.weights);
+  execute({ color, weights, faders }) {
+    const colors = Object.values(color);
+    if (weights === null) return null;
+    const shares = sharesOf(colors, Object.keys(color), faders, weights);
     if (shares.every(share => share === null)) return null;
     const sum = [0, 0, 0, 0];
     shares.forEach((share, i) => {
-      const value = inputs.color[i];
+      const value = colors[i];
       if (!share || !value) return;
       const [r, g, b, a = 1] = value, part = share * a;
       [r, g, b, 1].forEach((n, k) => sum[k] += n * part);
     });
     const [r, g, b, alpha] = sum, whole = alpha || 1;
-    const mixed: Vector3 | Vector4 = isClear() ?? seeThrough(inputs.color) ? [r / whole, g / whole, b / whole, alpha] : [r, g, b];
+    const mixed: Vector3 | Vector4 = isClear() ?? seeThrough(colors) ? [r / whole, g / whole, b / whole, alpha] : [r, g, b];
     return { mixed };
   },
   actions: {
     fade({ start, names: { color: names }, data: at, dx, moved }) {
-      const weights = start.faders, shares = sharesOf(start.color, names, weights), held = shares[at];
+      const weights = start.faders, shares = sharesOf(Object.values(start.color), names, weights), held = shares[at];
       if (!dx || held === null) return {};
       const share = moved(held, dx, 1 / instruments.faderTravel, { min: 0, max: 1 }), rest = 1 - held, others = shares.filter(n => n !== null).length - 1;
       return { faders: Object.fromEntries(shares.map((old, i) => [names[i], old === null ? weights[names[i]] ?? 1

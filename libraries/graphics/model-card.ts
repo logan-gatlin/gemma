@@ -1,4 +1,5 @@
-import { instruments, ui, type Tools } from "@gemma/core";
+import { instruments, ui, type Remembered, type Tools } from "@gemma/core";
+import { report } from "@gemma/core/internal.ts";
 import { megabytes, type Part } from "./onnx-files.ts";
 
 const { amber, ivory, low, mint } = instruments;
@@ -6,6 +7,10 @@ const { amber, ivory, low, mint } = instruments;
 export interface About { readonly what: string; readonly by: string; readonly licence: string }
 export interface Progress { readonly stage: string; readonly done?: number; readonly total?: number }
 
+export type Tell = (progress: Progress | null) => void;
+export interface Working extends Remembered { readonly progress?: Progress | null }
+
+export const told: Tell = progress => report({ progress });
 export const workHeight = 48;
 
 export function offer(p: Tools, { what, by, licence }: About) {
@@ -26,10 +31,10 @@ const gauge = (width: number, state: Progress | null, done: boolean) => instrume
   if (state) p.draw.text(counted(state), width - 8, 41, { color: ivory, size: 11.5, align: "end", maxWidth: bar });
 }, width);
 
-export function work({ report, error }: { readonly report: Progress | null; readonly error: string | null }, { files, idle, running, done = false, width }: {
-  readonly files: readonly Part[]; readonly idle: boolean; readonly running: boolean; readonly done?: boolean; readonly width: number;
+export function work({ progress = null }: Working, { error,  files, idle, running, done = false, width }: {
+  readonly error: string | null; readonly files: readonly Part[]; readonly idle: boolean; readonly running: boolean; readonly done?: boolean; readonly width: number;
 }) {
-  if (!idle) return gauge(width, running ? report ?? { stage: "Starting" } : null, done);
+  if (!idle) return gauge(width, running ? progress ?? { stage: "Starting" } : null, done);
   const label = error ? "Try again" : files.length ? `Download ${Math.round(megabytes(files))} MB` : "Start";
   return instruments.springKeys([[ui.again(), label]], { width, height: workHeight });
 }

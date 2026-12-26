@@ -117,7 +117,7 @@ export default node({
     ...!unary(op) && { b: input(optional(either), null, "The second number or sound; without it, A goes through unchanged.") },
   }),
   outputs: () => ({ result: output(kindOf(["a", "b"]), "What comes out of the calculation.") }),
-  execute: ({ inputs: { a, b }, config: { op } }) => ({ result: b === undefined && !unary(op) ? a : calculate(op, a, b ?? null) }),
+  execute: ({ a, b, op }) => ({ result: b === undefined && !unary(op) ? a : calculate(op, a, b ?? null) }),
   display(context) {
     const { ports, config: { op } } = context, { print, sign = print, of }: Operation = operations[op], a = ports.a.value, b = instruments.sample(context, "b") ?? null, alone = unary(op);
     const result = context.outputs.result, wave = (value: Either | null) => isSound(value) ? instruments.ripple(value) : () => value ?? 0, x = wave(a), y = wave(b);

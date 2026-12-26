@@ -62,7 +62,7 @@ export default node({
     b: input(number(), 0, "The number to compare it with."),
   },
   outputs: { result: output(boolean(), "Whether the comparison is true.") },
-  execute({ inputs: { a, b }, config: { op } }) {
+  execute({ a, b, op }) {
     if (a === null || b === null) return null;
     return { result: [a < b, a <= b, a >= b, a > b][tests.indexOf(op)] };
   },

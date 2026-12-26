@@ -9,7 +9,7 @@ export default {
     down: output(boolean(), "Whether the first key is held down."),
     on: output(boolean(), "What the other two keys set."),
   },
-  execute: ({ config: { down, on } }) => ({ down, on }),
+  execute: ({ down, on }) => ({ down, on }),
   display: () => [
     instruments.springKeys([
       [ui.hold("down"), "Hold"],

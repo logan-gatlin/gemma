@@ -1,4 +1,5 @@
-import { array, createSound, gp, instruments, literal, node, sound, ui, union, type Tools, setting, string, input, optional } from "@gemma/core";
+import { array, createSound, gp, instruments, node, sound, ui, type Tools, setting, string, input, optional } from "@gemma/core";
+import { listen, play } from "@gemma/core/internal.ts";
 import { measure, meter, width } from "./meter.ts";
 
 const height = 124, pitch = instruments.jack, cone = 56;
@@ -30,21 +31,19 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 6.8v4.4h3L9 14.8V3.2L5 6.8zM11.8 6.4q2 2.6 0 5.2M14 4q3.6 5 0 10"/>
   </svg>`,
-  types: {} as { report: readonly number[] },
   speaker: true,
   settings: { device: setting(string(), "") },
-  inputs: { sound: () => input(optional(array(union(sound(), literal(null)))), null, "A sound to play.") },
+  inputs: { sound: () => input(optional(array(sound())), null, "A sound to play.") },
   outputs: {},
-  execute({ inputs, config: { device }, play, listen, report }) {
-    const sounds = inputs.sound.flat().filter(sound => sound != null);
-    if (!sounds.length) return {};
+  execute({ sound, device }) {
+    const sounds = Object.values(sound).flat().filter(sound => sound != null);
+    if (!sounds.length) return { levels: null };
     const mixed = createSound("mix", { from: sounds });
     play(mixed, device);
-    report(measure(listen(mixed)));
-    return {};
+    return { levels: measure(listen(mixed)) };
   },
-  display({ ports, report, config: { device } }) {
-    const levels = report ?? [0, 0, 0, 0, 0], names = [...ports.sound.map(({ name }) => name), "sound"], tall = Math.max(height, names.length * pitch);
+  display({ ports, config: { device } }, { levels: heard }: { readonly levels?: readonly number[] | null }) {
+    const levels = heard ?? [0, 0, 0, 0, 0], names = [...ports.sound.map(({ name }) => name), "sound"], tall = Math.max(height, names.length * pitch);
     const panel = instruments.face(width, tall, p => {
       driver(p, tall / 2, levels[4]);
       meter(p, tall, levels);

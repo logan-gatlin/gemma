@@ -36,8 +36,8 @@ export default node({
   inputs: { text: input(string(), null, "The JSON, CSV or XML text to read.") },
   outputs: { data: output(any(), "The values found in the text.") },
   heavy: 200_000,
-  execute({ config, inputs: { text } }) {
-    return text?.trim() ? { data: read(text, config.form, config.names) } : null;
+  execute({ text, form, names }) {
+    return text?.trim() ? { data: read(text, form, names) } : null;
   },
   actions: {
     title: ({ data }) => ({ names: data ? "First row" : "None" }),

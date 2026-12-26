@@ -1,4 +1,4 @@
-import { any, array, boolean, color, instruments, number, string, withGaps, type Color, type Kind, type Table } from "@gemma/core";
+import { any, array, boolean, color, instruments, number, string, type Color, type Kind, type Table } from "@gemma/core";
 import { plural, kindsOf } from "@gemma/core/internal.ts";
 
 const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
@@ -31,7 +31,7 @@ const part = (value: unknown, step: string | number): unknown => typeof step ===
   : isObject(value) && own(value, step) ? value[step] : undefined;
 
 function fit(value: unknown, type: Type, lists: number): unknown {
-  if (lists && Array.isArray(value)) return withGaps(value.map(item => fit(item, type, lists - 1)));
+  if (lists && Array.isArray(value)) return value.map(item => fit(item, type, lists - 1));
   return !lists && known(value) && fits(value, type) ? value : null;
 }
 
@@ -45,7 +45,7 @@ function take(value: unknown, path: Path, type: Type, lists: number, i = 0): unk
   if (!known(value)) return null;
   const items = Array.isArray(value) ? value : [value], taken = new Array<unknown>(items.length);
   for (let k = 0; k < taken.length; k++) taken[k] = take(items[k], path, type, lists, i + 1);
-  return withGaps(taken);
+  return taken;
 }
 
 const depth = ({ path, lists }: Found) => path.filter(step => step === true).length + lists;

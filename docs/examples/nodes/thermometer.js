@@ -25,7 +25,7 @@ export default {
   accent: "#ff7a5c",
   inputs: { heat: input(number({ unit: "°C" }), 21, "The temperature in degrees Celsius.") },
   outputs: { fahrenheit: output(number(), "The same temperature in degrees Fahrenheit.") },
-  execute({ inputs: { heat } }) {
+  execute({ heat }) {
     if (heat === null) return null;
     return { fahrenheit: heat * 1.8 + 32 };
   },

@@ -1,8 +1,9 @@
 import { input, node, output, ui, type Mesh, setting, string, typeOf } from "@gemma/core";
 import { light, memo, plural } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.ts";
 import { arrived, feed, language, packed, row, structOf, type Program } from "@gemma/graphics/program.ts";
-import { grainOf, moved, originOf, outOf } from "./moved.ts";
+import { grainOf, moved, originOf, outOf, sharings } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
 import { geometry } from "./shapes.ts";
 
@@ -90,12 +91,13 @@ export default node({
     ...program(source).ports,
   }),
   outputs: () => ({ result: output(typeOf("mesh"), "The bent mesh.") }),
-  execute({ config, inputs }) {
-    const made = program(config.source), { mesh, ...rest } = inputs;
+  execute(given) {
+    const { source, mesh } = given, made = program(source);
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, arrived(made, rest));
-    if (!mesh || !given) return null;
-    return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, given)) : mesh };
+    foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
+    const fed = feed(made, arrived(made, given));
+    if (!mesh || !fed) return null;
+    return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
   },
   display(context) {
     const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);

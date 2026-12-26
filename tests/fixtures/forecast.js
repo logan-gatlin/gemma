@@ -1,4 +1,5 @@
 import { input, instruments, number, string, ui, setting } from "@gemma/core";
+import { signal } from "@gemma/core/internal.ts";
 
 export default {
   name: "Forecast",
@@ -9,8 +10,8 @@ export default {
   ],
   inputs: { day: input(number(), 0) },
   outputs: { text: string() },
-  async execute({ inputs, config, signal }) {
-    const response = await fetch(`${config.address}?day=${inputs.day}`, { signal });
+  async execute({ day, address }) {
+    const response = await fetch(`${address}?day=${day}`, { signal: signal() });
     if (!response.ok) throw Error(`The server answered ${response.status}`);
     return { text: await response.text() };
   },

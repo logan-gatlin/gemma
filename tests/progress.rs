@@ -30,7 +30,8 @@ fn check_at(live: &mut LiveGraph, graph: &Graph, at: u64, expected: f64) {
     live.refresh_at(&["p".into()], Duration::from_millis(at))
         .unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
-    assert_eq!(live.results()["p"]["progress"], expected, "at {at}");
+    let progress = live.results()["p"]["progress"].as_f64().unwrap();
+    assert!((progress - expected).abs() < 1e-9, "at {at}: {progress}");
 }
 
 #[tokio::test]

@@ -1,4 +1,5 @@
-import type { Picture, Saver, Sound, Table } from "../libraries/core/index.ts";
+import type { Picture, Sound, Table } from "../libraries/core/index.ts";
+import type { Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
 import type { Clocks, Fail, Helper, Media, RanAt, Reels, Sounds, Values } from "./types.ts";

@@ -1,4 +1,5 @@
-import { instruments, node, output, texture, ui, type Output, type Picture, type Port, type Table, setting, string, boolean } from "@gemma/core";
+import { instruments, node, output, texture, ui, type Output, type Picture, type Port, type Table, setting, string, boolean, typeOf } from "@gemma/core";
+import { foresee } from "./foresee.ts";
 import { arrived, isPicture, row } from "./program.ts";
 import { codeOf, judge, page, program, shaded, type Inputs } from "./shading.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
@@ -28,9 +29,10 @@ export default node({
     image: output(texture(), "The texture that the code makes."),
     ...Object.fromEntries(program(source).outputs.map(({ name, words }) => [name, output(texture(), words)])),
   }),
-  execute({ config, inputs, connected }) {
-    const made = program(config.source), given = arrived(made, inputs), own = connected.includes("size") || config.resize || !made.textures.some(({ name }) => isPicture(given[name]));
-    return shaded(config.source, { ...given, size: own ? pixels(inputs.size) : undefined } as Inputs);
+  execute({ source, resize, size, ...inputs }) {
+    const made = program(source), given = arrived(made, inputs), own = typeOf("size") || resize || !made.textures.some(({ name }) => isPicture(given[name]));
+    if (made.fault === null) foresee(() => [codeOf(made)]);
+    return shaded(source, { ...given, size: own ? pixels(size) : undefined } as Inputs);
   },
   display(context) {
     const { config, ports, outputs, error } = context, { inputs, outputs: added, textures } = program(config.source), [lead, ...rest] = inputs;

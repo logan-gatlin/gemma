@@ -14,19 +14,19 @@
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "tone.sound" },
-      "settings": { "duration": 0.02, "count": 90 }
+      "settings": { "window": 0.02, "count": 90 }
     },
     "tone": { "kind": "tone", "settings": { "frequency": 110, "wave": "Sine" } },
     "waveform-2": {
       "kind": "waveform",
       "inputs": { "sound": "tone-2.sound" },
-      "settings": { "duration": 0.02, "count": 90 }
+      "settings": { "window": 0.02, "count": 90 }
     },
     "tone-2": { "kind": "tone", "settings": { "frequency": 220, "wave": "Triangle" } },
     "waveform-3": {
       "kind": "waveform",
       "inputs": { "sound": "tone-3.sound" },
-      "settings": { "duration": 0.02, "count": 90 }
+      "settings": { "window": 0.02, "count": 90 }
     },
     "tone-3": { "kind": "tone", "settings": { "frequency": 440, "wave": "Saw" } }
   }

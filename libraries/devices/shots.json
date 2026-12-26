@@ -146,7 +146,7 @@
         "stagger": {
           "kind": "@gemma/motion#stagger",
           "inputs": { "time": "time.value", "list": "distribute.places" },
-          "settings": { "duration": 2 }
+          "settings": { "each": 2 }
         },
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
         "distribute": {
@@ -165,7 +165,14 @@
   },
   "pointer": { "corner": { "settings": { "position": [760, 320] } } },
   "page-area": {
-    "phone": { "settings": { "size": [390, 520], "position": [0, 60], "window": [390, 844] } }
+    "phone": {
+      "settings": {
+        "size": [1170, 1560],
+        "position": [0, 180],
+        "window": [1170, 2532],
+        "density": 3
+      }
+    }
   },
   "page-value": {
     "named": { "settings": { "name": "camera distance", "otherwise": 420 } },

@@ -27,7 +27,7 @@ export default node({
     ...at === "Mark" && { mark: input(string(), ",", "The sign to cut at; it is left out.") },
   }),
   outputs: { parts: output(array(string()), "The pieces in order.") },
-  execute: ({ inputs: { text, mark }, config: { at } }) => text === null || at === "Mark" && mark == null ? null : { parts: ways[at](text, mark ?? null) },
+  execute: ({ text, mark, at }) => text === null || at === "Mark" && mark == null ? null : { parts: ways[at](text, mark ?? null) },
   display({ ports: { text }, outputs }) {
     const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : outputs.parts ?? [];
     const face = instruments.face(width, bar + 4 + tray, p => {

@@ -13,7 +13,6 @@ use std::{
     process::{Child, Command, Stdio},
     sync::Mutex,
     thread,
-    time::Duration,
 };
 
 pub const USAGE: &str = "\
@@ -40,7 +39,6 @@ Prints the files and what went wrong in them. Exits with 1 if anything did.";
 const UNSEEN: bool = cfg!(target_os = "linux");
 const FILM: &str = "--film";
 pub const VIEW: (u16, u16) = (1600, 1200);
-pub const NOW: Duration = Duration::from_secs(1_798_126_328);
 const LARGE: usize = 300;
 const TURN: usize = 40;
 

@@ -1,5 +1,5 @@
 import { choice, input, instruments, node, number, output, ui, type Vector2, setting } from "@gemma/core";
-import { clamp, filled } from "@gemma/core/internal.ts";
+import { dense, clamp, filled } from "@gemma/core/internal.ts";
 import { board, fitted, outline, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
@@ -43,13 +43,12 @@ export default node({
   },
   outputs: { path: output(path(), "The part that is kept.") },
   types: {} as { data: { pull: { readonly key: Key; readonly square: number } } },
-  execute({ inputs, config }) {
-    if (!filled(inputs)) return null;
-    return { path: cut(inputs.path, inputs, config.contours) };
+  execute(given) {
+    return filled(given, "path", ...keys) ? { path: cut(dense(given.path), given, given.contours) } : null;
   },
   actions: {
     pull({ config, start: first, connected, data: { key, square }, dx, dy, settled }) {
-      const path = connected.includes("path") ? first.path : practice;
+      const path = connected.includes("path") ? dense(first.path) : practice;
       const line = path && railOf(path, first.contours);
       if (!line || !dx && !dy || !filled(first, ...keys)) return {};
       const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square });

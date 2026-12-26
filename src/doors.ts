@@ -3,12 +3,12 @@ import type { Clocks, Door, Fit, Flight, Remote, Shown, Telling, Values } from "
 
 interface Surroundings {
   readonly clocks: Clocks; readonly trace: Values["trace"]; readonly troubleOf: Telling["troubleOf"];
-  ready(): boolean; news(): void; flush(): void; fitted(image: Picture, size: Vector2, fit?: Fit): Remote;
+  ready(): boolean; news(): void; shown(): void; flush(): void; fitted(image: Picture, size: Vector2, fit?: Fit): Remote;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { clocks, trace, troubleOf, ready, news, fitted, flush } = api;
+  const { clocks, trace, troubleOf, ready, news, shown, fitted, flush } = api;
   const { closeSync } = process.getBuiltinModule("node:fs");
   const SOON = 2, LONG = 64;
   const houses: (() => Iterable<readonly [door: Door, now?: Shown]>)[] = [], left = new Map<{ readonly file: number }, Flight | null | undefined>();
@@ -31,7 +31,11 @@ export default (api: Surroundings) => {
   function land(door: Door, { image, ticket, done }: Flight) {
     if (!ticket.done()) return;
     door.flight = null;
-    attempt(door, image, () => { if (ticket.take(false) && done()) settle(door, image); });
+    attempt(door, image, () => {
+      if (!ticket.take(false) || !done()) return;
+      settle(door, image);
+      shown();
+    });
   }
 
   function begin(door: Door, { image, fit }: Shown) {
@@ -68,6 +72,7 @@ export default (api: Surroundings) => {
         begin(door, now);
         begun ||= !!door.flight;
       }
+      if (now && !door.flight && !behind()) shown();
       waits ||= !!door.listens || !!door.flight || behind();
     }
     for (const [holder, flight] of left) if (!flight || flight.ticket.done()) {

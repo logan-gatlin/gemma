@@ -794,7 +794,7 @@ mod tests {
         fs::write(root.join("nodes/scale.ts"),r#"
           import { twice } from "../modules/double.ts";
           import { number, input } from "@gemma/core";
-          export default {name:"Scale",inputs: { n:input(number(),2) },outputs:{scaled:number()},execute:({inputs})=>({scaled:twice(inputs.n)})};
+          export default {name:"Scale",inputs: { n:input(number(),2) },outputs:{scaled:number()},execute:({ n })=>({scaled:twice(n)})};
         "#).unwrap();
         let mut first = catalog(&paths);
         assert!(first.manage(&Action::Create("../oops".into())).is_err());
@@ -1072,8 +1072,8 @@ mod tests {
         library.manage(&Action::Create("missing".into())).unwrap();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         for source in [
-            r#"export default {name:"Source",settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({config})=>({value:config.n})};"#,
-            r#"export default {name:"Sink",settings: { caption: setting(string(), "") },inputs: { n:number() },outputs:{result:number()},execute:({inputs})=>({result:inputs.n})};"#,
+            r#"export default {name:"Source",settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({ n })=>({value:n})};"#,
+            r#"export default {name:"Sink",settings: { caption: setting(string(), "") },inputs: { n:number() },outputs:{result:number()},execute:({ n })=>({result:n})};"#,
         ] {
             library
                 .apply(
@@ -1096,7 +1096,7 @@ mod tests {
             .unwrap();
         let library = paths.root.join("libraries/broken");
         let source = r#"import {work} from "./lost.ts";
-            export default {settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({config})=>({value:work(config.n)})};"#;
+            export default {settings: { n: setting(number(), 0) },outputs:{value:number()},execute:({ n })=>({value:work(n)})};"#;
         fs::write(library.join("source.ts"), source).unwrap();
         fs::write(
             library.join("package.json"),
@@ -1107,7 +1107,7 @@ mod tests {
         .unwrap();
         fs::create_dir(paths.root.join("nodes")).unwrap();
         fs::write(paths.root.join("nodes/sink.js"),r#"
-            export default {inputs: { n:number() },outputs:{result:number()},execute:({inputs})=>({result:inputs.n??7})};"#).unwrap();
+            export default {inputs: { n:number() },outputs:{result:number()},execute:({ n })=>({result:n??7})};"#).unwrap();
         let saved = json!({"nodes":{
             "a":{"kind":"broken#source","settings":{"n":21}},
             "b":{"kind":"sink","inputs":{"n":"a.value"}}
@@ -1267,14 +1267,14 @@ mod tests {
         let (_folder, paths) = project();
         fs::create_dir(paths.root.join("nodes")).unwrap();
         fs::write(paths.root.join("nodes/sink.ts"),r#"
-          export default {inputs: { n:number() }, outputs:{value:number()}, execute:({inputs})=>({value:inputs.n===null?0:inputs.n+1})};
+          export default {inputs: { n:number() }, outputs:{value:number()}, execute:({ n })=>({value:n===null?0:n+1})};
         "#).unwrap();
         catalog(&paths)
             .manage(&Action::Create("numbers".into()))
             .unwrap();
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         lib.apply(&mut doc,Destination::NewIn("numbers".into()),r#"
-            export default {name:"Start",inputs: { n:input(number(),1) },outputs:{n:number()},execute:({inputs})=>({n:inputs.n})};
+            export default {name:"Start",inputs: { n:input(number(),1) },outputs:{n:number()},execute:({ n })=>({n:n})};
         "#.into()).unwrap();
         lib.manage(&Action::Version {
             owner: "numbers".into(),

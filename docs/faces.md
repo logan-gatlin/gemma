@@ -157,7 +157,7 @@ The whole list of every output, such as `allOutputs.color`.
 
 `ports` and `outputs` hold pictures, meshes and dots like any other value. [`instruments.picturePanel`](instruments.md#instruments-picturepanel-picture-note-width-height-sized-frame-under-paint-grips) shows a picture, and [`glance`](pictures.md#glance-picture-format) looks into it.
 
-A picture that is still on its way is `null`, on a port as well as in [`preview`](#preview). After that the face keeps the last one until the next is there.
+A picture that is still on its way is `null`, on a port as well as in [what only the face needs](#work-that-only-the-face-needs). After that the face keeps the last one until the next is there.
 
 A face can also ask only how large something is. Then nothing has to be drawn for it. The face of Pyramid counts triangles:
 
@@ -176,18 +176,16 @@ noise.value -> spread.numbers
 
 This node calculates an average. Its face also shows how often each size comes. For that it has to count thousands of numbers, and no cable ever needs the result.
 
-### preview
+A function in the answer of `execute` makes it.
 
-A function that makes what only the face needs.
-
-```js nodes/spread#preview
+```js nodes/spread#execute
 ```
 
 It runs only while the node is in view, and only when something that it uses has changed. When it takes long, it runs less often, so that the project goes on without a jerk.
 
-It gets `inputs`, `outputs`, `config`, `connected`, `names` and `report`. What it gives back comes to `display` as `preview`. That can be numbers, texts, lists, objects and pictures.
+It gets what `display` gets. What it gives back stands in the second argument of `display`, under the same name. That can be numbers, texts, lists, objects and pictures.
 
 ```js nodes/spread#display
 ```
 
-`preview` is `null` until the function has run for the first time. When it fails, `preview` is `null` too, and `error` has the sentence. The outputs have nothing to do with it and keep their values.
+It is `null` until the function has run for the first time, and when it fails. Then `error` has the sentence. The outputs have nothing to do with it and keep their values.

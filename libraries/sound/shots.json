@@ -206,18 +206,18 @@
     },
     "closet": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "size": 1.5, "duration": 0.2 },
+      "settings": { "size": 1.5, "decay": 0.2 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "cathedral": {
       "inputs": { "sound": "tone.sound" },
-      "settings": { "size": 60, "duration": 7 },
+      "settings": { "size": 60, "decay": 7 },
       "after": 0.5,
       "nodes": { "tone": { "kind": "tone" } }
     },
     "wired": {
-      "inputs": { "sound": "tone.sound", "size": "size.value", "duration": "duration.value" },
+      "inputs": { "sound": "tone.sound", "size": "size.value", "decay": "duration.value" },
       "after": 0.5,
       "nodes": {
         "tone": { "kind": "tone" },
@@ -325,7 +325,7 @@
     },
     "long": {
       "inputs": { "sound": "beat.sound" },
-      "settings": { "duration": 0.1, "count": 400 },
+      "settings": { "window": 0.1, "count": 400 },
       "after": 1.1,
       "nodes": { "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } } }
     }

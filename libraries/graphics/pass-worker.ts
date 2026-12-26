@@ -1,9 +1,11 @@
 import type { Door, Size, Table } from "@gemma/core";
 import { writeSync } from "node:fs";
 import { corner } from "./corner.ts";
+import { foresee } from "./foresee.ts";
 import { drawMeshes, nearestLevels, ownTextures, type Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";
 import { put, release, type Place } from "./shared.ts";
+import { BUILDS, DONE, HELD, KIND, LOST, OWN, ROOM, SHARED, SIDE, WAITS } from "./signals.ts";
 import { spare } from "./spare.ts";
 
 type Thing = GPUTexture | GPUBuffer;
@@ -59,14 +61,13 @@ type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
 export type Tools = ReturnType<typeof toolsOf>;
 interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number }
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN, BUILDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), users = new Map<string, number>(), loose = new Set<string>(), always = new Set<string>(), clients = new Set<Client>(), free: Item[] = [];
-let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, fits = 0;
+let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, fits = 0, slots = 0;
 let keys = always, allocated = 0, passing = 0, until = 0, waits = 0, builds = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
 
 function live() {
@@ -120,6 +121,8 @@ const tools = {
   let near = (c.rrr - dot(c, bright)) / 1.5748;
   return vec4f((128.0 + 224.0 * select(far.x, near.x, (p.x & 1u) == 1u)) / 255.0); }`,
 };
+const toolCode = (format: string, tool: string) => apart(format) + opening + tool;
+foresee(() => Object.values(tools).map(tool => toolCode("", tool)));
 
 const full = { message: "There is too little free memory." };
 const storage = { rgba8: "rgba8unorm-srgb", rgba8n: "rgba8unorm", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" } as const;
@@ -188,6 +191,7 @@ async function open() {
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
     side = opened.limits.maxTextureDimension2D;
     fits = ownTextures(opened);
+    slots = opened.limits.maxStorageBuffersInFragmentStage === 0 ? opened.limits.maxSampledTexturesPerShaderStage : 0;
     model = adapter.info?.device ?? "";
     opened.lost.then(() => {
       if (device !== opened) return;
@@ -214,6 +218,7 @@ async function open() {
 function greet() {
   tell(SIDE, side);
   tell(OWN, fits);
+  tell(SHARED, slots);
   tell(BUILDS, builds);
   count();
   tell(KIND, kind);
@@ -414,7 +419,7 @@ const tool = (name: keyof typeof tools, format: GPUTextureFormat) => known(name 
   const layout = device.createBindGroupLayout({ entries: [
     { binding: 0, visibility: FRAGMENT, texture: {} }, { binding: 1, visibility: FRAGMENT, buffer: { type: "uniform" } },
   ] });
-  const module = device.createShaderModule({ code: apart(format) + opening + tools[name] });
+  const module = device.createShaderModule({ code: toolCode(format, tools[name]) });
   return device.createRenderPipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     vertex: { module, entryPoint: "gemmaCorner" }, fragment: { module, entryPoint: "gemmaPixel", targets: [{ format }] },

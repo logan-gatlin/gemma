@@ -1,4 +1,5 @@
 import { input, instruments, number, ui, setting, string } from "@gemma/core";
+import { drive } from "@gemma/core/internal.ts";
 
 export default {
   name: "Turn Knob",
@@ -7,7 +8,7 @@ export default {
   drives: true,
   settings: { device: setting(string(), "") },
   inputs: { value: input(number(), 0, "How far it is turned, from 0 to 1.") },
-  execute({ inputs: { value }, config: { device }, drive }) {
+  execute({ value, device }) {
     if (device && value !== null) drive(`Knob 21 to ${device}`, value);
     return null;
   },

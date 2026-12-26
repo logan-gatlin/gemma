@@ -1,4 +1,5 @@
 import { instruments, node, output, texture, ui, setting, string } from "@gemma/core";
+import { openLive } from "@gemma/core/internal.ts";
 
 const width = 266, height = 172, foot = 22, base = height - foot / 2;
 const { amber, low, mint } = instruments;
@@ -12,7 +13,7 @@ export default node({
   </svg>`,
   settings: { device: setting(string(), "") },
   outputs: { image: output(texture(), "The live picture.") },
-  execute({ config: { device }, openLive }) {
+  execute({ device }) {
     const live = device && openLive(device);
     return live ? { image: live.picture } : null;
   },

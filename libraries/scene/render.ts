@@ -1,8 +1,9 @@
-import { array, input, instruments, literal, node, number, output, texture, ui, union, type Vector3, optional } from "@gemma/core";
+import { array, input, instruments, node, number, output, texture, ui, type Vector3, optional } from "@gemma/core";
 import { plural } from "@gemma/core/internal.ts";
-import { resample } from "@gemma/graphics/resample.ts";
+import { resample, resampling } from "@gemma/graphics/resample.ts";
+import { foreseePass } from "@gemma/graphics/shading.ts";
 import { countsOf, thingRows } from "./panels.ts";
-import { paint } from "./painting.ts";
+import { foreseePaint, paint } from "./painting.ts";
 import { mostDetail } from "./shadows.ts";
 import { calledIn, isAmbient, lightFrom, lightShape, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
 import { clearSky } from "./sky.ts";
@@ -27,31 +28,31 @@ export default node({
   inputs: {
     camera: input(optional(cameraShape), null, "The camera to look through."),
     object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to draw."),
-    light: () => input(optional(array(union(lightShape, literal(null)))), null, "A light that shines on them."),
+    light: () => input(optional(array(lightShape)), null, "A light that shines on them."),
     surfaceShader: input(optional(shaderShape), null, "Your own code for how every surface looks."),
     detail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the picture is drawn; less is softer and faster."),
   },
-  types: {} as { report: { objects: readonly (string | null)[]; shadows: number } },
   outputs: {
     image: output(texture(), "The finished picture."),
     depthMap: output(texture(), "How far each pixel is from the camera."),
     objectMap: output(texture(), "Which object each pixel shows."),
     scene: output(sceneShape, "The camera, the objects and both maps together, for Motion Map."),
   },
-  execute({ inputs, report }) {
-    const { camera = plain, object, detail, surfaceShader = standard } = inputs, light = inputs.light.filter(lamps => lamps !== undefined);
-    const given = light.flat().filter(lamp => lamp !== null);
-    report({ objects: countsOf(object), shadows: mostDetail(given) });
-    if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return null;
+  execute(given) {
+    foreseePaint();
+    foreseePass(() => [resampling("cubic")]);
+    const { camera = plain, detail, surfaceShader = standard } = given, object = Object.values(given.object), light = Object.values(given.light).filter(lamps => lamps !== undefined);
+    const shining = light.flat().filter(lamp => lamp !== null), told = { objects: countsOf(object), shadows: mostDetail(shining) };
+    if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return { image: null, depthMap: null, objectMap: null, scene: null, ...told };
     const size = mapSize(camera), rough = mapSize(camera, detail);
-    const lamps = light.length ? lit(given) : [sun, sky(0.35)];
+    const lamps = light.length ? lit(shining) : [sun, sky(0.35)];
     const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
-    return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made } };
+    return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made }, ...told };
   },
-  display(context) {
+  display(context, { objects, shadows = 1 }: { readonly objects?: readonly (string | null)[]; readonly shadows?: number }) {
     const { ports } = context, screen = instruments.picturePanel(context.outputs.image, { width: pane, height: glass, sized: true });
     const levels = (names: string[]) => Object.fromEntries(names.map((name, i) => [name, glass / 2 + (i - (names.length - 1) / 2) * instruments.jack]));
-    const { objects, shadows = 1 } = context.report ?? {}, limit = shadows < 1 ? ` · room for ${100 * shadows} % shadow detail` : "";
+    const limit = shadows < 1 ? ` · room for ${100 * shadows} % shadow detail` : "";
     return [
       instruments.mount(screen, levels(["camera", "surfaceShader"]), levels(["image", "depthMap", "scene"])),
       ui.ports(thingRows(ports.object, objects), { output: "objectMap" }),

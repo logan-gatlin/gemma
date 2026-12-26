@@ -1,4 +1,5 @@
 import { array, boolean, input, instruments, node, number, output, ui, type Tools, setting, string, typeOf } from "@gemma/core";
+import { arrived } from "@gemma/core/internal.ts";
 import { learn, parted, plate, width } from "./learn.ts";
 
 interface Voice { pitch: number; velocity: number; pressed: boolean; since: number }
@@ -68,9 +69,9 @@ export default node({
     };
   },
   inFilm: ({ config }) => !config.keyboard,
-  execute({ inputs: { count }, arrived }) {
+  execute({ count }) {
     if (count === null) return null;
-    return arrived ?? lists(Array.from({ length: Math.floor(count) }, still));
+    return arrived() ?? lists(Array.from({ length: Math.floor(count) }, still));
   },
   display({ config, outputs }) {
     const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];

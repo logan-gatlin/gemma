@@ -19,7 +19,7 @@
     "waveform": {
       "kind": "waveform",
       "inputs": { "sound": "pan.sound" },
-      "settings": { "duration": 0.03, "count": 60 }
+      "settings": { "window": 0.03, "count": 60 }
     },
     "pan": { "kind": "pan", "inputs": { "pan": "trig.result", "sound": "tone.sound" } },
     "tone": { "kind": "tone", "settings": { "frequency": 110, "wave": "Sine" } },

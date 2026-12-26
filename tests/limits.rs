@@ -30,13 +30,13 @@ fn live(budget: u64, nodes: &[(&str, &str)], graph: &Graph) -> LiveGraph {
     engine.live(graph).unwrap()
 }
 
-const VALUE: &str = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() }, execute: ({ config }) => config };";
+const VALUE: &str = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() }, execute: (given) => given };";
 const CLOCK: &str =
     "export default { outputs: { n: number() }, execute: () => ({ n: performance.now() }) };";
 const WORK: &str = "let runs = 0;
 export default {
     settings: { runs: setting(number(), 0) }, inputs: { n: number() }, outputs: { n: number() },
-    execute({ inputs: { n } }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; },
+    execute({ n }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; },
     actions: { count: () => ({ runs }) },
 };";
 
@@ -66,7 +66,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
     let ids = ["a", "b", "c", "d", "e"].map(String::from);
     let work =
         "export default { settings: { on: setting(boolean(), false) }, outputs: { n: number() },
-        execute({ config }) { if (config.on) for (;;) Bun.sleepSync(1); return { n: 1 }; } };";
+        execute({ on }) { if (on) for (;;) Bun.sleepSync(1); return { n: 1 }; } };";
     let nodes = ids.each_ref().map(|id| {
         let on = ["b", "d"].contains(&id.as_str());
         (id.as_str(), json!({"kind": "work", "settings": {"on": on}}))
@@ -144,13 +144,13 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         "eight":{"kind":"long","settings":{"n":8}}
     });
     let mut graph = graph(nodes, &[("n.n", "end.n")]);
-    let count = "export default { remembers: true, everyTick: true, outputs: { n: number() },
-        execute: ({ previous }) => ({ n: (previous?.outputs.n ?? 0) + 1 }) };";
+    let count = "export default { outputs: { n: number() },
+        execute: (_, last) => (performance.now(), ({ n: (last.n ?? 0) + 1 })) };";
     let block = "export default { settings: { on: setting(boolean(), true) }, outputs: { n: number() },
-        execute({ config }) { if (config.on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
+        execute({ on }) { if (on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
         display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
     let long = "export default { settings: { n: setting(number(), 0) }, outputs: { list: array(array(number())) },
-        execute: ({ config: { n } }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
+        execute: ({ n }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
         display: ({ outputs }) => [ui.field(gp.text(String(outputs.list[199][0])))] };";
     let nodes = [
         ("count", count),
@@ -169,14 +169,14 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
         if progress.restarted {
             long.reverse();
         }
-        let frame = live.prepare_frame(&long, None, false, None)(&mut presenter).unwrap();
+        let frame = live.prepare_frame(&long, None, false)(&mut presenter).unwrap();
         for (id, n) in [("seven", "7"), ("eight", "8")] {
             let display = common::face(&frame, id).to_string();
             assert!(display.contains(&format!("\"text\":\"{n}\"")), "{display}");
         }
     }
     assert_eq!(restarts, 1);
-    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["bad"]);
     assert!(frame.errors["bad"].contains("restart its engine. It runs again"));
     let shown = frame.displays["bad"]["error"].as_str().unwrap();
@@ -186,12 +186,12 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     );
     for tick in 20..40 {
         assert!(!live.advance_to(ms(tick), 1).unwrap().restarted);
-        live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+        live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     }
     graph.nodes[1].config.insert("on".into(), json!(false));
     live.update(&graph).unwrap();
     live.advance_to(ms(50), 100).unwrap();
-    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
     assert!(frame.displays["bad"]["error"].is_null());
 }
@@ -215,13 +215,13 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
     let mut wires: Vec<_> = ends.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     wires.extend([("bad.image", "dark.p0"), ("p1.image", "dark.p1")]);
     let ink = "export default { settings: { on: setting(boolean(), false) }, outputs: { image: texture() },
-        execute: ({ config }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
-            if (config.on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
+        execute: ({ on }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
+            if (on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
     let sum = "export default {
         inputs: Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['p' + i, texture()])),
         outputs: { n: number() },
-        execute({ inputs }) { let n = 0;
-            for (const image of Object.values(inputs)) if (image) n += readBuffer(image)[0];
+        execute(given) { let n = 0;
+            for (const image of Object.values(given)) if (image) n += readBuffer(image)[0];
             return { n }; } };";
     let kinds = [("ink", ink), ("sum", sum)];
     let mut live = live(200, &kinds, &graph(nodes, &wires));
@@ -246,7 +246,7 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let mut presenter = Presenter::default();
     let mut show = |live: &mut LiveGraph| {
         live.advance_to(ms(0), 1).unwrap();
-        live.prepare_preview(&["view".into()], None, false, None)(&mut presenter).unwrap()
+        live.prepare_preview(&["view".into()], None, false)(&mut presenter).unwrap()
     };
     assert!(show(&mut live).displays["view"]["error"].is_null());
     live.update(&with(5000)).unwrap();
@@ -281,19 +281,18 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
             ("early-late.n", "late.n"),
             ("late.n", "late-late.n"),
         ];
-        let tally = "export default { remembers: true, everyTick: true,
+        let tally = "export default {
             inputs: { n: number(), image: texture() }, outputs: { n: number() },
-            execute({ inputs, previous, saveState }) {
-                const n = (previous?.state ?? 0) + (inputs.n ?? 0) + 1;
-                saveState(n);
-                if (inputs.image) try { readBuffer(inputs.image); } catch {}
+            execute(given, last) { performance.now();
+                const n = (last.n ?? 0) + (given.n ?? 0) + 1;
+                if (given.image) try { readBuffer(given.image); } catch {}
                 return { n }; } };";
         let later =
-            "export default { remembers: true, everyTick: true, inputs: { n: number() }, outputs: { n: number() },
-            execute({ inputs, previous, saveState }) { const [next, n] = previous?.state ?? [null, null]; saveState([inputs.n ?? 0, next]); return { n }; } };";
+            "export default { inputs: { n: number() }, outputs: { n: number() },
+            execute({ n: now }, { state: [next, n] = [null, null] }) { performance.now(); return { n, state: [now ?? 0, next] }; } };";
         let slow = "export default { settings: { on: setting(boolean(), true) }, inputs: { n: number() },
             outputs: { n: number(), image: texture() },
-            execute({ inputs: { n }, config: { on } }) {
+            execute({ n, on }) {
                 if (on && n === 4) for (;;) Bun.sleepSync(1);
                 return { n, image: createTexture({ width: 1, height: 1 }, () => { if (on) for (;;) Bun.sleepSync(1); throw Error('no'); }) };
             } };";

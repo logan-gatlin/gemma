@@ -1,4 +1,5 @@
 import { boolean, input, instruments, node, number, ui, type Port, setting, string } from "@gemma/core";
+import { drive } from "@gemma/core/internal.ts";
 import { channelField, channelInput, chosen, onChannel, towards, width } from "./learn.ts";
 
 const notes = (channel: number | null) => onChannel("Notes", channel);
@@ -19,7 +20,7 @@ export default node({
     channel: channelInput,
   },
   outputs: {},
-  execute({ inputs: { pitch, velocity, pressed, channel }, config: { device }, drive }) {
+  execute({ pitch, velocity, pressed, channel, device }) {
     const to = notes(channel);
     if (device && to) drive(towards(to, device), pressed && pitch !== null && velocity !== null ? [[Math.round(pitch), velocity]] : []);
     return {};

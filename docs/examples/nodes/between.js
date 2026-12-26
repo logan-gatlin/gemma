@@ -10,7 +10,7 @@ export default {
     share: input(number({ span: [0, 1] }), 0.5, "How far to go from the first to the second."),
   },
   outputs: { color: output(color(), "The color in between.") },
-  execute({ inputs: { from, to, share } }) {
+  execute({ from, to, share }) {
     if (!from || !to || share === null) return null;
     return { color: from.map((start, i) => start + (to[i] - start) * share) };
   },

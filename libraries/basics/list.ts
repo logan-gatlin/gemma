@@ -1,4 +1,4 @@
-import { any, array, choice, gp, instruments, node, number, output, ui, vector, withGaps, type Kind, type Part, type Port, setting, input, optional, union, typeOf } from "@gemma/core";
+import { any, array, choice, gp, instruments, node, number, output, ui, vector, type Kind, type Part, type Port, setting, input, optional, union, typeOf } from "@gemma/core";
 import { inWords } from "@gemma/core/internal.ts";
 import { common, jackets } from "./lists.ts";
 
@@ -67,8 +67,8 @@ export default node({
     const types = listed(), value = kind === "Vector" ? vector(Object.keys(own).length) : array(itemType(types), types.length);
     return { value: output(value, "All items as one list, from top to bottom.", { label: kind }) };
   },
-  execute({ inputs, config }) {
-    return config.kind === "Vector" && inputs.in.includes(null) ? null : { value: withGaps(inputs.in.map(item => item ?? null)) };
+  execute({ in: wires, kind }) {
+    return kind === "Vector" && Object.values(wires).includes(null) ? null : { value: Object.values(wires).map(item => item ?? null) };
   },
   display({ ports, config }) {
     const wires = ports.in;

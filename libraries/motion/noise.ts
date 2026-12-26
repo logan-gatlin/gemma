@@ -19,9 +19,9 @@ export default node({
     seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern."),
   },
   outputs: { value: output(number(), "The random value at that place, from 0 to 1.") },
-  execute({ inputs }) {
-    const { place, detail, seed } = inputs, at = positionOf(place);
-    const look = { size: inputs.size === undefined ? startOf(place) : inputs.size, detail, seed };
+  execute(given) {
+    const { place, detail, seed } = given, at = positionOf(place);
+    const look = { size: given.size === undefined ? startOf(place) : given.size, detail, seed };
     return at && filled(look) ? { value: level(at, look) } : null;
   },
   actions: { slide: terrain.slide },

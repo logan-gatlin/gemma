@@ -11,7 +11,7 @@ const tell = message => { for (const page of open) try { page.enqueue(`data: ${J
 
 let building = build(), soon;
 await building;
-for (const folder of new Set([source(), at("website/site"), at("docs")])) try {
+for (const folder of new Set([source(), at("website/site"), at("assets/icon.svg"), at("docs")])) try {
   watch(folder, { recursive: true }, (_, file) => {
     if (/(^|\/)\.|~$|\.swp$/.test(file ?? "")) return;
     clearTimeout(soon);

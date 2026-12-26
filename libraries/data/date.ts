@@ -59,8 +59,8 @@ export default node({
     second: output(number(), "The second, from 0 to 59."),
     time: output(number(), "The whole date as one number, to add to and compare.", { label: "Seconds since 1970" }),
   },
-  execute({ inputs: { date }, realTime }) {
-    if (date === undefined) return partsOf(new Date(realTime()));
+  execute({ date }) {
+    if (date === undefined) return partsOf(new Date());
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
   display({ outputs }) {

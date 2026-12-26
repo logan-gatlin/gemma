@@ -1,4 +1,5 @@
 import { node, output, ui, setting, string } from "@gemma/core";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { ownTextures } from "@gemma/graphics/pass.ts";
 import { arrived, feed, row } from "@gemma/graphics/program.ts";
 import { judge, page, program } from "./shades.ts";
@@ -16,14 +17,15 @@ export default node({
   settings: { source: setting(string({ language: "wgsl" }), standard.source, "", { check: async (text: string) => judge(text, shading) }) },
   inputs: ({ source }) => program(source).ports,
   outputs: { surfaceShader: output(shaderShape, "The code, for Material or Render.") },
-  execute({ config, inputs }) {
-    const { source } = config, made = program(source);
+  execute(given) {
+    const { source } = given, made = program(source);
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, arrived(made, inputs)), count = made.textures.length, most = ownTextures();
-    if (count > most) throw `This graphics card takes only ${most} textures in a Surface Shader, and this code has ${count}.`;
-    return given && { surfaceShader: {
-      source, numbers: given.numbers,
-      images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
+    foresee(() => [shading(made)]);
+    const fed = feed(made, arrived(made, given)), { most, shared } = ownTextures(), count = made.textures.length + (shared ? made.arrays.length : 0);
+    if (count > most) throw `This graphics card takes only ${most} textures${shared ? " and lists" : ""} in a Surface Shader, and this code has ${count}.`;
+    return fed && { surfaceShader: {
+      source, numbers: fed.numbers,
+      images: fed.images.map(picture => picture ? { picture } : {}), lists: fed.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },
   display: context => [

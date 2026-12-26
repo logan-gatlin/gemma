@@ -392,7 +392,7 @@
     },
     "instant": {
       "inputs": { "time": "time.value" },
-      "settings": { "duration": 0, "delay": -0.09 },
+      "settings": { "each": 0, "delay": -0.09 },
       "nodes": { "time": { "kind": "@gemma/basics#number", "settings": { "value": 0.2 } } }
     },
     "no-position": {
@@ -417,7 +417,7 @@
     },
     "long": {
       "inputs": { "time": "time.value", "list": "distribute.places" },
-      "settings": { "delay": 1.2345678, "duration": 98765.432, "from": "Last" },
+      "settings": { "delay": 1.2345678, "each": 98765.432, "from": "Last" },
       "nodes": {
         "time": { "kind": "@gemma/basics#number", "settings": { "value": 10000000 } },
         "distribute": {
@@ -1278,7 +1278,7 @@
     },
     "moving": {
       "inputs": { "value": "math.result" },
-      "settings": { "duration": 1.5, "bounce": 0.7 },
+      "settings": { "settle": 1.5, "bounce": 0.7 },
       "after": 4.3,
       "nodes": {
         "math": {
@@ -1291,7 +1291,7 @@
       }
     },
     "still": {
-      "inputs": { "value": "value.value", "duration": "duration.value" },
+      "inputs": { "value": "value.value", "settle": "duration.value" },
       "settings": { "bounce": 0 },
       "after": 1,
       "nodes": {
@@ -1301,7 +1301,7 @@
     },
     "endless": {
       "inputs": { "value": "compare.result" },
-      "settings": { "bounce": 1, "duration": 0.9 },
+      "settings": { "bounce": 1, "settle": 0.9 },
       "after": 5.4,
       "nodes": {
         "compare": {
@@ -1314,7 +1314,7 @@
     },
     "long": {
       "inputs": { "value": "value.value" },
-      "settings": { "duration": 123456.789 },
+      "settings": { "settle": 123456.789 },
       "after": 1,
       "nodes": {
         "value": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
@@ -1425,7 +1425,7 @@
     },
     "point": {
       "inputs": { "value": "list.value" },
-      "settings": { "duration": 1.5, "count": 16 },
+      "settings": { "back": 1.5, "count": 16 },
       "after": 3,
       "nodes": {
         "list": {
@@ -1465,7 +1465,7 @@
       "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 4 } } }
     },
     "started": {
-      "inputs": { "value": "clock.elapsed", "duration": "duration.value" },
+      "inputs": { "value": "clock.elapsed", "back": "duration.value" },
       "after": 0.6,
       "nodes": {
         "clock": { "kind": "clock" },
@@ -1474,7 +1474,7 @@
     },
     "switched": {
       "inputs": { "value": "compare.result" },
-      "settings": { "duration": 2, "count": 24 },
+      "settings": { "back": 2, "count": 24 },
       "after": 3,
       "nodes": {
         "compare": {
@@ -1504,7 +1504,7 @@
     },
     "long": {
       "inputs": { "value": "trig.result" },
-      "settings": { "duration": 60, "count": 1000 },
+      "settings": { "back": 60, "count": 1000 },
       "after": 9,
       "nodes": {
         "trig": {

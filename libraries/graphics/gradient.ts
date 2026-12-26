@@ -1,7 +1,7 @@
 import { choice, color, gp, input, instruments, node, number, output, texture, ui, vector, type Hand, type Numbers, type Vector2, setting, optional } from "@gemma/core";
 import { filled, vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
-import { pass, type Inputs } from "./shading.ts";
+import { foreseePass, pass, type Inputs } from "./shading.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 import { drop, fresh, grabbed, ink, inked, ramp, ramped, stopsSetting } from "./stops.ts";
 
@@ -16,10 +16,10 @@ const along = {
   Radial: "length(p) / long",
   Angular: "fract(atan2(dot(p, vec2f(-way.y, way.x)), dot(p, way)) / 6.2831853)",
 };
-const code = (shape: Shape, count: number) => shape === "Corners" ? ink + `fn draw(at: vec2f) -> vec4f {
+const code = (shape: Shape) => shape === "Corners" ? ink + `fn draw(at: vec2f) -> vec4f {
   let part = at / size;
   return ink(mix(mix(colorOf(0), colorOf(1), part.x), mix(colorOf(3), colorOf(2), part.x), part.y));
-}` : ramped(count) + `input position: vec2f;
+}` : ramped + `input position: vec2f;
 input way: vec2f;
 input long: f32;
 fn draw(at: vec2f) -> vec4f {
@@ -68,12 +68,12 @@ export default node({
   }),
   outputs: { image: output(texture(), "The picture of the gradient.") },
   types: {} as { data: { pull: { readonly i: number } } },
-  execute({ inputs, names, config: { shape, stops } }) {
-    const shade = ramp(inputs.color, names.color, stops), size = pixels(inputs.size);
+  execute({ shape, stops, color, size: wide, position, rotation = 0, scale = 1 }) {
+    foreseePass(() => [code(shape)]);
+    const shade = ramp(Object.values(color), Object.keys(color), stops), size = pixels(wide);
     if (!shade || !size) return null;
-    const { colors } = shade, drawn = (inputs: Inputs) => pass(code(shape, colors.length), { ...inputs, size });
+    const { colors } = shade, drawn = (inputs: Inputs) => pass(code(shape), { ...inputs, size });
     if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
-    const { position, rotation = 0, scale = 1 } = inputs;
     if (!position || rotation === null || scale === null) return null;
     const way = wayOf(rotation);
     return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
@@ -85,7 +85,7 @@ export default node({
     },
     pull(event) {
       const { config, start, names, connected, data: { i }, dx, dy, moved, settled, turned } = event;
-      const { shape, stops: kept } = start, size = pixels(start.size), shade = ramp(start.color, names.color, kept), { position, rotation = 0, scale = 1 } = start;
+      const { shape, stops: kept } = start, size = pixels(start.size), shade = ramp(Object.values(start.color), names.color, kept), { position, rotation = 0, scale = 1 } = start;
       if (!size || !shade || i >= shade.stops.length || !dx && !dy || !position || rotation === null || scale === null) return {};
       const { used, stops } = shade, last = stops.length - 1, { unit, way, long, middle, spots } = stage(size, shape, { position, rotation, scale }, stops), round = shape === "Angular";
       const [x, y] = minus(within(spots[i]), middle), angle = round ? atan2(x + dx, y + dy) - atan2(x, y) : 0, spin = (angle - 2 * PI * Math.round(angle / 2 / PI)) * arm;

@@ -86,7 +86,6 @@ pub struct Metadata {
     pub tags: Vec<String>,
     pub icon: String,
     pub accent: u32,
-    pub remembers: bool,
     pub connected: bool,
     pub speaker: bool,
     pub drives: bool,
@@ -665,7 +664,7 @@ impl Engine {
         known: Option<&Interfaces>,
     ) -> Result<Made, Error> {
         let mut made = Vec::with_capacity(steps.len());
-        let mut ranked: Vec<_> = (0..steps.len()).collect();
+        let mut order: Vec<_> = (0..steps.len()).collect();
         if feedback {
             let mut members = Vec::with_capacity(steps.len());
             for step in steps {
@@ -692,7 +691,7 @@ impl Engine {
                     }
                 }
             }
-            let order = in_turn(&now);
+            order = in_turn(&now);
             let mut work: VecDeque<_> = order.iter().copied().collect();
             let mut queued = vec![true; members.len()];
             let mut visits = vec![0; members.len()];
@@ -733,17 +732,14 @@ impl Engine {
                     }
                 }
             }
-
-            let mut rank = vec![0; members.len()];
-            for (position, i) in order.into_iter().enumerate() {
-                rank[i] = position;
-            }
-            ranked.sort_by_key(|&i| rank[i]);
         }
 
-        for i in ranked {
-            let pass = if feedback { Pass::Feedback } else { Pass::Once };
-            let (step, mut spec, inputs) = self.resolve_step(&steps[i], interfaces, known, pass)?;
+        let pass = || match feedback {
+            true => Pass::Feedback,
+            false => Pass::Once,
+        };
+        for step in order.into_iter().map(|i| &steps[i]) {
+            let (step, mut spec, inputs) = self.resolve_step(step, interfaces, known, pass())?;
             let sources = step.sources.iter().map(|(port, from)| {
                 let late = step.late.contains(port);
                 (
@@ -867,23 +863,21 @@ impl Engine {
         let node = step.node;
         let inferring = matches!(pass, Pass::Infer);
         let (step, mut interface, mut shapes) = self.fit_step(step, upstream, inferring)?;
-        if self.metadata[&node.kind].remembers {
-            let last = previous.and_then(|all| all.get(&node.id));
-            for (port, shape) in &mut shapes.actual {
-                if !interface.inputs[port].is_open() || interface.holds(port) {
-                    continue;
-                }
-                let nothing = matches!(pass, Pass::Once) || !step.sources.contains_key(port);
-                if nothing
-                    && *shape == Shape::NULL
-                    && let Some(known) = last.and_then(|spec| spec.kept.get(port))
-                {
-                    shape.clone_from(known);
-                }
-                if *shape != Shape::NULL {
-                    interface.kept.insert(port.clone(), shape.clone());
-                    shapes.typed.insert(port.clone(), shape.clone());
-                }
+        let last = previous.and_then(|all| all.get(&node.id));
+        for (port, shape) in &mut shapes.actual {
+            if !interface.inputs[port].is_open() || interface.holds(port) {
+                continue;
+            }
+            if !step.sources.contains_key(port)
+                && !step.open.contains(port)
+                && *shape == Shape::NULL
+                && let Some(known) = last.and_then(|spec| spec.kept.get(port))
+            {
+                shape.clone_from(known);
+            }
+            if *shape != Shape::NULL {
+                interface.kept.insert(port.clone(), shape.clone());
+                shapes.typed.insert(port.clone(), shape.clone());
             }
         }
         let again = !matches!(pass, Pass::Once);
@@ -977,7 +971,7 @@ impl Engine {
     }
 
     pub fn recorded(&mut self, graph: &Graph) -> Result<(Interfaces, Vec<u8>), Error> {
-        let (resolved, plan) = self.resolve_graph(graph, None)?;
+        let (resolved, plan) = self.resolve_surely(graph)?;
         let plan = crate::bun::recorded(plan, graph.ticks);
         Ok((resolved.interfaces, plan))
     }
@@ -1459,12 +1453,12 @@ impl LiveGraph {
     }
 
     pub fn play_to(&mut self, target: Duration, slice: Duration) -> Result<Progress, Error> {
-        self.play_from(None, target, slice, None)
+        self.play_from(false, target, slice, None)
     }
 
     fn play_from(
         &mut self,
-        began: Option<Duration>,
+        exact: bool,
         target: Duration,
         slice: Duration,
         busy: Option<&str>,
@@ -1472,7 +1466,7 @@ impl LiveGraph {
         self.idle_requests = None;
         self.learn()?;
         let ms = |time: Duration| time.as_secs_f64() * 1000.;
-        let pace = (ms(slice), began.map(ms), busy);
+        let pace = (ms(slice), exact, busy);
         let mut request = json!(["play", target.as_secs_f64(), pace, self.shows_clock()]);
         let (about, blocks) = packed(std::mem::take(&mut self.ears));
         if !blocks.is_empty()
@@ -1485,12 +1479,7 @@ impl LiveGraph {
         self.progress(result.map_err(Error::Execution)?)
     }
 
-    pub fn rehearse_to(
-        &mut self,
-        target: Duration,
-        began: Duration,
-        busy: Option<&str>,
-    ) -> Result<Progress, Error> {
+    pub fn rehearse_to(&mut self, target: Duration, busy: Option<&str>) -> Result<Progress, Error> {
         let film = self
             .film
             .get_or_insert_with(|| Offline::new(FILM, self.ticks));
@@ -1498,7 +1487,7 @@ impl LiveGraph {
             self.ears = (FILM, film.listen(&beat));
             film.sound.clear();
         }
-        let progress = self.play_from(Some(began), target, REHEARSAL, busy)?;
+        let progress = self.play_from(true, target, REHEARSAL, busy)?;
         self.finish(progress, None)
     }
 
@@ -1700,7 +1689,7 @@ impl LiveGraph {
 
     pub fn reset(&mut self) -> Result<(), Error> {
         self.engine
-            .request(json!(["reset"]))
+            .request(json!(["reset", self.engine.runtime.picks]))
             .map_err(Error::Execution)?;
         self.performing &= !std::mem::take(&mut self.engine.runtime.restarted);
         self.idle_requests = None;
@@ -1727,9 +1716,8 @@ impl LiveGraph {
         ids: &[String],
         inspect: Option<&Connection>,
         layout: bool,
-        playhead: Option<Duration>,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
-        let draw = self.draw_frame(ids, inspect, layout, playhead, true);
+        let draw = self.draw_frame(ids, inspect, layout, true);
         move |presenter| draw(presenter)?.try_into()
     }
 
@@ -1738,10 +1726,9 @@ impl LiveGraph {
         ids: &[String],
         inspect: Option<&Connection>,
         layout: bool,
-        playhead: Option<Duration>,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
-        self.draw_frame(ids, inspect, layout, playhead, false)
+        self.draw_frame(ids, inspect, layout, false)
     }
 
     fn draw_frame(
@@ -1749,7 +1736,6 @@ impl LiveGraph {
         ids: &[String],
         inspect: Option<&Connection>,
         layout: bool,
-        playhead: Option<Duration>,
         whole: bool,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
@@ -1757,7 +1743,7 @@ impl LiveGraph {
         let snapshot = self
             .engine
             .runtime
-            .snapshot(ids, inspect, layout, playhead, whole, asks);
+            .snapshot(ids, inspect, layout, whole, asks);
         let (shows_clock, asks) = (self.shows_clock.clone(), self.asks.clone());
         move |presenter| {
             let mut frame = snapshot
@@ -1774,7 +1760,7 @@ impl LiveGraph {
         ids: &[String],
     ) -> impl FnOnce(&str) -> Result<(DisplayFrame, DisplayFrame), Error> + Send + use<> {
         let runtime = &mut self.engine.runtime;
-        let snapshot = runtime.snapshot(ids, None, true, None, true, Vec::new());
+        let snapshot = runtime.snapshot(ids, None, true, true, Vec::new());
         move |source| {
             let (old, new) = snapshot
                 .and_then(|frame| frame.compare_ui(source))
@@ -1856,8 +1842,9 @@ impl CompiledGraph<'_> {
         from: &Endpoint,
         sound: bool,
         shown: &BTreeMap<String, Values>,
+        fps: u32,
     ) -> Result<(), Error> {
-        let order = json!(["export", from, sound, shown]);
+        let order = json!(["export", from, sound, shown, fps]);
         let told = self.engine.request(order);
         told.map(drop).map_err(Error::Execution)
     }

@@ -4,7 +4,7 @@ export default {
   name: "Half",
   inputs: { value: input(number(), 10) },
   outputs: { half: number() },
-  execute({ inputs: { value } }) {
+  execute({ value }) {
     if (value === null) return null;
     return { half: value / 2 };
   },

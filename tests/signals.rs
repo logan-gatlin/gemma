@@ -40,7 +40,7 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
             r#"export default {
         inputs: { factor: input(number(), 2), mode: input(choice("x","y"), "x") },
         outputs: {result: number()},
-        execute: ({inputs}) => ({result: inputs.factor})
+        execute: ({ factor }) => ({result: factor})
     }"#,
         )
         .await
@@ -91,7 +91,7 @@ async fn local_union_accepts_more_than_the_type_of_its_default() {
             r#"export default {
         inputs: { index: input(union(number(), boolean()), 0) },
         outputs: { value: number() },
-        execute: ({inputs}) => ({value: Number(inputs.index)})
+        execute: ({ index }) => ({value: Number(index)})
     }"#,
         )
         .await
@@ -165,6 +165,7 @@ async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
     let mut live = engine.live(&g).unwrap();
     let mut shows = |g: &Graph, value: Value| {
         live.update(g).unwrap();
+        live.step().unwrap();
         live.refresh(&ids).unwrap();
         assert!(live.errors().is_empty());
         assert_eq!(live.results()["h"]["value"], value);

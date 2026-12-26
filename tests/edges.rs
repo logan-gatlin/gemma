@@ -21,9 +21,9 @@ fn engine(nodes: &[(&str, &str)]) -> Engine {
 
 #[test]
 fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
-    let text = "export default { settings: { text: setting(string(), '😀') }, outputs: { text: string() }, execute: ({ config }) => config };";
+    let text = "export default { settings: { text: setting(string(), '😀') }, outputs: { text: string() }, execute: (given) => given };";
     let parse = r#"export default { inputs: { text: string() }, outputs: { value: any() },
-        execute: ({ inputs }) => ({ value: JSON.parse(inputs.text) }) };"#;
+        execute: ({ text }) => ({ value: JSON.parse(text) }) };"#;
     let half = r#"export default {
         settings: { on: setting(boolean(), true, "", { check(on) { if (!on) JSON.parse("😀"); } }) }, outputs: { half: string(), text: string() },
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
@@ -37,7 +37,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     let ids = ["t", "p", "h"].map(String::from);
     let mut presenter = Presenter::default();
     live.advance_to(ms(5), 100).unwrap();
-    let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+    let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
     assert!(frame.errors["p"].contains("Unrecognized token '\u{fffd}'"));
     let shown = frame.displays["h"]["widgets"].to_string();
     assert!(
@@ -82,7 +82,7 @@ fn values_that_cannot_be_kept_are_named() {
 fn zero_has_no_sign() {
     let zero = "export default { outputs: { v: any(), n: number() }, execute: () => ({ v: [-0], n: -0 }) };";
     let look = "export default { inputs: { n: number() }, outputs: { s: string() },
-        execute: ({ inputs: { n } }) => ({ s: String(1 / n) }) };";
+        execute: ({ n }) => ({ s: String(1 / n) }) };";
     let nodes = json!({"z":{"kind":"zero"},"l":{"kind":"look"}});
     let mut engine = engine(&[("zero", zero), ("look", look)]);
     let mut plan = engine.compile(&graph(nodes, &[("z.n", "l.n")])).unwrap();
@@ -94,16 +94,52 @@ fn a_picture_drawn_later_shows_its_own_moment_and_moves() {
     let film = "export default { outputs: { image: texture() }, execute: () => ({
         image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4).fill(performance.now())) }) };";
     let look = "export default { inputs: { image: texture() }, outputs: { n: number() },
-        execute: ({ inputs }) => ({ n: readBuffer(inputs.image)[0] }) };";
+        execute: ({ image }) => ({ n: image ? readBuffer(image)[0] : -1 }) };";
     let nodes = json!({"f":{"kind":"film"},"l":{"kind":"look"}});
-    let graph = graph(nodes, &[("f.image", "l.image")]);
     let kinds = [("film", film), ("look", look)];
-    let mut live = engine(&kinds).live(&graph).unwrap();
-    let mut engine = engine(&kinds);
-    let mut plan = engine.compile(&graph).unwrap();
-    for at in [0, 50, 100, 200] {
-        assert_eq!(plan.run_at(ms(at)).unwrap()["l"]["n"], at);
-        assert!(live.refresh_at(&["l".into()], ms(at)).unwrap());
-        assert_eq!(live.results()["l"]["n"], at);
+    for late in [false, true] {
+        let mut graph = graph(nodes.clone(), &[("f.image", "l.image")]);
+        graph.ticks = 1000;
+        graph.connections[0].late = late;
+        let mut live = engine(&kinds).live(&graph).unwrap();
+        let mut engine = engine(&kinds);
+        let mut plan = engine.compile(&graph).unwrap();
+        for at in [0, 1, 2, 3, 50, 100, 200] {
+            let expected = at as i64 - i64::from(late);
+            assert_eq!(plan.run_at(ms(at)).unwrap()["l"]["n"], expected);
+            assert!(live.refresh_at(&["l".into()], ms(at)).unwrap());
+            assert_eq!(live.results()["l"]["n"], expected);
+        }
+    }
+}
+
+#[test]
+fn a_nested_item_reads_the_whole_list_and_remembers_its_own_feedback() {
+    let rows = "export default { outputs: { x: array(array(struct({ id: number() }))) },
+        execute() {
+            const tick = performance.now(), first = [{id:1}, {id:2}];
+            const x = [tick === 1 ? first.reverse() : first, [{id:3}]];
+            if (tick === 3) x.push([]);
+            return { x };
+        } }";
+    let item = "export default { inputs: { x: struct({id:number()}), p: number() },
+        outputs: { y: number(), z: number(), count: number() },
+        execute({ x, p }, last) {
+            const [given, held] = all(), y = x.id * 10;
+            if (given.p[held.item] !== p) throw 'feedback out of order';
+            if (x.id === 3) return { y, z: given.x[0].id, count: (last.count ?? 0) + 1 };
+            const i = held.x?.findIndex(row => row.id === x.id);
+            if (held.p?.[i] !== last.p) throw 'previous feedback out of order';
+            return { y, z: last.p ?? -1 };
+        } }";
+    let nodes = json!({"s":{"kind":"rows"},"n":{"kind":"item","inputs":{"x":"s.x","p":"~n.y"}}});
+    let graph = serde_json::from_value(json!({"ticks":1000,"nodes":nodes})).unwrap();
+    let mut engine = engine(&[("rows", rows), ("item", item)]);
+    let mut run = engine.compile(&graph).unwrap();
+    for (tick, seen) in [(1, json!([[-1, -1], [2]])), (2, json!([[10, 20], [1]]))] {
+        assert_eq!(run.run_at(ms(tick)).unwrap()["n"]["z"], seen);
+    }
+    for tick in [3, 4] {
+        assert_eq!(run.run_at(ms(tick)).unwrap()["n"]["count"][1][0], 3);
     }
 }

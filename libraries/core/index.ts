@@ -1,6 +1,6 @@
 import type { Instruments, Surfaces, Widgets } from "./face.ts";
 import type {
-  Color, Config, Definition, Fields, Input, Inputs, Kind, Literal, Made, Media, Mesh, Numbers, Output, Outputs, Picture, Placed, Points, Range, Rows, Setting, Settings, Shape, Sound, Table, Transform, Transforms,
+  Answer, Color, Config, Definition, Fields, Gappy, Input, Inputs, Kind, Literal, Media, Mesh, Numbers, Output, Outputs, Picture, Placed, Points, Range, Rows, Setting, Settings, Shape, Sound, Table, Transform, Transforms,
   Types, ValueOf, Vector, Vector2, Vector3, Wave, Writing,
 } from "./types.ts";
 import { each, vectors } from "./internal.ts";
@@ -9,20 +9,19 @@ export type * from "./types.ts";
 export type * from "./face.ts";
 
 export function node<
-  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, T extends Types = {}, const R extends Made<O> = Made<O>, L = unknown, const A extends Table<Partial<Config<S, I, W>>> = {},
-  Remembers extends boolean = false, Ticks extends boolean = false, Plays extends boolean = false, Drives extends boolean = false, Saves extends boolean = false, Ahead extends string | undefined = undefined, W extends Wave = never,
->(definition: Definition<S, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W>): object {
+  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, T extends Types = {}, W extends Wave = never, const R extends Answer<S, I, O, W> | null | void = Answer<S, I, O, W> | null | void, const A extends Table<Partial<Config<S, I, W>>> = {},
+>(definition: Definition<S, I, O, T, R, A, W>): object {
   return definition;
 }
 
 type Saying<T> = Pick<Setting<T>, "label" | "check">;
-export function input<T, const V extends NoInfer<T> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Input<T, V> {
+export function input<T, const V extends Gappy<NoInfer<T>> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Input<T, V> {
   return { input: type, value, words, ...options };
 }
 export function output<T>(type: Kind<T> | undefined, words = "", options?: { readonly label?: string }): Output<T> {
   return { output: type, words, ...options };
 }
-export function setting<T, const V extends NoInfer<T> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Setting<T, V> {
+export function setting<T, const V extends Gappy<NoInfer<T>> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Setting<T, V> {
   return { setting: type, value, words, ...options };
 }
 
@@ -212,6 +211,12 @@ export const transforms = ((): Transforms => {
 
 const media = <K extends keyof Media>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Media[K];
 
+export const all = media("all");
+export const read = media("read");
+export const write = media("write");
+export const keep = media("keep");
+export const download = media("download");
+export const delta = media("delta");
 export const createTexture = media("createTexture");
 export const createSound = media("createSound");
 export const describeSound = media("describeSound");
@@ -221,8 +226,3 @@ export const readBuffer = media("readBuffer");
 export const glance = media("glance");
 export const mediaError = media("mediaError");
 export const equalValues = media("equalValues");
-export const withGaps = media("withGaps");
-export const read = media("read");
-export const write = media("write");
-export const keep = media("keep");
-export const download = media("download");

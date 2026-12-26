@@ -1,5 +1,5 @@
 import { gp, instruments, readBuffer, ui, type Face, type Numbers, type Picture, type Points, type Size, type Table, type Vector2, type Vector3 } from "@gemma/core";
-import { offer, work, workHeight, type About, type Progress } from "./model-card.ts";
+import { offer, work, workHeight, type About, type Working } from "./model-card.ts";
 import type { Part } from "./onnx-files.ts";
 
 const { amber, dim, ink, ivory, low, mint } = instruments, dark = "#0b1013c0", rim = 5, strip = 46;
@@ -76,8 +76,8 @@ export const rack = (names: readonly string[], outputs: Table<Joints | Vector2 |
 
 export const hint = (words: string) => ui.fixed(wide, 24, gp.row().sizeFull().justifyCenter().child(gp.text(words).fontSize(13).color(ink)));
 
-export function page(height: number, context: Pick<Face, "busy" | "error"> & { readonly report: Progress | { readonly stage?: undefined } | null }, about: About, files: readonly Part[]) {
-  const { busy, error } = context, report = context.report?.stage !== undefined ? context.report : null, running = busy && !!report;
+export function page(height: number, { busy, error }: Pick<Face, "busy" | "error">, last: Working, about: About, files: readonly Part[]) {
+  const running = busy && !!last.progress;
   const panel = instruments.picturePanel(null, { width: wide, height: height - gap - workHeight, note: "", fault: !running && error || null, paint: p => offer(p, about) });
-  return [panel, work({ report, error }, { files, idle: !running, running, width: wide })];
+  return [panel, work(last, { error, files, idle: !running, running, width: wide })];
 }

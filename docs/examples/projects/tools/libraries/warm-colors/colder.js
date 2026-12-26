@@ -9,9 +9,9 @@ export default {
     share: input(number(), 0.3, "How far it goes, from 0 to 1."),
   },
   outputs: { color: color() },
-  execute({ inputs }) {
-    if (!inputs.color) return null;
-    return { color: toward(inputs.color, [0.02, 0.2, 0.6], inputs.share) };
+  execute({ color, share }) {
+    if (!color) return null;
+    return { color: toward(color, [0.02, 0.2, 0.6], share) };
   },
   display: () => [
     ui.readout({ output: "color" }),

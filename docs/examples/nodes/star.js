@@ -19,9 +19,9 @@ export default {
     depth: input(number(), 0.55, "How deep the notches are, from 0 to 1."),
   },
   outputs: { path: output(path(), "The outline of the star.") },
-  execute({ inputs }) {
-    if (Object.values(inputs).includes(null)) return null;
-    const { arms, size, depth } = inputs;
+  execute(given) {
+    if (Object.values(given).includes(null)) return null;
+    const { arms, size, depth } = given;
     if (arms < 2) throw "A star needs at least two arms";
     const places = corners(Math.round(arms), size, depth);
     return { path: polyline(places, true) };

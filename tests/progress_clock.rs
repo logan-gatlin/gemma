@@ -9,8 +9,11 @@ async fn engine() -> Engine {
         .register(
             "trigger",
             r#"export default {
-                everyTick: true, settings: { at: setting(number(), 3), hold: setting(boolean(), false) }, outputs: {value:boolean()},
-                execute: ({tick,config}) => ({value:config.hold ? tick>=config.at : tick===config.at})
+                settings: { at: setting(number(), 3), hold: setting(boolean(), false) }, outputs: {value:boolean()},
+                execute({ hold, at }) {
+                    const tick = Math.round(performance.now() / 1000 / delta());
+                    return { value: hold ? tick >= at : tick === at };
+                }
             }"#,
         )
         .await
@@ -120,11 +123,11 @@ async fn off_tick_reads_and_seeks_stand_on_the_earlier_tick() {
     live.reset().unwrap();
     live.refresh_at(&["p".into()], Duration::from_millis(300))
         .unwrap();
-    assert_eq!(live.results()["p"]["progress"], 0.5);
+    assert!((live.results()["p"]["progress"].as_f64().unwrap() - 0.5).abs() < 1e-9);
     live.update(&edited).unwrap();
     live.refresh_at(&["p".into()], Duration::from_millis(300))
         .unwrap();
-    assert_eq!(live.results()["p"]["progress"], 0.5);
+    assert!((live.results()["p"]["progress"].as_f64().unwrap() - 0.5).abs() < 1e-9);
     live.refresh_at(&["p".into()], Duration::from_millis(317))
         .unwrap();
     assert!((live.results()["p"]["progress"].as_f64().unwrap() - 13. / 48.).abs() < 1e-12);

@@ -1,4 +1,4 @@
-import { any, boolean, color, literal, number, string, union, withGaps, type Kind, type Table } from "@gemma/core";
+import { any, boolean, color, literal, number, string, union, type Kind, type Table } from "@gemma/core";
 
 export const forms = ["JSON", "CSV", "XML"] as const;
 export type Form = typeof forms[number];
@@ -45,15 +45,6 @@ export function placeOf(message: string | null) {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
-
-function mark(value: unknown): unknown {
-  if (Array.isArray(value)) return withGaps(value.map(mark));
-  if (isRecord(value)) for (const name of Object.keys(value)) {
-    const part = value[name];
-    if (part !== null && typeof part === "object") value[name] = mark(part);
-  }
-  return value;
-}
 
 function jsonFault(text: string) {
   const space = /[ \t\r\n]*/y, scalar = /"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[\da-fA-F]{4}))*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?(?![\w.+-])|(?:true|false|null)(?!\w)/y;
@@ -111,13 +102,11 @@ function jsonFault(text: string) {
 }
 
 function json(text: string) {
-  let value: unknown;
   try {
-    value = JSON.parse(text);
+    return JSON.parse(text) as unknown;
   } catch (error) {
     throw jsonFault(text) ?? String(error);
   }
-  return text.includes("null") ? mark(value) : value;
 }
 
 const channels = (words: string) => (words.match(words.length < 6 ? /[\da-f]/gi : /[\da-f]{2}/gi) ?? []).map(part => parseInt(part.padEnd(2, part), 16) / 255);
@@ -374,7 +363,6 @@ function valuesOf(nodes: readonly Tag[]): unknown[] {
       if (lists) lists[owners[n]].push(values[n]);
       else records[owners[n]][key] = values[n];
     }
-    for (const list of lists ?? []) withGaps(list);
   };
   for (const [name, { owners, items, many }] of sides) put(kids.has(name) ? "@" + name : name, owners, typed(items), many);
   for (const [name, { owners, items, many }] of kids) put(name, owners, valuesOf(items), many);

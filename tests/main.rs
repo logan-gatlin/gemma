@@ -10,6 +10,7 @@ mod drawing;
 mod drawing_composite;
 mod edges;
 mod engine;
+mod execute;
 mod extensions;
 mod following;
 mod groups;

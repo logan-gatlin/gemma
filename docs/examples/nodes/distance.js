@@ -8,7 +8,7 @@ export default {
     to: input(vector(2), [30, 40], "The second place."),
   },
   outputs: { distance: output(number(), "The length of the straight line between them.") },
-  execute({ inputs: { from, to } }) {
+  execute({ from, to }) {
     if (from === null || to === null) return null;
     return { distance: Math.hypot(to[0] - from[0], to[1] - from[1]) };
   },

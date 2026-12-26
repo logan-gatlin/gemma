@@ -14,7 +14,7 @@
     "history": {
       "kind": "history",
       "inputs": { "value": "steps.item" },
-      "settings": { "duration": 3, "count": 121 }
+      "settings": { "back": 3, "count": 121 }
     },
     "steps": {
       "kind": "@gemma/basics#item",
@@ -54,7 +54,7 @@
     "history-2": {
       "kind": "history",
       "inputs": { "value": "smooth.result" },
-      "settings": { "duration": 3, "count": 121 }
+      "settings": { "back": 3, "count": 121 }
     },
     "smooth": {
       "kind": "smooth",

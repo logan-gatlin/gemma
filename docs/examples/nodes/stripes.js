@@ -22,7 +22,7 @@ export default {
     color: input(color(), [1, 0.55, 0.2], "The color of the stripes."),
   },
   outputs: { image: output(texture(), "The stripes, clear in between.") },
-  execute({ inputs: { count, color } }) {
+  execute({ count, color }) {
     if (count === null || color === null) return null;
     return { image: createTexture({ width, height }, () => paint(count, color)) };
   },

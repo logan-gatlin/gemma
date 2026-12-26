@@ -1,4 +1,5 @@
 import { input, number, output, string, ui, vector } from "@gemma/core";
+import { openFilm } from "@gemma/core/internal.ts";
 
 export default {
   name: "Film Facts",
@@ -9,7 +10,7 @@ export default {
     seconds: output(number(), "How long the film is."),
     size: output(vector(2), "Its width and height in pixels."),
   },
-  execute({ inputs: { file }, openFilm }) {
+  execute({ file }) {
     if (!file) return null;
     const film = openFilm(file);
     if (!film) return null;

@@ -8,11 +8,11 @@ export default {
   inputs: { points: array(Positioned) },
   outputs: () => ({ translated: typeOf("points") }),
   display: () => [ui.row(["x", "y", "z"].map((label, i) => ui.number("offset", { path: [i], label })))],
-  execute({ inputs, config }) {
-    if (inputs.points === null) return null;
-    const translated = inputs.points.map(point => ({
+  execute({ points, offset }) {
+    if (points === null) return null;
+    const translated = points.map(point => ({
       ...point,
-      position: point.position.map((x, i) => x + config.offset[i]),
+      position: point.position.map((x, i) => x + offset[i]),
     }));
     return { translated };
   },

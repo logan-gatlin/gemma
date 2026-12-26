@@ -1,10 +1,11 @@
 import type { Picture, Vector2 } from "@gemma/core";
+import { foresee } from "./foresee.ts";
 import { compute } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 import { pixels } from "./size.ts";
 
-const { abs, ceil, cos, floor, log2, max, min, PI, round, sin } = Math;
+const { abs, ceil, cos, floor, log2, max, min, PI, sin } = Math;
 const rows = 24, near = 3, block = 32, border = 16;
 
 interface Optics { readonly map?: Picture | null; readonly blades: number; readonly rotation: number; readonly highlights: number }
@@ -190,7 +191,7 @@ fn draw(at: vec2f) -> vec4f {
 
 const everywhere = "fn draw(at: vec2f) -> vec4f { return vec4f(1); }";
 
-export const cornersOf = (blades: number) => blades < 3 ? 0 : min(12, round(blades));
+export const cornersOf = (blades: number) => blades < 3 ? 0 : min(12, floor(blades));
 export function iris(blades: number, rotation: number) {
   const sides = cornersOf(blades), start = PI / 2 - rotation * PI / 180, step = 2 * PI / max(1, sides);
   const tips = Array.from({ length: sides }, (_, i) => sin(start + i * step)), ends: [Vector2[], Vector2[]] = [[], []];
@@ -213,6 +214,8 @@ function layer(image: Picture, map: Picture | null | undefined, radius: number, 
 }
 
 export function lens(image: Picture, radius: number, { map, blades, rotation, highlights }: Optics) {
+  foreseePass(() => [everywhere, even, ...uneven, ...[false, true].flatMap(mapped => [shrink(mapped), soften(mapped)])]);
+  foresee(() => [false, true].map(add));
   if (!(radius > 0)) return image;
   if (!map && radius <= near) map = pass(everywhere, { size: [1, 1] }).image;
   const glare = 1 - 1 / max(1, highlights), shape = iris(blades, rotation), soft = (most: number, least: number) => layer(image, map, radius, glare, shape, most, least);

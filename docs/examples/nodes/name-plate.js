@@ -20,7 +20,7 @@ export default {
   accent: "#e2b45c",
   settings: { name: setting(string(), "Ada") },
   outputs: { name: output(string(), "What stands on the plate.") },
-  execute: ({ config }) => ({ name: config.name }),
+  execute: ({ name }) => ({ name }),
   display: ({ config }) => [
     ui.ports(ui.fixed(size.width, size.height, plate(config.name)), { output: "name" }),
   ],

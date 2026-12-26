@@ -17,7 +17,7 @@ export default {
   },
   inputs: { name: input(string(), "Ada", "Who is greeted.") },
   outputs: { text: output(string(), "The greeting.") },
-  execute({ inputs: { name }, config: { language, loud } }) {
+  execute({ name, language, loud }) {
     if (name === null) return null;
     const text = `${words[language]}, ${name}!`;
     return { text: loud ? text.toUpperCase() : text };

@@ -33,13 +33,12 @@ export default node({
   accent: "#61e3c2",
   name: "Hold", description: "Let a value through while Open is on, and keep the last one otherwise",
   tags: ["capture", "latch", "sample", "freeze", "pause"],
-  remembers: true,
   inputs: {
     value: input(union(any(), array(any())), null, "The value to follow and keep."),
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
   outputs: () => ({ value: output(typeOf("value"), "The live value while open, else the last one.") }),
-  execute: ({ inputs: { value, open }, previous }) => ({ value: open ? value : previous?.outputs.value ?? null }),
+  execute: ({ value, open }, last) => ({ value: open ? value : last.value }),
   display(context) {
     const driven = context.ports.open.connected, face = pipe(context, instruments.sample(context, "open") === true, driven);
     face.onPress(!driven && ui.flip("open"));

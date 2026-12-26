@@ -3,12 +3,7 @@ import { boolean, gp, input, instruments, ui, type Face, type Port, type Tools, 
 const ports = ["start", "reset"] as const;
 type Way = typeof ports[number];
 type Pressed = { readonly [K in `${Way}Pressed`]: boolean };
-interface Run {
-  readonly inputs: { readonly [K in Way]?: boolean | null };
-  readonly config: Pressed;
-  readonly previous: { readonly config: Pressed } | null;
-  rises(input: Way): boolean;
-}
+type Given = Pressed & { readonly [K in Way]?: boolean | null };
 const signs = {
   start: ({ draw }: Tools, x: number, y: number, fill: string) => draw.path(gp.trail([[x - 5, y - 6], [x + 6, y], [x - 5, y + 6]], true), { fill }),
   reset: ({ draw }: Tools, x: number, y: number, fill: string) => draw.path(gp.trail([[x + 6, y - 6], [x - 3, y], [x + 6, y + 6]], true) + `M${x - 6} ${y - 6}h2.4v12h-2.4Z`, { fill }),
@@ -23,10 +18,10 @@ export const keys = {
     start: input(optional(boolean()), null, "Starts a run when this turns on, and repeats it while it stays on."),
     reset: input(optional(boolean()), null, "Stops the run and sets it back while this is on."),
   },
-  read: ({ inputs, config, previous, rises }: Run) => ({
-    held: inputs.start || config.startPressed,
-    pressed: rises("start") || config.startPressed && !previous?.config.startPressed,
-    reset: inputs.reset || config.resetPressed,
+  read: ({ start, reset, startPressed, resetPressed }: Given, last: Partial<Given>) => ({
+    held: start || startPressed,
+    pressed: start && last.start === false || startPressed && !last.startPressed,
+    reset: reset || resetPressed,
   }),
   display: (context: Face<Pressed, { readonly [K in Way]: Port<boolean> }>, width: number) => ui.column(ports.map(port => {
     const down = context.config[`${port}Pressed`] || context.ports[port].value === true;

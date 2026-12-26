@@ -10,7 +10,7 @@ export default {
     width: input(number({ step: 10 }), 1200, "How far it is from the first hill to the last."),
   },
   outputs: { path: output(path(), "The line over the hills.") },
-  execute({ inputs: { heights, width } }) {
+  execute({ heights, width }) {
     if (width === null || !(heights?.length > 1)) return null;
     const step = width / (heights.length - 1);
     const left = -width / 2;

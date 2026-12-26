@@ -1,5 +1,5 @@
 import { input, instruments, node, number, output, transform, transforms, ui, union, vector, setting } from "@gemma/core";
-import { filled, keysOf, vectors } from "@gemma/core/internal.ts";
+import { keysOf, vectors } from "@gemma/core/internal.ts";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { finite } from "./placing.ts";
 import { actions, sheet, type Pulls } from "./sheet.ts";
@@ -25,9 +25,9 @@ export default node({
     transform: output(transform(2), "Position, rotation and scale together."),
     position: output(vector(2), "Where the pivot ends up."),
   },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const result = { transform: transforms.from(inputs), position: vectors.plus(inputs.position, inputs.pivot) };
+  execute({ position, rotation, scale, pivot }) {
+    if (!position || rotation === null || scale === null || !pivot) return null;
+    const result = { transform: transforms.from({ position, rotation, scale, pivot }), position: vectors.plus(position, pivot) };
     return finite(result.transform) ? result : null;
   },
   actions,

@@ -1,6 +1,6 @@
-import { array, boolean, input, instruments, literal, node, number, output, points, ui, union, type Bounds, type Port, type Vector3, optional, typeOf } from "@gemma/core";
-import { clamp, keysOf, memo, plural } from "@gemma/core/internal.ts";
-import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered, type Placed } from "./bodies.ts";
+import { array, boolean, input, instruments, node, number, output, points, ui, type Bounds, type Port, type Table, type Vector3, optional, typeOf, delta, type Vector2 } from "@gemma/core";
+import { clamp, memo, plural, record, recorded as worldOf } from "@gemma/core/internal.ts";
+import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered } from "./bodies.ts";
 import { posesAt, recalled, runOf, worked, write, type Fall, type Fallen } from "./bodies-run.ts";
 import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.ts";
 import { copied, reachOf } from "./copies.ts";
@@ -9,14 +9,16 @@ import { lookAround, viewSetting } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
 import { calmed, height, portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
-import { forceShape, objectShape, sizesOf, thingsOf, thingsShape } from "./shapes.ts";
+import { foreseePushed } from "./pushes.ts";
+import { forceShape, objectShape, sizesOf, thingsOf, thingsShape, type Wired } from "./shapes.ts";
 import { around } from "./surface.ts";
 import type { Objects } from "./things.ts";
 
+type Group = Table<Wired[number]>;
 interface Report { readonly obstacles: readonly number[]; readonly frame: Bounds | null; readonly count?: number; readonly objects?: readonly number[]; readonly moving?: number; readonly driven?: number; readonly share?: number }
-const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
+const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, pace = 60, slowest = 0.05, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
 
-const filled = <T,>(rows: readonly T[] | null | undefined) => rows?.some(row => !!row) ? rows : null;
+const filled = (rows: Group = {}) => Object.values(rows).some(row => !!row) ? rows : null;
 
 const boxOf = (things: Objects) => {
   const box = reachOf(things.filter(thing => thing !== null));
@@ -35,6 +37,13 @@ function framed(things: Objects, standing: readonly Bounds[], floor: number, las
 
 const fallen: readonly (readonly [Vector3, Vector3])[] = [[[-70, 50, 10], [0, 20, 0]], [[62, 50, -30], [0, -35, 0]], [[-8, 150, -8], [0, 48, 0]], [[104, 212, 26], [24, 10, -38]], [[-96, 290, -20], [-30, 40, 62]]];
 const sample = (level: number) => copied(previewBox(), fallen.map(([[x, y, z], rotation]) => ({ position: [x, y + level, z] as const, rotation })), "Origin").copies;
+const isFree = (rows: Wired) => rows.every(things => things === undefined);
+function pictured({ object, obstacle, floor, view }: { readonly object: Group; readonly obstacle: Group; readonly floor: number | null; readonly view: Vector2 }, { objects, told }: { readonly objects?: Objects | null; readonly told?: Report | null }) {
+  const around = Object.values(obstacle);
+  if (isFree(Object.values(object)) && isFree(around)) return floor === null ? null : portrait([sample(floor)], view);
+  return told && portrait([...objects ?? [], ...unmoved(thingsOf(around))].filter(thing => thing !== null), view, { box: told.frame });
+}
+const nothing = { objects: null, places: null, told: null, still: false, picture: pictured }, ports = ["object", "obstacle", "force", "floor", "bounce", "friction", "reset", "progress", "duration"] as const;
 
 export default node({
   name: "Rigid Bodies",
@@ -44,15 +53,13 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
     <path d="M1.5 16.2h15"/><path d="M2.6 10.4h5.8v5.8H2.6Z" fill="currentColor"/><path d="m9.5 5.6 4.9-2.5 2.5 4.9-4.9 2.5Z"/><path d="M4.2 2.4v3.4M7 1.6v2.6"/>
   </svg>`,
-  remembers: true,
-  everyTick: true,
-  types: {} as { state: State; report: Report; data: { lift: { unit: number } } },
+  types: {} as { data: { lift: { unit: number } } },
   settings: { view: viewSetting },
   ahead: "progress",
   inputs: () => ({
     object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects that fall and bump."),
     obstacle: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects they bump into, which don't move by themselves."),
-    force: () => input(optional(array(union(forceShape, literal(null)))), null, "What pushes them, from Force; with nothing connected, they fall as on earth."),
+    force: () => input(optional(array(forceShape)), null, "What pushes them, from Force; with nothing connected, they fall as on earth."),
     floor: input(number(), -200, "How high the invisible floor lies."),
     bounce: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.5, "How much they grip when they slide, from 0 to 1."),
@@ -61,35 +68,36 @@ export default node({
     ...typeOf("progress") !== undefined && { duration: input(number({ unit: "s" }), 5, "How many seconds of falling Progress runs through.") },
   }),
   outputs: {
-    objects: output(array(union(objectShape, literal(null))), "The objects where they are now."),
+    objects: output(array(objectShape), "The objects where they are now."),
     places: output(points(places, "place"), "Where each object is now; an empty object keeps an empty place."),
   },
-  execute({ inputs, names, previous, changed, saveState, simulationHz, report, rest, recorded, record }) {
-    const { object, obstacle, force, floor, bounce, friction, reset, progress, duration = 0 } = inputs, state = previous?.state ?? unborn;
-    if (object.every(things => things === undefined)) {
-      const standing = thingsOf(obstacle), late = onCard(standing);
-      saveState(unborn);
+  execute(given, last) {
+    const { object, obstacle, force, floor, bounce, friction, reset, progress, duration = 0 } = given, state: State = last.state ?? unborn, same = ports.every(port => given[port] === last[port]);
+    if (same && last.still) return;
+    const seconds = min(slowest, delta()), objects = Object.values(object), obstacles = Object.values(obstacle), pushes = Object.values(force), named = Object.keys(object);
+    if (isFree(objects)) {
+      const standing = thingsOf(obstacles), late = onCard(standing), told = !late && floor !== null && standing.some(thing => !!thing);
       open();
-      if (!late) rest();
-      if (!late && floor !== null && standing.some(thing => !!thing)) report({ obstacles: tally(obstacle, gathered(standing)), frame: framed(unmoved(standing), [], floor) });
-      return null;
+      return { ...nothing, state: unborn, still: !late, told: told ? { obstacles: tally(obstacles, gathered(standing)), frame: framed(unmoved(standing), [], floor) } : null };
     }
-    const named = names.object;
-    saveState({ ...state, named });
-    if (!object.some(things => !!things) || floor === null || bounce === null || friction === null || obstacle.includes(null)) return null;
-    const [given, solid] = (["object", "obstacle"] as const).map(name => onCard(thingsOf(inputs[name])) ? filled(previous?.inputs[name]) : inputs[name]);
-    if (!given || !solid) return { objects: unmoved(thingsOf(object)), places: null as Placed | null };
-    const list = gathered(thingsOf(given)), walls = gathered(thingsOf(solid)), seconds = 1 / simulationHz;
-    const rows = { names: given === object ? named : state.named ?? named, sizes: sizesOf(given) };
+    const forces = pushes.flat().filter(push => !!push), held = { ...nothing, state: { ...state, named } };
+    foreseePushed(forces);
+    if (!objects.some(things => !!things) || floor === null || bounce === null || friction === null || obstacles.includes(null)) return held;
+    const [own, solid] = (["object", "obstacle"] as const).map(name => onCard(thingsOf(Object.values(given[name]))) ? filled(last[name]) : given[name]);
+    if (!own || !solid) return { ...held, objects: unmoved(thingsOf(objects)) };
+    const moving = Object.values(own), standing = Object.values(solid), list = gathered(thingsOf(moving)), walls = gathered(thingsOf(standing));
+    const rows = { names: own === object ? named : state.named ?? named, sizes: sizesOf(moving) };
     const settings = {
-      gravity: force.some(push => push !== undefined) ? weightless : earth, forces: force.flat().filter(push => !!push), floor, bounce, friction, seconds,
+      gravity: pushes.some(push => push !== undefined) ? weightless : earth, forces, floor, bounce, friction, seconds,
     };
-    if (recorded && !list.count) return null;
-    const about = { count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: 0, driven: 0 };
+    const recorded = worldOf();
+    if (recorded && !list.count) return held;
+    const about = { count: list.count, objects: tally(moving, list), obstacles: tally(standing, walls), moving: 0, driven: 0 };
     if (progress !== undefined) {
       drop(state.world);
-      if (progress === null || duration === null) return null;
-      const steps = max(1, round(duration * simulationHz)), ahead: { readonly run: Fallen; readonly fresh?: boolean; readonly share: number; readonly falls?: readonly Fall[] } = recorded instanceof Uint8Array ? { run: recalled(recorded), share: 1 } : worked(list, walls, rows, settings, steps, state.falls);
+      if (progress === null || duration === null) return held;
+      const steps = max(1, round(duration * pace)), ahead: { readonly run: Fallen; readonly fresh?: boolean; readonly share: number; readonly falls?: readonly Fall[] } = recorded instanceof Uint8Array ? { run: recalled(recorded), share: 1 }
+        : worked(list, walls, rows, { ...settings, seconds: 1 / pace }, steps, state.falls);
       const { run, fresh, share, falls = [] } = ahead, turns = fresh ? (state.turns ?? 0) + 1 : 0, old = runOf(state.shown), at = reset ? 0 : clamp(progress) * steps;
       if (turns > restless) throw "Something at the inputs keeps moving. Progress needs objects, obstacles and forces that hold still.";
       if (recorded && run.count !== list.count) throw `The recorded fall has ${plural(run.count ?? 0, "object")}, but ${list.count.toLocaleString("en")} came in.`;
@@ -97,34 +105,27 @@ export default node({
       const moved = placed(list, posesAt(late ?? run, list.count, at), Float64Array.from({ length: list.count }, (_, i) => i));
       const frame = framed(moved.objects, boxesOf(walls), floor, state.frame, seconds);
       if (!recorded) record(() => write(run));
-      if (share === 1 && !keysOf(inputs).some(changed)) rest();
-      saveState({ ...unborn, named, frame, turns, falls, shown });
-      report({ ...about, frame, share });
-      return moved;
+      return { ...nothing, ...moved, state: { ...unborn, named, frame, turns, falls, shown }, still: share === 1 && same, told: { ...about, frame, share } };
     }
     if (reset) drop(state.world);
     const next = reset ? stood(list, state.serial) : advance(state, list, walls, rows, settings), moved = placed(list, next.body, next.id);
     const frame = framed(moved.objects, boxesOf(walls), floor, state.frame, seconds);
-    let still = 0;
-    for (let at = asleep; at < next.body.length; at += wide) still += next.body[at];
-    const rests = still === list.count && !keysOf(inputs).some(changed);
+    let calm = 0;
+    for (let at = asleep; at < next.body.length; at += wide) calm += next.body[at];
+    const rests = calm === list.count && same;
     if (rests) drop(next.state.world);
-    if (rests || reset) rest();
-    saveState({ ...next.state, rows, named, ...rests && { world: null }, frame });
-    report({ ...about, frame, moving: list.count - still, driven: next.driven });
-    return moved;
-  },
-  preview({ inputs: { obstacle, floor }, outputs: { objects }, config: { view }, names, report }) {
-    if (!names.object.length && !names.obstacle.length) return floor === null ? null : portrait([sample(floor)], view);
-    return report && portrait([...objects ?? [], ...unmoved(thingsOf(obstacle))].filter(thing => thing !== null), view, { box: report.frame });
+    return {
+      ...nothing, ...moved, state: { ...next.state, rows, named, ...rests && { world: null }, frame }, still: rests || !!reset,
+      told: { ...about, frame, moving: list.count - calm, driven: next.driven },
+    };
   },
   actions: { look: event => lookAround(event), lift: event => lifted(event) },
-  display(context) {
-    const { ports: { object, obstacle, force, floor, progress }, preview, report, error, keep } = context;
+  display(context, { picture, told: report }: { readonly picture?: ReturnType<typeof pictured>; readonly told?: Report | null }) {
+    const { ports: { object, obstacle, force, floor, progress }, error, keep } = context;
     const told = (input: string, text?: string | false | null) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const many = (count = 0, words: string) => count > 0 && count.toLocaleString("en") + words;
     const rows = (ports: readonly Port[], counts: readonly number[] | undefined, thing: string) => ports.map(({ name, value }, i) => told(name, !!value && !!counts && counts[i] >= 0 && plural(counts[i], thing)));
-    const level = instruments.sample(context, "floor"), screen = solidScreen(preview, { veiled: ![...object, ...obstacle].some(({ connected }) => connected), error, keep, floor: level === null ? undefined : { level, locked: floor.connected } });
+    const level = instruments.sample(context, "floor"), screen = solidScreen(picture ?? null, { veiled: ![...object, ...obstacle].some(({ connected }) => connected), error, keep, floor: level === null ? undefined : { level, locked: floor.connected } });
     return [ui.row([
       ui.column([
         ...rows(object, report?.objects, "object"),

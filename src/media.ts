@@ -1,11 +1,11 @@
 import type { Format, Kind, Mesh, Numbers, Picture, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Columnar, Columns, Fail, Far, Kinds, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Shared, Strip, Values } from "./types.ts";
+import type { Clock, Columnar, Columns, Fail, Far, Kinds, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Shared, Show, Strip, Values } from "./types.ts";
 
 type Shaped = Pick<Partial<Mesh>, "faces" | "box" | "closed">;
 type Find = (place: bigint) => unknown;
-interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean }
+interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; readonly cuts?: boolean; readonly numberOf?: (look: Show) => string }
 
 export default (api: Shared & Values & Kinds) => {
   "use strict";
@@ -14,7 +14,7 @@ export default (api: Shared & Values & Kinds) => {
     extent, shape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
   } = api, { freezeTree } = lists, fail: Fail = api.fail;
 
-  const { Undrawn, isLate } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
+  const { Undrawn, isLate, pairOf } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
   const isFar = (column: unknown): column is Far => !!(column as Far | null | undefined)?.desk;
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
 
@@ -39,6 +39,19 @@ export default (api: Shared & Values & Kinds) => {
     const handle = freezeTree({ ...spec, ...extra, resourceId: ++nextResource }) as T & X & { readonly resourceId: number };
     buffers.set(handle, data);
     return handle;
+  }
+
+  function renewed(value: unknown, clock: Clock): unknown {
+    if (value === null || typeof value !== "object" || lists.isPacked(value) || pictures.isPlain(value)) return value;
+    const data = buffers.get(value as Picture);
+    if (data) {
+      if (!(data instanceof Undrawn) || !data.timed) return value;
+      const { resourceId, ...spec } = value as Picture & { readonly resourceId: number }, next = resource(spec, data.again(clock)), card = cardTextures.get(value);
+      if (card) cardTextures.set(next, { owner: card.owner, preview: card.preview });
+      return next;
+    }
+    const old = value as Table<unknown>, now = Object.entries(old).map(([name, item]) => [name, renewed(item, clock)] as const);
+    return now.every(([name, item]) => item === old[name]) ? value : Array.isArray(value) ? lists.gather(now.map(([, item]) => item)) : Object.freeze(Object.fromEntries(now));
   }
 
   function owned<T extends Pixels>(values: ArrayLike<number>, Type = values.constructor as Pixel<T>) {
@@ -287,7 +300,7 @@ export default (api: Shared & Values & Kinds) => {
 
   function settle(item: unknown, find: Find): unknown {
     if (typeof item === "bigint") return find(item);
-    if (item === null || typeof item !== "object") return item;
+    if (item === null || typeof item !== "object" || lists.isColumn(item)) return item;
     return Object.freeze(Array.isArray(item) ? lists.mark(settleAll(item, find)) : settleAll(item, find));
   }
 
@@ -296,19 +309,24 @@ export default (api: Shared & Values & Kinds) => {
   }
 
   function refuseSounds(item: unknown) {
-    if (item === null || typeof item !== "object") return;
+    if (item === null || typeof item !== "object" || lists.isColumn(item)) return;
     refuseSound(item);
     for (const part of Array.isArray(item) ? item : Object.values(item)) refuseSounds(part);
   }
 
-  function pack(root: unknown, { known = [], sends = false, cuts = false }: Lend = {}) {
+  function pack(root: unknown, { known = [], sends = false, cuts = false, numberOf }: Lend = {}) {
     const places = new Map<unknown, bigint>(known.map((item, place) => [item, BigInt(place)])), media: Parcel[] = [];
     if (!cuts && pictures.isPlain(root)) {
       refuseSounds(root);
       return { value: root, media, handles: known };
     }
     const copy = (given: unknown): unknown => {
-      if (given === null || typeof given !== "object") return given;
+      if (typeof given === "function" && numberOf) {
+        if (!places.has(given)) media.push({ look: numberOf(given as Show) });
+        if (!places.has(given)) places.set(given, BigInt(places.size));
+        return places.get(given);
+      }
+      if (given === null || typeof given !== "object" || lists.isColumn(given)) return given;
       const item = lists.solid(given) as object;
       refuseSound(item);
       if (!places.has(item)) {
@@ -331,13 +349,17 @@ export default (api: Shared & Values & Kinds) => {
     return { value: copy(root), media, handles: places.keys().toArray() as object[] };
   }
 
-  function* opening({ value, media = [] }: Pick<Reply, "value" | "media">, known: readonly object[] = [], before: readonly unknown[] = []): Generator<undefined, Opened> {
+  function* opening({ value, media = [] }: Pick<Reply, "value" | "media">, known: readonly object[] = [], before: readonly unknown[] = [], lookOf?: (look: string) => Show | undefined): Generator<undefined, Opened> {
     const handles = [...known], joined: unknown[] = [];
     for (const part of media) {
       if (part.pieces || part.list) {
         const old = before[joined.length], made = part.pieces ? yield* join(part, handles, old) : yield* loaded(part.list, old);
         joined.push(made);
         handles.push(made);
+        continue;
+      }
+      if (part.look !== undefined) {
+        handles.push(lookOf?.(part.look) as Show);
         continue;
       }
       const { handle, data, size, parcel } = part, late = size === undefined ? null : "texture" in handle
@@ -368,6 +390,7 @@ export default (api: Shared & Values & Kinds) => {
       return held && "texture" in value ? 32 : pictures.bytesOf(value);
     }
     if (lists.isTable(value)) return sizeOf(lists.tableOf(value), held);
+    if (lists.isColumn(value)) return value.byteLength;
     let bytes = 32;
     if (Array.isArray(value)) {
       for (const item of value) bytes += sizeOf(item, held);
@@ -378,9 +401,9 @@ export default (api: Shared & Values & Kinds) => {
   }
 
   function goOn(quietly = false) {
-    const { draft, clock } = watch.node ?? {}, late = !quietly || !draft?.ticking;
+    const { draft, clock } = watch.node ?? {}, busy = !quietly || !draft?.ticking;
     if (!draft || !clock) return false;
-    if (late || !draft.passing) draft.passing = { late, until: clock.tick };
+    if (busy || !draft.passing) draft.passing = { busy, until: clock.tick };
     return true;
   }
 
@@ -392,7 +415,7 @@ export default (api: Shared & Values & Kinds) => {
   const pictures: Pictures = make.pictures({ lists, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
-    Undrawn, isLate, copy, filmed, resource, cardTexture, createTexture, createMesh, lateMesh, createPoints, columnOf, columnsOf, bufferFor, readBuffer, PIECE,
+    Undrawn, isLate, pairOf, renewed, copy, filmed, resource, cardTexture, createTexture, createMesh, lateMesh, createPoints, columnOf, columnsOf, bufferFor, readBuffer, PIECE,
     written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold,
   };
 };

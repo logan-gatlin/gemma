@@ -1,10 +1,12 @@
 import { boolean, createTexture, input, instruments, mediaError, node, output, texture, ui, optional } from "@gemma/core";
-import { keysOf, vectors } from "@gemma/core/internal.ts";
+import { vectors } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder } from "./panels.ts";
 import { sceneShape } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
 import { scaleAt, type Camera } from "./view.ts";
+import { shifting } from "./wgsl.ts";
 
 const code = `struct View {
   last: mat4x4f, previousEye: vec3f, enabled: f32, previousForward: vec3f, perspective: f32,
@@ -65,8 +67,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 8a7 7 0 1 1 1 5M2 3v5h5M9 4v5l4 2"/>
   </svg>`,
-  remembers: true,
-  everyTick: true,
   inputs: {
     scene: input(sceneShape, null, "The scene that Render drew."),
     reset: input(optional(boolean()), null, "Forgets what was visible before while this is on."),
@@ -75,11 +75,10 @@ export default node({
     motionMap: output(texture(), "How far and which way each pixel moved."),
     seenBefore: output(texture(), "White where the same point was already visible a moment ago, black where it was hidden."),
   },
-  execute({ inputs, connected, previous, changed, rest }) {
-    const { scene, reset } = inputs;
-    if (previous && !keysOf(inputs).some(changed)) rest();
-    if (!scene || connected.includes("reset") && reset == null) return null;
-    const { camera, objects, depthMap: depth, objectMap: ids } = scene, before = previous?.inputs.scene;
+  execute({ scene, reset }, { scene: before }) {
+    foresee(() => [code, shifting]);
+    if (!scene || reset === null) return null;
+    const { camera, objects, depthMap: depth, objectMap: ids } = scene;
     const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, before.camera), last = reuse ? before : scene, { width, height } = depth.texture;
     const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));

@@ -1,8 +1,8 @@
 import { array, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Size, type Vector2, type Vector3, setting, number } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { clip, pin } from "./board.ts";
-import { copies, layered, scaled } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { copies, foreseeCopies, layered, scaled } from "./resample.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const code = (count: number) => scaled("Clear", count) + `input across: vec3f;
 input down: vec3f;
@@ -18,16 +18,17 @@ fn draw(at: vec2f) -> vec4f {
   let slopes = vec2f(length(across.xy - part.x * depth.xy), length(down.xy - part.y * depth.xy)) / q.z;
   return cover * scaled(saturate(part), slopes);
 }`;
+const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
 type Points = readonly Vector2[];
 const { abs, hypot, max } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const signs = [[-1, 1], [1, 1], [1, -1], [-1, -1]];
 const own = ({ width, height }: Size): Points => signs.map(([x, y]) => [x * width / 2, y * height / 2]);
 const turnOf = (a: Vector2, b: Vector2, c: Vector2) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
-function cornersOf(points: Points, size: Size) {
+function cornersOf(points: readonly (Vector2 | null)[], size: Size): Points {
   if (!points.length) return own(size);
   if (points.length < 4) throw `Corner Pin needs four corners, not ${points.length}`;
-  return points.slice(0, 4);
+  return own(size).map((home, i) => points[i] ?? home);
 }
 
 function sideOf(points: Points) {
@@ -47,7 +48,7 @@ function through([a, b, c, d]: Points): readonly Vector3[] {
 
 function pinned(image: Picture, points: Points) {
   const { width, height } = image.texture, way = sideOf(points);
-  if (!way) return pass("fn draw(at: vec2f) -> vec4f { return vec4f(0); }", { size: [width, height] }).image;
+  if (!way) return pass(nothing, { size: [width, height] }).image;
   const corners = points.map(([x, y]): Vector2 => [x, -y]), [across, down, depth] = through(corners);
   const edges = corners.map((p, i) => {
     const q = corners[(i + 1) % 4], length = way * hypot(q[0] - p[0], q[1] - p[1]), [x, y] = [(q[1] - p[1]) / length, (p[0] - q[0]) / length];
@@ -79,7 +80,9 @@ export default node({
   },
   outputs: { image: output(texture(), "The pulled picture.") },
   types: {} as { data: { pull: { readonly i: number } } },
-  execute({ inputs: { image, corners } }) {
+  execute({ image, corners }) {
+    foreseePass(() => [nothing]);
+    foreseeCopies(code);
     if (!image || !corners) return null;
     const points = cornersOf(corners, image.texture);
     return { image: `${points}` === `${own(image.texture)}` ? image : pinned(image, points) };
@@ -104,7 +107,7 @@ export default node({
     },
   },
   display(context) {
-    const { ports, outputs, config: { selected } } = context, image = ports.image.value, result = outputs.image, locked = ports.corners.connected;
+    const { ports, outputs, config } = context, selected = Math.floor(config.selected), image = ports.image.value, result = outputs.image, locked = ports.corners.connected;
     const given = instruments.sample(context, "corners"), points = image && given && (!given.length || given.length > 3) ? cornersOf(given, image.texture) : null;
     const frame = image && points && frameOf(image), spots = frame && points ? points.map(frame.at) : [], fault = frame && !result && context.error;
     const middle = spots.reduce<Vector2>((sum, at) => plus(sum, at, 1 / 4), [0, 0]), pins = spots.map(spot => {

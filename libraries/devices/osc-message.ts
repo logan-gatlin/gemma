@@ -17,7 +17,7 @@ function argument(value: Argument): readonly [string, Buffer] {
   return [typeof value === "boolean" ? "i" : "f", bytes];
 }
 
-export function message(address: string, value: readonly (Argument | readonly Argument[])[]) {
+export function message(address: string, value: readonly (Argument | readonly (Argument | null)[] | null)[]) {
   const parts = value.flat().filter(part => part !== null).map(argument);
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }

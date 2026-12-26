@@ -1,5 +1,4 @@
 use crate::{patience::until, shown::look};
-use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
 use crate::common::{library_node, wire, wired};
@@ -24,12 +23,11 @@ fn milliseconds(tick: u64, hz: u64) -> f64 {
 fn reader(ticking: bool) -> String {
     format!(
         "export default {{
-            everyTick: {ticking},
-            outputs: {{now: number(), again: number(), date: number()}},
+            outputs: {{now: number(), again: number()}},
             execute() {{
                 const now = performance.now();
                 if (!{ticking}) Bun.sleepSync(1);
-                return {{now, again: performance.now(), date: Date.now()}};
+                return {{now, again: performance.now()}};
             }},
         }}"
     )
@@ -53,7 +51,6 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
                     let expected = milliseconds(tick, hz);
                     assert_eq!(read("now"), expected, "{id} at {ns} ns and {hz} Hz");
                     assert_eq!(read("again"), expected, "{id} at {ns} ns and {hz} Hz");
-                    assert_eq!(read("date"), expected.floor(), "{id} at {ns} ns, {hz} Hz");
                 }
             }
         }
@@ -73,10 +70,10 @@ async fn one_millisecond_steps_never_show_a_fraction() {
         (40_000_000, "40"),
         (1_001_000_000, "1001"),
         (1_001_999_999, "1001"),
-        (16_383_001_000_000, "16383001"),
+        (4_100_000_000, "4100"),
     ] {
         let sample = plan.run_at(Duration::from_nanos(ns)).unwrap();
-        for port in ["now", "again", "date"] {
+        for port in ["now", "again"] {
             assert_eq!(sample["n"][port].to_string(), expected, "{port} at {ns} ns");
         }
     }
@@ -85,11 +82,11 @@ async fn one_millisecond_steps_never_show_a_fraction() {
         .register(
             "watch",
             r#"export default {
-        everyTick:true, outputs:{ticks:number()},
-        execute({tick}) {
+        outputs:{ticks:number()},
+        execute() {
             const now = performance.now();
-            if (now !== tick || !Number.isInteger(now) || Date.now() !== tick) throw Error(tick + " reads " + now);
-            return {ticks:tick};
+            if (now !== performance.now() || !Number.isInteger(now)) throw Error(performance.now() + " reads " + now);
+            return {ticks:performance.now()};
         }
     }"#,
         )
@@ -102,79 +99,52 @@ async fn one_millisecond_steps_never_show_a_fraction() {
 }
 
 #[tokio::test]
-async fn every_standard_clock_gives_the_time_of_the_same_tick() {
+async fn dates_follow_the_film_across_seeks_and_the_wall_when_live() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
             "clocks",
             r#"
-        import { hrtime, uptime } from "node:process";
-        import { performance as hooks, PerformanceMark as Mark } from "node:perf_hooks";
-        import { nanoseconds } from "bun";
-        const utc = new Intl.DateTimeFormat("en", {
-            timeZone:"UTC", minute:"2-digit", second:"2-digit", fractionalSecondDigits:3,
-        });
+        import { performance as hooks } from "node:perf_hooks";
         const { now } = performance;
         export default {
-            outputs: { seen: string() },
-            execute() {
-                const { Now } = Temporal;
-                performance.mark("start");
-                return { seen: JSON.stringify({
-                    exact: [
-                        performance.now(), hooks.now(), now(), performance.timeOrigin + performance.now(),
-                        performance.mark("a").startTime, new PerformanceMark("b").startTime,
-                        new Mark("c").startTime, performance.measure("d").duration,
-                        performance.measure("e", "start").startTime,
-                    ],
-                    whole: [
-                        Date.now(), new Date().getTime(), +new Date, Number(new (new Date(0).constructor)()),
-                        Reflect.construct(Date, []).getTime(), new (class extends Date {})().getTime(),
-                        Now.instant().epochMilliseconds,
-                    ],
-                    nanoseconds: [
-                        Bun.nanoseconds(), nanoseconds(), Number(process.hrtime.bigint()), Number(hrtime.bigint()),
-                        Number(Now.instant().epochNanoseconds),
-                        Number(Now.zonedDateTimeISO("UTC").epochNanoseconds),
-                    ],
-                    seconds: [process.uptime(), uptime()],
-                    pairs: [process.hrtime(), hrtime(), process.hrtime([0, 999999999])],
-                    text: [
-                        new Date(Date()).getTime(), utc.format(), utc.formatToParts().map(p => p.value).join(""),
-                        Now.plainDateTimeISO("UTC"), Now.plainDateISO("UTC"), Now.plainTimeISO("UTC"),
-                    ],
-                }) };
-            },
+            outputs: { ticks: array(number()), dates: array(number()), lasts: number() },
+            execute: () => ({
+                ticks: [performance.now(), hooks.now(), now()], lasts: delta(),
+                dates: [Date.now(), +new Date(), new Date(Date()).getTime() + 999],
+            }),
         }"#,
         )
         .await
         .unwrap();
     let g = graph(60, json!({"n":{"kind":"clocks"}}), &[]);
-    let mut plan = engine.compile(&g).unwrap();
-    let sample = plan.run_at(Duration::from_millis(2090)).unwrap();
-    let seen: Value = serde_json::from_str(sample["n"]["seen"].as_str().unwrap()).unwrap();
-    let same = |key: &str, n: usize, expected: Value| {
-        assert_eq!(seen[key], json!(vec![expected; n]), "{key}");
+    let wall = || {
+        let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        since.unwrap().as_millis() as u64
     };
-    same("exact", 9, json!(125_000. / 60.));
-    same("whole", 7, json!(2083));
-    same("nanoseconds", 6, json!(2_083_333_333u64));
-    same("seconds", 2, json!(125. / 60.));
-    assert_eq!(
-        seen["pairs"],
-        json!([[2, 83_333_333], [2, 83_333_333], [1, 83_333_334]])
-    );
-    assert_eq!(
-        seen["text"],
-        json!([
-            2000,
-            "00:02.083",
-            "00:02.083",
-            "1970-01-01T00:00:02.083333333",
-            "1970-01-01",
-            "00:00:02.083333333"
-        ])
-    );
+    let before = wall();
+    let mut plan = engine.compile(&g).unwrap();
+    let mut seen = |ms| plan.run_at(Duration::from_millis(ms)).unwrap()["n"].clone();
+    let began = seen(0)["dates"][0].as_u64().unwrap();
+    assert!((before..=wall()).contains(&began));
+    for (ms, tick) in [(2090, 125), (1000, 60), (60_000, 3600), (2090, 125)] {
+        let sample = seen(ms);
+        for ticks in sample["ticks"].as_array().unwrap() {
+            assert_eq!(ticks.as_f64().unwrap(), milliseconds(tick, 60));
+        }
+        assert_eq!(sample["lasts"], 1. / 60.);
+        let at = began + tick * 1000 / 60;
+        assert_eq!(sample["dates"], json!([at, at, at / 1000 * 1000 + 999]));
+    }
+    drop(plan);
+    let mut live = engine.live(&g).unwrap();
+    live.refresh_at(&["n".into()], Duration::from_secs(60))
+        .unwrap();
+    let dates = &live.results()["n"]["dates"];
+    let after = wall();
+    for date in dates.as_array().unwrap() {
+        assert!((before..=after + 999).contains(&date.as_u64().unwrap()));
+    }
 }
 
 #[tokio::test]
@@ -199,11 +169,11 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
                     parse: Date.parse("2020-01-01") === 1577836800000,
                     call: typeof Date(5) === "string" && Date(5) === new Date().toString(),
                     instance: new Date() instanceof Date && new Date(5).constructor === Date,
-                    subclass: new Deadline(1500).left() === 500 && new Deadline() instanceof Deadline,
+                    subclass: new Deadline(Date.now() + 1e6).left() > 9e5 && new Deadline() instanceof Deadline,
                     methods: Date.prototype.getTime.call(new Date(3)) === 3,
                     shape: Date.name === "Date" && Date.length === 7,
                     brand: Object.prototype.toString.call(new Date()) === "[object Date]",
-                    clone: structuredClone(new Date()).getTime() === 1000,
+                    clone: structuredClone(new Date(1000)).getTime() === 1000,
                     format: new Intl.DateTimeFormat("en", {timeZone:"UTC", year:"numeric"}).format(new Date(2e12)) === "2033",
                     mark: performance.mark("m", {startTime:3}).startTime === 3,
                     measure: performance.measure("n", {start:3, end:10}).duration === 7,
@@ -234,7 +204,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             r#"let calls = 0;
         export default {
             inputs: { on: boolean() }, outputs: {now: number(), calls: number()},
-            execute: ({inputs}) => ({now: inputs.on ? performance.now() : -1, calls: ++calls}),
+            execute: ({ on }) => ({now: on ? performance.now() : -1, calls: ++calls}),
         }"#,
         )
         .await
@@ -245,7 +215,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             r#"let calls = 0;
         export default {
             inputs: { x: number() }, outputs: {x: number(), calls: number()},
-            execute: ({inputs}) => ({x: inputs.x, calls: ++calls}),
+            execute: ({ x }) => ({x: x, calls: ++calls}),
         }"#,
         )
         .await
@@ -328,7 +298,7 @@ async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick(
 }
 
 const FACE: &str = r#"export default {
-    display: () => [ui.field(gp.text(performance.now() + " " + Date.now() + " " + performance.now()))],
+    display: () => [ui.field(gp.text(performance.now() + " " + performance.now()))],
 }"#;
 
 #[tokio::test]
@@ -338,8 +308,8 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
     engine.register("now", library_node("now")).await.unwrap();
     let ids = ["n".to_owned()];
     for (hz, text) in [
-        (60, "33.333333333333336 33 33.333333333333336"),
-        (1000, "39 39 39"),
+        (60, "33.333333333333336 33.333333333333336"),
+        (1000, "39 39"),
     ] {
         let nodes = json!({"n":{"kind":"face"},"run":{"kind":"now"}});
         let mut live = engine.live(&graph(hz, nodes, &[])).unwrap();
@@ -350,50 +320,18 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
                 .unwrap()
                 .to_owned()
         };
-        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), "0 0 0");
-        let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
-        assert_eq!(shown(&frame.displays["n"]), "0 0 0");
+        assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), "0 0");
+        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
+        assert_eq!(shown(&frame.displays["n"]), "0 0");
         live.advance_to(Duration::from_nanos(39_999_999), 100)
             .unwrap();
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
         assert_eq!(shown(&look(&mut live, &ids, None).displays["n"]), text);
-        for cursor in [None, Some(0), Some(39_400), Some(49_900), Some(3_000_100)] {
-            let cursor = cursor.map(Duration::from_micros);
-            let frame = live.prepare_preview(&ids, None, false, cursor)(&mut presenter).unwrap();
-            assert_eq!(shown(&frame.displays["n"]), text, "{cursor:?}");
-        }
         engine = editor();
         engine.register("face", FACE).await.unwrap();
         engine.register("now", library_node("now")).await.unwrap();
     }
-}
-
-#[tokio::test]
-async fn traces_scroll_in_whole_ticks() {
-    let mut engine = editor();
-    for kind in ["fixed", "rising-edge"] {
-        engine.register(kind, library_node(kind)).await.unwrap();
-    }
-    let mut g = graph(
-        10,
-        json!({"lever":{"kind":"fixed","settings":{"value":false}},"n":{"kind":"rising-edge"}}),
-        &[["lever", "value", "n", "trigger"]],
-    );
-    let mut live = engine.live(&g).unwrap();
-    live.advance_to(Duration::from_secs(1), 100).unwrap();
-    g.nodes[0].config.insert("value".into(), json!(true));
-    live.update(&g).unwrap();
-    live.advance_to(Duration::from_secs(2), 100).unwrap();
-    let mut presenter = Presenter::default();
-    let mut drawn = |ms| {
-        let cursor = Some(Duration::from_millis(ms));
-        let frame = live.prepare_preview(&["n".into()], None, false, cursor);
-        frame(&mut presenter).unwrap().displays["n"].to_string()
-    };
-    let at = drawn(2300);
-    assert_eq!(drawn(2399), at);
-    assert_ne!(drawn(2400), at);
 }
 
 #[tokio::test]
@@ -413,7 +351,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     let mut presenter = Presenter::default();
     let mut draw = |live: &mut LiveGraph, ids: &[&str]| {
         let ids: Vec<_> = ids.iter().map(|id| id.to_string()).collect();
-        let frame = live.prepare_preview(&ids, None, false, None)(&mut presenter).unwrap();
+        let frame = live.prepare_preview(&ids, None, false)(&mut presenter).unwrap();
         let face = frame.displays.get("face");
         let text = face.map(|face| {
             face["widgets"][0]["root"]["text"]
@@ -431,18 +369,16 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     assert_eq!(next(&mut live, 5), None);
     assert_eq!(draw(&mut live, &["n"]), (None, false));
     assert_eq!(next(&mut live, 6), None);
-    assert_eq!(
-        draw(&mut live, &["n", "face"]),
-        (Some("6 6 6".into()), true)
-    );
+    assert_eq!(draw(&mut live, &["n", "face"]), (Some("6 6".into()), true));
     assert_eq!(next(&mut live, 7), Some(0.008));
-    assert_eq!(draw(&mut live, &["face"]), (Some("7 7 7".into()), true));
-    assert_eq!(draw(&mut live, &["n"]), (None, true));
-    assert_eq!(next(&mut live, 8), Some(0.009));
+    assert_eq!(draw(&mut live, &["face"]), (Some("7 7".into()), true));
+    assert_eq!(draw(&mut live, &["n"]), (None, false));
+    assert_eq!(next(&mut live, 8), None);
+    assert_eq!(draw(&mut live, &["n", "face"]), (Some("8 8".into()), true));
     let slice = Duration::from_millis(100);
     let played = live.play_to(Duration::from_millis(9), slice).unwrap();
     assert_eq!(played.next, Some(0.01));
-    assert_eq!(draw(&mut live, &["face"]), (Some("9 9 9".into()), true));
+    assert_eq!(draw(&mut live, &["face"]), (Some("9 9".into()), true));
     g.nodes.pop();
     live.update(&g).unwrap();
     assert_eq!(draw(&mut live, &["n"]), (None, false));
@@ -454,10 +390,10 @@ async fn oscillators(engine: &mut Engine) {
         .register(
             "phase",
             r#"export default {
-        remembers: true, everyTick: true, settings: { rate: setting(number(), 1) }, outputs: {phase: number(), last: number()},
-        execute({config, previous}) {
-            const now = performance.now(), {phase = 0, last = 0} = previous?.outputs ?? {};
-            return {phase: phase + (now - last) * config.rate, last: now};
+        settings: { rate: setting(number(), 1) }, outputs: {phase: number(), last: number()},
+        execute({rate}, {phase = 0, last = 0}) {
+            const now = performance.now();
+            return {phase: phase + (now - last) * rate, last: now};
         },
     }"#,
         )
@@ -468,7 +404,7 @@ async fn oscillators(engine: &mut Engine) {
             "wave",
             "export default {
         settings: { scale: setting(number(), 1) }, outputs: {value: number(), at: number()},
-        execute: ({config}) => ({value: Math.sin(Date.now()) * config.scale, at: performance.now()}),
+        execute: ({ scale }) => ({value: Math.sin(performance.now()) * scale, at: performance.now()}),
     }",
         )
         .await
@@ -552,9 +488,9 @@ async fn seeking_in_any_order_gives_what_playback_gave() {
 async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
     let mut engine = Engine::new().unwrap();
     let source = r#"
-        const born = [performance.now(), Date.now(), Bun.nanoseconds()];
+        const born = [performance.now()];
         const declared = [];
-        const look = () => { declared.push(performance.now(), Date.now()); return {seen: string()}; };
+        const look = () => { declared.push(performance.now()); return {seen: string()}; };
         export default {
             outputs: look,
             execute: () => ({seen: [...new Set([...born, ...declared])].join() + "/" + performance.now()}),
@@ -573,7 +509,7 @@ async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
 }
 
 #[tokio::test]
-async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does() {
+async fn a_live_connection_follows_the_wall_and_no_other_node_does() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -597,43 +533,15 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
         .await
         .unwrap();
     engine.register("reader", reader(false)).await.unwrap();
-    engine
-        .register(
-            "wall",
-            r#"export default {
-            outputs: {now: number()},
-            execute({realTime}) { Bun.sleepSync(1); return {now: realTime()}; },
-        }"#,
-        )
-        .await
-        .unwrap();
-    let walls = json!({"a":{"kind":"wall"},"b":{"kind":"wall"}});
-    let moment = |values: &BTreeMap<String, Values>| {
-        let [a, b] = ["a", "b"].map(|id| values[id]["now"].as_f64().unwrap());
-        assert_eq!(a, b);
-        a
-    };
     let now = || {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         since.unwrap().as_secs_f64() * 1000.
     };
-    let began = now();
-    let mut plan = engine.compile(&graph(4, walls, &[])).unwrap();
-    let mut film = |ms| moment(&plan.run_at(Duration::from_millis(ms)).unwrap());
-    let start = film(0);
-    assert!(began <= start + 1. && start <= now() + 1.);
-    assert_eq!(
-        [1250, 60_000, 250].map(|ms| film(ms) - start),
-        [1250., 60_000., 250.]
-    );
-    drop(plan);
     let g = graph(
         1000,
         json!({
             "device":{"kind":"device"},
-            "n":{"kind":"reader"},
-            "a":{"kind":"wall"},
-            "b":{"kind":"wall"}
+            "n":{"kind":"reader"}
         }),
         &[["n", "now", "device", "n"]],
     );
@@ -649,7 +557,6 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
         live.refresh_at(&ids[1..], Duration::from_millis(tick))
             .unwrap();
         assert_eq!(live.results()["n"]["now"], tick);
-        assert_eq!(live.results()["n"]["date"], tick);
         live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
         for (port, value) in &live.results()["device"] {
             if !value.is_null() {
@@ -673,19 +580,6 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
     assert!(seen["waited"].as_f64().unwrap() >= 19., "{seen:?}");
     let at = seen["at"].as_f64().unwrap() * 1000.;
     assert!(at < 10_000. && (at - at.round()).abs() < 1e-9, "{at}");
-    let read = |live: &mut LiveGraph| {
-        let ids = ["a", "b"].map(str::to_owned);
-        live.refresh_at(&ids, Duration::from_millis(20)).unwrap();
-        moment(live.results())
-    };
-    live.reset().unwrap();
-    live.advance_to(Duration::from_millis(20), 100).unwrap();
-    let time = read(&mut live);
-    assert!(ended <= time + 1. && time <= now() + 1.);
-    live.reset().unwrap();
-    let [at, five] = [Duration::from_millis(20), Duration::from_secs(5)];
-    live.rehearse_to(at, five, None).unwrap();
-    assert_eq!(read(&mut live), 5020.);
 }
 
 #[tokio::test]

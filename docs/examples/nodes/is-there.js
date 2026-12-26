@@ -5,8 +5,8 @@ export default {
   description: "Tell whether anything comes in",
   inputs: { value: input(union(any(), array(any())), null, "The value to look for.") },
   outputs: { there: output(boolean(), "True while something comes in.") },
-  execute({ inputs }) {
-    return { there: inputs.value !== null };
+  execute({ value }) {
+    return { there: value !== null };
   },
   display({ outputs }) {
     return [

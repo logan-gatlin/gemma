@@ -1,10 +1,10 @@
-import { boolean, input, instruments, node, number, output, ui, optional } from "@gemma/core";
+import { boolean, input, instruments, node, number, output, ui, optional, delta } from "@gemma/core";
 import { dashboard } from "./dashboard.ts";
 
-function add({ sum, rest }: { sum: number; rest: number }, rate: number) {
-  const next = sum + rate;
+function add(sum: number, rest: number, more: number) {
+  const next = sum + more;
   if (!Number.isFinite(next)) return { sum, rest };
-  return { sum: next, rest: rest + (Math.abs(sum) >= Math.abs(rate) ? sum - next + rate : rate - next + sum) };
+  return { sum: next, rest: rest + (Math.abs(sum) >= Math.abs(more) ? sum - next + more : more - next + sum) };
 }
 
 export default node({
@@ -15,21 +15,15 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.4 11.6a6.8 6.8 0 1 1 13.2 0M9 9.6l3.2-3.4M4 15.5h10"/>
   </svg>`,
-  types: {} as { state: { sum: number; rest: number; rate: number } },
-  remembers: true,
-  everyTick: true,
   inputs: {
     rate: input(number({ unit: "/s" }), 1, "How much is added in a second."),
     reset: input(optional(boolean()), null, "Goes back to 0 and stays there while this is on."),
   },
   outputs: { total: output(number(), "Everything added so far.") },
-  execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
-    if (reset || !rate) rest();
-    let { rate: before, ...state } = previous?.state ?? { sum: 0, rest: 0, rate: 0 };
-    if (reset || previous?.inputs.reset) state = { sum: 0, rest: 0 };
-    else if (previous) state = add(state, before * Math.round(delta * simulationHz));
-    saveState({ ...state, rate: rate ?? 0 });
-    return { total: (state.sum + state.rest) / simulationHz };
+  execute({ reset }, { sum = 0, rest = 0, rate: before, reset: held }) {
+    if (reset) return { sum: 0, rest: 0, total: 0 };
+    const more = held ? 0 : (before ?? 0) * delta(), next = more ? add(sum, rest, more) : { sum, rest };
+    return { ...next, total: next.sum + next.rest };
   },
   display: context => [ui.number("rate"), dashboard(instruments.sample(context, "rate"), context.outputs.total)],
 });

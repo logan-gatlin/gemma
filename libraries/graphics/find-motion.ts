@@ -1,6 +1,7 @@
 import { glance, gp, input, instruments, mediaError, node, output, texture, ui, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
-import { alike, compute, toneOf } from "./pass.ts";
-import { pass } from "./shading.ts";
+import { foresee } from "./foresee.ts";
+import { alike, compute, toneOf, tonesOf } from "./pass.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const shrink = (level: string) => `input image: texture;
 input far: vec2f;
@@ -142,7 +143,7 @@ const nothing = `@group(0) @binding(0) var motion: texture_storage_2d<rg32float,
 fn main(@builtin(global_invocation_id) id: vec3u) { textureStore(motion, id.xy, vec4f(0)); }`;
 
 const { ceil, hypot, max, min } = Math;
-const most = 640, least = 12, patience = 0.2;
+const most = 640, least = 12, patience = 0.2, near = 1e-9;
 
 function levelsOf(image: Picture) {
   const levels: Picture[] = [];
@@ -193,24 +194,15 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5h5m-1.8-1.8L7 5 5.2 6.8M2 13h5m-1.8-1.8L7 13l-1.8 1.8M10.5 5H16m-1.8-1.8L16 5l-1.8 1.8M10.5 13H16m-1.8-1.8L16 13l-1.8 1.8M6 9h6m-1.8-1.8L12 9l-1.8 1.8"/>
   </svg>`,
-  types: {} as { state: { readonly levels: readonly Picture[]; readonly tick: number; readonly moving: boolean } },
-  remembers: true,
-  everyTick: true,
   inputs: { image: input(texture(), null, "The moving picture to watch.") },
   outputs: { motionMap: output(texture(), "How far and which way each pixel moved.") },
-  execute({ inputs: { image }, tick, simulationHz, previous, saveState, rest }) {
+  execute({ image }, { image: before, levels, at = 0, moving = false }) {
+    foreseePass(() => [...tonesOf().map(shrink), ...Object.values(steps), agree]);
+    foresee(() => [nothing, spread]);
     if (!image) return null;
-    const before = previous?.inputs.image, old = before && alike(before, image) ? previous.state : null;
-    if (previous && old && before === image) {
-      saveState(old);
-      if (!old.moving) rest();
-      else if (tick - old.tick < patience * simulationHz) return previous.outputs;
-      else saveState({ ...old, moving: false });
-      return old.moving ? motionOf(old.levels, null, image.texture) : previous.outputs;
-    }
-    const levels = levelsOf(image);
-    saveState({ levels, tick, moving: !!old });
-    return motionOf(levels, old && old.levels, image.texture);
+    if (levels && before === image) return moving && performance.now() / 1000 - at >= patience - near ? { ...motionOf(levels, null, image.texture), moving: false } : undefined;
+    const older = before && levels && alike(before, image) ? levels : null, next = levelsOf(image);
+    return { ...motionOf(next, older, image.texture), levels: next, at: performance.now() / 1000, moving: !!older };
   },
   display({ ports, outputs, error }) {
     const image = ports.image.value, motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;

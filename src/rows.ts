@@ -4,9 +4,9 @@ import type { Access, Core, Layout, Walk, Weaver } from "./types.ts";
 interface Text { take(x: string): string; clone(a: string): string; same(a: string, b: string): string }
 interface Part { readonly key: string; readonly free: boolean; readonly part: Text }
 
-export default (api: { readonly core: Core; readonly weaver: Weaver; whole(value: unknown): boolean; isMarked(value: object): boolean }) => {
+export default (api: { readonly core: Core; readonly weaver: Weaver; whole(value: unknown): boolean }) => {
   "use strict";
-  const { core, whole, isMarked, weaver } = api;
+  const { core, whole, weaver } = api;
   const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars: readonly string[] = ["number", "string", "boolean"], layouts = new WeakMap<object, Layout | null>();
   const plain = (x: object) => {
     const prototype = Object.getPrototypeOf(x);
@@ -24,7 +24,7 @@ export default (api: { readonly core: Core; readonly weaver: Weaver; whole(value
       const list = new Array<unknown>(x.length);
       for (let i = 0; i < x.length; i++) {
         const item = copied(x[i]);
-        if (item === undefined || (item === null ? isMarked(x) : still && typeof item === "object" && !Array.isArray(item))) return;
+        if (item === undefined || still && item !== null && typeof item === "object" && !Array.isArray(item)) return;
         list[i] = item;
       }
       return list;

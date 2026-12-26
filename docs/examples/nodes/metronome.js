@@ -28,7 +28,7 @@ export default {
   accent: "#d9a656",
   inputs: { pace: input(number({ unit: "/min" }), 90, "How many beats a minute.") },
   outputs: { beat: output(number(), "The number of the beat, counted from 0.") },
-  execute({ inputs: { pace } }) {
+  execute({ pace }) {
     if (pace === null) return null;
     return { beat: Math.floor((performance.now() / 1000 / 60) * pace) };
   },

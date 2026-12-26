@@ -1,11 +1,13 @@
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
-import type { Columns, Fail, Frame, Late, Pictures, Pixels, Remote, Shared, Values } from "./types.ts";
+import type { Columns, Draft, Fail, Frame, Late, Pictures, Pixels, Remote, Shared, Values } from "./types.ts";
 
-interface Surroundings extends Pick<Shared & Values, "clocks" | "enter" | "graph" | "leave" | "probe" | "Retold" | "trace" | "watch">, Pick<Pictures, "grow" | "hold" | "isPlain"> { readonly fail: Fail }
+interface Surroundings extends Pick<Shared & Values, "clocks" | "enter" | "graph" | "leave" | "probe" | "Retold" | "trace" | "troubleOf" | "watch">, Pick<Pictures, "grow" | "hold" | "isPlain"> { readonly fail: Fail }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { clocks, enter, graph, grow, hold, isPlain, leave, probe, Retold, trace, watch } = api, fail: Fail = api.fail;
+  const { clocks, enter, graph, grow, hold, isPlain, leave, probe, Retold, trace, troubleOf, watch } = api, fail: Fail = api.fail;
+
+  const pairOf = ({ both, whole, at, outer }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
 
   class Undrawn<T extends Pixels | Columns> implements Late<T> {
     readonly remote: Remote | null;
@@ -13,6 +15,10 @@ export default (api: Surroundings) => {
     samples: T | null;
     #make: (() => T) | null;
     #maker?: Frame | null;
+    #clock?: Frame["clock"];
+    #all?: Frame["all"];
+    timed = false;
+    age = 0;
     #layered?: boolean;
     #expired?: string;
     readonly #outlives?: () => unknown;
@@ -23,8 +29,14 @@ export default (api: Surroundings) => {
       this.remote = remote;
       this.size = size;
       this.samples = samples;
-      if (make && watch.node?.raw) this.#maker = watch.node;
+      const { node } = watch;
+      if (!make || !node?.raw) return;
+      this.#maker = node;
+      if (remote || outlives) return;
+      node.step.media.makes = true;
+      this.#all = node.all ?? (node.draft && pairOf(node.draft));
     }
+    get open() { return !!this.#all; }
     get layered() {
       return this.#layered ??= !this.#outlives && !!this.#maker?.raw?.some(value => !isPlain(value));
     }
@@ -32,13 +44,13 @@ export default (api: Surroundings) => {
     #run<R>(work: () => R) {
       const frame = this.#maker, maker = frame ? graph.live.plan.get(frame.id) : undefined, expired = this.#expired ?? (this.#outlives ? null : maker?.timeout?.error);
       if (expired) throw new Retold(expired);
-      const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display) ? frame : null, shut = !!reader?.shut;
+      const reader = watch.node, own = frame && reader !== frame ? frame : null, shut = !!reader?.shut;
       if (reader) reader.shut = false;
-      const clock = own && (own.step.media.last === own ? watch.moment : own.clock);
-      if (own) enter(own.step, own.raw, { data: this, clock });
+      const clock = this.#clock ?? own?.clock;
+      if (own) enter(own.step, own.raw, { data: this, clock, all: this.#all });
       const start = probe.on ? probe.now() : 0;
       try {
-        const result = own && clock ? clocks.within(clock, work, () => { own.step.media.timed = true; }) : work();
+        const result = own && clock ? clocks.within(clock, work, () => { own.step.media.timed = this.timed = true; }) : work();
         if (own) watch.finished++;
         return result;
       } finally {
@@ -50,10 +62,31 @@ export default (api: Surroundings) => {
     read() {
       if (!this.samples) {
         this.samples = this.#run(this.#make ?? fail("media", "nothing makes it"));
-        this.#make = this.#maker = null;
+        if (!this.timed) this.#shut();
         grow(this.size);
       }
       return this.samples;
+    }
+    #shut() {
+      this.#make = this.#maker = null;
+      this.#all = undefined;
+    }
+    end() {
+      try {
+        this.read();
+      } catch (error) {
+        if (troubleOf(error).passing) return;
+        this.expire(trace(error));
+      }
+      this.#shut();
+    }
+    again(clock: Frame["clock"]) {
+      const next = new Undrawn<T>(this.#make, this.size, null, null, this.#outlives);
+      next.#maker = this.#maker;
+      next.#clock = clock;
+      next.#all = this.#all;
+      next.age = this.age;
+      return next;
     }
     keep() {
       const { remote } = this;
@@ -94,5 +127,5 @@ export default (api: Surroundings) => {
 
   const isLate = <T extends Pixels | Columns>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
 
-  return { Undrawn, isLate };
+  return { Undrawn, isLate, pairOf };
 };

@@ -27,12 +27,12 @@ export default node({
     amount: input(number({ unit: "%" }), 1, "How much of the motion counts, where 1 is all of it."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, motion, amount } = inputs;
+  execute(given) {
+    if (!filled(given)) return null;
+    const { image, motion, amount } = given;
     if ("texture" in motion) {
       const [across, down] = reachOf(motion, image.texture, [amount, amount]), by = motion.texture.format === "rg32f" ? 1 : full;
-      return { image: amount ? stream(image, pushOf(motion), [by * across, -by * down]) : image };
+      return { image: stream(image, pushOf(motion), [by * across, -by * down]) };
     }
     const [x, y] = motion.map(n => n * amount);
     return { image: line(image, hypot(x, y), { motion: [x, -y] }) };

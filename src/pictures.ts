@@ -6,7 +6,7 @@ import type { Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel,
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
-type Order = "tick" | "calm" | "still" | "export";
+type Order = "tick" | "calm" | "held" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
 type Shrunk = Omit<Sight, "handle" | "room">;
 interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
@@ -40,7 +40,7 @@ export default (memory: number) => (api: Surroundings) => {
   const holdsNumbers = (format: Format) => Object.is(formats[format].Type, Float32Array);
   const steps = 65535;
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
-  const patiences = { tick: 1500, calm: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
+  const patiences = { tick: 1500, calm: 90_000, held: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
   const missing: (number | undefined)[] = [], asked = new Map<object, boolean>(), wishes = new Map<string | object, () => unknown>();
   const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2;
   let stuck = false, taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
@@ -150,6 +150,7 @@ export default (memory: number) => (api: Surroundings) => {
 
   function weigh(value: unknown, visit?: Visit): number {
     if (typeof value === "string") return value.startsWith("\0") ? NaN : 1 + (value.length >> 4);
+    if (typeof value === "function") return NaN;
     if (value === null || typeof value !== "object") return 1;
     const known = weights.get(value);
     if (known) return known;
@@ -160,6 +161,12 @@ export default (memory: number) => (api: Surroundings) => {
     if (buffers.has(value)) {
       visit?.(value);
       return NaN;
+    }
+    if (lists.isColumn(value)) {
+      const weight = 1024 + (value.byteLength >> 3);
+      solid.add(value);
+      weights.set(value, weight);
+      return weight;
     }
     let weight = 1, most = 0;
     for (const item of Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value)) {
@@ -207,6 +214,15 @@ export default (memory: number) => (api: Surroundings) => {
     return isLate(data) ? data : null;
   }
 
+  function openIn(value: unknown) {
+    const found = new Set<Late<unknown>>();
+    weigh(value, handle => {
+      const late = far(handle) ? null : lateOf(handle);
+      if (late?.open) found.add(late);
+    });
+    return found;
+  }
+
   function columnsOf(handle: Mesh) {
     const data = buffers.get(handle);
     return Object.values((isLate(data) ? data.samples : data) ?? {});
@@ -224,6 +240,7 @@ export default (memory: number) => (api: Surroundings) => {
     const known = held.get(value);
     if (known) return known;
     if (lists.isTable(value)) return hold(lists.tableOf(value));
+    if (lists.isColumn(value)) return value.byteLength;
     if (buffers.has(value)) {
       keep(value);
       return bytesOf(value);
@@ -270,7 +287,7 @@ export default (memory: number) => (api: Surroundings) => {
     let known = scans.get(sample);
     if (!known) {
       const found: Handle[] = [];
-      for (const part of ["raw", "inputs", "value", "stood", "previous"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
+      for (const part of ["raw", "inputs", "value", "previous"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
       scans.set(sample, known = found);
     }
     return known;
@@ -290,8 +307,8 @@ export default (memory: number) => (api: Surroundings) => {
       else weigh(late.origin ?? null, add);
     }
     for (const { plan, state } of sims) {
-      const ids = carriersOf(plan), { samples, observed, previews, before, late, next } = state;
-      for (const known of new Set([samples, observed, previews, before])) if (known) for (const id of ids) {
+      const carriers = carriersOf(plan), ids = [...carriers, ...plan.values().filter(({ id, media }) => media.stores && !carriers.includes(id)).map(({ id }) => id)], { samples, observed, previews, late, next } = state;
+      for (const known of new Set([samples, observed, previews])) if (known) for (const id of ids) {
         const sample = known.get(id);
         if (sample) handlesOf(sample).forEach(add);
       }
@@ -666,11 +683,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;
-    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait,
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, openIn,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       rows.delete(id);
       wishes.delete(id);

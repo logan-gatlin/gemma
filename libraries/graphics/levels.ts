@@ -1,7 +1,7 @@
 import { gp, input, instruments, mediaError, node, number, output, texture, ui } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
-import { holdsNumbers, toneOf } from "./pass.ts";
-import { pass, shaded } from "./shading.ts";
+import { holdsNumbers, toneOf, tonesOf } from "./pass.ts";
+import { foreseePass, pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.ts";
 
 const lines = `input image: texture;
@@ -44,10 +44,12 @@ export default node({
     white: input(number(), 1, "What becomes white: everything this bright or brighter, from 0 to 1, or a distance in a depth map."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, black, gamma, white } = inputs, given = { image, black, span: spanOf(black, white), gamma };
-    return holdsNumbers(image.texture.format) ? shaded(counted(toneOf(image)), given, { format: "r32f" }) : pass(code, given);
+  execute({ image, black, gamma, white }) {
+    foreseePass(() => [code]);
+    foreseePass(() => tonesOf().map(counted), { format: "r32f" });
+    if (!image || black === null || gamma === null || white === null) return null;
+    const values = { image, black, span: spanOf(black, white), gamma };
+    return holdsNumbers(image.texture.format) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values);
   },
   actions: {
     slide({ connected, start: values, data: { low, high }, from, dx, moved }) {

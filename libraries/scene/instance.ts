@@ -1,5 +1,5 @@
-import { array, choice, input, instruments, literal, mesh, node, output, ui, union, vector, setting, typeOf, type Vector3 } from "@gemma/core";
-import { plural } from "@gemma/core/internal.ts";
+import { array, choice, input, instruments, mesh, node, output, ui, union, vector, setting, typeOf, type Vector3 } from "@gemma/core";
+import { dense, plural } from "@gemma/core/internal.ts";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, geometryOf, holds, isMesh, type Geometry, type Solid } from "./copies.ts";
 import { flatScreen, solidScreen } from "./copies-screen.ts";
@@ -26,7 +26,7 @@ function kindOf(value: Original) {
   return [isMesh(value) ? "Mesh" : "links" in value ? "Lines" : plural(things.length, "object"), ...counts.map(([n, word]) => plural(n, word))].join(", ");
 }
 
-const original = union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null))));
+const original = union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(objectShape));
 
 export default node({
   name: "Instance",
@@ -39,24 +39,26 @@ export default node({
   settings: { held: setting(choice(...holds), "Origin"), view: viewSetting },
   inputs: {
     original: input(original, null, "The thing to copy."),
-    places: input(union(spotsShape, array(union(placement, literal(null)))), null, "Where the copies go, one at each place."),
+    places: input(union(spotsShape, array(placement)), null, "Where the copies go, one at each place."),
   },
   outputs: () => ({ copies: output(copiesOf(typeOf<typeof original>("original") ?? original), "All copies together.") }),
-  execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
-  preview({ inputs: { original, places }, outputs, config: { held, view }, connected }) {
-    const shown = !connected.length ? copied(previewBox(), sampleGrid, held).copies : outputs.copies ?? original ?? (places && marked(places));
-    return shown && !("layers" in shown) ? portrait(solidsIn(shown), view) : null;
-  },
+  execute: ({ original, places, held }) => ({
+    copies: original && places ? copied("layers" in original ? dense(original) : original, places, held).copies : null,
+    picture: ({ original, places, held, view }, { copies }) => {
+      const shown = !typeOf("original") && !typeOf("places") ? copied(previewBox(), sampleGrid, held).copies : copies ?? original ?? (places && marked(places));
+      return shown && !("layers" in shown) ? portrait(solidsIn(shown), view) : null;
+    },
+  }),
   actions: { look: lookAround },
-  display(context) {
-    const { config: { held }, ports, preview, error } = context, veiled = !ports.original.connected && !ports.places.connected;
+  display({ config: { held }, ports, error }, { picture }) {
+    const veiled = !ports.original.connected && !ports.places.connected;
     const flat = !!ports.original.shape?.fields?.layers, original = ports.original.value, places = ports.places.value, drawn = original && "layers" in original ? original : null;
 
     return [ui.column([
       ui.ports(ui.readout(original && kindOf(original)), { input: "original" }),
       ui.ports(ui.readout(places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"))), { input: "places" }),
       ui.ports(flat ? flatScreen(!drawn ? {} : places ? instruments.attempt(() => copied(drawn, places, held)) : { copies: drawn, extent: boxOf(drawn) })
-        : solidScreen(preview, { veiled, error }), { output: "copies" }),
+        : solidScreen(picture, { veiled, error }), { output: "copies" }),
       ui.select("held", { label: "Held at" }),
     ])];
   },

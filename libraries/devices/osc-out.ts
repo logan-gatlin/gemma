@@ -26,7 +26,7 @@ export default node({
       if (!filled(inputs)) return;
       const { value, address, sendTo: host, port } = inputs;
       const packet = message(slashed(address), value);
-      if (packet && await send([packet], port, host)) node.sent();
+      if (packet && await send([packet], Math.floor(port), host)) node.sent();
     };
   },
   display({ ports: { value, sendTo: host } }) {

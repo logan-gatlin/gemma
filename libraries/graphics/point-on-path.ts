@@ -1,5 +1,5 @@
 import { gp, input, instruments, node, number, output, transform, ui, vector, type Part, type Tools, type Transform, type Vector2, type View, setting } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { dense, vectors } from "@gemma/core/internal.ts";
 import { apart, arrow, board, fitted, outline, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
@@ -74,9 +74,9 @@ export default node({
     length: output(number(), "How long the whole path is."),
   },
   types: {} as { data: { ride: { readonly square: number } } },
-  execute({ inputs: { path, progress } }) {
+  execute({ path, progress }) {
     if (path === null) return null;
-    const { place, length } = survey(path, progress);
+    const { place, length } = survey(dense(path), progress);
     return {
       position: place && place.position, tangent: place && place.tangent, normal: place && place.normal,
       transform: place && frame(place), distance: place && place.distance, length,
@@ -84,7 +84,7 @@ export default node({
   },
   actions: {
     ride({ config, start, connected, data: { square }, dx, dy, settled }) {
-      const path = connected.includes("path") ? start.path : practice;
+      const path = connected.includes("path") ? dense(start.path) : practice;
       const { line, length } = path ? survey(path, null) : { line: null, length: 0 };
       if (!line || !length || start.progress === null || !dx && !dy) return {};
       const { scale } = view({ ...sheet, square });

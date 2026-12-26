@@ -15,7 +15,7 @@ export default {
   name: "Pad",
   inputs: { place: input(vector(2), [0, 0]) },
   outputs: { place: vector(2) },
-  execute: ({ inputs }) => ({ place: inputs.place }),
+  execute: ({ place }) => ({ place }),
   actions: {
     pull({ start, dx, dy, moved }) {
       const [x, y] = start.place, share = 1 / view.scale, limits = { min: -1, max: 1, stops: [0] };

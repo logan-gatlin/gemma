@@ -1,9 +1,25 @@
-import { any, array, input, node, number, output, ui, union, typeOf } from "@gemma/core";
+import { any, array, input, node, number, output, ui, union, typeOf, delta } from "@gemma/core";
 import { isList } from "@gemma/core/internal.ts";
-import { between, filled, media } from "./past.ts";
+import { between, media } from "./past.ts";
 import { track } from "./track.ts";
 
-const longest = 60, most = 1000, page = 64;
+const longest = 60, most = 1000, page = 64, near = 1e-9;
+type Sample = readonly [at: number, value: unknown];
+interface Past { readonly value?: unknown; readonly pages?: readonly (readonly Sample[])[]; readonly open?: readonly Sample[]; readonly reach?: number; readonly seen?: number }
+
+function sampler(pages: readonly (readonly Sample[])[], open: readonly Sample[]) {
+  const at = (i: number) => pages[Math.floor(i / page)]?.[i % page] ?? open[i - page * pages.length], count = page * pages.length + open.length;
+  return (time: number) => {
+    let low = 0, high = count - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (at(middle)[0] <= time + near) low = middle;
+      else high = middle - 1;
+    }
+    const [from, value] = at(low), [to, next] = at(Math.min(low + 1, count - 1)), part = (time - from) / (to - from);
+    return part > 1e-6 && part < 1 ? between(value, next, part) : value;
+  };
+}
 
 export default node({
   name: "History", accent: "#7bbcff",
@@ -12,43 +28,35 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 13.6v0M5 9.6v0" stroke-width="1.8"/><path d="M8.4 8.2v0" stroke-width="2.8"/><circle cx="13.6" cy="6" r="2.6"/>
   </svg>`,
-  types: {} as { state: { pages: readonly (readonly unknown[])[]; open: readonly unknown[]; same: number; span: number } },
-  remembers: true,
-  everyTick: true,
   inputs: {
     value: input(union(any(), array(any())), null, "The value to remember."),
-    duration: input(number({ min: 0, max: longest, unit: "s" }), 1, "How far back the list goes, in seconds."),
-    count: input(number({ min: 1, max: most, step: 1 }), 10, "How many values the list has, spread evenly over Duration."),
+    back: input(number({ min: 0, max: longest, unit: "s" }), 1, "How far back the list goes, in seconds."),
+    count: input(number({ min: 1, max: most, step: 1 }), 10, "How many values the list has, spread evenly over Back."),
   },
   outputs() {
     if (media(typeOf("value"))) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
     return { history: output(array(typeOf("value") ?? any()), "The remembered values, from the oldest to the present one.") };
   },
-  execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
-    if (value === null) {
-      saveState(null);
-      rest();
-      return null;
+  execute({ value, back, count }, { value: before, pages = [], open = [], reach = 0, seen = 0 }: Past) {
+    if (value === null) return { history: null, pages: [], open: [] };
+    const span = back ?? reach, newest = open.at(-1), same = !!newest && value === before;
+    const now = same && seen - newest[0] >= span ? seen : performance.now() / 1000;
+    let all = pages, last = open;
+    if (!same) {
+      const still = now - delta();
+      last = [...open, ...newest && before != null && still > newest[0] + near ? [[still, before] as const] : [], [now, value]];
+      if (last.length > page) [all, last] = [[...all, last.slice(0, page)], last.slice(page)];
     }
-    const old = previous?.state ?? { pages: [], open: [], same: 0, span: 0 }, span = duration === null ? old.span : duration * simulationHz;
-    const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz);
-    const pages = [...old.pages], before = old.open[old.open.length - 1], open = [...old.open, ...old.open.length ? filled(before, value, ticks, room) : [], value];
-    while (open.length > page) pages.push(open.splice(0, page));
-    while (page * (pages.length - 1) + open.length >= room) pages.shift();
-    const last = page * pages.length + open.length - 1, same = value === before ? old.same + Math.max(1, ticks) : 1;
-    saveState({ pages, open, same, span });
-    if (same > last) rest();
-    if (duration === null || count === null) return null;
-    const past = (tick: number) => pages[Math.floor(tick / page)]?.[tick % page] ?? open[tick - page * pages.length];
-    const parts = Math.floor(count) - 1;
-    return { history: Array.from({ length: parts + 1 }, (_, i) => {
-      const at = Math.max(0, last - (parts && span * (parts - i) / parts)), tick = Math.floor(at);
-      return at === tick ? past(tick) : between(past(tick), past(tick + 1), at - tick);
-    }) };
+    while (all.length && (all[1] ?? last)[0][0] <= now - span) all = all.slice(1);
+    const at = sampler(all, last), parts = Math.floor(count ?? 1) - 1;
+    return {
+      history: back === null || count === null ? null : Array.from({ length: parts + 1 }, (_, i) => at(now - (parts && span * (parts - i) / parts))),
+      pages: all, open: last, reach: span, seen: now,
+    };
   },
   display: context => [
     ui.ports(track(context.outputs.history, isList(context.ports.value.shape ?? any())), { input: "value", output: "history" }),
-    ui.number("duration"),
+    ui.number("back"),
     ui.number("count"),
   ],
 });

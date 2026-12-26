@@ -43,9 +43,9 @@ export default node({
     };
   },
   outputs: ({ alpha }) => ({ color: output(colorOf(alpha), "The color.") }),
-  execute({ config: { alpha }, inputs: { opacity, ...given } }) {
-    if (!filled(given) || alpha && opacity === null) return null;
-    const solid = instruments.joinColor(mixed(given.hue, given.saturation, given.brightness)), color: Vector3 | Vector4 = alpha ? [...solid, opacity ?? 1] : solid;
+  execute({ hue, saturation, brightness, opacity, alpha }) {
+    if (hue === null || saturation === null || brightness === null || alpha && opacity === null) return null;
+    const solid = instruments.joinColor(mixed(hue, saturation, brightness)), color: Vector3 | Vector4 = alpha ? [...solid, opacity ?? 1] : solid;
     return { color };
   },
   actions: {

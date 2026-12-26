@@ -1,4 +1,5 @@
 import { any, boolean, gp, input, instruments, literal, node, number, output, ui, union, type Kind, type Port, type Tools, setting, optional, array, string, typeOf } from "@gemma/core";
+import { forward } from "@gemma/core/internal.ts";
 
 type Index = number | boolean | null;
 function selected(cases: readonly unknown[], names: readonly string[], latched: string | null, index?: Index) {
@@ -79,9 +80,9 @@ export default node({
     const cases: readonly Kind[] = Object.values(typeOf("case") ?? {}).filter(type => type !== undefined);
     return { selected: output(cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen.") };
   },
-  execute({ config: { chosen }, inputs, names, forward }) {
-    const at = selected(inputs.case, names.case, chosen, inputs.index);
-    return at < 0 ? null : { selected: forward(names.case[at]) };
+  execute({ index, case: cases, chosen }) {
+    const names = Object.keys(cases), at = selected(Object.values(cases), names, chosen, index);
+    return at < 0 ? null : { selected: forward(names[at]) };
   },
   actions: {
     slide({ names, y }) {

@@ -21,7 +21,7 @@ export default {
     height: input(number(), 160, "How high the top is."),
   },
   outputs: { mesh: output(mesh(attributes), "The pyramid.") },
-  execute({ inputs: { width, height } }) {
+  execute({ width, height }) {
     if (width === null || height === null) return null;
     const sides = triangles(width / 2, height), position = [], normal = [];
     for (const [a, b, c] of sides) {

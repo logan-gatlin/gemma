@@ -1,4 +1,4 @@
-import { gp, input, instruments, node, number, output, transform, ui, union, vector, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, setting, optional } from "@gemma/core";
+import { gp, input, instruments, node, number, output, transform, ui, union, vector, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
 import { clamp, keysOf, vectors } from "@gemma/core/internal.ts";
 import { squareRule, steady, type Scaled } from "@gemma/graphics/board.ts";
 import { crop } from "./clipping.ts";
@@ -25,7 +25,7 @@ function settingsOf(inputs: Given, connected: readonly string[]) {
   const known = Number.isFinite(orbit) && (!orbit || !!middle), position = place && known ? spun(place, middle) : null;
   const up: Vector3 = pose && known ? spun(pose.y) : [0, 1, 0];
   const target = oriented ? position && minus(position, spun(unit(pose.z) ?? pose.z)) : middle;
-  const lens = connected.includes("lens") ? inputs.lens ?? null : plain;
+  const { lens = plain } = inputs;
   return { lens, position, target, up, oriented, orbit, middle };
 }
 
@@ -200,8 +200,8 @@ export default node({
     lens: input(optional(lensShape), null, "How the camera sees, from Lens, instead of a plain view."),
   },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
-  execute({ inputs, connected }) {
-    const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
+  execute(given) {
+    const settings = settingsOf(given, keysOf(given).filter(name => typeOf(name))), { position, target, lens } = settings;
     return position && target && lens ? { camera: framed(settings, position, target, lens) } : null;
   },
   actions: {
@@ -211,7 +211,7 @@ export default node({
   },
   display(context) {
     const { ports, error } = context, connected = keysOf(ports).filter(key => ports[key].connected);
-    const settings = settingsOf(instruments.samples(context, keysOf(ports)), connected);
+    const settings = settingsOf({ ...instruments.samples(context, keysOf(ports)), lens: ports.lens.connected ? ports.lens.value : undefined }, connected);
     const camera = context.outputs.camera, driven = connected.includes("position");
 
     const view = instruments.face(width, glass, p => {

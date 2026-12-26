@@ -79,6 +79,14 @@ impl Shape {
         [Self::Any, Self::One, Self::NULL].contains(self)
     }
 
+    pub fn is_picture(&self) -> bool {
+        match self {
+            Self::Texture { .. } => true,
+            Self::Union { union } => union.iter().all(Self::is_picture),
+            _ => false,
+        }
+    }
+
     pub(crate) fn unknown(&self) -> Self {
         match self {
             Self::One => Self::Any,

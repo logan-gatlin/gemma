@@ -14,7 +14,7 @@
     "history": {
       "kind": "history",
       "inputs": { "value": "list.value" },
-      "settings": { "duration": 1.1, "count": 44 }
+      "settings": { "back": 1.1, "count": 44 }
     },
     "list": {
       "kind": "@gemma/basics#list",

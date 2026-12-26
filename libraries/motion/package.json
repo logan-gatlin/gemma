@@ -14,13 +14,14 @@
   "gemma": {
     "name": "Motion",
     "groups": {
-      "Time": ["accumulate", "alarm", "clock", "progress", "tempo"],
+      "Time": ["accumulate", "alarm", "clock", "frame-rate", "progress", "tempo"],
       "Shape": ["curve", "envelope", "oscillator"],
       "Follow": ["history", "tape", "smooth", "spring"],
       "Vary": ["falloff", "noise", "stagger"]
     },
     "nodes": {
       "clock": "./clock.ts",
+      "frame-rate": "./frame-rate.ts",
       "progress": "./progress.ts",
       "curve": "./curve.ts",
       "oscillator": "./oscillator.ts",

@@ -1,4 +1,5 @@
 const SWIZZLE = "texture-component-swizzle", FILTERS = "float32-filterable", makers = ["createRenderPipelineAsync", "createComputePipelineAsync"] as const, steps = ["vertex", "fragment", "compute"] as const;
+export const none = "This browser has no WebGPU and no WebGL 2, so this scene is a still picture.";
 
 interface Part { readonly module: number; readonly entryPoint?: string }
 type Spec = Readonly<Partial<Record<typeof steps[number], Part>>> & { readonly layout: "auto" | { readonly bindGroupLayouts: readonly GPUBindGroupLayoutDescriptor[] } };
@@ -11,10 +12,36 @@ interface Goal { readonly texture: GPUTexture; readonly mipLevel?: number }
 type Swizzled = GPUTextureViewDescriptor & { readonly swizzle?: string };
 type Given<F> = F extends (...given: infer G) => unknown ? G : never;
 type Gives<F> = F extends (...given: never) => infer R ? R extends undefined ? void : R : never;
-interface Ready { readonly info: GPUAdapterInfo; readonly limits: GPUSupportedLimits; readonly device: GPUDevice; begin(shaders: Shaders): void }
+interface Ready { readonly info: GPUAdapterInfo; readonly limits: GPUSupportedLimits; readonly device: GPUDevice; begin(shaders: Shaders): Promise<unknown> }
 type Make = (spec: object) => object;
 type Begin = (spec: object) => Promise<object>;
 let first: Promise<Ready> | undefined;
+
+export function bare(code: string) {
+  const marks = /"[^"\n]*"|\/\/|\/\*|\*\//g, end = /[\n\v\f\r\u0085\u2028\u2029]|$/g;
+  let out = "", from = 0, deep = 0;
+  for (let found = marks.exec(code); found; found = marks.exec(code)) {
+    const [mark] = found, { index } = found;
+    if (mark.startsWith('"')) marks.lastIndex = deep ? index + 1 : marks.lastIndex;
+    else if (mark === "*/") {
+      if (deep && !--deep) {
+        out += " " + code.slice(from, index).replace(/[^\n]/g, "");
+        from = index + 2;
+      }
+    } else if (mark === "/*") {
+      if (!deep++) {
+        out += code.slice(from, index);
+        from = index;
+      }
+    } else if (deep) marks.lastIndex--;
+    else {
+      out += code.slice(from, index);
+      end.lastIndex = index;
+      from = marks.lastIndex = end.exec(code)?.index ?? code.length;
+    }
+  }
+  return deep ? out : out + code.slice(from);
+}
 
 const spreading = (value: string) => `@group(0) @binding(0) var narrow: texture_2d<f32>;
 @vertex fn corner(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(4 * f32(i & 1) - 1, 4 * f32(i >> 1) - 1, 0, 1); }
@@ -104,9 +131,9 @@ export function noted(device: GPUDevice, note: (kind: number, said: string, code
   const numbered = (code: string) => codes.get(code) ?? codes.set(code, codes.size).size - 1;
   for (const name of ["createShaderModule", "createBindGroupLayout", "createPipelineLayout"]) {
     const make: Make = Reflect.get(device, name).bind(device);
-    Reflect.set(device, name, (spec: { readonly code: string }) => {
-      const thing = make(spec);
-      about.set(thing, name === "createShaderModule" ? numbered(spec.code) : spec);
+    Reflect.set(device, name, (given: { readonly code: string }) => {
+      const shader = name === "createShaderModule", spec = shader ? { ...given, code: bare(given.code) } : given, thing = make(spec);
+      about.set(thing, shader ? numbered(spec.code) : spec);
       return thing;
     });
   }
@@ -117,13 +144,14 @@ export function noted(device: GPUDevice, note: (kind: number, said: string, code
     return ready ? ready.catch(() => makes[kind](spec)) : makes[kind](spec);
   }));
   return ({ codes: texts, pipes }: Shaders) => {
-    const modules: GPUShaderModule[] = [], firsts = new Map<string, Promise<unknown>>();
+    const modules: GPUShaderModule[] = [], firsts = new Map<string, Promise<unknown>>(), keys: string[] = [];
     for (const [kind, spec] of pipes) {
       const own = steps.flatMap(step => {
         const part = spec[step];
         return part ? [[step, part] as const] : [];
       }), given = (moduleOf: (i: number) => unknown) => Object.fromEntries(own.map(([step, part]) => [step, { ...part, module: moduleOf(part.module) }]));
       const key = kind + JSON.stringify({ ...spec, ...given(i => numbered(texts[i])) });
+      keys.push(key);
       if (begun.has(key)) continue;
       const layout = spec.layout === "auto" ? "auto" : device.createPipelineLayout({ bindGroupLayouts: spec.layout.bindGroupLayouts.map(layout => device.createBindGroupLayout(layout)) });
       const made = { ...spec, layout, ...given(i => modules[i] ??= device.createShaderModule({ code: texts[i] })) };
@@ -131,6 +159,7 @@ export function noted(device: GPUDevice, note: (kind: number, said: string, code
       firsts.set(same, work.catch(() => {}));
       begun.set(key, work);
     }
+    return Promise.allSettled(keys.map(key => begun.get(key)));
   };
 }
 
@@ -145,12 +174,13 @@ async function open(adapter: GPUAdapter | null, features: readonly GPUFeatureNam
 }
 
 export async function warm({ wish, features, limits, ...shaders }: Told) {
-  if (!navigator.gpu) return;
+  if (!navigator.gpu) return null;
   try {
     const { begin } = await (first ??= navigator.gpu.requestAdapter(wish).then(adapter => open(adapter, features, limits)));
-    begin(shaders);
+    return { ready: begin(shaders) };
   } catch {
     first = undefined;
+    return null;
   }
 }
 

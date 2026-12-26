@@ -44,7 +44,7 @@ export default node({
     pan: input(number({ min: -1, max: 1, step: 0.01 }), 0, "Where it is heard, from -1 for left to 1 for right."),
   },
   outputs: { sound: output(sound(), "The sound at its new place.") },
-  execute: ({ inputs: { sound, pan } }) =>
+  execute: ({ sound, pan }) =>
     sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: pan }) },
   actions: {
     swing({ start, dx, moved }) {

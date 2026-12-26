@@ -1,5 +1,5 @@
 import { boolean, instruments, node, output, ui, vector, type Tools, type Vector2, setting } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { arrived, clamp } from "@gemma/core/internal.ts";
 
 const { dim, low, mint } = instruments;
 const width = 212, height = 126, foot = 20, edge = 8, field: Vector2 = [width - 2 * edge, height - 2 * edge], screen: Vector2 = [1920, 1080];
@@ -21,7 +21,7 @@ export default node({
     watch("Pointer", ([x, y, pressed, ...size]: readonly [number, number, boolean, number, number]) => emit({ position: [x, y], size, pressed }));
   },
   inFilm: true,
-  execute: ({ config, arrived }) => arrived ?? { position: config.position, size: screen, pressed: false },
+  execute: ({ position }) => arrived() ?? { position, size: screen, pressed: false },
   actions: {
     move({ x, y }) {
       const to = (n: number, i: 0 | 1) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i]);

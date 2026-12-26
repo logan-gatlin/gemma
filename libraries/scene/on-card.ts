@@ -115,6 +115,8 @@ export function linksOnCard([from, to, opacity]: Ends, points: number, count: nu
   return { from: one, to: two, opacity: three };
 }
 
+export const seatings = [sizing, painting, placing, laying, joining, linking];
+
 const using = (tables: Names, columns: Names, body: string, also = "") => `${settings(["count", "points", "fading", "corners"])}
 ${bindings(["starts", "ends", "fades", ...tables], columns)}
 ${also}
@@ -143,6 +145,7 @@ const listing = using(["sums"], ["rows"], `  for (var k = 0u; k < id.x; k++) { s
     args[0] = u32(settings.corners);
     args[1] = sum;
   }`, "@group(0) @binding(6) var<storage, read_write> args: array<u32>;");
+export const usings = [tally, listing];
 export function usedOnCard([from, to, opacity]: Ends, points: number) {
   const count = from.length, given = [points, Number(!!opacity), 6], tables = [from, to, opacity];
   const { sums } = run(tally, count, given, tables, { sums: ceil(count / group) });

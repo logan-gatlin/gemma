@@ -1,8 +1,9 @@
 import type { Bounds, Numbers } from "@gemma/core";
-import { light, memo } from "@gemma/core/internal.ts";
+import { dense, light, memo } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { language, packed, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";
-import { loadsOf, lookup, share, sorted, visiting } from "./near.ts";
+import { loadsOf, lookup, share, sorted, visiting, visits } from "./near.ts";
 import { bindings, each, group, look, real, settings, threeOf } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Force } from "./shapes.ts";
@@ -88,7 +89,8 @@ export function pushed(position: Data, motion: Data, forces: readonly Pushing[],
     if (!grid) grids.set(reach, grid = alone && position instanceof Float32Array ? listed(position) : sorted(position, reach));
     return grid;
   }
-  return forces.reduce((sum, { push, numbers, images, lists }): Data => {
+  return forces.reduce((sum, force): Data => {
+    const { push, numbers, images, lists } = dense(force);
     const made = program(push), reach = reachOf(made, numbers), grid = reach === null ? null : gridOf(reach);
     return computeColumns({
       code: pushing(made), entry: "gemmaPush", groups: ceil(count / share), smooth: true,
@@ -149,6 +151,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
 }`;
 
+export const foreseePushed = (forces: readonly Pushing[]) => foresee(() => {
+  const made = forces.map(({ push }) => program(push));
+  return [...made.map(pushing), ...made.some(meets) ? visits : []];
+});
+export function foreseeMoved(forces: readonly Pushing[]) {
+  foresee(() => [moving, reaching]);
+  foreseePushed(forces);
+}
 export function reached(position: Data, motion: Data, count: number, seconds: number) {
   const rows = ceil(count / group), { reach } = computeColumns({
     code: reaching, groups: ceil(rows / 64), numbers: Float32Array.of(count, seconds, 0, 0), tables: [position, motion], brief: { reach: 6 * rows },

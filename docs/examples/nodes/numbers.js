@@ -13,8 +13,8 @@ export default {
     } }),
   },
   outputs: { numbers: output(array(number()), "The numbers, from the top.") },
-  execute({ config }) {
-    return { numbers: rowsOf(config.text).filter(Boolean).map(Number) };
+  execute({ text }) {
+    return { numbers: rowsOf(text).filter(Boolean).map(Number) };
   },
   display: () => [
     ui.ports(ui.textEditor("text", { page: { rows: 4 } }), { output: "numbers" }),

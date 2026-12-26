@@ -5,8 +5,8 @@ export default {
   description: "The first item of a list",
   inputs: { list: input(array(any()), null, "The list to take from.") },
   outputs: () => ({ item: output(typeOf("list")?.items, "Its first item.") }),
-  execute({ inputs }) {
-    return { item: inputs.list?.[0] ?? null };
+  execute({ list }) {
+    return { item: list?.[0] ?? null };
   },
   display({ ports }) {
     const kind = ui.readout(ports.list.shape.items?.type);

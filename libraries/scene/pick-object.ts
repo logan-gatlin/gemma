@@ -1,16 +1,19 @@
-import { boolean, gp, input, instruments, mediaError, node, number, output, ui, vector, type Vector2, type Vector3, optional } from "@gemma/core";
-import { clamp, keysOf } from "@gemma/core/internal.ts";
+import { boolean, gp, input, instruments, mediaError, node, number, output, ui, vector, type Picture, type Table, type Vector2, type Vector3, optional, delta } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
+import { foresee } from "@gemma/graphics/foresee.ts";
 import { countsOf, mount, thingRows } from "./panels.ts";
 import { paint } from "./painting.ts";
 import { hitOf, mark, pick, type Hit, type Pick as Asked } from "./picking.ts";
 import { sized } from "./portrait.ts";
 import { calledIn, lightFrom, standard, thingsOf, thingsShape, type Light, type Wired } from "./shapes.ts";
 import { cameraShape, plain, type Camera } from "./view.ts";
+import { picking } from "./wgsl.ts";
 
 const pane = 284, glass = 176, line = instruments.jack, white: Vector3 = [1, 1, 1];
 const lamps: readonly Light[] = [{ toward: lightFrom(-20, 50), color: white, intensity: 0.8 }, { color: white, intensity: 0.2 }];
 const lit: Vector3 = [0.02, 0.6, 0.35], missed: { readonly [K in keyof Hit]: K extends "over" ? boolean : Hit[K] | null } = { objectNumber: null, item: null, copy: null, position: null, over: false };
 
+interface Seen { readonly spot: Vector2; readonly asked?: Asked | null; readonly hit?: Hit | null }
 type Framed = Pick<Camera, "frame">;
 const roomOf = ({ frame }: Framed, size?: Vector2 | null) => size ?? frame;
 function spotOf(camera: Framed, position: Vector2, size?: Vector2 | null): Vector2 {
@@ -34,9 +37,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9.5 14.6 7.2 15.9 1.8 12.8V6.6l5.4-3.1 5.4 3.1M1.8 6.6l5.4 3.1M7.2 9.7v6.2"/><path d="M9.6 7.4 16.4 10.8 13.3 11.8 12.2 14.9Z" fill="currentColor"/>
   </svg>`,
-  types: {} as { state: { readonly asked?: Asked | null; readonly hit?: Hit | null } | null; report: ReturnType<typeof countsOf> },
-  remembers: true,
-  everyTick: true,
   inputs: {
     camera: input(optional(cameraShape), null, "The camera to look through."),
     object: (i, count) => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to choose among.", { label: count > 1 ? "Object " + i : "Object" }),
@@ -50,18 +50,20 @@ export default node({
     position: output(vector(3), "The place in space that was hit."),
     over: output(boolean(), "Whether there is an object under the point."),
   },
-  execute({ inputs, changed, previous, saveState, report, rest }) {
-    const { camera = plain, object, position, size } = inputs;
-    report(countsOf(object));
-    if (!camera || !position || !object.some(things => !!things) || size === null) return saveState(null), null;
-    const before = previous?.state, hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
-    const spot = spotOf(camera, position, size), anew = !before || keysOf(inputs).some(changed);
-    const asked = anew && isWithin(camera, spot) ? pick(camera, object, spot, calledIn(object, 0)) : null;
-    saveState(anew ? { asked } : { hit });
-    if (!anew) rest();
-    return hit ?? missed;
+  execute({ camera = plain, object, position, size }, last) {
+    foresee(() => [picking]);
+    const things = Object.values(object), before: Seen | null = last.seen ?? null, rows = countsOf(things);
+    const picture = ({ camera = plain, object }: { readonly camera?: Camera | null; readonly object: Table<Wired[number]> }, last: Partial<Hit>) => {
+      const things = Object.values(object);
+      return camera && things.some(thing => !!thing) ? shown(camera, things, last.over ? last as Hit : null) : null;
+    };
+    if (!camera || !position || !things.some(thing => !!thing) || size === null) return { objectNumber: null, item: null, copy: null, position: null, over: null, seen: null, rows, picture };
+    const spot = spotOf(camera, position, size), anew = !before || camera !== last.camera || object !== last.object || size !== last.size || before.spot.some((n, i) => n !== spot[i]);
+    if (!anew && !("asked" in before)) return;
+    const hit = before?.hit ?? (before?.asked ? hitOf(before.asked) : null);
+    if (anew) delta();
+    return { ...hit ?? missed, seen: anew ? { spot, asked: isWithin(camera, spot) ? pick(camera, things, spot, calledIn(things, 0)) : null } : { spot, hit }, rows, picture };
   },
-  preview: ({ inputs: { camera = plain, object }, outputs }) => camera && object.some(things => !!things) ? shown(camera, object, outputs.over ? outputs as Hit : null) : null,
   actions: {
     aim({ inputs, x, y, settled }) {
       const { frame } = inputs.camera ?? plain, { left, top, w, h } = viewOf({ frame });
@@ -70,10 +72,10 @@ export default node({
       return { position };
     },
   },
-  display(context) {
-    const { ports, outputs, preview, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.size.value;
+  display(context, { picture: view = null, rows }) {
+    const { ports, outputs, error } = context, camera = ports.camera.connected ? ports.camera.value : plain, size = ports.size.value;
     const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = outputs.over;
-    const picture = camera && preview, fault = error ?? (picture && mediaError(picture));
+    const picture = camera && view as Picture | null, fault = error ?? (picture && mediaError(picture));
     const face = instruments.face(pane, glass, p => {
       p.well(0, 0, pane, glass);
       if (fault) return instruments.complain(p, fault);
@@ -91,7 +93,7 @@ export default node({
     if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
     return [
       instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "size"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
-      thingRows(ports.object, context.report),
+      thingRows(ports.object, rows),
       ui.column((["objectNumber", "item", "copy", "over"] as const).map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
     ];
   },

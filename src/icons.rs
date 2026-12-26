@@ -24,14 +24,20 @@ impl AssetSource for Icons {
     }
 }
 
-pub fn program() -> Option<Arc<image::RgbaImage>> {
+pub static TAB_LOGO: LazyLock<Arc<RenderImage>> = LazyLock::new(|| logo(40));
+pub static MENU_LOGO: LazyLock<Arc<RenderImage>> = LazyLock::new(|| logo(60));
+
+fn logo(size: u32) -> Arc<RenderImage> {
+    render(include_str!("../assets/icon.svg"), 0, size, size).expect("Gemma logo")
+}
+
+pub fn program() -> image::RgbaImage {
     const SIZE: u32 = 128;
-    let drawn = render(include_str!("../assets/icon.svg"), 0, SIZE, SIZE).ok()?;
-    let mut bytes = drawn.as_bytes(0)?.to_vec();
+    let mut bytes = logo(SIZE).as_bytes(0).expect("Gemma logo").to_vec();
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    image::RgbaImage::from_raw(SIZE, SIZE, bytes).map(Arc::new)
+    image::RgbaImage::from_raw(SIZE, SIZE, bytes).expect("Gemma logo dimensions")
 }
 
 pub fn node(icon: &str, accent: u32) -> Result<Arc<RenderImage>, String> {

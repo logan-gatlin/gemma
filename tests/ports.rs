@@ -29,10 +29,10 @@ fn seen(live: &mut LiveGraph, id: &str) -> Value {
 const GIVES: (&str, &str) = (
     "gives",
     "settings: { v: setting(any(), 1), of: setting(any(), { type: 'number' }) },
-    outputs: ({ of }) => ({ v: of }), execute: ({ config }) => ({ v: config.v })",
+    outputs: ({ of }) => ({ v: of }), execute: ({ v }) => ({ v })",
 );
 const TOLD: &str =
-    "outputs: { told: string() }, execute: ({ inputs }) => ({ told: JSON.stringify(inputs) })";
+    "outputs: { told: string() }, execute: given => ({ told: JSON.stringify(given) })";
 
 #[test]
 fn a_limit_from_a_setting_holds_a_cable_at_once() {
@@ -41,7 +41,7 @@ fn a_limit_from_a_setting_holds_a_cable_at_once() {
         (
             "capped",
             "settings: { cap: setting(number(), 1) }, inputs: ({ cap }) => ({ x: input(number({ max: cap }), 0) }),
-            outputs: { z: number() }, execute: ({ inputs }) => ({ z: inputs.x })",
+            outputs: { z: number() }, execute: ({ x }) => ({ z: x })",
         ),
     ]);
     let nodes = |cap: u32| {
@@ -70,7 +70,7 @@ fn a_saved_value_that_does_not_fit_gives_way_to_the_first_one() {
     );
     let late = "settings: { v: setting(number(), 4, '', { async check(n) { if (n > 7) throw 'Too high'; } }) },
         inputs: ({ v }) => ({ ...v > 7 && { x: input(number(), 1) } }),
-        outputs: { v: number() }, execute: ({ config }) => ({ v: config.v })";
+        outputs: { v: number() }, execute: ({ v }) => ({ v })";
     let mut engine = engine(&[GIVES, ("reveals", &body), ("held", &held), ("late", late)]);
     let nodes = json!({
         "s": {"kind": "gives"},
@@ -78,7 +78,7 @@ fn a_saved_value_that_does_not_fit_gives_way_to_the_first_one() {
     });
     assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"x":1,"v":4}"#);
     let nodes = json!({"n": {"kind": "held", "settings": {"limit": 7, "x": 10}}});
-    assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"x":5}"#);
+    assert_eq!(ran(&mut engine, nodes, "n")["told"], r#"{"limit":5,"x":5}"#);
 
     let nodes = json!({"n": {"kind": "late", "settings": {"v": 11}}});
     assert_eq!(ran(&mut engine, nodes.clone(), "n")["v"], 4);
@@ -94,7 +94,10 @@ fn what_is_not_declared_now_brings_nothing_and_comes_back() {
         "inputs: () => ({{ v: optional(any()), ...typeOf('v')?.type === 'number' && {{ x: input(number(), 3) }} }}), {TOLD}"
     );
     let mut engine = engine(&[GIVES, ("group", &group), ("typed", &typed)]);
-    for (yes, told) in [(true, r#"{"z":123,"row":[1]}"#), (false, r#"{"z":123}"#)] {
+    for (yes, told) in [
+        (true, r#"{"yes":true,"z":123,"row":{"row0":1}}"#),
+        (false, r#"{"yes":false,"z":123}"#),
+    ] {
         let nodes = json!({
             "s": {"kind": "gives"},
             "n": {"kind": "group", "settings": {"yes": yes}, "inputs": {"row0": "s.v"}},
@@ -129,7 +132,10 @@ fn what_is_not_declared_now_brings_nothing_and_comes_back() {
         "n": {"kind": "group", "settings": {"row": 3}, "inputs": {"yes": "s.v", "row": "s.v", "row0": "s.v"}},
     });
     live.update(&graph(nodes)).unwrap();
-    assert_eq!(seen(&mut live, "n")["told"], r#"{"z":123,"row":[1]}"#);
+    assert_eq!(
+        seen(&mut live, "n")["told"],
+        r#"{"yes":true,"z":123,"row":{"row0":1}}"#
+    );
 }
 
 #[test]
@@ -180,10 +186,16 @@ fn every_function_of_a_node_sees_the_same_types_and_rows() {
         let nodes = json!({"s": {"kind": "gives"}, "n": {"kind": kind, "inputs": inputs}});
         ran(&mut engine, nodes, "n")["told"].clone()
     };
-    assert_eq!(told(json!({}), "counts"), r#"{"x":3,"row":[null,null]}"#);
+    assert_eq!(
+        told(json!({}), "counts"),
+        r#"{"x":3,"row":{"row0":null,"row1":null}}"#
+    );
     let fed = told(json!({"row0": "s.v"}), "counts");
-    assert_eq!(fed, r#"{"x":3,"y":4,"row":[1,null]}"#);
-    assert_eq!(told(json!({"row3": null}), "mixed"), r#"{"row":[42]}"#);
+    assert_eq!(fed, r#"{"x":3,"y":4,"row":{"row0":1,"row1":null}}"#);
+    assert_eq!(
+        told(json!({"row3": null}), "mixed"),
+        r#"{"row":{"row3":42}}"#
+    );
 }
 
 #[test]
@@ -208,11 +220,17 @@ fn a_union_takes_what_one_of_its_types_takes() {
         ("tinted", "color()"),
         ("four", "vector(4)"),
     ];
-    let bodies = kinds
-        .map(|(kind, input)| (kind, format!("inputs: {{ x: {input} }}, outputs: {{ x: any() }}, execute: ({{ inputs }}) => ({{ x: inputs.x }})")));
+    let bodies = kinds.map(|(kind, input)| {
+        (
+            kind,
+            format!(
+                "inputs: {{ x: {input} }}, outputs: {{ x: any() }}, execute: ({{ x }}) => ({{ x }})"
+            ),
+        )
+    });
     let pairs = (
         "pairs",
-        "inputs: { x: union(any(), number()), y: number() }, outputs: { z: any() }, execute: ({ inputs }) => ({ z: [inputs.x, inputs.y] })",
+        "inputs: { x: union(any(), number()), y: number() }, outputs: { z: any() }, execute: ({ x, y }) => ({ z: [x, y] })",
     );
     let mut all: Vec<_> = bodies.iter().map(|(kind, body)| (*kind, &**body)).collect();
     all.extend([GIVES, pairs]);
@@ -295,7 +313,7 @@ fn a_record_keeps_what_fits_and_lacks_nothing() {
         ),
         (
             "less",
-            "inputs: { x: array(struct({ a: number() })) }, outputs: { x: any() }, execute: ({ inputs: { x } }) => ({ x: x[0] })",
+            "inputs: { x: array(struct({ a: number() })) }, outputs: { x: any() }, execute: ({ x }) => ({ x: x[0] })",
         ),
         (
             "maybe",

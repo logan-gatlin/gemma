@@ -1,3 +1,5 @@
+import type { Place } from "../libraries/graphics/shared.ts";
+
 export type Realm = Record<string | symbol, unknown>;
 export type Entry = readonly [name: string, folder: boolean];
 type Found = ArrayBufferLike | Uint8Array | readonly Entry[];
@@ -21,11 +23,20 @@ for (let owner: object | null = globalThis; owner && owner !== Object.prototype;
 }
 const ground = Object.create(globalThis, surface);
 export const realmOf = (): Realm => Object.create(ground);
+crypto.randomUUID ??= () => "10000000-1000-4000-8000-100000000000".replace(/[018]/g, digit =>
+  (Number(digit) ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> Number(digit) / 4).toString(16)) as ReturnType<Crypto["randomUUID"]>;
 
+export const wall = performance.now.bind(performance);
+export type Missed = readonly [cells: Int32Array, cell: number, old: number, since: number];
+let missed: Missed | null = null;
 const asleep = new Map<Int32Array, readonly Waiting[]>(), heard = new Set<() => void>();
 export const Atoms = {
   ...Object.fromEntries((["load", "store", "add", "sub", "exchange", "compareExchange"] as const).map(name => [name, Atomics[name].bind(Atomics)])) as Pick<Atomics, "load" | "store" | "add" | "sub" | "exchange" | "compareExchange">,
-  wait: (cells: Int32Array, cell: number, old: number) => cells[cell] === old ? "timed-out" : "not-equal",
+  wait(cells: Int32Array, cell: number, old: number) {
+    if (cells[cell] !== old) return "not-equal";
+    missed = [cells, cell, old, wall()];
+    return "timed-out";
+  },
   waitAsync: (cells: Int32Array, cell: number, old: number) => cells[cell] === old ? { async: true, value: new Promise<string>(wake => asleep.set(cells, [...asleep.get(cells) ?? [], [cell, wake]])) } : { async: false, value: "not-equal" },
   notify(cells: Int32Array, cell: number) {
     const waits = asleep.get(cells) ?? [], left = waits.filter(([at]) => at !== cell);
@@ -40,18 +51,31 @@ export const stirred = (ms: number) => new Promise<boolean>(done => {
   const limit = setTimeout(() => tell(false), ms), tell = (real = true) => { clearTimeout(limit); heard.delete(tell); done(real); };
   heard.add(tell);
 });
+export function missing() {
+  const own = missed;
+  missed = null;
+  return own;
+}
+export async function came([cells, cell, old, since]: Missed, ms: number) {
+  const end = wall() + ms, there = () => cells[cell] !== old || wall() - since > 1000;
+  while (!there() && wall() < end) await stirred(Math.min(100, end - wall()));
+  return there();
+}
 
-const busy = new Set<PromiseLike<unknown>>();
-let coming = 0;
-export async function settled(patience = Infinity) {
-  while (coming || busy.size) {
-    if (!busy.size) await null;
-    else if (patience === Infinity) await Promise.allSettled(busy);
-    else {
-      let late: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([Promise.allSettled(busy), new Promise(done => { late = setTimeout(done, patience); })]);
-      clearTimeout(late);
-      if (busy.size) busy.clear();
+class Yard {
+  readonly busy = new Set<PromiseLike<unknown>>();
+  coming = 0;
+  async settled(patience = Infinity) {
+    const { busy } = this;
+    while (this.coming || busy.size) {
+      if (!busy.size) await null;
+      else if (patience === Infinity) await Promise.allSettled(busy);
+      else {
+        let late: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([Promise.allSettled(busy), new Promise(done => { late = setTimeout(done, patience); })]);
+        clearTimeout(late);
+        if (busy.size) busy.clear();
+      }
     }
   }
 }
@@ -63,6 +87,8 @@ class Port {
   closers: (() => void)[] = [];
   peer: Port = this;
   closed = false;
+  readonly #yard: Yard;
+  constructor(yard: Yard) { this.#yard = yard; }
   get onmessage() { return this.#heard; }
   set onmessage(heard: Hear | null) {
     this.#heard = heard;
@@ -73,9 +99,10 @@ class Port {
       this.#left.push(data);
       return;
     }
-    coming++;
+    const { busy } = this.#yard;
+    this.#yard.coming++;
     queueMicrotask(() => {
-      coming--;
+      this.#yard.coming--;
       const work = this.closed ? null : this.#heard?.({ data }) as Partial<PromiseLike<unknown>> | null | undefined;
       if (!thenable(work)) return;
       const done = () => busy.delete(work);
@@ -94,17 +121,27 @@ class Port {
     for (const tell of [...this.closers, ...this.peer.closers]) tell();
   }
 }
-export function channel(): [Port, Port] {
-  const [one, two] = [new Port(), new Port()];
-  one.peer = two;
-  two.peer = one;
-  return [one, two];
+export function ports() {
+  const yard = new Yard();
+  return {
+    settled: (patience?: number) => yard.settled(patience),
+    channel(): [Port, Port] {
+      const [one, two] = [new Port(yard), new Port(yard)];
+      one.peer = two;
+      two.peer = one;
+      return [one, two];
+    },
+  };
 }
+export type Joined = ReturnType<typeof ports>;
+export const { channel } = ports();
 export const scopeOf = (port: Port) => Object.defineProperties(realmOf(), {
   onmessage: { get: () => port.onmessage, set(heard: Hear | null) { port.onmessage = heard; } },
   ...Object.fromEntries((["postMessage", "addEventListener", "close"] as const).map(name => [name, { value: port[name].bind(port) }])),
 });
-export const placed = (size: number) => ({ file: { bytes: new Uint8Array(size) }, at: 0, size });
+const filed = (size: number) => ({ bytes: new Uint8Array(size) }) as unknown as number;
+export const placed = (size: number): Place => ({ file: filed(size), at: 0, size });
+export const bytesIn = (file: number) => (file as unknown as { readonly bytes: Uint8Array }).bytes;
 
 export const cant = { files: "A web page can't write files", network: "A web page can't open network sockets", programs: "A web page can't start other programs" };
 export const absent = (said: string, code?: string): never => { throw Object.assign(new Error(said), { code }); };
@@ -169,7 +206,6 @@ export class Buffer extends Bytes {
     return (kind === "latin1" ? latin : decoder).decode(part);
   }
   equals(other: Uint8Array) { return !Buffer.compare(this, other); }
-  latin1Slice(from: number, to?: number) { return this.toString("latin1", from, to); }
   write(text: string, at = 0) {
     const bytes = encoder.encode(text);
     this.set(bytes, at);

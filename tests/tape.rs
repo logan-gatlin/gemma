@@ -5,8 +5,10 @@ use serde_json::{Value, json};
 use std::{fs, path::Path, time::Duration};
 
 const HZ: u32 = 20;
-const HAND: &str = "export default { everyTick: true, outputs: { value: any() },
-    execute: ({ tick }) => ({ value: { place: [tick, tick * tick], down: tick % 8 === 5 } }) }";
+const HAND: &str = "export default { outputs: { value: any() }, execute() {
+    const tick = Math.round(performance.now() / 50);
+    return { value: { place: [tick, tick * tick], down: tick % 8 === 5 } };
+} }";
 
 fn hand(tick: u64) -> Value {
     json!({"place": [tick, tick * tick], "down": tick % 8 == 5})
@@ -31,7 +33,7 @@ impl Deck {
             .unwrap();
         let time =
             "export default { settings: { at: setting(number(), 0) }, outputs: { at: number() },
-            execute: ({ config }) => ({ at: config.at }) }";
+            execute: ({ at }) => ({ at: at }) }";
         engine.register_at("time", time, None).unwrap();
         let config = json!({"file": ""});
         let live = engine.live(&graph(&config, None)).unwrap();
@@ -49,7 +51,7 @@ impl Deck {
     fn step(&mut self) -> Value {
         self.tick += 1;
         let time = Duration::from_secs_f64((self.tick as f64 + 0.01) / f64::from(HZ));
-        self.live.rehearse_to(time, Duration::ZERO, None).unwrap();
+        self.live.rehearse_to(time, None).unwrap();
         self.live.refresh_at(&["tape".into()], time).unwrap();
         assert!(self.live.errors().is_empty(), "{:?}", self.live.errors());
         self.live.results()["tape"]["value"].clone()

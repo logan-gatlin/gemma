@@ -29,7 +29,7 @@ export default node({
   settings: { op: setting(choice(...names), "Sin") },
   inputs: { angle: input(number(), null, "The angle, in degrees.") },
   outputs: { result: output(number(), "The sine, cosine or tangent of the angle.") },
-  execute({ inputs: { angle }, config: { op } }) {
+  execute({ angle, op }) {
     if (angle === null) return null;
     const result = sample(op, angle);
     if (result === null) throw `${op} has no value at ${angle}°`;

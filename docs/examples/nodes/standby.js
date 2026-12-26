@@ -8,8 +8,8 @@ export default {
     standby: input(number(), 50, "The number to give while Value brings nothing."),
   },
   outputs: { result: output(number(), "Value, or else Standby.") },
-  execute({ inputs }) {
-    return { result: inputs.value ?? inputs.standby };
+  execute({ value, standby }) {
+    return { result: value ?? standby };
   },
   display({ outputs }) {
     return [

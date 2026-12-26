@@ -66,7 +66,7 @@ export default node({
   name: "Toggle",
   settings: { on: setting(boolean(), false) },
   outputs: { on: output(boolean(), "Whether the switch is on.") },
-  execute: ({ config }) => ({ on: config.on }),
+  execute: ({ on }) => ({ on }),
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];
   },

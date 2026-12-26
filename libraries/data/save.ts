@@ -1,4 +1,5 @@
-import { any, boolean, gp, input, instruments, node, output, sound, string, texture, ui, type Picture, type Saver, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
+import { any, boolean, gp, input, instruments, node, output, sound, string, texture, ui, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
+import { saver as openSaver, type Saver } from "@gemma/core/internal.ts";
 import { mediaIn, written } from "./formats.ts";
 
 type Thing = "image" | "sound" | "data";
@@ -15,36 +16,30 @@ const stemOf = (file: string | null) => file?.trim().replace(/\.\w+$/, "") || "t
 const usual = (has: (thing: Thing) => boolean) => has("image") ? has("sound") ? "mp4" : "png" : has("sound") ? "wav" : "json";
 
 interface Given {
-  readonly inputs: { readonly image?: Picture | null; readonly sound?: Sound | null; readonly data?: unknown; readonly save?: boolean | null; readonly file: string | null };
-  readonly connected: readonly string[]; readonly saver: Saver;
+  readonly image?: Picture | null; readonly sound?: Sound | null; readonly data?: unknown; readonly save?: boolean | null; readonly file: string | null;
 }
 
-function fileOf({ inputs, connected }: Given) {
-  const file = inputs.file?.trim() ?? "", has = (thing: string) => connected.includes(thing);
-  if (file || has("file")) return file;
-  return `take.${usual(has)}`;
-}
+const has = (name: string) => typeOf(name) !== undefined;
+const fileOf = ({ file }: Given) => file?.trim() || (has("file") ? "" : `take.${usual(has)}`);
 
-function hindrance(context: Given) {
-  const { inputs, connected, saver } = context;
-  if (!inputs.file?.trim() && !things.some(thing => connected.includes(thing))) return "Connect a cable to Image, Sound or Data.";
-  const file = fileOf(context), ending = endingOf(file), needed = uses[ending]?.[0];
+function hindrance(given: Given, saver: Saver) {
+  if (!given.file?.trim() && !things.some(has)) return "Connect a cable to Image, Sound or Data.";
+  const file = fileOf(given), ending = endingOf(file), needed = uses[ending]?.[0];
   if (!file) return "Give the file a name first.";
   if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
-  if (inputs[needed] == null) return connected.includes(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
-  const held = needed === "data" && mediaIn(inputs.data);
+  if (given[needed] == null) return has(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
+  const held = needed === "data" && mediaIn(given.data);
   if (held) return `The data holds ${held}, and a .${ending} file has no room for that.`;
   if (lasts(ending) && !saver.playing) return "Press play first. Films and sounds are recorded while the project plays.";
   return null;
 }
 
-function begin(context: Given) {
-  const { inputs: { file: given, image, sound, data }, saver } = context, file = fileOf(context), ending = endingOf(file);
-  const text = uses[ending].includes("data") ? written(ending, data) : null;
-  saver.start(file, given?.trim() ? undefined : "file");
+function begin(given: Given, saver: Saver) {
+  const file = fileOf(given), ending = endingOf(file), text = uses[ending].includes("data") ? written(ending, given.data) : null;
+  saver.start(file, given.file?.trim() ? undefined : "file");
   if (text !== null) saver.text(text);
-  if (uses[ending].includes("image")) saver.picture(image ?? null);
-  if (uses[ending].includes("sound")) saver.sound(sound ?? null);
+  if (uses[ending].includes("image")) saver.picture(given.image ?? null);
+  if (uses[ending].includes("sound")) saver.sound(given.sound ?? null);
   if (!lasts(ending)) saver.finish();
 }
 
@@ -53,7 +48,6 @@ const pitched = 24, rowAt = (i: number) => height / 2 + (i - (endings.length - 1
 export default node({
   name: "Save",
   saves: true,
-  types: {} as { report: { seconds: number | null; busy: boolean; name: string | null; saved: boolean } },
   settings: { savePressed: setting(boolean(), false) },
   inputs({ file }) {
     const wanted = !typeOf("file") && uses[endingOf(String(file))] || things;
@@ -66,26 +60,24 @@ export default node({
     };
   },
   outputs: { savedFile: output(string(), "The path of the file, once it is written.") },
-  execute(context) {
-    const { inputs, config: { savePressed }, saver, report } = context;
-    const key = saver.turned("key", savePressed), cable = saver.turned("save", inputs.save === true);
+  execute(given) {
+    const saver = openSaver(), key = saver.turned("key", given.savePressed), cable = saver.turned("save", given.save === true);
     if (saver.seconds !== null) {
       if (key || cable === false) saver.finish();
       else {
-        saver.picture(inputs.image ?? null);
-        saver.sound(inputs.sound ?? null);
+        saver.picture(given.image ?? null);
+        saver.sound(given.sound ?? null);
       }
     } else if (key || cable && saver.playing || saver.refused) {
-      const trouble = hindrance(context);
+      const trouble = hindrance(given, saver);
       saver.complain(trouble);
-      if (!trouble && (key || cable)) begin(context);
+      if (!trouble && (key || cable)) begin(given, saver);
     }
     const { seconds, busy, name, saved } = saver;
-    report({ seconds: seconds === null ? null : Math.floor(seconds), busy, name, saved: saved !== null });
-    return { savedFile: saved };
+    return { savedFile: saved, seconds: seconds === null ? null : Math.floor(seconds), busy, name };
   },
-  display({ config: { savePressed }, ports, report, error }) {
-    const { seconds = null, busy = false, name = null, saved = false } = report ?? {}, on = seconds !== null;
+  display({ config: { savePressed }, ports, outputs, error }, { seconds = null, busy = false, name = null }: { readonly seconds?: number | null; readonly busy?: boolean; readonly name?: string | null }) {
+    const saved = outputs.savedFile !== null, on = seconds !== null;
     const { mint, red, amber, ivory, low } = instruments, middle = height / 2, file = ports.file, chosen = endingOf(file.value);
     const has = (thing: Thing) => !!ports[thing].connected, first = usual(has);
     const trouble = error && (file.connected || !file.value && !things.some(has) || uses[chosen]?.some(has));

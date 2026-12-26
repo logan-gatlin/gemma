@@ -17,7 +17,7 @@ export default {
   accent: "#6db8ff",
   inputs: { image: input(texture(), null, "The picture to mirror.") },
   outputs: { image: output(texture(), "The mirrored picture.") },
-  execute({ inputs: { image } }) {
+  execute({ image }) {
     if (!image) return null;
     const { width, height } = image.texture;
     const draw = () => flip({ width, height }, readBuffer(image));

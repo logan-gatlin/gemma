@@ -1,5 +1,6 @@
 import { choice, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Vector2, type Vector4, setting } from "@gemma/core";
-import { resample } from "./resample.ts";
+import { resample, resampling } from "./resample.ts";
+import { foreseePass } from "./shading.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 
 const { abs, max, min, round } = Math;
@@ -14,6 +15,7 @@ function placed([width, height]: Vector2, [w, h]: Vector2, mode: Mode, align: Ve
 }
 
 function resized(image: Picture, wanted: Vector2, fit: Mode, align: Vector2) {
+  foreseePass(() => [resampling("cubic")]);
   const old = pixels(image), { size: length, start } = placed(old, wanted, fit, align);
   return `${old}` === `${wanted}` && `${old}` === `${length}` ? image : resample(image, wanted, { start, length });
 }
@@ -43,8 +45,9 @@ export default node({
     ...fit !== "Stretch" && { align: input(vector(2, { names: ["Across", "Up"], min: -1, max: 1, step: 0.1 }), [0, 0], "Where the picture sits: 0 is the middle, 1 all the way to the right or the top.") },
   }),
   outputs: { image: output(texture(), "The picture in its new size.") },
-  execute({ inputs, config: { fit } }) {
-    const { image, size, align = [0, 0] } = inputs;
+  execute(given) {
+    const { fit } = given;
+    const { image, size, align = [0, 0] } = given;
     return image && size && align && { image: resized(image, pixels(size), fit, align) };
   },
   actions: {

@@ -48,6 +48,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(haze, id.xy, vec4f(sum.rgb / sum.a, 1));
 }`;
 
+export const airs = () => [hazing, clearing];
 export const hazeOf = memo((picture: Picture) => compute({ ...size, code: hazing, images: [picture], targets: { haze: "rgba16f" }, mipmaps: true }).haze);
 
 const clearing = `@group(0) @binding(0) var sky: texture_storage_2d<rgba16float, write>;

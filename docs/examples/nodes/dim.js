@@ -18,7 +18,7 @@ export default {
     light: input(number(), 0.5, "How much light is left, from 0 to 1."),
   },
   outputs: { image: output(texture(), "The darker picture.") },
-  execute: ({ inputs }) => pass(code, inputs),
+  execute: given => pass(code, given),
   display({ outputs }) {
     const panel = instruments.picturePanel(outputs.image);
     return [

@@ -1,13 +1,14 @@
 import { array, choice, gp, input, instruments, node, output, struct, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector3, setting, number } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
-import { copies, edgeKinds, layered, scaled } from "./resample.ts";
+import { copies, edgeKinds, foreseeCopies, layered, scaled } from "./resample.ts";
 import { shaded } from "./shading.ts";
 
 type Points = readonly Vector2[];
-type Held = readonly (Vector2 | Vector3 | { readonly position: Vector2 | Vector3 })[];
-const { abs, ceil, floor, hypot, max, min, round } = Math, { minus } = vectors;
+type Held = readonly (Vector2 | Vector3 | { readonly position: Vector2 | Vector3 } | null)[];
+const { abs, ceil, floor, hypot, max, min } = Math, { minus } = vectors;
 const most = 32, across = 8;
+const gridOf = ([x, y]: Vector2): Vector2 => [floor(x), floor(y)];
 
 const net = `struct Corner { @builtin(position) at: vec4f, @location(0) part: vec2f }
 fn blend(t: f32) -> vec4f {
@@ -72,10 +73,12 @@ const own = ({ width, height }: Size, [columns, rows]: Vector2): Points => Array
   [width * (i % columns / (columns - 1) - 0.5), height * (0.5 - floor(i / columns) / (rows - 1))]);
 
 function pointsOf(points: Held, size: Size, grid: Vector2): Points {
-  if (!points.length) return own(size, grid);
+  const home = own(size, grid);
+  if (!points.length) return home;
   const [columns, rows] = grid, count = columns * rows;
   if (points.length !== count) throw `A grid of ${columns} × ${rows} takes ${count} points, not ${points.length}`;
-  return points.map(point => {
+  return points.map((point, i) => {
+    if (!point) return home[i];
     const [x, y] = "position" in point ? point.position : point;
     return [x, y];
   });
@@ -147,7 +150,7 @@ export default node({
     <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
   settings: {
-    grid: setting(vector(2, { min: 2, max: most, step: 1 }), [4, 4] as Vector2, "", { check(grid: Vector2) { if (grid?.length !== 2 || !grid.every(n => Number.isInteger(n) && n >= 2 && n <= most)) throw `A grid has 2 to ${most} points each way`; } }),
+    grid: setting(vector(2, { min: 2, max: most, step: 1 }), [4, 4] as Vector2),
     edges: setting(choice(...edgeKinds), "Clear"),
     selected: setting(number({ min: 0, step: 1 }), 5),
   },
@@ -157,14 +160,15 @@ export default node({
   },
   outputs: { image: output(texture(), "The bent picture.") },
   types: {} as { data: { home: { readonly i: number } | undefined } },
-  execute({ inputs: { image, points }, config: { grid, edges } }) {
+  execute({ image, points, grid: given, edges }) {
+    foreseeCopies(count => code(edges, count), { net });
     if (!image || !points) return null;
-    const at = pointsOf(points, image.texture, grid);
+    const grid = gridOf(given), at = pointsOf(points, image.texture, grid);
     return { image: `${at}` === `${own(image.texture, grid)}` ? image : warped(image, at, grid, edges) };
   },
   actions: {
     pull({ start, from, dx, dy, moved }) {
-      const { image, grid } = start;
+      const { image } = start, grid = gridOf(start.grid);
       if (!image || !start.points) return {};
       const points = pointsOf(start.points, image.texture, grid), i = grabbed(image, points, from);
       if (i < 0) return {};
@@ -173,30 +177,31 @@ export default node({
       const pulled = (way: number, k: 0 | 1) => moved(points[i][k], way, unit, { stops: [home[k]] });
       return { selected: i, points: points.with(i, [pulled(dx, 0), pulled(-dy, 1)]) };
     },
-    home({ config: { grid }, inputs, from, data }) {
+    home({ config, inputs, from, data }) {
       const { image } = inputs;
       if (!image || !inputs.points) return {};
-      const points = pointsOf(inputs.points, image.texture, grid), i = data ? data.i : grabbed(image, points, from);
+      const grid = gridOf(config.grid), points = pointsOf(inputs.points, image.texture, grid), i = data ? data.i : grabbed(image, points, from);
       return i < 0 ? {} : { selected: i, points: points.with(i, own(image.texture, grid)[i]) };
     },
     place({ config, inputs: { image }, path, value }) {
       if (!image) return {};
-      const [i, axis] = path.map(Number), points = pointsOf(config.points, image.texture, config.grid), [x, y] = points[i];
+      const [i, axis] = path.map(Number), points = pointsOf(config.points, image.texture, gridOf(config.grid)), [x, y] = points[i];
       return { points: points.with(i, axis ? [x, value] : [value, y]) };
     },
     divide({ start, path: [axis], value }) {
-      const { image } = start, [x, y] = start.grid, grid: Vector2 = axis ? [x, value] : [value, y], [columns, rows] = grid;
-      if (!image || start.points?.length !== start.grid[0] * start.grid[1]) return { grid };
-      const place = surface(knotsOf(pointsOf(start.points, image.texture, start.grid), start.grid)), scale = start.grid.map((n, i) => (n - 1) / (grid[i] - 1));
+      const { image } = start, [x, y] = start.grid, grid: Vector2 = axis ? [x, value] : [value, y];
+      const old = gridOf(start.grid), next = gridOf(grid), [columns, rows] = next;
+      if (!image || start.points?.length !== old[0] * old[1] || old[0] === columns && old[1] === rows) return { grid };
+      const place = surface(knotsOf(pointsOf(start.points, image.texture, old), old)), scale = old.map((n, i) => (n - 1) / (next[i] - 1));
       return { grid, points: Array.from({ length: columns * rows }, (_, i) => place(i % columns * scale[0], floor(i / columns) * scale[1])) };
     },
   },
   display(context) {
-    const { ports, outputs, config: { grid, selected } } = context, [columns, rows] = grid, count = columns * rows;
+    const { ports, outputs, config } = context, grid = gridOf(config.grid), [columns, rows] = grid, count = columns * rows;
     const image = ports.image.value, result = outputs.image, locked = ports.points.connected, given = instruments.sample(context, "points");
     const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image.texture, grid) : null;
     const frame = image && points ? frameOf(image) : null, pins = image && points ? pinsOf(points, image) : [];
-    const gaps = frame ? [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)] : [12, 12], gap = max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(selected, count - 1);
+    const gaps = frame ? [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)] : [12, 12], gap = max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(floor(config.selected), count - 1);
     const [across, down] = frame ? [some(columns, gaps[0]), some(rows, gaps[1])] : [[], []], seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
     const few = seen.length <= 64, whole = few && seen.length === count, hand = locked ? "pointer" : "grab";
     const area = gp.div().absolute().inset(0).cursor(!whole ? hand : locked ? "OperationNotAllowed" : "Arrow").onDrag(ui.action("pull"))
@@ -232,7 +237,7 @@ export default node({
     });
     return [
       ui.ports(panel, { input: "image", output: "image" }),
-      ui.vector("points", ["X", "Y"], { path: [chosen], from: points?.[chosen]?.map(n => round(10 * n) / 10), action: "place", step: 1 }),
+      ui.vector("points", ["X", "Y"], { path: [chosen], from: points?.[chosen], action: "place", step: 1 }),
       ui.row(["Columns", "Rows"].map((label, i) => ui.number("grid", { path: [i], label, action: "divide", min: 2, max: most })), { gap: "joined" }),
       ui.select("edges"),
     ];

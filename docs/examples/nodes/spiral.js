@@ -11,7 +11,7 @@ export default {
     turns: input(number(), 5, "How often the line goes around."),
   },
   outputs: { places: output(points(columns, "place"), "One place for each dot.") },
-  execute({ inputs: { count, turns } }) {
+  execute({ count, turns }) {
     if (count === null || turns === null) return null;
     const position = [], color = [], scale = [];
     for (let i = 0; i < count; i++) {

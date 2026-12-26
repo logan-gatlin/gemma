@@ -898,7 +898,7 @@ impl Editor {
             Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &name)
         };
         match &choices.whose {
-            Whose::Gemma(_) => sign(Art::Home, "Gemma"),
+            Whose::Gemma(_) => Heart::new(Emblem::Gemma, "Gemma"),
             Whose::Start | Whose::Library | Whose::Panel(Spot::Ground) => Heart::default(),
             Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
             Whose::Canvas => Heart::default(),
@@ -1043,7 +1043,7 @@ impl Editor {
         let (free, shows) = (!self.file_bar.read(cx).busy(), self.is_a_show());
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
-        let drawn = shapes.any(|shape| matches!(shape, gemma::Shape::Texture));
+        let drawn = shapes.any(gemma::Shape::is_picture);
         let ready = self.ship.is_none() && shows;
         [
             Choice::new(Item::File(File::Export), "Program").able(free && ready),

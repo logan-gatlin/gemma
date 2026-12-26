@@ -20,7 +20,7 @@ export default {
     color: input(color(), [0.9, 0.3, 0.5], "The color of the beads."),
   },
   outputs: { drawing: output(drawing(), "The beads.") },
-  execute({ inputs: { path, gap, size, color } }) {
+  execute({ path, gap, size, color }) {
     if (!path || !color || gap === null || size === null) return null;
     if (gap <= 0) throw "The gap must be above 0";
     const beads = together(row(path, gap, size));

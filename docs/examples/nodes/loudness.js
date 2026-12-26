@@ -1,4 +1,5 @@
 import { input, instruments, number, output, sound, ui } from "@gemma/core";
+import { listen } from "@gemma/core/internal.ts";
 
 function meter(level) {
   return instruments.screen(26, ({ draw, width, height }) => {
@@ -13,8 +14,8 @@ export default {
   accent: "#f0a35e",
   inputs: { sound: input(sound(), null, "The sound to measure.") },
   outputs: { level: output(number(), "From 0 for silence to 1 for the loudest.") },
-  execute({ inputs, listen }) {
-    const heard = listen(inputs.sound);
+  execute({ sound }) {
+    const heard = listen(sound);
     if (!heard?.rate) return null;
     const last = heard.samples.slice(-2 * Math.round(heard.rate / 20));
     return { level: Math.max(...last.map(Math.abs)) };

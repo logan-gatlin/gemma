@@ -94,14 +94,13 @@ impl Stage {
         Ok(json!({"interfaces": self.specs, "wrong": wrong, "signs": signs}))
     }
 
-    fn frame(&mut self, ids: &[String], playhead: Option<f64>, whole: bool) -> Answer {
+    fn frame(&mut self, ids: &[String], whole: bool) -> Answer {
         if whole {
             self.shown.clear();
             self.sent.clear();
             self.prints = Arc::default();
         }
-        let playhead = playhead.map(Duration::from_secs_f64);
-        let draw = self.live.prepare_frame(ids, None, false, playhead);
+        let draw = self.live.prepare_frame(ids, None, false);
         let frame = draw(&mut self.presenter).map_err(said)?;
         let shown = &mut self.shown;
         let fresh = frame.displays.into_iter().filter(|(id, display)| {
@@ -202,9 +201,9 @@ impl Page {
                 }))
             }
             "frame" => {
-                let (ids, playhead): (Vec<_>, _) = (read(given, 2)?, read(given, 3)?);
-                let whole = read::<Option<bool>>(given, 4)?.unwrap_or(false);
-                self.stage(given)?.frame(&ids, playhead, whole)
+                let ids: Vec<_> = read(given, 2)?;
+                let whole = read::<Option<bool>>(given, 3)?.unwrap_or(false);
+                self.stage(given)?.frame(&ids, whole)
             }
             "act" => {
                 let (node, name): (String, String) = (read(given, 2)?, read(given, 3)?);

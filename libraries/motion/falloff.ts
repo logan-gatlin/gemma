@@ -87,8 +87,8 @@ export default node({
     },
   }),
   outputs: { weight: output(number(), "How strong the effect is at each place, from 0 to 1.") },
-  execute({ inputs, config }) {
-    const field = sameField(inputs, config), { place } = inputs;
+  execute(given) {
+    const field = sameField(given, given), { place } = given;
     return { weight: field && place && weightAt(field, spotOf(place)) };
   },
   actions: { move: event => pullCenter(event), front: event => pullFront(event), soften: event => pullSoft(event) },

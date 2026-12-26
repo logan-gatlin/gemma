@@ -1,5 +1,5 @@
 import { any, array, gp, instruments, node, output, struct, ui, type Vector4, setting, string, number } from "@gemma/core";
-import { clamp, memo } from "@gemma/core/internal.ts";
+import { dense, clamp, memo } from "@gemma/core/internal.ts";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf, type Cell } from "./formats.ts";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
@@ -34,7 +34,7 @@ const shadeAt = ({ rows }: Sheet, i: number, k: number) => {
 
 function place({ table: { names, rows: lines }, top, left }: View) {
   const down = Math.max(0, lines.length + 1 - rows), across = Math.max(0, names.length - most);
-  return { down, across, top: Math.min(top, down), left: Math.min(left, across), shown: Math.min(names.length, most) };
+  return { down, across, top: Math.min(Math.floor(top), down), left: Math.min(Math.floor(left), across), shown: Math.min(names.length, most) };
 }
 
 export default node({
@@ -50,7 +50,10 @@ export default node({
     const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
     return { data: output(array(record), "One record for each row, with the columns as names.") };
   },
-  execute: ({ config: { table } }) => ({ data: recordsOf(table.names, table.rows, columnsIn(table).map(({ kind }) => kind)) }),
+  execute({ table }) {
+    const sheet = dense(table);
+    return { data: recordsOf(sheet.names, sheet.rows, columnsIn(sheet).map(({ kind }) => kind)) };
+  },
   actions: {
     mix(event) {
       const { config: { table }, start, data: { at: [i, k], part } } = event, shade = instruments.turnedColor(shadeAt(start.table, i, k), event, part);

@@ -38,6 +38,7 @@ impl Place {
         for (kind, source) in nodes {
             let source = format!(
                 "import {{ read, write, keep, download }} from '@gemma/core';
+                import {{ openSound, signal }} from '@gemma/core/internal.ts';
                 for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {cache};
                 export default {{ {source} }};"
             );
@@ -90,7 +91,7 @@ fn plan(nodes: Value) -> Graph {
 const READER: (&str, &str) = (
     "reader",
     "settings: { file: setting(string(), '') }, outputs: { told: any() },
-    execute({ config: { file } }) {
+    execute({ file }) {
         const found = read(file);
         return { told: Buffer.isBuffer(found) ? found.toString() : found };
     }",
@@ -98,7 +99,7 @@ const READER: (&str, &str) = (
 const LATER: (&str, &str) = (
     "later",
     "settings: { file: setting(string(), '') }, outputs: { told: any() },
-    async execute({ config: { file } }) {
+    async execute({ file }) {
         await Bun.sleep(1);
         const found = read(file);
         return { told: Buffer.isBuffer(found) ? found.toString() : found };
@@ -146,7 +147,7 @@ fn a_node_follows_the_file_and_the_folder_that_it_reads() {
 const WRITER: (&str, &str) = (
     "writer",
     "settings: { file: setting(string(), ''), text: setting(string(), '') }, outputs: { passed: any() },
-    execute({ config: { file, text } }) {
+    execute({ file, text }) {
         const passed = [write(file, text), write(file, text), write('log.txt?append', text)];
         if (text === 'wrong') throw 'This is wrong';
         return { passed };
@@ -193,7 +194,8 @@ fn nothing_is_added_to_a_file_that_could_not_be_written_anew() {
     fs::create_dir(place.path("box")).unwrap();
     place.put("box/log.txt", "old");
     shut(0o555);
-    let logger = "settings: { text: setting(string(), '') }, outputs: { told: any() }, execute({ config: { text } }) {
+    let logger =
+        "settings: { text: setting(string(), '') }, outputs: { told: any() }, execute({ text }) {
         write('box/log.txt', '');
         return { told: write('box/log.txt?append', text) };
     }";
@@ -257,8 +259,9 @@ fn an_exact_run_reads_at_once_and_ends_at_what_cannot_be_written() {
 #[test]
 fn an_exact_run_reads_what_was_written_before() {
     let place = Place::new();
-    let near = "outputs: { told: any() }, everyTick: true,
-        execute({ tick }) {
+    let near = "outputs: { told: any() },
+        execute() {
+            const tick = Math.round(performance.now());
             const before = tick ? read('a.txt').toString() : '';
             write('a.txt', 'x'.repeat(1e6));
             write('a.txt', before + tick);
@@ -266,7 +269,7 @@ fn an_exact_run_reads_what_was_written_before() {
             return { told: read('a.txt').toString() };
         }";
     let far = "inputs: { text: any() }, outputs: { told: any() },
-        async execute({ inputs: { text } }) {
+        async execute({ text }) {
             write('b.txt', 'x'.repeat(1e6));
             write('b.txt', read('a.txt'));
             await Bun.sleep(1);
@@ -295,7 +298,7 @@ fn a_line_is_added_once_to_a_tick_that_had_to_be_worked_out_again_for_a_sound() 
     clip.extend([&b"data"[..], &size.to_le_bytes(), &samples].concat());
     fs::write(place.path("clip.wav"), clip).unwrap();
     let source = "outputs: { seconds: any() },
-        execute({ openSound }) {
+        execute() {
             write('log?append', 'x');
             return { seconds: openSound('clip.wav')?.seconds ?? null };
         }";
@@ -312,9 +315,10 @@ fn a_line_is_added_once_to_a_tick_that_had_to_be_worked_out_again_for_a_sound() 
 fn a_run_ends_its_file_after_the_project_was_closed() {
     let place = Place::new();
     let source = "outputs: { n: any() },
-        async execute({ signal }) {
+        async execute() {
+            const closed = new Promise(done => signal().addEventListener('abort', done));
             write('film', '[');
-            await new Promise(done => signal.addEventListener('abort', done));
+            await closed;
             for (let n = 0; n < 20; n++) {
                 await Bun.sleep(30);
                 write('film?append', '.');
@@ -336,17 +340,22 @@ fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
     let place = Place::new();
     let hears = |wait: &str| {
         format!(
-            "remembers: true, outputs: {{ told: any() }},
-            {wait} execute({{ previous }}) {{
-                const came = read('midi:Desk'), told = previous?.outputs.told ?? [];
+            "outputs: {{ told: any() }},
+            {wait} execute(_, previous) {{
+                const came = read('midi:Desk'), told = previous.history ?? [];
                 {}
-                return {{ told: came?.length ? [...told, came.map(([, note]) => note)].flat() : told }};
+                const history = came?.length ? [...told, ...came.map(([, note]) => note)] : told;
+                return {{ told: history, history }};
             }}",
-            if wait.is_empty() { "" } else { "await Bun.sleep(20);" }
+            if wait.is_empty() {
+                ""
+            } else {
+                "await Bun.sleep(20);"
+            }
         )
     };
     let plays = "settings: { note: setting(number(), 0) }, outputs: { told: any() },
-        execute: ({ config: { note } }) => ({ told: write('midi:Desk', [Uint8Array.of(144, note, 1)]) })";
+        execute: ({ note }) => ({ told: write('midi:Desk', [Uint8Array.of(144, note, 1)]) })";
     let graph = |note| {
         json!({
             "a":{"kind":"hears"},
@@ -406,7 +415,8 @@ fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
 #[test]
 fn a_serial_line_gives_bytes_and_takes_a_text() {
     let place = Place::new();
-    let source = "settings: { line: setting(string(), '') }, outputs: { told: any() }, execute({ config: { line } }) {
+    let source =
+        "settings: { line: setting(string(), '') }, outputs: { told: any() }, execute({ line }) {
         write(line + (line.includes('?') ? '&' : '?') + 'append', 'a');
         write(line, 'bc');
         return { told: read(line)?.toString() ?? null };
@@ -432,8 +442,8 @@ fn a_serial_line_gives_bytes_and_takes_a_text() {
 fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
     let source = |wait: &str| {
         format!(
-            "remembers: true, settings: {{ port: setting(number(), 0), text: setting(string(), '') }}, outputs: {{ told: any() }},
-            {wait} execute({{ previous, config: {{ port, text }} }}) {{
+            "settings: {{ port: setting(number(), 0), text: setting(string(), '') }}, outputs: {{ told: any() }},
+            {wait} execute({{ port, text }}, previous) {{
                 globalThis.server ??= Bun.serve({{
                     port, hostname: '127.0.0.1',
                     fetch(request, server) {{ server.upgrade(request); }},
@@ -442,7 +452,7 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
                         message(line, text) {{ line.send(text); if (text === 'bye') line.close(); }},
                     }},
                 }});
-                const address = 'ws://127.0.0.1:' + port, told = [...previous?.outputs.told ?? []];
+                const address = 'ws://127.0.0.1:' + port, told = [...previous.told ?? []];
                 write(address, text);
                 for (const message of read(address) ?? []) told.push(typeof message === 'string' ? message : [...message]);
                 return {{ told: told.slice(-3) }};
@@ -476,7 +486,7 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
 #[test]
 fn a_monitor_shows_a_picture_from_the_first_play_on_until_null() {
     let place = Place::new();
-    let source = "settings: { on: setting(boolean(), true) }, outputs: { told: any() }, execute({ config: { on } }) {
+    let source = "settings: { on: setting(boolean(), true) }, outputs: { told: any() }, execute({ on }) {
         const picture = createTexture({ width: 1, height: 1 }, Uint8Array.of(1, 2, 3, 255));
         return { told: [write('screen:Left', on ? picture : null), read('screen:')?.length ?? null] };
     }";
@@ -514,8 +524,8 @@ fn a_monitor_shows_a_picture_from_the_first_play_on_until_null() {
 #[test]
 fn a_short_press_between_two_ticks_is_seen() {
     let place = Place::new();
-    let source = "remembers: true, outputs: { told: any() }, execute({ previous }) {
-        const pad = read('pad:Pad'), told = previous?.outputs.told ?? '';
+    let source = "outputs: { told: any() }, execute(_, previous) {
+        const pad = read('pad:Pad'), told = previous.told ?? '';
         return { told: told + (pad ? pad.axes[0] + (pad.buttons[0].pressed ? '!' : '') : '?') };
     }";
     let node = json!({"kind":"pad"});
@@ -536,8 +546,8 @@ fn a_short_press_between_two_ticks_is_seen() {
 #[test]
 fn what_the_wheel_turned_is_told_once() {
     let place = Place::new();
-    let source = "remembers: true, outputs: { told: any() }, execute({ previous }) {
-        const { x, wheel } = read('pointer:') ?? {}, told = previous?.outputs.told ?? [];
+    let source = "outputs: { told: any() }, execute(_, previous) {
+        const { x, wheel } = read('pointer:') ?? {}, told = previous.told ?? [];
         return { told: x === undefined ? told : [...told, [x, wheel]].slice(-3) };
     }";
     let node = json!({"kind":"turn"});
@@ -645,7 +655,7 @@ fn a_large_file_is_loaded_once_and_only_when_someone_allows_it() {
     });
     let place = Place::new();
     let source = "settings: { address: setting(string(), ''), again: setting(number(), 0) }, outputs: { size: any() },
-        async execute({ config: { address } }) {
+        async execute({ address }) {
             const path = await download(address);
             return { size: [path.endsWith('model.bin'), Bun.file(path).size] };
         }";

@@ -107,23 +107,23 @@ impl Put {
     }
 
     fn found(&self) -> io::Result<There> {
-        let mut goals = vec![self.path.clone()];
-        if let Ware::Goods(Goods::Page(_)) = self.ware {
-            goals.push(self.path.with_extension("svg"));
+        if let Ware::Goods(Goods::Page(web)) = &self.ware {
+            return web.found(&self.path);
         }
-        let found = goals.into_iter().map(|goal| match Stamp::entry(&goal) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            there => there.map(|there| Some((goal, there))),
-        });
-        found.filter_map(io::Result::transpose).collect()
+        match Stamp::entry(&self.path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(vec![]),
+            there => Ok(vec![(self.path.clone(), there?)]),
+        }
     }
 
     pub fn failed(&self, error: io::Error) -> Failure {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return error.into();
+        }
         match self.found() {
-            Ok(found) if error.kind() == io::ErrorKind::AlreadyExists && !found.is_empty() => {
-                Failure::Exists(found)
-            }
-            _ => error.into(),
+            Ok(found) if !found.is_empty() => Failure::Exists(found),
+            Ok(_) => error.into(),
+            Err(problem) => problem.into(),
         }
     }
 
@@ -676,7 +676,7 @@ mod tests {
                     name: {name:?},
                     inputs: {{ value: input(number(), 0) }},
                     outputs: {{ value: number() }},
-                    execute: ({{ inputs }}) => ({{ value: inputs.value }}),
+                    execute: ({{ value }}) => ({{ value: value }}),
                 }}"#
             ),
         )
@@ -696,7 +696,7 @@ mod tests {
                 settings: { at: setting(number(), 0) },
                 actions: { turn: ({ start, dx }) => ({ at: start.at + dx }) },
                 outputs: { at: number() },
-                execute: ({ config }) => ({ at: config.at }),
+                execute: ({ at }) => ({ at: at }),
                 display: ({ config }) => [
                     ui.field(gp.text("at " + config.at).onDrag(ui.action("turn"))),
                 ],

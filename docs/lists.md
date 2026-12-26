@@ -58,23 +58,15 @@ Sorting stops with a fault here. The node may read the list, but not change it.
 
 ## Gaps
 
-An item of a list can be missing. It is `null` then.
+An item of a list can be missing. It is `null` then. Every list can have gaps.
 
 A node that runs once for every item gets the `null` for this item, like any other [nothing](nothing.md). The other items go on.
 
-A node that asks for a whole list says whether it can deal with gaps. `array(number())` takes no gaps. When one comes, the node says so: "Item 1 of Numbers is empty." `array(union(number(), literal(null)))` takes them.
+A node that asks for a whole list gets the `null` in it. `list.filter(item => item !== null)` leaves the gaps out.
 
-### withGaps(list)
+### all()
 
-Lets a list that `execute` gives out have empty items.
-
-```js
-return { found: withGaps([3, null, 8]) };
-```
-
-Without it, a `null` in a list of numbers is a fault, because it is a mistake most of the time.
-
-> Item 1 of “Found” is empty. If that is meant, give back withGaps(list).
+Gives a node that runs once for every item the whole lists: `const [given, last] = all()`. `last.item` says which item it is, beginning with 0.
 
 ## When one item fails
 

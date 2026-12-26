@@ -7,7 +7,7 @@ import { resize, viewer, type Dimension, type Pull } from "./viewer.ts";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"] as const, dimensions = ["width", "height", "depth"] as const;
 
-const stepsOf = (divisions: number | null) => divisions === null ? null : Math.round(divisions);
+const stepsOf = (divisions: number | null) => divisions === null ? null : Math.floor(divisions);
 const sizesOf = (shape: string, read: (key: Dimension) => number | null | undefined) => dimensions.map((key, axis) =>
   shape === "Plane" && axis === 2 ? 0 : read(key) ?? null);
 
@@ -28,10 +28,10 @@ export default node({
     divisions: input(number({ min: 1, step: 1, span: [1, 32] }), 16, "How many pieces each side is cut into; more look smoother and bend better."),
   }),
   outputs: { mesh: output(Surface, "The finished mesh.") },
-  execute({ inputs, config }) {
-    const { shape } = config, size = sizesOf(shape, key => inputs[key]);
+  execute(given) {
+    const { shape } = given, size = sizesOf(shape, key => given[key]);
     if (Math.max(...size.map(n => n ?? 0)) > largest) throw "The mesh is too large";
-    const divisions = stepsOf(inputs.divisions);
+    const divisions = stepsOf(given.divisions);
     if (divisions !== null) atMost(divisions, finest, "divisions");
     return { mesh: surfaceOf(shape, size, divisions) };
   },

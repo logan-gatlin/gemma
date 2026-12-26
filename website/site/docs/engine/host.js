@@ -88,10 +88,19 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       const file = located(name, from);
       if (!file) return builtin(name);
       if (name === "@gemma/core" && own.has(from) && this.modules.has(file)) return this.core(from);
+      if (name === "@gemma/core/internal.ts" && own.has(from)) return this.inner(file);
       if (this.modules.has(file)) return this.modules.get(file);
       const code = text(file);
       if (typeof code !== "string") throw new Error(`Cannot find module '${name}' from '${from}'`);
       return this.run(file, code);
+    }
+
+    inner(file) {
+      const { driven } = this.around, tools = this.modules.get(file) ?? this.run(file, text(file));
+      return { ...tools, drive(control, value) {
+        tools.drive(control, value);
+        driven.set(control, brief(value));
+      } };
     }
 
     prelude(source, api) {
@@ -118,12 +127,12 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   function seen(notes, kind, { execute, ...rest }) {
     const note = {}, slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", keep = value => { note.gave = value; return value; };
     notes.set(kind, note);
-    const runs = function (context) {
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...context.inputs } });
-      const value = execute.call(this, context);
+    const runs = function (given, last) {
+      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given } });
+      const value = execute.call(this, given, last);
       return slow ? value.then(keep) : keep(value);
     };
-    return { ...rest, execute: slow ? async function (context) { return runs.call(this, context); } : runs };
+    return { ...rest, execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs };
   }
 
   function reaching({ around, notes }, kind, { connect, execute }) {
@@ -149,35 +158,29 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     };
   }
 
-  function noted({ notes, around }, kind, file, core, { execute, display, ...rest }) {
+  function noted(notes, kind, file, core, { execute, display, ...rest }) {
     const reads = {}, note = { reads };
     notes.set(kind, note);
-    const slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", runs = typeof execute === "function" && function (context) {
-      const { inputs, config } = context, { saveState, previous } = rest.remembers ? context : {}, drive = rest.drives && context.drive;
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...inputs }, had: previous?.state, kept: previous?.state });
-      const watched = Object.create(context, {
-        inputs: { value: traces.read(inputs, file, reads), enumerable: true }, config: { value: traces.read(config, file, reads), enumerable: true },
-        ...drive && { drive: { value: (control, value) => { drive(control, value); around.driven.set(control, brief(value)); }, enumerable: true } },
-        ...saveState && { saveState: { value: state => { saveState(state); note.kept = state; }, enumerable: true } },
-      });
+    const slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", runs = typeof execute === "function" && function (given, last) {
+      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given } });
       const keep = value => { note.gave = value; return value; };
       note.fell = undefined;
       try {
-        const value = execute.call(this, watched);
+        const value = execute.call(this, traces.read(given, file, reads), last);
         return slow ? value.then(keep, error => { note.fell = traces.lines(error, file); throw error; }) : keep(value);
       } catch (error) {
         note.fell = traces.lines(error, file);
         throw error;
       }
-    }, own = { ...rest, ...execute !== undefined && { execute: slow ? async function (context) { return runs.call(this, context); } : runs || execute } };
+    }, own = { ...rest, ...execute !== undefined && { execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs || execute } };
     if (Array.isArray(display)) note.parts = traces.told(display);
     if (typeof display !== "function") return display === undefined ? own : { ...own, display };
-    own.display = function (context) {
+    own.display = function (context, held) {
       traces.kept(core.gp);
       note.fell = undefined;
       if (!execute && !rest.connect) note.got = Object.fromEntries(Object.entries(context.ports ?? {}).map(([port, { value }]) => [port, value]));
       try {
-        const list = display.call(this, Object.create(context, { config: { value: traces.read(context.config, file, reads), enumerable: true } }));
+        const list = display.call(this, Object.create(context, { config: { value: traces.read(context.config, file, reads), enumerable: true } }), held);
         if (Array.isArray(list)) note.parts = traces.told(list);
         return list;
       } catch (error) {
@@ -245,7 +248,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           world.modules.delete(file);
           const module = world.run(file, request[2]), { default: node } = module;
           const reaches = typeof node?.connect === "function" ? { ...node, connect: reaching({ notes, around }, arg, node) } : node, calls = typeof node?.execute === "function";
-          const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted({ notes, around }, arg, file, api, reaches) : calls ? seen(notes, arg, reaches) : reaches };
+          const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted(notes, arg, file, api, reaches) : calls ? seen(notes, arg, reaches) : reaches };
           const known = bench.ask(request, watched);
           facts.set(arg, JSON.parse(known));
           return known;
@@ -314,7 +317,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   function framed(stage, ids, whole) {
-    const frame = ask("frame", stage, ids, null, whole);
+    const frame = ask("frame", stage, ids, whole);
     frame.prints = Object.fromEntries(frame.prints.map(print => {
       const at = wasm.print(stage, print);
       return [print, bytes(at, wasm.answered()).slice()];
@@ -358,10 +361,10 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     const fresh = {};
     const homes = homesOf.get(stage).flatMap(home => [home, ...home.threads]);
     for (const kind of homes[0].notes.keys()) {
-      const all = homes.map(({ notes }) => notes.get(kind)).filter(Boolean), { got, had, kept, gave, times } = all.reduce((most, note) => (note.times ?? 0) > (most.times ?? 0) || !most.got ? note : most), reads = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
+      const all = homes.map(({ notes }) => notes.get(kind)).filter(Boolean), { got, gave, times } = all.reduce((most, note) => (note.times ?? 0) > (most.times ?? 0) || !most.got ? note : most), reads = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
       for (const { reads: some } of all) for (const key in some) reads[key] = [...new Set([...reads[key] ?? [], ...some[key]])];
       const values = part => part && typeof part === "object" && !Array.isArray(part) && !part.texture ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)])) : part == null ? {} : { "": brief(part) };
-      const note = { times, got: values(got), kept: kept === undefined ? "" : brief(kept), had: had === undefined ? "" : brief(had), gave: gave === null ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
+      const note = { times, got: values(got), gave: gave === null ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
       if (told.get(key) !== text) {
         told.set(key, text);
         fresh[kind] = JSON.parse(text);

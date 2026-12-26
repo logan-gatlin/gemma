@@ -69,6 +69,7 @@ function put(path, { from, text: body }) {
 export async function build() {
   const files = new Map(), site = at("website/site");
   for (const path of within(site)) files.set(path, { from: join(site, path) });
+  files.set("icon.svg", { from: at("assets/icon.svg") });
   files.set("index.html", { text: page() });
   files.set("_headers", { text: headers });
   const wrong = engine(files), missing = gallery(files);

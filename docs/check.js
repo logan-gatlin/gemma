@@ -42,7 +42,6 @@ const known = {
 };
 
 const piece = (file, from, to) => text(file).split(from)[1].split(to)[0];
-const abilities = [...piece("src/steps.ts", "const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
 const display = piece("src/cards.ts", "const context = Object.freeze({", "cardError = ");
 const shown = ["config", "ports", "outputs", "allOutputs", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
 
@@ -84,8 +83,6 @@ const table = (name, names, what) => {
 };
 table("definition", fields, "the field");
 table("faces", shown, "what display gets:");
-const given = cells("execute").flatMap(row => coded(row.flat()));
-for (const name of abilities) if (!given.includes(name)) fault("execute.md", 0, "leaves out what execute gets: " + name);
 
 const objects = { ui, gp, instruments, transforms: core.transforms, draw: Object.fromEntries(drawn.draw.map(name => [name, 1])) };
 function names(page, line, code) {
@@ -382,7 +379,7 @@ if (stage) {
   for (const name of ["package.json", "bun.lock", "libraries"]) cpSync(join(root, name), join(stage, name), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(stage, "node_modules"));
   writeFileSync(join(stage, "nodes/given.js"), `import { any, setting } from "@gemma/core";
-export default { name: "Given", settings: { value: setting(any(), null) }, outputs: { value: any() }, execute: ({ config }) => ({ value: config.value }) };\n`);
+export default { name: "Given", settings: { value: setting(any(), null) }, outputs: { value: any() }, execute: ({ value }) => ({ value }) };\n`);
   for (const file of files()) if (/^(steps\/.*|repairs\/.*\/fixed)\.js$/.test(file))
     writeFileSync(join(stage, "nodes", basename(file.replace("/fixed", ""))), `export { default } from "../${file}";\n`);
   const mine = JSON.parse(readFileSync(join(examples, "nodes/shots.json"), "utf8"));

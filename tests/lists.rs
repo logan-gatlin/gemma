@@ -10,7 +10,7 @@ async fn run(kind: &str, config: Value, inputs: &[(&str, &str, Value)]) -> Value
     let mut wires = vec![];
     for (port, shape, value) in inputs {
         let source = format!(
-            "export default {{ outputs: {{ value: array({shape}) }}, execute: () => ({{ value: withGaps({value}) }}) }}"
+            "export default {{ outputs: {{ value: array({shape}) }}, execute: () => ({{ value: {value} }}) }}"
         );
         engine.register(port, source).await.unwrap();
         nodes[port]["kind"] = json!(port);

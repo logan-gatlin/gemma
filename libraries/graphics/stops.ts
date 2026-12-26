@@ -35,9 +35,9 @@ input stops: array<vec2f>;
 fn colorOf(i: i32) -> vec4f { return vec4f(colors[i], stops[i].y); }
 fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }
 `;
-export const ramped = (count: number) => ink + `fn ramp(t: f32, soft: f32) -> vec4f {
+export const ramped = ink + `fn ramp(t: f32, soft: f32) -> vec4f {
   var color = colorOf(0);
-  for (var i = 1; i < ${count}; i++) {
+  for (var i = 1; i < colorsCount; i++) {
     let ends = vec2f(stops[i - 1].x, stops[i].x);
     let gap = max(ends.y - ends.x, soft);
     color = mix(color, colorOf(i), select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));

@@ -17,23 +17,23 @@ const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         settings: { color: setting(any(), [0, 0, 0, 1]), size: setting(array(number()), [4, 2]) }, outputs: { image: texture() },
-        execute: ({ config }) => pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, config),
+        execute: (given) => pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, given),
     };";
 const SUM: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
-        execute: ({ inputs }) => pass(`input a: texture;
+        execute: (given) => pass(`input a: texture;
             input b: texture;
-            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, inputs),
+            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, given),
     };";
 const SCALE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         settings: { factor: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: ({ config, inputs }) => pass(`input image: texture;
+        execute: (given) => pass(`input image: texture;
             input factor: f32;
-            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...inputs, ...config }),
+            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...given, ...given }),
     };";
 const KINDS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -82,7 +82,7 @@ const KINDS: &str = "
 const GRAY: &str = "
     export default {
         settings: { format: setting(string(), 'r8'), level: setting(number(), 0) }, outputs: { image: texture() },
-        execute: ({ config: { format, level } }) => ({
+        execute: ({ format, level }) => ({
             image: createTexture({ width: 4, height: 2, format }, Array(format === 'rgba16f' ? 32 : 8).fill(level)),
         }),
     };";
@@ -109,24 +109,25 @@ const TRAIL: &str = "
     import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 16 * 1024 * 1024;
     export default {
-        remembers: true, everyTick: true, outputs: { image: texture(), taken: number() },
-        execute({ previous }) {
+        outputs: { image: texture(), taken: number() },
+        execute(_, last) { performance.now();
             const { image } = pass(`input image: texture;
                 fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }`,
-                { size: [256, 256], image: previous?.outputs.image ?? null });
-            return { image, taken: Math.max(budget.taken, previous?.outputs.taken ?? 0) };
+                { size: [256, 256], image: last.image ?? null });
+            return { image, taken: Math.max(budget.taken, last.taken ?? 0) };
         },
     };";
 const STAGE: &str = "
-    import { transforms, vector } from '@gemma/core';
+    import { delta, transforms, vector } from '@gemma/core';
     import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
     import { createCamera } from 'ROOT/libraries/scene/view.ts';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     export default {
-        everyTick: true, outputs: { scene: sceneShape },
-        execute({ tick }) {
+        outputs: { scene: sceneShape },
+        execute() {
+            const tick = Math.round(performance.now() / 1000 / delta());
             geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
             return { scene: { camera, objects: [thing(tick), thing(0)],
@@ -134,6 +135,7 @@ const STAGE: &str = "
         },
     };";
 const CROWD: &str = "
+    import { delta } from '@gemma/core';
     import { copied } from 'ROOT/libraries/scene/copies.ts';
     import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
     import { createCamera } from 'ROOT/libraries/scene/view.ts';
@@ -141,10 +143,10 @@ const CROWD: &str = "
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     let square;
     export default {
-        everyTick: true, outputs: { scene: sceneShape },
-        execute({ tick }) {
+        outputs: { scene: sceneShape },
+        execute() {
             square ??= createMesh({ position: vector(3), normal: vector(3) }, { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
-            const [id, across, seen] = tick % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
+            const [id, across, seen] = Math.round(performance.now() / 1000 / delta()) % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
             const places = createPoints({ position: vector(3), id: number() }, { position: across.flatMap(x => [x, 0, 0]), id }, 2);
             return { scene: { camera, objects: [{ geometry: copied(square, places, 'Origin').copies }], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
         },
@@ -155,7 +157,7 @@ const VIEW: &str = "
     const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
     export default {
         settings: { swaps: setting(boolean(), false) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: ({ config: { swaps }, inputs: { image } }) => ({ image: image && swaps ? swapped(image) : image }),
+        execute: ({ image, swaps }) => ({ image: image && swaps ? swapped(image) : image }),
         display: ({ ports, outputs }) => ['in ' + text(ports.image.value), 'out ' + text(outputs.image)].map(line => ui.field(gp.text(line))),
     };";
 const NARROW: &str = "
@@ -193,7 +195,7 @@ const TURNS: &str = "
     const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }`;
     export default {
         settings: { times: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: ({ config: { times }, inputs }) => ({ image: Array(times).fill().reduce(image => pass(code, { image }).image, inputs.image) }),
+        execute: (given) => ({ image: Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) }),
         display: ({ outputs: { image } }) => [ui.field(gp.text(image && (mediaError(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
     };";
 const AGAIN: &str = "
@@ -216,7 +218,7 @@ const AGAIN: &str = "
     };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },
-    async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
+    async execute({ image }) { return { text: readBuffer(image).slice(0, 4).join() }; },
 };";
 const SWELL: &str = "
     import { columnOf, computeColumns } from 'ROOT/libraries/graphics/pass.ts';
@@ -224,18 +226,19 @@ const SWELL: &str = "
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
     export default {
-        remembers: true, everyTick: true, outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
-        execute({ previous }) {
+        outputs: { mesh: mesh({ position: vector(3) }), dots: points({ position: vector(3) }) },
+        execute(_, { mesh, dots }) {
+            performance.now();
             const swollen = last => computeColumns({
                 code, groups: 1, tables: [last ? columnOf(last, 'position') : new Float32Array(9)], columns: { position: 9 },
             });
-            const { mesh, dots } = previous?.outputs ?? {}, attributes = { position: vector(3) };
+            const attributes = { position: vector(3) };
             return { mesh: createMesh(attributes, swollen(mesh), 3), dots: createPoints(attributes, swollen(dots)) };
         },
     };";
 const POINTS: &str = "export default {
     inputs: { mesh: mesh({ position: vector(3) }), dots: array(struct({ position: vector(3) })) }, outputs: { text: string() },
-    async execute({ inputs: { mesh, dots } }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
+    async execute({ mesh, dots }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -833,7 +836,7 @@ impl Narrow {
         let (mut shown, wanted) = (json!({}), json!([texts, errors]));
         until(|| {
             self.live.step().unwrap();
-            let draw = self.live.prepare_frame(&ids, None, false, None);
+            let draw = self.live.prepare_frame(&ids, None, false);
             let frame = draw(&mut self.presenter).unwrap();
             for (id, card) in &frame.displays {
                 let card: Value = serde_json::from_str(card.get()).unwrap();
@@ -942,7 +945,7 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let mut look = |live: &mut LiveGraph, last: [&str; 2], next: [&str; 2]| {
         live.step().unwrap();
         until(|| {
-            let draw = live.prepare_frame(&["view".into()], None, false, None);
+            let draw = live.prepare_frame(&["view".into()], None, false);
             let frame = draw(&mut presenter).unwrap();
             let card = frame
                 .displays
@@ -978,8 +981,8 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
     let drift = "
         import { pass } from 'ROOT/libraries/graphics/index.ts';
         export default {
-            everyTick: true, outputs: { image: texture() },
-            execute: ({ tick }) => pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick }),
+            outputs: { image: texture() },
+            execute: () => pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick: performance.now() }),
         };";
     let drift = drift.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("drift", drift).await.unwrap();

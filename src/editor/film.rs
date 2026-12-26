@@ -130,6 +130,7 @@ impl Editor {
                     .pose(subject, scene.monitors, scene.open);
                 self.worker.set(subject, scene.config);
                 self.worker.queue(Edit::Transport(Command::Rehearse {
+                    item: scene.item,
                     until: Duration::from_secs_f64(scene.at),
                     busy: scene.busy.then(|| subject.clone()),
                 }));

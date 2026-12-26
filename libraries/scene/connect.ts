@@ -1,9 +1,9 @@
-import { choice, input, node, number, output, ui, setting } from "@gemma/core";
+import { choice, input, node, number, output, ui, setting, typeOf } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
 import { luck } from "./chance.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { onlyDots, tableOf } from "./dots.ts";
-import { pairs } from "./near.ts";
+import { foreseePairs, pairs } from "./near.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { spotsShape, usable, withoutGaps, type Places } from "./places.ts";
@@ -39,6 +39,7 @@ const ready = ({ distance, thickness }: Reach) => thickness !== null && distance
 export function connected(elements: Places, { distance, thickness }: Reach): Lines {
   const places = usable(onlyDots(withoutGaps(elements))), { length } = places;
   const searched = !!distance && length > 1;
+  if (distance !== undefined) foreseePairs();
   if (searched) atMost(length, most, "points");
   const links = searched ? near(places, distance) : chain(distance === undefined ? Math.max(0, length - 1) : 0);
   return { points: places, links, width: thickness ?? 0 };
@@ -60,16 +61,17 @@ export default node({
     thickness: input(number({ min: 0, step: 0.1 }), 2, "How thick the lines are."),
   }),
   outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
-  execute: ({ inputs }) => inputs.points && ready(inputs) ? { lines: connected(inputs.points, inputs) } : null,
-  preview({ inputs, outputs, config: { view }, connected: wired }) {
-    const lines = wired.includes("points") || !ready(inputs) ? outputs.lines : connected(sample, inputs);
-    return lines && portrait(shown(lines), view);
-  },
+  execute: ({ points, distance, thickness }) => ({
+    lines: points && ready({ distance, thickness }) ? connected(points, { distance, thickness }) : null,
+    picture: ({ distance, thickness, view }, { lines }) => {
+      const drawn = typeOf("points") || !ready({ distance, thickness }) ? lines : connected(sample, { distance, thickness });
+      return drawn && portrait(shown(drawn), view);
+    },
+  }),
   actions: { look: event => lookAround(event) },
-  display(context) {
-    const { ports: { points }, preview, error } = context;
+  display({ ports: { points }, error }, { picture }) {
     return [ui.column([
-      ui.ports(solidScreen(preview, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
+      ui.ports(solidScreen(picture, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
       ui.select("mode"),
       ui.number("distance", { step: 1 }),
       ui.number("thickness"),

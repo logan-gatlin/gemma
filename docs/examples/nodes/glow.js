@@ -20,7 +20,7 @@ export default {
   accent: "#6db8ff",
   inputs: { strength: input(number(), 1, "How bright the middle is. 1 is white paper.") },
   outputs: { image: output(texture(), "The light, clear at the edge.") },
-  execute({ inputs: { strength } }) {
+  execute({ strength }) {
     if (strength === null) return null;
     const format = "rgba16f", draw = () => paint(strength);
     return { image: createTexture({ width: size, height: size, format }, draw) };

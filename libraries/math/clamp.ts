@@ -14,7 +14,7 @@ export default node({
     max: input(number(), 1, "The highest number that comes out."),
   },
   outputs: { result: output(number(), "The number, kept between the limits.") },
-  execute({ inputs: { value, min, max } }) {
+  execute({ value, min, max }) {
     if (value === null || min === null || max === null) return null;
     return { result: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };
   },

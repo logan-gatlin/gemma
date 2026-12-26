@@ -1,8 +1,8 @@
 import { array, choice, gp, input, instruments, mediaError, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3, setting, number } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
-import { holdsNumbers, toneOf } from "./pass.ts";
-import { pass, shaded } from "./shading.ts";
+import { holdsNumbers, toneOf, tonesOf } from "./pass.ts";
+import { foreseePass, pass, shaded } from "./shading.ts";
 import { histogram, skyline } from "./tones.ts";
 
 const { abs, hypot, max, min } = Math;
@@ -40,10 +40,13 @@ fn draw(at: vec2f) -> vec4f {
   return vec4f(${light}(vec3f(bent(bent(seen.r, 1), 0), bent(bent(seen.g, 2), 0), bent(bent(seen.b, 3), 0))) * alpha, alpha);
 }`;
 
-const colored = code("displayRGB(c.rgb / max(c.a, 1e-5))", "linearRGB");
+const colored = code("displayRGB(c.rgb / max(c.a, 1e-5))", "linearRGB"), counted = (tone: string) => code(`vec3f(${tone})`, "vec3f"), single = { format: "r32f" } as const;
 
 const straight: Line = [[0, 0], [1, 1]], gap = 0.004;
-const pointsOf = (points: Line) => points.length ? points.toSorted((a, b) => a[0] - b[0]) : straight;
+function pointsOf(points: readonly (Vector2 | null)[]): Line {
+  const there = points.filter(point => point !== null);
+  return there.length ? there.sort((a, b) => a[0] - b[0]) : straight;
+}
 const plain = (points: Line) => points[0][0] <= 0 && points[points.length - 1][0] >= 1 && points.every(([x, y]) => x === y);
 
 function slopes(points: Line): number[] {
@@ -114,9 +117,11 @@ export default node({
   },
   outputs: { image: output(texture(), "The changed picture.") },
   types: {} as { data: { pull: { readonly i: number }; add: { readonly at: number }; remove: { readonly i: number } } },
-  execute({ inputs }) {
-    if (!filled(inputs)) return null;
-    const { image, ...given } = inputs, curves = keys.map(key => pointsOf(given[key]));
+  execute(given) {
+    foreseePass(() => [colored]);
+    for (const shape of [{}, single]) foreseePass(() => tonesOf().map(counted), shape);
+    if (!filled(given, "image", ...keys)) return null;
+    const { image } = given, curves = keys.map(key => pointsOf(given[key]));
     if (curves.every(plain)) return { image };
     const knots: Vector3[] = [], lines: Vector2[] = [];
     for (const points of curves) {
@@ -126,15 +131,15 @@ export default node({
     }
     const bend = { image, lines, knots };
     if (!holdsNumbers(image.texture.format)) return pass(colored, bend);
-    return shaded(code(`vec3f(${toneOf(image)})`, "vec3f"), bend, curves.slice(1).every(plain) ? { format: "r32f" } : {});
+    return shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {});
   },
   actions: {
     pull({ start, data: { i }, ...hand }) {
-      const key = shown(start), points = start[key];
+      const key = shown(start), points = start[key] && pointsOf(start[key]);
       return points ? { selected: i, ...hand.dx || hand.dy ? { [key]: moved(points, i, hand) } : {} } : {};
     },
     add({ start, data: { at }, from, settled, ...hand }) {
-      const key = shown(start), points = start[key], x = settled(clamp(at + (from.x - bead) / room.w), 0.001);
+      const key = shown(start), points = start[key] && pointsOf(start[key]), x = settled(clamp(at + (from.x - bead) / room.w), 0.001);
       if (!points || points.some(([other]) => abs(other - x) < gap)) return {};
       const next = points.findIndex(([other]) => other > x), i = next < 0 ? points.length : next;
       return { selected: i, [key]: moved(points.toSpliced(i, 0, [x, settled(clamp(sample(points, x)), 0.001)]), i, hand) };
@@ -150,7 +155,7 @@ export default node({
       const line = instruments.sample(context, key);
       return line ? [[key, pointsOf(line)] as const] : [];
     }));
-    const points = curves.get(key), chosen = points ? min(config.selected, points.length - 1) : 0, pins = points?.map(held) ?? [];
+    const points = curves.get(key), chosen = points ? min(Math.floor(config.selected), points.length - 1) : 0, pins = points?.map(held) ?? [];
     const counts = image && mediaError(image) === null ? histogram(image, holdsNumbers(image.texture.format) ? "Level" : config.channel) : null;
     const scope = instruments.face(graph.width, graph.height, p => {
       p.well(0, 0, graph.width, graph.height);

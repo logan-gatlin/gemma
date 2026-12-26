@@ -1,4 +1,4 @@
-use crate::common::{cable, node_path, wired};
+use crate::common::{cable, wired};
 use gemma::{
     Endpoint, Engine, Graph, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
@@ -10,12 +10,12 @@ const NODES: &[(&str, &str)] = &[
     (
         "tone",
         "inputs: { hz: input(number(), 440) }, outputs: { sound: sound() },
-        execute: ({ inputs: { hz } }) => ({ sound: createSound('tone', { tone: 'sine', frequency: hz }) })",
+        execute: ({ hz }) => ({ sound: createSound('tone', { tone: 'sine', frequency: hz }) })",
     ),
     (
         "dull",
         "inputs: { sound: sound(), hz: input(number(), 900) }, outputs: { sound: sound() },
-        execute: ({ inputs: { sound, hz } }) =>
+        execute: ({ sound, hz }) =>
             ({ sound: createSound('filter', { pass: 'low', from: sound, frequency: hz, resonance: 0.7 }) })",
     ),
     (
@@ -29,7 +29,7 @@ const NODES: &[(&str, &str)] = &[
     (
         "speaker",
         "inputs: { sounds: union(sound(), array(sound())) }, speaker: true,
-        execute({ inputs: { sounds }, play }) {
+        execute({ sounds }) {
             if (sounds) play(createSound('mix', { from: sounds }));
             return {};
         }",
@@ -37,26 +37,26 @@ const NODES: &[(&str, &str)] = &[
     (
         "gate",
         " settings: { open: setting(boolean(), true) },inputs: { sound: sound() }, outputs: { sound: sound() },
-        execute: ({ inputs: { sound }, config: { open } }) => ({ sound: open ? sound : null })",
+        execute: ({ sound, open }) => ({ sound: open ? sound : null })",
     ),
     (
         "ramp",
-        "everyTick: true, outputs: { y: number() }, execute: ({ tick }) => ({ y: 500 + tick })",
+        "outputs: { y: number() }, execute: () => ({ y: 500 + Math.round(performance.now() * 0.12) })",
     ),
     (
         "notes",
         "settings: { to: setting(array(any()), []) }, outputs: { out: array(struct({ id: string(), hz: number() })) },
-        execute: ({ config: { to } }) => ({ out: to.map(([id, hz]) => ({ id, hz })) })",
+        execute: ({ to }) => ({ out: to.map(([id, hz]) => ({ id, hz })) })",
     ),
     (
         "hz",
         "inputs: { note: struct({ hz: number() }) }, outputs: { sound: sound() },
-        execute: ({ inputs: { note } }) => ({ sound: createSound('tone', { tone: 'sine', frequency: note.hz }) })",
+        execute: ({ note }) => ({ sound: createSound('tone', { tone: 'sine', frequency: note.hz }) })",
     ),
     (
         "again",
         " settings: { names: setting(array(any()), []) },inputs: { sound: sound() }, outputs: { sound: sound() },
-        execute({ inputs: { sound }, config: { names } }) {
+        execute({ sound, names }) {
             const build = ({ kind, from, seconds, ...rest }, key) =>
                 createSound(kind, { ...rest, key, ...from && { from: from.map((part, i) => build(part, key + '.' + i)) } });
             return { sound: createSound('mix', { from: names.map(name => build(describeSound(sound), name)) }) };
@@ -68,19 +68,18 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "clip",
-        "settings: { path: setting(string(), 'tune.wav'), loop: setting(boolean(), false) }, outputs: { sound: sound(), length: number() }, lasts: 'length',
-        execute({ config: { path, loop }, openSound, report }) {
+        "settings: { path: setting(string(), 'tune.wav'), loop: setting(boolean(), false) }, outputs: { sound: sound(), duration: number() },
+        execute({ path, loop }) {
             const file = openSound(path);
             if (!file) return null;
-            report(file.shape);
             const now = performance.now() / 1000;
-            return { sound: createSound('clip', { file: path, position: loop ? now % file.seconds : now }), length: file.seconds };
+            return { sound: createSound('clip', { file: path, position: loop ? now % file.seconds : now }), duration: file.seconds, shape: file.shape };
         }",
     ),
     (
         "ear",
         "inputs: { sound: sound() }, outputs: { peak: number() },
-        execute({ inputs: { sound }, listen }) {
+        execute({ sound }) {
             return { peak: listen(sound).samples.reduce((most, sample) => Math.max(most, sample), 0) };
         }",
     ),
@@ -134,8 +133,9 @@ fn engine(folder: &Path) -> Engine {
     let budget = Some(Duration::from_secs(1));
     let mut engine = Engine::in_project(folder, prelude, budget).unwrap();
     for (kind, body) in NODES {
-        let source =
-            format!("import {{ appendFileSync }} from 'node:fs'; export default {{ {body} }}");
+        let source = format!(
+            "import {{ appendFileSync }} from 'node:fs'; import {{ listen, openSound, play }} from '@gemma/core/internal.ts'; export default {{ {body} }}"
+        );
         engine.register_at(kind, &source, None).unwrap();
     }
     engine
@@ -314,7 +314,7 @@ fn a_rehearsal_hears_what_it_plays() {
         ],
     );
     let until = Duration::from_millis(200);
-    let mut rehearse = || lab.live.rehearse_to(until, Duration::ZERO, None).unwrap();
+    let mut rehearse = || lab.live.rehearse_to(until, None).unwrap();
     while !rehearse().reached {}
     lab.live.refresh_at(&["ear".into()], until).unwrap();
     let peak = lab.live.results()["ear"]["peak"].as_f64().unwrap();
@@ -354,7 +354,7 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
     });
     wait(&|lab| {
         lab.step();
-        result(lab, "length") == "0.5"
+        result(lab, "duration") == "0.5"
     });
     wav(&path, 48_000, count);
     let second = std::cell::Cell::new(None);
@@ -365,7 +365,7 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
     assert!(second.get() > first.get());
     wait(&|lab| {
         lab.step();
-        result(lab, "length") == "1"
+        result(lab, "duration") == "1"
     });
     let from = Endpoint {
         node: "ramp".into(),
@@ -402,7 +402,7 @@ fn a_film_holds_the_sound_of_its_files_to_the_sample() {
     for frame in 0..24 {
         let time = Duration::from_secs_f64(f64::from(frame) / 24. + 1e-6);
         let values = film.run_at(time).unwrap();
-        assert_eq!(values["clip"]["length"], 2.);
+        assert_eq!(values["clip"]["duration"], 2.);
         let peak = values["ear"]["peak"].as_f64().unwrap();
         assert_eq!(peak > 0., frame > 0, "frame {frame}");
         sound.extend(film.sound());
@@ -481,18 +481,21 @@ fn a_packed_file_keeps_its_place_wherever_it_is_read() {
 fn a_level_counts_only_what_lies_between_its_pitches() {
     let source = r#"
         import { number } from "@gemma/core";
-        import level from "LEVEL";
+        import { levels } from "LEVELS";
         const wave = i => 0.5 * Math.sin(2 * Math.PI * 100 * i / 48000) + 0.25 * Math.sin(2 * Math.PI * 2000 * i / 48000);
         const heard = { rate: 48000, samples: Float32Array.from({ length: 16384 }, (_, i) => wave(i >> 1)) };
-        const between = (low, high) => level.execute({ inputs: { sound: {}, low, high }, listen: () => heard, report() {} }).level;
+        const between = (low, high) => levels(heard, [low, high])[0];
         export default {
-            outputs: { bass: number(), treble: number(), turned: number(), rest: number(), all: number() },
-            execute: () => ({ bass: between(20, 500), treble: between(500, 20000), turned: between(500, 20), rest: between(300, 1000),
+            outputs: { bass: number(), treble: number(), rest: number(), all: number() },
+            execute: () => ({ bass: between(20, 500), treble: between(500, 20000), rest: between(300, 1000),
                 all: between(20, 20000) }),
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = engine(folder.path());
-    let source = source.replace("LEVEL", &node_path("sound-level"));
+    let source = source.replace(
+        "LEVELS",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/sound/analysis.ts"),
+    );
     engine.register_at("levels", &source, None).unwrap();
     let mut live = engine
         .live(&graph(json!({"levels": ["levels"]}), &[]))
@@ -503,7 +506,6 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
     for (port, expected) in [
         ("bass", shown(0.5)),
         ("treble", shown(0.25)),
-        ("turned", shown(0.5)),
         ("rest", 0.),
         ("all", shown(f64::hypot(0.5, 0.25))),
     ] {

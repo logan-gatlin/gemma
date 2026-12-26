@@ -10,7 +10,7 @@ export default {
   accent: "#ffb45a",
   inputs: { position: input(vector(3), [120, 80, 120], "Where the flame is.") },
   outputs: { light: output(light, "The light, for Render.") },
-  execute({ inputs: { position } }) {
+  execute({ position }) {
     if (!position) return null;
     const time = performance.now() / 1000;
     const intensity = 1.5 + 0.2 * Math.sin(9 * time) + 0.1 * Math.sin(23 * time);

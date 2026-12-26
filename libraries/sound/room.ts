@@ -1,4 +1,4 @@
-import { createSound, gp, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { createSound, gp, input, instruments, node, number, output, sound, ui, typeOf } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { rough, seconds, viewOf } from "./timeline.ts";
 
@@ -9,8 +9,8 @@ const { log, max, min } = Math;
 const part = (size: number) => log(size / smallest) / log(largest / smallest);
 const sizeAt = (t: number) => smallest * (largest / smallest) ** clamp(t);
 
-function rays(size: number, duration: number, side: number) {
-  const paths = Array<string>(shades).fill(""), scale = side / size, reach = speed * duration / 3;
+function rays(size: number, decay: number, side: number) {
+  const paths = Array<string>(shades).fill(""), scale = side / size, reach = speed * decay / 3;
   let [x, y, vx, vy, gone] = [0.24, 0.7, 0.83, 0.557, 0];
   for (let i = 0; i < 90 && gone < reach; i++) {
     const t = min(vx > 0 ? (1 - x) / vx : -x / vx, vy > 0 ? (1 - y) / vy : -y / vy), shade = Math.floor(shades * gone / reach);
@@ -23,14 +23,14 @@ function rays(size: number, duration: number, side: number) {
   return paths;
 }
 
-function hall(size: number | null, duration: number | null, free: boolean, sounding: boolean) {
+function hall(size: number | null, decay: number | null, free: boolean, sounding: boolean) {
   const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
   return instruments.face(plan.width, height, p => {
     p.well(0, 0, plan.width, height);
     if (size === null) return void p.note("—");
     const side = plan.least + (plan.most - plan.least) * part(size), x = (plan.width - side) / 2, y = plan.middle - side / 2;
     p.draw.rect(x, y, side, side, { fill: glass, stroke: low, strokeWidth: 1.6 });
-    if (duration !== null) rays(size, duration, side).forEach((d, i) => {
+    if (decay !== null) rays(size, decay, side).forEach((d, i) => {
       if (d) p.draw.path(d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, mark: string, a: string, b: string) => `${mark}${x + Number(a)} ${y + Number(b)}`),
         { stroke: gp.fade(color, 0.9 * (1 - i / shades) ** 2), strokeWidth: 1.1 });
     });
@@ -39,14 +39,14 @@ function hall(size: number | null, duration: number | null, free: boolean, sound
   });
 }
 
-function tail(duration: number | null, free: boolean, sounding: boolean) {
+function tail(decay: number | null, free: boolean, sounding: boolean) {
   const { mint, amber, low } = instruments, { width, rim, top, foot } = fade;
   return instruments.face(width, height, p => {
     p.well(0, 0, width, height);
-    const view = viewOf(duration ?? 0, 4);
+    const view = viewOf(decay ?? 0, 4);
     seconds(p, rim, foot, span, view);
-    if (duration === null) return;
-    const end = span * duration / view;
+    if (decay === null) return;
+    const end = span * decay / view;
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
     p.draw.path(bars, { stroke: sounding ? mint : low, strokeWidth: 1.7 });
@@ -66,12 +66,12 @@ export default node({
   inputs: {
     sound: input(sound(), null, "The sound to put in the room."),
     size: input(number({ min: smallest, max: largest, unit: "m" }), 12, "How large the room is, in meters."),
-    duration: input(number({ min: briefest, max: longest, unit: "s" }), 1.5, "How long the sound lingers, in seconds."),
+    decay: input(number({ min: briefest, max: longest, unit: "s" }), 1.5, "How long the sound lingers, in seconds."),
   },
   outputs: { sound: output(sound(), "The sound as heard in the room.") },
-  execute({ inputs: { sound, size, duration }, connected }) {
-    if (!connected.includes("sound") || size === null || duration === null) return null;
-    return { sound: createSound("room", { from: createSound("mix", { from: sound }), size, duration }) };
+  execute({ sound, size, decay }) {
+    if (!typeOf("sound") || size === null || decay === null) return null;
+    return { sound: createSound("room", { from: createSound("mix", { from: sound }), size, duration: decay }) };
   },
   actions: {
     wall({ start, dx, moved }) {
@@ -80,20 +80,20 @@ export default node({
       return { size: moved(start.size, dx, way => sizeAt(from + 2 * way / (plan.most - plan.least))) };
     },
     end({ start, dx, moved }) {
-      if (start.duration === null) return {};
-      const view = viewOf(start.duration, 4);
-      return { duration: moved(start.duration, dx, view / span, { max: view }) };
+      if (start.decay === null) return {};
+      const view = viewOf(start.decay, 4);
+      return { decay: moved(start.decay, dx, view / span, { max: view }) };
     },
   },
   display(context) {
-    const { ports } = context, sounding = ports.sound.value !== null, free = (key: "size" | "duration") => !ports[key].connected;
-    const { size, duration } = instruments.samples(context, ["size", "duration"]);
-    const left = hall(size, duration, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
-    const right = tail(duration, free("duration"), sounding).cursor("ew-resize").onDrag(free("duration") && ui.action("end"));
+    const { ports } = context, sounding = ports.sound.value !== null, free = (key: "size" | "decay") => !ports[key].connected;
+    const { size, decay } = instruments.samples(context, ["size", "decay"]);
+    const left = hall(size, decay, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
+    const right = tail(decay, free("decay"), sounding).cursor("ew-resize").onDrag(free("decay") && ui.action("end"));
     return [
       ui.ports(ui.row([ui.fixed(plan.width, height, left), ui.fixed(fade.width, height, right)], { gap: "joined" }), { input: "sound", output: "sound" }),
       ui.number("size", { step: 1 }),
-      ui.number("duration"),
+      ui.number("decay"),
     ];
   },
 });

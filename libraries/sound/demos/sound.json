@@ -14,7 +14,7 @@
     "history": {
       "kind": "@gemma/motion#history",
       "inputs": { "value": "sound-level.level" },
-      "settings": { "duration": 1, "count": 14 }
+      "settings": { "back": 1, "count": 14 }
     },
     "sound-level": { "kind": "sound-level", "inputs": { "sound": "sound.sound" } },
     "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } },

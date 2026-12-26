@@ -1,4 +1,4 @@
-import { array, color, literal, number, optional, points, readBuffer, struct, transforms, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Rows, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
+import { array, color, number, optional, points, readBuffer, struct, transforms, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Rows, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
 import { atMost, clamp, keysOf, memo } from "@gemma/core/internal.ts";
 import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
 import { columnOf, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
@@ -23,7 +23,7 @@ export const place = {
   color: optional(color()), opacity: optional(number()),
 };
 export const named = { ...place, id: optional(number()) };
-export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(union(spot, literal(null))));
+export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot));
 export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: colorOf(true) as Kind<Vector4>, opacity: number() };
 
 const cells = {

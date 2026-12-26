@@ -1,4 +1,5 @@
 import { input, instruments, number, output, string, texture, ui } from "@gemma/core";
+import { openFilm } from "@gemma/core/internal.ts";
 
 export default {
   name: "Film Still",
@@ -9,7 +10,7 @@ export default {
     moment: input(number({ unit: "s" }), 1, "Which moment to show, in seconds."),
   },
   outputs: { image: output(texture(), "The picture at this moment.") },
-  execute({ inputs: { file, moment }, openFilm }) {
+  execute({ file, moment }) {
     if (!file || moment === null) return null;
     const film = openFilm(file);
     return { image: film && film.show(moment) };

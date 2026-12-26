@@ -274,7 +274,7 @@ mod tests {
             r#"export default {
               settings: { more: setting(boolean(), false) }, outputs: { twice: number() },
               inputs: ({ more }) => ({ at: input(number(), 0.2), ...(more && { extra: number() }) }),
-              execute: ({ inputs }) => ({ twice: inputs.at * 2 }),
+              execute: ({ at }) => ({ twice: at * 2 }),
               actions: {
                 turn: ({ start, dx }) => ({ at: start.at + dx }),
                 open: () => ({ more: true }),

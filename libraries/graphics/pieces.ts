@@ -15,9 +15,8 @@ interface Standing { readonly position: Vector2 | Vector3; readonly drawing: Dra
 type Layout = ReturnType<typeof typeset>;
 interface Cut {
   readonly text: string; readonly position: Vector2; readonly path: Path; readonly placed: readonly Contour[]; readonly span: readonly number[];
-  at: readonly number[]; piece: Piece | null;
 }
-export interface Kept { rows?: Map<string, readonly Cut[]>; fill?: Vector4 }
+export type Rows = Readonly<Record<string, readonly Cut[]>>;
 
 const { round } = Math, { freeze } = Object;
 const tidy = (n: number) => round(n * 1e6) / 1e6 || 0;
@@ -44,36 +43,29 @@ function cutRow(letters: readonly Printed[], by: Unit, unit: number, content: st
       }
     }
     return {
-      text: content.slice(first.start, last.end), position: freeze([x, y]), path: freeze({ contours: freeze(own) }), placed, at: [], piece: null,
+      text: content.slice(first.start, last.end), position: freeze([x, y]), path: freeze({ contours: freeze(own) }), placed,
       span: [first.character, last.character, first.word, last.word].map((n, i) => n - (i < 2 ? letters[0].character : letters[0].word)),
     };
   });
 }
 
-export function compose({ lines, rows, letters, unit }: Layout, by: Unit, fill: Vector4, kept: Kept = {}) {
-  const old = kept.rows, seen = new Map<string, number>(), elements: Piece[] = [], contours: Contour[] = [];
-  const now = kept.rows = new Map<string, readonly Cut[]>();
-  const ink = kept.fill = kept.fill?.every((n, i) => n === fill[i]) ? kept.fill : freeze<Vector4>([...fill]);
+export function compose({ lines, rows, letters, unit }: Layout, by: Unit, fill: Vector4, old: Rows = {}) {
+  const now: Record<string, readonly Cut[]> = {}, seen = new Map<string, number>(), elements: Piece[] = [], contours: Contour[] = [];
   const all = rows.map(({ key, from, to }, i) => {
-    const own = by + " " + key, parts = now.get(own) ?? old?.get(own) ?? cutRow(letters.slice(from, to), by, unit, lines[i]);
-    now.set(own, parts);
-    return { parts, first: letters[from] };
+    const own = by + " " + key;
+    return { parts: now[own] ??= old[own] ?? cutRow(letters.slice(from, to), by, unit, lines[i]), first: letters[from] };
   });
   const count = all.reduce((sum, { parts }) => sum + parts.length, 0);
-  for (const { parts, first } of all) for (const part of parts) {
-    const { text, position, path, placed, span: [a, b, c, d], piece } = part, order = elements.length, before = seen.get(text) ?? 0;
-    const at = [before, order, count, first.character, first.word, first.line], drawn = piece?.drawing.layers[0].fill === ink, same = drawn && at.every((n, i) => n === part.at[i]);
-    const made = same ? piece : frozen<Piece>({
-      id: text + "#" + before, index: count > 1 ? order / (count - 1) : 0, order, position,
-      drawing: drawn ? piece.drawing : { layers: [{ path, fill: ink }] }, text,
+  for (const { parts, first } of all) for (const { text, position, path, placed, span: [a, b, c, d] } of parts) {
+    const order = elements.length, before = seen.get(text) ?? 0;
+    elements.push(frozen<Piece>({
+      id: text + "#" + before, index: count > 1 ? order / (count - 1) : 0, order, position, drawing: { layers: [{ path, fill }] }, text,
       characters: [first.character + a, first.character + b], words: [first.word + c, first.word + d], lines: [first.line, first.line],
-    });
-    part.at = at, part.piece = made;
+    }));
     seen.set(text, before + 1);
-    elements.push(made);
     for (const contour of placed) contours.push(contour);
   }
-  return { elements, path: freeze({ contours: freeze(contours) }) };
+  return { elements, path: freeze({ contours: freeze(contours) }), rows: now };
 }
 
 export const cut = (layout: Layout, by: Unit, fill: Vector4) => compose(layout, by, fill).elements;

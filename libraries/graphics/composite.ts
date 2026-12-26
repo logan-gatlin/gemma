@@ -2,7 +2,7 @@ import { choice, input, node, number, output, texture, ui, setting } from "@gemm
 import { keysOf } from "@gemma/core/internal.ts";
 import { monitors } from "./monitor.ts";
 import { laid } from "./pixels.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const painted = (name: string) => `front.a * back.a * ${name}(front.rgb / max(front.a, 1e-5), back.rgb / max(back.a, 1e-5))`;
 const blends = {
@@ -83,7 +83,8 @@ export default node({
     opacity: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How strongly the top picture shows, from 0 to 1."),
   },
   outputs: { image: output(texture(), "Both pictures in one.") },
-  execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
+  execute({ foreground, background, opacity, mode }) {
+    foreseePass(() => [code(mode)]);
     if (foreground === null) return { image: background };
     if (opacity === null) return null;
     return pass(code(mode), { foreground, background, opacity });

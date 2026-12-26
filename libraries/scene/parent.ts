@@ -80,8 +80,8 @@ export default node({
       position: output(spread(all, n => vector(n)), "Where the child ends up."),
     };
   },
-  execute({ inputs }) {
-    const held = hold(inputs);
+  execute(given) {
+    const held = hold(given);
     return held && finite(held) ? { transform: held, position: held.origin } : null;
   },
   display(context) {

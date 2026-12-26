@@ -20,7 +20,7 @@ export default {
   accent: "#e2574c",
   settings: { color: setting(color(), crayons[0]) },
   outputs: { color: output(color(), "The chosen color.") },
-  execute: ({ config }) => ({ color: config.color }),
+  execute: ({ color }) => ({ color }),
   display({ config, open }) {
     const chosen = box(config.color).onPress(open("crayons", choice));
     return [ui.ports(ui.field(chosen), { output: "color" })];

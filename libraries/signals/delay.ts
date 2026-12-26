@@ -1,12 +1,14 @@
 import { any, input, node, number, output, ui, union, array, typeOf } from "@gemma/core";
+import { forward } from "@gemma/core/internal.ts";
 import { hourglass, period } from "./hourglass.ts";
 
-interface Change { readonly tick: number; readonly value: unknown }
+interface Change { readonly at: number; readonly value: unknown }
 type Row = readonly (Change | Row)[];
-interface State { readonly rows: readonly Row[]; readonly start: number; readonly end: number }
-const empty: State = { rows: [], start: 0, end: 0 }, most = 16;
+interface Memory { readonly value?: unknown; readonly came?: unknown; readonly rows?: readonly Row[]; readonly flow?: { readonly start: number; readonly end: number } | null }
+const most = 16, near = 1e-9;
 
-const oldest = (part: Change | Row): Change => "tick" in part ? part : oldest(part[0]);
+const isRow = (part: Change | Row): part is Row => Array.isArray(part);
+const oldest = (part: Change | Row): Change => isRow(part) ? oldest(part[0]) : part;
 
 function added(rows: readonly Row[], part: Change | Row): readonly Row[] {
   const last = rows.at(-1) ?? [], others = rows.slice(0, -1);
@@ -14,7 +16,7 @@ function added(rows: readonly Row[], part: Change | Row): readonly Row[] {
 }
 
 function without([first, ...others]: Row): Row {
-  const left = "tick" in first ? [] : without(first);
+  const left = isRow(first) ? without(first) : [];
   return left.length ? [left, ...others] : others;
 }
 
@@ -22,42 +24,31 @@ export default node({
   accent: "#ffbc73",
   name: "Delay", description: "Pass every change on after a time",
   tags: ["lag", "wait", "later", "transport", "feedback"],
-  types: {} as { state: State | null; report: { readonly start: number; readonly end: number } | null },
-  remembers: true,
-  everyTick: true,
   inputs: {
     value: input(union(any(), array(any())), null, "The value to delay."),
     delay: input(number({ min: 0, unit: "s" }), 0.1, "How much later it comes out, in seconds."),
   },
   outputs: () => ({ value: output(typeOf("value"), "The value as it was that long ago.") }),
-  execute({ inputs: { delay }, previous, forward, changed, tick, simulationHz, ticksFor, saveState, report, rest }) {
-    if (delay === null) {
-      saveState(null);
-      return null;
-    }
-    let { rows, start, end } = previous?.state ?? empty, result: unknown = previous?.outputs.value ?? null;
-    const now = tick / simulationHz, late = ticksFor(delay), value = forward("value");
-    if (previous?.state ? changed("value") : value !== null) {
-      if (now >= end) start = now;
-      rows = added(rows, { tick, value });
-    }
-    const newest = rows.at(-1)?.at(-1) as Change | undefined;
-    if (newest) end = late && start + Math.ceil(((newest.tick + late) / simulationHz - start) / period - 1e-9) * period;
-    while (rows.length) {
-      const next = oldest(rows[0]);
-      if (next.tick + late > tick) break;
-      const left = without(rows[0]);
-      rows = left.length ? rows.with(0, left) : rows.slice(1);
+  execute({ delay }, { value: held = null, came = null, rows = [], flow = null }: Memory) {
+    if (delay === null) return { value: null, came: null, rows: [], flow: null };
+    const value = forward("value");
+    if (value === came && !flow) return;
+    const now = performance.now() / 1000, start = flow && now < flow.end ? flow.start : now;
+    let left = value === came ? rows : added(rows, { at: now, value }), result = held;
+    const newest = left.at(-1)?.at(-1) as Change | undefined;
+    const end = newest ? start + Math.ceil((newest.at + delay - start) / period - near) * period : flow?.end ?? now;
+    while (left.length) {
+      const next = oldest(left[0]);
+      if (next.at + delay > now + near) break;
+      const others = without(left[0]);
+      left = others.length ? left.with(0, others) : left.slice(1);
       result = next.value;
       if (result === true) break;
     }
-    saveState({ rows, start, end });
-    report(now < end ? { start, end } : null);
-    if (!rows.length && now >= end) rest();
-    return { value: result };
+    return { value: result, came: value, rows: left, flow: left.length || now < end ? { start, end } : null };
   },
-  display: context => [
-    ui.ports(hourglass(context.report), { input: "value", output: "value" }),
+  display: (_, { flow = null }) => [
+    ui.ports(hourglass(flow), { input: "value", output: "value" }),
     ui.number("delay", { width: 148 }),
   ],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

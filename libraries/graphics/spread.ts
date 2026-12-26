@@ -1,7 +1,8 @@
 import type { Picture, Vector2 } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { widest } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
-import { pass } from "./shading.ts";
+import { foreseePass, pass } from "./shading.ts";
 
 const { abs, atan2, ceil, floor, hypot, max, min, PI, sqrt } = Math;
 const load = "textureLoad(image, clamp(vec2i(at) + vec2i(way), vec2i(0), vec2i(size) - 1), 0)";
@@ -61,12 +62,14 @@ ${Array.from({ length: count }, (_, i) => `  for (var down = i32(ranges[${i}].x)
   return best;
 }`;
 
+const reaching = (best: string) => reach.replace("BEST", best), rims = { max: "max(best, c - past * most)", min: "min(best, c + past * most)" };
+const squareOf = (radius: number) => radius * radius + 2 * plump * radius, stepsIn = (reach: number) => floor(Math.log2(2 * reach + 1));
 function disc(image: Picture, radius: number, best: string) {
-  const { width, height } = image.texture, square = radius * radius + 2 * plump * radius, pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges: Vector2[] = [];
-  const wide = (down: number) => floor(sqrt(square - down * down)), last = floor(Math.log2(2 * wide(0) + 1));
+  const { width, height } = image.texture, square = squareOf(radius), pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges: Vector2[] = [];
+  const wide = (down: number) => floor(sqrt(square - down * down)), last = stepsIn(wide(0));
   for (let i = 1; i <= last; i++) {
-    images.push(pass(reach.replace("BEST", best), { size: [width + pad, height], image: images[i - 1], pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }).image);
-    const fits = Array.from({ length: radius + 1 }, (_, down) => down).filter(down => floor(Math.log2(2 * wide(down) + 1)) === i);
+    images.push(pass(reaching(best), { size: [width + pad, height], image: images[i - 1], pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }).image);
+    const fits = Array.from({ length: radius + 1 }, (_, down) => down).filter(down => stepsIn(wide(down)) === i);
     ranges.push(fits.length ? [fits[0], fits[fits.length - 1] + 1] : [0, 0]);
   }
   return pass(rows(best, last), { ...layered(images), ranges, square, pad }).image;
@@ -99,6 +102,8 @@ function ringOf(i: number): Ring & { readonly slack: number } {
 }
 
 export function spread(image: Picture, amount: number) {
+  foreseePass(() => keysOf(rims).flatMap(best => [rim(rims[best]), wide(best), reaching(best), ...Array.from({ length: stepsIn(floor(sqrt(squareOf(largest)))) }, (_, i) => rows(best, i + 1))]));
+  if (!amount) return image;
   const { width, height } = image.texture, wider = amount > 0, best = wider ? "max" : "min", steps: (readonly Vector2[])[] = [];
   let radius = min(abs(amount), 2 * max(width, height)), result = image;
   for (let i = ceil(max(0, Math.log(radius / 48) / Math.log(growth))); i >= 0; i--) while (radius > largest && ringOf(i).radius <= share * radius) {
@@ -106,7 +111,7 @@ export function spread(image: Picture, amount: number) {
     radius -= ringOf(i).radius - 0.3 * ringOf(i).slack;
   }
   const whole = radius < 7 ? 0 : floor(radius - 1);
-  result = pass(rim(wider ? "max(best, c - past * most)" : "min(best, c + past * most)"), { image, radius: radius - whole }).image;
+  result = pass(rim(rims[best]), { image, radius: radius - whole }).image;
   if (whole) result = disc(result, whole, best);
   for (const ways of steps) result = pass(wide(best), { image: result, ways }).image;
   return result;

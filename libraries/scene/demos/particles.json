@@ -36,7 +36,7 @@
     "particles": {
       "kind": "particles",
       "inputs": { "force0": "force.force", "places": "pose.items", "rate": "math.result" },
-      "settings": { "duration": 1.6, "velocity": [0, 640, 0], "spread": 24, "variation": 0.25 }
+      "settings": { "life": 1.6, "velocity": [0, 640, 0], "spread": 24, "variation": 0.25 }
     },
     "math": {
       "kind": "@gemma/math#math",

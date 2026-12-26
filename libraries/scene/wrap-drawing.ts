@@ -1,5 +1,5 @@
-import { array, choice, input, instruments, literal, node, number, output, ui, union, setting, optional } from "@gemma/core";
-import { filled, plural } from "@gemma/core/internal.ts";
+import { array, choice, input, instruments, node, number, output, ui, setting, optional } from "@gemma/core";
+import { dense, plural } from "@gemma/core/internal.ts";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { locate, Pieces, pieces, spread, type Faces } from "./attachment.ts";
@@ -46,7 +46,7 @@ export default node({
   settings: { sheet: setting(choice("Paper", "Clear"), "Paper"), view: viewSetting },
   inputs: {
     mesh: input(Surface, null, "The mesh to wrap."),
-    drawing: () => input(optional(array(union(drawing(), literal(null)))), null, "A drawing to stick on, from back to front."),
+    drawing: () => input(optional(array(drawing())), null, "A drawing to stick on, from back to front."),
     face: input(number({ step: 1 }), 0, "Which face the drawing is centered on, by its number."),
     across: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far across the face its middle lies, from 0 to 1."),
     up: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far up the face its middle lies, from 0 to 1."),
@@ -57,11 +57,9 @@ export default node({
     drawingPieces: output(Pieces, "The part of the drawing on each face."),
     flatNet: output(drawing(), "The mesh unfolded flat with the drawing on it."),
   },
-  execute({ inputs, config }) {
-    const { drawing, ...settings } = inputs;
-    if (!filled(settings)) return null;
-    const { mesh, face, across, up, rotation, scale } = settings;
-    return wrapped(mesh.faces, face, across, up, rotation, 1 / scale, config.sheet, ...stacked(drawing));
+  execute({ mesh, face, across, up, rotation, scale, sheet, drawing }) {
+    if (!mesh || face === null || across === null || up === null || rotation === null || scale === null) return null;
+    return wrapped(mesh.faces, face, across, up, rotation, 1 / scale, sheet, ...dense(stacked(Object.values(drawing))));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {

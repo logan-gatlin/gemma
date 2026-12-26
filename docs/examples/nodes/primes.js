@@ -1,4 +1,5 @@
 import { input, instruments, number, output, ui } from "@gemma/core";
+import { report } from "@gemma/core/internal.ts";
 
 function isPrime(n) {
   for (let i = 2; i * i <= n; i++) if (n % i === 0) return false;
@@ -20,7 +21,7 @@ export default {
   },
   outputs: { prime: output(number(), "The prime number at this place.") },
   restart: ["place"],
-  async execute({ inputs: { place }, report }) {
+  async execute({ place }) {
     if (place === null || place < 1) return null;
     let found = 0, n = 1;
     while (found < place) {
@@ -31,8 +32,8 @@ export default {
     }
     return { prime: n };
   },
-  display({ busy, report, outputs }) {
-    const face = busy ? bar(report?.part ?? 0) : ui.readout(outputs.prime ?? "—");
+  display({ busy, outputs }, { part = 0 }) {
+    const face = busy ? bar(part) : ui.readout(outputs.prime ?? "—");
     return [
       ui.ports(face, { output: "prime" }),
       ui.number("place", { min: 1, max: 5000000 }),

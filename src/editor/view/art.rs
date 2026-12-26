@@ -1,5 +1,5 @@
 use super::{
-    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink},
+    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, YELLOW, ink},
     *,
 };
 use gpui::PathBuilder;
@@ -216,7 +216,6 @@ pub(super) enum Art {
     Unplug,
     Find,
     Screen,
-    Home,
     Radio,
     Insert,
     Panel,
@@ -486,14 +485,6 @@ impl Art {
             Self::Port(color) => {
                 on.disc(color, MIDDLE, 36.);
                 on.disc(INK, MIDDLE, 24.);
-            }
-            Self::Home => {
-                for (n, color) in [ROYAL, RED, YELLOW, VIOLET].into_iter().enumerate() {
-                    let [x, y] = [n % 2, n / 2].map(|n| 2. * n as f32 - 1.);
-                    let far = 16.5 + 3. * h;
-                    let at = [50. + far * x - 13.5, 46. + far * y - 13.5, 27., 27.];
-                    on.bar(color, at, 5.);
-                }
             }
             Self::Rename => on.turned(-8. * h, (22., 74.), |on| {
                 on.shape(

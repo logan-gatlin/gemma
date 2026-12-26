@@ -128,7 +128,7 @@ const saidOf = (key: string, path?: Path) => kindsAt(media().kindOf(key), path);
 const numeric = (key: string, path?: Path) => saidOf(key, path).find(({ type }) => type === "number" || path && type === "vector");
 const textOf = (key: string) => saidOf(key).find(({ type }) => type === "string");
 function rulesOf(key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base: Limits = {}) {
-  const { min, max, step, unit } = numeric(key, path) ?? {}, { format = unit === "%" ? "percentage" : unit === "s" ? "duration" : step === 1 ? "integer" : undefined } = own;
+  const { min, max, step, unit } = numeric(key, path) ?? {}, { format = unit === "%" ? "percentage" : unit === "s" ? "duration" : undefined } = own;
   return numberRules({ ...base, ...given({ min, max, step, ...format !== "percentage" && format !== "duration" && { unit }, ...given(own), format }) });
 }
 
