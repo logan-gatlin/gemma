@@ -1,14 +1,13 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Config, Copied, Core, Def, Disk, Draft, Everything, Lane, Lanes, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sample, Sounds, Span, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Config, Copied, Core, Def, Disk, Draft, Everything, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
 interface Reader { readonly columns: unknown; read(columns: never, i: number): unknown }
 interface Held {
   readonly by: string | null; readonly ids: Ids | null; readonly count: number; readonly items: readonly Kept[] | null; readonly states: List | null; readonly stale: readonly (readonly [number, Kept])[] | null; readonly rests: readonly boolean[] | null;
-  readonly passing: readonly number[]; readonly told: readonly (readonly [number, unknown])[]; readonly untils: readonly (readonly [number, Until])[]; readonly faults: readonly (readonly [number, string])[]; readonly token?: undefined; readonly window?: undefined;
+  readonly passing: readonly number[]; readonly told: readonly (readonly [number, unknown])[]; readonly untils: readonly (readonly [number, Until])[]; readonly faults: readonly (readonly [number, string])[];
 }
-interface Queued { readonly token: object; readonly serial: number; readonly arrived: number; readonly ticks: number; readonly pending?: Results; readonly window?: Span; readonly own: Kept }
 interface Place { readonly values: Results; readonly path: readonly number[]; readonly node?: Kept }
 type Turn = readonly [at: number, count: number];
 type Recaller = (lists: readonly Reader[], shared: Results, outs: readonly Reader[], config: Config, states: Reader, stale: ReadonlyMap<number, Kept>) => (place: number) => Kept;
@@ -18,14 +17,13 @@ type Sweeper = (
   keep: (i: number, value: unknown) => void, chosen: number, past: readonly Packed[] | null, carry: (i: number, place: number) => void, rested?: readonly boolean[] | null,
 ) => number;
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
-  readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly mustMatch: Core["mustMatch"]; readonly hold: Pictures["hold"]; readonly spot: Sounds["spot"];
-  sizeOf(value: unknown): number; ticksFor(seconds: number, hz: number): number; excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
+  readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly mustMatch: Core["mustMatch"]; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
+  excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks, weaver } = api;
-  const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot, disk, clocks, weaver } = api;
   const scalars: Table<Copied | undefined> = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks: readonly number[] = [];
 
@@ -59,12 +57,15 @@ export default (api: Surroundings) => {
     }
   }
 
-  function countOf(step: Step, ports: readonly string[], inputs: Results): number | undefined {
+  function countOf(step: Step, ports: readonly string[], inputs: Results, draft?: Draft): number | undefined {
+    const late = (port: string) => step.wires.some(([name, from]) => name === port && from.late), named = (port: string) => step.labels[port] + (late(port) ? ", a tick late," : "");
     let first: string | undefined;
     for (const port of ports) {
       if (inputs[port] === null) continue;
       first ??= port;
-      mustMatch([step.labels[first], step.labels[port]], inputs[first] as List, inputs[port] as List);
+      const [one, other] = [first, port].map(port => inputs[port] as List);
+      if (draft && one.length !== other.length) draft.anew = late(first) || late(port);
+      mustMatch([named(first), named(port)], one, other);
     }
     return first === undefined ? undefined : (inputs[first] as List | undefined)?.length;
   }
@@ -217,13 +218,13 @@ export default (api: Surroundings) => {
       if (made === undefined) whole[k].set(list, made = again(list, layout, true) ?? null);
       return made;
     }
-    const lasts = def.remembers || def.delay !== undefined, keeps = lasts || depth + 1 < step.spread.length;
+    const keeps = def.remembers || depth + 1 < step.spread.length;
     const sweeperFor = () => sweeperOf(ports, shared, names, def.names, keeps, def.everyTick), recallerFor = () => recallerOf(ports, shared, names);
     let [sweeper, recaller] = weaver.all ? [sweeperFor(), recallerFor()] : [];
     return (inputs, clock, previous, draft) => {
       draft.inputs = inputs;
       const old = previous?.state as Held | null | undefined ?? null, known = old?.count ?? 0;
-      const arrived = countOf(step, ports, inputs), count = arrived ?? (lasts ? known : 0);
+      const arrived = countOf(step, ports, inputs, draft), count = arrived ?? (def.remembers ? known : 0);
       if (!count && arrived === undefined) {
         draft.state = old && { ...old, by: null };
         draft.rest = draft.idle = true;
@@ -251,7 +252,7 @@ export default (api: Surroundings) => {
       const looks = draft.drawn as readonly unknown[] | undefined;
       draft.drawn = undefined;
       const blank = (): Draft => ({ inputs: undefined, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, film: draft.film, signal: draft.signal, report: draft.report, waits: draft.waits, full: draft.full });
+        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, film: draft.film, signal: draft.signal, report: draft.report });
       const only = blank();
 
       function reuse(i: number, place: number) {
@@ -315,8 +316,9 @@ export default (api: Surroundings) => {
       }
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
-        const passes = troubleOf(error).passing, late = passes === "late", last = def.delay === undefined ? null : one.last, place = late ? placeOf(i) : -1;
-        for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? (place < 0 ? null : at(past[k], place));
+        draft.anew ||= one.anew;
+        const passes = troubleOf(error).passing, late = passes === "late", place = late ? placeOf(i) : -1;
+        for (let k = 0; k < names.length; k++) columns[k][i] = place < 0 ? null : at(past[k], place);
         if (kept) kept[i] = passes === "gone" ? null : one.last ?? null;
         if (rests) rests[i] = false;
         const text = faults.size && !passes ? "" : excuse(one, error, clock);
@@ -342,8 +344,9 @@ export default (api: Surroundings) => {
           if (rests) rests[i] = !!only.rest || !!step.stands?.(value, only);
           if (!keeps) return;
           const { state } = only;
-          own[i] = state;
           if (state !== null && only.mould === undefined) only.mould = layoutFor(state) ?? null;
+          if (only.mould === null) pictures.remember(step.id, state, only.last?.state ?? null);
+          own[i] = state;
         }
         function carry(i: number, place: number) {
           if (keeps) own[i] = were(place);
@@ -370,7 +373,7 @@ export default (api: Surroundings) => {
         if (only.point) draft.point = only.point;
         if (to === count) {
           made = outs.map(out => out.done());
-          if (keeps && own.some(state => state !== null) && !(states = pack(own, true) ?? null)) hold(states = own, true);
+          if (keeps && own.some(state => state !== null) && !(states = pack(own, true) ?? null)) pictures.hold(states = own);
           return to;
         }
         for (let k = 0; k < names.length; k++) for (let i = from; i < to; i++) columns[k][i] = outs[k].layout.read(outs[k].columns, i);
@@ -430,41 +433,6 @@ export default (api: Surroundings) => {
     };
   }
 
-  function later({ def: { delay = "", remembers }, outputs, config }: Pick<Step, "def" | "outputs" | "config">, run: Run): Run {
-    return (inputs, moment, previous, draft) => {
-      const old = previous?.state as Queued | null | undefined, empty = emptyOutputs(outputs), last = previous?.outputs ?? empty, clock = moment as Clock;
-      const now = clock.tick / clock.simulationHz, token = old?.token ?? {};
-      let serial = old?.serial ?? 0, ticks = 0, pending: Results | undefined;
-      if (inputs[delay] === null) {
-        draft.state = { token, serial, arrived: serial, ticks, own: old?.own ?? null } satisfies Queued;
-        return empty;
-      }
-      try {
-        ticks = ticksFor(inputs[delay] as number, clock.simulationHz);
-        draft.state = old?.own?.state ?? null;
-        pending = run(inputs, clock, old?.own ?? null, draft) as Results;
-      } catch (error) {
-        draft.fault = excuse(draft, error, clock, ticks);
-        draft.state = old ?? null;
-        return last;
-      }
-      const own = remembers ? Object.freeze({ inputs, outputs: Object.freeze(pending), config, state: draft.state }) : null;
-      let window = old?.window && old.window.until >= now ? old.window : undefined;
-      const fresh = ticks && !sameValue(pending, old?.pending ?? empty);
-      if (fresh && draft.full) {
-        draft.fault = excuse(draft, crowded, clock);
-        pending = old?.pending;
-      } else if (fresh) {
-        const due = clock.tick + ticks, lanes = draft.waits?.get(due) ?? new Map<object, Lane>();
-        draft.waits?.set(due, lanes);
-        lanes.set(token, { serial: ++serial, value: pending });
-        window = { start: window?.start ?? now, until: due / clock.simulationHz };
-      }
-      draft.state = { token, serial, arrived: ticks ? old?.arrived ?? 0 : serial, ticks, pending, window, own } satisfies Queued;
-      return ticks || !pending ? last : pending;
-    };
-  }
-
   function spread(step: Step, run: Run): Run {
     const parts = [...step.parts], sure = (name: string) => !step.unsure.has(name), simple = parts.every(sure), fits: Loose = {};
     function part(name: string, value: unknown) {
@@ -485,27 +453,6 @@ export default (api: Surroundings) => {
     };
     return step.spread.reduceRight<Run>((run, ports, depth) => level(step, ports, depth, run, fits), leaf);
   }
-
-  function land(node: Kept, lanes: Lanes): Kept {
-    const state = node?.state as Held | Queued | null | undefined;
-    if (!node || !state) return node;
-    if (state.token) {
-      const lane = lanes.get(state.token);
-      return lane && lane.serial > state.arrived
-        ? { ...node, outputs: lane.value, state: { ...state, arrived: lane.serial } } : node;
-    }
-    const items = (state.items ?? []).map(item => land(item, lanes));
-    const collect = (name: string) => [name, gather(items.map(item => item?.outputs[name] ?? null))];
-    const outputs = state.by === null ? node.outputs : Object.freeze(Object.fromEntries(Object.keys(node.outputs).map(collect)));
-    return Object.freeze({ ...node, outputs, state: { ...state, items } });
-  }
-
-  function arrive(sample: Sample, lanes: Lanes): Sample {
-    const previous = land(sample.previous ?? null, lanes);
-    return { ...sample, previous, value: previous && sample.value === sample.previous?.outputs ? previous.outputs : sample.value };
-  }
-
-  const weigh = (lanes: Lanes) => lanes.values().reduce((bytes, { value }) => bytes + sizeOf(value), 0);
 
   function receive(step: Step, value: Results): Results {
     const restore = (list: unknown, depth: number): unknown =>
@@ -558,7 +505,13 @@ export default (api: Surroundings) => {
     });
     for (const name of step.parts) values[name] = mend(step, name, values[name]);
     const all = wants && everything(step, ...whole, item, root, wants);
-    return { inputs: Object.freeze(values), value, item, all, delayWindow: (node?.state as Held | Queued | null | undefined)?.window };
+    return { inputs: Object.freeze(values), value, item, all };
+  }
+
+  function memoryOf(state: unknown, depth: number): unknown {
+    if (!depth || !state) return state;
+    const { items, states } = state as Held;
+    return items?.map(item => memoryOf(item?.state ?? null, depth - 1)) ?? states;
   }
 
   function toldBy(step: Step, whole: unknown) {
@@ -579,7 +532,7 @@ export default (api: Surroundings) => {
     });
 
   return {
-    spread, later, carried, arrive, weigh, receive, shown, rows, mend, untilOf, toldBy,
+    spread, carried, receive, shown, rows, mend, untilOf, memoryOf, toldBy,
     get picks() { return picks; },
     pick(next: readonly number[] = []) { if (!sameValue(next, picks)) picks = next; },
   };

@@ -23,7 +23,7 @@ export default (memory: number) => (api: Surroundings) => {
   const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
-    full: "There is no memory left for this picture. Use smaller pictures or a shorter delay.",
+    full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
     crowded: "The graphics card has too little free memory for this picture.",
     gone: "The graphics card was reset, so this picture is gone.",
     late: "The graphics card is still at work on this picture.",
@@ -41,7 +41,8 @@ export default (memory: number) => (api: Surroundings) => {
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
   const patiences = { tick: watch.budget ? 1500 : 90_000, thread: 10_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500;
   const missing: (number | undefined)[] = [], asked = new Map<object, boolean>(), wishes = new Map<string | object, () => unknown>();
-  let taken = 0, fresh = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
+  const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2;
+  let taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
 
   function shade(n: number) {
     shades ??= Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
@@ -109,7 +110,7 @@ export default (memory: number) => (api: Surroundings) => {
     return data instanceof Seen ? data : null;
   };
 
-  const weights = new WeakMap<object, number>(), solid = new WeakSet<object>(), HEAVY = 64, MARKED = 16;
+  const weights = new WeakMap<object, number>(), solid = new WeakSet<object>(), HEAVY = 64, MARKED = 16, OPENED = 3, FROZEN = 128;
 
   function weigh(value: unknown, visit?: Visit): number {
     if (typeof value === "string") return value.startsWith("\0") ? NaN : 1 + (value.length >> 4);
@@ -176,14 +177,50 @@ export default (memory: number) => (api: Surroundings) => {
     return Object.values((isLate(data) ? data.samples : data) ?? {});
   }
 
-  function hold(value: unknown, draws: boolean) {
-    if (taken > memory) throw trouble("full");
-    if (draws) weigh(value, handle => {
-      if (far(handle)) return handle.keep();
-      const late = lateOf(handle);
-      if (late && !late.samples) late.keep();
-      if ("mesh" in handle) for (const column of columnsOf(handle)) if (far(column)) column.keep();
-    });
+  function keep(handle: Handle) {
+    if (far(handle)) return handle.keep();
+    const late = lateOf(handle);
+    if (late && !late.samples) late.keep();
+    if ("mesh" in handle) for (const column of columnsOf(handle)) if (far(column)) column.keep();
+  }
+
+  function hold(value: unknown): number {
+    if (value === null || typeof value !== "object") return typeof value === "string" ? 2 * value.length : 8;
+    const known = held.get(value);
+    if (known) return known;
+    if (lists.isTable(value)) return hold(lists.tableOf(value));
+    if (buffers.has(value)) {
+      keep(value);
+      return bytesOf(value);
+    }
+    let bytes = 32;
+    if (lists.isPacked(value)) {
+      const far = lists.far(value);
+      far.forEach(keep);
+      bytes += lists.sizeOf(value, hold) * (far.length ? 1 : OPENED);
+    } else for (const item of Array.isArray(value) ? value : Object.values(value)) bytes += (Array.isArray(value) ? FROZEN : 16) + (typeof item === "number" ? 0 : hold(item));
+    if (bytes >= HEAVY && Object.isFrozen(value)) held.set(value, bytes);
+    return bytes;
+  }
+
+  function remember(id: string, state: unknown, before: unknown) {
+    const more = hold(state) - hold(before);
+    if (more <= 0) return;
+    if (before && full.has(id)) throw trouble("full");
+    grown += more;
+  }
+
+  function share(memories: () => Iterable<readonly [id: string, memory: unknown]>) {
+    if (grown < shared / 16 && !full.size) return;
+    const sizes = new Map<string, number>();
+    for (const [id, memory] of memories()) sizes.set(id, Math.max(sizes.get(id) ?? 0, hold(memory)));
+    let room = shared, left = sizes.size;
+    grown = 0;
+    full.clear();
+    for (const [id, bytes] of [...sizes].sort(([, a], [, b]) => a - b)) {
+      if (full.size || bytes > room / left--) full.add(id);
+      room -= bytes;
+    }
   }
 
   function land(value: unknown) {
@@ -218,12 +255,12 @@ export default (memory: number) => (api: Surroundings) => {
       else weigh(late.origin ?? null, add);
     }
     for (const { plan, state } of sims) {
-      const ids = carriersOf(plan), { samples, observed, previews, before, delays } = state;
+      const ids = carriersOf(plan), { samples, observed, previews, before, late, next } = state;
       for (const known of new Set([samples, observed, previews, before])) if (known) for (const id of ids) {
         const sample = known.get(id);
         if (sample) handlesOf(sample).forEach(add);
       }
-      if (ids.length && delays.size) delays.each(value => weigh(value, add));
+      for (const past of [late, next]) for (const value of past.values()) weigh(value ?? null, add);
     }
     weigh(extra, add);
     return alive;
@@ -565,7 +602,7 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: (quietly?: boolean) => patience === "tick" && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get maker() { return watch.node?.id; }, drawn, wall }), patient(kind: Order) { patience = kind; }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: (quietly?: boolean) => patience === "tick" && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get maker() { return watch.node?.id; }, drawn, wall }), patient(kind: Order) { patience = kind; }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       rows.delete(id);
       wishes.delete(id);

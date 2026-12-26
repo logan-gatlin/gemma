@@ -1,6 +1,7 @@
 use crate::{
     editor,
-    saving::{self, Failure, FilmFormat, Recorder, Taken, filmed, folder},
+    keeping::Taken,
+    saving::{self, Failure, FilmFormat, Recorder, filmed, folder},
 };
 use gemma::{
     CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
@@ -20,7 +21,6 @@ use std::{
     str::FromStr,
     time::Duration,
 };
-use tempfile::TempDir;
 
 const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start N] [--frames N] [--fps N] [--size WxH] [--set NODE.KEY=JSON] [--force]";
 const FRAME: &str = "\n    at ";
@@ -290,10 +290,9 @@ impl Export {
         {
             return Err(taken(file).into());
         }
-        let folder = folder(&self.file)?;
-        let stage = film.then(|| editor::stage(folder)).transpose()?;
+        folder(&self.file)?;
         self.graph = self.needed(project, engine, film)?;
-        let made = self.make(engine, stop, stage.as_ref(), tell);
+        let made = self.make(engine, stop, film, tell);
         let (file, sound, warned) = made.map_err(|error| self.blame(engine, error))?;
         let warnings = warned.iter().filter_map(|(id, said)| {
             let mut warning = self.said_by(engine, id, said)?;
@@ -358,28 +357,35 @@ impl Export {
         &self,
         engine: &mut Engine,
         stop: &Interrupt,
-        stage: Option<&TempDir>,
+        film: bool,
         tell: Option<Tell>,
     ) -> Result<Shot, Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
-        plan.export_only(&self.from, stage.is_some(), &self.shown)?;
+        plan.export_only(&self.from, film, &self.shown)?;
         let start = self.time(self.frames.start);
-        let film = FilmFormat {
-            fps: self.fps,
-            size: self.size,
-            rate: FILM,
-            live: false,
+        let recorder = || {
+            let film = FilmFormat {
+                fps: self.fps,
+                size: self.size,
+                rate: FILM,
+                live: false,
+            };
+            let reel = editor::blank(folder(&self.file)?)?.keep()?;
+            Ok::<_, Failure>(Recorder::new(film, stop, reel, start)?)
         };
-        let recorder = stage.map(|stage| Recorder::new(film, stop, stage.path(), start));
-        let (mut recorder, mut done) = (recorder.transpose()?, 0);
+        let (mut recorder, mut done) = (film.then(recorder).transpose()?, 0);
         let error = match self.shoot(&mut plan, recorder.as_mut(), tell, &mut done) {
             Ok(made) => return Ok(made),
             Err(error) => error,
         };
+        let nothing = done == 0 || stop.ended();
         let kept = match recorder {
-            _ if done == 0 || stop.ended() => None,
+            Some(recorder) if nothing => {
+                recorder.discard();
+                None
+            }
             Some(recorder) => recorder.rescue(&self.file),
-            None => Some("The pictures up to there are saved.".into()),
+            None => (!nothing).then(|| "The pictures up to there are saved.".into()),
         };
         Err(match kept {
             Some(kept) => with(error, &kept),
@@ -507,7 +513,7 @@ mod tests {
     use serde_json::json;
     use std::{fs, io::Read as _, net::TcpListener, thread};
 
-    fn job(nodes: &[(&str, &str)]) -> (TempDir, Export) {
+    fn job(nodes: &[(&str, &str)]) -> (tempfile::TempDir, Export) {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("nodes")).unwrap();
         for (kind, source) in nodes {

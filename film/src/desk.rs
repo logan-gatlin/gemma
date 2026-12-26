@@ -3,14 +3,10 @@ use gemma_shared::{Watched, calm, system, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
     fs::File,
     io::{self, Write as _},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        mpsc::{self, Receiver, RecvTimeoutError, Sender},
-    },
+    sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
 };
@@ -24,7 +20,6 @@ const CHECK: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize)]
 struct Letter {
-    film: u32,
     #[serde(flatten)]
     order: Order,
 }
@@ -44,20 +39,13 @@ struct Wish {
     free: Vec<usize>,
 }
 
-struct Line {
-    film: u32,
-}
-
-impl Line {
-    fn say(&self, mut news: Value) {
-        news["film"] = self.film.into();
-        let _ = writeln!(io::stdout(), "{news}");
-    }
+fn say(news: &Value) {
+    let _ = writeln!(io::stdout(), "{news}");
 }
 
 struct Desk {
     reader: Reader,
-    ring: Arc<File>,
+    ring: File,
     held: Vec<Option<(f64, f64)>>,
     wish: Option<(f64, bool)>,
     run: Option<(f64, f64)>,
@@ -66,7 +54,7 @@ struct Desk {
 }
 
 impl Desk {
-    fn open(path: &Path, ring: Arc<File>) -> Result<Self, String> {
+    fn open(path: &Path, ring: File) -> Result<Self, String> {
         film_length::readable(path)?;
         let reader = Reader::open(path)?;
         let slots = (ROOM / reader.size.max(1)).clamp(FEWEST, MOST);
@@ -133,7 +121,7 @@ impl Desk {
         self.run
     }
 
-    fn step(&mut self, line: &Line) -> Result<bool, String> {
+    fn step(&mut self) -> Result<bool, String> {
         let Some((mut from, to)) = self.goal() else {
             return Ok(false);
         };
@@ -160,16 +148,19 @@ impl Desk {
             .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
         self.held[slot] = Some((starts, ends));
         self.shown = Instant::now();
-        line.say(json!({ "slot": slot, "from": starts, "to": ends }));
+        say(&json!({ "slot": slot, "from": starts, "to": ends }));
         Ok(true)
     }
 }
 
-fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
-    let (mut file, mut checked) = (Watched::new(path), Instant::now());
-    let mut desk = match Desk::open(path, ring) {
+fn run(ring: File, orders: &Receiver<Order>) {
+    let Ok(Order::Open(path)) = calm(|| orders.recv()) else {
+        return;
+    };
+    let (mut file, mut checked) = (Watched::new(&path), Instant::now());
+    let mut desk = match Desk::open(&path, ring) {
         Ok(desk) => {
-            line.say(json!({
+            say(&json!({
                 "facts": desk.reader.facts,
                 "size": desk.reader.size,
                 "slots": desk.held.len(),
@@ -177,7 +168,7 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
             Some(desk)
         }
         Err(error) => {
-            line.say(json!({ "error": error }));
+            say(&json!({ "error": error }));
             None
         }
     };
@@ -198,14 +189,14 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
         }
         if checked.elapsed() >= CHECK {
             checked = Instant::now();
-            if file.changed(path) {
-                return line.say(json!({ "changed": true }));
+            if file.changed(&path) {
+                return say(&json!({ "changed": true }));
             }
         }
-        let step = desk.as_mut().map_or(Ok(false), |desk| desk.step(line));
+        let step = desk.as_mut().map_or(Ok(false), Desk::step);
         busy = step == Ok(true);
         if let Err(error) = step {
-            line.say(json!({ "error": error }));
+            say(&json!({ "error": error }));
             desk = None;
         }
     }
@@ -214,29 +205,13 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
 pub fn serve(ring: &Path) {
     system::step_back(5);
     unsafe { ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET) };
-    let ring = Arc::new(gemma_shared::open(ring).expect("a place for the pictures"));
-    let mut films = HashMap::<u32, Sender<Order>>::new();
+    let ring = gemma_shared::open(ring).expect("a place for the pictures");
+    let (tell, orders) = mpsc::channel();
+    thread::spawn(move || work(|| run(ring, &orders)));
     let mut letters = io::stdin().lock();
     while let Some(letter) = gemma_shared::order(&mut letters) {
-        let Ok(Letter { film, order }) = serde_json::from_str(&letter) else {
-            continue;
-        };
-        match order {
-            Order::Open(path) => {
-                let (tell, orders) = mpsc::channel();
-                let line = Line { film };
-                films.insert(film, tell);
-                let ring = ring.clone();
-                thread::spawn(move || work(|| run(&path, ring, &orders, &line)));
-            }
-            Order::Close(()) => {
-                films.remove(&film);
-            }
-            order @ Order::Want(_) => {
-                if let Some(film) = films.get(&film) {
-                    let _ = film.send(order);
-                }
-            }
+        if let Ok(Letter { order }) = serde_json::from_str(&letter) {
+            let _ = tell.send(order);
         }
     }
     std::process::exit(0);

@@ -141,22 +141,6 @@ impl Document {
                 text: format!("{}: {message}", self.title(graph, &to.node)),
                 cards: vec![to.node],
             },
-            GraphError::InstantFeedback(cards) => {
-                let delays = |kind: &str| {
-                    let meta = self.live.metadata(kind);
-                    meta.is_some_and(|meta| meta.delay.is_some())
-                };
-                let mut nodes = graph.nodes.iter();
-                let delay = nodes.find(|node| cards.contains(&node.id) && delays(&node.kind));
-                let text = match delay {
-                    Some(node) => format!(
-                        "In a loop, the time of {} must be above 0 and not come from a cable.",
-                        self.title(graph, &node.id)
-                    ),
-                    None => format!("The loop through {} needs a Delay.", names(&cards)),
-                };
-                Refusal { text, cards }
-            }
             GraphError::FeedbackType(cards) => Refusal {
                 text: format!(
                     "The loop through {} turns its value into another kind on every round.",
@@ -174,8 +158,6 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gemma::Values;
-    use serde_json::json;
 
     fn port(node: &str, port: &str) -> Endpoint {
         Endpoint {
@@ -188,7 +170,6 @@ mod tests {
     async fn refusals_name_cards_and_ports_like_the_canvas() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
-        let (delay, hold) = (doc.add("delay").unwrap(), doc.add("hold").unwrap());
         let mix = "mix-3".to_owned();
         let group = doc.group(&["color-2".into(), mix.clone()], &[]).unwrap();
         let wrong = doc.connect(port(&repeat, "repeated"), port(&group, "Color"));
@@ -196,34 +177,11 @@ mod tests {
         assert_eq!(wrong.text, "Color 1 takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
 
-        doc.connect(port(&hold, "value"), port(&delay, "value"))
-            .unwrap();
-        let wire = |doc: &mut Document| doc.connect(port(&delay, "value"), port(&hold, "value"));
-        doc.set(&delay, Values::from([("delay".into(), json!(0))]))
-            .unwrap();
-        assert_eq!(
-            wire(&mut doc).unwrap_err().text,
-            "In a loop, the time of Delay must be above 0 and not come from a cable."
-        );
-        let own = doc.connect(port(&hold, "value"), port(&hold, "value"));
+        let list = doc.add("list").unwrap();
+        let own = doc.connect(port(&list, "value"), port(&list, "in"));
         assert_eq!(
             own.unwrap_err().text,
-            "The loop through Hold needs a Delay."
+            "The loop through List turns its value into another kind on every round."
         );
-        let set = |doc: &mut Document, time: u32| {
-            doc.set(&delay, Values::from([("delay".into(), json!(time))]))
-                .unwrap();
-        };
-        set(&mut doc, 1);
-        wire(&mut doc).unwrap();
-        let before = (doc.graph.clone(), doc.live.interfaces().clone());
-        set(&mut doc, 0);
-        assert_eq!(
-            doc.misfits(&doc.routes())[&delay]["value"],
-            "In a loop, the time of Delay must be above 0 and not come from a cable."
-        );
-        assert_eq!(doc.graph.connections, before.0.connections);
-        set(&mut doc, 1);
-        assert_eq!((doc.graph, doc.live.interfaces().clone()), before);
     }
 }

@@ -20,6 +20,7 @@ mod io;
 mod items;
 mod limits;
 mod lists;
+mod loops;
 mod matte;
 mod mesh;
 #[cfg(target_os = "linux")]

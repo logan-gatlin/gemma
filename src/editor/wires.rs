@@ -16,19 +16,21 @@ impl WirePath {
         if self.points.len() < 2 {
             return;
         }
-        let spine = self.spine();
-        for coat in look.coats(self.paint_scale) {
-            let mut ink = gpui::rgb(coat.color);
-            ink.a = coat.opacity;
-            let edges = self.edges(&spine, &coat);
-            let edges = edges.map(|edge| edge.into_iter().map(|at| origin + Pos::from(at)));
-            pen.ribbon(edges.map(Iterator::collect), ink);
+        for dash in self.dashes() {
+            let spine = dash.spine();
+            for coat in look.coats(self.paint_scale) {
+                let mut ink = gpui::rgb(coat.color);
+                ink.a = coat.opacity;
+                let edges = dash.edges(&spine, &coat);
+                let edges = edges.map(|edge| edge.into_iter().map(|at| origin + Pos::from(at)));
+                pen.ribbon(edges.map(Iterator::collect), ink);
+            }
         }
     }
 
     fn trail(&self, covers: &[Rc<Self>]) -> Trail {
         let own = self.bounds();
-        let mut hidden = vec![];
+        let mut hidden: Vec<_> = self.gaps().collect();
         let mut over = vec![];
         for cover in covers {
             let (radius, area) = (cover.shade(), cover.area());
@@ -193,13 +195,18 @@ struct Route {
     lane: Option<Lane>,
     lift: f32,
     scale: f32,
+    late: bool,
 }
 
 impl Route {
     fn path(self, scale: f32) -> WirePath {
         let head = cable::Head::straight(self.shoulder * scale);
         let lane = self.lane.map(|lane| lane.scaled(scale));
-        WirePath::to_head(self.from * scale, head, lane, scale).raised(self.lift)
+        let path = WirePath::to_head(self.from * scale, head, lane, scale).raised(self.lift);
+        WirePath {
+            dashed: self.late,
+            ..path
+        }
     }
 }
 
@@ -477,6 +484,7 @@ impl Editor {
             lane: self.wire_lane(&wire.from, &wire.to),
             lift: joint.lift,
             scale: self.camera.scale(),
+            late: wire.late,
         };
         self.canvas.routes().course(&wire.to, route)
     }
@@ -649,6 +657,7 @@ mod tests {
                 lane: None,
                 lift: 0.,
                 scale,
+                late: false,
             };
             routes.course(&to, route)
         };

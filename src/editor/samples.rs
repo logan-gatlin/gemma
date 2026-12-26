@@ -69,10 +69,18 @@ pub const NODES: &[(&str, &str)] = &[
     (
         "delay",
         r#"export default {
-    name: "Delay", delay: "delay",
+    name: "Delay", remembers: true, everyTick: true,
     inputs: { value: any(), delay: input(number(), 0.1) }, outputs: ({ shapes }) => ({ value: shapes.value }),
-    execute: ({ forward }) => ({ value: forward("value") }),
-    display: context => [ui.field(gp.text(JSON.stringify(context.delayCycle(1)))), ui.number("delay", { min: 0 })],
+    execute({ inputs: { value, delay }, previous, changed, tick, ticksFor, saveState, rest }) {
+        const queue = [...previous?.state ?? []];
+        let result = previous?.outputs.value ?? null;
+        if (!previous || changed("value")) queue.push({ value, due: tick + ticksFor(delay) });
+        while (queue[0]?.due <= tick) result = queue.shift().value;
+        saveState(queue);
+        if (!queue.length) rest();
+        return { value: result };
+    },
+    display: () => [ui.number("delay", { min: 0 })],
 };"#,
     ),
     (

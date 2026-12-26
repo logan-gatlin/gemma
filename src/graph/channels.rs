@@ -1,8 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Endpoint, Graph, GraphError, Node, groups::Place};
+use super::{
+    Endpoint, Graph, GraphError, Node,
+    groups::{Feed, Place},
+};
 use crate::Interface;
 
 pub const TRANSMITS: &str = "transmits";
@@ -93,7 +96,8 @@ impl Graph {
         &self,
         places: &HashMap<String, Place<'_>>,
         arriving: &HashMap<&Endpoint, &Endpoint>,
-    ) -> Result<HashMap<Endpoint, Option<Endpoint>>, GraphError> {
+        late: &HashSet<Endpoint>,
+    ) -> Result<HashMap<Endpoint, Feed>, GraphError> {
         let mut sent = HashMap::with_capacity(self.channels.len());
         for channel in &self.channels {
             if channel.id.trim().is_empty() {
@@ -102,9 +106,13 @@ impl Graph {
             let sender = channel.sender.as_ref().and_then(|id| places.get(id));
             let from = match sender {
                 Some(Place::Node(node)) if node.transmits() == Some(&channel.id) => {
-                    arriving.get(&on_air(&node.id)).copied().cloned()
+                    let end = on_air(&node.id);
+                    Feed {
+                        from: arriving.get(&end).copied().cloned(),
+                        late: late.contains(&end),
+                    }
                 }
-                _ => None,
+                _ => Feed::default(),
             };
             if sent.insert(channel.id.as_str(), from).is_some() {
                 return Err(GraphError::DuplicateId(channel.id.clone()));
@@ -119,7 +127,9 @@ impl Graph {
             if arriving.contains_key(&end) {
                 return Err(GraphError::UnknownInput(end));
             }
-            heard.insert(end, sent.get(channel).cloned().flatten());
+            let mut feed = sent.get(channel).cloned().unwrap_or_default();
+            feed.late |= late.contains(&end);
+            heard.insert(end, feed);
         }
         Ok(heard)
     }

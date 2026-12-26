@@ -2,6 +2,7 @@ mod editor;
 mod export;
 mod fonts;
 mod icons;
+mod keeping;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
 mod meter;
@@ -28,7 +29,7 @@ use gpui_component::{
 };
 use gpui_renderer_wgpu::CosmicTextSystem;
 use release::Crash;
-use std::{process::exit, sync::Arc};
+use std::{process::exit, sync::Arc, thread};
 
 enum Shown {
     Tabs,
@@ -73,7 +74,12 @@ impl Shown {
             _ => "Gemma",
         });
         match self {
-            Self::Tabs => cx.new(|cx| Tabs::new(window, cx)).into(),
+            Self::Tabs => {
+                let tabs = cx.new(|cx| Tabs::new(window, cx));
+                let left = cx.background_spawn(async { saver::recover() });
+                tabs.update(cx, |tabs, cx| tabs.note(left, cx));
+                tabs.into()
+            }
             Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
             Self::Act(act) => cx.new(|cx| Front::new(act, window, cx)).into(),
             Self::Told(said) => cx.new(|cx| Told::new(said, window, cx)).into(),
@@ -95,7 +101,6 @@ fn main() {
         None => {
             release::settle_in();
             editor::share();
-            saver::recover();
             Crash::last().map_or(Shown::Tabs, Shown::Crash)
         }
         Some("remove") if gemma_start::shows() => Shown::Farewell,
@@ -109,7 +114,14 @@ fn main() {
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
         Some("play") => match editor::play(words) {
-            Ok(act) => Shown::Act(act),
+            Ok(act) => {
+                thread::spawn(|| {
+                    for note in saver::recover() {
+                        eprintln!("{note}");
+                    }
+                });
+                Shown::Act(act)
+            }
             Err(Ended { code: ended, said }) => {
                 code = ended;
                 Shown::Told(said.unwrap_or_else(|| exit(code)))

@@ -1,6 +1,7 @@
-import { gp, instruments, type Face, type Vector2 } from "@gemma/core";
+import { gp, instruments, now, type Vector2 } from "@gemma/core";
 
-const size = 124, center = size / 2, period = 1.2, flip = 0.3, radius = 1.65, pitch = 4.5;
+export const period = 1.2;
+const size = 124, center = size / 2, flip = 0.3, radius = 1.65, pitch = 4.5;
 const chamber: readonly Vector2[] = [[-26, -37], [26, -37], [26, -26], [23, -20], [2, -2], [-2, -2], [-23, -20], [-26, -26]];
 const rim: readonly Vector2[] = [[-32, -43], [32, -43]], wall: readonly Vector2[] = [[-29, -39], [-29, -25], [-25, -18], [-4, 0]];
 
@@ -17,7 +18,8 @@ const hopper = seats.map(([x, y]): Vector2 => [-x, -y]).sort(lowest(0)).slice(0,
 const landing = [mound[0][1]];
 for (const [i, [, y]] of mound.entries()) landing.push(Math.min(landing[i], y - pitch));
 
-export function hourglass(cycle: ReturnType<Face["delayCycle"]>) {
+export function hourglass(flow: { readonly start: number; readonly end: number } | null) {
+  const cycle = flow && { elapsed: Math.max(0, now() - flow.start), remaining: flow.end - now() };
   const phase = cycle ? (Math.round(cycle.elapsed * 1e6) % (period * 1e6)) / 1e6 : 0;
   const turn = phase < flip ? phase / flip : 0, angle = Math.PI * turn * turn * (3 - 2 * turn);
   const c = Math.cos(angle), s = Math.sin(angle), rotate = ([x, y]: Vector2): Vector2 => [x * c - y * s, x * s + y * c];

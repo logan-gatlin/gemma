@@ -97,7 +97,6 @@ display({ config, ports, outputs, error }) {
 | `preview` | what [`preview`](#preview) made |
 | `item` | which item of a list the face shows |
 | `trace` | the curve that [`recordTrace`](memory.md#recordtrace-input-output) keeps |
-| `delayCycle` | a clock for things that are on their way, see below |
 | `windows` | the monitors of the computer as the list `monitors`, and in `open` the `id` of the one on which the node shows its window, or `null` |
 | `keep`, `open` | for pulling and for things that open, see [Hands](hands.md) |
 
@@ -192,19 +191,3 @@ It gets `inputs`, `outputs`, `config`, `shapes`, `connected`, `names` and `repor
 ```
 
 `preview` is `null` until the function has run for the first time. When it fails, `preview` is `null` too, and `error` has the sentence. The outputs have nothing to do with it and keep their values.
-
-## Things on their way
-
-```bench nodes/courier value=4
-```
-
-### delayCycle(seconds)
-
-Tells a node with [`delay`](memory.md#delay) how far its movement is while a value is on its way.
-
-It gives `null` as long as nothing is on its way. Otherwise it gives `elapsed` and `remaining`, both in seconds.
-
-```js nodes/courier#road
-```
-
-`seconds` is how long one round of the movement takes. Here the dot needs one second for the road. The movement always ends with a whole round, also when the value is already there. So the dot never stops halfway.

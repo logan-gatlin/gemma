@@ -42,14 +42,9 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x, by } }) { appendFileSync('log', x + ' '); return { y: x * by }; }"),
     ("tag", "inputs: { x: number() }, outputs: { name: string(), spot: struct({ at: vector(2), odd: boolean() }) },
         execute: ({ inputs: { x } }) => ({ name: x === 1 ? null : 'n' + x, spot: x === 0 ? null : { at: [x, 0], odd: x === 1 } })"),
-    ("later", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.002) }, outputs: { y: number() },
-        execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("wary", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.001) }, outputs: { y: number() },
-        execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return { y: x }; }"),
-    ("bulky", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.01) }, outputs: { y: string() },
-        execute: ({ inputs: { x } }) => ({ y: String(x).repeat(3e7) })"),
+    ("later", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
+        execute({ inputs: { x }, previous, saveState }) { const [next, y] = previous?.state ?? [null, null]; saveState([x, next]); return { y }; }"),
     ("say", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("first", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x?.[0] ?? null })"),
     ("keep", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: { y: string() },
         execute({ inputs: { x }, previous, saveState }) {
             const past = [...(previous?.state ?? []), x], seen = globalThis.seen ??= [];
@@ -763,97 +758,6 @@ fn only_the_items_that_changed_run_again() {
 }
 
 #[test]
-fn every_item_waits_its_own_delay() {
-    let mut lab = Lab::new(
-        json!({"in": ["numbers", [1, 2], [3, 2], [3, 9]], "wait": ["numbers", [0.001, 0.003]], "later": "later"}),
-        &["in.out > later.x", "wait.out > later.wait"],
-    );
-    assert_eq!(
-        lab.ticks(6, "later", "y"),
-        [
-            json!([null, null]),
-            json!([1, null]),
-            json!([3, null]),
-            json!([3, 2]),
-            json!([3, 2]),
-            json!([3, 9])
-        ]
-    );
-    let mut lab = Lab::new(
-        json!({"in": ["numbers", [1, 10], [2, 20]], "wait": ["numbers", [0.004, 0.001], [0.001, 0]], "later": "later"}),
-        &["in.out > later.x", "wait.out > later.wait"],
-    );
-    let last = json!([2, 20]);
-    assert_eq!(
-        lab.ticks(6, "later", "y"),
-        [
-            json!([null, null]),
-            json!([null, 20]),
-            last.clone(),
-            last.clone(),
-            last.clone(),
-            last
-        ]
-    );
-}
-
-#[test]
-fn a_node_with_a_delay_that_fails_goes_on_with_what_is_under_way() {
-    for list in [false, true] {
-        let of = |n: Value| if list { json!([n]) } else { n };
-        let shape = |kind: &str| {
-            if list {
-                format!("{kind}s")
-            } else {
-                kind.to_owned()
-            }
-        };
-        let mut lab = Lab::new(
-            json!({"in": [shape("number"), of(json!(1)), of(json!(-1)), of(json!(-1)), of(json!(3))], "wary": "wary"}),
-            &["in.out > wary.x"],
-        );
-        let mut seen = vec![];
-        for _ in 0..5 {
-            seen.push((lab.step().see("wary", "y"), lab.error("wary").is_some()));
-        }
-        let expected = [
-            (Value::Null, false),
-            (json!(1), true),
-            (json!(1), true),
-            (json!(1), false),
-            (json!(3), false),
-        ];
-        assert_eq!(seen, expected.map(|(value, failed)| (of(value), failed)));
-    }
-}
-
-#[test]
-fn a_delay_without_room_says_so_and_still_ends_on_the_last_value() {
-    for list in [false, true] {
-        let of = |n: Value| if list { json!([n]) } else { n };
-        let kind = if list { "numbers" } else { "number" };
-        let mut lab = Lab::new(
-            json!({"in": [kind, of(json!(1)), of(json!(2)), of(json!(3)), of(json!(4))], "bulky": "bulky", "first": "first"}),
-            &["in.out > bulky.x", "bulky.y > first.x"],
-        );
-        let mut seen = vec![];
-        for tick in 0..520 {
-            lab.step();
-            if [2, 3, 12, 519].contains(&tick) {
-                seen.push((lab.see("first", "y"), lab.error("bulky").is_some()));
-            }
-        }
-        let expected = [
-            (Value::Null, false),
-            (Value::Null, true),
-            (json!("3"), true),
-            (json!("4"), false),
-        ];
-        assert_eq!(seen, expected.map(|(value, failed)| (of(value), failed)));
-    }
-}
-
-#[test]
 fn a_saved_state_is_copied_once_and_can_not_be_changed() {
     for (kind, list) in [
         ("numbers", json!([1, 2])),
@@ -869,21 +773,6 @@ fn a_saved_state_is_copied_once_and_can_not_be_changed() {
         let n = list.as_array().unwrap().len();
         assert_eq!(seen[3], format!("[{n},{n},{n},{n}]{n}"));
     }
-}
-
-#[test]
-fn a_loop_keeps_every_item_apart() {
-    let mut lab = Lab::new(
-        json!({"in": ["numbers", [1, 10]], "plus": "plus", "back": ["later", {"wait": 0.001}]}),
-        &["in.out > plus.b", "plus.y > back.x", "back.y > plus.a"],
-    );
-    let shape = json!({"items": "number", "length": "*"});
-    assert_eq!(lab.shape("plus", "y"), shape);
-    assert_eq!(lab.shape("back", "y"), shape);
-    assert_eq!(
-        lab.ticks(3, "plus", "y"),
-        [json!([1, 10]), json!([2, 20]), json!([3, 30])]
-    );
 }
 
 #[test]

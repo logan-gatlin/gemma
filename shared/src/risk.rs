@@ -1,27 +1,20 @@
 use std::{
-    fs,
+    fs::File,
     io::{Result, Seek, SeekFrom, Write},
     sync::{
         Mutex,
-        atomic::{AtomicIsize, AtomicU32, AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicIsize, AtomicUsize, Ordering::SeqCst},
     },
 };
 
 const GULP: usize = 1 << 16;
 static WORKERS: AtomicIsize = AtomicIsize::new(0);
 static STIRS: AtomicUsize = AtomicUsize::new(0);
-static CHILD: AtomicU32 = AtomicU32::new(0);
-static KNOWN: Mutex<(usize, Option<u64>)> = Mutex::new((0, None));
+static GROWS: Mutex<Option<File>> = Mutex::new(None);
+static KNOWN: Mutex<(usize, u64)> = Mutex::new((0, 0));
 
-fn worked(process: u32) -> Option<u64> {
-    let stat = fs::read_to_string(format!("/proc/{process}/stat")).ok()?;
-    let mut times = stat.rsplit_once(") ")?.1.split(' ').skip(11);
-    let mut time = || times.next()?.parse::<u64>().ok();
-    Some(time()? + time()?)
-}
-
-pub fn lean_on(child: u32) {
-    CHILD.store(child, SeqCst);
+pub fn watch(file: File) {
+    *GROWS.lock().unwrap() = Some(file);
 }
 
 pub fn stir() {
@@ -46,11 +39,11 @@ pub fn calm<T>(act: impl FnOnce() -> T) -> T {
 }
 
 pub(crate) fn moves_on() -> bool {
-    let child = CHILD.load(SeqCst);
-    let unseen = child != 0 && !cfg!(target_os = "linux");
-    let now = (STIRS.load(SeqCst), worked(child));
+    let grows = GROWS.lock().unwrap();
+    let size = grows.as_ref().and_then(|file| file.metadata().ok());
+    let now = (STIRS.load(SeqCst), size.map_or(0, |file| file.len()));
     let known = std::mem::replace(&mut *KNOWN.lock().unwrap(), now);
-    unseen || now != known || WORKERS.load(SeqCst) <= 0
+    now != known || WORKERS.load(SeqCst) <= 0
 }
 
 pub struct Wary<W>(pub W);

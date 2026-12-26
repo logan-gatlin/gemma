@@ -380,53 +380,28 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
 }
 
 #[tokio::test]
-async fn a_mesh_of_another_mesh_never_has_to_catch_up_and_takes_up_room_in_a_delay() {
+async fn a_mesh_of_another_mesh_never_has_to_catch_up() {
     let step = "globalThis.built = 0;
         export default {
-            config: { vertices: 1 },
             inputs: { mesh: mesh({ x: number() }) }, outputs: { mesh: mesh({ x: number() }), built: number() },
-            execute({ inputs: { mesh }, config: { vertices } }) {
-                const tick = performance.now();
-                const columns = () => { built++; return { x: mesh ? readBuffer(mesh, 'x').map(x => x + 1) : Array(vertices).fill(tick) }; };
-                return { built, mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, mesh?.vertices ?? vertices) };
+            execute({ inputs: { mesh } }) {
+                const columns = () => { built++; return { x: mesh ? readBuffer(mesh, 'x').map(x => x + 1) : [0] }; };
+                return { built, mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, columns, 1) };
             },
         }";
-    let wait = "export default {
-        delay: 'wait', inputs: { value: any(), wait: input(number(), 0.001) },
-        outputs: ({ shapes }) => ({ value: shapes.value }), execute: ({ forward }) => ({ value: forward('value') }),
-    }";
     let mut engine = Engine::new().unwrap();
     engine.register("step", step).await.unwrap();
-    engine.register("wait", wait).await.unwrap();
-    let graph = |vertices: u32, wait: f64, path: &[&str]| -> Graph {
-        let port = |id: &str| if id == "wait" { "value" } else { "mesh" };
-        let end = |id: &str| json!({"node": id, "port": port(id)});
-        let wire = |ids: &[&str]| json!({"from": end(ids[0]), "to": end(ids[1])});
-        let wires: Vec<_> = path.windows(2).map(wire).collect();
-        serde_json::from_value(json!({"simulation_hz":1000,"nodes":[
-            {"id":"a","kind":"step","config":{"vertices":vertices}}, {"id":"b","kind":"step"},
-            {"id":"wait","kind":"wait","config":{"wait":wait}}
-        ],"connections":wires}))
-        .unwrap()
-    };
+    let graph = serde_json::from_value(
+        json!({"simulation_hz":1000,"nodes":[{"id":"a","kind":"step"}],
+        "connections":[{"from":{"node":"a","port":"mesh"},"to":{"node":"a","port":"mesh"}}]}),
+    );
     let end = Duration::from_secs(10);
-    let mut live = engine.live(&graph(1, 0.001, &["a", "wait", "a"])).unwrap();
+    let mut live = engine.live(&graph.unwrap()).unwrap();
     assert!(live.advance_to(end, usize::MAX).unwrap().reached);
     live.refresh_at(&["a".into()], end).unwrap();
     assert_eq!(live.results()["a"]["built"], 10_000);
     let last = live.read_buffer("a", "mesh", Some("x")).unwrap();
     assert_eq!(last, MediaBuffer::F32(vec![10_000.]));
-
-    let mut fill = |path: &[&str]| {
-        live.update(&graph(1_000_000, 0.9, path)).unwrap();
-        live.reset().unwrap();
-        let end = Duration::from_secs(1);
-        assert!(live.advance_to(end, usize::MAX).unwrap().reached);
-        live.refresh_at(&["wait".into()], end).unwrap();
-        live.errors().contains_key("wait")
-    };
-    assert!(fill(&["a", "b", "wait"]));
-    assert!(!fill(&["a", "wait"]));
 }
 
 #[tokio::test]

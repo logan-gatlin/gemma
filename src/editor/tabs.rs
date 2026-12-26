@@ -359,9 +359,7 @@ impl Tabs {
         }
         let runs = !editor.read(cx).at_home() && !editor.read(cx).starting();
         if runs && let Some(trouble) = release::arrived() {
-            self.offer.update(cx, |_, cx| {
-                Offer::note(async { trouble.await.into_iter().collect() }, cx);
-            });
+            self.note(async { trouble.await.into_iter().collect() }, cx);
         }
         if self.wants(cx) {
             let ready = async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {

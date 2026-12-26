@@ -8,6 +8,7 @@ use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
 mod channels;
 mod groups;
+mod loops;
 mod misfits;
 mod spread;
 
@@ -125,6 +126,8 @@ pub struct Connection {
     pub to: Endpoint,
     #[serde(default, skip_serializing_if = "Lost::is_empty")]
     pub lost: Lost,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +151,7 @@ impl Connection {
             from,
             to,
             lost: Lost::default(),
+            late: false,
         }
     }
 }
@@ -173,8 +177,6 @@ fn some(cards: &[String]) -> String {
 pub enum GraphError {
     #[error("Simulation rate must be between 1 and {MAX_SIMULATION_HZ} Hz, got {0}.")]
     SimulationRate(u32),
-    #[error("Feedback needs a positive Delay with a fixed duration in every loop. Check {}.", some(.0))]
-    InstantFeedback(Vec<String>),
     #[error("node ID cannot be empty")]
     EmptyId,
     #[error("duplicate node ID {0:?}")]
@@ -212,6 +214,8 @@ pub enum GraphError {
 pub(crate) struct Step<'a> {
     pub node: &'a Node,
     pub sources: BTreeMap<String, Endpoint>,
+    pub late: BTreeSet<String>,
+    pub held: BTreeSet<String>,
     pub open: BTreeSet<String>,
     pub doors: BTreeSet<String>,
     pub misfits: Misfits,
@@ -235,6 +239,8 @@ impl<'a> Step<'a> {
         Self {
             node,
             sources: BTreeMap::new(),
+            late: BTreeSet::new(),
+            held: BTreeSet::new(),
             open: BTreeSet::new(),
             doors: BTreeSet::new(),
             misfits: Misfits::new(),
@@ -336,6 +342,7 @@ impl Graph {
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
         let inlets: BTreeSet<_> = self.groups.iter().map(NodeGroup::inlet).collect();
+        let mut held = Vec::new();
         for (from, to) in cables.chain(routes.heard().map(|end| (end, end))) {
             let Some(&target) = index.get(to.node.as_str()) else {
                 continue;
@@ -347,11 +354,20 @@ impl Graph {
             match routes.source(from) {
                 Some(source) => {
                     target.sources.insert(to.port.clone(), source.clone());
+                    if routes.late(from, to) {
+                        target.late.insert(to.port.clone());
+                        held.push(source);
+                    }
                 }
                 None => {
                     target.open.insert(to.port.clone());
                 }
             }
+        }
+
+        for source in held {
+            let step = &mut steps[index[source.node.as_str()]];
+            step.held.insert(source.port.clone());
         }
 
         let mut incoming = vec![vec![]; steps.len()];
@@ -404,24 +420,20 @@ impl Graph {
     }
 }
 
-pub(crate) fn finite_feedback(outputs: &Ports) -> bool {
-    fn fits(shape: &Shape, depth: usize, left: &mut usize) -> bool {
-        if depth == 0 || *left == 0 {
-            return false;
-        }
-        *left -= 1;
-        let visit = |item: &Shape| fits(item, depth - 1, left);
-        match shape {
-            Shape::Array { items, .. } | Shape::Optional { optional: items } => {
-                fits(items, depth - 1, left)
-            }
-            Shape::Record { fields, .. } | Shape::Mesh { mesh: fields } => {
-                fields.values().all(visit)
-            }
-            Shape::Tuple { tuple } | Shape::Union { union: tuple } => tuple.iter().all(visit),
-            _ => true,
-        }
+pub(crate) fn extent(outputs: &Ports) -> (usize, usize) {
+    fn within<'a>(parts: impl Iterator<Item = &'a Shape>) -> (usize, usize) {
+        parts.map(size).fold((0, 0), |(count, depth), part| {
+            (count + part.0, depth.max(part.1))
+        })
     }
-    let mut budget = 4096;
-    outputs.values().all(|shape| fits(shape, 32, &mut budget))
+    fn size(shape: &Shape) -> (usize, usize) {
+        let (count, depth) = match shape {
+            Shape::Array { items, .. } | Shape::Optional { optional: items } => size(items),
+            Shape::Record { fields, .. } | Shape::Mesh { mesh: fields } => within(fields.values()),
+            Shape::Tuple { tuple } | Shape::Union { union: tuple } => within(tuple.iter()),
+            _ => (0, 0),
+        };
+        (count + 1, depth + 1)
+    }
+    within(outputs.values())
 }

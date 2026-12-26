@@ -14,11 +14,6 @@ const CUT: &str = "
             input mask: texture;
             fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, inputs),
     };";
-const WAIT: &str = "export default {
-    delay: 'delay', inputs: { value: texture(), delay: input(number(), 0.001) }, outputs: { value: texture() },
-    execute: ({ forward }) => ({ value: forward('value') }),
-};";
-
 const INK: &str = r#"globalThis.painted = 0;
 export default {
     inputs: { width: input(number(), 1), height: input(number(), 1) },
@@ -70,7 +65,6 @@ async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
     for (kind, source) in [
         ("composite", library_node("composite")),
         ("cut", CUT.replace("ROOT", env!("CARGO_MANIFEST_DIR"))),
-        ("wait", WAIT.into()),
         ("ink", INK.into()),
         ("tally", TALLY.into()),
         ("size", SIZE.into()),
@@ -131,25 +125,16 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     }
 }
 
-const TRAIL: [&str; 3] = [
-    "tally.image over.foreground",
-    "wait.value over.background",
-    "over.image wait.value",
-];
-
-fn trail(fails: i64) -> Value {
-    json!([
-        {"id":"tally","kind":"tally","config":{"fails":fails}},
-        {"id":"over","kind":"composite","config":{"mode":"Add"}}, {"id":"wait","kind":"wait"}
-    ])
-}
-
 #[tokio::test]
 async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over() {
     if !graphics() {
         return;
     }
-    let mut live = run(trail(3), &TRAIL).await;
+    let nodes = json!([
+        {"id":"tally","kind":"tally","config":{"fails":3}}, {"id":"over","kind":"composite","config":{"mode":"Add"}}
+    ]);
+    let wires = ["tally.image over.foreground", "over.image over.background"];
+    let mut live = run(nodes, &wires).await;
     for tick in 0..=9 {
         play(&mut live, tick, &["over"]);
         if tick == 3 {
@@ -160,34 +145,5 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
         assert!(live.errors().is_empty(), "{tick}: {:?}", live.errors());
         let ticks = if tick < 3 { tick + 1 } else { tick - 3 };
         assert_eq!(read(&mut live, "over", "image")[0][3], ticks as u8);
-    }
-}
-
-#[tokio::test]
-async fn a_delay_passes_on_the_picture_of_an_earlier_tick_and_draws_no_other() {
-    if !graphics() {
-        return;
-    }
-    let graph = |side: u32, delay: f64| {
-        json!([
-            {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":side,"height":side}},
-            {"id":"over","kind":"composite"}, {"id":"wait","kind":"wait","config":{"delay":delay}}
-        ])
-    };
-    let wires = [
-        "front.image over.foreground",
-        "back.image over.background",
-        "over.image wait.value",
-    ];
-    let mut live = run(graph(2, 0.003), &wires).await;
-    play(&mut live, 100, &["wait", "front"]);
-    assert_eq!(live.results()["front"]["painted"], 0);
-    assert!(read(&mut live, "wait", "value").iter().all(|p| p[1] == 97));
-
-    let sheet = [wires[0], wires[1], "back.image wait.value"];
-    for wires in [&wires, &sheet] {
-        let mut live = run(graph(2896, 1.), wires).await;
-        play(&mut live, 900, &["front"]);
-        assert_eq!(live.results()["front"]["painted"], 0);
     }
 }

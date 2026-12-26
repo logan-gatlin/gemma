@@ -164,22 +164,6 @@ In a film every node begins with an empty memory.
 
 When a node works through a [list](lists.md#items-that-remember), every item has a memory of its own.
 
-## Give the result later
-
-### delay
-
-The name of an input with seconds. Every new result waits that long before it is on the outputs.
-
-```bench nodes/later value=4
-```
-
-```js nodes/later
-```
-
-`execute` runs at once, and what it gives back waits for its time. Every change arrives, and the time between two changes stays the same. Until the first one arrives, the outputs give nothing.
-
-The input has to take a number. A node with a `delay` can close a [loop](ports.md#loops), as long as its time is above 0 and does not come from a cable.
-
 ## Go forward and backward
 
 A node that remembers can only go on from its last tick. A cable at Progress of the node Rigid Bodies wants any moment at once, and the one before it next. So this node works the whole fall out first, keeps it, and then only looks up where everything is.

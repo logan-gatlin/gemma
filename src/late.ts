@@ -64,7 +64,7 @@ export default (api: Surroundings) => {
       }
       if (this.#outlives) {
         this.#kept = this.#outlives();
-        hold(this.#kept, true);
+        hold(this.#kept);
         this.#maker = null;
       }
       if (this.layered) this.read();

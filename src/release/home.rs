@@ -5,7 +5,10 @@ use super::{
     full,
     needs::{Note, because, missing},
 };
-use crate::editor::{plain, stage, unshare};
+use crate::{
+    editor::{plain, stage, unshare},
+    keeping::recordings,
+};
 use gemma::SHIPPED;
 use gemma_shared::Real as _;
 use gemma_shared::system;
@@ -192,6 +195,7 @@ impl Home {
         self.forgive()?;
         fs::remove_file(self.0.join(LOCK))?;
         drop(lock);
+        let _ = recordings().and_then(fs::remove_dir);
         let _ = fs::remove_dir(&self.0);
         Ok(Removal::Done)
     }

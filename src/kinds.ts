@@ -3,7 +3,7 @@ import type { Config, Def, Fail, Group, Labels, Registering, Rule, Shared, Value
 
 interface Port { readonly value?: unknown; readonly held?: boolean; readonly many?: boolean; readonly min?: number; readonly stays?: boolean }
 interface Ports<K> { readonly ports: Table<Port & { readonly kind: K }>; readonly roles: Table<Role>; readonly words: Table<string> }
-interface Written extends Partial<Pick<Def, "execute" | "connect" | "inFilm" | "remembers" | "everyTick" | "delay" | "speaker" | "drives" | "saves" | "when" | "heavy" | "restart" | "view" | "preview" | "lasts" | "ahead" | "settingsFor" | "window" | "camera" | "actions">> {
+interface Written extends Partial<Pick<Def, "execute" | "connect" | "inFilm" | "remembers" | "everyTick" | "speaker" | "drives" | "saves" | "when" | "heavy" | "restart" | "view" | "preview" | "lasts" | "ahead" | "settingsFor" | "window" | "camera" | "actions">> {
   readonly name?: string; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string; readonly accent?: string; readonly channel?: string; readonly instead?: Table<readonly string[]>;
   readonly config?: Config; readonly inputs?: Config | Def["inputs"]; readonly outputs?: Config | Def["outputs"]; readonly labels?: Partial<Labels> | Def["labels"]; readonly validate?: Table<Shape | string | Rule["asks"]>;
   readonly display?: readonly unknown[] | NonNullable<Def["display"]>; downloads?(): readonly { readonly file: string; readonly size: number }[];
@@ -89,7 +89,7 @@ export default (api: Shared & Values) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "ahead", "instead", "view", "preview", "window", "camera", "types",
+    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "ahead", "instead", "view", "preview", "window", "camera", "types",
   ];
 
   function checkKey(key: string) {
@@ -210,7 +210,6 @@ export default (api: Shared & Values) => {
       display: layout,
       remembers = false,
       everyTick = false,
-      delay,
       labels = {} as Partial<Labels>,
       speaker = false,
       drives = false,
@@ -255,22 +254,18 @@ export default (api: Shared & Values) => {
       fail("settingsFor", "expected a function that gives the settings for a value, such as ({ value }) => ({ size: value })");
     if (connect !== undefined) {
       if (typeof connect !== "function") fail("connect", "expected a function");
-      if (remembers || everyTick || delay !== undefined) fail("connect", "a live connection goes without remembers, everyTick and delay. Keep what you need in a variable inside connect");
+      if (remembers || everyTick) fail("connect", "a live connection goes without remembers and everyTick. Keep what you need in a variable inside connect");
     }
     if (inFilm !== undefined && (typeof inFilm !== "function" && inFilm !== true || !connect || !Object.hasOwn(definition, "execute")))
       fail("inFilm", "expected true or a function, on a node with connect and execute");
     const background = isAsync(execute);
     if (background) for (const flag in barred) if ((definition as Table<unknown>)[flag]) fail(flag, barred[flag]);
     if (connect !== undefined && background) fail("connect", "a node with a live connection can't run in the background");
-    if (delay !== undefined && (typeof delay !== "string" || !delay))
-      fail("delay", "expected the name of an input with seconds");
-    if (delay !== undefined && background)
-      fail("delay", "an async execute has no fixed delay. Connect a Delay node to an output instead");
     if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
     if (restart.length && !background) fail("restart", "only an async execute can be stopped");
     if (heavy !== undefined) {
       if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || remembers || everyTick || connect !== undefined || delay !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
+      if (background || remembers || everyTick || connect !== undefined || speaker || drives || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
     }
     const uses = mapRecord(when, "when", (rule, path) => {
       if (typeof rule !== "function") fail(path, "expected a function that says whether it is in use, such as ({ config }) => config.shape === \"Line\"");
@@ -311,7 +306,7 @@ export default (api: Shared & Values) => {
     definitions.set(kind, {
       view, hidden, look: sees(seen), sees, preview,
       title: definition.name?.trim() ?? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1],
-      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, settingsFor, accent, delay, speaker, drives, saves, window, camera, lasts, ahead, open: typeof inputSpec === "function", when: uses,
+      config, inputs, outputs, execute, connect, inFilm, answers: connect !== undefined && Object.hasOwn(definition, "execute"), validate, rules, slow: Object.entries(rules).filter(([, { waits }]) => waits), display, actions, settingsFor, accent, speaker, drives, saves, window, camera, lasts, ahead, open: typeof inputSpec === "function", when: uses,
       labels: labelsOf(labels),
       background, heavy, restart, request, everyTick, remembers,
     });
@@ -327,7 +322,6 @@ export default (api: Shared & Values) => {
       instead,
       camera: camera !== undefined,
       downloads: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
-      delay,
       config: saved,
       choices: choicesOf([...locals, ...Object.entries(rules).map(([key, { kind }]) => [key, kind] as const)], view),
       view,
@@ -510,8 +504,6 @@ export default (api: Shared & Values) => {
     }
     const config = Object.keys(settings).length ? shut({ ...fixed, ...settings }, def.hidden) : fixed;
     const idle = outOfUse(def, declared, config, names);
-    if (def.delay !== undefined && ports[def.delay] !== "number")
-      fail("delay", "expected a numeric duration input");
     const owners = Object.fromEntries(Object.entries(groups).flatMap(([key, { members }]) => members.map(name => [name, key])));
     const unused = [...idle, ...Object.keys(ports).filter(key => idle.includes(owners[key]))];
     const { title, inputs: printed } = def.labels({ config, connected: names });

@@ -106,7 +106,7 @@ The same happens when a port vanishes. The node keeps the cable and says "has no
 
 ## Loops
 
-A cable can lead back to a node that comes earlier. Then the value of a node depends on itself, and there is no first node to begin with. Somewhere in the loop a value has to wait for a later tick. The node Delay does that.
+A cable can lead back to a node that comes earlier. Then the value of a node depends on itself. The cable that closes the loop is dashed. It brings what its output held one tick ago, and nothing in the first tick.
 
 ```graph
 hold: nodes/standby standby=1
@@ -117,6 +117,4 @@ double.result -> wait.value
 wait.value -> hold.value
 ```
 
-Here a number is doubled, waits for a second, and is doubled again. A loop without a delay is refused: "The loop through Double and Standby needs a Delay." The time of the delay has to be above 0, and it must not come from a cable.
-
-Your own node can wait like this too, with the field [`delay`](memory.md#delay).
+Here a number is doubled, waits for a second, and is doubled again. Without the Delay it would be doubled on every tick.

@@ -1,6 +1,6 @@
 import type { Kind, Mesh, Picture, Size, Sound, Table } from "../libraries/core/index.ts";
 import type { Options } from "./simulation.ts";
-import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Order, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Shown, Sight, Simulation, Source, Span, State, Step, Wants } from "./types.ts";
+import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Order, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Shown, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
 
 interface Module { readonly default: Parameters<Kinds["register"]>[1] }
 type Compiled = NonNullable<Shared["graph"]["compiled"]>;
@@ -134,11 +134,13 @@ export default (given: Given) => {
 
   const crowded = (count: number, bytes: number) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = make.simulation({
-    evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { watch.moment = clock; }, tidy, crowded,
+    evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { watch.moment = clock; }, tidy,
   });
   function tidy(sim: Pick<Simulation, "plan">, state: State) {
-    pictures.tidy([{ plan: sim.plan, state }, ...[graph.live, graph.compiled].filter(sim => !!sim)],
-      [...grabbedStarts(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
+    const sims = [{ plan: sim.plan, state }, ...[graph.live, graph.compiled].filter(sim => !!sim)];
+    pictures.tidy(sims, [...grabbedStarts(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
+    pictures.share(() => sims.flatMap(({ plan, state: { samples } }) => plan.values().filter(({ def }) => def.remembers)
+      .map(({ id, spread }) => [id, items.memoryOf(samples.get(id)?.previous?.state ?? null, spread.length)] as const).toArray()));
   }
 
   function compile(order: readonly string[], entries: readonly Entry[], hz: number) {
@@ -188,7 +190,7 @@ export default (given: Given) => {
       for (const id of behind) for (const [, from] of plan.get(id)?.wires ?? []) behind.add(from.node);
       const moves = [...behind].find(id => {
         const step = plan.get(id);
-        return step && (step.def.connect || step.def.everyTick || step.def.remembers || step.media.timed || seenOf(id).timed);
+        return step && (step.held.length || step.def.connect || step.def.everyTick || step.def.remembers || step.media.timed || seenOf(id).timed);
       });
       return [id, seenOf(id).recorded ? moves ?? null : id];
     }).toArray();
@@ -399,28 +401,25 @@ export default (given: Given) => {
   const works = (step: Step | undefined, sample: Seen | undefined) => background.busy(step, sample) || !!sample?.passing?.late && !sample.error;
 
   function seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined {
-    if (!sample || !step?.spread.length)
-      return step?.def.delay === undefined || !sample ? sample : { ...sample, delayWindow: (sample.previous?.state as { readonly window?: Span } | null | undefined)?.window };
+    if (!sample || !step?.spread.length) return sample;
     return { ...sample, busy: works(step, sample),
       ...items.shown(step, sample.inputs ?? {}, sample.value, sample.previous, wants) } as Seen;
   }
 
   function refresh(requested: readonly string[], time: number | null) {
     const visible = new Set(requested);
-    const { state, progress, groups } = graph.live.advance(time, { requested: [...requested, ...pages.ids()], observe: time != null });
+    const { state, progress, steps } = graph.live.advance(time, { requested: [...requested, ...pages.ids()], observe: time != null });
     const samples = state.observed ?? state.samples;
     const errors = Object.create(null), updates = Object.create(null), next = new Map();
-    for (const group of groups) {
-      for (const { id } of group) {
-        const sample = samples.get(id);
-        if (!sample) continue;
-        const error = sample.error ?? faultOf(id);
-        if (error) errors[id] = error;
-        const value = expose(id, sample.value);
-        if (!visible.has(id)) continue;
-        if (published.get(id) !== value) updates[id] = lists.bare(value);
-        next.set(id, value);
-      }
+    for (const { id } of steps) {
+      const sample = samples.get(id);
+      if (!sample) continue;
+      const error = sample.error ?? faultOf(id);
+      if (error) errors[id] = error;
+      const value = expose(id, sample.value);
+      if (!visible.has(id)) continue;
+      if (published.get(id) !== value) updates[id] = lists.bare(value);
+      next.set(id, value);
     }
     const removed = Array.from(published.keys()).filter((id) => !next.has(id));
     const response = JSON.stringify({ updates, removed, errors, animate: progress.next != null });
@@ -581,7 +580,7 @@ export default (given: Given) => {
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
         film.reset();
         keep();
-        savers.move(arg);
+        savers.move(arg, config, values);
         return sound.move(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);

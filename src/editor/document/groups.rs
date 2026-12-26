@@ -85,23 +85,27 @@ pub fn dissolve(graph: &mut Graph, id: &str) -> Result<(), String> {
     let wires = graph.connections.iter();
     let feeds: HashMap<_, _> = wires
         .filter(|wire| wire.to.node == id || wire.to.node == outlet)
-        .map(|wire| (wire.to.clone(), wire.from.clone()))
+        .map(|wire| (wire.to.clone(), (wire.from.clone(), wire.late)))
         .collect();
     graph.connections.retain_mut(|wire| {
         if feeds.contains_key(&wire.to) {
             return false;
         }
-        loop {
+        for _ in 0..=feeds.len() {
             let end = match &wire.from.node {
                 node if *node == inlet => id,
                 node if *node == id => &outlet,
                 _ => return true,
             };
             match feeds.get(&port(end, &wire.from.port)) {
-                Some(from) => wire.from = from.clone(),
+                Some((from, late)) => {
+                    wire.from = from.clone();
+                    wire.late |= late;
+                }
                 None => return false,
             }
         }
+        false
     });
     Ok(())
 }
@@ -744,6 +748,67 @@ mod tests {
             doc.live.interfaces()["mix-3"].variadic["color"].members,
             ["color0", "color1"]
         );
+    }
+
+    #[test]
+    fn ungrouping_keeps_the_dashed_cable_and_drops_a_loop_without_a_card() {
+        let end = |text: &str| {
+            text.rsplit_once('.')
+                .map(|(node, name)| port(node, name))
+                .unwrap()
+        };
+        for (cables, expected) in [
+            (
+                [
+                    "a.y > g.in ~",
+                    "g/in.in > b.x",
+                    "b.y > g/out.out",
+                    "g.out > a.x",
+                ],
+                vec!["a.y > b.x ~", "b.y > a.x"],
+            ),
+            (
+                [
+                    "a.y > g.in",
+                    "g/in.in > b.x",
+                    "b.y > g/out.out ~",
+                    "g.out > a.x",
+                ],
+                vec!["a.y > b.x", "b.y > a.x ~"],
+            ),
+            (
+                [
+                    "g.out > g.in",
+                    "g/in.in > g/out.out",
+                    "g.out > a.x",
+                    "a.y > b.x",
+                ],
+                vec!["a.y > b.x"],
+            ),
+        ] {
+            let wires = cables.map(|cable| {
+                let (from, to) = cable.trim_end_matches(" ~").split_once(" > ").unwrap();
+                Connection {
+                    late: cable.ends_with('~'),
+                    ..Connection::new(end(from), end(to))
+                }
+            });
+            let group = json!({"id": "g", "name": "G", "members": ["b"]});
+            let graph =
+                json!({"simulation_hz": 60, "nodes": [], "connections": wires, "groups": [group]});
+            let mut graph: Graph = serde_json::from_value(graph).unwrap();
+            dissolve(&mut graph, "g").unwrap();
+            let left = graph.connections.iter();
+            let left = left.map(|wire| {
+                format!(
+                    "{} > {}{}",
+                    wire.from,
+                    wire.to,
+                    if wire.late { " ~" } else { "" }
+                )
+            });
+            assert_eq!(left.collect::<Vec<_>>(), expected);
+        }
     }
 
     #[tokio::test]

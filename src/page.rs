@@ -1,7 +1,8 @@
 use crate::{
     editor::{self, amount, blank},
     export::{Export, Setting, Trouble, closed, plainly, taken},
-    saving::{self, Failure, Taken},
+    keeping::{self, Taken},
+    saving::Failure,
 };
 use gemma::{
     Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
@@ -597,7 +598,7 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
         drafts.push((draft.into_temp_path(), out.join(to)));
     }
     for (draft, to) in drafts {
-        saving::put(draft, &to, Taken::Replace)?;
+        keeping::put(&draft, &to, Taken::Replace)?;
     }
     let stays = |(name, _): &(&String, &Put)| !fresh.contains(*name);
     let kept = before.iter().filter(stays).map(|(_, put)| put);

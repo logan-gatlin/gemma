@@ -183,13 +183,6 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     air.channels[0].sender = None;
     let sent = engine.compile(&air).unwrap().run().unwrap();
     assert_eq!(sent["second"]["value"], Value::Null);
-    air.channels[0].sender = Some("late".into());
-    air.connections.retain(|wire| wire.to.node != "late");
-    air.connections.push(wire("second.value > late.value"));
-    assert!(matches!(
-        engine.compile(&air),
-        Err(Error::Graph(GraphError::InstantFeedback(_)))
-    ));
 
     let routes = grouped.routes().unwrap();
     for (from, source) in [
@@ -279,7 +272,7 @@ fn running(graph: &Graph) -> LiveGraph {
 async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
     let nodes = json!([
         {"id": "high", "kind": "above"},
-        {"id": "later", "kind": "delay", "config": {"delay": 0.005}},
+        {"id": "later", "kind": "delay", "config": {"delay": 0.004}},
         {"id": "sum", "kind": "sum"},
         {"id": "one", "kind": "fixed", "config": number(1.)},
         {"id": "count", "kind": "tally"},
@@ -460,10 +453,6 @@ fn a_file_cannot_hold_groups_that_make_no_sense() {
     assert!(matches!(
         error(&["b.value > g.i", "b.value > g.i"], one()),
         GraphError::DuplicateInput(to) if to == port("g", "i")
-    ));
-    assert!(matches!(
-        error(&["g/in.i > g/out.o", "g.o > g.i"], one()),
-        GraphError::InstantFeedback(ids) if ids == ["g"]
     ));
 }
 

@@ -43,8 +43,15 @@ impl NodeGroup {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Routes {
     homes: HashMap<String, String>,
-    feeds: HashMap<Endpoint, Option<Endpoint>>,
+    feeds: HashMap<Endpoint, Feed>,
     heard: Vec<Endpoint>,
+    late: HashSet<Endpoint>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Feed {
+    pub from: Option<Endpoint>,
+    pub late: bool,
 }
 
 impl Routes {
@@ -55,9 +62,13 @@ impl Routes {
     pub fn source<'a>(&'a self, from: &'a Endpoint) -> Option<&'a Endpoint> {
         let mut from = from;
         while let Some(feed) = self.feeds.get(from) {
-            from = feed.as_ref()?;
+            from = feed.from.as_ref()?;
         }
         Some(from)
+    }
+
+    pub(super) fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
+        self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
     }
 
     pub(super) fn heard(&self) -> impl Iterator<Item = &Endpoint> {
@@ -66,8 +77,19 @@ impl Routes {
 
     pub(super) fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {
         let port = |from| self.feeds.get_key_value(from);
-        std::iter::successors(port(from), move |(_, feed)| port(feed.as_ref()?))
+        std::iter::successors(port(from), move |(_, feed)| port(feed.from.as_ref()?))
             .map(|(port, _)| port)
+    }
+
+    fn open_circles(&mut self) {
+        let late = self.feeds.iter().filter(|(_, feed)| feed.late);
+        let late: Vec<_> = late.map(|(port, _)| port.clone()).collect();
+        for port in late {
+            let way = self.passed(&port).skip(1).take(self.feeds.len());
+            if way.into_iter().any(|next| *next == port) {
+                self.feeds.insert(port, Feed::default());
+            }
+        }
     }
 }
 
@@ -270,7 +292,8 @@ impl Graph {
             }
         }
 
-        let mut feeds = self.heard(&places, &arriving)?;
+        let late = self.late();
+        let mut feeds = self.heard(&places, &arriving, &late)?;
         let heard = feeds.keys().cloned().collect();
         for group in &self.groups {
             for (names, end, start) in group.sides() {
@@ -279,17 +302,20 @@ impl Graph {
                         node: node.into(),
                         port: name.clone(),
                     };
-                    let feed = arriving.get(&port(&end)).map(|&from| from.clone());
-                    feeds.insert(port(&start), feed);
+                    let end = port(&end);
+                    let from = arriving.get(&end).map(|&from| from.clone());
+                    let late = late.contains(&end);
+                    feeds.insert(port(&start), Feed { from, late });
                 }
             }
         }
-        let routes = Routes {
+        let mut routes = Routes {
             homes,
             feeds,
             heard,
+            late,
         };
-        self.check_circles(&routes)?;
+        routes.open_circles();
         Ok(routes)
     }
 
@@ -357,22 +383,6 @@ impl Graph {
             }
         }
         Ok(homes)
-    }
-
-    fn check_circles(&self, routes: &Routes) -> Result<(), GraphError> {
-        for port in routes.feeds.keys() {
-            if let Some(within) = routes.passed(port).nth(routes.feeds.len()) {
-                let circle = routes.passed(within).take(routes.feeds.len());
-                let circle = circle.filter_map(|port| match self.place(&port.node)? {
-                    Place::Node(node) => Some(node.id.clone()),
-                    Place::Group(group) => Some(group.id.clone()),
-                    _ => None,
-                });
-                let ids: BTreeSet<_> = circle.collect();
-                return Err(GraphError::InstantFeedback(ids.into_iter().collect()));
-            }
-        }
-        Ok(())
     }
 
     pub fn interfaces(&self, routes: &Routes, nodes: &Interfaces) -> Interfaces {

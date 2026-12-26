@@ -861,41 +861,6 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
 }
 
 #[test]
-fn a_mesh_takes_up_room_in_a_delay_once_a_run_has_made_it() {
-    let lab = Lab::new();
-    let big = "const port = { mesh: mesh({ x: number() }) },
-        big = () => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: new Float32Array(1e6) }), 1e6) });
-        export default";
-    let nodes = [
-        ("source", "{ outputs: port, execute: big }"),
-        ("job", "{ inputs: port, outputs: port, execute: async () => big() }"),
-        ("blink", "{ everyTick: true, inputs: port, outputs: port, execute: ({ inputs, tick }) => tick % 2 ? inputs : null }"),
-        ("wait", "{ delay: 'wait', inputs: { ...port, wait: input(number(), 0.9) }, outputs: port, execute: ({ forward }) => ({ mesh: forward('mesh') }) }"),
-    ]
-    .map(|(kind, node)| (kind, format!("{big} {node}")));
-    let nodes = nodes.each_ref().map(|(kind, node)| (*kind, node.as_str()));
-    for (from, job, full) in [
-        ("source", None, false),
-        ("source", Some("source"), true),
-        ("job", None, true),
-    ] {
-        let mut wires = vec![(from, "blink"), ("blink", "wait")];
-        wires.extend(job.map(|from| (from, "job")));
-        let mut live = lab.live(&nodes, json!({
-            "nodes":nodes.map(|(kind, _)| json!({"id":kind,"kind":kind})),
-            "connections":wires.iter().map(|(from, to)| wire([from, "mesh"], [to, "mesh"])).collect::<Vec<_>>(),
-        }));
-        live.step();
-        live.settle();
-        let end = Duration::from_millis(800);
-        live.graph.advance_to(end, usize::MAX).unwrap();
-        live.graph.refresh_at(&["wait".into()], end).unwrap();
-        let error = live.error("wait");
-        assert_eq!(error.contains("no memory"), full, "{wires:?}: {error}");
-    }
-}
-
-#[test]
 fn a_busy_card_gets_the_samples_of_its_ports() {
     let port = "const port = { mesh: mesh({ x: number() }) },
         late = n => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => ({ x: [n] }), 1) });";

@@ -14,7 +14,7 @@ export default (api: Shared & Values & Kinds) => {
     extent, mediaShape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
   } = api, { freezeTree } = lists, fail: Fail = api.fail;
 
-  const { Undrawn, isLate } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, watch, grow: bytes => pictures.grow(bytes), hold: (value, draws) => pictures.hold(value, draws), isPlain: value => pictures.isPlain(value) });
+  const { Undrawn, isLate } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
   const isFar = (column: unknown): column is Far => !!(column as Far | null | undefined)?.desk;
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
 

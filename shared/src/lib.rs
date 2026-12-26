@@ -13,7 +13,7 @@ mod stamp;
 #[cfg(any(unix, windows))]
 pub mod system;
 pub use real::Real;
-pub use risk::{Wary, calm, lean_on, stir, work};
+pub use risk::{Wary, calm, stir, watch, work};
 pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
 

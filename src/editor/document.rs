@@ -116,7 +116,9 @@ fn heir<'a>(old: &'a Interface, new: &'a Interface, port: &str) -> Option<&'a St
 }
 
 fn remember(graph: &mut Graph, specs: &Interfaces) {
+    let late = graph.late();
     for wire in &mut graph.connections {
+        wire.late = late.contains(&wire.to);
         let name = |input, end: &Endpoint| {
             let spec = specs.get(&end.node);
             let spec = spec.filter(|spec| spec.lost(input, &end.port))?;
@@ -646,7 +648,9 @@ impl Document {
             }
             graph.connections[index].from = std::mem::replace(&mut other.from, original.from);
         } else {
-            graph.connections[index].to = to.clone();
+            let moved = graph.connections.remove(index);
+            let moved = Connection::new(moved.from, to.clone());
+            graph.connections.push(moved);
         }
         self.commit_wires(graph, &[original.to, to])
     }
@@ -1380,7 +1384,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_swap_checks_the_type_and_delay_on_the_return_leg() {
+    async fn a_swap_checks_the_type_of_the_return_leg_and_marks_the_loop_it_closes() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let vector = doc.add("list").unwrap();
@@ -1394,22 +1398,12 @@ mod tests {
         assert_eq!(serde_json::to_value(&doc.graph).unwrap(), before);
         assert_eq!(doc.live.results()["mix-3"]["mixed"], color);
         doc.connect(port("mix-3", "mixed"), target.clone()).unwrap();
-        let before = doc.graph.clone();
-        let error = doc.rewire(original.clone(), target.clone()).unwrap_err();
-        assert_eq!(error.text, "The loop through Mix needs a Delay.");
-        assert_eq!(error.cards, ["mix-3"]);
-        assert_eq!(doc.graph, before);
-        let delay = doc.add("delay").unwrap();
-        doc.connect(port("mix-3", "mixed"), port(&delay, "value"))
-            .unwrap();
-        doc.connect(port(&delay, "value"), target.clone()).unwrap();
         doc.rewire(original, target).unwrap();
-        assert!(
-            doc.graph
-                .connections
-                .iter()
-                .any(|c| c.from.node == delay && c.to.node == "mix-3")
-        );
+        let late = doc.graph.connections.iter().filter(|wire| wire.late);
+        let late: Vec<_> = late
+            .map(|wire| [&*wire.from.node, &*wire.to.node])
+            .collect();
+        assert_eq!(late, [["mix-3"; 2]]);
     }
 
     #[tokio::test]

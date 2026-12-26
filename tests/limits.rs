@@ -295,8 +295,8 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
                 if (inputs.image) try { readBuffer(inputs.image); } catch {}
                 return { n }; } };";
         let later =
-            "export default { delay: 'wait', inputs: { n: number(), wait: input(number(), 0.02) },
-            outputs: { n: number() }, execute: ({ inputs }) => ({ n: inputs.n ?? 0 }) };";
+            "export default { remembers: true, everyTick: true, inputs: { n: number() }, outputs: { n: number() },
+            execute({ inputs, previous, saveState }) { const [next, n] = previous?.state ?? [null, null]; saveState([inputs.n ?? 0, next]); return { n }; } };";
         let slow = "export default { config: { on: true }, inputs: { n: number() },
             outputs: { n: number(), image: texture() },
             execute({ inputs: { n }, config: { on } }) {

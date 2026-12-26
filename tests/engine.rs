@@ -356,18 +356,9 @@ async fn topology_errors_are_reported_without_execution() {
     let xy = wire("x", "o", "y", "i");
     check(&mut engine, vec![xy.clone()]).unwrap();
     assert!(matches!(
-        check(&mut engine, vec![xy.clone(), xy.clone()]),
+        check(&mut engine, vec![xy.clone(), xy]),
         Err(Error::Graph(GraphError::DuplicateInput(_)))
     ));
-    for cycle in [
-        vec![xy, wire("y", "o", "x", "i")],
-        vec![wire("x", "o", "x", "i")],
-    ] {
-        assert!(matches!(
-            check(&mut engine, cycle),
-            Err(Error::Graph(GraphError::InstantFeedback(_)))
-        ));
-    }
     assert!(matches!(
         check(&mut engine, vec![wire("x", "o", "z", "i")]),
         Err(Error::Graph(GraphError::UnknownNode(_)))
@@ -2064,37 +2055,6 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
         frame.displays["v"]["widgets"][0]["root"]["text"],
         "false/*/empty"
     );
-}
-
-#[tokio::test]
-async fn displays_follow_deliveries_without_advancing_the_graph() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "delivery",
-            r#"
-            let draws = 0;
-            export default {
-              delay: "wait", inputs: { wait: input(number(), 0.05), value: input(number(), 7) },
-              outputs: { value: number() },
-              execute: ({inputs}) => ({ value: inputs.value }),
-              display: ({ports, outputs}) => [
-                ui.field(gp.text([++draws, ports.value.value, outputs.value ?? "empty"].join("/")))
-              ]
-            }"#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&single("delivery")).unwrap();
-    let ids = ["n".into()];
-    for (ms, expected) in [(0, "1/7/empty"), (49, "1/7/empty"), (50, "2/7/7")] {
-        live.advance_to(std::time::Duration::from_millis(ms), 50)
-            .unwrap();
-        for _ in 0..2 {
-            let frame = look(&mut live, &ids, None);
-            assert_eq!(frame.displays["n"]["widgets"][0]["root"]["text"], expected);
-        }
-    }
 }
 
 #[tokio::test]

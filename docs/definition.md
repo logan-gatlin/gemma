@@ -69,7 +69,6 @@ The color of the sign, written as `"#ffb45f"`.
 | `execute` | the work | [Execute](execute.md) |
 | `remembers` | whether it knows its last run | [Memory](memory.md) |
 | `everyTick` | whether it runs on every tick | [Memory](memory.md#everytick) |
-| `delay` | the input that says how long each result waits | [Memory](memory.md#delay) |
 | `connect` | a connection to something outside | [Live connections](live.md) |
 | `inFilm` | whether a node with `connect` works in a film | [Live connections](live.md#infilm) |
 | `restart` | the inputs that stop a slow run at once | [Slow work](background.md) |
@@ -109,11 +108,11 @@ TypeScript then knows from `inputs` that `inputs.pace` is a number or `null`, an
 
 Some fields want opposite things. Gemma refuses the file and says which.
 
-- A node with `connect` goes without `remembers`, `everyTick` and `delay`, and its `execute` can't be `async`.
+- A node with `connect` goes without `remembers` and `everyTick`, and its `execute` can't be `async`.
 - `inFilm` is only for a node with `connect` and `execute`.
-- `everyTick`, `delay`, `speaker`, `drives` and `saves` don't go with an `async execute`. Another node can do this part. Connect a Delay, a Speaker or a Save to an output, or a node of your own without `async`.
+- `everyTick`, `speaker`, `drives` and `saves` don't go with an `async execute`. Another node can do this part. Connect a Speaker or a Save to an output, or a node of your own without `async`.
 - `restart` is only for an `async execute`.
-- `heavy` is only for a plain node. It doesn't go with `remembers`, `everyTick`, `connect`, `delay`, `speaker`, `drives` and `saves`, and not with an `async execute`.
+- `heavy` is only for a plain node. It doesn't go with `remembers`, `everyTick`, `connect`, `speaker`, `drives` and `saves`, and not with an `async execute`.
 
 ## A field that doesn't exist
 

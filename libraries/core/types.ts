@@ -303,7 +303,6 @@ export interface Face<C = Table<unknown>, P = Table<Port | readonly Port[]>> {
   readonly trace: { readonly points: readonly (readonly [number, Trace, Trace])[]; readonly now: number; readonly span: number } | null;
   keep<T>(view: T, fits: (view: T) => boolean): T;
   open(name: string, build: () => Part): Press;
-  delayCycle(seconds: number): { readonly elapsed: number; readonly remaining: number } | null;
 }
 interface Display<C, I, O, T, L> extends Face<C, Ports<I>> {
   readonly outputs: Results<O>;
@@ -346,7 +345,6 @@ export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Dri
   readonly view?: readonly (keyof C)[];
   readonly channel?: W;
   readonly heavy?: number;
-  readonly delay?: string;
   readonly lasts?: string;
   readonly restart?: readonly string[];
   readonly instead?: Table<readonly string[]>;

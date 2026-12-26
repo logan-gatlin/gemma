@@ -6,6 +6,8 @@ const FAR: f32 = 30.;
 const WIDE: f32 = 50.;
 const ROUNDING: f32 = 36.;
 const ROUNDEST: f32 = 100.;
+const DASH: f32 = 16.;
+const GAP: f32 = 9.;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::editor) struct Lane {
@@ -113,6 +115,7 @@ pub(in crate::editor) struct WirePath {
     pub plug: f32,
     pub scale: f32,
     pub paint_scale: f32,
+    pub dashed: bool,
 }
 
 impl WirePath {
@@ -152,6 +155,7 @@ impl WirePath {
             paint_scale: scale,
             outlet,
             plug,
+            dashed: false,
         }
     }
 
@@ -188,6 +192,7 @@ impl WirePath {
             paint_scale: scale,
             outlet,
             plug,
+            dashed: false,
         }
     }
 
@@ -361,6 +366,37 @@ impl WirePath {
                 to: pair[1],
             });
         }
+    }
+
+    pub fn gaps(&self) -> impl Iterator<Item = (f32, f32)> {
+        let [length, dash, gap] = [self.length(), DASH, GAP].map(|long| long * self.scale);
+        let count = ((length - dash) / (dash + gap)).round();
+        let step = (length - dash) / count;
+        let count = if self.dashed { count as u32 } else { 0 };
+        (1..=count).map(move |n| (n as f32 * step - gap, n as f32 * step))
+    }
+
+    pub fn dashes(&self) -> Vec<Self> {
+        let (mut from, end) = (0., self.length() * self.scale);
+        let gaps = self.gaps().chain([(end, end)]);
+        let dashes = gaps.map(|(to, next)| self.part(std::mem::replace(&mut from, next), to));
+        dashes.collect()
+    }
+
+    fn part(&self, from: f32, to: f32) -> Self {
+        let (mut points, mut along) = (vec![], 0.);
+        self.segments(|line| {
+            let length = line.length();
+            let [start, end] = [from, to].map(|at| (at - along) / length);
+            along += length;
+            if start < 1. && end > 0. {
+                if points.is_empty() {
+                    points.push(line.sample(start.max(0.)));
+                }
+                points.push(line.sample(end.min(1.)));
+            }
+        });
+        Self { points, ..*self }
     }
 
     pub fn length(&self) -> f32 {

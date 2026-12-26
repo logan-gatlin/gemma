@@ -423,7 +423,7 @@ async function handle(request: Request): Promise<Result> {
     case "move":
       moves.push([arg, value]);
       process.chdir(place = moved(place, arg, value));
-      return dispatch([op, path => moved(path, arg, value)]) as Result;
+      return dispatch([op, path => moved(path, arg, value), arg, value]) as Result;
     case "installUi": {
       const own = await built(arg);
       run(() => dispatch([op, own]));

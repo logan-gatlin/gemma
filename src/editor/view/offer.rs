@@ -251,4 +251,8 @@ impl Tabs {
         self.offer.update(cx, |offer, _| offer.stand(alone, home));
         self.offer.clone()
     }
+
+    pub fn note(&self, notes: impl Future<Output = Vec<Note>> + 'static, cx: &mut Context<Self>) {
+        self.offer.update(cx, |_, cx| Offer::note(notes, cx));
+    }
 }

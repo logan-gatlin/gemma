@@ -1,5 +1,5 @@
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Answer, Asked, Background, Body, Columns, Config, Def, Draft, Drawing, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Rule, Seen, Shared, Sight, Simulation, Source, Span, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
+import type { Answer, Asked, Background, Body, Columns, Config, Def, Draft, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Rule, Seen, Shared, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
   readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
@@ -15,7 +15,7 @@ type Medium =
   | readonly [handle: false, data: number | null, told?: boolean | string, late?: boolean]
   | readonly [handle: Picture | Mesh, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean];
 interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
-interface Sent extends Pick<Seen, "inputs" | "delayWindow" | "busy" | "item" | "all" | "report" | "preview"> {
+interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all" | "report" | "preview"> {
   readonly value: Results | null; readonly points?: readonly Point[]; readonly wants: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
 }
 interface Request { readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
@@ -25,7 +25,7 @@ interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [
 interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<unknown> }
 interface Painting {
   readonly fresh?: boolean; readonly whole?: boolean; readonly tick: number; readonly playhead?: number | null; readonly visible: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
-  readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, report: unknown, preview: unknown, points: readonly Point[] | null, window: Span | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
+  readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, report: unknown, preview: unknown, points: readonly Point[] | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
   readonly motion?: boolean; readonly windows?: Windows; readonly held: readonly string[]; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<readonly Asked[]>; readonly ahead?: Ahead;
 }
 interface Motion {
@@ -271,7 +271,8 @@ export default (api: Surroundings) => {
   }
 
   function carried({ from, to }: NonNullable<Request["inspect"]>, samples: ReadonlyMap<string, Seen>) {
-    const { plan } = graph.live, step = plan.get(to.node), value = samples.get(from.node)?.value[from.port];
+    const { plan, state } = graph.live, step = plan.get(to.node), late = step?.wires.some(([name, wire]) => name === to.port && wire.late);
+    const value = (late ? state.late.get(from.node) : samples.get(from.node)?.value)?.[from.port];
     const [given, taken] = [value, step ? arriving(step, to.port, value) : value].map(value => wireValue(value, plan.get(from.node)?.outputs[from.port]));
     return taken === given ? given : `${given} → ${taken}`;
   }
@@ -287,13 +288,11 @@ export default (api: Surroundings) => {
     const errors: Record<string, string> = Object.create(null), flowing: string[] = [];
     if (!layout) {
       const near = new Set(visible);
-      for (const group of graph.live.demand(inspect ? [...visible, inspect.from.node] : visible)) {
-        for (const step of group) {
-          const { id } = step, sample = samples.get(id), value = sample?.value;
-          const error = near.has(id) ? complaintOf(step, sample) : sample?.error ?? faultOf(id);
-          if (error) errors[id] = error;
-          for (const port in value) if (value[port] !== null) flowing.push(id, port);
-        }
+      for (const step of graph.live.demand(inspect ? [...visible, inspect.from.node] : visible)) {
+        const { id } = step, sample = samples.get(id), value = sample?.value;
+        const error = near.has(id) ? complaintOf(step, sample) : sample?.error ?? faultOf(id);
+        if (error) errors[id] = error;
+        for (const port in value) if (value[port] !== null) flowing.push(id, port);
       }
       for (const id of near) for (const { by, error } of pictures.shownIn(id).blames)
         if (by && error && (!near.has(by) || !pictures.shownIn(by).list.some(view => "error" in view && view.error))) errors[by] ??= error;
@@ -336,12 +335,12 @@ export default (api: Surroundings) => {
     for (const id of now) {
       const old = sent.rows.get(id), step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, samples.get(id), wants);
       const inputs = sample?.inputs, value = sample?.value ?? null, points = sample?.tracePoints;
-      const { delayWindow, item, all, busy = works(step, sample) } = sample ?? {};
+      const { item, all, busy = works(step, sample) } = sample ?? {};
       const looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
       const error = step ? complaintOf(step, sample) : null, waits = !!(sample?.passing?.trouble || look?.waits);
       late ||= pictures.late(id) || !!look?.late || !!step && verdictsOf(step).some(({ verdict }) => verdict === "late") || busy && !step?.storage && !step?.def.background && !sample?.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
-          old.delayWindow === delayWindow && old.points === points && old.wants === wants.size && old.busy === busy &&
+          old.points === points && old.wants === wants.size && old.busy === busy &&
           old.report === report && old.preview === preview && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
           sameValue(old.value, value) && sameValue(old.all, all)) {
         Object.assign(old, { inputs, value, all });
@@ -379,8 +378,8 @@ export default (api: Surroundings) => {
         if (!textured(item)) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
         const part = read ? looks.parts.get(item) ?? pictures.blank(item) : pictures.blank(item, UNREAD);
         return "\0" + lent(part, part, read, undefined, pixels);
-      }).slice(0, -1) + "," + JSON.stringify([points, delayWindow, busy, item, error, waits]).slice(1);
-      next.set(id, { inputs, value, points, delayWindow, wants: wants.size, busy, item, all, report, preview, error, waits, plain, text, media: [...numbers], looks: looks.list });
+      }).slice(0, -1) + "," + JSON.stringify([points, busy, item, error, waits]).slice(1);
+      next.set(id, { inputs, value, points, wants: wants.size, busy, item, all, report, preview, error, waits, plain, text, media: [...numbers], looks: looks.list });
     }
     const blocks: ArrayBufferView[] = [], counts: (readonly [count: number, view: boolean])[] = [];
     const contents: (readonly [number: number, data: Medium])[] = [], owed = new Set<number>();
@@ -662,7 +661,7 @@ export default (api: Surroundings) => {
         : Object.fromEntries(Object.entries(data as Table<number>).map(([k,v]) => [k,floats(v)])));
       shown.media.set(number, freezeTree(handle));
     }
-    for (const [id, [inputs, value, all, report, preview, tracePoints, delayWindow, busy, item, error, waits], numbers, plain] of rows) {
+    for (const [id, [inputs, value, all, report, preview, tracePoints, busy, item, error, waits], numbers, plain] of rows) {
       const revive = (item: unknown): unknown => {
         if (typeof item === "string") return !item.startsWith("\0") ? item
           : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
@@ -680,7 +679,7 @@ export default (api: Surroundings) => {
       const last = (shown.rows.get(id)?.cache ?? {}) as Results, told: Record<string, unknown> = { inputs: ports(inputs), value: ports(value), all: all ? read(all) : undefined, report: read(report), preview: whole(read(preview)) };
       for (const key in told) told[key] = stays(told[key], last[key]);
       shown.rows.set(id, {
-        cache: inputs ? freezeTree({ ...told, tracePoints: tracePoints ?? undefined, delayWindow, busy, item: item ?? undefined, error, waits }) as unknown as Seen : undefined,
+        cache: inputs ? freezeTree({ ...told, tracePoints: tracePoints ?? undefined, busy, item: item ?? undefined, error, waits }) as unknown as Seen : undefined,
         media: numbers,
       });
     }
@@ -727,7 +726,7 @@ export default (api: Surroundings) => {
       const moving = frame.moving && display.error === undefined;
       transitioning ||= moving;
       settling ||= frame.until !== undefined;
-      if (step.layout?.animation || step.displayTimeout?.waiting) animate = true;
+      if (step.displayTimeout?.waiting) animate = true;
       const sheet: Sheet = { pass, number, used: [], roots: [], before: old?.roots ?? [] };
       const text = JSON.stringify(editorUi && !whole
         ? {
@@ -739,7 +738,7 @@ export default (api: Surroundings) => {
       painted.push([id, {
         step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
         tracks: frame.tracks, view: frame.view, beside: frame.beside, until: frame.until,
-        moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.animation || !!step.layout?.traced,
+        moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.traced,
       }]);
       if (probe.on) probe.add("display", id, start);
     });
@@ -838,10 +837,8 @@ export default (api: Surroundings) => {
     enter(step, undefined, { display: true, cache });
     clocks.enter(tick, graph.live.hz);
     try {
-      const window = cache?.delayWindow;
-      if (!step.layout || step.layout.moving || !sameValue(step.layout.asked, asked) || step.layout.until !== undefined && frame && step.layout.until <= frame.now || cache?.tracePoints || step.layout.traced || step.layout.animation ||
+      if (!step.layout || step.layout.moving || !sameValue(step.layout.asked, asked) || step.layout.until !== undefined && frame && step.layout.until <= frame.now || cache?.tracePoints || step.layout.traced ||
           (clockTick !== undefined && clockTick !== tick) ||
-          (step.layout.tracksDelay && !sameValue(step.layout.window, window)) ||
           Object.entries(step.layout.facts).some(([key, value]) => !sameValue(facts[key], value)) ||
           step.layout.reads.some(([key, value]) => !sameValue(input(key), value)) ||
           step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
@@ -877,7 +874,7 @@ export default (api: Surroundings) => {
         );
         clockTick = undefined;
         faults = mediaErrors = new Set();
-        let tracksDelay = false, animation: Drawing["animation"], surface: Widget | undefined;
+        let surface: Widget | undefined;
         const told: Record<string, unknown> = {};
         const context = Object.freeze({
           config, ports: bundler(step.def.names)(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)),
@@ -897,20 +894,6 @@ export default (api: Surroundings) => {
             told.opened = opened;
             if (name === opened) surface = snapshot(build(), "display");
             return { type: "open", name };
-          },
-          delayCycle(seconds: number) {
-            if (!(seconds > 0 && Number.isFinite(seconds))) fail("delayCycle", "expected a positive period");
-            tracksDelay = true;
-            if (!window) return null;
-            const prior = step.layout?.animation;
-            const start = prior && prior.start <= window.start && window.start < prior.end
-              ? prior.start : window.start;
-            const elapsed = Math.max(0, cursor - start);
-            const cycles = Math.ceil((window.until - start) / seconds - 1e-10);
-            const remaining = cycles * seconds - elapsed;
-            if (remaining < 1e-9) return null;
-            animation = { start, end: start + cycles * seconds };
-            return { elapsed, remaining };
           },
           trace: cache?.tracePoints ? freezeTree({points:cache.tracePoints, now:cursor, span:TRACE_SECONDS}) : null,
         });
@@ -1095,7 +1078,7 @@ export default (api: Surroundings) => {
         })) : undefined;
         if (!own) drawn(surface);
         if (faces || lines) lists.settle(step);
-        step.layout = { widgets, surface: own ?? surface, parts, asked, faces, lines, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), tracksDelay, window, animation, reads: [...reads], results: [...results], wholes };
+        step.layout = { widgets, surface: own ?? surface, parts, asked, faces, lines, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven: Record<string, unknown> = Object.create(null);
       for (const key of Object.keys(step.locals)) {

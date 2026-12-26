@@ -130,7 +130,7 @@ Lets the little lamp on the face blink, to show that something went out. The fac
 
 ## What it can't have
 
-A node with `connect` goes without [`remembers`](memory.md#remembers), [`everyTick`](memory.md#everytick) and [`delay`](memory.md#delay), and its `execute` can't be `async`. What it has to remember stands in a variable inside `connect`, like `rings` in the first example.
+A node with `connect` goes without [`remembers`](memory.md#remembers) and [`everyTick`](memory.md#everytick), and its `execute` can't be `async`. What it has to remember stands in a variable inside `connect`, like `rings` in the first example.
 
 ## In a film
 

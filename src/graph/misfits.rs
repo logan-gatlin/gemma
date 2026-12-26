@@ -15,7 +15,7 @@ impl GraphError {
     }
 
     pub fn is_loop(&self) -> bool {
-        matches!(self, Self::InstantFeedback(_) | Self::FeedbackType(_))
+        matches!(self, Self::FeedbackType(_))
     }
 }
 
@@ -51,12 +51,13 @@ impl Step<'_> {
                 let sources = self.sources.iter().filter(|(_, from)| *from == lost);
                 sources.map(|(port, _)| port.clone()).collect()
             }
-            GraphError::InstantFeedback(ids) | GraphError::FeedbackType(ids)
-                if ids.contains(&self.node.id) =>
-            {
-                let around = |from: &Endpoint| ids.contains(&from.node);
-                let found = self.sources.iter().find(|(_, from)| around(from));
-                found.map(|(port, _)| port.clone()).into_iter().collect()
+            GraphError::FeedbackType(ids) if ids.contains(&self.node.id) => {
+                let mut late = self.late.iter();
+                let found = late.find(|port| {
+                    let from = self.sources.get(*port);
+                    from.is_some_and(|from| ids.contains(&from.node))
+                });
+                found.cloned().into_iter().collect()
             }
             _ => vec![],
         };

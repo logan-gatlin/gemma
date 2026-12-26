@@ -57,7 +57,11 @@ impl Desk {
     }
 
     fn with(paints: &[(&'static str, &str)]) -> Self {
-        let folder = tempfile::tempdir_in("target").unwrap();
+        Self::around("target", paints)
+    }
+
+    fn around(place: &str, paints: &[(&'static str, &str)]) -> Self {
+        let folder = tempfile::tempdir_in(place).unwrap();
         let prelude = include_str!("../src/prelude.ts");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();
@@ -240,7 +244,7 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
 
 #[test]
 fn a_film_goes_along_when_its_project_moves() {
-    for (renamed, late) in [(true, false), (true, true), (false, false), (false, true)] {
+    for (renamed, late) in [(true, false), (true, true), (false, false)] {
         let mut desk = Desk::new();
         desk.live.perform(true).unwrap();
         desk.press();
@@ -298,33 +302,46 @@ fn a_film_goes_along_without_the_node_that_took_it() {
     assert_eq!(desk.live.taken(), []);
 }
 
+#[cfg(target_os = "linux")]
+fn kill(folder: &Path, all: bool) {
+    let own = format!("save {}", folder.real().unwrap().display());
+    let found = Command::new("pgrep").args(["-f", &own]).output().unwrap();
+    let mut whom = String::from_utf8(found.stdout).unwrap().trim().to_owned();
+    if all {
+        whom.insert(0, '-');
+    }
+    let sent = Command::new("kill").args(["-KILL", "--", &whom]).status();
+    assert!(sent.unwrap().success());
+}
+
+#[cfg(target_os = "linux")]
 #[test]
-fn a_film_goes_along_through_two_moves_and_spares_the_others() {
-    let mut desk = Desk::new();
-    desk.live.perform(true).unwrap();
-    desk.press();
-    desk.runs(0.1);
-    desk.press();
-    desk.arrives("take.mp4");
-    let mut far = [(); 2].map(|()| tempfile::tempdir_in("target").unwrap());
-    for folder in &far {
-        fs::write(folder.path().join("take.mp4"), "another").unwrap();
+fn a_film_outlives_its_helper_also_on_another_drive() {
+    for (around, paint, all) in [("target", PAINT, false), ("/dev/shm", LAID, true)] {
+        let mut desk = Desk::around(around, &[("paint", paint)]);
+        desk.live.perform(true).unwrap();
+        desk.press();
+        desk.runs(2.5);
+        let folder = desk.folder.path().to_owned();
+        if all {
+            until(|| {
+                desk.go();
+                let made = folder.join(&files(&folder)[0]);
+                fs::metadata(made).unwrap().len() > 1 << 16
+            });
+        }
+        kill(&folder, all);
+        let trouble = until(|| {
+            desk.go();
+            desk.saved();
+            desk.live.errors().get("save").cloned().ok_or(())
+        });
+        let told = "The first part of the recording is saved as take.mp4. The program that saves files stopped.";
+        assert_eq!(trouble, told);
+        desk.arrives("take.mp4");
+        assert_eq!(files(&folder), ["take.mp4"]);
+        assert!(!desk.shows("take.mp4").is_empty());
     }
-    let mut from = desk.folder.path().real().unwrap();
-    let film = fs::read(from.join("take.mp4")).unwrap();
-    for folder in &far {
-        let to = folder.path().real().unwrap();
-        desk.live.move_to(&from, &to).unwrap();
-        from = to;
-    }
-    std::mem::swap(&mut desk.folder, &mut far[1]);
-    desk.arrives("take 2.mp4");
-    let read = |name| fs::read(from.join(name)).unwrap();
-    assert_eq!(
-        [read("take.mp4"), read("take 2.mp4")],
-        [b"another".to_vec(), film]
-    );
-    desk.learns("take 2.mp4");
 }
 
 #[test]

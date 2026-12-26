@@ -100,40 +100,8 @@ fn ms(t: u64) -> Duration {
 }
 
 #[tokio::test]
-async fn feedback_reads_the_previous_tick_and_executes_once_in_either_node_order() {
-    let mut engine = library(&["delay"]).await;
-    engine
-        .register(
-            "increment",
-            r#"export default {
-        remembers:true, everyTick:true, inputs:{x:input(number(),42)}, outputs:{y:number(),calls:number()},
-        execute({inputs,previous}) {
-            return {y:(inputs.x ?? 0) + 1, calls:(previous?.outputs.calls ?? 0) + 1};
-        }
-    }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = graph(
-        json!([{"id":"n","kind":"increment"},{"id":"d","kind":"delay","config":{"delay":1e-05}}]),
-        &[("n", "y", "d", "value"), ("d", "value", "n", "x")],
-    );
-    for _ in 0..2 {
-        let mut plan = engine.compile(&g).unwrap();
-        for i in [0, 1, 1, 100, 0, 7] {
-            let r = plan.run_at(ms(i)).unwrap();
-            assert_eq!(r["n"]["y"], i + 1);
-            assert_eq!(r["n"]["calls"], i + 1);
-            assert_eq!(r["d"]["value"], if i == 0 { Value::Null } else { json!(i) });
-        }
-        drop(plan);
-        g.nodes.reverse();
-    }
-}
-
-#[tokio::test]
 async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
-    let mut engine = library(&["delay"]).await;
+    let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("limit", "export default { config: { top: 5 }, inputs: { x: number() }, outputs: { y: number() },
             execute: ({ config: { top }, inputs: { x } }) => ({ y: Math.min((x ?? 0) + 1, top) }) }"),
@@ -145,11 +113,10 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
         engine.register(kind, source).await.unwrap();
     }
     let mut g = graph(
-        json!([{"id":"limit","kind":"limit"}, {"id":"delay","kind":"delay","config":{"delay":0.001}},
+        json!([{"id":"limit","kind":"limit"},
             {"id":"last","kind":"last"}, {"id":"ticks","kind":"ticks"}]),
         &[
-            ("limit", "y", "delay", "value"),
-            ("delay", "value", "limit", "x"),
+            ("limit", "y", "limit", "x"),
             ("limit", "y", "last", "x"),
             ("last", "y", "ticks", "x"),
         ],
@@ -202,45 +169,6 @@ async fn a_node_that_waits_for_an_input_rests_by_itself() {
         live.update(&graph(nodes, wires)).unwrap();
         let next = (0..4).map(|_| live.step().unwrap().next).last().unwrap();
         assert_eq!(next.is_none(), rests, "{list} {counts}");
-    }
-}
-
-#[tokio::test]
-async fn each_feedback_path_needs_its_own_fixed_positive_delay() {
-    let mut engine = library(&["delay", "fixed"]).await;
-    engine
-        .register(
-            "add",
-            r#"export default {
-        inputs:{x:number(), other:number()}, outputs:{y:number()},
-        execute:({inputs:{x,other}})=>({y:(x??0)+(other??0)+1})
-    }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = graph(
-        json!([{"id":"n","kind":"add"},{"id":"d","kind":"delay","config":{"delay":0}},
-               {"id":"width","kind":"fixed","config":{"value":1}}]),
-        &[("n", "y", "d", "value"), ("d", "value", "n", "x")],
-    );
-    assert!(matches!(
-        engine.check(&g),
-        Err(Error::Graph(GraphError::InstantFeedback(_)))
-    ));
-    g.nodes[1].config.insert("delay".into(), json!(0.001));
-    engine.check(&g).unwrap();
-    for (a, output, b, input) in [("width", "value", "d", "delay"), ("n", "y", "n", "other")] {
-        g.connections.push(
-            serde_json::from_value(json!({
-                "from":{"node":a,"port":output},"to":{"node":b,"port":input}
-            }))
-            .unwrap(),
-        );
-        assert!(matches!(
-            engine.check(&g),
-            Err(Error::Graph(GraphError::InstantFeedback(_)))
-        ));
-        g.connections.pop();
     }
 }
 
@@ -300,7 +228,7 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
             {"id":"seed","kind":"fixed","config":{"value":10}},
             {"id":"initial","kind":"first"},
             {"id":"plus","kind":"plus"},
-            {"id":"delay","kind":"delay","config":{"delay":0.01}}
+            {"id":"delay","kind":"delay","config":{"delay":0.009}}
         ]),
         &[
             ("seed", "value", "initial", "b"),
@@ -325,7 +253,6 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
     let mut progress = live.advance_to(ms(1000), 3).unwrap();
     assert!(progress.time < 1.);
     assert!(!progress.reached);
-    assert_eq!(progress.queued, 1);
     while !progress.reached {
         progress = live.advance_to(ms(1000), 3).unwrap();
     }
@@ -483,12 +410,12 @@ async fn an_edit_and_a_delivery_are_read_on_the_same_tick() {
     );
     let mut live = engine.live(&g).unwrap();
     let p = live.advance_to(ms(9), 10).unwrap();
-    assert_eq!((p.reached, p.steps, p.queued), (true, 10, 1));
+    assert_eq!((p.reached, p.steps), (true, 10));
     assert_eq!((p.time, p.next), (0.009, Some(0.01)));
     g.nodes[0].config.insert("value".into(), json!(false));
     live.update(&g).unwrap();
     let p = live.advance_to(ms(10), 1).unwrap();
-    assert_eq!((p.steps, p.queued), (1, 0));
+    assert_eq!(p.steps, 1);
     let ids = ["count", "and", "delayed"].map(str::to_owned);
     live.refresh_at(&ids, ms(10)).unwrap();
     let values = ids.map(|id| live.results()[&id]["value"].clone());
@@ -591,39 +518,6 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
 }
 
 #[tokio::test]
-async fn a_delay_without_room_says_so_and_time_goes_on() {
-    let mut engine = library(&["delay"]).await;
-    engine
-        .register(
-            "fast",
-            r#"export default {
-        everyTick:true,outputs:{n:number()},
-        execute({tick}){return {n:tick}}
-    }"#,
-        )
-        .await
-        .unwrap();
-    let mut g = graph(
-        json!([
-            {"id":"source","kind":"fast"},
-            {"id":"wait","kind":"delay","config":{"delay":1}}
-        ]),
-        &[("source", "n", "wait", "value")],
-    );
-    g.simulation_hz = 1_000_000;
-    let mut live = engine.live(&g).unwrap();
-    let p = live.advance_to(ms(1), 2000).unwrap();
-    assert_eq!(p.queued, 1001);
-    assert!(live.advance_to(ms(66), 70000).unwrap().reached);
-    live.refresh_at(&["wait".into()], ms(66)).unwrap();
-    assert_eq!(live.errors().keys().collect::<Vec<_>>(), ["wait"]);
-    live.reset().unwrap();
-    let initial = live.advance_to(ms(0), 1).unwrap();
-    assert_eq!(initial.queued, 1);
-    assert_eq!(initial.next, Some(0.000001));
-}
-
-#[tokio::test]
 async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
     let mut engine = library(&["delay"]).await;
     engine
@@ -707,7 +601,6 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
     assert_eq!(first.tick, Some(1));
     assert!(!first.reached);
     assert_eq!(first.next, Some(0.002));
-    assert_eq!(first.queued, 1);
     let rest = live.advance_to(ms(10), 10).unwrap();
     assert!(rest.reached);
     assert_eq!(rest.steps, 9);
@@ -718,41 +611,6 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
 }
 
 #[tokio::test]
-async fn transport_retains_in_flight_values_and_invalidates_the_queue_after_a_rewire() {
-    let engine = library(&["fixed", "delay"]).await;
-    let mut g = graph(
-        json!([
-           {"id":"n","kind":"fixed","config":{"value":1}},
-           {"id":"other","kind":"fixed","config":{"value":5}},
-           {"id":"wait","kind":"delay","config":{"delay":0.01}}
-        ]),
-        &[("n", "value", "wait", "value")],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["wait".to_owned()];
-    for i in 0..3 {
-        if i > 0 {
-            live.advance_to(ms(i - 1), 20).unwrap();
-        }
-        g.nodes[0].config.insert("value".into(), json!(i + 1));
-        live.update(&g).unwrap();
-        assert_eq!(live.advance_to(ms(i), 20).unwrap().queued, i as usize + 1);
-    }
-    for (t, v) in [(10, 1), (11, 2)] {
-        live.refresh_at(&ids, ms(t)).unwrap();
-        assert_eq!(live.results()["wait"]["value"], v);
-    }
-    g.connections[0].from.node = "other".into();
-    live.update(&g).unwrap();
-    live.refresh_at(&ids, ms(12)).unwrap();
-    assert!(live.results()["wait"]["value"].is_null());
-    live.refresh_at(&ids, ms(21)).unwrap();
-    assert!(live.results()["wait"]["value"].is_null());
-    live.refresh_at(&ids, ms(22)).unwrap();
-    assert_eq!(live.results()["wait"]["value"], 5);
-}
-
-#[tokio::test]
 async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
     use gemma::{Connection, Endpoint, Node};
     let mut engine = Engine::new().unwrap();
@@ -760,7 +618,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         .register(
             "anchor",
             r#"export default {
-      delay:"wait",inputs:{n:number(),wait:input(number(),0.001)},outputs:{n:number()},execute:({inputs})=>({n:inputs.n ?? 9})
+      inputs:{n:number()},outputs:{n:number()},execute:({inputs})=>({n:inputs.n ?? 9})
     }"#,
         )
         .await
@@ -848,8 +706,8 @@ async fn recursive_objects_are_rejected_but_shared_subshapes_are_finite() {
 }
 
 #[tokio::test]
-async fn a_loop_needs_a_delay_and_an_output_that_fits() {
-    let mut engine = library(&["delay"]).await;
+async fn a_loop_needs_an_output_that_fits() {
+    let mut engine = Engine::new().unwrap();
     engine
         .register(
             "inc",
@@ -864,11 +722,9 @@ async fn a_loop_needs_a_delay_and_an_output_that_fits() {
         serde_json::from_value(json!({
           "simulation_hz": 1000,
           "nodes":[
-            {"id":"f","kind":"inc"},{"id":"other","kind":"inc"},
-            {"id":"d","kind":"delay","config":{"delay":0.001}}
+            {"id":"f","kind":"inc"},{"id":"other","kind":"inc"}
           ],
           "connections":[
-            {"from":{"node":"f","port":"y"},"to":{"node":"d","port":"value"}},
             {"from":{"node":node,"port":port},"to":{"node":"f","port":"x"}}
           ]
         }))
@@ -876,7 +732,7 @@ async fn a_loop_needs_a_delay_and_an_output_that_fits() {
     };
     assert_eq!(
         engine
-            .compile(&named("d", "value"))
+            .compile(&named("f", "y"))
             .unwrap()
             .run_at(ms(2))
             .unwrap()["f"]["y"],
@@ -886,7 +742,6 @@ async fn a_loop_needs_a_delay_and_an_output_that_fits() {
         Err(Error::Graph(e)) => e,
         other => panic!("{node}.{port}: {other:?}"),
     };
-    assert!(matches!(error("f", "y"), GraphError::InstantFeedback(_)));
     assert!(matches!(
         error("other", "done"),
         GraphError::Mismatch { .. }
@@ -993,7 +848,7 @@ async fn feedback_keeps_declared_choices_and_settles_open_ones() {
 
 #[tokio::test]
 async fn a_loop_starts_from_a_seed_of_another_size() {
-    let mut engine = library(&["delay"]).await;
+    let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         (
             "seed",
@@ -1017,13 +872,11 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
         engine.register(kind, source).await.unwrap();
     }
     let g = graph(
-        json!([{"id":"seed","kind":"seed"}, {"id":"either","kind":"either"}, {"id":"wider","kind":"wider"},
-            {"id":"back","kind":"delay","config":{"delay":0.001}}]),
+        json!([{"id":"seed","kind":"seed"}, {"id":"either","kind":"either"}, {"id":"wider","kind":"wider"}]),
         &[
-            ("back", "value", "either", "a"),
             ("seed", "y", "either", "b"),
             ("either", "y", "wider", "x"),
-            ("wider", "y", "back", "value"),
+            ("wider", "y", "either", "a"),
         ],
     );
     let mut plan = engine.compile(&g).unwrap();
@@ -1425,7 +1278,7 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
         look(&mut live, &ids, None);
     }
     let first = live.step().unwrap();
-    assert_eq!((first.tick, first.time, first.queued), (Some(0), 0., 1));
+    assert_eq!((first.tick, first.time), (Some(0), 0.));
     for hz in [0, gemma::MAX_SIMULATION_HZ + 1] {
         g.simulation_hz = hz;
         assert!(
@@ -1447,10 +1300,7 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
     live.update(&restored).unwrap();
     assert!(live.results().is_empty());
     let first = live.step().unwrap();
-    assert_eq!(
-        (first.tick, first.next, first.queued),
-        (Some(0), Some(0.008), 1)
-    );
+    assert_eq!((first.tick, first.next), (Some(0), Some(0.008)));
     live.refresh_at(&ids, ms(7)).unwrap();
     assert_eq!(live.results()["d"]["value"], Value::Null);
     live.refresh_at(&ids, ms(8)).unwrap();
@@ -1514,111 +1364,6 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
     live.refresh(&ids).unwrap();
     assert_eq!(live.results()["a"]["sum"], 2);
     assert_eq!(live.results()["a"]["n"], 1);
-}
-
-#[tokio::test]
-async fn a_failed_delay_input_cannot_retract_a_value_already_read_inside_the_loop() {
-    let mut engine = Engine::new().unwrap();
-    engine
-        .register(
-            "memory",
-            r#"export default {
-        delay:"wait", inputs:{n:number(),wait:input(number(),0.001)}, outputs:{n:number()},
-        execute({inputs}) {
-            if (performance.now()===1) throw Error("failed capture");
-            return {n:inputs.n};
-        }
-    }"#,
-        )
-        .await
-        .unwrap();
-    engine
-        .register(
-            "inc",
-            r#"export default {
-        inputs:{n:number()}, outputs:{n:number()},
-        execute:({inputs})=>({n:(inputs.n??0)+1})
-    }"#,
-        )
-        .await
-        .unwrap();
-    let g = graph(
-        json!([
-            {"id":"inside","kind":"inc"},{"id":"outside","kind":"inc"},{"id":"d","kind":"memory"}
-        ]),
-        &[
-            ("d", "n", "inside", "n"),
-            ("inside", "n", "d", "n"),
-            ("d", "n", "outside", "n"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["inside".into(), "outside".into(), "d".into()];
-    for (tick, value) in [(0, 1), (1, 2), (2, 2), (3, 3)] {
-        live.refresh_at(&ids, ms(tick)).unwrap();
-        assert_eq!(live.errors().contains_key("d"), tick == 1);
-        assert_eq!(live.results()["inside"]["n"], value);
-        assert_eq!(live.results()["outside"]["n"], value);
-    }
-}
-
-#[tokio::test]
-async fn simultaneous_deliveries_from_one_delay_keep_only_the_latest_sample() {
-    let mut engine = library(&["delay", "tally"]).await;
-    engine
-        .register(
-            "source",
-            r#"export default {
-        everyTick:true, outputs:{v:boolean(), width:number()},
-        execute({tick}) { return {v:tick===1, width: Math.max(1, 3-tick) / 1000}; }
-    }"#,
-        )
-        .await
-        .unwrap();
-    let g = graph(
-        json!([
-            {"id":"s","kind":"source"},{"id":"d","kind":"delay"},{"id":"c","kind":"tally"}
-        ]),
-        &[
-            ("s", "v", "d", "value"),
-            ("s", "width", "d", "delay"),
-            ("d", "value", "c", "count"),
-        ],
-    );
-    let mut live = engine.live(&g).unwrap();
-    let ids = ["d".into(), "c".into()];
-    for i in 0..=3 {
-        let p = live.step().unwrap();
-        assert_eq!(p.tick, Some(i));
-        assert_eq!(p.queued, usize::from(i < 3));
-        live.refresh_at(&ids, ms(i)).unwrap();
-        assert_eq!(
-            live.results()["d"]["value"],
-            if i < 3 { Value::Null } else { json!(false) }
-        );
-        assert_eq!(live.results()["c"]["value"], 0);
-    }
-}
-
-#[tokio::test]
-async fn a_wired_zero_delay_passes_through_even_during_off_grid_reads() {
-    let mut engine = library(&["fixed", "now", "delay"]).await;
-    let g = graph(
-        json!([
-            {"id":"clock","kind":"now"},
-            {"id":"width","kind":"fixed"},
-            {"id":"d","kind":"delay"}
-        ]),
-        &[
-            ("clock", "value", "d", "value"),
-            ("width", "value", "d", "delay"),
-        ],
-    );
-    let mut plan = engine.compile(&g).unwrap();
-    for (us, value) in [(39900, 0.039), (40700, 0.04), (100, 0.), (2000, 0.002)] {
-        let values = plan.run_at(Duration::from_micros(us)).unwrap();
-        assert_eq!(values["d"]["value"].as_f64(), Some(value));
-    }
 }
 
 #[tokio::test]
@@ -1700,9 +1445,6 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
     set(&mut g, 0, "value", json!(4));
     look(&g, 6, json!([4, 4006, 4006, 12, 2]));
     look(&g, 7, json!([4, 4007, 4007, 16, 3]));
-    set(&mut g, 6, "delay", json!(0));
-    look(&g, 7, json!([4, 4007, 4007, 16, 4]));
-    set(&mut g, 6, "delay", json!(0.002));
     set(&mut g, 0, "value", json!(6));
     look(&g, 7, json!([6, 6007, 6007, 16, 3]));
 }

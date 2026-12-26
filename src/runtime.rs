@@ -83,7 +83,6 @@ pub struct Metadata {
     pub tags: Vec<String>,
     pub icon: String,
     pub accent: u32,
-    pub delay: Option<String>,
     pub remembers: bool,
     pub connected: bool,
     pub speaker: bool,
@@ -212,6 +211,8 @@ struct PortCache {
 struct Seen {
     node: Node,
     sources: BTreeMap<String, Endpoint>,
+    late: BTreeSet<String>,
+    held: BTreeSet<String>,
     open: BTreeSet<String>,
     doors: BTreeSet<String>,
     fed: Vec<Option<(Shape, bool)>>,
@@ -234,12 +235,31 @@ fn undecided(source: &Endpoint, upstream: &Interfaces) -> bool {
     spec.is_some_and(|spec| spec.undecided.contains(&source.port))
 }
 
+fn in_turn(users: &[Vec<usize>]) -> Vec<usize> {
+    let mut waits = vec![0; users.len()];
+    users.iter().flatten().for_each(|&user| waits[user] += 1);
+    let mut order: Vec<_> = (0..users.len()).filter(|&i| waits[i] == 0).collect();
+    let mut next = 0;
+    while next < order.len() {
+        for &user in &users[order[next]] {
+            waits[user] -= 1;
+            if waits[user] == 0 {
+                order.push(user);
+            }
+        }
+        next += 1;
+    }
+    order
+}
+
 impl Seen {
     fn new(step: &Step<'_>, interfaces: &Interfaces) -> Self {
         let own = |(shape, undecided): (&Shape, bool)| (shape.clone(), undecided);
         Self {
             node: step.node.clone(),
             sources: step.sources.clone(),
+            late: step.late.clone(),
+            held: step.held.clone(),
             open: step.open.clone(),
             doors: step.doors.clone(),
             fed: feeds(step, interfaces).map(|fed| fed.map(own)).collect(),
@@ -251,6 +271,8 @@ impl Seen {
         let fed = fed.map(|fed| fed.map(|(shape, undecided)| (shape, *undecided)));
         self.node == *step.node
             && self.sources == step.sources
+            && self.late == step.late
+            && self.held == step.held
             && self.open == step.open
             && self.doors == step.doors
             && feeds(step, interfaces).eq(fed)
@@ -260,13 +282,13 @@ impl Seen {
 type Made = Vec<(Arc<Interface>, Arc<PlanStep>)>;
 
 struct Settled {
-    feedback: Option<usize>,
+    feedback: bool,
     seen: Vec<Seen>,
     made: Made,
 }
 
 impl Settled {
-    fn holds(&self, steps: &[Step<'_>], feedback: Option<usize>, interfaces: &Interfaces) -> bool {
+    fn holds(&self, steps: &[Step<'_>], feedback: bool, interfaces: &Interfaces) -> bool {
         self.feedback == feedback
             && self.seen.len() == steps.len()
             && (self.seen.iter().zip(steps)).all(|(seen, step)| seen.holds(step, interfaces))
@@ -549,8 +571,8 @@ impl Engine {
         let mut plan = Vec::with_capacity(graph.nodes.len());
         let mut interfaces = Interfaces::new();
         let mut settled = HashMap::new();
-        for (index, group) in graph.schedule()?.into_iter().enumerate() {
-            let feedback = group.feedback.then_some(index);
+        for group in graph.schedule()? {
+            let feedback = group.feedback;
             let first = group.steps[0].node.id.clone();
             if let Some(same) = previous.and_then(|last| last.settled.get(&first))
                 && same.holds(&group.steps, feedback, &interfaces)
@@ -614,7 +636,7 @@ impl Engine {
     fn settle_loosely(
         &mut self,
         mut steps: Vec<Step<'_>>,
-        feedback: Option<usize>,
+        feedback: bool,
         interfaces: &mut Interfaces,
         known: Option<&Interfaces>,
     ) -> Result<Made, Error> {
@@ -628,9 +650,6 @@ impl Engine {
                 interfaces.remove(&step.node.id);
             }
             let one = error.is_loop();
-            if one {
-                steps.sort_by_key(|step| self.metadata[&step.node.kind].delay.is_none());
-            }
             let mut loosened = false;
             for step in &mut steps {
                 loosened |= !(one && loosened) && step.loosen(&error);
@@ -644,7 +663,7 @@ impl Engine {
     fn blame(
         &mut self,
         steps: &[Step<'_>],
-        feedback: Option<usize>,
+        feedback: bool,
         around: &Interfaces,
         error: Error,
     ) -> Result<GraphError, Error> {
@@ -660,7 +679,7 @@ impl Engine {
                 step.sources.remove(*port);
                 step.open.insert((*port).clone());
             }
-            let pass = feedback.map_or(Pass::Once, |_| Pass::Infer);
+            let pass = if feedback { Pass::Infer } else { Pass::Once };
             self.sketch(&step, around, pass).is_ok()
         };
         let ports: Vec<_> = step.sources.keys().collect();
@@ -688,7 +707,7 @@ impl Engine {
     fn settle(
         &mut self,
         steps: &[Step<'_>],
-        feedback: Option<usize>,
+        feedback: bool,
         interfaces: &mut Interfaces,
         known: Option<&Interfaces>,
     ) -> Result<Made, Error> {
@@ -700,7 +719,7 @@ impl Engine {
             step.sources.retain(|port, _| !spec.unused.contains(port));
             members.push((step, spec));
         }
-        if feedback.is_some() {
+        if feedback {
             let unstable = || {
                 GraphError::FeedbackType(members.iter().map(|(s, _)| s.node.id.clone()).collect())
             };
@@ -710,17 +729,22 @@ impl Engine {
                 .map(|(i, (step, _))| (step.node.id.as_str(), i))
                 .collect();
             let mut users = vec![vec![]; members.len()];
+            let mut now = users.clone();
             for (i, (step, _)) in members.iter().enumerate() {
-                for from in step.sources.values() {
+                for (port, from) in &step.sources {
                     if let Some(&producer) = indices.get(from.node.as_str()) {
                         users[producer].push(i);
+                        if !step.late.contains(port) {
+                            now[producer].push(i);
+                        }
                     }
                 }
             }
-            let order = self.tick_order(&members, &users)?;
+            let order = in_turn(&now);
             let mut work: VecDeque<_> = order.iter().copied().collect();
             let mut queued = vec![true; members.len()];
             let mut visits = vec![0; members.len()];
+            let mut first = (0, 0);
             while let Some(i) = work.pop_front() {
                 queued[i] = false;
                 visits[i] += 1;
@@ -745,7 +769,10 @@ impl Engine {
                 }) {
                     continue;
                 }
-                if !crate::graph::finite_feedback(&spec.outputs) {
+                let (count, depth) = crate::graph::extent(&spec.outputs);
+                if visits[i] == 1 {
+                    first = (first.0 + count, first.1.max(depth));
+                } else if count > first.0 + 4096 || depth > first.1 + 32 {
                     return Err(unstable().into());
                 }
                 interfaces.insert(step.node.id.clone(), Arc::new(spec));
@@ -769,19 +796,23 @@ impl Engine {
                 base,
                 interfaces,
                 known,
-                if feedback.is_some() {
-                    Pass::Feedback
-                } else {
-                    Pass::Once
-                },
+                if feedback { Pass::Feedback } else { Pass::Once },
             )?;
+            let sources = step.sources.iter().map(|(port, from)| {
+                let late = step.late.contains(port);
+                (
+                    port,
+                    json!({"node": from.node, "port": from.port, "late": late}),
+                )
+            });
+            let sources: BTreeMap<_, _> = sources.collect();
             let json = json!({
                 "actual": inputs.actual,
                 "id": step.node.id,
                 "kind": step.node.kind,
-                "sources": step.sources,
+                "sources": sources,
+                "held": step.held,
                 "doors": step.doors,
-                "feedback": feedback,
                 "unsure": inputs.unsure,
                 "single": inputs.single,
                 "turns": inputs.turns,
@@ -796,7 +827,7 @@ impl Engine {
                 look: serde_json::to_vec(&look)?,
             });
             self.finish(&step, &mut spec, &inputs, interfaces);
-            if feedback.is_some() && interfaces[&step.node.id].outputs != spec.outputs {
+            if feedback && interfaces[&step.node.id].outputs != spec.outputs {
                 let ids = steps.iter().map(|step| step.node.id.clone());
                 return Err(GraphError::FeedbackType(ids.collect()).into());
             }
@@ -836,61 +867,6 @@ impl Engine {
             spec.collect(&inputs.levels);
         }
         spec.decide(|port| Some(undecided(step.sources.get(port)?, upstream)));
-    }
-
-    fn tick_order(
-        &self,
-        members: &[(Step<'_>, Interface)],
-        users: &[Vec<usize>],
-    ) -> Result<Vec<usize>, GraphError> {
-        let mut dependencies = vec![0; members.len()];
-        let mut current = Vec::with_capacity(members.len());
-        for ((step, spec), edges) in members.iter().zip(users) {
-            let delayed = self.metadata[&step.node.kind]
-                .delay
-                .as_ref()
-                .is_some_and(|port| {
-                    !step.sources.contains_key(port)
-                        && spec
-                            .locals
-                            .get(port)
-                            .and_then(serde_json::Value::as_f64)
-                            .is_some_and(|ms| ms > 0.)
-                });
-            let edges = if delayed { &[][..] } else { edges.as_slice() };
-            for &dest in edges {
-                dependencies[dest] += 1;
-            }
-            current.push(edges);
-        }
-        let mut order: Vec<_> = (0..members.len())
-            .filter(|&i| dependencies[i] == 0)
-            .collect();
-        let mut next = 0;
-        while next < order.len() {
-            for &dest in current[order[next]] {
-                dependencies[dest] -= 1;
-                if dependencies[dest] == 0 {
-                    order.push(dest);
-                }
-            }
-            next += 1;
-        }
-        let stuck = |feeds: &dyn Fn(usize) -> bool| {
-            (0..members.len()).find(|&i| dependencies[i] > 0 && feeds(i))
-        };
-        let mut path = vec![];
-        let mut last = stuck(&|_| true);
-        while let Some(i) = last {
-            if let Some(start) = path.iter().position(|&seen| seen == i) {
-                let cycle = path[start..].iter().rev();
-                let ids = cycle.map(|&i: &usize| members[i].0.node.id.clone());
-                return Err(GraphError::InstantFeedback(ids.collect()));
-            }
-            path.push(i);
-            last = stuck(&|source| current[source].contains(&i));
-        }
-        Ok(order)
     }
 
     fn declare_step(&mut self, step: &Step<'_>) -> Result<Interface, Error> {
@@ -1144,7 +1120,6 @@ pub struct Progress {
     pub tick: Option<u64>,
     pub next: Option<f64>,
     pub steps: usize,
-    pub queued: usize,
     #[serde(default)]
     pub listening: bool,
     #[serde(default)]
