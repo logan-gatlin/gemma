@@ -42,7 +42,7 @@
                             [-79, 109]
                           ],
                           "ends": "Closed",
-                          "bends": ["Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp", "Sharp"]
+                          "bend": "Sharp"
                         }
                       }
                     }

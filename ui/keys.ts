@@ -14,9 +14,10 @@ function pushKeys() {
     draw.rect(0, 0, width, height, { radius, fill: side });
     draw.rect(0, 0, width, height - sink, { radius, strokeWidth: 0.8, ...look });
   });
+  const needed = (label: string) => 13 * instruments.measure(label) + 20;
   function words(label: string, room: number, color: string) {
     const text = gp.text(label).color(color);
-    if (13 * instruments.measure(label) <= room - 20) return text.truncate().fontSize(13);
+    if (needed(label) <= room) return text.truncate().fontSize(13);
     return text.overflowHidden().paddingX(8).fontSize(11).style({ text: { line_clamp: 2, text_align: "Center", line_height: length(13) } });
   }
 
@@ -32,12 +33,14 @@ function pushKeys() {
         .hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink)).onPress(!locked && act, { joins }));
   }
   const keyBed: Instruments["keyBed"] = (keys, width, height) => {
-    const cell = (width - 6 - 2 * (keys.length - 1)) / keys.length;
+    const room = width - 6 - 2 * (keys.length - 1), even = room / keys.length;
+    const needs = keys.map(([, label]) => typeof label === "string" ? needed(label) : height - 6), spare = needs.reduce((left, need) => left - need, room) / keys.length;
+    const cells = needs.map(need => spare < 0 || Math.max(...needs) <= even ? even : need + spare);
     return gp.div().relative().size(width, height)
       .child(wide(7, height, (draw, width, radius) => draw.rect(0, 0, width, height, { radius, fill: linear("#727b7e", "#ffffff") })))
       .child(gp.div().absolute().inset(1).rounded(6).bg(slot))
       .child(gp.div().flex().gap(2).absolute().left(3).right(3).top(2).bottom(4)
-        .children(keys.map(item => key(item, cell, height - 6).flex1().minWidth(0))));
+        .children(keys.map((item, i) => key(item, cells[i], height - 6).flex1().grow(cells[i]).minWidth(0))));
   };
   const springKeys: Instruments["springKeys"] = (keys, { width = fieldSize.width, height = 34 } = {}) => ui.fill({ width, height }, keyBed(keys, width, height).sizeFull());
 

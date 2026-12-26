@@ -74,7 +74,7 @@ export default node({
     return [instruments.mount(ui.fixed(width, 281, face), { hue: 40, saturation: 94, brightness: 148, opacity: 261 }, { color: 215 })];
   },
   description: "A color that you pick, opaque or see-through",
-  tags: ["rgb", "hue", "alpha", "hsv", "saturation", "brightness", "opacity", "picker", "colour"],
+  tags: ["rgb", "hue", "alpha", "hsv", "saturation", "brightness", "opacity", "picker", "swatch", "colour"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18">
     <circle cx="5.5" cy="12.5" r="4.5" fill="#ff766e"/>
     <circle cx="13.5" cy="12.5" r="4.5" fill="#66c6ff"/>

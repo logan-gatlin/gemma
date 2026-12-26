@@ -1070,10 +1070,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     let grown = hand.pull("draw", [600., 0.], STILL);
     assert_eq!(grown["selected"], 4);
     assert_eq!(grown["points"][4], json!([600, 0]));
-    assert_eq!(
-        grown["bends"],
-        json!(["Auto", "Auto", "Auto", "Auto", "Auto"])
-    );
+    assert_eq!(grown["bends"], json!([null, null, null, null, null]));
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":3}));
     let added = hand.pull("draw", STILL, STILL);
@@ -1108,7 +1105,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":1}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
     let bent = hand.pull("draw", [x + ox, y + oy], [30., 60.]);
-    assert_eq!(bent["bends"], json!(["Auto", "Smooth"]));
+    assert_eq!(bent["bends"], json!([null, "Smooth"]));
     assert_eq!(bent["handles"][0], Value::Null);
     let [nx, ny, nix, niy, nox, noy] = knot(&hand, 1);
     assert_eq!([nx, ny], [x, y]);
@@ -1137,10 +1134,19 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         let removed = hand.act("remove", press.clone());
         assert_eq!(removed["points"].as_array().unwrap().len(), left);
     }
-    assert_eq!(hand.act("remove", press), json!({}));
+    assert_eq!(hand.act("remove", press.clone()), json!({}));
     assert_eq!(*hand.output("path"), json!({"contours":[]}));
     let first = hand.pull("draw", [100., 50.], STILL);
     assert_eq!(first["points"], json!([[100, 50]]));
+
+    let sharp = json!({"gesture":"press","data":"Sharp","x":0.5,"y":0.5});
+    hand.set(json!({"points":start,"bends":["Free"],"selected":2}));
+    let one = hand.act("bend", sharp.clone());
+    assert_eq!(one, json!({"bends":["Free", null, "Sharp"]}));
+    assert_eq!(hand.act("all", press.clone()), json!({"selected":null}));
+    let all = hand.act("bend", sharp);
+    assert_eq!(all, json!({"bend":"Sharp","bends":[],"handles":[]}));
+    assert_eq!(hand.act("remove", press)["points"], json!([]));
 }
 
 #[tokio::test]

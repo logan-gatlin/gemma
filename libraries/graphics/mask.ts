@@ -14,7 +14,7 @@ fn draw(at: vec2f) -> vec4f {
 export default node({
   name: "Mask", accent: "#ff9ec4",
   description: "Keep the part of a picture that a mask covers",
-  tags: ["matte", "alpha", "luminance", "luma", "stencil", "reveal", "invert", "cut out", "picture", "track matte", "inside", "shape", "clip"],
+  tags: ["matte", "alpha", "luminance", "luma", "stencil", "reveal", "wipe", "invert", "cut out", "picture", "track matte", "inside", "shape", "clip"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="1.8" y="2.6" width="14.4" height="12.8" rx="1.2" stroke-dasharray="2.2 2"/>
     <circle cx="9" cy="9" r="3.9" fill="currentColor"/>

@@ -2,6 +2,10 @@
   "main": "shader",
   "node": "Shader",
   "about": "Make fine detail crisper, as an unsharp mask does",
+  "tags": [
+    "clarity",
+    "crisp"
+  ],
   "workspace": {
     "graph": {
       "nodes": [

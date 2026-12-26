@@ -53,7 +53,7 @@ function stage(image: Picture, through: Transform<2>) {
 export default node({
   name: "Transform Image",
   description: "Move, turn and scale a picture inside its frame",
-  tags: ["place", "offset", "move", "translate", "position", "pan", "rotate", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
+  tags: ["place", "offset", "move", "translate", "position", "pan", "rotate", "straighten", "zoom", "scale", "tile", "repeat", "mirror", "flip", "wrap", "extend", "motion tile", "free transform", "turn", "spin"],
   accent: "#ffb45c",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>

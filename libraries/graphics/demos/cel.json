@@ -34,7 +34,7 @@
               "path": {
                 "node": "path",
                 "port": "path",
-                "config": {"points": [[-520, -340], [-120, 150], [330, -340]], "ends": "Closed", "bends": ["Sharp", "Sharp", "Sharp"]}
+                "config": {"points": [[-520, -340], [-120, 150], [330, -340]], "ends": "Closed", "bend": "Sharp"}
               }
             }
           }
@@ -53,7 +53,7 @@
               "path": {
                 "node": "path",
                 "port": "path",
-                "config": {"points": [[60, -340], [270, 120], [480, -340]], "ends": "Closed", "bends": ["Sharp", "Sharp", "Sharp"]}
+                "config": {"points": [[60, -340], [270, 120], [480, -340]], "ends": "Closed", "bend": "Sharp"}
               }
             }
           }
@@ -84,7 +84,7 @@
               "path": {
                 "node": "path",
                 "port": "path",
-                "config": {"points": [[-520, -340], [-120, 150], [330, -340]], "ends": "Closed", "bends": ["Sharp", "Sharp", "Sharp"]}
+                "config": {"points": [[-520, -340], [-120, 150], [330, -340]], "ends": "Closed", "bend": "Sharp"}
               }
             }
           },
@@ -96,7 +96,7 @@
               "path": {
                 "node": "path",
                 "port": "path",
-                "config": {"points": [[60, -340], [270, 120], [480, -340]], "ends": "Closed", "bends": ["Sharp", "Sharp", "Sharp"]}
+                "config": {"points": [[60, -340], [270, 120], [480, -340]], "ends": "Closed", "bend": "Sharp"}
               }
             }
           }

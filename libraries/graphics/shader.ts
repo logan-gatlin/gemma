@@ -29,7 +29,7 @@ const isThere = (value: unknown): value is Picture => !!value;
 export default node({
   name: "Shader",
   description: "Make or change a picture with a small WGSL program. Its input lines become ports and controls",
-  tags: ["wgsl", "gpu", "code", "program", "effect", "filter", "post", "generator", "image pass", "frame pass", "glsl", "pixel"],
+  tags: ["wgsl", "gpu", "code", "program", "effect", "filter", "post", "generator", "raymarching", "image pass", "frame pass", "glsl", "pixel"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <rect x="1.5" y="2.5" width="15" height="13" rx="2"/><path d="M6.5 6.5 4 9l2.5 2.5M11.5 6.5 14 9l-2.5 2.5M9.8 5.5l-1.6 7"/>

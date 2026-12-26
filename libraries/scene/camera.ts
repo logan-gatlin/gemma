@@ -186,7 +186,7 @@ function readout(settings: Settings) {
 export default node({
   name: "Camera",
   description: "Aim at a target or follow a 3D transform. Connect a Lens to change the view",
-  tags: ["aim", "look at", "view", "perspective", "eye", "target", "orthographic", "projection", "frame", "lens", "field of view", "fov", "3d",
+  tags: ["aim", "look at", "view", "perspective", "eye", "target", "orthographic", "isometric", "dolly", "projection", "frame", "lens", "field of view", "fov", "3d",
     "scene", "orbit", "fly around", "turntable", "aspect"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

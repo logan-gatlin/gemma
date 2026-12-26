@@ -51,7 +51,7 @@ function scope(kind: Wave | "Noise", hz: number | null) {
 export default node({
   name: "Tone", accent: "#f0a35e",
   description: "A steady tone at a pitch, or noise",
-  tags: ["audio", "synth", "oscillator", "sine", "saw", "pitch", "square", "noise", "triangle", "hiss", "wave", "frequency", "hertz", "hz", "beep", "drone", "note", "melody", "chord", "kick", "snare", "hi-hat"],
+  tags: ["audio", "synth", "oscillator", "sine", "sawtooth", "pitch", "square", "noise", "triangle", "hiss", "wave", "frequency", "hertz", "hz", "beep", "drone", "note", "melody", "chord", "kick", "snare", "hi-hat"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.6 9c2.4-7.6 4.9-7.6 7.4 0s5 7.6 7.4 0"/>
   </svg>`,

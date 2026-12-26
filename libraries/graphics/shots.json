@@ -116,7 +116,7 @@
     "section": {"config": {"start": 0.2, "end": 0.75}, "inputs": {"path": {"node": "path", "port": "path"}}},
     "closed": {"config": {"end": 0.6, "offset": 0.75}, "inputs": {"path": {"node": "shape", "port": "path", "config": {"width": 700, "height": 400, "cornerRadius": 120}}}},
     "empty": {"config": {"start": 0.4, "end": 0.4}, "inputs": {"path": {"node": "path", "port": "path"}}},
-    "wired": {"inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-450, -200], [-150, 150], [150, -150], [450, 200]], "bends": ["Sharp", "Sharp", "Sharp", "Sharp"]}}, "start": 0.15, "end": 0.7, "offset": 0.1}},
+    "wired": {"inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-450, -200], [-150, 150], [150, -150], [450, 200]], "bend": "Sharp"}}, "start": 0.15, "end": 0.7, "offset": 0.1}},
     "silent": {"inputs": {"path": {"node": "path", "port": "path"}, "end": {"node": "math", "port": "result"}}},
     "long": {"config": {"start": -12.345678, "end": 1234.5678, "offset": 0.0001234, "square": 5000}, "inputs": {"path": {"node": "path", "port": "path", "config": {"points": [[-12345.6789, 9876.54321], [120, 80], [0.0001234, -1e9]]}}}}
   },

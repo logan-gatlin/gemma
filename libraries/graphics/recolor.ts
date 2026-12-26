@@ -16,7 +16,7 @@ const stopped = ({ stops, colors }: Pick<NonNullable<ReturnType<typeof ramp>>, "
 export default node({
   name: "Recolor",
   description: "Give a picture new colors from dark to bright, or a number its color between them",
-  tags: ["gradient map", "tritone", "duotone", "colorama", "false color", "heat map", "lookup", "tint", "palette", "ramp", "black and white", "grayscale", "monochrome", "desaturate", "lut", "color lookup", "colour",
+  tags: ["gradient map", "tritone", "duotone", "colorama", "false color", "heat map", "lookup", "tint", "palette", "ramp", "black and white", "grayscale", "monochrome", "sepia", "vintage", "desaturate", "lut", "color lookup", "colour",
     "two colors", "posterize"],
   accent: "#ff8fa8",
   icon: `<svg viewBox="0 0 18 18" fill="none">

@@ -25,7 +25,7 @@ const placesOf = ({ black, gamma, white }: Record<typeof keys[number], number>) 
 export default node({
   name: "Levels",
   description: "Set what counts as black, white and middle gray in a picture",
-  tags: ["brightness", "gamma", "contrast", "black point", "white point", "threshold", "color correction", "histogram", "invert", "grade", "color grading", "adjustment layer", "exposure",
+  tags: ["brightness", "gamma", "contrast", "black point", "white point", "threshold", "color correction", "histogram", "invert", "negative", "grade", "color grading", "adjustment layer", "exposure",
     "brighten", "darken", "too dark"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">

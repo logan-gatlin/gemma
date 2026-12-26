@@ -7,6 +7,10 @@ use gpui::{
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
+    collections::HashMap,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    ops::RangeInclusive,
+    rc::Weak,
     sync::Arc,
 };
 use svgtypes::SimplePathSegment as Segment;
@@ -72,7 +76,7 @@ pub(in crate::editor) enum Stamp {
     Plate(Box<PaintQuad>, Option<Step>),
     Fitted(Fit, f32),
     Text(Line),
-    Shape(Shape, Cuts),
+    Shape(Rc<Shape>, Cuts),
     Image(Arc<RenderImage>, Corners<Pixels>),
     Symbol(&'static str, Hsla),
 }
@@ -95,7 +99,7 @@ impl Stamp {
                 (bounds + shadow.offset).dilate(shadow.spread_radius + shadow.blur_radius * 3.)
             }
             Self::Text(line) => bounds.dilate(line.size * 0.3),
-            Self::Shape(shape, _) => shape.reach() + bounds.origin,
+            Self::Shape(_, cuts) => cuts.reach + bounds.origin,
             _ => bounds,
         }
     }
@@ -155,6 +159,7 @@ impl Line {
     }
 }
 
+#[derive(PartialEq)]
 pub(in crate::editor) enum Outline {
     Drawn(Arc<[Segment]>, [f32; 2]),
     Polygon(Vec<Pos>),
@@ -177,6 +182,11 @@ pub(in crate::editor) fn stroke(width: f32) -> StrokeOptions {
 }
 
 impl Shape {
+    fn alike(&self, other: &Self) -> bool {
+        (self.nonzero, self.stroke) == (other.nonzero, other.stroke)
+            && self.outline == other.outline
+    }
+
     fn reach(&self) -> Bounds<Pixels> {
         let (mut low, mut high) = (point(px(f32::MAX), px(f32::MAX)), pos(f32::MIN, f32::MIN));
         let mut add = |at: Pos| {
@@ -290,51 +300,117 @@ impl Shape {
     }
 }
 
+type Key = [u32; 4];
+
+thread_local! {
+    static MADE: RefCell<HashMap<Key, Vec<Weak<Made>>>> = RefCell::default();
+}
+
+struct Made {
+    shape: Rc<Shape>,
+    key: Key,
+    pixels: f32,
+    scale: f32,
+    fits: RangeInclusive<f32>,
+    cut: Option<CutPath>,
+}
+
+impl Made {
+    fn find(shape: &Shape, key: Key, fits: impl Fn(&Self) -> bool) -> Option<Rc<Self>> {
+        MADE.with_borrow(|made| {
+            let mut made = made.get(&key)?.iter().filter_map(Weak::upgrade);
+            made.find(|made| fits(made) && made.shape.alike(shape))
+        })
+    }
+
+    fn keep(self) -> Rc<Self> {
+        let (key, made) = (self.key, Rc::new(self));
+        MADE.with_borrow_mut(|all| all.entry(key).or_default().push(Rc::downgrade(&made)));
+        made
+    }
+}
+
+impl Drop for Made {
+    fn drop(&mut self) {
+        let _ = MADE.try_with(|made| {
+            let mut made = made.borrow_mut();
+            if let Some(alike) = made.get_mut(&self.key) {
+                alike.retain(|made| made.strong_count() > 0);
+                if alike.is_empty() {
+                    made.remove(&self.key);
+                }
+            }
+        });
+    }
+}
+
 pub(in crate::editor) struct Cuts {
-    phase: f32,
-    fits: Cell<[f32; 2]>,
-    last: RefCell<Option<(f32, Option<CutPath>)>>,
+    reach: Bounds<Pixels>,
+    key: Key,
+    shown: Cell<bool>,
+    last: RefCell<Option<Rc<Made>>>,
 }
 
 impl Cuts {
     const FITS: [f32; 2] = [CutPath::LEAST, 2.];
 
-    fn nth(place: usize) -> Self {
-        const GOLDEN: f32 = 0.618_034;
-        let phase = (place as f32 * GOLDEN).fract();
-        let part = phase * 0.5 + 0.5;
+    fn of(shape: &Shape) -> Self {
+        let reach = shape.reach();
+        let (origin, size) = (reach.origin, reach.size);
+        let key = [origin.x, origin.y, size.width, size.height];
+        let key = key.map(|v| f32::from(v).to_bits());
         Self {
-            phase,
-            fits: Cell::new(Self::FITS.map(|growth| growth.powf(part))),
-            last: RefCell::default(),
+            reach,
+            key,
+            shown: Cell::new(false),
+            last: RefCell::new(Made::find(shape, key, |_| true)),
         }
+    }
+
+    fn phase(&self) -> f32 {
+        let mut hasher = DefaultHasher::new();
+        self.key.hash(&mut hasher);
+        hasher.finish() as u16 as f32 / 65536.
     }
 
     fn step(&self, scale: f32) -> f32 {
         let [least, most] = Self::FITS.map(f32::log2);
         let step = (most - least) * 0.9;
         let place = (scale.log2() - (least + most) / 2.) / step;
-        (((place - self.phase).round() + self.phase) * step).exp2()
+        (((place - self.phase()).round() + self.phase()) * step).exp2()
     }
 
-    fn fit(&self, shape: &Shape, scale: f32, pixels: f32) -> bool {
+    fn fit(&self, shape: &Rc<Shape>, scale: f32, pixels: f32) -> bool {
+        let shown = self.shown.replace(true);
+        let fits = |made: &Made| made.pixels == pixels && made.fits.contains(&scale);
         let mut last = self.last.borrow_mut();
-        let [least, most] = self.fits.get();
-        let made = match &*last {
-            None => scale,
-            Some((made, _)) if (least..=most).contains(&(scale / made)) => return false,
-            Some(_) => {
-                self.fits.set(Self::FITS);
-                self.step(scale)
-            }
-        };
-        *last = Some((made, shape.cut(made, pixels)));
+        if last.as_deref().is_some_and(fits) {
+            return false;
+        }
+        let made = Made::find(shape, self.key, fits).unwrap_or_else(|| {
+            let (scale, part) = if shown {
+                (self.step(scale), 1.)
+            } else {
+                (scale, self.phase() * 0.5 + 0.5)
+            };
+            let [least, most] = Self::FITS.map(|growth| scale * growth.powf(part));
+            let made = Made {
+                shape: shape.clone(),
+                key: self.key,
+                pixels,
+                scale,
+                fits: least..=most,
+                cut: shape.cut(scale, pixels),
+            };
+            made.keep()
+        });
+        *last = Some(made);
         true
     }
 
     fn weight(&self) -> usize {
         let last = self.last.borrow();
-        let cut = last.as_ref().and_then(|(_, cut)| cut.as_ref());
+        let cut = last.as_ref().and_then(|made| made.cut.as_ref());
         cut.map_or(0, |cut| {
             let [tiles, curves] = cut.tiles.counts();
             tiles * size_of::<PathTile>() + curves * size_of::<PathCurve>()
@@ -435,9 +511,11 @@ impl Mark {
             }
             Stamp::Shape(shape, cuts) => {
                 cuts.fit(shape, pose.scale, pixels);
-                if let Some((made, Some(cut))) = &*cuts.last.borrow() {
+                if let Some(made) = &*cuts.last.borrow()
+                    && let Some(cut) = &made.cut
+                {
                     let color = shape.color.opacity(left);
-                    window.paint_cut_path(cut, bounds.origin, pose.scale / made, color);
+                    window.paint_cut_path(cut, bounds.origin, pose.scale / made.scale, color);
                 }
             }
             Stamp::Image(image, corners) => {
@@ -620,9 +698,9 @@ impl Sheet {
         for (path, [layer, mark]) in shapes.iter().enumerate() {
             if let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp
                 && cuts.fit(shape, pose.scale, pixels)
-                && let Some((made, cut)) = &*cuts.last.borrow()
+                && let Some(made) = &*cuts.last.borrow()
             {
-                stencil.cut(path, cut.clone(), made * pixels);
+                stencil.cut(path, made.cut.clone(), made.scale * pixels);
             }
         }
         if window.paint_stencil(stencil, reach, corner, pose.scale, pose.legend) {
@@ -663,8 +741,8 @@ impl Sheet {
                         }
                         Stamp::Shape(shape, cuts) => {
                             let path = stencil.path(within, mark.bounds.origin, shape.color);
-                            if let Some((made, cut)) = &*cuts.last.borrow() {
-                                stencil.cut(path, cut.clone(), made * window.scale_factor());
+                            if let Some(made) = &*cuts.last.borrow() {
+                                stencil.cut(path, made.cut.clone(), made.scale * made.pixels);
                             }
                             shapes.push([place, number]);
                         }
@@ -713,8 +791,8 @@ impl Pen<'_> {
     pub(in crate::editor) fn shape(&mut self, corner: Pos, mut shape: Shape) {
         shape.color = shape.color.opacity(self.opacity);
         let bounds = Bounds::new(corner, Default::default());
-        let marks = self.sheet.layers.iter().map(|layer| layer.marks.len());
-        let stamp = Stamp::Shape(shape, Cuts::nth(marks.sum()));
+        let cuts = Cuts::of(&shape);
+        let stamp = Stamp::Shape(Rc::new(shape), cuts);
         self.sheet.add(bounds, self.clip, self.legend, stamp);
     }
 
@@ -777,21 +855,26 @@ impl Pen<'_> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_shape_that_is_zoomed_in_and_out_is_cut_at_most_twice_each_time() {
-        let shape = Shape {
-            outline: Outline::Bars(vec![]),
+    fn bar(length: f32) -> Rc<Shape> {
+        let bar = [(0., 0.), (length, 0.), (length, 1.), (0., 1.)];
+        Rc::new(Shape {
+            outline: Outline::Bars(vec![bar.map(|(x, y)| pos(x, y))]),
             stroke: None,
             nonzero: true,
             color: rgb(0).into(),
-        };
-        let cuts: Vec<_> = (0..20).map(Cuts::nth).collect();
-        let zoom = |cuts: &Cuts| {
+        })
+    }
+
+    #[test]
+    fn a_shape_that_is_zoomed_in_and_out_is_cut_at_most_twice_each_time() {
+        let shapes = (0..20).map(|length| bar(length as f32));
+        let cuts: Vec<_> = shapes.map(|shape| (Cuts::of(&shape), shape)).collect();
+        let zoom = |(cuts, shape): &(Cuts, Rc<Shape>)| {
             let steps = (0..=40).chain((0..40).rev());
             let anew = steps.filter(|step| {
                 let scale = 2.3_f32.powf(*step as f32 / 40.);
-                let anew = cuts.fit(&shape, scale, 1.);
-                let made = cuts.last.borrow().as_ref().map(|last| last.0);
+                let anew = cuts.fit(shape, scale, 1.);
+                let made = cuts.last.borrow().as_ref().map(|made| made.scale);
                 assert!(made.is_some_and(|made| (0.75..=2.).contains(&(scale / made))));
                 anew
             });
@@ -799,6 +882,28 @@ mod tests {
         };
         cuts.iter().for_each(|cuts| _ = zoom(cuts));
         assert!(cuts.iter().all(|cuts| zoom(cuts) <= 2));
+    }
+
+    #[test]
+    fn equal_shapes_share_a_cut_that_goes_with_the_last_of_them() {
+        let known = || MADE.with_borrow(|made| made.values().map(Vec::len).sum::<usize>());
+        let cut = |shape: &Rc<Shape>, scale| {
+            let cuts = Cuts::of(shape);
+            cuts.fit(shape, scale, 1.);
+            cuts
+        };
+        let first = cut(&bar(3.), 1.);
+        let second = cut(&bar(3.), 1.1);
+        assert_eq!(known(), 1);
+        let third = cut(&bar(4.), 1.);
+        let fourth = cut(&bar(3.), 4.);
+        assert_eq!(known(), 3);
+        drop((first, third));
+        assert_eq!(known(), 2);
+        assert!(second.fit(&bar(3.), 4., 1.));
+        assert_eq!(known(), 1);
+        drop((second, fourth));
+        assert_eq!(known(), 0);
     }
 
     #[test]

@@ -7,7 +7,7 @@ import { shaderShape, standard } from "./shapes.ts";
 export default node({
   name: "Surface Shader",
   description: "Write WGSL code for the color of a visible surface. Its input lines become ports and controls",
-  tags: ["material", "wgsl", "gpu", "render", "shader", "code"],
+  tags: ["material", "emissive", "wgsl", "gpu", "render", "shader", "code"],
   accent: "#8fd0c0",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.5 4.5 1.5 9l4 4.5M12.5 4.5l4 4.5-4 4.5M11 2 7 16"/>
