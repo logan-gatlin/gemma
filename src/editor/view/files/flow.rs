@@ -93,6 +93,7 @@ pub enum Errand {
     Save,
     File,
     Folder,
+    Package,
     Target,
     Picture,
     Film,

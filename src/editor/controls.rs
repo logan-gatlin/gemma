@@ -572,6 +572,7 @@ pub struct Controls {
     pub(super) closed: Vec<Socket>,
     pub(super) choosing: Option<gpui::Task<()>>,
     pub(super) wanting: Option<Target>,
+    pub(super) aside: Option<view::Popup>,
     pub(super) learning: Option<Target>,
 }
 

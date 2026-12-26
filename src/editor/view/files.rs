@@ -102,6 +102,10 @@ impl FileBar {
         matches!(self.flow.step, Step::Choosing(_))
     }
 
+    pub(super) fn choosing_package(&self) -> bool {
+        self.flow.step == Step::Choosing(Errand::Package)
+    }
+
     pub(super) fn gallery(&self) -> bool {
         self.flow.gallery()
     }

@@ -408,6 +408,12 @@ impl Want {
         media(&self.shape)
     }
 
+    pub fn is_map(&self) -> bool {
+        self.name
+            .as_ref()
+            .is_some_and(|name| name.ends_with(" map"))
+    }
+
     pub fn is_shown_by(&self, spec: &Interface) -> bool {
         if self.is_media() {
             return spec.outputs.is_empty();

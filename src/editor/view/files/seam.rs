@@ -36,6 +36,7 @@ impl Editor {
                 self.gallery
                     .update(cx, |gallery, cx| gallery.begin(window, cx));
             }
+            FileEvent::Choose(Errand::Package) => {}
             FileEvent::Choose(errand) => {
                 self.leave_picker();
                 self.begin_errand(*errand, window, cx);
@@ -48,7 +49,9 @@ impl Editor {
                         self.popup = None;
                     }
                 }
-                self.authoring.refocus();
+                if !self.resume_naming(window, cx) {
+                    self.authoring.refocus();
+                }
             }
             FileEvent::Exit(exit) => {
                 if self.may_close(exit.clone(), window, cx) {
@@ -255,6 +258,10 @@ impl Editor {
                     this.set_file(path.clone(), cx);
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
+                BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::Package) => {
+                    this.name_path(path, window, cx);
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                }
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
                 }
@@ -322,6 +329,7 @@ impl Editor {
             }
             Errand::File
             | Errand::Folder
+            | Errand::Package
             | Errand::Target
             | Errand::Picture
             | Errand::Film

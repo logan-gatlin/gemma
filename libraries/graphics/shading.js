@@ -14,7 +14,7 @@ export const common = `settings look toScreen toLight linearRGB displayRGB brigh
 const taken = new Set([...places, ...common]), vectors = { 2: "vec2f", 3: "vec3f", 4: "vec4f" }, brief = 64;
 const isList = type => type.startsWith("array"), isBrief = type => type.endsWith(`, ${brief}>`);
 
-const listOf = (item, { length }) => `array<${item}${length > brief ? "" : ", " + brief}>`;
+const listOf = (item, { length }) => `array<${item}${length <= brief && ["vec3f", "vec4f"].includes(item) ? ", " + brief : ""}>`;
 function typeOf(name, value) {
   if (value === null || value?.texture) return "picture";
   if (typeof value === "number") return "f32";
@@ -51,7 +51,7 @@ function written(code, types) {
 
 function laid(value, type) {
   const wide = ArrayBuffer.isView(value) ? 1 : value[0]?.length === 2 ? 2 : 4;
-  const data = new Float32Array((isBrief(type) ? brief : value.length) * wide);
+  const data = new Float32Array((isBrief(type) ? brief : Math.max(1, value.length)) * wide);
   if (wide === 1) data.set(value);
   else value.forEach((row, i) => data.set(row, i * wide));
   return data;

@@ -83,6 +83,29 @@ impl Editor {
         self.browse_files(wish, start, window, cx);
     }
 
+    pub(in crate::editor::view) fn choose_package(
+        &mut self,
+        current: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let wish = Wish {
+            errand: Errand::Package,
+            kind: "Packages".into(),
+            endings: vec!["tgz".into()],
+        };
+        self.controls.aside = self.popup.take();
+        self.file_bar
+            .update(cx, |bar, cx| bar.choose(Errand::Package, window, cx));
+        let start = move || {
+            let known = projects::folders("Packages");
+            let home = dirs::home_dir().unwrap_or("/".into());
+            let (folder, name) = beside(&home, &current, known);
+            Start::at(folder, name)
+        };
+        self.browse_files(wish, start, window, cx);
+    }
+
     pub(super) fn set_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if let Some(target) = self.controls.wanting.take() {
             self.set_path(target, path, cx);

@@ -293,6 +293,50 @@ impl Editor {
         }
     }
 
+    pub(in crate::editor::view) fn name_path(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(Face::Naming(naming)) = self.controls.aside.as_ref().map(|popup| &popup.face) {
+            let path = path.to_string_lossy().into_owned();
+            naming
+                .field
+                .update(cx, |field, cx| field.set_value(path, window, cx));
+        }
+    }
+
+    pub(in crate::editor::view) fn resume_naming(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let bar = self.file_bar.read(cx);
+        if bar.choosing_package() {
+            return false;
+        }
+        let rests = bar.resting();
+        self.popup = match self.controls.aside.take() {
+            Some(popup) if rests => Some(popup),
+            _ => return false,
+        };
+        if let Some(naming) = self.naming() {
+            let field = naming.field.clone();
+            field.update(cx, |field, cx| {
+                field.focus(window, cx);
+                cx.on_next_frame(window, |_, window, cx| {
+                    cx.on_next_frame(window, |field, _, cx| {
+                        let end = field.value().len();
+                        field.set_selected_range(end..end, cx);
+                    });
+                    cx.notify();
+                });
+            });
+        }
+        true
+    }
+
     pub(in crate::editor::view) fn naming_over(&mut self) {
         if let Some(naming) = self.naming() {
             naming.work = None;
@@ -742,7 +786,16 @@ impl Editor {
         } else {
             button(verb, YELLOW, cx, Self::submit_name)
         };
-        let field = field(&naming.field, naming.hint, true, cx);
+        let browses = matches!(naming.goal, Goal::Package(Want::Dependency, ..));
+        let field = field(&naming.field, naming.hint, true, cx).children(browses.then(|| {
+            let browse = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                if let Some(naming) = this.naming() {
+                    let current = naming.field.read(cx).value().to_string();
+                    this.choose_package(current, window, cx);
+                }
+            };
+            icon_button("folder.svg", 14., cx, browse).mr(px(-7.))
+        }));
         let submit = submit.h(px(FIELD));
         wide_slip(320.)
             .p(px(12.))

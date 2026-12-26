@@ -318,6 +318,7 @@ impl Browser {
             Errand::Save | Errand::Target => "Save As",
             Errand::File => "Choose file",
             Errand::Folder => "Choose folder",
+            Errand::Package => "Choose package",
             Errand::Picture => "Save picture",
             Errand::Film => "Save film",
             Errand::Show => "Export program",
@@ -383,7 +384,7 @@ impl Browser {
     fn seeks(&self) -> bool {
         match self.wish.errand {
             Errand::Open | Errand::File => true,
-            Errand::Folder => !self.sieve.query.is_empty(),
+            Errand::Folder | Errand::Package => !self.sieve.query.is_empty(),
             _ => false,
         }
     }
@@ -619,6 +620,11 @@ impl Browser {
         match entry.kind {
             Kind::Lost | Kind::Silent => {}
             Kind::Folder => self.go(path, None, window, cx),
+            Kind::Project { folder } if self.wish.errand == Errand::Package => {
+                if folder {
+                    self.go(path, None, window, cx);
+                }
+            }
             Kind::Project { folder: true } if self.saves() => {
                 self.name = projects::USUAL.into();
                 self.go(path, None, window, cx);
@@ -633,6 +639,15 @@ impl Browser {
             _ => self.pick(path, cx),
         }
         cx.notify();
+    }
+
+    fn choosable(&self) -> bool {
+        let mut entries = self.listing.entries.iter();
+        match self.wish.errand {
+            Errand::Folder => true,
+            Errand::Package => entries.any(|entry| entry.text == "package.json"),
+            _ => false,
+        }
     }
 
     fn pick(&self, path: PathBuf, cx: &mut Context<Self>) {
@@ -658,7 +673,7 @@ impl Browser {
             }
             return;
         }
-        if self.wish.errand == Errand::Folder {
+        if self.choosable() {
             return self.pick(self.folder.clone(), cx);
         }
         let ends = matches!(self.wish.errand, Errand::Picture | Errand::Film);
@@ -1074,7 +1089,7 @@ impl Browser {
             },
         );
         let second = match self.wish.errand {
-            Errand::Folder => None,
+            Errand::Folder | Errand::Package => None,
             errand if errand.saves() => Some(quiet_button(
                 "New folder",
                 cx,
@@ -1133,13 +1148,17 @@ impl Browser {
                 Some(Taken::File) => button("Replace…", YELLOW, cx, save),
                 None => button(word, YELLOW, cx, save),
             }),
-            Errand::Folder if self.trouble.is_none() => {
+            Errand::Folder | Errand::Package if self.trouble.is_none() => {
                 let name = names::trail(&self.folder, user_folder().as_deref()).pop();
                 let name = name.map_or("Choose".into(), |(name, _)| format!("Choose “{name}”"));
                 let pick = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
                     this.pick(this.folder.clone(), cx);
                 };
-                Some(button(name, YELLOW, cx, pick).max_w(px(CHOOSE)))
+                let choose = match self.choosable() {
+                    true => button(name, YELLOW, cx, pick),
+                    false => dead_button(name),
+                };
+                Some(choose.max_w(px(CHOOSE)))
             }
             _ => None,
         };
@@ -1209,6 +1228,9 @@ impl Browser {
         }
         if !self.sieve.query.is_empty() {
             return Some(say(format!("Nothing here is called “{}”.", self.name)));
+        }
+        if self.wish.errand == Errand::Package {
+            return (!self.choosable()).then(|| say("No packages here.".into()));
         }
         let (hidden, others) = self.listing.left_out(&self.sieve);
         if others > 0 && !self.saves() {

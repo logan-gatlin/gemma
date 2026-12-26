@@ -206,6 +206,9 @@ impl Wish<'_> {
         let mut nodes: Vec<_> = nodes
             .filter_map(|(key, node, set)| {
                 let saves = library.get(&key).is_some_and(|kind| kind.metadata.saves);
+                if saves && want.is_map() {
+                    return None;
+                }
                 let (grade, near) = want.near(node).filter(|(grade, _)| grade.likely())?;
                 let bare = want.is_bare_beside(node);
                 let aside = grade == Grade::Same && near.place > 0;
@@ -228,13 +231,25 @@ impl Wish<'_> {
             Some((home, (!loose).then(|| seat_in(groups, id).0)))
         };
         let mut turns = HashMap::new();
-        nodes.sort_by_cached_key(|((first, class, set, ..), _, loose, key)| {
-            let turn = turns
-                .entry((*first, *class, *set, part(key, *loose)))
-                .or_insert(0);
+        let ranked = nodes.into_iter().map(|(place, bare, loose, key)| {
+            let (first, class, set, made, _) = place;
+            let part = part(&key, loose);
+            let home = part.map(|(home, _)| home);
+            let turn = turns.entry((first, class, set, part)).or_insert(0);
             *turn += 1;
-            (*first, *class, *set, *turn)
+            ((first, class, set, *turn, made), bare, home, key)
         });
+        let mut nodes: Vec<_> = ranked.collect();
+        nodes.sort_by_key(|(rank, ..)| *rank);
+        if let Some((sure, [last, rest @ ..])) = nodes.split_at_mut_checked(FEW - 1) {
+            let held = |home| sure.iter().any(|(_, _, other, _)| *other == home);
+            let mut equal = rest.iter_mut().take_while(|(rank, ..)| *rank == last.0);
+            if held(last.2)
+                && let Some(new) = equal.find(|(_, _, home, _)| !held(*home))
+            {
+                std::mem::swap(last, new);
+            }
+        }
         nodes.truncate(FEW);
         nodes.sort_by_key(|((last, ..), bare, ..)| (*last, *bare));
         let radio = library.iter().filter(|(key, node)| {
