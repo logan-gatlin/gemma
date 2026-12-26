@@ -3,6 +3,7 @@ import { boxOf, isMesh, recipeOf } from "./copies.js";
 import { dotsOf } from "./dots.js";
 import { linesOf } from "./lines.js";
 import { guessOf, isClosed, isFaint, surfaceOf } from "./surface.js";
+import { welded } from "./weld.js";
 
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
 const clay = [0.84, 0.84, 0.82], white = [1, 1, 1], still = transforms.identity(3), up = [0, 0, 1], widest = 1e30, row = 32;
@@ -29,7 +30,7 @@ function bodyOf(geometry, last) {
   }
   const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = base.vertices ? guessOf(base, last && baseOf(last)) : null;
   return {
-    ...surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, copies: recipe?.count ?? 1, guessed: !!guess,
+    ...welded(surfaceOf(base)), soup: surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, copies: recipe?.count ?? 1, guessed: !!guess,
     whole: guess && recipe ? recipe.laid.span(guess) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
     faint: !!drawn?.faint || isFaint(base), clear: !!drawn?.clear, closed: () => isClosed(base),
   };

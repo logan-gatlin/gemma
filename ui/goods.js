@@ -68,7 +68,8 @@ function goods() {
 
   const heard = value => value?.sound !== undefined;
   function ripple({ voice }) {
-    const part = k => (voice * k) % 1, [a, b, c] = [part(0.618034), part(0.754878), part(0.56984)];
+    const own = Array.from(voice).reduce((sum, letter) => (31 * sum + letter.charCodeAt()) % 9973, 0);
+    const part = k => (own * k) % 1, [a, b, c] = [part(0.618034), part(0.754878), part(0.56984)];
     return t => 0.8 * Math.sqrt(Math.sin(Math.PI * t)) *
       (0.6 * Math.sin(2 * Math.PI * ((2.2 + 2.6 * b) * t + a)) + 0.4 * Math.sin(2 * Math.PI * ((8 + 5 * c) * t + b)));
   }

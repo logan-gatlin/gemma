@@ -5,6 +5,7 @@ import { previews } from "./preview.js";
 import { program, shaded } from "./shades.js";
 import { isAmbient } from "./shapes.js";
 import { drawn, shadowsOf, sceneView } from "./shadows.js";
+import { seenIn } from "./seen.js";
 import { hazeOf } from "./sky.js";
 import { arrange, lit } from "./things.js";
 import { depthMatrix, scaleAt } from "./view.js";
@@ -52,8 +53,8 @@ export function paint(camera, size, things, lamps, shader, called) {
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
-  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights];
-  const across = size => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }] });
+  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix }]);
+  const across = size => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }], picks: seen.picks });
   const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = pictures => pictures.map(picture => picture && at(images, picture));
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(Boolean);
@@ -62,7 +63,7 @@ export function paint(camera, size, things, lamps, shader, called) {
   const { image } = draw({
     ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
-      ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art]),
+      ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art]),
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),
@@ -74,7 +75,7 @@ export function paint(camera, size, things, lamps, shader, called) {
   const maps = size => draw({
     ...across(size), images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
-    parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: stageOf(part, "gemmaMeasure") })),
+    parts: solids.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: stageOf(part, "gemmaMeasure") })),
   });
   return { image, maps };
 }

@@ -93,10 +93,11 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, corners: false }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill, size, corners } }) => ({ lights: [
+        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, corners: false, lamp: null }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { rotation, tilt, fill, size, corners, lamp: position } }) => ({ lights: [
             { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0 },
             { color: [1, 1, 1], intensity: fill, corners },
+            ...(position ? [{ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: 1, size, shadows: true }] : []),
         ] }),
     };";
 const SPOTS: &str = "
@@ -837,6 +838,31 @@ async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
     row.reverse();
     let reversed = shoot(&mut engine, &scene(&row));
     assert!(same_shape(&whole, &reversed) && same_colors(&whole, &reversed));
+}
+
+#[tokio::test]
+async fn a_scene_looks_the_same_whatever_was_drawn_before() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let seen = |x: usize| {
+        let camera = json!({"position":[310 + x, 260, 530],"frame":[96, 54]});
+        Scene::new(camera, json!({"size":3,"lamp":[120, 300, 200]}), &things())
+    };
+    let steps = [0, 1, 3, 40];
+    let fresh = steps.map(|x| shoot(&mut engine, &seen(x)).light.clone());
+    let mut live = engine.live(&seen(0).graph()).unwrap();
+    for (x, fresh) in steps.into_iter().zip(fresh) {
+        live.update(&seen(x).graph()).unwrap();
+        live.refresh(&["render".into()]).unwrap();
+        let light = live.read_buffer("render", "image", Some("rgba16f"));
+        let light = floats(light.unwrap());
+        let far = light
+            .iter()
+            .zip(&fresh)
+            .filter(|(a, b)| (*a - *b).abs() > 0.02);
+        assert!(far.count() < 8, "{x}");
+    }
 }
 
 #[tokio::test]

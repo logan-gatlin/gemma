@@ -70,7 +70,8 @@ function once(map, thing, make) {
   return map.get(thing);
 }
 
-const cached = (map, make) => (thing, level = -1) => once(once(map, thing, () => new Map()), level, () => make(thing, level < 0 ? {} : { baseMipLevel: level, mipLevelCount: 1 }));
+const cached = (map, make) => (thing, level = -1, layer = 0) => once(once(map, thing, () => new Map()), `${level} ${layer}`, () =>
+  make(thing, level < 0 ? {} : { baseMipLevel: level, mipLevelCount: 1, dimension: "2d", baseArrayLayer: layer, arrayLayerCount: 1 }));
 const look = cached(looks, (thing, view) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view));
 const face = cached(faces, (thing, view) => thing.createView(view));
 const mark = thing => once(marks, thing, () => ++marked);
@@ -213,13 +214,13 @@ function give(...items) {
   for (const item of items) if (item) free.push(Object.assign(item, { fresh: false, round }));
 }
 
-function surface(width, height, format, { mips = 1, sampleCount = 1, computed = false } = {}) {
+function surface(width, height, format, { mips = 1, layers = 1, sampleCount = 1, computed = false } = {}) {
   const { GPUTextureUsage: usage } = flags;
   const use = usage.TEXTURE_BINDING | usage.RENDER_ATTACHMENT |
     usage.COPY_SRC | usage.COPY_DST | (computed ? usage.STORAGE_BINDING : 0);
-  const bytes = Math.ceil(depths[format] * width * height * sampleCount * (mips > 1 ? 4 / 3 : 1));
-  return take([format, width, height, mips, sampleCount, computed].join(), bytes, () =>
-    device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));
+  const bytes = Math.ceil(depths[format] * width * height * layers * sampleCount * (mips > 1 ? 4 / 3 : 1));
+  return take([format, width, height, layers, mips, sampleCount, computed].join(), bytes, () =>
+    device.createTexture({ size: [width, height, layers], format, mipLevelCount: mips, sampleCount, usage: use }));
 }
 
 function memory(length, usage, once) {
@@ -371,8 +372,8 @@ async function filtered(batch, picture) {
 }
 
 function columnUse() {
-  const { VERTEX, STORAGE, INDIRECT, COPY_SRC, COPY_DST } = flags.GPUBufferUsage;
-  return VERTEX | STORAGE | INDIRECT | COPY_SRC | COPY_DST;
+  const { VERTEX, INDEX, STORAGE, INDIRECT, COPY_SRC, COPY_DST } = flags.GPUBufferUsage;
+  return VERTEX | INDEX | STORAGE | INDIRECT | COPY_SRC | COPY_DST;
 }
 
 async function upload(batch, { spills, pictures }, { id, width, height, format, data, slot }) {
@@ -402,9 +403,14 @@ function cut(batch) {
 async function draw(batch, client, job, targets) {
   const { width, height, inputs, parts, entry, groups, mipmaps, smooth } = job, { pictures } = client;
   if (parts) {
-    for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { mips: job.nearest ? nearestLevels : 1 }));
-    const card = { device, flags, smoothly, blank, full, known, surface, memory, numbers, filtered, look, face, group, fit, cut };
-    return drawMeshes(card, batch, client, job, targets);
+    const { layers, past } = job, old = past && pictures.get(past)?.item;
+    if (old) {
+      pictures.delete(past);
+      taken.push(old);
+    }
+    for (const { format } of job.targets) targets.push(old || await surface(width, height, storage[format], layers && { layers, mips: nearestLevels }));
+    const card = { device, flags, smoothly, blank, full, known, surface, memory, filled, numbers, filtered, look, face, group, fit, cut };
+    return drawMeshes(card, batch, client, job, targets, !!old);
   }
   const { made, fault } = await pipeline(job);
   if (fault) throw { message: fault, program: job.program };

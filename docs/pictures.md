@@ -73,7 +73,7 @@ A picture that comes in has no numbers in it yet. It only says what it is: `imag
 
 Gives a copy of the numbers of a picture, a mesh or points.
 
-For a picture, `name` is the format you would like to have. Without it you get `"rgba8"`, whatever the picture itself has. For a [mesh or points](scene.md) it is the name of the attribute, such as `"position"`.
+For a picture, `name` is the format you would like to have. Without it you get `"rgba8"`, whatever the picture itself has. For a [mesh or points](scene.md) it is the name of the attribute, such as `"position"`. A list of names gives a list of copies of a picture or a mesh, and the graphics card sends all of them at once.
 
 The copy is yours. You can change it without harm to the picture.
 

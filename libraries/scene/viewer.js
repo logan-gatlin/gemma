@@ -93,7 +93,7 @@ export function viewer(context, { mesh, flat, effective }) {
     for (const gauge of gauges) gauge(p);
 
     function paintMesh() {
-      const position = readBuffer(mesh, "position"), normal = readBuffer(mesh, "normal");
+      const [position, normal] = readBuffer(mesh, ["position", "normal"]);
       const n = Math.round(Math.sqrt(mesh.vertices / 6 / faces.length)), step = Math.ceil(n / 16);
       const ticks = [];
       for (let i = 0; i < n; i += step) ticks.push(i);

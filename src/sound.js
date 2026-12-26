@@ -17,7 +17,7 @@ export default (api) => {
   const inside = new WeakMap(), voices = new Map(), taps = new Map();
   const files = new Map(), users = new Map(), asked = new Map();
   const trail = [];
-  let owner, count = 0, serial = 0, made = 0, afresh = true;
+  let owner, count = 0, serial = 0, afresh = true;
   let playing = new Map(), heard = [], tapped = [], loose = false, turned = new Set();
 
   const isSound = value => inside.has(value);
@@ -128,7 +128,7 @@ export default (api) => {
     const key = JSON.stringify([owner, trail, name ?? count++]);
     let voice = voices.get(key);
     if (voice?.fixed.kind !== kind) {
-      voice = { key, fixed: {}, sources: [], numbers: [], handle: Object.freeze({ sound: kind, voice: ++made }) };
+      voice = { key, fixed: {}, sources: [], numbers: [], handle: Object.freeze({ sound: kind, voice: key }) };
       inside.set(voice.handle, voice);
       voices.set(key, voice);
     }

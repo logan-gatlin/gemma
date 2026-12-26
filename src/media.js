@@ -240,7 +240,14 @@ export default (api) => {
     return column;
   }
 
-  const columnsOf = data => Object.fromEntries(Object.entries(data).map(([name, column]) => [name, numbersOf(column)]));
+  function allOf(columns) {
+    for (const column of columns) column.order?.();
+    return columns.map(numbersOf);
+  }
+  const columnsOf = data => {
+    const read = allOf(Object.values(data));
+    return Object.fromEntries(Object.keys(data).map((name, i) => [name, read[i]]));
+  };
 
   const bufferFor = (handle, attribute) => numbersOf(columnOf(handle, attribute));
 
@@ -251,6 +258,7 @@ export default (api) => {
     }
     if (handle?.texture && watch.node?.shut)
       fail("readBuffer", "a display gets a small version of a picture from glance(picture)");
+    if (Array.isArray(attribute)) return allOf(attribute.map(name => columnOf(handle, name))).map(data => data.slice());
     return bufferFor(handle, attribute).slice();
   }
 

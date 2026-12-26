@@ -1,12 +1,13 @@
 import { vectors } from "@gemma/core";
 import { draw } from "@gemma/graphics/pass.js";
 import { fitShadows } from "./shadow-fit.js";
+import { seenIn } from "./seen.js";
 import { sameList } from "./things.js";
 import { aim, createCamera, depthMatrix } from "./view.js";
 import { casting } from "./wgsl.js";
 
-const { atan, ceil, floor, hypot, log2, max, min, PI, sqrt, tan } = Math, { dot, minus, mix, plus, times } = vectors;
-const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], most = 8192, row = 32, margin = 0.05, grid = 32, crowd = 128, start = 1e-5;
+const { atan, ceil, floor, hypot, log2, max, min, PI, round, sqrt, tan } = Math, { dot, minus, mix, plus, times } = vectors;
+const sides = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], room = 2048, most = 8192, least = 128, row = 32, margin = 0.05, grid = 32, crowd = 128, start = 1e-5;
 export const none = new Float32Array(new SharedArrayBuffer(4 * row));
 const cache = new WeakMap(), radians = PI / 180;
 
@@ -34,9 +35,14 @@ const roomsOf = ({ parts, rooms }) => parts.flatMap(({ first, instances, copies,
 });
 
 const aheadOf = ({ low, high }, eye) => hypot(...minus(mix(low, high, 0.5), eye)) + hypot(...minus(high, low)) / 2;
+function even(n, size) {
+  const step = 2 ** (floor(log2(size)) - 20);
+  return round(n / step) * step;
+}
+
 function lampViews({ position, toward, cone, size }, scene, eye) {
   const around = isRound({ cone }), inside = 1 - 4 * margin, half = tan((around ? 90 : cone) * PI / 360) / inside;
-  const far = 1.01 * max(0.1, aheadOf(scene, minus(position, eye)));
+  const long = 1.01 * max(0.1, aheadOf(scene, minus(position, eye))), far = even(long, long);
   return (around ? sides : [times(toward, -1)]).map(axis => ({
     lens: "Perspective", position, target: plus(position, axis), angle: atan(half) / PI * 360, far, soft: size / 2, spread: size / 2 / (start * far) / (2 * half),
   }));
@@ -44,7 +50,8 @@ function lampViews({ position, toward, cone, size }, scene, eye) {
 
 function sunViews({ toward, size }, rooms, camera, points) {
   const { eye } = camera, axes = aim([0, 0, 0], times(toward, -1), [0, 1, 0]), { right, up, forward } = axes, soft = tan(size / 2 * radians);
-  const { deep: [low, high], blur, fits } = fitShadows(rooms, camera, axes, soft), base = low + dot(forward, eye), far = max(1e-3, 1.01 * (high - low));
+  const { deep: [low, high], blur, fits } = fitShadows(rooms, camera, axes, soft), long = max(1e-3, 1.01 * (high - low));
+  const far = even(long, long), base = even(low + dot(forward, eye), far);
   return fits.map(spans => {
     const wide = max(1e-3, ...spans.map(([low, high]) => high - low)), pad = 4 * min(blur, wide * margin / (1 - 4 * margin));
     const point = 2 ** (ceil(2 * log2((wide + pad) / (points - 2 * grid))) / 2), height = points * point, step = grid * point;
@@ -56,43 +63,46 @@ function sunViews({ toward, size }, rooms, camera, points) {
 
 function viewOf({ soft, spread, far, ...settings }, points) {
   const near = far * start, camera = createCamera({ up: [0, 1, 0], frame: [points, points], clip: [near, far], angle: 0, height: 1, ...settings });
-  return { camera, near, far, soft, spread, point: (camera.angle ? 2 * tan(camera.angle * PI / 360) : camera.height) / points };
+  return { camera, near, far, soft, spread, told: JSON.stringify([camera.matrix, far, points]), point: (camera.angle ? 2 * tan(camera.angle * PI / 360) : camera.height) / points };
 }
 
 export const sceneView = (matrix, camera, count, { width, height, least = 0 }, far = camera.far) => Float32Array.of(
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, 0, 0, 0);
 
-export const drawn = ({ vertex, columns, width, count, instances, first, spots, each, wires, args }) =>
-  ({ vertex, columns: Object.values(columns), wide: width === 4, count, instances, first, spots, each, wires, args, copied: !!(spots || each) });
+export const drawn = ({ runs }, part) => {
+  const { vertex, columns, width, count, index, instances, spots, each, wires, args } = part;
+  return { vertex, columns: Object.values(columns), wide: width === 4, count, index, instances, spots, each, wires, args, copied: !!(spots || each), runs: runs.get(part) };
+};
 
 const castersOf = ({ parts }) => parts.filter(({ bare }) => !bare);
-function cast(scene, views, eye) {
-  const { things } = scene, parts = castersOf(scene);
-  const across = ceil(sqrt(views.length)), points = views[0].camera.frame[0];
-  const sheet = { width: across * points, height: ceil(views.length / across) * points };
-  return draw({
-    ...sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [], nearest: true,
-    images: parts.map(part => part.art),
-    views: views.map(({ camera, near, far }, i) => ({ area: placeOf(i, views), values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, { width: points, height: points }) })),
-    parts: parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
-  }).shadows;
+function placeOf(i, points) {
+  const across = room / points, left = i % across, top = floor(i / across) % across;
+  return { area: [left * points, top * points, points, points], layer: floor(i / across ** 2) };
 }
-function placeOf(i, views) {
-  const across = ceil(sqrt(views.length)), points = views[0].camera.frame[0];
-  return [i % across * points, floor(i / across) * points, points, points];
+function cast(scene, views, eye, { sheet, told } = {}) {
+  const { things } = scene, parts = castersOf(scene), points = views[0].camera.frame[0], size = { width: points, height: points };
+  const places = views.map(({ camera, near, far, told: own }, i) => ({ ...placeOf(i, points), values: sceneView(depthMatrix(camera, eye, near, far), camera, 0, size), kept: own === told?.[i] })), seen = seenIn(scene, places);
+  return draw({
+    width: room, height: room, layers: places.at(-1).layer + 1, past: sheet, targets: { shadows: "depth32f" }, codes: [casting], tables: [things, none, none], sheet: null, samples: 1, clear: [],
+    images: parts.map(part => part.art),
+    views: places, picks: seen.picks,
+    parts: parts.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: part.wires ? "gemmaCastLine" : part.cut ? "gemmaCast" : null })),
+  }).shadows;
 }
 
 function castFor(objects, scene, views, eye) {
-  const [{ columns, wires }] = scene.parts, key = columns.position ?? wires[0], known = cache.get(key) ?? [], told = JSON.stringify(views.map(({ camera, far }) => [camera.matrix, far]));
-  let found = known.find(entry => entry.told === told && entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i])));
-  if (!found) cache.set(key, [found = { told, objects, sheet: cast(scene, views, eye) }, ...known.slice(0, 3)]);
-  return found.sheet;
+  const [part] = scene.parts, key = (part.soup ?? part).columns.position ?? part.wires[0], known = cache.get(key) ?? [], told = views.map(view => view.told);
+  const still = known.filter(entry => entry.objects.length === objects.length && entry.objects.every((item, i) => sameThing(item, objects[i]))), found = still.find(entry => sameList(entry.told, told));
+  if (found) return found.sheet;
+  const last = still.find(entry => entry.told.length === told.length && entry.told.some((view, i) => view === told[i])), sheet = cast(scene, views, eye, last);
+  cache.set(key, [{ told, objects, sheet }, ...known.filter(entry => entry !== last).slice(0, 3)]);
+  return sheet;
 }
 
 export function shadowsOf(objects, scene, lamps, camera) {
   const casting = castersOf(scene).length ? lamps.filter(({ shadows }) => shadows) : [], { eye } = camera, firsts = new Map(), views = [];
   const rooms = casting.some(({ position }) => !position) ? roomsOf(scene) : [], many = casting.reduce((sum, lamp) => sum + (lamp.position ? isRound(lamp) ? 6 : 1 : 4), 0);
-  const points = min(many > 8 ? 1024 : 2048, 2 ** floor(log2(most / ceil(sqrt(many || 1)))));
+  const points = max(least, min(many > 8 ? 1024 : room, 2 ** floor(log2(most / sqrt(many || 1)))));
   for (const lamp of casting) {
     const own = lamp.position ? lampViews(lamp, scene, eye) : sunViews(lamp, rooms, camera, points);
     firsts.set(lamp, [views.length, own.length]);
@@ -100,9 +110,12 @@ export function shadowsOf(objects, scene, lamps, camera) {
   }
   if (!views.length) return { sheet: null, sights: none, firsts };
   const sheet = castFor(objects, scene, views, eye), sights = new Float32Array(new SharedArrayBuffer(4 * row * views.length));
-  views.forEach(({ camera, near, far, point, soft, spread }, i) => sights.set([
-    ...depthMatrix(camera, eye, near, far), ...minus(camera.eye, eye), point, ...camera.forward, Number(camera.angle > 0),
-    ...placeOf(i, views).slice(0, 3), margin * points, spread * points, soft,
-  ], row * i));
+  views.forEach(({ camera, near, far, point, spread }, i) => {
+    const { area: [left, top], layer } = placeOf(i, points);
+    sights.set([
+      ...depthMatrix(camera, eye, near, far), ...minus(camera.eye, eye), point, ...camera.forward, Number(camera.angle > 0),
+      left, top, layer, points, margin * points, spread * points,
+    ], row * i);
+  });
   return { sheet, sights, firsts };
 }

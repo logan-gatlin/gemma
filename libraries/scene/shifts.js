@@ -6,6 +6,7 @@ import { placement } from "./laid.js";
 import { originOf } from "./moved.js";
 import { namesOf, paired } from "./names.js";
 import { matrixOf, stageOf } from "./painting.js";
+import { seenIn } from "./seen.js";
 import { drawn, none, sceneView } from "./shadows.js";
 import { standard } from "./shapes.js";
 import { arrange } from "./things.js";
@@ -50,12 +51,13 @@ export function shiftsOf(camera, size, things, old) {
 function shiftMap(camera, { width, height }, moving, old, pasts) {
   const things = Array.from(moving, thing => thing ?? null), scene = arrange(things, old, standard, camera, () => 1), clear = [0];
   if (!scene.parts.length) return null;
+  const views = [{ values: sceneView(matrixOf(camera, scene), camera, 0, { width, height }) }], seen = seenIn(scene, views);
   return draw({
     width, height, targets: { shifts: "rgba16f" }, codes: [shifting], tables: [scene.things, none, none], sheet: null, samples: 1, clear,
-    images: scene.parts.map(({ art }) => art), views: [{ values: sceneView(matrixOf(camera, scene), camera, 0, { width, height }) }],
+    images: scene.parts.map(({ art }) => art), views, picks: seen.picks,
     parts: scene.parts.map((part, i) => {
       const { normal = null, wires } = pasts.get(geometryOf(things[part.items[0]])).past;
-      return { ...drawn({ ...part, columns: { ...part.columns, normal }, wires }), code: 0, images: [i], solid: stageOf(part, "gemmaShift") };
+      return { ...drawn(seen, part), index: null, columns: Object.values({ ...(part.soup ?? part).columns, normal }), wires, code: 0, images: [i], solid: stageOf(part, "gemmaShift") };
     }),
   }).shifts;
 }

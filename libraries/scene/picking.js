@@ -1,6 +1,7 @@
 import { readBuffer } from "@gemma/core";
 import { compute, draw, drawn as looks, goOn, order } from "@gemma/graphics/pass.js";
 import { arrived, farthest, matrixOf, stageOf } from "./painting.js";
+import { seenIn } from "./seen.js";
 import { drawn, none, sceneView } from "./shadows.js";
 import { placeIn, sizesOf, standard, thingsOf } from "./shapes.js";
 import { arrange } from "./things.js";
@@ -11,11 +12,12 @@ const { max, min } = Math, widest = 8192;
 
 function traced(camera, things, last, { width, height, share, area, called }) {
   const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth), { called });
+  const views = [{ area, values: sceneView(matrixOf(camera, scene), camera, 0, { width: w, height: h }, min(camera.far, farthest)) }], seen = seenIn(scene, views);
   return draw({
     width, height, targets: { depth: "r32f", which: "rg32f" }, codes: [picking], tables: [scene.things, none, none], sheet: null, samples: 1, clear: [0, 0],
     images: scene.parts.map(({ art }) => art),
-    views: [{ area, values: sceneView(matrixOf(camera, scene), camera, 0, { width: w, height: h }, min(camera.far, farthest)) }],
-    parts: scene.parts.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: stageOf(part, "gemmaPick") })),
+    views, picks: seen.picks,
+    parts: scene.parts.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: stageOf(part, "gemmaPick") })),
   });
 }
 

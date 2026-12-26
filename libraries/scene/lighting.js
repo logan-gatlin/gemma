@@ -4,11 +4,11 @@ import { mirroring } from "./sky.js";
 export const stages = { whole: 0, apart: 1, dots: 2, again: 3 };
 export const shadowing = `
 struct GemmaSight {
-  matrix: mat4x4f, eye: vec3f, point: f32, forward: vec3f, local: f32, corner: vec2f, size: f32, margin: f32, spread: f32,
+  matrix: mat4x4f, eye: vec3f, point: f32, forward: vec3f, local: f32, corner: vec2f, layer: f32, size: f32, margin: f32, spread: f32,
 }
 @group(0) @binding(3) var<storage, read> gemmaSights: array<GemmaSight>;
 @group(0) @binding(5) var gemmaCompare: sampler_comparison;
-@group(0) @binding(6) var gemmaSheet: texture_depth_2d;
+@group(0) @binding(6) var gemmaSheet: texture_depth_2d_array;
 const gemmaLeast = 1.25;
 var<private> gemmaTurn = 0.0;
 var<private> gemmaEven = 0.0;
@@ -32,8 +32,7 @@ fn gemmaDisc(i: i32, count: i32) -> vec2f {
   return sqrt((f32(i) + 0.5) / f32(count)) * vec2f(cos(angle), sin(angle));
 }
 fn gemmaFront(sight: GemmaSight, at: vec2f, level: i32) -> f32 {
-  let low = vec2i(sight.corner) >> vec2u(u32(level));
-  return textureLoad(gemmaSheet, clamp(vec2i(at) >> vec2u(u32(level)), low, low + (i32(sight.size) >> u32(level)) - 1), level);
+  return textureLoad(gemmaSheet, vec2i(at) >> vec2u(u32(level)), i32(sight.layer), level);
 }
 fn gemmaNearest(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, radius: f32) -> f32 {
   let level = clamp(i32(ceil(log2(radius))), 0, 7);
@@ -55,8 +54,7 @@ fn gemmaSharp(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32) -> 
   gemmaRamp = vec2f(0);
   for (var i = 0; i < 16; i++) {
     let way = wide * gemmaDisc(i, 16);
-    let spot = clamp(at + way, sight.corner + 0.5, sight.corner + sight.size - 0.5) / vec2f(textureDimensions(gemmaSheet));
-    let lit = textureSampleCompareLevel(gemmaSheet, gemmaCompare, spot, z + max(0.0, dot(slope, way)));
+    let lit = textureSampleCompareLevel(gemmaSheet, gemmaCompare, (at + way) / vec2f(textureDimensions(gemmaSheet)), i32(sight.layer), z + max(0.0, dot(slope, way)));
     open += lit;
     middle += way;
     gemmaRamp += lit * way;
@@ -70,18 +68,23 @@ fn gemmaSoft(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32, spre
   var covered = 0u;
   var lean = vec2f(0);
   gemmaRamp = vec2f(0);
+  let steep = length(slope);
+  var levels: array<i32, 8>;
+  for (var k = 0; k < 8; k++) { levels[k] = clamp(i32(floor(log2(0.7 * wide * (rims[k + 1] - rims[k])))), 0, 7); }
   for (var i = 0; i < 12; i++) {
     if (i == 6 && covered == 192u) { return 0.0; }
     let angle = 0.5235988 * (f32((i * 7) % 12) + gemmaTurn);
     let way = vec2f(cos(angle), sin(angle));
+    let share = fract(gemmaTurn * 7.0 + 0.618 * f32(i));
+    let tilt = dot(slope, way);
     var bits = 0u;
     var last = 32u;
     for (var k = 0; k < 8; k++) {
       let low = wide * rims[k];
       let high = wide * rims[k + 1];
-      let r = mix(low, high, fract(gemmaTurn * 7.0 + 0.618 * f32(i)));
-      let level = clamp(i32(floor(log2(0.7 * (high - low)))), 0, 7);
-      let own = r * dot(slope, way) + f32(1 << u32(level)) * length(slope) * f32(level > 0);
+      let r = mix(low, high, share);
+      let level = levels[k];
+      let own = r * tilt + f32(1 << u32(level)) * steep * f32(level > 0);
       let deep = gemmaFront(sight, at + r * way, level) - z;
       if (deep <= max(0.0, own)) {
         last = 32u;

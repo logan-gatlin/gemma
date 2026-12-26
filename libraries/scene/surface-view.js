@@ -22,7 +22,7 @@ export function mark(outline) {
 
 const steps = 12;
 const shapes = memo(mesh => {
-  const [position, uv, face] = ["position", "uv", "face"].map(key => readBuffer(mesh, key)), triangles = new Map();
+  const [position, uv, face] = readBuffer(mesh, ["position", "uv", "face"]), triangles = new Map();
   for (let i = 0; i < face.length; i += 3) {
     if (!triangles.has(face[i])) triangles.set(face[i], []);
     triangles.get(face[i]).push(i);

@@ -62,7 +62,7 @@ function empty() {
 }
 
 const stride = format => ({ rgba16f: 8, rg32f: 8, r8: 1, nv12: 1.5 })[format] ?? 4;
-const weigh = ({ width, height, format, length }) => width ? stride(format) * width * height : 4 * length;
+const weigh = ({ width, height, layers = 1, format, length }) => width ? stride(format) * width * height * layers : 4 * length;
 const needsOf = ({ images, tables }) => [...images.filter(Boolean).map(pictureOf), ...tables.filter(data => data instanceof Column)];
 const again = picture => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 
@@ -170,7 +170,7 @@ function load(picture, loads) {
 
 function plan(picture) {
   resync();
-  const jobs = [], uploads = [], uses = new Map(), loads = new Map();
+  const jobs = [], uploads = [], uses = new Map(), loads = new Map(), over = [];
   let fresh = 0;
   load(picture, loads);
   function add(id, item) {
@@ -188,7 +188,7 @@ function plan(picture) {
       uploads.push({ id, ...shape, ...(stored ? { slot: stored } : { data: loads.get(id) ?? handle.samples ?? bytesOf(handle) }) });
       add(id, { handle, picture, size, sure: true });
     } else {
-      const { images, tables, program, job, made } = recipe;
+      const { images, tables, program, job, made } = recipe, past = recipe.past && pictureOf(recipe.past).id, taken = past && !uses.has(past) && !over.includes(past) && !!find(past);
       const inputs = images.map(image => image ? visit(pictureOf(image)) : null);
       const needs = tables.filter(data => data instanceof Column).map(visit);
       if (needs.includes(null)) throw card.trouble("gone");
@@ -202,16 +202,21 @@ function plan(picture) {
         }
       }
       for (const picture of made) add(picture.id, { handle: picture.handle, picture, size: picture.size, program, sure });
-      jobs.push({ ...job, inputs, needs });
+      if (taken) over.push(past);
+      jobs.push({ ...job, inputs, needs, past: taken ? past : null });
     }
     return id;
   }
   const id = visit(picture);
   if (id === null) throw card.trouble("gone");
-  return { id, jobs, uploads, uses, fresh };
+  return { id, jobs, uploads, uses, over, fresh };
 }
 
-function commit({ jobs, uploads, uses, fresh }) {
+function commit({ jobs, uploads, uses, over, fresh }) {
+  for (const id of over) {
+    used -= held.get(id).size;
+    held.delete(id);
+  }
   const limit = capacity() - fresh;
   if (used > limit) clear(limit, uses);
   for (const [id, item] of uses) {
@@ -272,7 +277,7 @@ class Picture {
   get bytes() { return (this.stored?.data.length ?? 0) + (this.slot?.data.length ?? 0); }
   get sources() {
     const { images = [], tables = [] } = this.recipe ?? {};
-    return [...images.filter(Boolean), ...tables.filter(data => !data.brief)];
+    return [...images.flatMap(image => [image, pictures.get(image)?.recipe?.past]).filter(Boolean), ...tables.filter(data => !data.brief)];
   }
   ask(work, view, bytes, to) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
@@ -365,10 +370,12 @@ class Column extends Picture {
   get handle() { return this; }
   get length() { return this.shape.length; }
   get byteLength() { return 4 * this.shape.length; }
+  order() {
+    if (!this.samples) this.fetch();
+  }
   get isRead() {
-    if (this.samples) return true;
-    this.fetch();
-    return isDone(this.slot);
+    this.order();
+    return !!this.samples || isDone(this.slot);
   }
   read() {
     return this.samples ?? (super.read(), this.samples);
@@ -467,7 +474,7 @@ function outputs(width, height, job, images, tables, formats, previews = {}) {
   });
   const recipe = recipeOf({ ...job, width, height }, images, tables, targets);
   return Object.fromEntries(targets.map(({ id, name, format }) => {
-    const texture = { width, height, format }, picture = Object.assign(new Picture(texture, id), { recipe });
+    const texture = { width, height, format, ...(job.layers && { layers: job.layers }) }, picture = Object.assign(new Picture(texture, id), { recipe });
     picture.handle = format === "depth32f" ? Object.freeze({ texture }) : createTexture(texture, picture, previews[name]);
     pictures.set(picture.handle, picture);
     recipe.made.push(picture);
@@ -491,12 +498,16 @@ export function compute({ width, height, code, buffers = [], targets, images = [
   return outputs(width, height, { code, entry, buffers, mipmaps, smooth }, images.slice(), [], targets, previews);
 }
 
-export function draw({ width, height, targets, images = [], tables, parts, own = [], previews, ...job }) {
-  const columns = [...parts.flatMap(part => [...part.columns, part.spots, part.args, ...part.wires ?? []]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
-  return outputs(width, height, {
-    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), spots: idOf(part.spots), args: idOf(part.args), ...(part.wires && { wires: part.wires.map(idOf) }) })),
+export function draw({ width, height, targets, images = [], tables, parts, own = [], previews, past, ...job }) {
+  const columns = [...parts.flatMap(part => [...part.columns, part.index, part.spots, part.args, ...part.wires ?? []]).filter(Boolean), ...own.flatMap(({ lists }) => lists)];
+  const made = outputs(width, height, {
+    ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idOf), index: idOf(part.index), spots: idOf(part.spots), args: idOf(part.args), ...(part.wires && { wires: part.wires.map(idOf) }) })),
     own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
   }, images, [...new Set([...tables, ...columns])], targets, previews);
+  if (!past) return made;
+  pictureOf(past).recipe.past = null;
+  pictureOf(Object.values(made)[0]).recipe.past = past;
+  return made;
 }
 
 const plain = { r8: "c.r", r32f: "c.r", rg32f: "length(c.xy)" };
