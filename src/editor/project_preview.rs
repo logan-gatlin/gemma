@@ -3,6 +3,8 @@ mod store;
 
 use super::{Editor, worker::Snapshot, workspace::Workspace};
 pub(super) use cards::{Cards, last};
+#[cfg(test)]
+pub(super) use cards::{pack, unpack};
 use gemma::{Node, Picture, Shape};
 use gemma_shared::Real as _;
 use gpui::{AsyncApp, Context, Task, WeakEntity};
@@ -131,15 +133,14 @@ impl Editor {
 
     fn keep_cards(&self) -> Option<impl FnOnce() + Send + use<>> {
         let file = self.kept_file()?;
-        let shown = &self.worker.snapshot;
-        let (graph, interfaces) = (shown.graph.clone(), shown.interfaces.clone());
+        let interfaces = self.worker.snapshot.interfaces.clone();
+        let written = self.worker.written();
         let frame = self.worker.cards();
         Some(move || {
             if let Ok(file) = file.real()
                 && let Ok(frame) = frame.recv_timeout(PATIENCE)
-                && let Some(workspace) = contents(&file)
             {
-                cards::keep(&file, &workspace.graph, graph, &interfaces, frame);
+                cards::keep(&file, &written, &interfaces, &frame);
             }
         })
     }

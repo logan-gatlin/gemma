@@ -11,7 +11,6 @@ use std::{
 };
 
 pub struct Cards {
-    pub graph: Graph,
     pub interfaces: Interfaces,
     pub displays: BTreeMap<String, Arc<Display>>,
 }
@@ -27,7 +26,6 @@ struct Card {
 struct Page {
     program: String,
     written: [u8; 32],
-    graph: Graph,
     cards: BTreeMap<String, Card>,
     displays: BTreeMap<String, Arc<RawValue>>,
     parts: HashMap<u32, Arc<RawValue>>,
@@ -38,13 +36,13 @@ fn digest(graph: &Graph) -> Option<[u8; 32]> {
     Some(Sha256::digest(serde_json::to_vec(graph).ok()?).into())
 }
 
-pub fn keep(
-    project: &Path,
-    written: &Graph,
-    graph: Graph,
-    interfaces: &Interfaces,
-    frame: PreviewFrame,
-) {
+pub fn keep(project: &Path, written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) {
+    if let (Some(store), Some(bytes)) = (Store::cards(), pack(written, interfaces, frame)) {
+        let _ = store.save(project, Some(&bytes));
+    }
+}
+
+pub fn pack(written: &Graph, interfaces: &Interfaces, frame: &PreviewFrame) -> Option<Vec<u8>> {
     let card = |(id, interface): (&String, &Arc<Interface>)| {
         let card = Card {
             kept: interface.kept.clone(),
@@ -53,30 +51,28 @@ pub fn keep(
         };
         (id.clone(), card)
     };
-    let kept = || {
-        let page = Page {
-            program: program().into(),
-            written: digest(written)?,
-            graph,
-            cards: interfaces.iter().map(card).collect(),
-            displays: frame.displays,
-            parts: HashMap::clone(&frame.parts),
-            prints: frame.prints.iter().map(|(n, p)| (*n, p.len())).collect(),
-        };
-        let page = serde_json::to_vec(&page).ok()?;
-        let mut bytes = (page.len() as u64).to_le_bytes().to_vec();
-        bytes.extend(page);
-        frame
-            .prints
-            .values()
-            .for_each(|print| bytes.extend(&**print));
-        Store::cards()?.save(project, Some(&bytes)).ok()
+    let page = Page {
+        program: program().into(),
+        written: digest(written)?,
+        cards: interfaces.iter().map(card).collect(),
+        displays: frame.displays.clone(),
+        parts: HashMap::clone(&frame.parts),
+        prints: frame.prints.iter().map(|(n, p)| (*n, p.len())).collect(),
     };
-    kept();
+    let page = serde_json::to_vec(&page).ok()?;
+    let mut bytes = (page.len() as u64).to_le_bytes().to_vec();
+    bytes.extend(page);
+    for print in frame.prints.values() {
+        bytes.extend(&**print);
+    }
+    Some(bytes)
 }
 
 pub fn last(project: &Path, written: &Graph) -> Option<Cards> {
-    let bytes = Store::cards()?.load(project)?;
+    unpack(&Store::cards()?.load(project)?, written)
+}
+
+pub fn unpack(bytes: &[u8], written: &Graph) -> Option<Cards> {
     let (length, rest) = bytes.split_first_chunk()?;
     let length = usize::try_from(u64::from_le_bytes(*length)).ok()?;
     let (page, mut rest) = rest.split_at_checked(length)?;
@@ -100,11 +96,10 @@ pub fn last(project: &Path, written: &Graph) -> Option<Cards> {
     });
     let displays = Displays::default().decode(page.displays, page.parts.into(), prints.into());
     let cards = Cards {
-        graph: page.graph,
         interfaces: interfaces.collect(),
         displays,
     };
     let known = |id| cards.interfaces.contains_key(id) && cards.displays.contains_key(id);
-    let whole = cards.graph.nodes.iter().all(|node| known(&node.id));
+    let whole = written.nodes.iter().all(|node| known(&node.id));
     whole.then_some(cards)
 }

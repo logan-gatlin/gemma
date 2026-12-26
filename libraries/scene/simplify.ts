@@ -2,7 +2,7 @@ import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import { welded } from "./weld.ts";
 import type { Level, Made, Plain } from "./coarse.ts";
 
-const { floor } = Math, least = 60, safety = 2, bend = 0.3, change = 0.5;
+const { abs, floor } = Math, least = 60, safety = 2, bend = 0.3, change = 0.5, huge = 1e12;
 export const ready = Promise.resolve(MeshoptSimplifier.ready);
 
 function looksOf({ position, ...rest }: Plain["columns"]) {
@@ -10,7 +10,7 @@ function looksOf({ position, ...rest }: Plain["columns"]) {
   const wide = lists.reduce((sum, list) => sum + list.wide, 0), looks = new Float32Array(wide * total);
   let from = 0;
   for (const { data, wide: own } of lists) {
-    for (let i = 0; i < total; i++) for (let k = 0; k < own; k++) looks[wide * i + from + k] = data[own * i + k];
+    for (let i = 0; i < total; i++) for (let k = 0; k < own; k++) if (abs(data[own * i + k]) < huge) looks[wide * i + from + k] = data[own * i + k];
     from += own;
   }
   return [looks, wide, lists.flatMap(({ wide, weight }) => Array<number>(wide).fill(weight))] as const;

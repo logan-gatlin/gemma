@@ -224,8 +224,9 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     const [r, g, b, a] = (old ? old.diffuseFactor : base.baseColorFactor) ?? [1, 1, 1, 1], color = old ? old.diffuseTexture : base.baseColorTexture;
     const dull = old ? undefined : base.metallicRoughnessTexture, plain = !!extensions.KHR_materials_unlit, art = color ?? (plain ? undefined : bumps ?? dull), solid = alphaMode === "OPAQUE";
     const [source, mixed, purple] = [color, dull, bumps].map(imageOf), roughness = clamp(base.roughnessFactor ?? 1), metal = clamp(base.metallicFactor ?? 1), strength = bumps?.scale ?? 1;
-    const fits = !!art && !!dull && together(art, dull), leans = !!art && !!bumps && together(art, bumps);
-    if (!plain && bumps && !leans) lacks.add("Bumps on UVs of their own are left out");
+    const [fits, leans] = [dull, bumps].map(info => !!art && !!info && together(art, info));
+    if (!plain && bumps && !leans) lacks.add("Bumps on other UVs are left out");
+    if (!plain && dull && !fits) lacks.add("Shine on other UVs is only an average");
     const [image, shares, normalMap] = await Promise.all([
       source === undefined ? null : picture(source + " " + solid, () => fileOf(source), solid),
       plain || mixed === undefined ? null : pixels([mixed, roughness, metal, fits].join(), () => fileOf(mixed), pixels => [share(pixels, 1, roughness, fits), share(pixels, 2, metal, fits)] as const),

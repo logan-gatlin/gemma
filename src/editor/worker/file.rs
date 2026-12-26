@@ -283,6 +283,10 @@ impl Worker {
         workspace
     }
 
+    pub fn written(&self) -> Graph {
+        self.capture(Layout::default()).graph
+    }
+
     pub fn fate(&self, change: u64) -> Fate {
         match &self.file {
             Some(file) if change <= file.written => Fate::Written,

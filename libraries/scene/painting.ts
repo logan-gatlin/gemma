@@ -9,7 +9,8 @@ import { hazeOf } from "./sky.ts";
 import { arrange, lit, type Arranged, type Objects, type Part } from "./things.ts";
 import { depthMatrix, scaleAt, type Camera } from "./view.ts";
 import { gather, measuring } from "./wgsl.ts";
-import { placedOf, type Solid } from "./copies.ts";
+import { geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
+import { originOf } from "./moved.ts";
 
 const { cos, max, min, PI, tan } = Math, looks = past as { last?: Objects };
 export const farthest = (2 - 2 ** -23) * 2 ** 127;
@@ -41,12 +42,17 @@ function picturesOf(thing: Solid | null | undefined) {
   const { image, normalMap, heightMap, roughness, metal, shader } = lookOf(thing) ?? {};
   return [image, normalMap, heightMap, roughness, metal, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => typeof picture === "object");
 }
+function sourceOf(thing: Solid) {
+  const geometry = geometryOf(thing);
+  return isMesh(geometry) ? originOf(recipeOf(geometry)?.base ?? geometry) : geometry;
+}
 export function arrived(objects: Objects): Objects {
   const waits = onTheirWay(objects.flatMap(picturesOf));
   if (!waits.size) return objects;
   return objects.map((thing, i) => {
     if (!thing || !picturesOf(thing).some(picture => waits.has(picture))) return thing;
-    const last = looks.last?.[i];
+    const { placement } = placedOf(thing), known = looks.last ?? [], own = known.filter(item => !!item).filter(item => sourceOf(item) === sourceOf(thing));
+    const last = own.find(item => placedOf(item).placement === placement) ?? own.find(item => item === known[i]) ?? own[0];
     return last && picturesOf(last).every(isThere) ? { ...placedOf(thing), material: lookOf(last) } : null;
   });
 }

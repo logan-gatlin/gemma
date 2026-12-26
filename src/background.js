@@ -413,9 +413,9 @@ export default (api) => {
       }
       const current = run = { controller: new AbortController() };
       let message, draft;
-      pictures.patient(task.patience);
-      watch.hear(task.heard);
       try {
+        pictures.patient(task.patience);
+        watch.hear(task.heard);
         const { value: [inputs, previous], handles } = unpack(task);
         draft = {
           signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again || task.fresh, film: task.patience === "export" ? { tick: task.tick, hz: task.hz } : null,

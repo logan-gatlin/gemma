@@ -115,8 +115,6 @@ impl Snapshot {
     }
 
     fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
-        let shown = kinds.cards.as_ref().map(|cards| cards.graph.clone());
-        let graph = shown.unwrap_or(graph);
         let nodes = kinds.interfaces(&graph);
         let sketch = Self::of(graph, nodes, kinds.project.clone(), kinds.port_cap.clone()).ok()?;
         let Some(cards) = &kinds.cards else {
@@ -3296,6 +3294,31 @@ mod tests {
         drain(&mut worker, &mut events, &["late".into()]).await;
         assert!(worker.snapshot.interfaces["late"].outputs.contains_key("v"));
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    }
+
+    #[tokio::test]
+    async fn a_project_with_a_missing_node_opens_again_with_its_last_cards() {
+        use crate::editor::project_preview::{pack, unpack};
+        let (folder, paths) = Paths::fixture();
+        let file = folder.path().join("workspace.json");
+        let saved = r#"{"graph":{"nodes":[{"id":"late","kind":"new-source"}]}}"#;
+        std::fs::write(&file, saved).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths.clone());
+        worker.receive(next(&mut events).await).unwrap();
+        let frame = patience::arrives(&worker.cards());
+        let known = &worker.snapshot.interfaces;
+        let kept = pack(&worker.written(), known, &frame).unwrap();
+        let file = Workspace::read(&file).unwrap();
+        let cards = unpack(&kept, &file.graph).unwrap();
+        let (mut again, _events) = Worker::start_at(paths);
+        let layout = again.sketch(Kinds {
+            library: Library::new(),
+            port_cap: worker.snapshot.port_cap.clone(),
+            project: worker.snapshot.project.clone(),
+            cards: Some(cards.into()),
+        });
+        assert!(layout.is_some());
+        assert_eq!(again.snapshot.graph, file.graph);
     }
 
     #[tokio::test]
