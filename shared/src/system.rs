@@ -64,6 +64,25 @@ pub fn unseen(program: &mut Command) -> &mut Command {
     program
 }
 
+pub fn group_apart(program: &mut Command) -> &mut Command {
+    #[cfg(unix)]
+    program.process_group(0);
+    program
+}
+
+pub fn pixels_per_step(scale: f64) -> f64 {
+    if cfg!(target_os = "macos") { scale } else { 1. }
+}
+
+pub fn spare_disk() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        const PROCESS: i32 = 1;
+        const IDLE: i32 = 3 << 13;
+        libc::syscall(libc::SYS_ioprio_set, PROCESS, 0, IDLE);
+    }
+}
+
 pub fn step_back(by: i32) {
     #[cfg(target_os = "linux")]
     unsafe {
@@ -137,6 +156,13 @@ pub fn let_run(file: &File) -> io::Result<()> {
     #[cfg(windows)]
     let _ = file;
     Ok(())
+}
+
+pub fn begin_with(options: &mut tempfile::Builder, mode: u32) {
+    #[cfg(unix)]
+    options.permissions(fs::Permissions::from_mode(mode));
+    #[cfg(windows)]
+    let _ = (options, mode);
 }
 
 pub fn let_write(path: &Path) -> io::Result<()> {

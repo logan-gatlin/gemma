@@ -13,7 +13,7 @@ use image::{
         png::{CompressionType, FilterType, PngEncoder},
     },
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
     fs::File,
@@ -23,7 +23,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tempfile::{NamedTempFile, TempPath};
+use tempfile::{NamedTempFile, PathPersistError, TempPath};
 
 pub type Failure = Box<dyn Error>;
 
@@ -45,7 +45,7 @@ pub fn folder(file: &Path) -> Result<&Path, Failure> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Taken {
     Replace,
     Refuse,
@@ -93,7 +93,7 @@ pub fn develop(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathB
     })?;
     paper.flush().map_err(plain)?;
     drop(paper);
-    put(file.into_temp_path(), path, taken)
+    Ok(put(file.into_temp_path(), path, taken)?)
 }
 
 pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf> {
@@ -113,24 +113,34 @@ pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf>
             exr::error::Error::Io(error) => plain(error),
             error => io::Error::other(error),
         })?;
-    put(file.into_temp_path(), path, taken)
+    Ok(put(file.into_temp_path(), path, taken)?)
 }
 
-pub fn put(mut made: TempPath, path: &Path, taken: Taken) -> io::Result<PathBuf> {
+pub fn put(mut made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
+    let failed = |failure: PathPersistError| PathPersistError {
+        error: plain(failure.error),
+        path: failure.path,
+    };
     if taken == Taken::Replace {
         let kept = made.persist(path);
-        return kept
-            .map(|()| path.to_owned())
-            .map_err(|failure| plain(failure.error));
+        return kept.map(|()| path.to_owned()).map_err(failed);
     }
     let mut number = 1;
     loop {
         let place = numbered(path, number);
-        let Err(failure) = made.persist_noclobber(&place) else {
+        let kept = match made.persist_noclobber(&place) {
+            Err(failure)
+                if failure.error.kind() != io::ErrorKind::AlreadyExists && !place.exists() =>
+            {
+                failure.path.persist(&place)
+            }
+            kept => kept,
+        };
+        let Err(failure) = kept else {
             return Ok(place);
         };
         if taken == Taken::Refuse || failure.error.kind() != io::ErrorKind::AlreadyExists {
-            return Err(plain(failure.error));
+            return Err(failed(failure));
         }
         made = failure.path;
         number += 1;
@@ -433,6 +443,7 @@ pub struct Recorder {
     ahead: usize,
     heard: usize,
     silent: bool,
+    whole: bool,
     folder: PathBuf,
 }
 
@@ -455,6 +466,7 @@ impl Recorder {
             ahead: (start.as_secs_f64() * f64::from(film.rate)) as usize,
             heard: 0,
             silent: true,
+            whole: false,
             folder: folder.to_owned(),
         })
     }
@@ -619,25 +631,34 @@ impl Recorder {
         let (camera, _) = camera.ok_or("The node gives no picture in this time.")?;
         camera.finish()?;
         let lasts = f64::from(self.ticks) / f64::from(self.film.fps);
-        Ok(bind(&self.reel(), lasts, self.silent)?)
+        bind(&self.reel(), lasts, self.silent)?;
+        self.whole = true;
+        Ok(())
     }
 
     pub fn develop(&mut self, file: &Path, taken: Taken) -> Result<(PathBuf, bool), Failure> {
         self.linger()?;
         self.wrap()?;
         let film = TempPath::try_from_path(self.reel())?;
-        Ok((put(film, file, taken)?, !self.silent))
+        let kept = put(film, file, taken).map_err(|failure| {
+            let _ = failure.path.keep();
+            failure.error
+        })?;
+        Ok((kept, !self.silent))
     }
 
     pub fn rescue(mut self, file: &Path) -> Option<String> {
-        let _ = self.linger();
-        if self.wrap().is_err() && !cut(&self.reel()).ok()? {
-            return None;
+        let part = if self.whole { "" } else { " up to there" };
+        if !self.whole {
+            let _ = self.linger();
+            if self.wrap().is_err() && !cut(&self.reel()).ok()? {
+                return None;
+            }
         }
         let film = TempPath::try_from_path(self.reel()).ok()?;
         let film = put(film, file, Taken::Next).ok()?;
         let name = film.file_name()?.to_string_lossy();
-        Some(format!("The film up to there is saved as {name}."))
+        Some(format!("The film{part} is saved as {name}."))
     }
 }
 
@@ -685,7 +706,7 @@ impl Wave {
             .paper
             .into_inner()
             .map_err(|error| error.into_error())?;
-        put(paper.into_temp_path(), file, taken)
+        Ok(put(paper.into_temp_path(), file, taken)?)
     }
 }
 

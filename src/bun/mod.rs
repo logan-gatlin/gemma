@@ -512,12 +512,10 @@ impl Bun {
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) -> Result<(), String> {
-        self.request(&json!(["waits"]))?;
+    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) {
         if let Some(pipes) = &mut self.pipes {
             pipes.waits = Some(Box::new(waits));
         }
-        Ok(())
     }
 
     fn spawn(&mut self) -> Result<(), String> {
@@ -650,7 +648,7 @@ impl Bun {
         let blocks: Vec<_> = blocks.iter().map(Vec::as_slice).collect();
         let result = self.call(&bytes, &blocks)?;
         match op {
-            "init" | "register" => Arc::make_mut(&mut self.setup).push(Arc::new(bytes)),
+            "init" | "register" | "waits" => Arc::make_mut(&mut self.setup).push(Arc::new(bytes)),
             "installUi" => {
                 let mut init: Value = serde_json::from_slice(&self.setup[0]).unwrap();
                 init[1]["ui"] = request[1].clone();

@@ -13,7 +13,7 @@ use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
 use gpui::{Context, Task, Window};
 use std::{
-    io::{self, BufWriter, PipeReader, PipeWriter, Write as _},
+    io::{self, PipeWriter},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock},
     thread,
@@ -54,34 +54,17 @@ fn folder(path: &Path) -> &Path {
     path.parent().unwrap_or(path)
 }
 
-fn make(
-    export: &Export,
-    orders: PipeReader,
-    going: PipeWriter,
-    tell: &mpsc::UnboundedSender<News>,
-) -> io::Result<()> {
-    let (mut maker, news) = helper::start(&["export", "-"], orders.into())?;
-    let mut order = BufWriter::new(going);
-    serde_json::to_writer(&mut order, export)?;
-    order.write_all(b"\n")?;
-    order.flush()?;
-    drop(order);
-    for news in news {
-        let _ = tell.unbounded_send(news?);
-    }
-    maker.wait().map(drop)
-}
-
 impl Shoot {
     fn start(export: Export, cx: &mut Context<Editor>) -> io::Result<Self> {
-        let (orders, going) = io::pipe()?;
+        let pipe = io::pipe()?;
         let (tell, mut news) = mpsc::unbounded();
-        let (held, file) = (going.try_clone()?, export.file.clone());
+        let (held, file) = (pipe.1.try_clone()?, export.file.clone());
         let (root, node) = (export.root.clone(), export.from.node.clone());
         thread::Builder::new()
             .name("gemma-film".into())
             .spawn(move || {
-                let end = match make(&export, orders, going, &tell) {
+                let hear = |news| _ = tell.unbounded_send(news);
+                let end = match helper::ask("export", &export, pipe, hear) {
                     Ok(()) => "The film ended too early.".to_owned(),
                     Err(error) => error.to_string(),
                 };
@@ -157,7 +140,7 @@ impl Editor {
                 frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
                 fps: FPS,
                 size: None,
-                replace: true,
+                taken: if replace { Taken::Replace } else { Taken::Next },
             }))
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -175,7 +158,7 @@ impl Editor {
                         Ok(())
                     }
                     None => {
-                        this.made(picture, cx);
+                        this.made(picture, false, cx);
                         Ok(())
                     }
                 });
@@ -212,14 +195,15 @@ impl Editor {
             }
             News::Done(done) => {
                 let here = shoot.root == self.worker.snapshot.project.root;
-                let text = done.said(&shoot.file);
+                let text = done.said();
+                let moved = done.file != shoot.file;
                 let film = Made {
                     root: shoot.root.clone(),
                     node: shoot.node.clone(),
-                    file: shoot.file.clone(),
+                    file: done.file,
                 };
                 self.stop_film(cx);
-                self.made(film, cx);
+                self.made(film, moved, cx);
                 if !done.warnings.is_empty() {
                     let cards = done.warnings.into_iter().filter_map(|told| told.card);
                     let cards = cards.filter(|_| here).collect();
@@ -249,8 +233,8 @@ impl Editor {
         self.shoot.is_some() && self.filmed().next().is_none()
     }
 
-    fn made(&mut self, made: Made, cx: &mut Context<Self>) {
-        if self.cards_of(&made.root, &made.node).next().is_none() {
+    fn made(&mut self, made: Made, moved: bool, cx: &mut Context<Self>) {
+        if moved || self.cards_of(&made.root, &made.node).next().is_none() {
             self.say(None, saved(&made.file), cx);
         }
         let same = |old: &Made| old.root == made.root && old.node == made.node;

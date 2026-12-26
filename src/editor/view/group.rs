@@ -248,7 +248,7 @@ impl Editor {
             .children(outlines(scale, lines))
     }
 
-    pub(super) fn moving_doors(&self, shown: &[&Placed], window: &Window) -> Vec<String> {
+    pub(super) fn moving_doors(&self, shown: &[&Placed]) -> Vec<String> {
         let snapshot = &self.worker.snapshot;
         let popup = self.plain_popup().and_then(Popup::opened);
         let arrives = |end: &gemma::Endpoint| {
@@ -258,7 +258,7 @@ impl Editor {
         };
         let doors = shown.iter().flat_map(|card| {
             let doors = &self.layouts[&self.order[card.card]].doors;
-            let touched = !doors.is_empty() && self.touches(card, window);
+            let touched = !doors.is_empty() && self.touches(card);
             let doors = doors.iter();
             doors.filter(move |end| {
                 touched || popup.is_some_and(|popup| popup.node == end.node) || arrives(end)

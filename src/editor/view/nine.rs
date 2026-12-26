@@ -37,7 +37,7 @@ const PHOTO: gpui::Size<f32> = gpui::Size {
 #[derive(Clone, Default)]
 pub(super) enum Emblem {
     #[default]
-    None,
+    Bud,
     Art(Art),
     Icon(Arc<gpui::RenderImage>, u32),
     Count(usize),
@@ -61,6 +61,10 @@ impl Heart {
             None => Emblem::Art(choice.art),
         };
         Self::new(emblem, &choice.text)
+    }
+
+    pub fn bud(&self) -> bool {
+        matches!(self.emblem, Emblem::Bud)
     }
 }
 
@@ -285,7 +289,7 @@ impl Editor {
             whole.left(place.left()).top(place.top())
         };
         let emblem = match &heart.emblem {
-            Emblem::None | Emblem::Art(_) => None,
+            Emblem::Bud | Emblem::Art(_) => None,
             Emblem::Icon(icon, ground) => {
                 let icon = gpui::img(icon.clone()).size_full();
                 let whole = framed(66.).p(extent(10.)).rounded(extent(13.));
@@ -296,21 +300,16 @@ impl Editor {
                 Some(whole.child(count.to_string()))
             }
         };
-        let alone = matches!(heart.emblem, Emblem::None);
-        let (small, line, drop) = match alone {
-            true => (17., 22., -11.),
-            false => (SMALL_WORD, 14., 12.),
-        };
-        let wide = px(if alone { 80. } else { HEART_WORD });
+        let wide = px(HEART_WORD);
         let word = div()
             .absolute()
             .left(middle.at.x - wide / 2.)
-            .top(middle.at.y + px(drop))
+            .top(middle.at.y + px(12.))
             .w(wide)
             .text_center()
             .truncate()
-            .text_size(px(small))
-            .line_height(px(line))
+            .text_size(px(SMALL_WORD))
+            .line_height(px(14.))
             .opacity(middle.word)
             .child(heart.word.clone());
         div()
@@ -409,7 +408,8 @@ impl Editor {
             pos(EDGE_ROOM, BAR + EDGE_ROOM),
             point(view.width, view.height) - pos(EDGE_ROOM, EDGE_ROOM),
         );
-        if choices.grow(room, mark) {
+        let lit = mark.filter(|at| *at != HUB || !nine.heart.bud());
+        if choices.grow(room, lit) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let choices = self.choices()?;
@@ -610,6 +610,7 @@ impl Editor {
         }
         let inside = (e.position - choices.center).magnitude() < HEART.into();
         match choices.mark {
+            _ if inside && choices.stem.is_empty() && choices.now.seen.heart.bud() => {}
             _ if inside && e.click_count > 1 && choices.since.elapsed() < TWICE => {}
             _ if inside => self.step_back(window, cx),
             Some(mark) => self.take_tile(mark, e.position, window, cx),

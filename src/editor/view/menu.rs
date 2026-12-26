@@ -829,13 +829,9 @@ impl Editor {
             Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &name)
         };
         match &choices.whose {
-            Whose::Start => Heart::new(Emblem::None, "Gemma"),
-            Whose::Library => sign(Art::Library, "Library"),
+            Whose::Start | Whose::Library | Whose::Panel(Spot::Ground) => Heart::default(),
             Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
-            Whose::Canvas => match (self.open_group(), self.file()) {
-                (Some(group), _) => card(group),
-                (None, file) => file.map_or_else(|| sign(Art::Canvas, ""), project),
-            },
+            Whose::Canvas => Heart::default(),
             Whose::Cards(cards) => match &cards[..] {
                 [one] => card(one),
                 all => Heart::new(Emblem::Count(all.len()), "selected"),
@@ -843,7 +839,10 @@ impl Editor {
             Whose::Thing(Thing::Node(kind)) => {
                 let node = self.worker.library.get(kind);
                 let name = node.map_or("", |node| &node.metadata.name);
-                Heart::new(self.kind_emblem(kind).unwrap_or_default(), name)
+                Heart::new(
+                    self.kind_emblem(kind).unwrap_or(Emblem::Art(Art::Library)),
+                    name,
+                )
             }
             Whose::Thing(Thing::Saved(saved)) => {
                 let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
@@ -873,7 +872,6 @@ impl Editor {
             Whose::Text(Writing::Code) => sign(Art::Code, "Code"),
             Whose::Text(_) => sign(Art::Letter, "Text"),
             Whose::Channel(id) => self.channel_heart(id),
-            Whose::Panel(Spot::Ground) => sign(Art::Panel, "Panel"),
             Whose::Panel(Spot::Piece(target) | Spot::Title(target)) => {
                 sign(Art::Panel, self.panel_name(target))
             }

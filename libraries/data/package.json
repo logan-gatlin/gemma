@@ -18,14 +18,14 @@
       "Records": ["date", "pick", "record", "table"]
     },
     "nodes": {
-      "date": "./date.js",
-      "folder": "./folder.js",
-      "load": "./load.js",
-      "parse": "./parse.js",
-      "pick": "./pick.js",
-      "record": "./record.js",
-      "save": "./save.js",
-      "table": "./table.js"
+      "date": "./date.ts",
+      "folder": "./folder.ts",
+      "load": "./load.ts",
+      "parse": "./parse.ts",
+      "pick": "./pick.ts",
+      "record": "./record.ts",
+      "save": "./save.ts",
+      "table": "./table.ts"
     }
   }
 }

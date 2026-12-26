@@ -19,16 +19,16 @@
       "Channels": ["transmitter", "receiver"]
     },
     "nodes": {
-      "switch": "./switch.js",
-      "changed": "./changed.js",
-      "rising-edge": "./rising-edge.js",
-      "counter": "./counter.js",
-      "delay": "./delay.js",
-      "hold": "./hold.js",
-      "previous": "./previous.js",
-      "sample": "./sample.js",
-      "transmitter": "./transmitter.js",
-      "receiver": "./receiver.js"
+      "switch": "./switch.ts",
+      "changed": "./changed.ts",
+      "rising-edge": "./rising-edge.ts",
+      "counter": "./counter.ts",
+      "delay": "./delay.ts",
+      "hold": "./hold.ts",
+      "previous": "./previous.ts",
+      "sample": "./sample.ts",
+      "transmitter": "./transmitter.ts",
+      "receiver": "./receiver.ts"
     }
   }
 }

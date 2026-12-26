@@ -18,14 +18,14 @@
       "Decide": ["compare", "equals", "logic"]
     },
     "nodes": {
-      "math": "./math.js",
-      "trig": "./trig.js",
-      "linear-interpolate": "./linear-interpolate.js",
-      "range": "./range.js",
-      "clamp": "./clamp.js",
-      "compare": "./compare.js",
-      "equals": "./equals.js",
-      "logic": "./logic.js"
+      "math": "./math.ts",
+      "trig": "./trig.ts",
+      "linear-interpolate": "./linear-interpolate.ts",
+      "range": "./range.ts",
+      "clamp": "./clamp.ts",
+      "compare": "./compare.ts",
+      "equals": "./equals.ts",
+      "logic": "./logic.ts"
     }
   }
 }

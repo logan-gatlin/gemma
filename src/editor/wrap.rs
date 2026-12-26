@@ -1,4 +1,5 @@
 use super::Pos;
+use gemma_shared::system;
 use gpui::{App, Window, px};
 
 #[cfg(target_os = "linux")]
@@ -146,11 +147,8 @@ fn warp(_travel: &Travel, window: &Window, cx: &App, cursor: Pos, vertical: bool
         gpui::point(screen.size.width, screen.size.height),
         vertical,
     )?;
-    let scale = if cfg!(target_os = "macos") {
-        1.
-    } else {
-        window.scale_factor()
-    };
+    let scale = window.scale_factor();
+    let scale = scale / system::pixels_per_step(scale.into()) as f32;
     let physical = (next + screen.origin).map(|p| (f32::from(p) * scale).round() as i32);
     move_pointer(physical.x, physical.y)?;
     Some(physical.map(|n| px(n as f32 / scale)) - screen.origin - origin)

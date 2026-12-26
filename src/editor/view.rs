@@ -878,9 +878,9 @@ impl Editor {
                         let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, window, cx| {
+                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
                     if phase.capture() {
-                        let _ = left.update(cx, |this, cx| this.pointer_left(window, cx));
+                        let _ = left.update(cx, |this, cx| this.pointer_left(cx));
                     }
                 });
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
@@ -999,6 +999,7 @@ impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut phases = profiling::Phases::begin();
         self.restore_focus(window, cx);
+        self.canvas.pixels = window.scale_factor();
         let now = Instant::now();
         self.advance_animation(now);
         let (mechanical, relayout) = self.cables.advance(now);
@@ -1072,7 +1073,7 @@ impl Render for Editor {
         let groups = named.iter().filter_map(|id| snapshot.insides.get(*id));
         let ends = groups.flat_map(|inside| &inside.ends);
         let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
-        visible.extend(self.moving_doors(&shown, window));
+        visible.extend(self.moving_doors(&shown));
         visible.sort_unstable();
         visible.dedup();
         visible.extend(self.on_air(cx));
@@ -1173,7 +1174,7 @@ impl Render for Editor {
             layers.push(raised_cables.into_any_element());
             layers.push(self.shine(raised_lights, window).into_any_element());
             layers.push(decks.plugs);
-            layers.push(self.casts(now, window).into_any_element());
+            layers.push(self.casts(now).into_any_element());
             layers.extend(decks.floating);
         }
         let ghosts = self.ghosts(cx);

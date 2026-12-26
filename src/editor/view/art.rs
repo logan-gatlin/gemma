@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use gpui::PathBuilder;
+use std::f32::consts::PI;
 
 const MIDDLE: At = (50., 46.);
 
@@ -258,11 +259,33 @@ pub(super) enum Art {
     Tidy,
     Line(i16),
     Letter,
+    Bud,
 }
 
 impl Art {
     fn draw(self, on: &mut Sheet, h: f32) {
         match self {
+            Self::Bud => {
+                let long = 18. * h;
+                for n in 0..13 {
+                    on.turned(360. / 13. * n as f32, MIDDLE, |on| {
+                        let drop = (0..24).map(|at| {
+                            let (sin, cos) = (at as f32 * PI / 12.).sin_cos();
+                            let far = 0.5 - 0.5 * cos;
+                            let wide = 5.2 * sin * (0.55 + 0.45 * far);
+                            (MIDDLE.0 + 24. + long * far, MIDDLE.1 + wide)
+                        });
+                        on.shape(YELLOW, drop);
+                    });
+                }
+                for n in 0..14 {
+                    let far = (n as f32 + 0.3) / 14.;
+                    let (sin, cos) = (n as f32 * 2.4).sin_cos();
+                    let r = (13. + 6. * h) * far.sqrt();
+                    let color = if far > 0.3 { ORANGE } else { RED };
+                    on.disc(color, (MIDDLE.0 + r * cos, MIDDLE.1 + r * sin), 2.9);
+                }
+            }
             Self::Radio => {
                 for (r, wide) in [(18., 6.), (30., 5.5)] {
                     let r = r + 2. * h;

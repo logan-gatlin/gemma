@@ -336,18 +336,9 @@ fn unfit(name: &str) -> Trouble {
     }
 }
 
-fn step_back() {
-    system::step_back(10);
-    #[cfg(target_os = "linux")]
-    unsafe {
-        const PROCESS: i32 = 1;
-        const IDLE: i32 = 3 << 13;
-        libc::syscall(libc::SYS_ioprio_set, PROCESS, 0, IDLE);
-    }
-}
-
 fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
-    step_back();
+    system::step_back(10);
+    system::spare_disk();
     let tell = |news_: News| drop(news.unbounded_send(news_));
     let (mut ready, mut calm) = (None::<Next>, true);
     let gone = |ready: &mut Option<Next>| {

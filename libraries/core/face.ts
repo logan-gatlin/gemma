@@ -1,4 +1,4 @@
-import type { Color, Face, Hand, Kind, Picture, Port, Size, Sound, Table, Vector2, Vector4 } from "./types.ts";
+import type { Color, Face, Hand, Kind, Literal, Picture, Port, Size, Sound, Table, Vector2, Vector4 } from "./types.ts";
 
 export interface Gradient { readonly from: string; readonly to: string; readonly angle: number }
 export type Paint = string | Gradient;
@@ -113,7 +113,7 @@ export interface Slot extends Part { readonly width: number; readonly height: nu
 export interface Ends { readonly input?: string; readonly output?: string; readonly at?: number }
 type Gap = "joined" | "tight" | "normal" | "section" | number;
 export interface Pane { readonly label?: string; readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly unused?: boolean }
-export interface Field extends Pane, Limits { readonly path?: Path; readonly span?: Vector2; readonly note?: string; readonly fault?: string; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
+export interface Field extends Pane, Limits { readonly path?: Path; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
 export interface Choices { readonly label?: string; readonly options?: Iterable<string | number | boolean | null>; readonly labels?: readonly string[] }
 export interface Widgets {
   fixed(width: number, height: number, drawing: Box): Slot;
@@ -141,7 +141,7 @@ export interface Widgets {
   vector(name: string, labels: readonly string[], options?: Omit<Field, "from"> & { readonly from?: readonly number[]; readonly used?: number }): Part;
   readout(value: unknown, options: Field & Size & { readonly key?: string }): Slot;
   readout(value: unknown, options?: Field & { readonly key?: string }): Part;
-  select(name: string, options?: Pane & Choices & { readonly groups?: readonly Choices[]; readonly action?: string; readonly pitch?: number }): Part;
+  select(name: string, options?: Pane & Choices & { readonly groups?: readonly Choices[]; readonly from?: Literal; readonly action?: string; readonly pitch?: number }): Part;
   textLine(name: string, options?: Pane & { readonly hint?: string; readonly press?: Press }): Part;
   textEditor(name: string, options?: {
     readonly language?: "javascript" | "json" | "wgsl"; readonly help?: readonly (readonly [string, string])[]; readonly label?: string;
@@ -258,7 +258,7 @@ export interface Instruments {
   colorDial(color: Shade | null, wired?: Wired, size?: Instruments["smallDial"]): Box;
   colorPicker(color: Color | null, drag: (part: string) => Press | Off, options?: { readonly alpha?: boolean; readonly code?: Box }): Slot;
   colorHex(color: unknown): string | null;
-  readHex(text: string): number[];
+  readHex(text: string): Color;
   splitColor(color: Color): Shade;
   joinColor(shade: Shade): [number, number, number];
   moveColor(shade: Shade | null, event: Pull, part: string, way?: number): Shade | null;

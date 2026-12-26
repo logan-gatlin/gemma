@@ -22,6 +22,7 @@ mod mark;
 mod pages;
 mod paint;
 
+use gemma_shared::system;
 use mark::ROUND;
 use paint::{Gpu, Link};
 use serde::{Deserialize, Serialize};
@@ -297,11 +298,7 @@ fn describe(events: &dyn ActiveEventLoop, seen: &[Seen]) -> Vec<Monitor> {
     let _ = events;
     let monitors = seen.iter().map(|(id, at, (width, height), scale)| {
         let (x, y) = at.unwrap_or_default();
-        let scale = if cfg!(target_os = "macos") {
-            *scale
-        } else {
-            1.
-        };
+        let scale = system::pixels_per_step(*scale);
         #[allow(unused_mut)]
         let mut monitor = Monitor {
             id: id.clone(),

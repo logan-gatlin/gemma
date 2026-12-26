@@ -15,7 +15,7 @@ use crate::{
 use gemma::Endpoint;
 use gpui::{Context, Window};
 use std::{
-    io::{self, PipeReader, PipeWriter, Write as _},
+    io::{self, PipeReader, PipeWriter},
     path::PathBuf,
     sync::Arc,
 };
@@ -48,8 +48,12 @@ impl Weave {
             .and_then(|photo| develop(photo, &file, Taken::Refuse).ok());
         let room = (self.room, self.room);
         let likeness = photo.and_then(|file| picture(std::fs::read(file).ok()?, room));
-        let news = self.ask(going);
-        match news.map_err(|error| plain(error).to_string())? {
+        let mut news = None;
+        helper::ask("page", &self.job, (self.orders, going), |told| {
+            news = Some(told);
+        })
+        .map_err(|error| plain(error).to_string())?;
+        match news.ok_or(LOST)? {
             News::Ready { size, notes } => Ok(Web {
                 size,
                 notes,
@@ -58,18 +62,6 @@ impl Weave {
             }),
             News::Failed(trouble) => Err(trouble.text),
         }
-    }
-
-    fn ask(&self, mut going: PipeWriter) -> io::Result<News> {
-        let orders = self.orders.try_clone()?;
-        let (mut maker, mut news) = helper::start(&["page", "-"], orders.into())?;
-        let mut order = serde_json::to_vec(&self.job)?;
-        order.push(b'\n');
-        going.write_all(&order)?;
-        drop(going);
-        let news = news.next().unwrap_or_else(|| Err(io::Error::other(LOST)));
-        let _ = maker.wait();
-        news
     }
 }
 

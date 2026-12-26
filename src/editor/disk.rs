@@ -1,6 +1,6 @@
 use futures::channel::oneshot;
-use gemma_shared::Real as _;
 pub(super) use gemma_shared::Stamp;
+use gemma_shared::{Real as _, system};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
@@ -32,15 +32,10 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     a.real().is_ok_and(|a| b.real().is_ok_and(|b| a == b))
 }
 
-#[cfg_attr(not(unix), allow(unused_variables))]
 fn unfinished(mode: u32) -> tempfile::Builder<'static, 'static> {
     let mut options = tempfile::Builder::new();
     options.prefix(".gemma-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        options.permissions(fs::Permissions::from_mode(mode));
-    }
+    system::begin_with(&mut options, mode);
     options
 }
 

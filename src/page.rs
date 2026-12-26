@@ -1,7 +1,7 @@
 use crate::{
-    editor::{self, amount},
+    editor::{self, amount, blank},
     export::{Export, Setting, Trouble, closed, plainly, taken},
-    saving::Failure,
+    saving::{self, Failure, Taken},
 };
 use gemma::{
     Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
@@ -20,7 +20,6 @@ use std::{
     ops::Range,
     path::{Path, PathBuf},
     process::Stdio,
-    thread,
 };
 
 const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--set NODE.KEY=JSON] [--at SECONDS] [--force]";
@@ -250,7 +249,7 @@ fn jpeg(
 }
 
 fn shoot(
-    root: &Path,
+    (project, engine): (&Project, &mut Engine),
     graph: &Graph,
     from: &Endpoint,
     frames: Range<u32>,
@@ -261,7 +260,7 @@ fn shoot(
     let named = |frame: u32| file.with_extension(format!("{frame:04}.png"));
     let files = frames.clone().map(named).collect();
     let job = Export {
-        root: root.to_owned(),
+        root: project.root.clone(),
         graph: graph.clone(),
         shown: BTreeMap::new(),
         from: from.clone(),
@@ -269,14 +268,14 @@ fn shoot(
         frames,
         fps,
         size: None,
-        replace: false,
+        taken: Taken::Refuse,
     };
-    job.write(stop, None)?;
+    job.write(project, engine, stop, None)?;
     Ok(files)
 }
 
 fn finished(
-    root: &Path,
+    (project, engine): (&Project, &mut Engine),
     graph: &Graph,
     from: &Endpoint,
     own: &Path,
@@ -293,7 +292,7 @@ fn finished(
         let first = if i == 0 { 0 } else { SETTLED };
         let file = own.join(format!("still-{i}"));
         shots.extend(shoot(
-            root,
+            (project, engine),
             &graph,
             from,
             first..SETTLED + 1,
@@ -412,11 +411,19 @@ fn scene(
     notes.extend(more);
     let own = tempfile::tempdir_in(folder)?.keep();
     let still = match at {
-        None => finished(&root, &graph, &from, &own, stop),
+        None => finished((&project, &mut engine), &graph, &from, &own, stop),
         Some(at) => {
             let frame = (at * f64::from(FPS)).round() as u32;
             let frames = frame..frame.saturating_add(1);
-            let shot = shoot(&root, &graph, &from, frames, FPS, own.join("still"), stop);
+            let shot = shoot(
+                (&project, &mut engine),
+                &graph,
+                &from,
+                frames,
+                FPS,
+                own.join("still"),
+                stop,
+            );
             shot.map(|mut files| files.remove(0))
         }
     };
@@ -562,7 +569,17 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
     let named = |own: &str| name.unwrap_or(own).to_owned();
     let fresh: BTreeSet<_> = after.keys().map(|own| named(own)).collect();
     let mut files: Vec<_> = fs::read_dir(&ready)?.collect::<Result<_, _>>()?;
-    files.sort_by_key(|file| file.file_name() == GUIDE);
+    let last = |file: &fs::DirEntry| {
+        let path = file.path();
+        let stem = path.file_stem().and_then(|stem| stem.to_str());
+        match stem.is_some_and(|stem| after.contains_key(stem)) {
+            true if path.extension().is_some_and(|end| end == "json") => 2,
+            true => 1,
+            false => 3 * u8::from(file.file_name() == GUIDE),
+        }
+    };
+    files.sort_by_key(last);
+    let mut drafts = vec![];
     for file in files {
         let path = file.path();
         let whole = path.file_stem().and_then(|stem| stem.to_str());
@@ -575,7 +592,12 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
             }
             None => file.file_name(),
         };
-        fs::copy(&path, out.join(to))?;
+        let mut draft = blank(out)?;
+        io::copy(&mut fs::File::open(&path)?, &mut draft)?;
+        drafts.push((draft.into_temp_path(), out.join(to)));
+    }
+    for (draft, to) in drafts {
+        saving::put(draft, &to, Taken::Replace)?;
     }
     let stays = |(name, _): &(&String, &Put)| !fresh.contains(*name);
     let kept = before.iter().filter(stays).map(|(_, put)| put);
@@ -708,38 +730,6 @@ pub fn old(name: &str) -> String {
     format!("{name} was exported by another version of Gemma. Export it again.")
 }
 
-fn serve() {
-    let _stage = gemma_shared::perform();
-    let mut job = String::new();
-    let asked = io::stdin().read_line(&mut job);
-    let stop = Interrupt::default();
-    let ends = stop.clone();
-    thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        ends.end();
-    });
-    let made = asked.map_err(Failure::from).and_then(|_| {
-        let job: Job = serde_json::from_str(&job)?;
-        let subject = Subject {
-            name: WHOLE.into(),
-            root: job.root,
-            graph: job.graph,
-            from: Some(job.from),
-            at: None,
-        };
-        make(vec![subject], &job.to, &stop)
-    });
-    let news = match made {
-        Ok((size, scenes)) => News::Ready {
-            size,
-            notes: scenes.into_iter().flat_map(|scene| scene.notes).collect(),
-        },
-        Err(error) => News::Failed(plainly(error)),
-    };
-    let _ = serde_json::to_writer(io::stdout(), &news);
-    println!();
-}
-
 fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
     let (mut wish, mut force, mut places) = (Wish::default(), false, vec![]);
     while let Some(word) = words.next() {
@@ -761,7 +751,20 @@ fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
 pub fn command(words: impl Iterator<Item = String>) -> i32 {
     let mut words = words.peekable();
     if words.next_if(|word| word == "-").is_some() {
-        serve();
+        let work = |job: Job, stop: &Interrupt| {
+            let subject = Subject {
+                name: WHOLE.into(),
+                root: job.root,
+                graph: job.graph,
+                from: Some(job.from),
+                at: None,
+            };
+            let (size, scenes) = make(vec![subject], &job.to, stop)?;
+            let notes = scenes.into_iter().flat_map(|scene| scene.notes);
+            let notes = notes.collect();
+            Ok(News::Ready { size, notes })
+        };
+        editor::serve(work, News::Failed);
         return 0;
     }
     let Err(error) = run(words) else {

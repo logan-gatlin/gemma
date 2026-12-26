@@ -75,8 +75,7 @@ impl Editor {
             Some(Drag::Control(_) | Drag::Item { .. }) => aim(),
             Some(Drag::Move(carry)) => aim().filter(|id| !carry.moved && carry.holds(id)),
             Some(Drag::Pan { .. }) | None if self.wire_source.is_none() => {
-                let at = self.camera.unproject(self.pointer);
-                self.node_at(at).map(|(id, _)| id.to_owned())
+                self.node_at(self.pointer).map(|(id, _)| id.to_owned())
             }
             _ => None,
         }

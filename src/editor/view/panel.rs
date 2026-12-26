@@ -1258,10 +1258,10 @@ impl Editor {
             let control = self.piece_at(at)?;
             return Some(Target::new(&control.node, &control.key));
         }
-        let at = self.camera.unproject(at);
         let Some((id, None)) = self.node_at(at) else {
             return None;
         };
+        let at = self.camera.unproject(at);
         let local = at - self.positions[id];
         let mut doors = self.layouts[id].lines();
         if let Some((end, _)) = doors.find(|(_, item)| item.bounds.contains(&local)) {
@@ -1284,7 +1284,7 @@ impl Editor {
         if self.panel_up() {
             return self.piece_at(at).map(|control| &*control.node);
         }
-        self.node_at(self.camera.unproject(at)).map(|(id, _)| id)
+        self.node_at(at).map(|(id, _)| id)
     }
 
     pub(super) fn pointed_piece(&self) -> Option<String> {

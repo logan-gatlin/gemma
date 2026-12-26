@@ -1,5 +1,5 @@
 interface PaneLook extends Pane, Digits {
-  readonly key?: string; readonly sign?: readonly Command[]; readonly span?: Vector2; readonly note?: string; readonly fault?: string; readonly hint?: string; readonly press?: Press; readonly format?: string;
+  readonly key?: string; readonly sign?: readonly Command[]; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly hint?: string; readonly press?: Press; readonly format?: string;
   readonly peers?: Numbers; readonly shape?: Kind;
 }
 interface Row extends PaneLook {
@@ -41,7 +41,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
   const tint = (color: string, fraction: number) => gp.blend(color, fraction < 0 ? "#000000" : "#ffffff", Math.abs(fraction));
   const sample = (context: Face, key: string) => {
     const port = portNamed(context, key);
-    return port?.connected ? port.value : context.config[key];
+    return port?.connected ? port.value : context.config[key] ?? null;
   };
   const samples = (context: Face, keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, sample(context, key)]));
 

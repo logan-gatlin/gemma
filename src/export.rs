@@ -14,12 +14,10 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error,
-    fmt,
-    io::{self, Write as _},
+    fmt, io,
     ops::Range,
     path::{Path, PathBuf},
     str::FromStr,
-    thread,
     time::Duration,
 };
 use tempfile::TempDir;
@@ -40,7 +38,7 @@ pub struct Export {
     pub frames: Range<u32>,
     pub fps: u32,
     pub size: Option<(u32, u32)>,
-    pub replace: bool,
+    pub taken: Taken,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -52,9 +50,11 @@ pub enum News {
 }
 
 pub type Tell = fn(News);
+type Shot = (PathBuf, bool, IndexSet<(String, String)>);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Done {
+    pub file: PathBuf,
     sound: bool,
     pub warnings: Vec<Trouble>,
 }
@@ -83,8 +83,8 @@ pub fn saved(file: &Path) -> String {
 }
 
 impl Done {
-    pub fn said(&self, file: &Path) -> String {
-        let mut said = saved(file);
+    pub fn said(&self) -> String {
+        let mut said = saved(&self.file);
         if self.sound {
             said.insert_str(said.len() - 1, ", with sound");
         }
@@ -102,7 +102,11 @@ impl Done {
 pub fn command(args: impl Iterator<Item = String>) -> i32 {
     let mut args = args.peekable();
     if args.next_if(|arg| arg == "-").is_some() {
-        serve();
+        let work = |job: Export, stop: &Interrupt| {
+            let done = job.export(stop, Some(editor::tell))?;
+            Ok(News::Done(done))
+        };
+        editor::serve(work, News::Failed);
         return 0;
     }
     match run(args) {
@@ -115,32 +119,6 @@ pub fn command(args: impl Iterator<Item = String>) -> i32 {
             1
         }
     }
-}
-
-fn serve() {
-    let _stage = gemma_shared::perform();
-    let mut job = String::new();
-    let asked = io::stdin().read_line(&mut job);
-    let stop = Interrupt::default();
-    let ends = stop.clone();
-    thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        ends.end();
-    });
-    gemma_shared::system::step_back(10);
-    let tell: Tell = |news| {
-        let mut out = io::stdout().lock();
-        let _ = serde_json::to_writer(&mut out, &news);
-        let _ = out.write_all(b"\n");
-    };
-    let made = asked.map_err(Failure::from).and_then(|_| {
-        let job: Export = serde_json::from_str(&job)?;
-        job.write(&stop, Some(tell))
-    });
-    tell(match made {
-        Ok(done) => News::Done(done),
-        Err(error) => News::Failed(plainly(error)),
-    });
 }
 
 pub fn plainly(error: Failure) -> Trouble {
@@ -203,7 +181,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         frames: 0..0,
         fps: 60,
         size: None,
-        replace: false,
+        taken: Taken::Refuse,
     };
     let (mut start, mut count) = (0_u32, 1_u32);
     while let Some(arg) = args.next() {
@@ -212,7 +190,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
             "--start" => start = value()?.parse()?,
             "--frames" => count = value()?.parse()?,
             "--fps" => job.fps = value()?.parse()?,
-            "--force" => job.replace = true,
+            "--force" => job.taken = Taken::Replace,
             "--size" => {
                 let size = value()?;
                 let (w, h) = size.split_once('x').ok_or(USAGE)?;
@@ -228,14 +206,13 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         }
     }
     job.frames = start..start.checked_add(count).ok_or("Frame range too large")?;
-    let file = job.file.clone();
     let tell: Tell = |news| {
         if let News::Waits(true) = news {
             eprintln!("{WAITS}");
         }
     };
-    let done = job.write(&Interrupt::default(), Some(tell))?;
-    Ok(done.said(&file))
+    let done = job.export(&Interrupt::default(), Some(tell))?;
+    Ok(done.said())
 }
 
 pub struct Setting {
@@ -272,7 +249,22 @@ impl Setting {
 }
 
 impl Export {
-    pub fn write(mut self, stop: &Interrupt, tell: Option<Tell>) -> Result<Done, Failure> {
+    fn export(self, stop: &Interrupt, tell: Option<Tell>) -> Result<Done, Failure> {
+        let project = Project::open(&self.root)?;
+        let mut engine = Engine::under(stop, &self.root)?;
+        if let Some(tell) = tell {
+            engine.on_wait(move |waits| tell(News::Waits(waits)));
+        }
+        self.write(&project, &mut engine, stop, tell)
+    }
+
+    pub fn write(
+        mut self,
+        project: &Project,
+        engine: &mut Engine,
+        stop: &Interrupt,
+        tell: Option<Tell>,
+    ) -> Result<Done, Failure> {
         let ending = self.file.extension().unwrap_or_default();
         let film = ending.eq_ignore_ascii_case("mp4");
         if !film && !ending.eq_ignore_ascii_case("png") {
@@ -293,27 +285,23 @@ impl Export {
         } else {
             self.frames.clone().map(|frame| self.shot(frame)).collect()
         };
-        if !self.replace
+        if self.taken == Taken::Refuse
             && let Some(file) = files.iter().find(|file| file.exists())
         {
             return Err(taken(file).into());
         }
         let folder = folder(&self.file)?;
         let stage = film.then(|| editor::stage(folder)).transpose()?;
-        let project = Project::open(&self.root)?;
-        let mut engine = Engine::under(stop, &self.root)?;
-        if let Some(tell) = tell {
-            engine.on_wait(move |waits| tell(News::Waits(waits)))?;
-        }
-        self.graph = self.needed(&project, &mut engine, film)?;
-        let made = self.make(&mut engine, stop, stage.as_ref(), tell);
-        let (sound, warned) = made.map_err(|error| self.blame(&engine, error))?;
+        self.graph = self.needed(project, engine, film)?;
+        let made = self.make(engine, stop, stage.as_ref(), tell);
+        let (file, sound, warned) = made.map_err(|error| self.blame(engine, error))?;
         let warnings = warned.iter().filter_map(|(id, said)| {
-            let mut warning = self.said_by(&engine, id, said)?;
+            let mut warning = self.said_by(engine, id, said)?;
             close(&mut warning.text);
             Some(warning)
         });
         Ok(Done {
+            file,
             sound,
             warnings: warnings.collect(),
         })
@@ -372,7 +360,7 @@ impl Export {
         stop: &Interrupt,
         stage: Option<&TempDir>,
         tell: Option<Tell>,
-    ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
+    ) -> Result<Shot, Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, stage.is_some(), &self.shown)?;
         let start = self.time(self.frames.start);
@@ -405,7 +393,7 @@ impl Export {
         mut recorder: Option<&mut Recorder>,
         tell: Option<Tell>,
         done: &mut u32,
-    ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
+    ) -> Result<Shot, Failure> {
         let mut told = -1.;
         for frame in self.frames.clone() {
             let share = (*done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
@@ -419,15 +407,16 @@ impl Export {
             *done += 1;
         }
         let Some(recorder) = recorder else {
-            return Ok((false, plan.warned()));
+            return Ok((self.file.clone(), false, plan.warned()));
         };
         if let Some(tell) = tell {
             tell(News::Share(1.));
         }
         recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
         let warned = plan.warned();
-        let (_, sound) = recorder.develop(&self.file, Taken::replaced(self.replace))?;
-        Ok((sound, warned))
+        let made = recorder.develop(&self.file, self.taken);
+        let (file, sound) = made.map_err(|error| refused(&self.file, error))?;
+        Ok((file, sound, warned))
     }
 
     fn take(
@@ -494,11 +483,16 @@ impl Export {
             };
         }
         let file = self.shot(frame);
-        let made = saving::develop(&picture, &file, Taken::replaced(self.replace));
-        made.map(drop).map_err(|error| match error.kind() {
-            io::ErrorKind::AlreadyExists => taken(&file).into(),
-            _ => error.into(),
-        })
+        let made = saving::develop(&picture, &file, self.taken);
+        made.map(drop).map_err(|error| refused(&file, error.into()))
+    }
+}
+
+fn refused(file: &Path, error: Failure) -> Failure {
+    match error.downcast::<io::Error>() {
+        Ok(error) if error.kind() == io::ErrorKind::AlreadyExists => taken(file).into(),
+        Ok(error) => error,
+        Err(error) => error,
     }
 }
 
@@ -511,7 +505,7 @@ mod tests {
     use super::*;
     use crate::patience::until;
     use serde_json::json;
-    use std::{fs, io::Read as _, net::TcpListener};
+    use std::{fs, io::Read as _, net::TcpListener, thread};
 
     fn job(nodes: &[(&str, &str)]) -> (TempDir, Export) {
         let folder = tempfile::tempdir().unwrap();
@@ -536,7 +530,7 @@ mod tests {
             frames: 0..1,
             fps: 60,
             size: None,
-            replace: false,
+            taken: Taken::Refuse,
         };
         (folder, job)
     }
@@ -547,13 +541,12 @@ mod tests {
             for (const n of [1, 2, 2, 3, 4, 5]) warn('Old paint ' + n);
             return { image: createTexture({ width: 1, height: 1 }, new Uint8Array([1, 2, 3, 4])) }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
-        let file = job.file.clone();
-        let done = job.write(&Interrupt::default(), None).unwrap();
-        let pixels = image::open(file).unwrap().into_rgba8().into_raw();
+        let done = job.export(&Interrupt::default(), None).unwrap();
+        let pixels = image::open(&done.file).unwrap().into_rgba8().into_raw();
         assert_eq!(pixels, [1, 2, 3, 4]);
         assert_eq!(done.warnings[4].card.as_deref(), Some("paint"));
-        let said = "Saved b.png.\nPaint: Old paint 1.\nPaint: Old paint 2.\nPaint: Old paint 3.\nAnd 2 more.";
-        assert_eq!(done.said(Path::new("b.png")), said);
+        let said = "Saved a.png.\nPaint: Old paint 1.\nPaint: Old paint 2.\nPaint: Old paint 3.\nAnd 2 more.";
+        assert_eq!(done.said(), said);
     }
 
     #[test]
@@ -564,8 +557,8 @@ mod tests {
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
         fs::write(&job.file, "older").unwrap();
-        job.replace = true;
-        let said = job.write(&Interrupt::default(), None).unwrap_err();
+        job.taken = Taken::Replace;
+        let said = job.export(&Interrupt::default(), None).unwrap_err();
         let said = said.to_string();
         assert!(
             said.contains("No paint left (at 0.30 s). The film up to there is saved as a 2.mp4."),
@@ -573,6 +566,26 @@ mod tests {
         );
         assert_eq!(fs::read(folder.path().join("a.mp4")).unwrap(), b"older");
         assert!(fs::metadata(folder.path().join("a 2.mp4")).unwrap().len() > 0);
+    }
+
+    #[test]
+    fn a_film_never_gets_lost_nor_covers_a_file_that_came_while_it_was_made() {
+        for taken in [Taken::Next, Taken::Refuse, Taken::Replace] {
+            let paint = "{ name: 'Paint', everyTick: true, outputs: { image: texture(2, 2) }, execute() {
+                process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
+                return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
+            let (folder, mut job) = job(&[("paint", paint)]);
+            (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken);
+            let made = job.export(&Interrupt::default(), None);
+            let said = made.map_or_else(|error| error.to_string(), |done| done.said());
+            let told = match taken {
+                Taken::Next => "Saved a 2.mp4.",
+                _ => "The film is saved as a 2.mp4.",
+            };
+            assert!(said.ends_with(told), "{said}");
+            assert!(folder.path().join("a.mp4/b").is_dir());
+            assert!(fs::metadata(folder.path().join("a 2.mp4")).unwrap().len() > 0);
+        }
     }
 
     #[test]
@@ -586,7 +599,7 @@ mod tests {
         let (folder, job) = job(&[("stuck", &stuck)]);
         let stop = Interrupt::default();
         let ends = stop.clone();
-        let made = thread::spawn(move || job.write(&stop, None).unwrap_err().to_string());
+        let made = thread::spawn(move || job.export(&stop, None).unwrap_err().to_string());
         let (mut engine, _) = server.accept().unwrap();
         ends.end();
         engine.set_nonblocking(true).unwrap();

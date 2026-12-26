@@ -55,6 +55,7 @@ mod workspace;
 mod wrap;
 use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain, stage};
+pub use helper::{serve, tell};
 use layout::CardLayout;
 pub use parcel::amount;
 use plan::{Plan, Tracked};
@@ -1350,14 +1351,15 @@ impl Editor {
             .expect("connected port in current graph")
     }
 
-    fn node_at(&self, p: Pos) -> Option<(&str, Option<Socket>)> {
+    fn node_at(&self, at: Pos) -> Option<(&str, Option<Socket>)> {
         let plan = self.plan();
         for placed in plan.cards.iter().rev() {
-            if !placed.footprint.contains(&p) {
+            if !self.covers(placed, at) {
                 continue;
             }
             let id = &self.order[placed.card];
-            let local = p - self.seen_at(id).expect("a card of the plan");
+            let seat = self.seat(placed.extent);
+            let local = (at - seat.origin) / self.camera.scale();
             let card = self.card_data(id);
             let spec = card.spec;
             let layout = &card.layout.ports;
@@ -1411,7 +1413,7 @@ impl Editor {
                     }
                 }
             }
-            if card.layout.bounds.contains(&local) {
+            if seat.contains(&at) {
                 return Some((id, None));
             }
         }
@@ -1606,7 +1608,7 @@ impl Editor {
                 still: true,
             });
         } else if self.wire_source.is_some() {
-            match self.node_at(p) {
+            match self.node_at(self.pointer) {
                 Some((_, Some(end))) if self.grips(&end) => {
                     self.drag = Some(Drag::Wire { again: true });
                 }
@@ -1614,7 +1616,7 @@ impl Editor {
                 Some((_, None)) => self.cancel_wire(),
                 None => self.drag = Some(Drag::Wire { again: true }),
             }
-        } else if let Some((id, socket)) = self.node_at(p) {
+        } else if let Some((id, socket)) = self.node_at(self.pointer) {
             let id = id.to_owned();
             if socket.is_none() && e.click_count == 2 && !e.modifiers.modified() {
                 let view = window.viewport_size();
@@ -1667,7 +1669,10 @@ impl Editor {
                 }
             } else if self.selected.contains(&id)
                 && let Some(at) = self.seen_at(&id)
-                && self.layouts[&id].header.contains(&(p - at))
+                && let layout = &self.layouts[&id]
+                && let corner = self.seat(layout.bounds + at).origin
+                && let local = (self.pointer - corner) / self.camera.scale()
+                && layout.header.contains(&local)
             {
                 self.take_hold(id, p);
             }
@@ -1709,7 +1714,7 @@ impl Editor {
             && !self.authoring.editing()
             && !self.panel_up()
         {
-            if let Some((_, socket)) = self.node_at(self.camera.unproject(self.pointer)) {
+            if let Some((_, socket)) = self.node_at(self.pointer) {
                 port = socket;
             } else {
                 wire = self.wire_at(self.pointer).cloned();
@@ -1723,15 +1728,16 @@ impl Editor {
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }
-        let repaint = changed_port || self.hovered_wire.is_some() || wire.is_some();
+        let repaint =
+            changed_port || self.hovered_wire.is_some() || wire.is_some() || self.touches_others();
         self.hovered_port = port;
         self.hovered_wire = wire;
         repaint
     }
 
-    fn pointer_left(&mut self, window: &Window, cx: &mut Context<Self>) {
+    fn pointer_left(&mut self, cx: &mut Context<Self>) {
         self.away = true;
-        if self.update_hover() | self.touches_others(window) {
+        if self.update_hover() {
             self.redraw(cx);
         }
     }
@@ -1743,10 +1749,7 @@ impl Editor {
         }
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
-        if held || self.picker.is_some() {
-            return;
-        }
-        if self.update_hover() | self.touches_others(window) | self.resighted(window, cx) {
+        if !held && self.picker.is_none() && (self.update_hover() | self.resighted(window, cx)) {
             self.redraw(cx);
         }
     }
@@ -1833,7 +1836,9 @@ impl Editor {
         else {
             return;
         };
-        let card = self.node_at(offset).map(|(id, _)| id.to_owned());
+        let card = self
+            .node_at(self.camera.project(offset))
+            .map(|(id, _)| id.to_owned());
         if let Some(id) = card.filter(|id| !self.selected.remove(id)) {
             self.select_card(&id, true);
         }
@@ -1900,7 +1905,7 @@ impl Editor {
                     self.add_node(kind, saved, position);
                 }
                 Drag::Wire { again } => {
-                    let under = self.node_at(self.camera.unproject(self.pointer));
+                    let under = self.node_at(self.pointer);
                     let end = under.and_then(|(_, end)| end);
                     let back = end.as_ref().is_some_and(|end| self.grips(end));
                     let capped = end.filter(|end| self.capped(end));
@@ -1929,13 +1934,12 @@ impl Editor {
         let Some(Drag::Wire { again }) = self.drag else {
             return;
         };
-        let at = self.camera.unproject(e.position);
         let near = || {
             let wire = self.wire_source.as_ref()?;
             let root = self.anchor_point(wire.anchor(), wire.from_input())?;
             Some((self.camera.project(root) - e.position).magnitude() < SLACK)
         };
-        if self.node_at(at).is_some() || !again && near() == Some(true) {
+        if self.node_at(e.position).is_some() || !again && near() == Some(true) {
             return;
         }
         self.pointer = e.position;
@@ -1982,7 +1986,7 @@ impl Editor {
             let whose = self.spot_at(e.position);
             self.open_panel_menu(whose, e.position, window, cx);
         } else {
-            let end = match self.node_at(self.camera.unproject(e.position)) {
+            let end = match self.node_at(e.position) {
                 Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,
                 Some((_, Some(socket))) => Ok(socket),
                 Some((id, None)) => {

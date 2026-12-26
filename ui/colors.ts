@@ -25,11 +25,12 @@ const colors = (() => {
   function hex(color: Color | null) {
     return color ? gp.hex(color).toUpperCase() : "—";
   }
-  function read(text: string) {
+  function read(text: string): Color {
     const digits = text.trim().replace(/^#/, "");
     if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(digits)) throw "Enter a color such as #F80 or #FF8800.";
     const size = digits.length < 6 ? 1 : 2;
-    return Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
+    const [r, g, b, a] = Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
+    return a === undefined ? [r, g, b] : [r, g, b, a];
   }
   const typed = (text: string, held: Color | null, clears: boolean) => {
     if (clears && !text.trim()) return null;

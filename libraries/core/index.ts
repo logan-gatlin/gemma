@@ -3,16 +3,16 @@ import { isAbsolute, join } from "node:path";
 import type { Instruments, Surfaces, Widgets } from "./face.ts";
 import type {
   Color, Config, Definition, Fields, Filled, Input, Inputs, Items, Kind, Literal, Made, Media, Mesh, Numbers, Output, Outputs, Picture, Placed, Points, Port, Role, Rows, Rules, Same, Shape, Side, Sound, Table, Transform, Transforms,
-  Types, ValueOf, Variadic, Vector, Vector2, Vector3, Vectors,
+  Types, ValueOf, Variadic, Vector, Vector2, Vector3, Vectors, Wave,
 } from "./types.ts";
 
 export type * from "./types.ts";
 export type * from "./face.ts";
 
 export function node<
-  C extends Table<unknown> = {}, V extends Rules = {}, I extends Inputs = {}, O extends Outputs = {}, T extends Types = {}, const R extends Made<O> = Made<O>, L = unknown, const A extends Table<Partial<Config<C, V, I>>> = {},
-  Remembers extends boolean = false, Ticks extends boolean = false, Plays extends boolean = false, Drives extends boolean = false, Saves extends boolean = false, Ahead extends string | undefined = undefined,
->(definition: Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead>) {
+  C extends Table<unknown> = {}, V extends Rules = {}, I extends Inputs = {}, O extends Outputs = {}, T extends Types = {}, const R extends Made<O> = Made<O>, L = unknown, const A extends Table<Partial<Config<C, V, I, W>>> = {},
+  Remembers extends boolean = false, Ticks extends boolean = false, Plays extends boolean = false, Drives extends boolean = false, Saves extends boolean = false, Ahead extends string | undefined = undefined, W extends Wave = never,
+>(definition: Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W>) {
   return definition;
 }
 
@@ -81,6 +81,8 @@ export function momentOf(context: Clocked) {
   if ("ports" in context) return context.ports.time.connected ? context.ports.time.value : now();
   return context.connected.includes("time") ? context.inputs.time : now();
 }
+export function wrapped(position: number, length: number): number;
+export function wrapped(position: number | null, length: number | null, loop?: boolean | null): number | null;
 export function wrapped(position: number | null, length: number | null, loop: boolean | null = true) {
   if (position === null || loop === null) return null;
   if (!loop || !length || length < 0) return position;

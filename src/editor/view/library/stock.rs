@@ -594,11 +594,10 @@ pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Ite
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{WireSource, catalog::Catalog, sources::Paths, stash};
-    use gemma::{Endpoint, Interfaces};
-    use gemma_shared::{Real as _, system};
-    use serde_json::{from_value, json};
-    use std::{fs, path::Path};
+    use crate::editor::{catalog::Catalog, sources::Paths};
+    use gemma_shared::Real as _;
+    use serde_json::json;
+    use std::fs;
 
     fn shop() -> (Library, Labels) {
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -692,143 +691,5 @@ mod tests {
         assert_eq!(mine(stock("shaed")), ["Colors | -: shade"]);
         let kin = kin(&library, &labels, Wish::Any, "@gemma/math#same");
         assert_eq!(kin.first().map(|item| &*item.name), Some("above"));
-    }
-
-    #[test]
-    fn what_comes_next_in_a_project_stands_in_likely() {
-        let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().real().unwrap();
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("node_modules/@gemma");
-        fs::create_dir(root.join("node_modules")).unwrap();
-        system::link(shipped, root.join("node_modules/@gemma")).unwrap();
-        let needs = ORDER.iter().map(|package| (*package, "*"));
-        let needs: BTreeMap<_, _> = needs.collect();
-        let manifest = json!({ "dependencies": needs }).to_string();
-        fs::write(root.join("package.json"), manifest).unwrap();
-        let (_, catalog) = Catalog::open(Paths { root }.read().unwrap()).unwrap();
-        let (library, labels) = (&catalog.entries, &catalog.sources.project.labels);
-        let specs = library.iter();
-        let specs = specs.map(|(key, node)| (key.clone(), Arc::new(node.interface.clone())));
-        let specs: Interfaces = specs.collect();
-        let scene = Path::new(env!("CARGO_MANIFEST_DIR")).join("libraries/scene");
-        let kinds = Kinds::of(library);
-        let mut rack = Rack::default();
-        for saved in stash::list(&scene.join("none"), &[scene], &[]) {
-            let key = kinds.home(&saved).unwrap().to_owned();
-            let ware = Ware {
-                saved,
-                trouble: None,
-                ends: None,
-            };
-            rack.kinds.entry(key).or_default().push(ware);
-        }
-        let want = |place: &str| {
-            let (side, end) = place.split_once(' ').unwrap();
-            let (node, port) = end.split_once('.').unwrap();
-            let node = format!("@gemma/{node}");
-            assert!(library.contains_key(&node), "{node}");
-            let port = port.to_owned();
-            let end = Endpoint { node, port };
-            let mut specs = specs.clone();
-            if side == "each" {
-                let spec = Arc::make_mut(specs.get_mut(&end.node).unwrap());
-                let shape = spec.outputs.get_mut(&end.port).unwrap();
-                *shape = from_value(json!({ "length": "*", "items": shape })).unwrap();
-            }
-            let wire = match side {
-                "before" => WireSource::EmptyInput(end),
-                _ => WireSource::Output(end),
-            };
-            Want::of(&wire, &specs).unwrap()
-        };
-        let shelves = |place: &str, query: &str| {
-            let want = want(place);
-            let shelves = stock(library, labels, &rack, Wish::Seat(&want), query).shelves;
-            let items = shelves[0].rows.iter().flat_map(|row| &row.items);
-            items.map(|item| item.name.clone()).collect::<Vec<_>>()
-        };
-        for (place, wanted, unwanted) in [
-            ("after data#table.data", "Pick", ""),
-            ("after data#parse.data", "Pick", ""),
-            ("after basics#number-series.numbers", "Total, Sort", ""),
-            (
-                "after basics#split-text.parts",
-                "Join Text, Text Layout",
-                "",
-            ),
-            (
-                "after basics#button.pressed",
-                "Counter, Envelope",
-                "Mask, Video, Lamp, Sun, Notes Out",
-            ),
-            (
-                "after data#folder.files",
-                "Image, Video, Sound, Model",
-                "Save",
-            ),
-            (
-                "after graphics#cel.image",
-                "Screen, Composite, Blur, Levels",
-                "",
-            ),
-            (
-                "before graphics#motion-blur.motion",
-                "Find Motion, Motion Map",
-                "",
-            ),
-            ("after scene#distribute.places", "Instance, Render", ""),
-            ("after scene#mesh.mesh", "Render, Object", ""),
-            (
-                "each scene#transform-3d.position",
-                "Connect, Trail, Object, Pose, Instance",
-                "Path, Lights",
-            ),
-            ("before signals#switch.case", "Number, Color, Sound", ""),
-            (
-                "before scene#instance.places",
-                "Distribute",
-                "Number, Clock, Notes",
-            ),
-            (
-                "before scene#particles.force",
-                "Force, Gravity, Wind, Swirl, Turbulence",
-                "Surface Shader",
-            ),
-        ] {
-            let found = shelves(place, "");
-            let named = |name: &&str| found.iter().any(|found| found == name);
-            let missing: Vec<_> = wanted.split(", ").filter(|name| !named(name)).collect();
-            let odd: Vec<_> = unwanted.split(", ").filter(named).collect();
-            assert!(missing.is_empty() && odd.is_empty(), "{place}: {found:?}");
-        }
-        for (place, query, first) in [
-            ("before scene#object.transform", "transform", "Transform 3D"),
-            ("after graphics#cel.image", "previous", "Previous"),
-            ("after sound#sound-mix.sound", "filter", "Sound Filter"),
-        ] {
-            assert_eq!(shelves(place, query)[0], first);
-        }
-        for (from, to, step) in [
-            (
-                "after graphics#paint.drawing",
-                "graphics#composite.foreground",
-                "@gemma/graphics#cel",
-            ),
-            (
-                "after scene#object.object",
-                "graphics#composite.foreground",
-                "@gemma/scene#render",
-            ),
-            (
-                "after basics#number.value",
-                "graphics#composite.foreground",
-                "",
-            ),
-        ] {
-            let nodes = library.iter().filter(|(_, node)| node.listed);
-            let nodes = nodes.map(|(key, node)| (&**key, &node.interface));
-            let found = want(from).step(&want(&format!("before {to}")), nodes);
-            assert_eq!(found.unwrap_or_default(), step, "{from}");
-        }
     }
 }

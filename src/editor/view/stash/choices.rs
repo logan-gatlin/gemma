@@ -175,7 +175,7 @@ impl Editor {
             list.push(ungroup);
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
-            if let Some((id, _)) = self.node_at(self.camera.unproject(at)) {
+            if let Some((id, _)) = self.node_at(at) {
                 let out = Choice::new(Item::Deselect(id.to_owned()), "Deselect");
                 list.push(out.keys("Middle click").able(self.selected.contains(id)));
             }

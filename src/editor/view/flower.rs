@@ -1,5 +1,5 @@
 use super::{
-    art::Sheet,
+    art::{Art, Sheet},
     menu::Choice,
     nine::{Emblem, Heart, Nine},
     palette::{self, CREAM, Cut, DROP, HEART, INK, LOW, RIM, ink, share},
@@ -516,8 +516,12 @@ impl Drawn {
         let (at, fold) = (bloom.at(), bloom.folded(HUB));
         let grown = (0.55 + 0.45 * open) * (1. + 0.06 * lit) * bloom.size();
         self.petals.round(INK, at, HEART * grown);
-        let rim = RIM * open.min(1.);
-        self.petals.round(CREAM, at, (HEART - rim) * grown);
+        if heart.bud() {
+            self.petals.picture(Art::Bud, at, grown, open, INK);
+        } else {
+            let rim = RIM * open.min(1.);
+            self.petals.round(CREAM, at, (HEART - rim) * grown);
+        }
         let up = if heart.word.is_empty() { 0. } else { 9. };
         let emblem = at - pos(0., up * (1. - fold) * bloom.size());
         let scale = (0.46 + 0.14 * fold) * grown;

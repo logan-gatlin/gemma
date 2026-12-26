@@ -630,8 +630,7 @@ impl Editor {
 
     pub(super) fn target_port(&self) -> Option<Socket> {
         let start = self.wire_source.as_ref().filter(|_| self.laid.is_none())?;
-        let pointer = self.camera.unproject(self.pointer);
-        let (_, other) = self.node_at(pointer)?;
+        let (_, other) = self.node_at(self.pointer)?;
         other.filter(|end| end.input != start.from_input() && !self.capped(end))
     }
 

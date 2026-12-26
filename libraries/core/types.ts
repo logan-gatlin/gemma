@@ -149,6 +149,12 @@ export interface Film extends Size { readonly seconds: number; show(seconds: num
 export interface Live extends Size { readonly picture: Picture }
 export interface Heard { readonly rate: number; readonly samples: Float32Array }
 
+export interface Door<Sent, Taken> {
+  onmessage: ((event: { readonly data: Taken }) => void) | null;
+  postMessage(message: Sent, given?: readonly object[]): void;
+  addEventListener(event: "close", heard: () => void): void;
+}
+
 export type Role = "required" | "override" | "optional";
 export interface Input<T = unknown, V = unknown> { readonly input: Kind<T>; readonly value: V; readonly words: string; readonly role?: Role }
 export interface Variadic<T = unknown, V = unknown> { readonly variadic: Kind<T>; readonly value: V; readonly words: string; readonly role?: Role; readonly min?: number }
@@ -170,8 +176,9 @@ type Loose<T> = T extends Points<infer Item> ? T | readonly Item[] : T;
 export type Made<O> = { readonly [K in keyof O]: Loose<Given<O[K]>> | null } | null;
 
 export type Rules = Table<Kind | ((value: never) => void | Promise<void>)>;
-type Settings<C, V> = { readonly [K in keyof C]: K extends keyof V ? V[K] extends Kind<infer T> ? T : Frozen<C[K]> : Frozen<C[K]> };
-export type Config<C, V, I> = Flat<Settings<C, V> & Held<I>>;
+export type Wave = "transmits" | "receives";
+type Settings<C, V, W extends Wave> = { readonly [K in W]: string | null } & { readonly [K in keyof C]: K extends keyof V ? V[K] extends Kind<infer T> ? T : Frozen<C[K]> : Frozen<C[K]> };
+export type Config<C, V, I, W extends Wave = never> = Flat<Settings<C, V, W> & Held<I>>;
 
 export interface Types { readonly state?: unknown; readonly report?: unknown; readonly arrived?: unknown; readonly data?: Table<unknown> }
 type Typed<T, K extends keyof Types> = K extends keyof T ? T[K] : unknown;
@@ -193,7 +200,7 @@ interface Always<C, I, T> extends Facts<C, I> {
   column(input: Name<I>, field: string, type: "number"): readonly (number | null)[] | null;
   column(input: Name<I>, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: Name<I>, field: string, type: "boolean"): readonly (boolean | null)[] | null;
-  column(input: Name<I>, field: string): readonly unknown[] | null;
+  column(input: Name<I>, field: string, type?: "number" | "string" | "boolean" | "any"): readonly unknown[] | null;
   listen(sound: Sound | null): Heard | null;
   realTime(): number;
   openSound(path: string): SoundFile | null;
@@ -217,7 +224,7 @@ export interface Ticking {
   readonly simulationHz: number;
   ticksFor(seconds: number): number;
   rest(): void;
-  recordTrace(input: Trace, output: Trace): void;
+  recordTrace(input: unknown, output: unknown): void;
 }
 export type Trace = number | boolean | null | readonly Trace[];
 interface Playing { play(sound: Sound | null, device?: string | null): void }
@@ -247,7 +254,7 @@ export interface Hand {
   readonly dy: number;
   readonly from: { readonly x: number; readonly y: number };
   readonly shift: boolean;
-  readonly gesture: "press" | "drag" | "type" | "paste";
+  readonly gesture: "press" | "drag" | "type" | "paste" | "go";
   readonly text: string;
   readonly value: number;
   readonly path: readonly (string | number)[];
@@ -310,7 +317,7 @@ interface Labels<I, O> { readonly title?: string; readonly inputs?: { readonly [
 type Only<T, K extends PropertyKey> = T & (T extends object ? { readonly [P in keyof T as string extends P ? never : P extends K ? never : P]: never } : null);
 type Async<T> = T | Promise<T>;
 
-export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead> {
+export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W extends Wave> {
   readonly name?: string;
   readonly description?: string;
   readonly tags?: readonly string[];
@@ -326,7 +333,7 @@ export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Dri
   readonly config?: C;
   readonly validate?: V;
   readonly view?: readonly (keyof C)[];
-  readonly channel?: "transmits" | "receives";
+  readonly channel?: W;
   readonly heavy?: number;
   readonly delay?: string;
   readonly lasts?: string;
@@ -334,17 +341,17 @@ export interface Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Dri
   readonly instead?: Table<readonly string[]>;
   readonly window?: { readonly monitor: keyof C; readonly fit?: Fit };
   readonly camera?: { readonly name: string; readonly on: string; readonly fit?: Fit };
-  readonly inputs?: I | ((facts: { readonly config: Settings<C, V> }) => I);
-  readonly outputs?: O | ((facts: Facts<Config<C, V, I>, I>) => O);
-  readonly labels?: Labels<I, O> | ((facts: Pick<Facts<Config<C, V, I>, I>, "config" | "connected">) => Labels<I, O>);
-  readonly when?: Table<(facts: Pick<Facts<Config<C, V, I>, I>, "config" | "connected">) => boolean>;
-  readonly inFilm?: true | ((facts: { readonly config: Config<C, V, I> }) => boolean);
+  readonly inputs?: I | ((facts: { readonly config: Settings<C, V, W> }) => I);
+  readonly outputs?: O | ((facts: Facts<Config<C, V, I, W>, I>) => O);
+  readonly labels?: Labels<I, O> | ((facts: Pick<Facts<Config<C, V, I, W>, I>, "config" | "connected">) => Labels<I, O>);
+  readonly when?: Table<(facts: Pick<Facts<Config<C, V, I, W>, I>, "config" | "connected">) => boolean>;
+  readonly inFilm?: true | ((facts: { readonly config: Config<C, V, I, W> }) => boolean);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  settingsFor?(given: { readonly value: unknown }): Partial<Config<C, V, I>>;
-  execute?(context: Always<Config<C, V, I>, I, T>
-    & If<Remembers, Remembering<Config<C, V, I>, I, O, T>> & If<Ticks, Ticking> & If<Plays, Playing> & If<Drives, Driving> & If<Saves, Saving> & (Ahead extends string ? Recording : unknown)): Async<Only<R, keyof O>>;
-  connect?(context: Connection<Config<C, V, I>, O, T>): Async<void | ((sample: Sample<I>) => Async<void>)>;
-  preview?(context: Facts<Config<C, V, I>, I> & { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly report: Typed<T, "report"> | null }): L;
-  readonly actions?: { readonly [K in keyof A]: (event: Action<Config<C, V, I>, I, K extends keyof Typed<T, "data"> ? Typed<T, "data">[K] : unknown>) => Only<A[K], keyof Config<C, V, I>> };
-  readonly display?: readonly Part[] | ((context: Display<Config<C, V, I>, I, O, T, L>) => readonly Part[]);
+  settingsFor?(given: { readonly value: unknown }): Partial<Config<C, V, I, W>>;
+  execute?(context: Always<Config<C, V, I, W>, I, T>
+    & If<Remembers, Remembering<Config<C, V, I, W>, I, O, T>> & If<Ticks, Ticking> & If<Plays, Playing> & If<Drives, Driving> & If<Saves, Saving> & (Ahead extends string ? Recording : unknown)): Async<Only<R, keyof O>>;
+  connect?(context: Connection<Config<C, V, I, W>, O, T>): Async<void | ((sample: Sample<I>) => Async<void>)>;
+  preview?(context: Facts<Config<C, V, I, W>, I> & { readonly inputs: Values<I>; readonly outputs: Results<O>; readonly report: Typed<T, "report"> | null }): L;
+  readonly actions?: { readonly [K in keyof A]: (event: Action<Config<C, V, I, W>, I, K extends keyof Typed<T, "data"> ? Typed<T, "data">[K] : unknown>) => Only<A[K], keyof Config<C, V, I, W>> };
+  readonly display?: readonly Part[] | ((context: Display<Config<C, V, I, W>, I, O, T, L>) => readonly Part[]);
 }

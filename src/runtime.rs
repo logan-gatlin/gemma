@@ -334,12 +334,15 @@ impl Engine {
     pub fn under(stop: &Interrupt, root: &Path) -> Result<Self, Error> {
         let scripts = Scripts::embedded().into();
         let (prelude, ui) = (embedded_prelude(), embedded_ui());
-        Self::in_project_with_scripts(root, prelude, None, ui, scripts, Some(stop))
+        let mut engine =
+            Self::in_project_with_scripts(root, prelude, None, ui, scripts, Some(stop))?;
+        let patient = engine.request(json!(["waits"]));
+        patient.map(|_| engine).map_err(Error::Runtime)
     }
 
     #[cfg(not(target_family = "wasm"))]
-    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) -> Result<(), Error> {
-        self.runtime.on_wait(waits).map_err(Error::Runtime)
+    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) {
+        self.runtime.on_wait(waits);
     }
 
     pub fn in_project_with_scripts(
