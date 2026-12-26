@@ -45,7 +45,10 @@ impl Fold {
         }
     }
 
-    pub fn picture(path: &Path, bounds: Bounds<Pixels>, face: Face) -> Self {
+    pub fn picture(path: &Path, bounds: Bounds<Pixels>, mut face: Face) -> Self {
+        if let Face::Picture(picture) = &mut face {
+            picture.less.clear();
+        }
         Self {
             tile: Some((path.into(), bounds, face)),
             ..Self::stack(0)

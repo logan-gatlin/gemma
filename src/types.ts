@@ -161,7 +161,11 @@ export type Way = Parameters<Lists["turn"]>[0];
 export interface Source { readonly node: string; readonly port: string; readonly late?: boolean }
 export type Wire = readonly [name: string, from: Source];
 export interface Group { readonly shape: Kind; readonly words?: string; readonly members: readonly string[]; readonly row: number; readonly stays?: boolean; readonly min?: number; readonly role?: Role }
+export interface FileSlot {
+  readonly key: string; readonly at: string; readonly role: "file" | "model" | "folder" | "target"; readonly fed: boolean; readonly endings: readonly string[];
+}
 export interface Spec {
+  readonly files?: readonly FileSlot[];
   readonly config: Config; readonly inputs: Table<Kind>; readonly outputs: Table<Kind>; readonly groups: Table<Group>;
   readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly stray?: readonly string[]; readonly refused?: Table<Refused>; readonly labels: { readonly title?: string; readonly inputs: Table<string>; readonly outputs?: Table<string> }; readonly words?: object;
 }

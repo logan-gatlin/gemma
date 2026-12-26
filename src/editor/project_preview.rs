@@ -32,7 +32,8 @@ pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
 pub(super) fn extent(project: &Path) -> Option<(u32, u32)> {
     let head = Store::open()?.start(project)?;
     let side = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
-    Some((side(16)?, side(20)?))
+    let (w, h) = (side(16)?, side(20)?);
+    ((1..=ROOM.0).contains(&w) && (1..=ROOM.1).contains(&h)).then_some((w, h))
 }
 
 fn stores() -> impl Iterator<Item = Store> {

@@ -1,6 +1,6 @@
 import { fileFilters } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
-import type { Check, Config, Def, Facts, Fail, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
+import type { Check, Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
 
 type Form = "setting" | "input" | "output";
 interface Now {
@@ -498,7 +498,7 @@ export default (api: Shared & Values) => {
   const print = (key: string, label?: string) => label ?? (sentence(key) || key);
 
   function filesOf(slots: Table<Slot>, saved: Config, names: readonly string[]) {
-    const files: { key: string; at: string; role: string; fed: boolean; endings: string[] }[] = [];
+    const files: FileSlot[] = [];
     function visit(key: string, kind: Kind, value: unknown, at = "") {
       const { address, save, items, fields, optional, union } = kind;
       if (address !== undefined) {

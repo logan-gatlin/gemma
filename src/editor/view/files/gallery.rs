@@ -102,7 +102,7 @@ pub(in crate::editor) struct Gallery {
     found: Vec<Project>,
     projects: Vec<Project>,
     known: HashMap<PathBuf, usize>,
-    ratios: HashMap<PathBuf, f32>,
+    sizes: HashMap<PathBuf, (u32, u32)>,
     worked: Vec<PathBuf>,
     shown: Vec<usize>,
     marked: Option<Mark>,
@@ -133,19 +133,16 @@ impl EventEmitter<GalleryEvent> for Gallery {}
 
 struct Sight {
     found: Vec<Project>,
-    ratios: HashMap<PathBuf, f32>,
+    sizes: HashMap<PathBuf, (u32, u32)>,
     cut: bool,
 }
 
 impl Sight {
     fn of(open: Option<&Path>, whole: bool) -> Self {
         let (found, cut) = projects::find(open, &crate::editor::project_root(), whole);
-        let ratio = |project: &Project| {
-            let (wide, high) = extent(&project.real)?;
-            Some((project.path.clone(), wide as f32 / high.max(1) as f32))
-        };
+        let size = |project: &Project| Some((project.path.clone(), extent(&project.real)?));
         Self {
-            ratios: found.iter().filter_map(ratio).collect(),
+            sizes: found.iter().filter_map(size).collect(),
             found,
             cut,
         }
@@ -254,7 +251,7 @@ impl Gallery {
             found: vec![],
             projects: vec![],
             known: HashMap::new(),
-            ratios: HashMap::new(),
+            sizes: HashMap::new(),
             worked: vec![],
             shown: vec![],
             marked: None,
@@ -362,8 +359,8 @@ impl Gallery {
 
     fn found(&mut self, sight: Sight, cx: &mut Context<Self>) {
         self.looked = true;
-        if self.ratios != sight.ratios {
-            self.ratios = sight.ratios;
+        if self.sizes != sight.sizes {
+            self.sizes = sight.sizes;
             self.edition += 1;
         }
         self.found = sight.found;
@@ -549,7 +546,7 @@ impl Gallery {
                 let project = &self.projects[at];
                 Entry {
                     name: Name::of(&project.title, project.origin.as_deref(), window),
-                    ratio: self.ratios.get(&project.path).copied().unwrap_or(USUAL),
+                    ratio: self.ratio(&project.path),
                 }
             };
             let entries: Vec<_> = self.shown.iter().map(entry).collect();
@@ -611,16 +608,23 @@ impl Gallery {
         })
     }
 
+    fn ratio(&self, path: &Path) -> f32 {
+        self.sizes
+            .get(path)
+            .map_or(USUAL, |&(w, h)| w as f32 / h as f32)
+    }
+
     fn order(&mut self, pixels: f32, faces: &Arc<Faces>, cx: &mut Context<Self>) {
         const STEPS: [f32; 4] = [160., 320., 640., 960.];
         let (offset, room) = (self.scroll.end(), self.room());
+        let lit = self.lit();
         let mut wanted = vec![];
         for (path, spot) in self.paths.iter().zip(&self.poster.spots) {
             let [top, foot] = [spot.cell.top(), spot.cell.bottom()].map(f32::from);
             if foot < offset || top > offset + room + AHEAD {
                 continue;
             }
-            let ratio = self.ratios.get(path).copied().unwrap_or(USUAL);
+            let ratio = self.ratio(path);
             let ratio = ratio.clamp(SHAPES[0], SHAPES[1]);
             let picture = spot.picture.size.map(f32::from);
             let wide = picture.width.max(picture.height * ratio) * pixels;
@@ -632,7 +636,12 @@ impl Gallery {
             if known.0 < extent.0 || known.0 * extent.1 != known.1 * extent.0 {
                 *known = extent;
             }
-            wanted.push((path.clone(), (self.visit, source), *known));
+            let item = |room| (path.clone(), (self.visit, source), room);
+            if matches!(&lit, Some(Mark::Project(over)) if over == path) {
+                wanted.insert(0, item(self.sizes.get(path).copied().unwrap_or(*known)));
+            } else {
+                wanted.push(item(*known));
+            }
         }
         self.pictures
             .develop(&wanted, faces, load, Self::arrived, cx);
@@ -860,8 +869,8 @@ impl Gallery {
         }
         self.worked.iter_mut().for_each(new);
         self.paths.iter_mut().for_each(new);
-        if let Some(ratio) = self.ratios.remove(former) {
-            self.ratios.insert(project.to_owned(), ratio);
+        if let Some(size) = self.sizes.remove(former) {
+            self.sizes.insert(project.to_owned(), size);
         }
         if let Some(room) = self.rooms.remove(former) {
             self.rooms.insert(project.to_owned(), room);

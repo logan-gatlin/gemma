@@ -365,7 +365,7 @@ export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, fre
       return count;
     },
     promises: hollow("files", { readFile: async (from: string | URL, kind?: Encoding) => read(from, kind), stat: async (path: string | URL) => about(asset(file(path)) ?? gone()), readdir: async (path: string | URL) => list(path) }),
-    readFileSync: read,
+    readFileSync: read, readdirSync: list,
     statSync(path: string | URL, { throwIfNoEntry = true }: { readonly throwIfNoEntry?: boolean } = {}) {
       const found = asset(file(path));
       return found ? about(found) : throwIfNoEntry ? gone() : undefined;
