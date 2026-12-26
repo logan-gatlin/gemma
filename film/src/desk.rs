@@ -1,5 +1,5 @@
 use crate::reader::{END, Reader};
-use gemma_shared::{Watched, system};
+use gemma_shared::{Watched, calm, system, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -185,7 +185,7 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
     loop {
         let mut wait = if busy { Duration::ZERO } else { CHECK };
         loop {
-            match orders.recv_timeout(wait) {
+            match calm(|| orders.recv_timeout(wait)) {
                 Ok(Order::Want(wish)) => {
                     if let Some(desk) = &mut desk {
                         desk.take(wish);
@@ -227,7 +227,7 @@ pub fn serve(ring: &Path) {
                 let line = Line { film };
                 films.insert(film, tell);
                 let ring = ring.clone();
-                thread::spawn(move || run(&path, ring, &orders, &line));
+                thread::spawn(move || work(|| run(&path, ring, &orders, &line)));
             }
             Order::Close(()) => {
                 films.remove(&film);

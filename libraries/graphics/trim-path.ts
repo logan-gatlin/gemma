@@ -41,7 +41,7 @@ export default node({
   },
   outputs: { path: output(path(), "The part that is kept.") },
   types: {} as { data: { pull: { readonly key: Key; readonly square: number } } },
-  config: { contours: "In turn", square: 100 },
+  config: { contours: "In turn", square: null as number | null },
   view: ["square"],
   validate: { contours: choice(...orders), square: squareRule },
   execute({ inputs, config }) {
@@ -63,7 +63,7 @@ export default node({
     },
   },
   display(context) {
-    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, ...fitted(config, path && boxOf(path), sheet) }, at = view(size);
+    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, at = view(size);
     const values = instruments.samples(context, keys), locked = (key: Key) => ports[key].connected;
     const kept = path === practice && filled(values) ? cut(path, values, config.contours) : context.outputs.path;
     const line = path && filled(values) ? railOf(path, config.contours) : null, parts: { readonly key: Key; readonly side: number; readonly place: Vector2; readonly along: Vector2 }[] = [];

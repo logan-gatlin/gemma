@@ -8,7 +8,7 @@ interface Drawn extends Size { readonly data: ArrayBufferView }
 
 export default (given: Given) => {
   "use strict";
-  const { lists, watch, defaultHz, probe, clocks, sharing, graphics, Retold, disk, spawn, make } = given;
+  const { lists, watch, defaultHz, probe, clocks, sharing, graphics, Retold, troubleOf, disk, spawn, make } = given;
   const { freezeTree } = lists;
   const graph = {} as Shared["graph"];
   const shared: Shared = {
@@ -206,7 +206,7 @@ export default (given: Given) => {
     }
   }
 
-  const received = (step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown) => step.spread?.length && !step.def.connect ? items.receive(step as Step, value as Results) : Object.freeze(checkedOutputs(step.def, step.outputs, value));
+  const received = (step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown) => step.spread?.length && !step.def.connect ? items.receive(step as Step, value as Results) : Object.freeze(checkedOutputs(step.outputs, value));
   const io = make.io({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, bundler, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   const known = (kind: string) => definitions.get(kind) ?? fail(kind, "unknown node kind");
@@ -349,7 +349,7 @@ export default (given: Given) => {
   }
 
   const noticed = () => { learned = true; };
-  const doors = make.doors({ clocks, trace, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
+  const doors = make.doors({ clocks, trace, troubleOf, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
     const picture = fit(image, size);
     if (!picture?.texture) fail("fit", "expected a picture");
     const remote = graphics("pass.ts").pictureOf(picture);
@@ -380,7 +380,7 @@ export default (given: Given) => {
   }
 
   const background = make.background({
-    io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
+    io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : (buildPlan([id], entry ? [entry] : []).get(id) ?? fail(id, "unknown node")).run(inputs, null, previous, draft),
@@ -581,14 +581,14 @@ export default (given: Given) => {
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
         film.reset();
         keep();
-        savers.move(arg, ranAt(graph.live));
+        savers.move(arg);
         return sound.move(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);
       case "advance": {
         exposed.clear();
         const progress = advance(arg, config);
-        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(graph.live) : [], driven: progress.steps ? driven(graph.live) : [], wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
+        return JSON.stringify({ ...progress, beats: progress.steps ? sounds(graph.live) : [], driven: progress.steps ? driven(graph.live) : [], wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)) });
       }
       case "play": {
         exposed.clear();
@@ -606,7 +606,7 @@ export default (given: Given) => {
           }
           io_changed ||= !!progress.io_changed;
           if (progress.reached || progress.listening || began !== null && (progress.running || sound.listens()) || clocks.wall() >= end)
-            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken() });
+            return JSON.stringify({ ...progress, steps, io_changed, beats, driven: drives, wants: sound.wants(), watched: io.watched(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)) });
         }
       }
       case "export": return exportOnly(arg, config, values);

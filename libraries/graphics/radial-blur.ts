@@ -29,7 +29,7 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to smear."),
-    position: input(vector(2), [0, 0], "The point it smears around."),
+    position: input(vector(2), [0, 0], "The point it smears around, in pixels right of and above the middle."),
     spin: input(number(), 15, "How far it turns while it smears, in degrees."),
     zoom: input(number(), 0, "How far it grows while it smears."),
   },

@@ -69,7 +69,7 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to pull into place."),
-    corners: input(array(vector(2)), [], "Where the four corners go."),
+    corners: input(array(vector(2)), [], "Where the four corners go, in pixels right of and above the middle."),
   },
   outputs: { image: output(texture(), "The pulled picture.") },
   types: {} as { data: { pull: { readonly i: number } } },

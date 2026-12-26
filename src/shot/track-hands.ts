@@ -15,7 +15,7 @@ const steps: Steps = {
     const [x, y] = all[0].flat[9], row = 4 * width * y;
     return data[row] === data[row + 4 * x] ? [] : boxes;
   },
-  study(view, box) {
+  study(_, box) {
     const { right, flat } = all[which(box.x)];
     return { sure: 1, right, places: flat.map(([x, y]) => [x, y, 0]) };
   },

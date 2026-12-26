@@ -1,9 +1,9 @@
 import { clamp, gp, instruments, ui, vectors, type Hand, type Tools, type Vector2 } from "@gemma/core";
-import { arrow } from "@gemma/graphics/board.ts";
+import { arrow, steady, type Scaled } from "@gemma/graphics/board.ts";
 import { coordinates, free, needed, shrink, snap, tag, windowHeight } from "./table.ts";
 
 interface Values { readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
-interface Standing extends Values { readonly connected: readonly string[]; readonly square: number; readonly result: Vector2 | null }
+interface Standing extends Values { readonly connected: readonly string[]; readonly result: Vector2 | null }
 interface Measure { readonly i: number; readonly axis: Vector2; readonly unit: number }
 interface Stretch { readonly way: Vector2; readonly far: number }
 export type Pulls = { slide: number; across: number; up: number; turn: undefined; swing: undefined; measure: Measure; stretch: Stretch; pin: number };
@@ -31,8 +31,8 @@ function swept({ start: { position, pivot }, dx, dy, data: size }: Drag<number>)
   return { unit, way: [by(dx, 0), by(-dy, 1)] as const };
 }
 const slide = (axes: readonly number[]) => (event: Drag<number>) => {
-  const { start: { position }, dx, dy, moved, data: size } = event, { unit, way } = swept(event);
-  return !dx && !dy || !position ? {} : { position: both(i => axes.includes(i) ? moved(position[i], way[i], unit) : position[i]), square: size };
+  const { start: { position }, dx, dy, moved } = event, { unit, way } = swept(event);
+  return !dx && !dy || !position ? {} : { position: both(i => axes.includes(i) ? moved(position[i], way[i], unit) : position[i]) };
 };
 
 export const actions = {
@@ -52,32 +52,32 @@ export const actions = {
     const { start: { position, rotation, scale, pivot }, connected, dx, dy, moved, data: size } = event, { unit, way } = swept(event);
     if (!dx && !dy || !pivot) return {};
     if (!position || rotation === null || typeof scale === "number" || !scale || !["position", "rotation", "scale"].every(key => free(connected, key)) || !scale.every(Boolean))
-      return { pivot: both(i => moved(pivot[i], way[i], unit)), square: size };
+      return { pivot: both(i => moved(pivot[i], way[i], unit)) };
     const [c, s] = heading(-rotation), local = [way[0] * c + way[1] * s, way[1] * c - way[0] * s];
     const next = both(i => moved(pivot[i], local[i], unit / scale[i])), [x, y] = both(i => (next[i] - pivot[i]) * scale[i]);
     const by = [x * c - y * s, x * s + y * c];
-    return { pivot: next, position: both(i => snap(position[i] + by[i] - next[i] + pivot[i], size / 1e6)), square: size };
+    return { pivot: next, position: both(i => snap(position[i] + by[i] - next[i] + pivot[i], size / 1e6)) };
   },
 };
 
-export function sheet({ connected, square: chosen, result, ...held }: Standing) {
+export function sheet(face: Scaled, { connected, result, ...held }: Standing) {
   const present = Object.values(held).every(value => value !== null);
   const { position, rotation, scale, pivot } = { position: held.position ?? origo, rotation: held.rotation ?? 0, scale: held.scale ?? 1, pivot: held.pivot ?? origo };
   const uniform: Vector2 = typeof scale === "number" ? [scale, scale] : scale;
-  const { square: size, squares } = instruments.ruling(chosen, present ? needed({ position, pivot }, reach) : 0);
+  const { square: size, shown, squares } = steady(face, instruments.ruling(face.config.square, present ? needed({ position, pivot }, reach) : 0));
   const origin = middle.map((n, i) => {
     if (!present) return n;
-    const shift = (position[i] + pivot[i]) / size * square * (i ? -1 : 1);
+    const shift = (position[i] + pivot[i]) / shown * square * (i ? -1 : 1);
     return n + clamp(shift, i ? -59 : -45, i ? 59 : 45) - shift;
   });
-  const px = ([x, y]: Vector2): Vector2 => [origin[0] + x / size * square, origin[1] - y / size * square];
+  const px = ([x, y]: Vector2): Vector2 => [origin[0] + x / shown * square, origin[1] - y / shown * square];
   const { axisInk, axisGlow, mint } = instruments, { linear } = gp;
   const locked = Object.fromEntries(["position", "rotation", "scale", "pivot"].map(key => [key, !free(connected, key)]));
   const hub = px(plus(position, pivot));
   const [ux, uy] = present ? heading(rotation) : [1, 0];
   const k = present ? shrink(uniform, largest) * square : square;
   const card = ([x, y]: Vector2): Vector2 => {
-    const a = (x - pivot[0] / size) * uniform[0] * k, b = (y - pivot[1] / size) * uniform[1] * k;
+    const a = (x - pivot[0] / shown) * uniform[0] * k, b = (y - pivot[1] / shown) * uniform[1] * k;
     return [hub[0] + a * ux + b * uy, hub[1] + a * uy - b * ux];
   };
 

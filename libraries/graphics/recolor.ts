@@ -57,7 +57,7 @@ export default node({
     const place = wired || loose ? instruments.sample(context, "place") : null;
     const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = (level: number) => room.x + room.w * level;
-    const beads = shade ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2] as const, color: shade.colors[i] })) : [];
+    const beads = shade ? shade.used.map((_, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2] as const, color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {
       const { draw } = p, foot = room.y + room.h;
       p.well(0, 0, strip.width, strip.height);

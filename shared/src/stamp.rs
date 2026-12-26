@@ -54,6 +54,16 @@ impl Stamp {
     pub fn same_file(&self, _: &Self) -> bool {
         false
     }
+
+    #[cfg(unix)]
+    pub fn mark(&self) -> Option<String> {
+        Some(format!("{} {}", self.file.0, self.file.1))
+    }
+
+    #[cfg(not(unix))]
+    pub fn mark(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct Watched {

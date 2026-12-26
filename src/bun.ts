@@ -26,7 +26,7 @@ import telling from "./telling.ts";
 import toolkit from "./ui.ts";
 import values from "./values.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Sharing, Sheet, Spawned, Toolkit, Trouble, Watch } from "./types.ts";
+import type { Call, Cards, Clocks, Disk, Dispatch, Given, Graphics, Office, Order, Probe, Registering, Reply, Sharing, Sheet, Spawned, Toolkit, Watch } from "./types.ts";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -79,7 +79,7 @@ function responses(): (data: string | Uint8Array) => unknown {
         for (let at = 0; at < bytes.length;)
           at += writeSync(pipe, bytes, at, Math.min(bytes.length - at, 32_768));
       } catch (error) {
-        if ((error as Trouble)?.code !== "EPIPE") throw error;
+        if (troubleOf(error).code !== "EPIPE") throw error;
       }
     };
   } catch (error) {
@@ -111,7 +111,7 @@ function builtIn(path: string) {
   const { exports } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { readonly exports?: string | Record<string, unknown> };
   const key = file ? "." + file : ".";
   const target = typeof exports === "string" ? key === "." && exports : exports?.[key];
-  return Bun.resolveSync(typeof target === "string" ? target : file ? key : "./index.js", dir);
+  return Bun.resolveSync(typeof target === "string" ? target : key, dir);
 }
 const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file));
 
@@ -264,7 +264,7 @@ function limit<T>(fn: () => T, timeout = budget, again = watch.again): T {
     Object.assign(watch, { rested: 0, awaited: null });
     try { return invoke.runInThisContext({ timeout: Math.ceil(wait) }); }
     catch (error) {
-      if ((error as Trouble)?.code !== LATE) throw error;
+      if (!tookTooLong(error)) throw error;
       clocks.inside();
       watch.starved = starved() - before + watch.rested + (watch.awaited?.() ?? 0);
       const passed = wall() - start, had = passed - watch.starved;
@@ -403,7 +403,7 @@ async function handle(request: Request): Promise<Result> {
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -455,7 +455,7 @@ const placeOf = (path: string) => resolve(place, /^\s*file:\/\//i.test(path) ? f
 let home: string | undefined, place = process.cwd();
 const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
 const weaver: Given["weaver"] = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F };
-const { LATE, moves, moved, seconds, explain, Retold, Refused } = telling({ budget: () => budget, here });
+const told = telling({ budget: () => budget, here }), { moves, moved, troubleOf, tookTooLong, explain, Retold } = told;
 
 const inFunction = (text: string) => `export default function (currentMotion\n) {\n${text}\n}\n`;
 async function built(text: string | null): Promise<Parameters<Cards["installUi"]>[0]> {

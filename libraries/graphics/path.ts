@@ -1,5 +1,5 @@
 import { array, choice, clamp, gp, input, instruments, integer, literal, node, output, ui, union, vector, type Numbers, type Vector2, type Vector4, type View } from "@gemma/core";
-import { board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.ts";
+import { apart, board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { through } from "./outlines.ts";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt, type Contour, type Knot } from "./knots.ts";
@@ -76,7 +76,7 @@ const replaced = <T>(list: readonly T[], i: number, value: T, empty: T) => fille
 export default node({
   name: "Path",
   description: "A curve through points that you draw",
-  tags: ["draw", "bezier", "curve", "pen", "spline", "line", "points", "vector", "handles"],
+  tags: ["draw", "bezier", "curve", "pen", "spline", "line", "points", "vector", "handles", "polyline", "line chart", "line graph", "plot", "connect the dots"],
   accent,
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.6" stroke-linecap="round">
     <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>
@@ -85,7 +85,7 @@ export default node({
   inputs: { points: input(array(union(vector(2), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
   outputs: { path: output(path(), "The curve.") },
   types: {} as { data: { draw: { readonly square: number }; bend: Bend } },
-  config: { bends: [], handles: [], selected: 3, ends: "Open", square: 100 },
+  config: { bends: [], handles: [], selected: 3, ends: "Open", square: null as number | null },
   view: ["selected", "square"],
   validate: {
     bends: array(choice(...shapes)), handles: array(union(vector(4), literal(null))),
@@ -116,17 +116,17 @@ export default node({
           const share = arms(contour, i).length < 2 ? 1 : length / pull;
           set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
         }
-        return { bends: replaced(event.start.bends, order[i], bend, "Auto"), handles: replaced(event.start.handles, order[i], set, null), square };
+        return { bends: replaced(event.start.bends, order[i], bend, "Auto"), handles: replaced(event.start.handles, order[i], set, null) };
       }
       if (held.index !== undefined) {
         const i = held.index;
-        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }), square };
+        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }) };
       }
       if (wired) return {};
 
       const lists = { bends: filled(start.bends, n, "Auto"), handles: filled(start.handles, n, null) };
       const insert = (i: number, point: Vector2, bend: Bend, set: Vector4 | null = null) => ({
-        selected: i, points: points.toSpliced(i, 0, point), square,
+        selected: i, points: points.toSpliced(i, 0, point),
         bends: lists.bends.toSpliced(i, 0, bend), handles: lists.handles.toSpliced(i, 0, set),
       });
       const [across, up] = at.from([from.x + dx, from.y + dy]), rested = (value: number, i: 0 | 1) => clamp(settled(value, unit), -most[i], most[i]);
@@ -159,16 +159,17 @@ export default node({
     const { config, ports } = context, wired = ports.points.connected;
     const { order, points, own } = present(instruments.sample(context, "points") ?? [], config), selected = order.indexOf(config.selected);
     const path = context.outputs.path ?? draw(own, points), contour = path.contours[0];
-    const sheet = { ...paper, ...fitted(config, boxOf(path), paper) }, at = view(sheet), chosen = points[selected] !== undefined;
+    const sheet = { ...paper, ...fitted(context, boxOf(path), paper) }, at = view(sheet), chosen = points[selected] !== undefined;
     const inside = ([x, y]: Vector2) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
-    const pins = points.map((point, i): [Vector2, number] => [at.at(point), i])
-      .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
+    const near = points.map((point, i): [Vector2, number] => [at.at(point), i]).filter(([place]) => inside(place)), gap = apart(near.map(([place]) => place));
+    const roomy = near.length <= maxPins && gap >= 12, pins = near.filter(([, i]) => roomy || i === selected);
 
     const note = !points.length && (wired ? "—" : "Click to add a point");
     const face = board({ ...sheet, note }, p => {
       if (contour) outline(p, path, at, paper, accent);
+      if (!roomy && gap >= 5 && near.length < 1000) p.draw.path(near.map(([place]) => gp.oval(place, 2.2)).join(""), { fill: instruments.tint(accent, -0.5) });
       const side = contour && segments(contour)[0];
       if (side) {
         const [x, y] = at.at(pointAt(side, 0.5)), [tx, ty] = tangentAt(side, 0.5);

@@ -172,7 +172,7 @@ export interface Instance extends Def { readonly names: Table<readonly string[]>
 export type Results = Table<unknown>;
 export interface Clock { readonly tick: number; readonly delta: number; readonly simulationHz: number; readonly began?: number | null; date?: number }
 export interface Fault { readonly message: string; readonly passing?: Passes; readonly come?: () => boolean; readonly by?: string }
-export type Trouble = { readonly message?: string; readonly passing?: Passes; readonly come?: () => boolean; readonly by?: string; readonly code?: string; readonly place?: readonly number[]; readonly alone?: boolean } | null | undefined;
+export type Trouble = { readonly message?: string; readonly passing?: Passes; readonly come?: () => boolean; readonly by?: string; readonly code?: string; readonly place?: readonly number[]; readonly alone?: boolean };
 export type Passes = "late" | "gone" | "full" | "crowded" | true;
 export interface Passing { readonly late?: boolean; readonly error?: string; readonly until: number; readonly trouble?: Fault; readonly come?: () => boolean }
 export interface Memory<S = unknown> { readonly inputs: Results; readonly outputs: Results; readonly config: Config; readonly state: S }
@@ -290,7 +290,7 @@ export interface Makes {
   readonly kinds: typeof kinds; readonly live: typeof live; readonly media: typeof media; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
   readonly sound: typeof sound; readonly steps: typeof steps; readonly values: typeof values;
 }
-export interface Given extends Pick<Telling, "explain" | "Retold" | "Refused" | "seconds"> {
+export interface Given extends Telling {
   readonly make: Makes; readonly core: Core; readonly weaver: Weaver; readonly lists: Lists; readonly toolkit?: typeof toolkit; readonly watch: Watch; readonly serialize: typeof serialize; readonly deserialize: typeof deserialize; readonly probe: Probe; readonly clocks: Clocks;
   readonly sharing: Sharing; readonly sheet: Sheet; readonly graphics: Graphics; readonly disk: Disk; readonly defaultHz: number; readonly programs: Programs; readonly office: () => Office; readonly denied?: Table<unknown>;
   readonly spawn?: false | ((requests: readonly Registering[], closed: () => void) => Spawned);

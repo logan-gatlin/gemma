@@ -1,28 +1,35 @@
-import { clamp, gp, instruments, memo, rangeOf, ui, vectors, type Box, type Hand, type Numbers, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { clamp, gp, instruments, memo, rangeOf, ui, vectors, type Box, type Face, type Hand, type Numbers, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
 import { data, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
 
 export const pitch = 22;
 export const scaleHeight = 25;
 
-export function squareRule(square: number) {
-  if (!(square > 0 && square < Infinity)) throw "A square needs a size above 0";
+export function squareRule(square: number | null) {
+  if (square !== null && !(square > 0 && square < Infinity)) throw "A square needs a size above 0";
 }
 
-interface Ruled extends Size { readonly square: number }
-export const view = ({ square, ...size }: Ruled) => gp.view(size, pitch / square);
+interface Ruled extends Size { readonly square: number; readonly shown?: number }
+export const view = ({ square, shown = square, ...size }: Ruled) => gp.view(size, pitch / shown);
 export function around(box: Vector4 | null, size: Size, rim: number) {
   if (!box) return view({ ...size, square: 100 });
   const [left, bottom, right, top] = box;
   return gp.fit([right - left, top - bottom], size, rim, [(left + right) / 2, (bottom + top) / 2]);
 }
 
-const farthest = memo(() => ({ need: 0 }));
+export interface Scaled<S = number> { readonly config: { readonly square: S }; readonly keep: Face["keep"] }
+const largest = memo(() => ({ square: 0 }));
+export function steady({ config, keep }: Scaled<number | null>, { square, squares }: { readonly square: number; readonly squares: Numbers }) {
+  const last = largest(config), wide = last.square = Math.max(last.square, square), held = keep(wide, old => old >= wide);
+  return { squares, square: held, shown: instruments.travel("square", held) };
+}
+
 export const limits = ({ width, height }: Size, square: number) => [width, height].map(room => Math.floor(room / pitch - 1) / 2 * square);
-export function fitted(config: { readonly square: number }, box: Vector4 | null, size: Size) {
-  const need = box && Math.max(...limits(size, 1).map((limit, i) => Math.abs(clamp(0, box[i], box[i + 2])) / limit)) || 0, last = farthest(config);
-  last.need = Math.max(last.need, need);
-  return { ...instruments.ruling(config.square, need), square: instruments.ruling(config.square, last.need).square };
+export function fitted(face: Scaled<number | null>, box: Vector4 | null, size: Size) {
+  const { square } = face.config, rooms = limits(size, 1);
+  const need = (reach: (low: number, high: number) => number) => box && Math.max(...rooms.map((room, i) => reach(box[i], box[i + 2]) / room)) || 0;
+  const near = need((low, high) => Math.abs(clamp(0, low, high))), whole = need((low, high) => Math.max(-low, high));
+  return steady(face, { squares: instruments.ruling(100, near).squares, square: instruments.ruling(square ?? 100, square === null ? whole : near).square });
 }
 export const kept = (n: number, limit: number, from = 0) => ({ min: Math.min(n, -limit - from), max: Math.max(n, limit - from) });
 interface Sliding extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: { readonly position: Vector2 | null }; readonly data: { readonly square: number } }
@@ -30,7 +37,7 @@ export const slid = (size: Size) => ({ start: { position }, dx, dy, moved, data:
   if (!position || !dx && !dy) return {};
   const most = limits(size, square);
   const slide = (way: number, axis: 0 | 1) => moved(position[axis], way, square / pitch, kept(position[axis], most[axis]));
-  return { position: [slide(dx, 0), slide(-dy, 1)] as const, square };
+  return { position: [slide(dx, 0), slide(-dy, 1)] as const };
 };
 
 export const blank = ({ draw }: Pick<Tools, "draw">, { width, height }: Size) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
@@ -116,6 +123,11 @@ export function pin({ draw, line, bead }: Pick<Tools, "draw" | "line" | "bead">,
     line(x - r * 0.5, y, x + r * 0.5, y, color, 1.5);
     line(x, y - r * 0.5, x, y + r * 0.5, color, 1.5);
   } else draw.circle(x, y, r * 0.33, { fill: color });
+}
+
+export function apart(places: readonly Vector2[]) {
+  const gaps = places.slice(1).map(([x, y], i) => Math.hypot(x - places[i][0], y - places[i][1])).sort((a, b) => a - b);
+  return gaps[gaps.length >> 1] ?? Infinity;
 }
 
 export function hub({ draw }: Pick<Tools, "draw">, [x, y]: Vector2, color: string) {

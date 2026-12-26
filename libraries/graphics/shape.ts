@@ -31,7 +31,7 @@ const pull = (side: 1 | -1) => ({ start, connected, dx, dy, moved, data: { squar
     position[axis] = tidy((end + other) / 2);
     sides[key] = tidy(side * (end - other));
   });
-  return { position, ...sides, square };
+  return { position, ...sides };
 };
 
 export default node({
@@ -44,7 +44,7 @@ export default node({
   </svg>`,
   types: {} as { data: { move: Dragged["data"]; resize: Dragged["data"]; first: Dragged["data"]; last: Dragged["data"] } },
   inputs: {
-    position: input(vector(2), [0, 0], "Where the middle lies."),
+    position: input(vector(2), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture."),
     width: input(number(), 400, "How wide the shape is."),
     height: input(number(), 300, "How high the shape is."),
     cornerRadius: input(number(), 0, "How round the corners are."),
@@ -52,7 +52,7 @@ export default node({
   },
   when: { cornerRadius: ({ config }) => ["Rectangle", "Polygon"].includes(config.shape), sides: ({ config }) => config.shape === "Polygon" },
   outputs: { path: output(path(), "The outline of the shape.") },
-  config: { shape: "Rectangle", square: 100 },
+  config: { shape: "Rectangle", square: null as number | null },
   view: ["square"],
   validate: { shape: choice(...names), square: squareRule },
   execute({ inputs, config: { shape } }) {
@@ -64,7 +64,7 @@ export default node({
     resize({ start: { width, height }, dx, dy, moved, data: { square } }) {
       if (width === null || height === null || !dx && !dy) return {};
       const unit = 2 * square / pitch;
-      return { width: moved(width, dx, unit, { min: 0 }), height: moved(height, dy, unit, { min: 0 }), square };
+      return { width: moved(width, dx, unit, { min: 0 }), height: moved(height, dy, unit, { min: 0 }) };
     },
     first: pull(-1),
     last: pull(1),
@@ -72,7 +72,7 @@ export default node({
   display(context) {
     const { config, ports } = context, { shape } = config, locked = (key: typeof keys[number]) => ports[key].connected;
     const values = instruments.samples(context, keys);
-    const path = context.outputs.path ?? draw(shape, values), sheet = { ...size, ...fitted(config, path && boxOf(path), size) }, at = view(sheet);
+    const path = context.outputs.path ?? draw(shape, values), sheet = { ...size, ...fitted(context, path && boxOf(path), size) }, at = view(sheet);
     const pins: { readonly at: Vector2; readonly action: string; readonly locked: boolean; readonly cross?: boolean }[] = [], rim: Vector2[] = [];
     if (path && filled(values)) {
       const [x, y] = values.position, w = values.width / 2, h = values.height / 2;

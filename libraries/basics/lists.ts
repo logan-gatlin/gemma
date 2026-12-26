@@ -1,4 +1,4 @@
-import { any, boolean, instruments, literal, members, number, optional, string, struct, union, type Kind, type Shape, type Table } from "@gemma/core";
+import { any, array, boolean, equalValues, instruments, literal, members, mesh, number, optional, string, struct, texture, union, type Kind, type Side } from "@gemma/core";
 
 export const jackets = ["#d2584a", "#3f9d68", "#4a86cc", "#9169bd", "#d9a441", "#4fa8ad"];
 
@@ -11,44 +11,49 @@ export function cord(a: number, b: number, from: number, to: number) {
   return `M${start} ${from}C${start} ${middle + 4} ${end} ${middle - 4} ${end} ${to}`;
 }
 
-const isObject = (x: unknown): x is Shape & Table<unknown> => x !== null && typeof x === "object";
-const isLength = (x: unknown) => x === "*" || typeof x === "number";
-
-const marks = ["vector", "name"];
-
 const plain = ({ literal }: Kind) => typeof literal === "string" ? string() : typeof literal === "number" ? number() : typeof literal === "boolean" ? boolean() : undefined;
 const kindsOf = (shape: Kind) => members(shape).map(kind => plain(kind) ?? kind);
 const isEmpty = (shape: Kind): boolean => shape.literal === null || !!shape.union?.some(isEmpty);
+const sized = (a?: Side, b?: Side) => a === b ? a : "*";
 
-function field(shapes: readonly Kind[], all: boolean) {
-  const bare = shapes.map(shape => shape.optional ?? shape), kinds = bare.flatMap(kindsOf);
-  const [first, ...rest] = kinds, type = !kinds.includes(any()) && rest.reduce<Kind | undefined>((a, b) => a && join(a, b), first) || any();
-  const full = type !== "any" && bare.some(isEmpty) ? union(type, literal(null)) : type;
-  return all && !shapes.some(shape => shape.optional) ? full : optional(full);
+function apart(kinds: readonly Kind[]) {
+  const found: Kind[] = [];
+  for (const kind of kinds) {
+    const both = found.map(known => alike(known, kind)), at = both.findIndex(Boolean);
+    found.splice(at < 0 ? found.length : at, 1, both[at] ?? kind);
+  }
+  return found;
 }
 
-function record(...records: readonly Table<Kind>[]) {
-  const names = [...new Set(records.flatMap(fields => Object.keys(fields)))];
-  return struct(Object.fromEntries(names.map(name => {
-    const shapes = records.filter(fields => Object.hasOwn(fields, name)).map(fields => fields[name]);
-    return [name, field(shapes, shapes.length === records.length)];
-  })));
+function covering(shapes: readonly Kind[]): Kind | undefined {
+  const [first, ...rest] = shapes;
+  if (rest.every(shape => equalValues(shape, first))) return first;
+  const own = shapes.map(shape => apart(kindsOf(shape))), all = apart(own.flat());
+  if (all.includes(any())) return any();
+  if (own.every(({ length }) => length < all.length)) return;
+  const kinds = [...all, ...shapes.some(isEmpty) ? [literal(null)] : []];
+  return kinds.length > 1 ? union(...kinds) : kinds[0];
 }
 
-function join(a: Kind, b: Kind): Kind | undefined;
-function join(a: unknown, b: unknown, ports: boolean): unknown;
-function join(a: unknown, b: unknown, ports = false): unknown {
-  if (isLength(a) && isLength(b)) return a === b ? a : "*";
-  if (!isObject(a) || !isObject(b)) return a === b ? a : undefined;
-  if (!ports && a.fields && b.fields && !a.name && !b.name) return record(a.fields, b.fields);
-  if (typeof a.literal === "number") return a.literal === b.literal ? a : undefined;
-  const isMark = (key: string) => !ports && marks.includes(key), keysOf = (shape: object) => Object.keys(shape).filter(key => !isMark(key));
-  const keys = keysOf(a);
-  if (Array.isArray(a) !== Array.isArray(b) || keys.length !== keysOf(b).length) return;
-  const pairs = keys.map(key => [key, Object.hasOwn(b, key) ? join(a[key], b[key], !ports && (key === "fields" || key === "mesh")) : undefined]);
-  if (pairs.some(([, value]) => value === undefined)) return;
-  if (Array.isArray(a)) return pairs.map(([, value]) => value);
-  return Object.fromEntries([...pairs, ...Object.entries(a).filter(([key, value]) => isMark(key) && b[key] === value)]);
+function field(shapes: readonly Kind[]) {
+  const type = covering(shapes.map(shape => shape.optional ?? shape)) ?? any();
+  return shapes.length > 1 && !shapes.some(shape => shape.optional) ? type : optional(type);
+}
+
+function alike(a: Kind, b: Kind): Kind | undefined {
+  if (a.fields && b.fields && a.name === b.name) {
+    const records = [a.fields, b.fields], names = Object.keys({ ...a.fields, ...b.fields });
+    return struct(Object.fromEntries(names.map(name => [name, field(records.filter(fields => Object.hasOwn(fields, name)).map(fields => fields[name]))])), a.name);
+  }
+  if (a.mesh && b.mesh) {
+    const other = b.mesh;
+    return mesh(Object.fromEntries(Object.entries(a.mesh).filter(([name, kind]) => equalValues(kind, other[name]))));
+  }
+  if (a.texture && b.texture) return texture({ width: sized(a.texture.width, b.texture.width), height: sized(a.texture.height, b.texture.height) });
+  const items = a.items && b.items && covering([a.items, b.items]);
+  if (!items) return equalValues(a, b) ? a : undefined;
+  const marks = (["vector", "name", "points"] as const).filter(mark => a[mark] && a[mark] === b[mark] && (mark !== "points" || items === a.items));
+  return Object.assign(array(items, sized(a.length, b.length)), Object.fromEntries(marks.map(mark => [mark, a[mark]])));
 }
 
 interface Found { readonly type: Kind; readonly at: number }
@@ -56,7 +61,7 @@ export function common(shapes: readonly (Kind | undefined)[], complain: (first: 
   let first: Found | undefined;
   for (const [at, shape] of shapes.entries()) for (const kind of shape ? kindsOf(shape) : []) {
     if (kind === "any") continue;
-    const type = first ? join(first.type, kind) : kind;
+    const type = first ? alike(first.type, kind) : kind;
     if (type) first = { type, at: first?.at ?? at };
     else if (first) throw complain(first, { type: kind, at }) + ".";
   }

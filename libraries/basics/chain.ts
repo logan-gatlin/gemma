@@ -1,4 +1,4 @@
-import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, node, output, ui, variadic, withGaps, type Align, type Good, type Kind, type Tools } from "@gemma/core";
+import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, node, output, ui, union, variadic, withGaps, type Align, type Good, type Kind, type Tools } from "@gemma/core";
 import { common, jackets } from "./lists.ts";
 
 const width = 212, pitch = instruments.jack, strip = 46;
@@ -75,8 +75,9 @@ export default node({
   inputs: { list: variadic(array(any()), null, "A list to join on, in order from the top.") },
   outputs({ shapes, names, connected }) {
     const wired = shapes.list.map((shape, i) => connected.includes(names.list[i]) ? shape : undefined);
-    const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
-      `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.at} holds ${inWords(a.type, "many")}`);
+    const type = common(wired.map(shape => shape && flat(shape)), (a, b) => a.at === b.at
+      ? `List ${b.at + 1} holds ${inWords(a.type, "many")} and ${inWords(b.type, "many")}`
+      : `List ${b.at + 1} holds ${inWords(b.type, "many")}, but list ${a.at + 1} holds ${inWords(a.type, "many")}`);
     const lengths = wired.filter(shape => shape !== undefined).map(reach);
     const total = lengths.length ? lengths.reduce((a, b) => a === "*" || b === "*" ? "*" : a + b) : "*";
     return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
@@ -86,8 +87,7 @@ export default node({
     return lists.length ? { chain: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {
-    const first = ports.list.find(({ connected }) => connected);
-    const { panel, height, end } = face(ports.list.map(({ value, shape }) => laid(value, shape)), first ? flat(first.shape) : any());
+    const { panel, height, end } = face(ports.list.map(({ value, shape }) => laid(value, shape)), union(any(), ...ports.list.map(({ shape }) => flat(shape))));
     return [ui.column([
       instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(ports.list.map(({ name }, i) => [name, (i + 0.5) * pitch])), { chain: end }),
       instruments.addInput("list"),

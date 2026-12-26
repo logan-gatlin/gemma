@@ -67,8 +67,9 @@ pub struct PathTiles {
     tiles: Vec<PathTile>,
     /// Every tile's curve list, concatenated.
     curves: Vec<PathCurve>,
-    /// The edition of a renderer's curves these were last put into, and where.
-    pub(crate) place: cell::Cell<(u64, u32)>,
+    /// The edition of a renderer's lists these were last put into, and where the tiles and
+    /// curves are.
+    pub place: cell::Cell<(u64, [u32; 2])>,
 }
 
 impl PathTiles {
@@ -83,11 +84,11 @@ impl PathTiles {
         self.bounds.dilate(ScaledPixels(MARGIN))
     }
 
-    pub(crate) fn tiles(&self) -> &[PathTile] {
+    pub fn tiles(&self) -> &[PathTile] {
         &self.tiles
     }
 
-    pub(crate) fn curves(&self) -> &[PathCurve] {
+    pub fn curves(&self) -> &[PathCurve] {
         &self.curves
     }
 
@@ -95,28 +96,9 @@ impl PathTiles {
         [self.tiles.len(), self.curves.len()]
     }
 
-    pub fn place(&self, edition: u64) -> Option<u32> {
+    pub fn place(&self, edition: u64) -> Option<[u32; 2]> {
         let (known, place) = self.place.get();
         (known == edition).then_some(place)
-    }
-
-    pub fn put(
-        &self,
-        edition: u64,
-        starts: [u32; 2],
-        tiles: &mut Vec<PathTile>,
-        curves: &mut Vec<PathCurve>,
-    ) {
-        if self.place(edition).is_some() {
-            return;
-        }
-        let curve_start = starts[1] + curves.len() as u32;
-        self.place.set((edition, starts[0] + tiles.len() as u32));
-        tiles.extend(self.tiles.iter().map(|tile| PathTile {
-            curve_start: curve_start + tile.curve_start,
-            ..*tile
-        }));
-        curves.extend_from_slice(&self.curves);
     }
 
     /// Drops the tiles that lie entirely outside `mask`.

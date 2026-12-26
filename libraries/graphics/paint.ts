@@ -62,7 +62,7 @@ export default node({
   types: {} as { data: { grade: { readonly i: number; readonly square: number } } },
   config: {
     gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {} as Table<number>,
-    cap: "Flat", join: "Sharp", square: 100,
+    cap: "Flat", join: "Sharp", square: null as number | null,
   },
   view: ["square"],
   when: { dashOffset: ({ config, connected }) => connected.includes("dash") || config.dash[1] > 0 },
@@ -100,7 +100,7 @@ export default node({
   },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value;
-    const size = { ...sheet, ...fitted(config, path && boxOf(path), sheet) }, { at, scale } = view(size);
+    const size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, { at, scale } = view(size);
     const names = ports.fill.map(({ name }) => name), fill = ports.fill.map(({ value }) => value), used = usedOf(names, fill), colors = fill.filter(color => color !== null).map(rgba);
     const stroke = ports.stroke.value, thickness = ports.thickness.value, dash = ports.dash.value, dashOffset = ports.dashOffset.value;
     const result = preview ? painted(example, config, { fill, stroke, thickness, dash, dashOffset }, names) : context.outputs.drawing;

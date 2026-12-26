@@ -98,7 +98,10 @@ impl Document {
     pub fn misfits(&self, routes: &Routes) -> Misplaced {
         let mut found = Misplaced::new();
         for (end, error) in self.graph.astray(routes, self.live.interfaces()) {
-            let text = self.explain(error, &self.graph, None).text;
+            let text = match error {
+                GraphError::Complaint { message, .. } => message,
+                error => self.explain(error, &self.graph, None).text,
+            };
             found.entry(end.node).or_default().insert(end.port, text);
         }
         found

@@ -666,8 +666,8 @@ impl Editor {
         };
         let inside = (e.position - choices.center).magnitude() < HEART.into();
         match choices.under() {
+            _ if e.click_count > 1 && choices.since.elapsed() < TWICE => {}
             Some(Under::Earlier(level)) => self.go_back(level, Some(e.position), cx),
-            _ if inside && e.click_count > 1 && choices.since.elapsed() < TWICE => {}
             _ if inside => self.step_back(cx),
             Some(Under::Seat(mark)) => self.take_tile(mark, e.position, window, cx),
             None => self.shut_popup(window, cx),

@@ -1,6 +1,7 @@
 import { clamp, gp, instruments, transforms, ui, vectors, type Hand, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { orbit } from "./orbit.ts";
 import { coordinates, free, needed, shrink, tag, whole, windowHeight } from "./table.ts";
+import { steady, type Scaled } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 type Hoop = readonly [Vector3, Vector3];
@@ -11,7 +12,7 @@ interface Drag<D = unknown> extends Pick<Hand, "dx" | "dy" | "moved" | "turned">
   readonly config: { readonly rotation: Vector3 }; readonly data: D;
   readonly start: { readonly position: Vector3 | null; readonly rotation: Vector3 | null; readonly scale: number | Vector3 | null; readonly pivot: Vector3 | null };
 }
-interface Standing { readonly position: Vector3 | null; readonly rotation: Vector3 | null; readonly scale: number | Vector3 | null; readonly pivot: Vector3 | null; readonly connected: readonly string[]; readonly square: number; readonly whole: Transform | null; readonly result: Vector3 | null }
+interface Standing { readonly position: Vector3 | null; readonly rotation: Vector3 | null; readonly scale: number | Vector3 | null; readonly pivot: Vector3 | null; readonly connected: readonly string[]; readonly whole: Transform | null; readonly result: Vector3 | null }
 const square = 26, width = 270, height = 7 * instruments.jack - 34, middle: Vector2 = [width / 2, height / 2 - 6], reach: Vector3 = [4, 3, 4];
 const windows = [height + 6, height + 6 + instruments.jack], tall = windows[1] + windowHeight;
 const ring = 76, largest = 2.2;
@@ -55,7 +56,7 @@ function slide(axes: readonly [number, number]) {
       const at = position[i] + pivot[i], limit = reach[i] * size, long = Math.hypot(...ways[j]);
       if (by[j]) position[i] = moved(position[i], (clamp(at + by[j] * unit, -limit, limit) - at) * long / unit, unit / long);
     });
-    return { position, square: size };
+    return { position };
   };
 }
 export const actions = {
@@ -68,10 +69,10 @@ export const actions = {
   },
 };
 
-export function stage({ position, rotation, scale, pivot, connected, square: chosen, whole: held, result }: Standing) {
+export function stage(face: Scaled, { position, rotation, scale, pivot, connected, whole: held, result }: Standing) {
   const present = position !== null && rotation !== null && scale !== null && pivot !== null;
-  const { square: size, squares } = instruments.ruling(chosen, present ? needed({ position, pivot }, reach) : 0);
-  const hub = present ? three(i => (position[i] + pivot[i]) / size) : null;
+  const { square: size, shown, squares } = steady(face, instruments.ruling(face.config.square, present ? needed({ position, pivot }, reach) : 0));
+  const hub = present ? three(i => (position[i] + pivot[i]) / shown) : null;
   const offset = hub ? project(hub).map((v, i) => clamp(v * square, i ? 80 - height / 2 : -42, i ? height / 2 - 80 : 42) - v * square) : [0, 0];
   const px = (v: Vector3): Vector2 => {
     const [x, y] = project(v);
@@ -107,7 +108,7 @@ export function stage({ position, rotation, scale, pivot, connected, square: cho
     const uniform: Vector3 = typeof scale === "number" ? [scale, scale, scale] : scale, k = shrink(uniform, largest);
     const basis = transforms.from({ rotation });
     const turned = transforms.from({ rotation, scale: times(uniform, k) });
-    const at = (v: Vector3) => px(plus(hub, transforms.direction(turned, plus(v, pivot, -1 / size))));
+    const at = (v: Vector3) => px(plus(hub, transforms.direction(turned, plus(v, pivot, -1 / shown))));
     const tags: Tag[] = [];
     for (const [axis, key] of (["x", "y", "z"] as const).entries()) {
       const ray = project(basis[key]), length = Math.hypot(...ray);

@@ -2,7 +2,9 @@ import { join, sep } from "node:path";
 import type { Trouble } from "./types.ts";
 
 export default ({ budget, here }: { budget(): number; here(): string }) => {
-  const LATE = "ERR_SCRIPT_EXECUTION_TIMEOUT", moves: (readonly [from: string, to: string])[] = [];
+  const moves: (readonly [from: string, to: string])[] = [];
+  const troubleOf = (error: unknown): Trouble => typeof error === "object" && error || {};
+  const tookTooLong = (error: unknown) => troubleOf(error).code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
 
   class Retold extends Error {
     readonly text: string;
@@ -20,7 +22,7 @@ export default ({ budget, here }: { budget(): number; here(): string }) => {
 
   function explain(error: unknown, locate = (stack: string) => stack) {
     if (error instanceof Retold) return error.text;
-    if ((error as Trouble)?.code === LATE) return `The code took longer than ${seconds(budget())} and was stopped.`;
+    if (tookTooLong(error)) return `The code took longer than ${seconds(budget())} and was stopped.`;
     try {
       const known = Object(error) as Partial<BuildMessage & AggregateError>, first: Partial<BuildMessage> = known.errors?.[0] ?? known, place = first.position;
       if (place) return clean(first.message + `\n    at ${place.file}:${place.line}:${place.column}`);
@@ -34,5 +36,5 @@ export default ({ budget, here }: { budget(): number; here(): string }) => {
     }
   }
 
-  return { LATE, moves, moved, seconds, explain, Retold, Refused };
+  return { moves, moved, seconds, troubleOf, tookTooLong, explain, Retold, Refused };
 };

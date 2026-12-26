@@ -1142,7 +1142,8 @@ impl Editor {
             .choices()
             .and_then(|choices| nine::step(&choices.now.bloom.form, choices.mark, key));
         if let Some(choices) = self.choices_mut() {
-            choices.mark = mark;
+            (choices.mark, choices.moved) = (mark, false);
+            choices.from = choices.pointer;
         }
     }
 

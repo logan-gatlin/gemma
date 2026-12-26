@@ -1,5 +1,5 @@
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Answer, Asked, Background, Body, Columns, Config, Def, Draft, Drawing, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Rule, Seen, Shared, Sight, Simulation, Source, Span, State, Step, Steps, Strip, Titled, Toolkit, Trouble, Values, View, Wants, Widget } from "./types.ts";
+import type { Answer, Asked, Background, Body, Columns, Config, Def, Draft, Drawing, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Rule, Seen, Shared, Sight, Simulation, Source, Span, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
   readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
@@ -47,7 +47,7 @@ export default (api: Surroundings) => {
   "use strict";
   const {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
-    leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace,
+    leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
     reason, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
     pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
@@ -81,7 +81,7 @@ export default (api: Surroundings) => {
     lines.forEach((line, i) => {
       if (line.startsWith(marker)) files.push({ name: line.slice(marker.length), start: i + 1 });
     });
-    return (stack: string) => stack.replace(/(?:gemma:)?ui\.[jt]s(?:\?gemma=\d+)?:(\d+):/g, (match, n) => {
+    return (stack: string) => stack.replace(/(?:gemma:)?ui\.ts(?:\?gemma=\d+)?:(\d+):/g, (match, n) => {
       const line = Number(n) - 2;
       const file = files.findLast(f => f.start < line);
       return file ? "ui/" + file.name + ":" + (line - file.start) + ":" : match;
@@ -90,7 +90,7 @@ export default (api: Surroundings) => {
 
   function assembled(source?: Shipped | null) {
     let places: ReturnType<typeof placesIn> | undefined;
-    const locate = (stack: string) => /ui\.[jt]s[:?]/.test(stack) ? (places ??= placesIn(source?.text ?? toolkitText?.() ?? ""))(stack) : stack;
+    const locate = (stack: string) => /ui\.ts[:?]/.test(stack) ? (places ??= placesIn(source?.text ?? toolkitText?.() ?? ""))(stack) : stack;
     try {
       return { ...(source?.build ?? shippedToolkit as NonNullable<Shipped["build"]>)(() => motionFrame as Motion), locate };
     } catch (error) {
@@ -130,13 +130,12 @@ export default (api: Surroundings) => {
     }
   }
 
-  const isLateError = (error: unknown) => (error as Trouble)?.passing === "late";
   function mediaData(bytes: Bytes, value: Lent[0], read: unknown, words?: boolean): Medium {
     if (value === null) return [null, words ? null : bytes(read instanceof Uint8Array ? read : new Uint8Array(serialize(read))), words ? read : undefined];
     if (value === false) try {
       return read ? [false, bytes(Array.isArray(read) ? spelled.get(read) ?? spell(read) : lists.numbersOf(read as Strip, 0) as Float64Array), Array.isArray(read)] : [false, null, UNREAD];
     } catch (error) {
-      return [false, null, trace(error), isLateError(error)];
+      return [false, null, trace(error), troubleOf(error).passing === "late"];
     }
     if ("handle" in value) {
       const { handle, width, height, format, data, error, note = error } = value as Sight & { readonly error?: string; readonly note?: string | null };
@@ -149,7 +148,7 @@ export default (api: Surroundings) => {
       return [value, samples(data instanceof Undrawn ? data.read() : data as Columns)];
     } catch (error) {
       if (!(data instanceof Undrawn)) throw error;
-      return [value, null, trace(error), isLateError(error)];
+      return [value, null, trace(error), troubleOf(error).passing === "late"];
     }
   }
 
@@ -158,7 +157,7 @@ export default (api: Surroundings) => {
 
   function ask(rule: Rule, value: unknown) {
     const answer: Answer = { rule, value, verdict: "late" };
-    const takes = () => { answer.verdict = true; }, refuses = (error: unknown) => { answer.verdict = { message: trace(error), place: (error as Trouble)?.place }; };
+    const takes = () => { answer.verdict = true; }, refuses = (error: unknown) => { answer.verdict = { message: trace(error), place: troubleOf(error).place }; };
     try {
       const given = rule.asks(value);
       if (rule.waits) (given as Promise<unknown>).then(takes, refuses);
@@ -214,7 +213,7 @@ export default (api: Surroundings) => {
     } catch (error) {
       lists.settle();
       fault = excuse(draft, error, moment);
-      if (isLateError(error)) look.made = old?.made ?? null;
+      if (troubleOf(error).passing === "late") look.made = old?.made ?? null;
     }
     keepLook(step, frame, fault);
     leave(null);
@@ -577,7 +576,7 @@ export default (api: Surroundings) => {
       const value = Object.freeze(watch.limit(() => alone(cache.inputs, null, null, draft) as Results, BRIEF, lists.settle));
       return { step, cache: Object.freeze({ ...cache, value, report: draft.told }) };
     } catch (error) {
-      foresees = (error as Trouble)?.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT";
+      foresees = !tookTooLong(error);
       lists.settle();
       return { step, cache };
     } finally {
@@ -718,7 +717,7 @@ export default (api: Surroundings) => {
       const lacking = pictures.missing.length;
       pictures.asked.clear();
       unmet.clear();
-      const display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked), names = asksOf(id, cache), unread = names.some(name => !name.endsWith(" pixels"));
+      const display = describe(step, cache, tick, cursor, frame, windows, pulled, opened, asked), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
@@ -790,7 +789,7 @@ export default (api: Surroundings) => {
     }
   }
 
-  function asksOf(id: string, cache: Seen | undefined) {
+  function asksOf(cache: Seen | undefined) {
     const names = new Set(unmet), { report, preview } = cache ?? {}, { asked } = pictures;
     const search = (name: string, part: unknown) => pictures.find(part ?? null, handle => {
       if (asked.has(handle)) names.add(name);
@@ -1126,7 +1125,7 @@ export default (api: Surroundings) => {
       return { widgets, popup, parts, faces: lowered, lines: rows, ...data, item: cache?.item, media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
     } catch (error) {
       lists.settle();
-      const late = isLateError(error);
+      const late = troubleOf(error).passing === "late";
       if (frame) frame.late = late;
       return { widgets: [], popup, item: cache?.item, error: late ? undefined : trace(error),
         media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };

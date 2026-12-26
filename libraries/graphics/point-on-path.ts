@@ -1,5 +1,5 @@
 import { gp, input, instruments, node, number, output, transform, ui, vector, vectors, type Part, type Tools, type Transform, type Vector2, type View } from "@gemma/core";
-import { arrow, board, fitted, outline, squareRule, view } from "./board.ts";
+import { apart, arrow, board, fitted, outline, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure } from "./measure.ts";
@@ -23,8 +23,7 @@ function cross(p: Tools, at: Vector2, [x, y]: Vector2, length: number) {
 
 function crowd(p: Tools, transforms: readonly Transform<2>[], to: View) {
   const spots = transforms.map(({ origin, x: [x, y] }) => ({ at: to.at(origin), way: [x, -y] as const })).filter(({ at }) => inside(at, sheet));
-  const apart = spots.slice(1).map(({ at: [x, y] }, i) => Math.hypot(x - spots[i].at[0], y - spots[i].at[1])).sort((a, b) => a - b);
-  const few = !(apart[floor(apart.length / 2)] < 20), r = few ? 3.6 : 2;
+  const few = apart(spots.map(({ at }) => at)) >= 20, r = few ? 3.6 : 2;
   if (few) for (const { at, way } of spots) cross(p, at, way, 17);
   p.draw.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
 }
@@ -73,7 +72,7 @@ export default node({
     length: output(number(), "How long the whole path is."),
   },
   types: {} as { data: { ride: { readonly square: number } } },
-  config: { square: 100 },
+  config: { square: null as number | null },
   view: ["square"],
   validate: { square: squareRule },
   execute({ inputs: { path, progress } }) {
@@ -95,8 +94,8 @@ export default node({
     },
   },
   display(context) {
-    const { config, ports, outputs, allOutputs } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
-    const size = { ...sheet, ...fitted(config, path && boxOf(path), sheet) }, to = view(size), wired = ports.progress.connected;
+    const { ports, outputs, allOutputs } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
+    const size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, to = view(size), wired = ports.progress.connected;
     const found = path && instruments.attempt(() => survey(path, at)), fault = found && "fault" in found ? found.fault : undefined, { line, place, length } = found && "line" in found ? found : { line: null, place: null, length: 0 };
     const spot = line && place && length > 0 && at !== null && stand(line as Rail, at, 0, to), shown = spot && inside(spot.place, sheet) ? spot : null;
 

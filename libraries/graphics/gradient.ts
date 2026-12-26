@@ -56,7 +56,7 @@ export default node({
   </svg>`,
   inputs: {
     color: variadic(color(), fresh, "One color of the gradient.", { min: 2 }),
-    position: input(vector(2), [0, 0], "Where the middle lies."),
+    position: input(vector(2), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture."),
     rotation: input(number(), 0, "How far the gradient is turned, in degrees."),
     scale: input(number(), 1, "How large the gradient is, where 1 fills the picture."),
     size: sizePort,

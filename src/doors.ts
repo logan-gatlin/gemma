@@ -1,14 +1,14 @@
 import type { Picture, Vector2 } from "../libraries/core/index.ts";
-import type { Clocks, Door, Fit, Flight, Remote, Shown, Trouble, Values } from "./types.ts";
+import type { Clocks, Door, Fit, Flight, Remote, Shown, Telling, Values } from "./types.ts";
 
 interface Surroundings {
-  readonly clocks: Clocks; readonly trace: Values["trace"];
+  readonly clocks: Clocks; readonly trace: Values["trace"]; readonly troubleOf: Telling["troubleOf"];
   ready(): boolean; news(): void; flush(): void; fitted(image: Picture, size: Vector2, fit?: Fit): Remote;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { clocks, trace, ready, news, fitted, flush } = api;
+  const { clocks, trace, troubleOf, ready, news, fitted, flush } = api;
   const { closeSync } = process.getBuiltinModule("node:fs");
   const SOON = 2, LONG = 64;
   const houses: (() => Iterable<readonly [door: Door, now?: Shown]>)[] = [], left = new Map<{ readonly file: number }, Flight | null | undefined>();
@@ -24,7 +24,7 @@ export default (api: Surroundings) => {
     try {
       run();
     } catch (error) {
-      if (!(error as Trouble)?.passing) settle(door, image, trace(error));
+      if (!troubleOf(error).passing) settle(door, image, trace(error));
     }
   }
 

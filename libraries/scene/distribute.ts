@@ -1,6 +1,6 @@
 import { any, array, choice, filled, gp, input, instruments, keysOf, members, node, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors, type Hand, type Kind, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, view } from "@gemma/graphics/board.ts";
+import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, steady, view, type Scaled } from "@gemma/graphics/board.ts";
 import { copied, reachOf, type Solid } from "./copies.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
@@ -38,13 +38,13 @@ const extentOf = ({ count, x, y }: Spots): Extent => count ? [x, y].map(rangeOf)
 
 const roomFor = (spare: number) => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = (spare: number) => (18 + spare) / pitch;
 
-function scaled(config: { readonly square: number }, extent: Extent | null, wired: boolean) {
-  if (wired || !extent) return fitted(config, extent && [extent[0][0], extent[1][0], extent[0][1], extent[1][1]], paper);
-  const { squares } = instruments, room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
+function scaled(face: Scaled<number | null>, extent: Extent | null, wired: boolean) {
+  if (wired || !extent) return fitted(face, extent && [extent[0][0], extent[1][0], extent[0][1], extent[1][1]], paper);
+  const { squares } = instruments, chosen = face.config.square ?? 100, room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
   const fit = squares.find(n => n >= need) ?? squares[squares.length - 1];
   const scales = squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
-  return { square: scales.includes(config.square) ? config.square : scales[0], squares: scales };
+  return steady(face, { square: scales.includes(chosen) ? chosen : scales[0], squares: scales });
 }
 
 const steps = (n: number) => max(0, floor(n) - 1) / 2;
@@ -69,7 +69,7 @@ function drag({ start: { items, layout, plane, turn, count, rows, spacing, radiu
 const actions = {
   look: lookAround,
   move(event: Dragged & Pick<Hand, "settled">) {
-    const { start, settled, data: { square } } = event, dragged = drag(event);
+    const { start, settled } = event, dragged = drag(event);
     if (!dragged) return {};
     const { now, unit, by, middle, boxOf, room, full } = dragged, box = boxOf(now), position: [number, number, number] = [...originOf(now.position, start.plane)];
     const [x, y] = middle.map((n, axis) => {
@@ -80,7 +80,7 @@ const actions = {
     });
     position[0] = x;
     position[start.plane === "Floor" ? 2 : 1] = start.plane === "Floor" ? 0 - y : y;
-    return { position, square };
+    return { position };
   },
   pull(event: Dragged & Pick<Hand, "settled" | "turned"> & { readonly config: { readonly rotation: number } }) {
     const { config, start, connected, settled, turned, data: { square } } = event, kind = start.layout, dragged = drag(event);
@@ -109,7 +109,7 @@ const actions = {
     const [across, down] = next.spacing ?? [0, 0];
     if (next.radius !== undefined) next.radius = fine(next.radius, 1);
     else next.spacing = [columns ? fine(across, columns) : across, kind === "Grid" && rows ? fine(down, rows) : down];
-    return { ...next, square };
+    return next;
   },
 };
 
@@ -203,7 +203,7 @@ export default node({
     seed: ({ config }) => config.layout === "Scatter",
   },
   types: {} as { data: { move: { square: number }; pull: { square: number } } },
-  config: { layout: "Grid", plane: "Wall", turn: "Follow", square: 100, view: home },
+  config: { layout: "Grid", plane: "Wall", turn: "Follow", square: null as number | null, view: home },
   view: ["square", "view"],
   validate: {
     layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
@@ -231,7 +231,7 @@ export default node({
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places;
     const box = guide && isFlat(guide) ? bounds(guide) : null, sides: Extent | null = box && [[box[0], box[2]], [box[1], box[3]]];
     const extent = around([sides, count > 0 ? extentOf(places) : null]);
-    const sheet = { ...paper, ...scaled(config, extent, !guided && connected.some(key => key !== "items")) }, { square } = sheet;
+    const sheet = { ...paper, ...scaled(context, extent, !guided && connected.some(key => key !== "items")) }, { square } = sheet;
     const at = view(sheet), [wide, , , tall, left, top] = at.matrix;
     const shown = { count, x: places.x.map(n => left + n * wide), y: places.y.map(n => top + n * tall) }, spot = (i: number): Vector2 => [shown.x[i], shown.y[i]];
 

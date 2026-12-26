@@ -1,5 +1,5 @@
 import { clamp, gp, input, instruments, keysOf, node, number, output, transform, ui, union, vector, vectors, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
-import { squareRule } from "@gemma/graphics/board.ts";
+import { squareRule, steady, type Scaled } from "@gemma/graphics/board.ts";
 import { crop } from "./clipping.ts";
 import { box, finder, finderSize } from "./panels.ts";
 import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand, type Camera } from "./view.ts";
@@ -9,13 +9,13 @@ type Key = "position" | "target";
 type View = ValueOf<typeof lensShape>;
 interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens: View | null }
 type Settings = ReturnType<typeof settingsOf>;
-interface Drag extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: Given & { readonly square: number }; readonly inputs: { readonly orbit: number | null }; readonly connected: readonly string[] }
+interface Drag extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: Given; readonly inputs: { readonly orbit: number | null }; readonly connected: readonly string[]; readonly data: { readonly square: number } }
 const { dot, minus, unit } = vectors;
 const pair = ([a, b]: Numbers): Vector2 => [a, b];
 const places = ["position", "target"] as const, plain: View = { projection: lenses[0], angle: optics.angle, height: optics.height, frame: pair(optics.frame), clip: pair(optics.clip) };
 const { width, height: glass } = finderSize;
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5;
-const titles = { position: "Position", target: "Target" }, jacks = { position: 18, target: 18 + instruments.jack };
+const titles = { position: "Position", target: "Target" } as const, jacks = { position: 18, target: 18 + instruments.jack };
 const rods = { position: heights + 18, target: heights + 48 }, grip = 28, origo: Vector3 = [0, 0, 0];
 
 function settingsOf(inputs: Given, connected: readonly string[]) {
@@ -39,7 +39,6 @@ function turned([x, y, z]: Vector3, degrees: number, middle?: Vector3 | null): V
 }
 
 const needed = (...points: readonly (Vector3 | null)[]) => Math.max(...points.flatMap(point => point ?? 0).map(Math.abs)) / reach;
-const ruled = (square: number, { position, target, oriented }: Pick<Settings, "position" | "target" | "oriented">) => instruments.ruling(square, needed(position, oriented ? null : target));
 
 const tidy = (place: Vector3, square: number) => {
   const snap = 10 ** (Math.floor(Math.log10(square)) - 2);
@@ -47,19 +46,18 @@ const tidy = (place: Vector3, square: number) => {
 };
 
 function slide(key: Key, along: readonly number[]) {
-  return ({ start, inputs, connected, dx, dy, moved }: Drag) => {
+  return ({ start, inputs, connected, dx, dy, moved, data: { square } }: Drag) => {
     const from = start[key];
     if (!dx && !dy || !from || "origin" in from) return {};
-    const { square } = ruled(start.square, settingsOf(start, connected)), way = [dx, -dy, dy];
-    const { orbit, target } = start, spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
+    const { orbit, target } = start, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
     const place: [number, number, number] = [...spins ? turned(from, orbit ?? 0, target) : from];
     for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
     const put = spins ? tidy(turned(place, -(inputs.orbit ?? orbit ?? 0), target), square) : place;
-    return { ...key === "position" ? { position: put } : { target: put }, square: instruments.ruling(square, needed(place)).square };
+    return key === "position" ? { position: put } : { target: put };
   };
 }
 
-function orbit({ start, inputs, connected, dx, dy }: Drag) {
+function orbit({ start, inputs, connected, dx, dy }: Omit<Drag, "data">) {
   const { position, target, up } = settingsOf(start, connected);
   if (!dx && !dy || !position || !target) return {};
   const offset = minus(position, target), distance = Math.hypot(...offset);
@@ -109,8 +107,8 @@ function rider(p: Tools, x: number, y: number, key: Key, driven: boolean) {
   else p.plus(x, y, ink, 3.4);
 }
 
-function table(settings: Settings, camera: Camera | null, config: { readonly square: number }, connected: readonly string[]) {
-  const { square, squares } = ruled(config.square, settings), scale = pitch / square, center = [plan / 2, half], end = reach * pitch;
+function table(settings: Settings, camera: Camera | null, face: Scaled, connected: readonly string[]) {
+  const { square, shown, squares } = steady(face, instruments.ruling(face.config.square, needed(settings.position, settings.oriented ? null : settings.target))), scale = pitch / shown, center = [plan / 2, half], end = reach * pitch;
   const px = (n: number) => gp.round(clamp(n * scale, -end, end));
   const sheet = instruments.face(width, board, p => {
     const { draw, path, text, line } = p;
@@ -154,7 +152,7 @@ function table(settings: Settings, camera: Camera | null, config: { readonly squ
   const handle = (x: number, y: number, key: Key, action: string, paint: (p: Tools, middle: number, driven: boolean) => void) => {
     const free = !connected.includes(key), part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
       .absolute().left(-4).top(-4).size(grip + 8);
-    panel.child(instruments.grip([x, y], free && action, undefined, grip).child(part));
+    panel.child(instruments.grip([x, y], free && action, { square }, grip).child(part));
   };
   const flat = camera ? Math.hypot(camera.forward[0], camera.forward[2]) : 0;
   const heading: Vector2 = !camera ? [0, -1] : flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : [camera.up[0], camera.up[2]];
@@ -194,6 +192,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
+  types: {} as { data: Record<`${"move" | "raise"}${typeof titles[Key]}`, Drag["data"]> },
   inputs: {
     position: input(union(vector(3), transform(3)), three(i => stand.position[i]), "Where the camera stands, or a transform for it to follow."),
     target: input(vector(3), three(i => stand.target[i]), "The point it looks at."),
@@ -214,7 +213,7 @@ export default node({
     moveTarget: slide("target", [0, 2]), raiseTarget: slide("target", [1]),
   },
   display(context) {
-    const { config, ports, error } = context, connected = keysOf(ports).filter(key => ports[key].connected);
+    const { ports, error } = context, connected = keysOf(ports).filter(key => ports[key].connected);
     const settings = settingsOf(instruments.samples(context, keysOf(ports)), connected);
     const camera = context.outputs.camera, driven = connected.includes("position");
 
@@ -230,7 +229,7 @@ export default node({
       ui.column([
         ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"), { follows: true })), { output: "camera" }),
         readout(settings),
-        table(settings, camera, config, connected),
+        table(settings, camera, context, connected),
         ui.number("orbit", { unit: "°", step: 1 }),
       ], { gap: "tight" }),
     ];

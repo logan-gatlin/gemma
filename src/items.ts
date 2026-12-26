@@ -1,5 +1,5 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Config, Copied, Core, Def, Disk, Draft, Everything, Lane, Lanes, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sample, Sounds, Span, Step, Trouble, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Config, Copied, Core, Def, Disk, Draft, Everything, Lane, Lanes, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sample, Sounds, Span, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -17,14 +17,14 @@ type Sweeper = (
   again: (i: number, place: number) => Results | undefined, trail: (string | number)[], depth: number, ids: Ids | null, fault: (i: number, error: unknown) => void, told: (i: number) => void, recall: (place: number) => Kept,
   keep: (i: number, value: unknown) => void, chosen: number, past: readonly Packed[] | null, carry: (i: number, place: number) => void, rested?: readonly boolean[] | null,
 ) => number;
-interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
+interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
   readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly mustMatch: Core["mustMatch"]; readonly hold: Pictures["hold"]; readonly spot: Sounds["spot"];
   sizeOf(value: unknown): number; ticksFor(seconds: number, hz: number): number; excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks, weaver } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, sizeOf, emptyOutputs, ticksFor, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, hold, spot, disk, clocks, weaver } = api;
   const crowded = { message: "There is no memory left for this delay. Use a shorter delay or smaller values.", passing: true };
   const scalars: Table<Copied | undefined> = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks: readonly number[] = [];
@@ -315,7 +315,7 @@ export default (api: Surroundings) => {
       }
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
-        const passes = (error as Trouble)?.passing, late = passes === "late", last = def.delay === undefined ? null : one.last, place = late ? placeOf(i) : -1;
+        const passes = troubleOf(error).passing, late = passes === "late", last = def.delay === undefined ? null : one.last, place = late ? placeOf(i) : -1;
         for (let k = 0; k < names.length; k++) columns[k][i] = last?.outputs[names[k]] ?? (place < 0 ? null : at(past[k], place));
         if (kept) kept[i] = passes === "gone" ? null : one.last ?? null;
         if (rests) rests[i] = false;

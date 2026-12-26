@@ -21,7 +21,7 @@ function face(list: List, kind: Kind, keep: Keep, wired: boolean, preview: boole
     p.rod(4, belt, width - 4, belt, 5);
     p.note(!count && "—", { y: rows.list });
     if (!passes) return;
-    if (flags) flags.forEach((on, i) => {
+    if (flags) flags.forEach((_, i) => {
       const half = pitch / 2 - 2, open = falls[i];
       if (open > 0) {
         draw.rect(x(i) - half, belt - 3.5, 2 * half, 8, { fill: "#161e21" });

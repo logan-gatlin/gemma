@@ -8,7 +8,7 @@ use super::{
     wires::{Course, Lights, Routes},
     *,
 };
-use crate::editor::{display::Display, plan::Placed as Laid};
+use crate::editor::{controls, display::Display, plan::Placed as Laid};
 use gemma::profiler;
 use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
@@ -288,7 +288,7 @@ fn set(
     origin: Pos,
     window: &mut Window,
     cx: &mut App,
-) -> (Vec<Drawn>, Vec<Hitbox>) {
+) -> (Vec<Drawn>, Vec<(String, Hitbox)>) {
     let mut covers = vec![];
     let cards = editor.update(cx, |editor, _| {
         (std::mem::take(&mut editor.canvas.cards), editor.aloft())
@@ -306,7 +306,8 @@ fn set(
             }
             if sheets == Sheets::Whole && !aloft {
                 let behavior = HitboxBehavior::BlockMouseExceptScroll;
-                covers.push(window.insert_hitbox(Bounds::new(corner, stand.size()), behavior));
+                let cover = window.insert_hitbox(Bounds::new(corner, stand.size()), behavior);
+                covers.push((id, cover));
             }
             let prints = prints.into_iter();
             let prints = prints.map(|(print, pose)| (print, corner, pose));
@@ -434,7 +435,7 @@ pub(in crate::editor) struct Canvas {
     asking: bool,
     drawn: Option<Instant>,
     travel: Travel,
-    cursor: Option<CursorStyle>,
+    cursor: Option<(String, CursorStyle)>,
     rest: Option<Task<()>>,
     clock: Clock,
     label: Option<Task<()>>,
@@ -842,6 +843,12 @@ impl Editor {
     ) -> Decks {
         self.canvas.owed.extend(self.canvas.late.drain());
         let mut old = std::mem::take(&mut self.canvas.cards);
+        let lives = |cards: &HashMap<String, Shown>, near: &controls::Target| {
+            let shown = cards.get(&near.node);
+            shown.is_some_and(|shown| shown.live.is_some())
+        };
+        let near = self.near_popup.as_ref();
+        let hovers = near.is_some_and(|near| lives(&old, near));
         let scale = self.camera.scale();
         let now = Instant::now();
         let turns = self.turns(&old, now);
@@ -934,7 +941,8 @@ impl Editor {
                 layer.cards.push(card);
             } else {
                 if shown.live.take().is_some() && near {
-                    self.canvas.cursor = window.cursor_style();
+                    let cursor = window.cursor_style();
+                    self.canvas.cursor = cursor.map(|cursor| (id.clone(), cursor));
                 }
                 let bare = !afloat && tied.contains(id);
                 let spot = |id: &String| Spot {
@@ -947,6 +955,9 @@ impl Editor {
             }
             self.canvas.cards.insert(id.clone(), shown);
         }
+        let cards = &self.canvas.cards;
+        let near = &mut self.near_popup;
+        near.take_if(|near| hovers && !lives(cards, near));
         let left = old
             .into_iter()
             .filter(|(id, _)| self.layouts.contains_key(id));
@@ -1087,7 +1098,7 @@ impl Editor {
 
     fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
-        let cursor = self.canvas.cursor;
+        let cursor = self.canvas.cursor.clone();
         let prints = canvas(
             move |bounds, window, cx| set(&editor, spots, sheets, bounds.origin, window, cx),
             move |_, (drawn, covers), window, cx| {
@@ -1103,12 +1114,13 @@ impl Editor {
                         }
                     }
                 }
-                if let Some(cursor) = cursor {
-                    for cover in &covers {
+                if let Some((card, cursor)) = cursor {
+                    for (_, cover) in covers.iter().filter(|(id, _)| *id == card) {
                         window.set_cursor_style(cursor, cover);
                     }
                 }
-                Self::cover(covered, covers, window);
+                let covers = covers.into_iter().map(|(_, cover)| cover);
+                Self::cover(covered, covers.collect(), window);
             },
         );
         prints.absolute().size_full().into_any_element()

@@ -112,7 +112,7 @@ export default node({
   },
 
   description: "Write a picture, film, sound or table to a file",
-  tags: ["export", "file", "record", "write", "render", "mp4", "png", "jpeg", "hdr", "exr", "wav", "csv", "openexr", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "video", "audio", "spreadsheet"],
+  tags: ["export", "file", "record", "write", "render", "mp4", "png", "jpeg", "hdr", "exr", "wav", "csv", "openexr", "json", "movie file out", "capture", "disk", "output", "take", "snapshot", "film", "video", "audio", "spreadsheet"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 2.4v8m-3.2-3L9 10.6l3.2-3.2"/><path d="M2.6 10.6v4.8h12.8v-4.8"/>
   </svg>`,

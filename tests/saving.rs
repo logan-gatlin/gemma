@@ -128,6 +128,15 @@ impl Desk {
         });
     }
 
+    fn learns(&mut self, name: &str) {
+        let known = ("save".to_owned(), "file".to_owned(), name.to_owned());
+        until(|| {
+            self.go();
+            let taken = self.live.taken();
+            taken.contains(&known).then_some(()).ok_or(taken)
+        });
+    }
+
     fn shows(&self, name: &str) -> Vec<[u8; 3]> {
         let shown = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
@@ -239,7 +248,14 @@ fn a_film_goes_along_when_its_project_moves() {
         desk.runs(0.1);
         if late {
             desk.press();
-            until(|| desk.folder.path().join("take.mp4").exists());
+            let film = desk.folder.path().join("take.mp4");
+            until(|| {
+                let there = film.exists();
+                if !there {
+                    desk.go();
+                }
+                there
+            });
         }
         let new = tempfile::tempdir_in("target").unwrap();
         let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
@@ -257,16 +273,59 @@ fn a_film_goes_along_when_its_project_moves() {
         desk.arrives("take.mp4");
         assert_eq!(files(&to), ["take.mp4"]);
         assert!(!desk.shows("take.mp4").is_empty());
-        let taken = desk.live.taken();
-        assert_eq!(
-            taken,
-            [("save", "file", "take.mp4")].map(|(node, key, value)| (
-                node.into(),
-                key.into(),
-                value.into()
-            ))
-        );
+        desk.learns("take.mp4");
     }
+}
+
+#[test]
+fn a_film_goes_along_without_the_node_that_took_it() {
+    let mut desk = Desk::new();
+    desk.live.perform(true).unwrap();
+    desk.press();
+    desk.runs(0.1);
+    let bare = serde_json::from_value(json!({"nodes": [], "connections": []})).unwrap();
+    let new = tempfile::tempdir_in("target").unwrap();
+    let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
+    desk.live.update(&bare).unwrap();
+    desk.go();
+    desk.live.aside(true);
+    fs::remove_dir(&to).unwrap();
+    fs::rename(&from, &to).unwrap();
+    desk.live.move_to(&from, &to).unwrap();
+    until(|| {
+        desk.go();
+        files(&to) == ["take.mp4"]
+    });
+    assert_eq!(desk.live.taken(), []);
+}
+
+#[test]
+fn a_film_goes_along_through_two_moves_and_spares_the_others() {
+    let mut desk = Desk::new();
+    desk.live.perform(true).unwrap();
+    desk.press();
+    desk.runs(0.1);
+    desk.press();
+    desk.arrives("take.mp4");
+    let mut far = [(); 2].map(|()| tempfile::tempdir_in("target").unwrap());
+    for folder in &far {
+        fs::write(folder.path().join("take.mp4"), "another").unwrap();
+    }
+    let mut from = desk.folder.path().real().unwrap();
+    let film = fs::read(from.join("take.mp4")).unwrap();
+    for folder in &far {
+        let to = folder.path().real().unwrap();
+        desk.live.move_to(&from, &to).unwrap();
+        from = to;
+    }
+    std::mem::swap(&mut desk.folder, &mut far[1]);
+    desk.arrives("take 2.mp4");
+    let read = |name| fs::read(from.join(name)).unwrap();
+    assert_eq!(
+        [read("take.mp4"), read("take 2.mp4")],
+        [b"another".to_vec(), film]
+    );
+    desk.learns("take 2.mp4");
 }
 
 #[test]

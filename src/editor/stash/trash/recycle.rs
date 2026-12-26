@@ -171,7 +171,9 @@ pub fn trash(path: &Path) -> io::Result<Option<PathBuf>> {
     };
     let place = thread::scope(|scope| scope.spawn(work).join().unwrap())?;
     if fs::symlink_metadata(&path).is_ok() {
-        return Err(io::Error::other("It is still there."));
+        let name = path.file_name().unwrap_or_default().display();
+        let words = format!("{name} could not be moved to the trash.");
+        return Err(io::Error::other(words));
     }
     Ok(place)
 }

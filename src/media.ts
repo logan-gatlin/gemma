@@ -10,7 +10,7 @@ interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; r
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { light, mesh }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, make, graph, isSound, enter, leave, buffers,
+    core: { light, mesh }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, isSound, enter, leave, buffers,
     extent, mediaShape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
   } = api, { freezeTree } = lists, fail: Fail = api.fail;
 
@@ -474,7 +474,7 @@ export default (api: Shared & Values & Kinds) => {
     set last(value) { if (watch.node?.draft) watch.node.draft.drawn = value; },
   };
 
-  const pictures: Pictures = make.pictures({ lists, light, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, trace, fail, goOn, drawn });
+  const pictures: Pictures = make.pictures({ lists, light, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
     Undrawn, isLate, copy, filmed, resource, cardTexture, createTexture, createMesh, lateMesh, createPoints, columnOf, columnsOf, bufferFor, readBuffer, PIECE,

@@ -172,11 +172,10 @@ impl Editor {
     }
 
     pub(super) fn may_remove(&self, project: &Path, cx: &gpui::App) -> bool {
-        let alone = |own: PathBuf| {
-            let mut open = tabs::opened(cx).iter();
-            !open.any(|file| file.starts_with(&own)) && !self.gallery.read(cx).shares(&own, project)
-        };
-        home::own(project).is_some_and(alone)
+        let shares = |own: PathBuf| self.gallery.read(cx).shares(&own, project);
+        tabs::may_rename(project, cx)
+            && !tabs::is_open(project, cx)
+            && !home::own(project).is_some_and(shares)
     }
 
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {

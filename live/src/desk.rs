@@ -33,6 +33,7 @@ use std::{
 };
 
 const PAUSE: Duration = Duration::from_secs(2);
+const LOOK: Duration = Duration::from_secs(1);
 const CUT: usize = 31;
 const SILENT: &str = "PipeWire is not running on this computer.";
 
@@ -560,7 +561,7 @@ impl Desk {
         });
         let casts = self.casts.values().filter_map(Cast::patience);
         let waits = casts.chain(waits.then_some(PAUSE / 4)).min();
-        waits.map_or(Timeout::Infinite, Timeout::Finite)
+        Timeout::Finite(waits.map_or(LOOK, |wait| wait.min(LOOK)))
     }
 }
 
@@ -592,15 +593,17 @@ pub fn serve(ring: &Path) {
         ring: Rc::new(ring),
         post,
     };
-    loop {
+    let mut turn = || {
         main.loop_().iterate(desk.patience());
         while let Some(event) = mail.next() {
             if !desk.hear(event) {
-                return;
+                return false;
             }
         }
         desk.look();
-    }
+        true
+    };
+    while gemma_shared::work(&mut turn) {}
 }
 
 pub fn cameras() -> Result<Vec<String>, String> {

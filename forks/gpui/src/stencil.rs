@@ -111,7 +111,7 @@ pub struct Stencil {
     pub names: [Vec<u32>; 4],
     pub layers: Vec<[u32; 4]>,
     pub glyphs: Vec<Rc<u32>>,
-    pub place: Cell<(u64, [u32; 4])>,
+    pub place: Cell<(u64, [[u32; 4]; 2])>,
     pub recut: Cell<bool>,
     pub cuts: Cell<u64>,
     pub tiles: RefCell<Vec<Range<u32>>>,

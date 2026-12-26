@@ -360,6 +360,7 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let still = [0., 0.];
     let nodes = json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[900,200,-300]]}}]);
     let mut hand = Hand::new(editor("camera").await, graph(nodes, &[]));
+    hand.data = json!({"square":200});
     for (action, way) in [
         ("movePosition", [17., -36.]),
         ("moveTarget", [-31., 11.]),
@@ -375,10 +376,11 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
         }
     }
     hand.drag("movePosition", still, &[[1120., 1120.]]);
-    let reach = 5. * hand.setting("square").as_f64().unwrap();
-    for axis in [0, 2] {
+    let shown = hand.grip("movePosition").unwrap();
+    for (axis, side) in [(0, 212.), (2, 168.)] {
         let place = hand.setting("position")[axis].as_f64().unwrap();
-        assert!(place > 1000. && place <= reach, "{place} {reach}");
+        assert!(place > 1000., "{place}");
+        assert!((0. ..side).contains(&shown[axis / 2]), "{shown:?}");
     }
 
     hand.set(json!({"position":[1,2,8],"target":[1,2,3]}));

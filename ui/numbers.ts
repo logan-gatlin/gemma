@@ -149,10 +149,7 @@ function formatNumber(profile = "default", value: number | null, options: Digits
     throw TypeError("Expected text, edit and unit strings");
   return { text, edit, unit };
 }
-function written(value: number) {
-  const places = Math.max(3, 2 - Math.floor(Math.log10(Math.abs(value)))), text = places > 100 ? String(Number(value.toPrecision(3))) : value.toFixed(places);
-  return text.includes(".") && !text.includes("e") ? text.replace(/\.?0+$/, "") : text;
-}
+const written = (value: number) => String(Number.isInteger(value) ? value : Number(value.toPrecision(15)));
 function numberText(value: number | null, { format, ...options }: Digits & Pick<Limits, "format"> = {}) {
   const free = isNumber(value) && [format, options.digits, options.places].every(limit => limit === undefined);
   const { text, unit } = free ? { text: written(value), unit: options.unit } : formatNumber(format, value, options);

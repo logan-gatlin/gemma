@@ -1,9 +1,9 @@
 import type { Options, Progress } from "./simulation.ts";
-import type { Clock, Doer, Draft, Errand, Given, Io, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Simulation, State, Step, Steps, Thread, Trouble, Values, Wanted } from "./types.ts";
+import type { Clock, Doer, Draft, Errand, Given, Io, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
 
 interface Task extends Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "tick" | "hz" | "value" | "media" | "fresh" | "again"> { readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
 interface File { readonly stamp: string; at: number; readonly since: number; readonly first: number }
-interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "spawn" | "disk" | "watch"> {
+interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "disk" | "watch"> {
   readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
 }
@@ -11,7 +11,7 @@ type Paired = Pick<Wanted, "step" | "inputs">;
 
 export default (api: Surroundings) => {
   "use strict";
-  const { io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, Retold,
+  const { io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, troubleOf, Retold,
     pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned } = api;
   const THREADS = 8;
   const IDLE = 30_000;
@@ -132,7 +132,7 @@ export default (api: Surroundings) => {
     try {
       packed = pack([values.inputs, run.previous], { sends: true });
     } catch (error) {
-      packed = { error: trace(error), passing: (error as Trouble)?.passing };
+      packed = { error: trace(error), passing: troubleOf(error).passing };
     }
     clocks.leave();
     run.again ||= job.again;
@@ -451,7 +451,7 @@ export default (api: Surroundings) => {
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles, cuts: true });
         message = { value, media, passing: !!draft.passing };
       } catch (error) {
-        message = { error: trace(error), passing: (error as Trouble)?.passing };
+        message = { error: trace(error), passing: troubleOf(error).passing };
       }
       pictures.rest();
       if (run === current) end({ ...message, told: draft?.told, until: draft && items.untilOf(draft), warned: warned.splice(0) });

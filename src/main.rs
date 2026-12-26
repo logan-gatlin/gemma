@@ -95,6 +95,7 @@ fn main() {
         None => {
             release::settle_in();
             editor::share();
+            saver::recover();
             Crash::last().map_or(Shown::Tabs, Shown::Crash)
         }
         Some("remove") if gemma_start::shows() => Shown::Farewell,

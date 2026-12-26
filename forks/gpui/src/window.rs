@@ -5072,13 +5072,11 @@ impl Window {
         })
     }
 
-    /// Whether something in the last frame shows its hover style.
     pub fn shows_hover_style(&self) -> bool {
         let styles = &self.rendered_frame.hover_styles;
         styles.iter().any(|id| id.is_hovered(self))
     }
 
-    /// The cursor that the last frame asks for at the place of the mouse.
     pub fn cursor_style(&self) -> Option<CursorStyle> {
         self.rendered_frame.cursor_style(self)
     }

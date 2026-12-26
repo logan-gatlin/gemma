@@ -187,8 +187,7 @@ const ui = Object.freeze({
 } satisfies Widgets);
 
 const isColor = (shape: Kind): boolean => shape.name === "color" || !!shape.union?.every(isColor);
-const hasPart = (kind: Kind, wanted: (part: Kind) => boolean): boolean => wanted(kind) || !!kind.union?.some(part => hasPart(part, wanted));
-const isEmptyNumber = (value: unknown, kind?: Kind) => value === null && !!kind && hasPart(kind, part => part === "number") && hasPart(kind, part => part.literal === null);
+const takesNumber = (kind?: Kind): boolean => kind === "number" || !!kind?.union?.some(takesNumber);
 function settingOf(key: string, value: unknown, context: Face, kindOf: KindOf, words: Naming) {
   const kind = kindOf(key), label = words(key), port = portNamed(context, key), at = (widget: Widget) => port ? ui.ports(widget, { input: key }) : widget;
   if (kind && isColor(kind)) return at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? kind) }));
@@ -196,7 +195,7 @@ function settingOf(key: string, value: unknown, context: Face, kindOf: KindOf, w
   const options = kind?.union?.map(member => member.literal);
   if (options?.every(option => typeof option === "string")) return ui.select(key, { options, label });
   if (typeof value === "string") return ui.textLine(key);
-  if (typeof value === "number" || isEmptyNumber(value, kind)) return ui.number(key);
+  if (typeof value === "number" || value === null && takesNumber(kind)) return ui.number(key);
   if (typeof value === "boolean") return ui.select(key, { label });
 }
 const defaultDisplay = (context: Face, kindOf: KindOf, words: Naming) =>

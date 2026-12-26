@@ -7,11 +7,13 @@ use tempfile::{Builder, NamedTempFile};
 
 pub mod profiler;
 mod real;
+mod risk;
 mod stage;
 mod stamp;
 #[cfg(any(unix, windows))]
 pub mod system;
 pub use real::Real;
+pub use risk::{Wary, calm, lean_on, stir, work};
 pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
 
@@ -45,7 +47,9 @@ pub fn order(orders: &mut impl BufRead) -> Option<String> {
         if line != "\n" {
             return Some(line);
         }
-        let _ = writeln!(stdout());
+        if risk::moves_on() {
+            let _ = writeln!(stdout());
+        }
     }
 }
 

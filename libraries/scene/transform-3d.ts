@@ -33,10 +33,10 @@ export default node({
   },
   actions,
   display(context) {
-    const { config, ports } = context, connected = keysOf(ports).filter(key => ports[key].connected);
-    const board = stage({
+    const { ports } = context, connected = keysOf(ports).filter(key => ports[key].connected);
+    const board = stage(context, {
       ...instruments.samples(context, ["position", "rotation", "scale", "pivot"]),
-      square: config.square, connected, whole: context.outputs.transform, result: context.outputs.position,
+      connected, whole: context.outputs.transform, result: context.outputs.position,
     });
     const strip = (key: "scale" | "pivot") => ui.ports(ui.row([header(key, 100, instruments.jack), ...[0, 1, 2].map(i => setting(key, i, 90, instruments.jack))],
       { gap: "joined" }), { input: key });

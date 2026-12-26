@@ -1,7 +1,7 @@
 import type { Format, Kind, Mesh, Picture, Samples, Size, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Slot } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Buffers, Core, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Trouble, Values, View, Watch } from "./types.ts";
+import type { Buffers, Core, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Values, View, Watch } from "./types.ts";
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
@@ -13,13 +13,13 @@ interface Spot { handle: Picture; room: string; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2 }
 interface Row extends Map<string, Spot> { room?: string }
 interface Surroundings {
-  readonly lists: Lists; readonly light: Core["light"]; readonly buffers: Buffers; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly Retold: Telling["Retold"]; readonly trace: Values["trace"]; readonly fail: Fail;
+  readonly lists: Lists; readonly light: Core["light"]; readonly buffers: Buffers; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
   readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
 }
 
 export default (memory: number) => (api: Surroundings) => {
   "use strict";
-  const { lists, light, buffers, sheet, watch, wall, isLate, Retold, trace, goOn, drawn } = api, fail: Fail = api.fail;
+  const { lists, light, buffers, sheet, watch, wall, isLate, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
   const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -414,7 +414,7 @@ export default (memory: number) => (api: Surroundings) => {
         item = view ? { view: { ...view, handle, room: key } as Sight, place: item.place } : undefined;
       }
     } catch (error) {
-      const { passing, by } = error as Trouble ?? {};
+      const { passing, by } = troubleOf(error);
       if (passing === "late") return undefined;
       const flaw: Flaw = { error: trace(error), passing: !!passing, by, handle, room: key };
       item = { view: failed && failed.error === flaw.error && failed.by === by ? failed : flaw };

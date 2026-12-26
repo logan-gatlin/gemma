@@ -13,7 +13,7 @@ export default node({
     <path d="M3 15V3m-2 2l2-2 2 2M3 15h12m-2-2l2 2-2 2M7.5 10.5l3.4-5 5 3.4"/>
   </svg>`,
   inputs: {
-    position: input(vector(2), [0, 0], "Where it goes."),
+    position: input(vector(2), [0, 0], "Where it goes, in pixels right of and above the middle."),
     rotation: input(number(), 0, "How far it is turned, in degrees."),
     scale: input(union(number(), vector(2)), [1, 1], "How large it is on each axis, where 1 is unchanged."),
     pivot: input(vector(2), [0, 0], "The point it turns and scales around."),
@@ -33,11 +33,8 @@ export default node({
   },
   actions,
   display(context) {
-    const { config, ports } = context, connected = keysOf(ports).filter(key => ports[key].connected);
-    const table = sheet({
-      ...instruments.samples(context, ["position", "rotation", "scale", "pivot"]),
-      square: config.square, connected, result: context.outputs.position,
-    });
+    const { ports } = context, connected = keysOf(ports).filter(key => ports[key].connected);
+    const table = sheet(context, { ...instruments.samples(context, ["position", "rotation", "scale", "pivot"]), connected, result: context.outputs.position });
     return [
       ui.row([rail(context, ["position", "rotation", "scale", "pivot"], 100, 32), table], { gap: "joined" }),
     ];

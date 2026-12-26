@@ -352,6 +352,7 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
             "numbers": ["numbers", [1, 2, 3]], "grid": ["grid", [[1, 2], [], [3]]],
             "norm": "norm", "norms": "norm", "whole": "either", "each": "either",
             "double": "double", "sums": "sum", "add": "add", "row": ["numbers", [10, 20, 30]],
+            "moved": "add", "scaled": "add",
         }),
         &[
             "three.out > norm.v",
@@ -362,6 +363,10 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
             "grid.out > sums.list",
             "grid.out > add.a",
             "row.out > add.b",
+            "points.out > moved.a",
+            "three.out > moved.b",
+            "three.out > scaled.a",
+            "row.out > scaled.b",
         ],
     );
     lab.step();
@@ -377,6 +382,16 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
         json!({"items": {"items": "number", "length": "*"}, "length": "*"})
     );
     assert_eq!(lab.see("add", "y"), json!([[11, 12], [], [33]]));
+    assert_eq!(lab.see("moved", "y"), json!([[4, 6, 12], [2, 6, 10]]));
+    let vector = json!({"items": "number", "length": 3, "vector": true});
+    assert_eq!(
+        lab.shape("moved", "y"),
+        json!({"items": vector, "length": "*"})
+    );
+    assert_eq!(
+        lab.see("scaled", "y"),
+        json!([[12, 13, 16], [22, 23, 26], [32, 33, 36]])
+    );
 }
 
 #[test]
@@ -415,8 +430,8 @@ fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
 fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
     let mut lab = Lab::new(
         json!({
-            "on": ["flags", [true, false]], "size": ["number", 1234.5678, null], "sizes": ["numbers", [1, 0.25]],
-            "yes": ["rows", true], "half": ["rows", 0.00001234],
+            "on": ["flags", [true, false]], "size": ["number", 37.7749295, null], "sizes": ["numbers", [1, 0.25]],
+            "yes": ["rows", true], "half": ["rows", 0.1 + 0.2],
             "part": "gate", "count": "double", "rest": "double", "bit": "double", "kind": "either",
             "word": "say", "words": "say", "loose": "say",
         }),
@@ -433,9 +448,9 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
         ],
     );
     lab.step();
-    assert_eq!(lab.see("word", "y"), "1234.568");
+    assert_eq!(lab.see("word", "y"), "37.7749295");
     for (from, to, tip) in [
-        (["size", "out"], ["word", "x"], "1234.57 → “1234.568”"),
+        (["size", "out"], ["word", "x"], "37.7749 → “37.7749295”"),
         (["yes", "out"], ["bit", "x"], "true → 1"),
         (["sizes", "out"], ["words", "x"], "1, 0.25 → “1”, “0.25”"),
     ] {
@@ -451,7 +466,7 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
     assert_eq!(lab.see("bit", "y"), 2);
     assert_eq!(lab.see("kind", "y"), "number");
     assert_eq!(lab.see("words", "y"), json!(["1", "0.25"]));
-    assert_eq!(lab.see("loose", "y"), "0.0000123");
+    assert_eq!(lab.see("loose", "y"), "0.3");
     assert_eq!(lab.step().see("word", "y"), Value::Null);
     let shape = |kind| serde_json::from_value::<Shape>(kind).unwrap();
     let [flag, number, text] = ["boolean", "number", "string"].map(|kind| shape(json!(kind)));

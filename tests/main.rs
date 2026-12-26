@@ -32,6 +32,7 @@ mod profiler;
 mod progress;
 mod progress_clock;
 mod render;
+mod rooms;
 mod saving;
 mod shapes;
 mod shown;

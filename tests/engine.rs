@@ -1616,10 +1616,11 @@ async fn a_list_holds_the_type_of_its_first_cable() {
               outputs: { n: number(), none: number(), text: string(), pick: choice("a", "b"),
                 color: color(3), pair: vector(2), maybe: union(literal(null), string()),
                 mixed: union(number(), string()), unknown: any(), small: struct({ n: number(), x: number() }),
-                large: struct({ n: union(number(), literal(null)), x: string(), size: number() }) },
+                large: struct({ n: union(number(), literal(null)), x: string(), size: number() }),
+                part: struct({ n: number(), x: number() }, "thing"), thing: struct({ n: union(string(), number()) }, "thing") },
               execute: () => ({ n: 2, none: null, text: "hi", pick: "b", color: [1, 0, 0.5],
                 pair: [3, 4], maybe: "yes", mixed: 1, unknown: null,
-                small: { n: 1, x: 2 }, large: { n: null, x: "a", size: 3 } }),
+                small: { n: 1, x: 2 }, large: { n: null, x: "a", size: 3 }, part: { n: 1, x: 2 }, thing: { n: "a" } }),
             }"#
             .into(),
         ),
@@ -1684,6 +1685,11 @@ async fn a_list_holds_the_type_of_its_first_cable() {
                 "n": {"union": ["number", {"literal": null}]}, "x": "any", "size": {"optional": "number"},
             }}),
             json!([{"n": 1, "x": 2}, {"n": null, "x": "a", "size": 3}]),
+        ),
+        (
+            &["part", "thing"],
+            json!({"fields": {"n": {"union": ["number", "string"]}, "x": {"optional": "number"}}, "name": "thing"}),
+            json!([{"n": 1, "x": 2}, {"n": "a"}]),
         ),
     ] {
         plan.update(&graph(ports)).unwrap();

@@ -1632,6 +1632,9 @@ impl WgpuRendererCore {
             .inspect_err(|_| {
                 // Queue writes are staged before encoding; flush them even if the frame fails.
                 self.resources.queue.submit(std::iter::empty());
+                if let Some(posing) = &mut self.resources.posing {
+                    posing.clear();
+                }
             })
     }
 

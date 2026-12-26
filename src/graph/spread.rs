@@ -273,6 +273,9 @@ pub(super) fn spread<'a>(
         if chosen.is_empty() {
             return levels;
         }
+        if chosen.iter().any(|port| given[*port].is_list()) {
+            chosen.retain(|port| given[*port].is_list());
+        }
         let along = |port: &&String| declared[*port] == Shape::Any && given[*port].is_list();
         chosen.extend(ports.clone().filter(along));
         let mut level = Level {

@@ -60,7 +60,7 @@ use layout::CardLayout;
 pub use parcel::amount;
 use plan::{Plan, Tracked};
 use ports::*;
-pub use projects::home::{share, unshare};
+pub use projects::home::{folder as projects, share, unshare};
 use view::Change;
 use wires::{Lane, WirePath};
 

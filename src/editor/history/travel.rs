@@ -136,11 +136,11 @@ impl Editor {
                 history.depart(way, now)
             });
             if let Some([from, to]) = self.history.renames() {
-                let shares = |file| !tabs::may_rename(file, cx);
-                let refusal = if self.files.running.is_some() {
-                    Some(BUSY)
-                } else {
-                    self.file().is_some_and(shares).then_some(SHARES)
+                let ours = |file: &&std::path::Path| projects::title(file) == from;
+                let refusal = match self.file().filter(ours) {
+                    Some(_) if self.files.running.is_some() => Some(BUSY),
+                    Some(file) if !tabs::may_rename(file, cx) => Some(SHARES),
+                    _ => None,
                 };
                 self.history.arrive(refusal.is_none(), None);
                 self.worker.send_to(None);

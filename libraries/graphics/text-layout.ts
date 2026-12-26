@@ -47,7 +47,7 @@ export default node({
   types: {} as { data: { move: { readonly square: number }; resize: { readonly square: number } } },
   inputs: {
     text: input(string(), "", "The text to set."),
-    position: input(vector(2), [0, 0], "Where the text stands."),
+    position: input(vector(2), [0, 0], "Where the text stands, in pixels right of and above the middle of the picture."),
     size: input(number(), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
     tracking: input(number(), 0, "How much room is added between letters, in thousandths of their size."),
@@ -58,7 +58,7 @@ export default node({
     path: output(path(), "The outlines of the letters."),
     textPieces: output(pieces(), "The letters, words or lines, one by one."),
   },
-  config: { weight: "Regular", align: "Center", unit: "Letters", square: 100 },
+  config: { weight: "Regular", align: "Center", unit: "Letters", square: null as number | null },
   view: ["square"],
   validate: {
     weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...keysOf(units)), square: squareRule,
@@ -75,7 +75,7 @@ export default node({
       if (!filled(start, ...measures)) return {};
       const { size, position, align } = start, text = start.text || (connected.includes("text") ? "" : specimen);
       const [x, y] = corner(typeset({ ...start, text }), align, position), length = hypot(x, y);
-      return length && (dx || dy) ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }), square } : {};
+      return length && (dx || dy) ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
     },
   },
   display(context) {
@@ -88,7 +88,7 @@ export default node({
     const sample = preview && layout && ink ? cut(layout, unit, ink) : null;
     const result = sample ? assemble(sample) : context.outputs.drawing, lines = sample ? silhouette(sample) : context.outputs.path;
     const box = layout && lines && holding(boxOf(lines), position);
-    const scaled = { ...sheet, ...fitted(config, box, sheet) }, at = view(scaled);
+    const scaled = { ...sheet, ...fitted(context, box, sheet) }, at = view(scaled);
     if (layout) {
       const [x, y] = corner(layout, align, position);
       pins.push({ place: [position[0] + x, position[1] + y], action: "resize", locked: !free("size") },

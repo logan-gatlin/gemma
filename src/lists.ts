@@ -60,7 +60,7 @@ export default (weaver: Weaver, written: (value: number) => string) => {
     }
     const clean = (x: string, kind: string, empty: string) => ((value: string) => loose ? `(${x} === null ? ${empty} : ${value})` : value)(kind === "number" ? x + " + 0" : x);
     const out = (place: string, kind: string) => !loose ? place : kind === "number" ? `(${place} === ${place} ? ${place} : null)` : `(${place} ?? null)`;
-    const read = whole((x, place, kind) => (cells.push([x, place, kind]), out(place, kind))), copy = whole((x, place, kind) => clean(x, kind, "null"));
+    const read = whole((x, place, kind) => (cells.push([x, place, kind]), out(place, kind))), copy = whole((x, _, kind) => clean(x, kind, "null"));
     const check = (test: (cell: Cell) => string) => (bare ? "" : `if (x === null || typeof x !== "object" || !plain.has(Object.getPrototypeOf(x))) return false;
       let n = 0; for (const name in x) n++; if (n !== ${fields.length}) return false;`) + `if (!(${[...tests, ...cells.map(test)].join(" && ")})) return false;`;
     const fits = check(([x, , kind]) => `(${loose ? `${x} === null || ` : ""}${kind === "number" ? `Number.isFinite(${x})` : `typeof ${x} === "${kind}"`})`);

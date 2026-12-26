@@ -1495,14 +1495,14 @@ impl PaintedPath {
     pub fn put_curves(&self, edition: u64, start: usize, curves: &mut Vec<PathCurve>) {
         if !self.is_put(edition) {
             let place = (start + curves.len()) as u32;
-            self.tiles.place.set((edition, place));
+            self.tiles.place.set((edition, [0, place]));
             curves.extend_from_slice(self.tiles.curves());
         }
     }
 
     pub fn append_to(&self, paints: &mut Vec<PathPaint>, tiles: &mut Vec<PathTile>) {
         let paint = paints.len() as u32;
-        let (_, curve_start) = self.tiles.place.get();
+        let (_, [_, curve_start]) = self.tiles.place.get();
         paints.push(self.paint);
         tiles.extend(self.tiles.tiles().iter().map(|tile| PathTile {
             paint,

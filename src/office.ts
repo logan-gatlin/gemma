@@ -2,9 +2,9 @@ import { dirname } from "node:path";
 
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 type Part = string | Uint8Array<ArrayBuffer>;
-interface Talk { readonly child: Child; poured: Promise<void>; left: number; words: string | null }
+interface Talk { readonly child: Child; poured: Promise<void>; left: number }
 
-const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 10, GULP = 1 << 20, LAST_WORDS = 4096;
+const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 30, GULP = 1 << 20, LAST_WORDS = 4096;
 const talks = new Map<number, Talk>();
 let port: MessagePort, bell: Int32Array<SharedArrayBuffer>;
 
@@ -47,12 +47,21 @@ const orders = {
     } catch (error) {
       return say(id, null, (error as Error).message);
     }
-    const talk: Talk = { child, poured: Promise.resolve(), left: FIRST, words: null }, last = lastWords(child.stderr), text = new TextDecoder();
+    const talk: Talk = { child, poured: Promise.resolve(), left: FIRST }, last = lastWords(child.stderr), text = new TextDecoder();
     talks.set(id, talk);
+    const over = (words?: string) => {
+      if (!talks.delete(id)) return;
+      clearInterval(beat);
+      say(id, null, words);
+    };
     const beat = setInterval(() => {
       if (talk.left--) return pour(talk, "\n");
-      talk.words = "it no longer answered";
-      child.kill("SIGKILL");
+      try {
+        process.kill(options.detached ? -child.pid : child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+      over("it no longer answered");
     }, BEAT);
     let rest = "";
     for await (const bytes of child.stdout) {
@@ -63,10 +72,7 @@ const orders = {
       if (news.length) say(id, news);
     }
     await child.exited;
-    clearInterval(beat);
-    talks.delete(id);
-    const words = await last;
-    say(id, null, talk.words ?? words);
+    over(await last);
   },
   tell(id: number, ...parts: readonly Part[]) {
     const talk = talks.get(id);

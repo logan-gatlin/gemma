@@ -4,11 +4,17 @@ use crate::wgpu_renderer::{edition, instance_bytes};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     AtlasTextureId, DrawOrder, LetterCut, LetterCuts, MonochromeSprite, PathCurve, PathPaint,
-    PathTile, PathTiles, PlacedLetters, PolychromeSprite, Pose, PrimitiveKind, Quad, Scene, Shadow,
-    Stencil, SubpixelSprite, Underline,
+    PathTile, PathTiles, PlacedLetters, PlacedStencil, PolychromeSprite, Pose, PrimitiveKind, Quad,
+    Scene, Shadow, Stencil, SubpixelSprite, Underline,
 };
 use smallvec::SmallVec;
-use std::{mem::size_of, num::NonZeroU64, ops::Range, rc::Rc};
+use std::{
+    cmp::Reverse,
+    mem::{self, size_of},
+    num::NonZeroU64,
+    ops::Range,
+    rc::Rc,
+};
 
 pub(crate) const POSING_SHADERS: &str = concat!(
     include_str!("shaders.wgsl"),
@@ -20,8 +26,9 @@ const SHADOWS: usize = PrimitiveKind::Shadow as usize;
 const QUADS: usize = PrimitiveKind::Quad as usize;
 const PAINTS: usize = PrimitiveKind::Path as usize;
 const LETTERS: usize = PrimitiveKind::MonochromeSprite as usize;
-pub(crate) const TILES: usize = 7;
-const CURVES: usize = 8;
+const COLUMNS: [usize; 4] = [SHADOWS, QUADS, PAINTS, LETTERS];
+pub const TILES: usize = 7;
+pub const CURVES: usize = 8;
 const NAMES: usize = 9;
 
 const STRIDES: [usize; 10] = [
@@ -48,7 +55,12 @@ const PASSES: [&str; 8] = [
     "pose_path_tiles",
 ];
 
+const RECORDS: usize = 0;
+const PATHS: usize = 1;
+
 const GROUP: u32 = 64;
+const LARGE: usize = 1 << 16;
+const COPIED: wgpu::BufferUsages = wgpu::BufferUsages::COPY_DST.union(wgpu::BufferUsages::COPY_SRC);
 
 pub(crate) fn poses(limits: &wgpu::Limits) -> bool {
     limits.max_storage_buffers_per_shader_stage >= 6
@@ -61,29 +73,114 @@ pub(crate) struct Batch {
     pub range: Range<u32>,
 }
 
+struct Holes {
+    list: Vec<Range<u32>>,
+    next: usize,
+}
+
+impl Holes {
+    fn around(mut used: Vec<Range<u32>>, end: u32) -> Self {
+        used.sort_unstable_by_key(|used| used.start);
+        used.push(end..end);
+        let mut start = 0;
+        let mut list = Vec::new();
+        for used in used {
+            if start < used.start {
+                list.push(start..used.start);
+            }
+            start = start.max(used.end);
+        }
+        list.sort_unstable_by_key(|hole| Reverse(hole.end - hole.start));
+        Self { list, next: 0 }
+    }
+
+    fn take(&mut self, count: u32) -> Option<u32> {
+        if count == 0 {
+            return Some(0);
+        }
+        loop {
+            let hole = self.list.get_mut(self.next)?;
+            if hole.end - hole.start >= count {
+                hole.start += count;
+                return Some(hole.start - count);
+            }
+            self.next += 1;
+        }
+    }
+
+    fn room(&self, count: usize) -> Option<u32> {
+        let mut holes = self.list.iter().skip(self.next);
+        let wide = holes.find(|hole| hole.len() >= count);
+        wide.map_or((count == 0).then_some(0), |hole| Some(hole.start))
+    }
+
+    fn total(&self) -> usize {
+        self.list.iter().map(Range::len).sum()
+    }
+}
+
 struct List {
-    buffer: wgpu::Buffer,
     stride: usize,
     capacity: usize,
-    len: usize,
+    most: usize,
+    holes: Holes,
+    full: bool,
     new: Vec<u8>,
+    spans: Vec<(usize, usize)>,
 }
 
 impl List {
-    fn add<T>(&mut self, records: &[T]) -> u32 {
-        let place = self.len as u32;
-        self.new
-            .extend_from_slice(unsafe { instance_bytes(records) });
-        self.len += records.len();
+    fn new(stride: usize, largest: u64) -> Self {
+        let most = largest as usize / stride;
+        let capacity = most.min(1024);
+        Self {
+            stride,
+            capacity,
+            most,
+            holes: Holes::around(Vec::new(), capacity as u32),
+            full: false,
+            new: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    fn grow(&mut self) -> bool {
+        let old = self.capacity;
+        self.capacity = (2 * old).min(self.most);
+        let new = old as u32..self.capacity as u32;
+        self.full &= new.is_empty();
+        self.holes.list.insert(self.holes.next, new);
+        old < self.capacity
+    }
+
+    fn room(&mut self, count: usize) -> Option<u32> {
+        let place = self.holes.room(count);
+        self.full |= place.is_none();
         place
     }
 
-    fn write(&mut self, queue: &wgpu::Queue) {
-        if !self.new.is_empty() {
-            let start = self.len * self.stride - self.new.len();
-            queue.write_buffer(&self.buffer, start as u64, &self.new);
-            self.new.clear();
+    fn put<T>(&mut self, place: u32, records: &[T]) {
+        if records.is_empty() {
+            return;
         }
+        let (start, end) = (place as usize * self.stride, self.new.len());
+        let follows = |&(last, from): &(usize, usize)| last + end - from == start;
+        if !self.spans.last().is_some_and(follows) {
+            self.spans.push((start, end));
+        }
+        self.new
+            .extend_from_slice(unsafe { instance_bytes(records) });
+    }
+
+    fn size(&self) -> u64 {
+        (self.capacity * self.stride) as u64
+    }
+
+    fn sent(&self) -> impl Iterator<Item = (usize, &[u8])> {
+        let ends = self.spans.iter().skip(1).map(|(_, end)| *end);
+        let ends = ends.chain([self.new.len()]);
+        let spans = self.spans.iter().zip(ends);
+        spans.map(|(&(start, from), end)| (start, &self.new[from..end]))
     }
 }
 
@@ -123,12 +220,6 @@ impl Runs {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Editions {
-    records: u64,
-    paths: u64,
-}
-
 struct Piece {
     order: DrawOrder,
     kind: PrimitiveKind,
@@ -145,9 +236,15 @@ impl Piece {
     }
 }
 
-pub(crate) struct Posing {
+pub struct Rooms {
     lists: [List; 10],
-    editions: Editions,
+    editions: [u64; 2],
+    tiles: Vec<PathTile>,
+}
+
+pub(crate) struct Posing {
+    rooms: Rooms,
+    buffers: [wgpu::Buffer; 10],
     frame: wgpu::Buffer,
     posed: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
@@ -156,7 +253,15 @@ pub(crate) struct Posing {
     runs: [Runs; 8],
 }
 
+struct Copy {
+    list: usize,
+    from: u64,
+    to: u64,
+    size: u64,
+}
+
 pub(crate) struct Posed {
+    copies: Vec<Copy>,
     pub batches: Vec<Batch>,
     pub counts: [u32; 8],
     runs: [Range<u64>; 8],
@@ -182,53 +287,28 @@ fn part(buffer: &wgpu::Buffer, range: Range<u64>) -> wgpu::BindingResource<'_> {
     })
 }
 
-fn of_paths(list: usize) -> bool {
-    [TILES, CURVES].contains(&list)
+fn group(list: usize) -> usize {
+    if [TILES, CURVES].contains(&list) {
+        PATHS
+    } else {
+        RECORDS
+    }
 }
 
-fn growth(scene: &Scene, editions: Editions) -> [usize; 10] {
-    let mut sums = [
-        scene.shadows.len(),
-        scene.quads.len(),
-        scene.paths.len(),
-        scene.underlines.len(),
-        scene.monochrome_sprites.len() + scene.subpixel_sprites.len(),
-        0,
-        scene.polychrome_sprites.len(),
-        0,
-        0,
-        0,
-    ];
-    let cut = |sums: &mut [usize; 10], path: &PathTiles| {
-        if path.place(editions.paths).is_none() {
-            let [tiles, curves] = path.counts();
-            sums[TILES] += tiles;
-            sums[CURVES] += curves;
-        }
-    };
-    for path in &scene.paths {
-        cut(&mut sums, &path.tiles);
-    }
-    for placed in &scene.stencils {
-        let stencil = &placed.stencil;
-        if stencil.cuts.get() != editions.paths {
-            let paths = stencil.paths.borrow();
-            for path in paths.iter().filter_map(|path| path.cut.as_ref()) {
-                cut(&mut sums, &path.tiles);
-            }
-        }
-        if stencil.place.get().0 != editions.records {
-            sums[SHADOWS] += stencil.shadows.len();
-            sums[QUADS] += stencil.quads.len();
-            sums[PAINTS] += stencil.paths.borrow().len();
-            sums[LETTERS] += stencil.letters.len();
-            sums[NAMES] += stencil.names.iter().map(Vec::len).sum::<usize>();
-        }
-    }
-    sums
+fn counts(stencil: &Stencil) -> [usize; 4] {
+    [
+        stencil.shadows.len(),
+        stencil.quads.len(),
+        stencil.paths.borrow().len(),
+        stencil.letters.len(),
+    ]
 }
 
-fn pieces(scene: &Scene) -> Vec<Piece> {
+fn named(stencil: &Stencil) -> usize {
+    stencil.names.iter().map(Vec::len).sum()
+}
+
+fn pieces(scene: &Scene, stencils: &[PlacedStencil]) -> Vec<Piece> {
     fn live<T>(
         pieces: &mut Vec<Piece>,
         kind: PrimitiveKind,
@@ -278,7 +358,7 @@ fn pieces(scene: &Scene) -> Vec<Piece> {
         &scene.polychrome_sprites,
         |part| (part.order, Some(part.tile.texture_id)),
     );
-    for (pose, placed) in (1..).zip(&scene.stencils) {
+    for (pose, placed) in (1..).zip(stencils) {
         let stencil = &placed.stencil;
         let letters = placed.letters.as_ref();
         let textures = letters.map_or(&[][..], |letters| &letters.textures);
@@ -319,6 +399,211 @@ fn pieces(scene: &Scene) -> Vec<Piece> {
     pieces
 }
 
+impl Rooms {
+    pub fn new(largest: u64) -> Self {
+        Self {
+            lists: STRIDES.map(|stride| List::new(stride, largest)),
+            editions: [edition(), edition()],
+            tiles: Vec::new(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.editions = [edition(), edition()];
+        for list in &mut self.lists {
+            list.holes = Holes::around(Vec::new(), list.capacity as u32);
+            list.full = false;
+        }
+        self.wrote();
+    }
+
+    pub fn sent(&self) -> impl Iterator<Item = (usize, usize, &[u8])> {
+        let lists = self.lists.iter().enumerate();
+        lists.flat_map(|(number, list)| list.sent().map(move |(at, new)| (number, at, new)))
+    }
+
+    pub fn wrote(&mut self) {
+        for list in &mut self.lists {
+            list.new.clear();
+            list.spans.clear();
+        }
+    }
+
+    fn sweep(&mut self, scene: &Scene, stencils: &[PlacedStencil], swept: usize) {
+        let old = mem::replace(&mut self.editions[swept], edition());
+        let new = self.editions[swept];
+        let mut used: [Vec<Range<u32>>; 10] = Default::default();
+        let mut keep = |list: usize, start: u32, count: usize| {
+            used[list].push(start..start + count as u32);
+        };
+        if swept == PATHS {
+            let mut stay = |path: &PathTiles| {
+                if let Some(places) = path.place(old) {
+                    let counts = path.counts();
+                    keep(TILES, places[0], counts[0]);
+                    keep(CURVES, places[1], counts[1]);
+                    path.place.set((new, places));
+                }
+            };
+            scene.paths.iter().for_each(|path| stay(&path.tiles));
+            for placed in stencils {
+                let paths = placed.stencil.paths.borrow();
+                let cuts = paths.iter().filter_map(|path| path.cut.as_ref());
+                cuts.for_each(|cut| stay(&cut.tiles));
+            }
+        } else {
+            for placed in stencils {
+                let stencil = &placed.stencil;
+                let (known, places) = stencil.place.get();
+                if known == old {
+                    let records = COLUMNS.into_iter().zip(places[0]);
+                    for ((list, start), count) in records.zip(counts(stencil)) {
+                        keep(list, start, count);
+                    }
+                    keep(NAMES, places[1][0], named(stencil));
+                    stencil.place.set((new, places));
+                }
+            }
+        }
+        for (kind, (list, used)) in self.lists.iter_mut().zip(used).enumerate() {
+            if group(kind) == swept {
+                list.holes = Holes::around(used, list.capacity as u32);
+                list.full = false;
+            }
+        }
+    }
+
+    fn take<const N: usize>(&mut self, wanted: [(usize, usize); N]) -> Option<[u32; N]> {
+        for (list, count) in wanted {
+            self.lists[list].room(count)?;
+        }
+        let mut places = [0; N];
+        for (place, (list, count)) in places.iter_mut().zip(wanted) {
+            *place = self.lists[list].holes.take(count as u32)?;
+        }
+        Some(places)
+    }
+
+    fn put_path(&mut self, path: &PathTiles) -> Option<Range<u32>> {
+        let edition = self.editions[PATHS];
+        let [tiles, curves] = path.counts();
+        if path.place(edition).is_none() {
+            let places = self.take([(TILES, tiles), (CURVES, curves)])?;
+            self.tiles.clear();
+            self.tiles.extend(path.tiles().iter().map(|tile| PathTile {
+                curve_start: places[1] + tile.curve_start,
+                ..*tile
+            }));
+            self.lists[TILES].put(places[0], &self.tiles);
+            self.lists[CURVES].put(places[1], path.curves());
+            path.place.set((edition, places));
+        }
+        let [first, _] = path.place(edition)?;
+        Some(first..first + tiles as u32)
+    }
+
+    fn put_stencil(&mut self, stencil: &Stencil) -> Option<()> {
+        let paths = stencil.paths.borrow();
+        if stencil.cuts.get() != self.editions[PATHS] {
+            let tiles = paths.iter().map(|path| match &path.cut {
+                Some(cut) => self.put_path(&cut.tiles),
+                None => Some(0..0),
+            });
+            let tiles = tiles.collect::<Option<_>>()?;
+            *stencil.tiles.borrow_mut() = tiles;
+            stencil.cuts.set(self.editions[PATHS]);
+        }
+        let (known, places) = stencil.place.get();
+        let known = known == self.editions[RECORDS];
+        if known && !stencil.recut.get() {
+            return Some(());
+        }
+        let paints: Vec<_> = paths.iter().map(|path| path.paint).collect();
+        if known {
+            self.lists[PAINTS].put(places[0][2], &paints);
+            stencil.recut.set(false);
+            return Some(());
+        }
+        let [shadows, quads, painted, letters] = counts(stencil);
+        let [shadows, quads, painted, letters, mut start] = self.take([
+            (SHADOWS, shadows),
+            (QUADS, quads),
+            (PAINTS, painted),
+            (LETTERS, letters),
+            (NAMES, named(stencil)),
+        ])?;
+        let records = [shadows, quads, painted, letters];
+        let lists = &mut self.lists;
+        lists[SHADOWS].put(shadows, &stencil.shadows);
+        lists[QUADS].put(quads, &stencil.quads);
+        lists[PAINTS].put(painted, &paints);
+        lists[LETTERS].put(letters, &stencil.letters);
+        let mut starts = [0; 4];
+        for (column, names) in stencil.names.iter().enumerate() {
+            let names: Vec<_> = names.iter().map(|name| records[column] + name).collect();
+            lists[NAMES].put(start, &names);
+            starts[column] = start;
+            start += names.len() as u32;
+        }
+        stencil.recut.set(false);
+        let places = [records, starts];
+        stencil.place.set((self.editions[RECORDS], places));
+        Some(())
+    }
+
+    fn put(&mut self, scene: &Scene, stencils: &[PlacedStencil]) -> Option<[u32; 7]> {
+        for placed in stencils {
+            self.put_stencil(&placed.stencil)?;
+        }
+        for path in &scene.paths {
+            self.put_path(&path.tiles)?;
+        }
+        const UNDERLINES: usize = PrimitiveKind::Underline as usize;
+        const PICTURES: usize = PrimitiveKind::PolychromeSprite as usize;
+        let lists = &mut self.lists;
+        let (letters, subpixel) = (&scene.monochrome_sprites, &scene.subpixel_sprites);
+        let paints: Vec<_> = scene.paths.iter().map(|path| path.paint).collect();
+        let shadows = lists[SHADOWS].room(scene.shadows.len())?;
+        let quads = lists[QUADS].room(scene.quads.len())?;
+        let painted = lists[PAINTS].room(paints.len())?;
+        let underlines = lists[UNDERLINES].room(scene.underlines.len())?;
+        let first = lists[LETTERS].room(letters.len() + subpixel.len())?;
+        let pictures = lists[PICTURES].room(scene.polychrome_sprites.len())?;
+        let second = first + letters.len() as u32;
+        lists[SHADOWS].put(shadows, &scene.shadows);
+        lists[QUADS].put(quads, &scene.quads);
+        lists[PAINTS].put(painted, &paints);
+        lists[UNDERLINES].put(underlines, &scene.underlines);
+        lists[LETTERS].put(first, letters);
+        lists[LETTERS].put(second, subpixel);
+        lists[PICTURES].put(pictures, &scene.polychrome_sprites);
+        Some([shadows, quads, painted, underlines, first, second, pictures])
+    }
+
+    pub fn make_room(&mut self, scene: &Scene, stencils: &[PlacedStencil]) -> Result<[u32; 7]> {
+        let (mut swept, mut packed) = ([false; 2], false);
+        loop {
+            if let Some(live) = self.put(scene, stencils) {
+                return Ok(live);
+            }
+            let full = self.lists.iter().position(|list| list.full);
+            let full = full.context("no list is full")?;
+            let first = !mem::replace(&mut swept[group(full)], true);
+            if first {
+                self.sweep(scene, stencils, group(full));
+            }
+            let list = &mut self.lists[full];
+            let roomy = first && list.holes.total() > list.capacity / 4;
+            if !roomy && !list.grow() && !first {
+                let most = list.capacity;
+                ensure!(!packed, "scene too large for {most} records");
+                packed = true;
+                self.clear();
+            }
+        }
+    }
+}
+
 impl Posing {
     pub fn new(device: &wgpu::Device) -> Self {
         let entry = |binding| wgpu::BindGroupLayoutEntry {
@@ -356,146 +641,31 @@ impl Posing {
                 cache: None,
             })
         });
-        let lists = STRIDES.map(|stride| {
-            let capacity = 1024;
-            let size = (capacity * stride) as u64;
-            List {
-                buffer: storage(device, size, wgpu::BufferUsages::COPY_DST),
-                stride,
-                capacity,
-                len: 0,
-                new: Vec::new(),
-            }
-        });
+        let limits = device.limits();
+        let largest = limits.max_storage_buffer_binding_size;
+        let rooms = Rooms::new(largest.min(limits.max_buffer_size));
+        let buffers = (rooms.lists.each_ref()).map(|list| storage(device, list.size(), COPIED));
         Self {
-            lists,
-            editions: Editions {
-                records: edition(),
-                paths: edition(),
-            },
-            frame: storage(device, 1 << 20, wgpu::BufferUsages::COPY_DST),
+            rooms,
+            buffers,
+            frame: storage(device, 1 << 20, COPIED),
             posed: storage(device, 1 << 22, wgpu::BufferUsages::empty()),
             layout,
             passes,
-            limits: device.limits(),
+            limits,
             runs: Default::default(),
         }
     }
 
-    fn make_room(&mut self, device: &wgpu::Device, scene: &Scene) -> Result<()> {
-        let new = growth(scene, self.editions);
-        let mut full = [false; 2];
-        for (kind, (list, new)) in self.lists.iter().zip(new).enumerate() {
-            full[usize::from(of_paths(kind))] |= list.len + new > list.capacity;
-        }
-        if full == [false; 2] {
-            return Ok(());
-        }
-        if full[0] {
-            self.editions.records = edition();
-        }
-        if full[1] {
-            self.editions.paths = edition();
-        }
-        let largest = self.limits.max_storage_buffer_binding_size;
-        let largest = largest.min(self.limits.max_buffer_size) as usize;
-        let all = self.lists.iter_mut().zip(growth(scene, self.editions));
-        for (kind, (list, needed)) in all.enumerate() {
-            if !full[usize::from(of_paths(kind))] {
-                continue;
-            }
-            list.len = 0;
-            let most = largest / list.stride;
-            ensure!(
-                needed <= most,
-                "scene too large: {needed} records of {} bytes",
-                list.stride
-            );
-            let wanted = (2 * needed).min(most);
-            if wanted > list.capacity {
-                list.capacity = wanted;
-                let size = (wanted * list.stride) as u64;
-                list.buffer = storage(device, size, wgpu::BufferUsages::COPY_DST);
-            }
-        }
-        Ok(())
-    }
-
-    fn write(&mut self, queue: &wgpu::Queue, scene: &Scene) -> [u32; 7] {
-        let (editions, lists) = (self.editions, &mut self.lists);
-        let starts = [TILES, CURVES].map(|list| lists[list].len as u32);
-        let (mut tiles, mut curves) = (Vec::new(), Vec::new());
-        for placed in &scene.stencils {
-            let stencil = &placed.stencil;
-            let paths = stencil.paths.borrow();
-            if stencil.cuts.replace(editions.paths) != editions.paths {
-                let placed = paths.iter().map(|path| {
-                    let path = &path.cut.as_ref()?.tiles;
-                    path.put(editions.paths, starts, &mut tiles, &mut curves);
-                    let first = path.place(editions.paths)?;
-                    Some(first..first + path.counts()[0] as u32)
-                });
-                *stencil.tiles.borrow_mut() = placed.map(Option::unwrap_or_default).collect();
-            }
-            let (known, place) = stencil.place.get();
-            let known = known == editions.records;
-            if !stencil.recut.take() && known {
-                continue;
-            }
-            let paints: Vec<_> = paths.iter().map(|path| path.paint).collect();
-            if known {
-                let start = place[2] as usize * STRIDES[PAINTS];
-                let paints = unsafe { instance_bytes(&paints) };
-                queue.write_buffer(&lists[PAINTS].buffer, start as u64, paints);
-                continue;
-            }
-            let records = [
-                lists[SHADOWS].add(&stencil.shadows),
-                lists[QUADS].add(&stencil.quads),
-                lists[PAINTS].add(&paints),
-                lists[LETTERS].add(&stencil.letters),
-            ];
-            let mut names = (0..4).map(|column| {
-                let names = stencil.names[column].iter();
-                let names: Vec<_> = names.map(|name| records[column] + name).collect();
-                lists[NAMES].add(&names)
-            });
-            let mut place = [(); 4].map(|()| names.next().unwrap_or_default());
-            place[2] = records[2];
-            stencil.place.set((editions.records, place));
-        }
-        for path in &scene.paths {
-            (path.tiles).put(editions.paths, starts, &mut tiles, &mut curves);
-        }
-        lists[TILES].add(&tiles);
-        lists[CURVES].add(&curves);
-        let kept = lists.each_ref().map(|list| list.len);
-        let paints: Vec<_> = scene.paths.iter().map(|path| path.paint).collect();
-        let live = [
-            lists[SHADOWS].add(&scene.shadows),
-            lists[QUADS].add(&scene.quads),
-            lists[PAINTS].add(&paints),
-            lists[PrimitiveKind::Underline as usize].add(&scene.underlines),
-            lists[LETTERS].add(&scene.monochrome_sprites),
-            lists[LETTERS].add(&scene.subpixel_sprites),
-            lists[PrimitiveKind::PolychromeSprite as usize].add(&scene.polychrome_sprites),
-        ];
-        for (list, kept) in lists.iter_mut().zip(kept) {
-            list.write(queue);
-            list.len = kept;
-        }
-        live
-    }
-
-    fn line_up(&mut self, scene: &Scene, live: [u32; 7]) -> Vec<Batch> {
-        let edition = self.editions.paths;
+    fn line_up(&mut self, scene: &Scene, stencils: &[PlacedStencil], live: [u32; 7]) -> Vec<Batch> {
+        let edition = self.rooms.editions[PATHS];
         let runs = &mut self.runs;
         for runs in runs.iter_mut() {
             runs.list.clear();
             runs.count = 0;
         }
         let mut batches = Vec::<Batch>::new();
-        for piece in pieces(scene) {
+        for piece in pieces(scene, stencils) {
             let kind = piece.kind as usize;
             let drawn = if kind == PAINTS { TILES } else { kind };
             let start = runs[drawn].count;
@@ -507,22 +677,24 @@ impl Posing {
                 runs[TILES].add(tiles, 0, number);
             };
             if let Some(placed) = piece.pose.checked_sub(1) {
-                let placed = &scene.stencils[placed as usize];
-                let stencil = &placed.stencil;
+                let stencil = &stencils[placed as usize].stencil;
                 let column = if kind < 3 { kind } else { 3 };
-                let first = stencil.place.get().1[column];
+                let [records, starts] = stencil.place.get().1;
                 let names = &stencil.names[column][parts];
                 if kind == PAINTS {
                     let tiles = stencil.tiles.borrow();
                     for name in names {
-                        path(first + name, tiles[Stencil::record(*name)].clone());
+                        path(
+                            records[column] + name,
+                            tiles[Stencil::record(*name)].clone(),
+                        );
                     }
                 } else {
-                    runs[kind].add(from(first), 1 + piece.only, piece.pose);
+                    runs[kind].add(from(starts[column]), 1 + piece.only, piece.pose);
                 }
             } else if kind == PAINTS {
                 for (paint, painted) in from(live[kind]).zip(&scene.paths[parts]) {
-                    let first = painted.tiles.place(edition).unwrap_or_default();
+                    let [first, _] = painted.tiles.place(edition).unwrap_or_default();
                     path(paint, first..first + painted.tiles.counts()[0] as u32);
                 }
             } else {
@@ -543,20 +715,44 @@ impl Posing {
         batches
     }
 
+    pub fn clear(&mut self) {
+        self.rooms.clear();
+    }
+
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &Scene,
     ) -> Result<Posed> {
-        self.make_room(device, scene)?;
-        let live = self.write(queue, scene);
-        let batches = self.line_up(scene, live);
+        let all = scene.stencils.len();
+        let mut count = all;
+        loop {
+            match self.fill(device, queue, scene, &scene.stencils[..count]) {
+                Err(error) if count > 0 => {
+                    count /= 2;
+                    log::error!("{error:#}, so {count} of {all} stencils are drawn");
+                    self.clear();
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn fill(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &Scene,
+        stencils: &[PlacedStencil],
+    ) -> Result<Posed> {
+        let live = self.rooms.make_room(scene, stencils)?;
+        let batches = self.line_up(scene, stencils, live);
 
         let mut poses = vec![Pose::default()];
         let mut letters = vec![LetterCut::BLANK];
         let mut tables = SmallVec::<[(*const LetterCuts, u32); 4]>::new();
-        for placed in &scene.stencils {
+        for placed in stencils {
             let mut pose = placed.pose;
             if let Some(PlacedLetters { cuts, .. }) = &placed.letters {
                 let known = tables.iter().find(|(table, _)| *table == Rc::as_ptr(cuts));
@@ -582,34 +778,6 @@ impl Posing {
         };
         let counts = self.runs.each_ref().map(|runs| runs.count);
         let mut end = 0;
-        let run_ranges = (self.runs.each_ref())
-            .map(|runs| arrange(&mut end, runs.list.len() * size_of::<Run>()));
-        let pose_range = arrange(&mut end, size_of::<Pose>() * poses.len());
-        let letter_range = arrange(&mut end, size_of::<LetterCut>() * letters.len());
-        if end > self.frame.size() {
-            ensure!(
-                end <= self.limits.max_buffer_size,
-                "scene too large: {end} bytes of runs"
-            );
-            let size = (2 * end).min(self.limits.max_buffer_size);
-            self.frame = storage(device, size, wgpu::BufferUsages::COPY_DST);
-        }
-        let end = end.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
-        let mut data = NonZeroU64::new(end)
-            .and_then(|end| queue.write_buffer_with(&self.frame, 0, end))
-            .context("could not write the runs of a frame")?;
-        let mut put = |range: &Range<u64>, bytes: &[u8]| {
-            let range = range.start as usize..range.end as usize;
-            data.slice(range).copy_from_slice(bytes);
-        };
-        for (range, runs) in run_ranges.iter().zip(&self.runs) {
-            put(range, unsafe { instance_bytes(&runs.list) });
-        }
-        put(&pose_range, unsafe { instance_bytes(&poses) });
-        put(&letter_range, unsafe { instance_bytes(&letters) });
-        drop(data);
-
-        let mut end = 0;
         let mut strides = STRIDES.into_iter();
         let instances = counts.map(|count| {
             let stride = strides.next().unwrap_or_default();
@@ -629,7 +797,62 @@ impl Posing {
             let size = (2 * end).min(self.limits.max_buffer_size);
             self.posed = storage(device, size, wgpu::BufferUsages::empty());
         }
+
+        let mut end = 0;
+        let run_ranges = (self.runs.each_ref())
+            .map(|runs| arrange(&mut end, runs.list.len() * size_of::<Run>()));
+        let pose_range = arrange(&mut end, size_of::<Pose>() * poses.len());
+        let letter_range = arrange(&mut end, size_of::<LetterCut>() * letters.len());
+        let most = self.limits.max_buffer_size;
+        ensure!(end <= most, "scene too large: {end} bytes of runs");
+        let (mut copies, mut small) = (Vec::new(), Vec::new());
+        for (buffer, list) in self.buffers.iter_mut().zip(&self.rooms.lists) {
+            if buffer.size() < list.size() {
+                let grown = storage(device, list.size(), COPIED);
+                let mut encoder = device.create_command_encoder(&Default::default());
+                encoder.copy_buffer_to_buffer(buffer, 0, &grown, 0, buffer.size());
+                queue.submit([encoder.finish()]);
+                *buffer = grown;
+            }
+        }
+        for (list, to, bytes) in self.rooms.sent() {
+            let (from, to, size) = (end, to as u64, bytes.len() as u64);
+            if bytes.len() >= LARGE || end + size > most {
+                queue.write_buffer(&self.buffers[list], to, bytes);
+                continue;
+            }
+            end += size;
+            small.push((from..end, bytes));
+            copies.push(Copy {
+                list,
+                from,
+                to,
+                size,
+            });
+        }
+        if end > self.frame.size() {
+            self.frame = storage(device, (2 * end).min(most), COPIED);
+        }
+        let end = end.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        let mut data = NonZeroU64::new(end)
+            .and_then(|end| queue.write_buffer_with(&self.frame, 0, end))
+            .context("could not write the runs of a frame")?;
+        let mut put = |range: &Range<u64>, bytes: &[u8]| {
+            let range = range.start as usize..range.end as usize;
+            data.slice(range).copy_from_slice(bytes);
+        };
+        for (range, runs) in run_ranges.iter().zip(&self.runs) {
+            put(range, unsafe { instance_bytes(&runs.list) });
+        }
+        put(&pose_range, unsafe { instance_bytes(&poses) });
+        put(&letter_range, unsafe { instance_bytes(&letters) });
+        for (range, bytes) in small {
+            put(&range, bytes);
+        }
+        drop(data);
+        self.rooms.wrote();
         Ok(Posed {
+            copies,
             batches,
             counts,
             runs: run_ranges,
@@ -640,6 +863,10 @@ impl Posing {
     }
 
     pub fn pose(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, posed: &Posed) {
+        for copy in &posed.copies {
+            let list = &self.buffers[copy.list];
+            encoder.copy_buffer_to_buffer(&self.frame, copy.from, list, copy.to, copy.size);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("posing"),
             timestamp_writes: None,
@@ -660,10 +887,10 @@ impl Posing {
                 entries: &[
                     entry(0, part(&self.frame, posed.runs[kind].clone())),
                     entry(1, part(&self.frame, posed.poses.clone())),
-                    entry(2, self.lists[list].buffer.as_entire_binding()),
+                    entry(2, self.buffers[list].as_entire_binding()),
                     entry(3, self.instances(posed, kind)),
                     entry(4, part(&self.frame, posed.letters.clone())),
-                    entry(5, self.lists[NAMES].buffer.as_entire_binding()),
+                    entry(5, self.buffers[NAMES].as_entire_binding()),
                 ],
             });
             pass.set_pipeline(&self.passes[kind]);
@@ -677,6 +904,6 @@ impl Posing {
     }
 
     pub fn curves(&self) -> wgpu::BindingResource<'_> {
-        self.lists[CURVES].buffer.as_entire_binding()
+        self.buffers[CURVES].as_entire_binding()
     }
 }

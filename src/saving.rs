@@ -8,9 +8,9 @@ use exr::{
     prelude::f16,
 };
 use gemma::{Interrupt, Picture, project, sound::Sample};
-use gemma_shared::system;
+use gemma_shared::{Wary, calm, lean_on, stir, system};
 use image::{
-    ExtendedColorType, ImageEncoder as _, ImageError,
+    ExtendedColorType, ImageEncoder as _,
     codecs::{
         jpeg::JpegEncoder,
         png::{CompressionType, FilterType, PngEncoder},
@@ -19,14 +19,14 @@ use image::{
 use serde::{Deserialize, Serialize};
 use std::{
     error::Error,
-    fs::File,
-    io::{self, BufWriter, Read as _, Seek as _, SeekFrom, Write as _},
+    fs::{self, File},
+    io::{self, BufWriter, Cursor, Read as _, Seek as _, SeekFrom, Write as _},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
     time::Duration,
 };
-use tempfile::{NamedTempFile, PathPersistError, TempPath};
+use tempfile::{PathPersistError, TempPath};
 
 pub type Failure = Box<dyn Error>;
 
@@ -36,6 +36,12 @@ const SAMPLE: usize = size_of::<Sample>();
 const SPARE: u64 = 16;
 const LATE: usize = 2;
 const FINE: u8 = 95;
+const GULP: u64 = 1 << 22;
+const REEL: &str = ".gemma-film.mp4";
+const TONE: &str = ".gemma-sound.wav";
+pub const PAGE: &str = ".gemma-text";
+const HEAD: usize = 44;
+const RATE: usize = 24;
 
 pub fn folder(file: &Path) -> Result<&Path, Failure> {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
@@ -66,45 +72,47 @@ impl Taken {
 }
 
 pub fn develop(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf> {
-    let mut file = blank(path.parent().unwrap_or(path))?;
-    let mut paper = BufWriter::new(&mut file);
+    let mut paper = vec![];
     let Picture {
         width,
         height,
         pixels,
     } = picture;
     let ending = path.extension().unwrap_or_default();
-    let made = if ending.eq_ignore_ascii_case("jpg") {
-        let mut pixels = pixels.clone();
-        darken(&mut pixels);
-        let colors = pixels.as_chunks::<4>().0.iter();
-        let colors: Vec<_> = colors.flat_map(|&[r, g, b, _]| [r, g, b]).collect();
-        JpegEncoder::new_with_quality(&mut paper, FINE).write_image(
-            &colors,
-            *width,
-            *height,
-            ExtendedColorType::Rgb8,
-        )
-    } else {
-        let (small, best) = (CompressionType::Default, FilterType::Adaptive);
-        PngEncoder::new_with_quality(&mut paper, small, best).write_image(
-            pixels,
-            *width,
-            *height,
-            ExtendedColorType::Rgba8,
-        )
-    };
-    made.map_err(|error| match error {
-        ImageError::IoError(error) => plain(error),
-        error => io::Error::other(error),
-    })?;
-    paper.flush().map_err(plain)?;
-    drop(paper);
+    let made = calm(|| {
+        if ending.eq_ignore_ascii_case("jpg") {
+            let mut pixels = pixels.clone();
+            darken(&mut pixels);
+            let colors = pixels.as_chunks::<4>().0.iter();
+            let colors: Vec<_> = colors.flat_map(|&[r, g, b, _]| [r, g, b]).collect();
+            JpegEncoder::new_with_quality(&mut paper, FINE).write_image(
+                &colors,
+                *width,
+                *height,
+                ExtendedColorType::Rgb8,
+            )
+        } else {
+            let (small, best) = (CompressionType::Default, FilterType::Adaptive);
+            PngEncoder::new_with_quality(&mut paper, small, best).write_image(
+                pixels,
+                *width,
+                *height,
+                ExtendedColorType::Rgba8,
+            )
+        }
+    });
+    made.map_err(io::Error::other)?;
+    print(&paper, path, taken)
+}
+
+fn print(paper: &[u8], path: &Path, taken: Taken) -> io::Result<PathBuf> {
+    let mut file = blank(path.parent().unwrap_or(path))?;
+    Wary(&mut file).write_all(paper).map_err(plain)?;
     Ok(put(file.into_temp_path(), path, taken)?)
 }
 
 pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf> {
-    let mut file = blank(path.parent().unwrap_or(path))?;
+    let mut paper = Cursor::new(vec![]);
     let size = (picture.width as usize, picture.height as usize);
     let pixels = picture.pixels.as_chunks::<8>().0;
     let channels = SpecificChannels::rgba(|at: Vec2<usize>| {
@@ -113,14 +121,9 @@ pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf>
         let light = [red, green, blue].map(|light| f16::from_f32(light * alpha));
         (light[0], light[1], light[2], f16::from_f32(alpha))
     });
-    exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels)
-        .write()
-        .to_buffered(BufWriter::new(&mut file))
-        .map_err(|error| match error {
-            exr::error::Error::Io(error) => plain(error),
-            error => io::Error::other(error),
-        })?;
-    Ok(put(file.into_temp_path(), path, taken)?)
+    let image = exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels);
+    calm(|| image.write().to_buffered(&mut paper)).map_err(io::Error::other)?;
+    print(paper.get_ref(), path, taken)
 }
 
 pub fn put(made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
@@ -129,13 +132,67 @@ pub fn put(made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPer
         done => return done,
     };
     let near = blank(path.parent().unwrap_or(path)).and_then(|mut near| {
-        io::copy(&mut File::open(&far)?, near.as_file_mut()).map_err(plain)?;
+        let far = File::open(&far)?;
+        while io::copy(&mut (&far).take(GULP), &mut near).map_err(plain)? > 0 {
+            near.as_file().sync_data().map_err(plain)?;
+            stir();
+        }
         Ok(near)
     });
-    match near {
-        Ok(near) => lay(near.into_temp_path(), path, taken),
-        Err(error) => Err(PathPersistError { error, path: far }),
+    near.and_then(|near| Ok(lay(near.into_temp_path(), path, taken)?))
+        .map_err(|error| PathPersistError { error, path: far })
+}
+
+fn place(made: PathBuf, path: &Path, taken: Taken) -> io::Result<PathBuf> {
+    put(TempPath::try_from_path(made)?, path, taken).map_err(|failure| {
+        let _ = failure.path.keep();
+        failure.error
+    })
+}
+
+pub fn lodge(made: TempPath, path: &Path) -> Result<PathBuf, PathPersistError> {
+    let mut failure = match put(made, path, Taken::Next) {
+        Err(failure) => failure,
+        kept => return kept,
+    };
+    let projects = editor::projects().inspect(|folder| _ = fs::create_dir_all(folder));
+    let beside = failure.path.ancestors().nth(2).map(Path::to_owned);
+    let name = path.file_name().unwrap_or_default();
+    for folder in projects.into_iter().chain(beside) {
+        match put(failure.path, &folder.join(name), Taken::Next) {
+            Err(again) => failure = again,
+            kept => return kept,
+        }
     }
+    Err(failure)
+}
+
+pub fn told(kept: &Path, path: &Path) -> String {
+    let name = kept.file_name().unwrap_or_default().display();
+    let folder = kept.parent().filter(|_| kept.parent() != path.parent());
+    let place = folder.map_or_else(String::new, |folder| {
+        if editor::projects().is_some_and(|projects| projects == folder) {
+            " in your projects folder".into()
+        } else {
+            format!(" in {}", folder.display())
+        }
+    });
+    format!("saved as {name}{place}.")
+}
+
+pub fn real(file: &Path) -> bool {
+    fs::symlink_metadata(file).is_ok_and(|data| data.is_file() && data.len() > 0)
+}
+
+pub fn mend(stage: &Path) -> io::Result<Option<PathBuf>> {
+    let [film, tone, page] = [REEL, TONE, PAGE].map(|name| stage.join(name));
+    if real(&film) {
+        return cut(&film).map(|()| Some(film));
+    }
+    if real(&tone) && Wave::mend(&tone)? {
+        return Ok(Some(tone));
+    }
+    Ok(real(&page).then_some(page))
 }
 
 fn lay(mut made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
@@ -151,10 +208,9 @@ fn lay(mut made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPer
     loop {
         let place = numbered(path, number);
         let kept = match made.persist_noclobber(&place) {
-            Err(failure)
-                if failure.error.kind() != io::ErrorKind::AlreadyExists && !place.exists() =>
-            {
-                failure.path.persist(&place)
+            Err(failure) if File::create_new(&place).is_ok() => {
+                let kept = failure.path.persist(&place);
+                kept.inspect_err(|_| _ = fs::remove_file(&place))
             }
             kept => kept,
         };
@@ -275,7 +331,7 @@ fn parts(film: &mut File, mut from: u64, end: u64) -> io::Result<Vec<Part>> {
     Ok(found)
 }
 
-fn cut(film: &Path) -> io::Result<bool> {
+fn cut(film: &Path) -> io::Result<()> {
     let mut film = File::options().read(true).write(true).open(film)?;
     let length = film.metadata()?.len();
     let (mut index, mut pictures, mut end) = (false, false, 0);
@@ -287,10 +343,10 @@ fn cut(film: &Path) -> io::Result<bool> {
             end = part.to;
         }
     }
-    if end > 0 {
-        film.set_len(end)?;
+    if end == 0 {
+        return Err(io::Error::other("This film has no picture."));
     }
-    Ok(end > 0)
+    film.set_len(end)
 }
 
 fn within(film: &mut File, part: &Part, path: &[&[u8; 4]]) -> io::Result<Option<Part>> {
@@ -494,7 +550,7 @@ impl Recorder {
     }
 
     fn reel(&self) -> PathBuf {
-        self.folder.join("film.mp4")
+        self.folder.join(REEL)
     }
 
     fn roll(&mut self, taken: (u32, u32)) -> Result<Maker, Failure> {
@@ -635,7 +691,7 @@ impl Recorder {
                 camera.feed(&block(2, at, self.film.rate, sound.len()))?;
                 camera.feed(sound)?;
             }
-            None => self.early.write_all(sound)?,
+            None => Wary(&mut self.early).write_all(sound)?,
         }
         self.heard += sound.len() / SAMPLE;
         Ok(())
@@ -661,39 +717,76 @@ impl Recorder {
     pub fn develop(&mut self, file: &Path, taken: Taken) -> Result<(PathBuf, bool), Failure> {
         self.linger()?;
         self.wrap()?;
-        let film = TempPath::try_from_path(self.reel())?;
-        let kept = put(film, file, taken).map_err(|failure| {
-            let _ = failure.path.keep();
-            failure.error
-        })?;
-        Ok((kept, !self.silent))
+        Ok((place(self.reel(), file, taken)?, !self.silent))
+    }
+
+    pub fn close(&mut self) {
+        if !self.whole {
+            let _ = self.linger();
+            let _ = self.wrap();
+        }
     }
 
     pub fn rescue(mut self, file: &Path) -> Option<String> {
         let part = if self.whole { "" } else { " up to there" };
+        self.close();
         if !self.whole {
-            let _ = self.linger();
-            if self.wrap().is_err() && !cut(&self.reel()).ok()? {
-                return None;
-            }
+            cut(&self.reel()).ok()?;
         }
         let film = TempPath::try_from_path(self.reel()).ok()?;
-        let film = put(film, file, Taken::Next).ok()?;
-        let name = film.file_name()?.to_string_lossy();
-        Some(format!("The film{part} is saved as {name}."))
+        let kept = lodge(film, file).ok()?;
+        Some(format!("The film{part} is {}", told(&kept, file)))
     }
 }
 
 pub struct Wave {
-    paper: BufWriter<NamedTempFile>,
+    paper: BufWriter<Wary<File>>,
+    path: PathBuf,
+    rate: u32,
     size: u64,
 }
 
 impl Wave {
-    pub fn new(folder: &Path) -> io::Result<Self> {
-        let mut paper = BufWriter::new(blank(folder)?);
-        paper.write_all(&[0; 44])?;
-        Ok(Self { paper, size: 0 })
+    pub fn new(folder: &Path, rate: u32) -> io::Result<Self> {
+        let path = folder.join(TONE);
+        let mut paper = BufWriter::new(Wary(File::create(&path)?));
+        paper.write_all(&Self::head(rate, 0))?;
+        Ok(Self {
+            paper,
+            path,
+            rate,
+            size: 0,
+        })
+    }
+
+    fn head(rate: u32, size: u64) -> [u8; HEAD] {
+        let long = |size: u64| u32::try_from(size).unwrap_or(u32::MAX).to_le_bytes();
+        let mut head = [0; HEAD];
+        for (at, part) in [
+            (0, &b"RIFF"[..]),
+            (4, &long(size + size % 2 + 36)),
+            (8, b"WAVEfmt \x10\0\0\0\x01\0\x02\0"),
+            (RATE, &rate.to_le_bytes()),
+            (28, &(6 * rate).to_le_bytes()),
+            (32, b"\x06\0\x18\0data"),
+            (40, &long(size)),
+        ] {
+            head[at..at + part.len()].copy_from_slice(part);
+        }
+        head
+    }
+
+    fn mend(raw: &Path) -> io::Result<bool> {
+        let mut raw = File::options().read(true).write(true).open(raw)?;
+        let size = raw.metadata()?.len().saturating_sub(HEAD as u64) / 6 * 6;
+        if size == 0 {
+            return Ok(false);
+        }
+        let rate = u32::from_le_bytes(read(&mut raw, RATE as u64)?);
+        raw.set_len(HEAD as u64 + size)?;
+        raw.rewind()?;
+        raw.write_all(&Self::head(rate, size))?;
+        Ok(true)
     }
 
     pub fn write(&mut self, sound: &[Sample]) -> io::Result<()> {
@@ -705,30 +798,15 @@ impl Wave {
         Ok(())
     }
 
-    pub fn finish(mut self, rate: u32, file: &Path, taken: Taken) -> io::Result<PathBuf> {
+    pub fn finish(mut self, file: &Path, taken: Taken) -> io::Result<PathBuf> {
         if self.size % 2 == 1 {
             self.paper.write_all(&[0])?;
         }
-        let long = |size: u64| u32::try_from(size).unwrap_or(u32::MAX).to_le_bytes();
-        let mut head = [0; 44];
-        for (at, part) in [
-            (0, &b"RIFF"[..]),
-            (4, &long(self.size + self.size % 2 + 36)),
-            (8, b"WAVEfmt \x10\0\0\0\x01\0\x02\0"),
-            (24, &rate.to_le_bytes()),
-            (28, &(6 * rate).to_le_bytes()),
-            (32, b"\x06\0\x18\0data"),
-            (40, &long(self.size)),
-        ] {
-            head[at..at + part.len()].copy_from_slice(part);
-        }
         self.paper.rewind()?;
-        self.paper.write_all(&head)?;
-        let paper = self
-            .paper
-            .into_inner()
-            .map_err(|error| error.into_error())?;
-        Ok(put(paper.into_temp_path(), file, taken)?)
+        self.paper.write_all(&Self::head(self.rate, self.size))?;
+        self.paper.flush()?;
+        drop(self.paper);
+        place(self.path, file, taken)
     }
 }
 
@@ -747,6 +825,7 @@ impl Maker {
             io::ErrorKind::NotFound => "Gemma needs FFmpeg for this. Please install it.".into(),
             _ => format!("FFmpeg does not start: {}", editor::plain(error)),
         })?;
+        lean_on(child.id());
         Ok(Self {
             stop: stop.clone(),
             child,
@@ -756,12 +835,16 @@ impl Maker {
 
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), Failure> {
         let pipe = self.child.stdin.as_mut();
-        let fed = pipe.is_some_and(|pipe| pipe.write_all(bytes).is_ok());
+        let fed = pipe.is_some_and(|pipe| Wary(pipe).write_all(bytes).is_ok());
         if fed { Ok(()) } else { Err(self.trouble()) }
     }
 
     pub fn finish(mut self) -> Result<(), Failure> {
         drop(self.child.stdin.take());
+        self.ends()
+    }
+
+    fn ends(&mut self) -> Result<(), Failure> {
         loop {
             if self.stop.ended() {
                 return Err("Stopped".into());
@@ -794,6 +877,7 @@ impl Drop for Maker {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        lean_on(0);
     }
 }
 

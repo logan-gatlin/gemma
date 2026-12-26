@@ -1,5 +1,5 @@
 import type { Kind, Literal, Shape, Table } from "../libraries/core/index.ts";
-import type { Buffers, Columnar, Def, Layout, List, Loose, Packed, Results, Shared, Step, Way } from "./types.ts";
+import type { Buffers, Columnar, Layout, List, Loose, Packed, Results, Shared, Step, Way } from "./types.ts";
 
 interface Above { readonly value: object; readonly above: Above | null }
 
@@ -525,7 +525,7 @@ export default (api: Shared) => {
     return value;
   }
 
-  function checkedOutputs(def: Def, outputs: Table<Kind>, value: unknown, loose?: Loose): Results {
+  function checkedOutputs(outputs: Table<Kind>, value: unknown, loose?: Loose): Results {
     if (value === null) return emptyOutputs(outputs);
     if (value === undefined)
       fail("outputs", "execute returned undefined. Did you forget to return a value?");

@@ -1,5 +1,5 @@
 import type { Kind, Role, Sound, Table, Trace } from "../libraries/core/index.ts";
-import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Passing, Plan, Regard, Results, Sample, Shared, Source, Step, Timeout, Trouble, Values, Wire } from "./types.ts";
+import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Passing, Plan, Regard, Results, Sample, Shared, Source, Step, Timeout, Values, Wire } from "./types.ts";
 
 interface Contexts { new (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft): object }
 interface Runner { readonly def: Instance; readonly Context: Contexts; readonly stands?: Step["stands"] }
@@ -8,7 +8,7 @@ interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; reado
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
-    core: { mustMatch }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
+    core: { mustMatch }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
     sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
@@ -55,7 +55,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         now = 0;
       } catch (error) {
         now = 0;
-        if ((error as Trouble)?.code !== "ERR_SCRIPT_EXECUTION_TIMEOUT") throw error;
+        if (!tookTooLong(error)) throw error;
         if (i !== last) [seen, last] = [new Set(), i];
         overtime(error, seen);
       }
@@ -367,7 +367,7 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function endRun(def: Def, outputs: Table<Kind>, value: unknown, loose: Draft["loose"]) {
     if (!lists.settle(def)) spoiled();
-    return checkedOutputs(def, outputs, value, loose);
+    return checkedOutputs(outputs, value, loose);
   }
 
   function localValues(raw: Results, locals: Config, wired: ReadonlySet<string>) {
@@ -491,7 +491,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   function excuse(draft: { passing?: Passing }, error: unknown, clock: Clock | null | undefined, ticks = 0) {
-    const { passing: passes, come } = error as Trouble ?? {};
+    const { passing: passes, come } = troubleOf(error);
     if (passes === "late") {
       draft.passing = { late: true, trouble: error as Fault, come, until: clock?.tick ?? 0 };
       return;
@@ -503,7 +503,7 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   const TRACE_SECONDS = 4;
 
-  const items = make.items({ weaver, lists, rowsOf, empties, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
+  const items = make.items({ weaver, lists, rowsOf, empties, mustMatch, sameValue, sizeOf: value => sizeOf(value, true), emptyOutputs, ticksFor, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, hold: pictures.hold, spot: sound.spot, disk, clocks });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
@@ -566,7 +566,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
-      const timed = clocks.leave(), text = excuse(draft, error, clock), passes = (error as Trouble)?.passing, late = passes === "late";
+      const timed = clocks.leave(), text = excuse(draft, error, clock), passes = troubleOf(error).passing, late = passes === "late";
       return { raw, inputs, previous: passes === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: (delays || late) && old ? old.value : emptyOutputs(step.outputs),
         tracePoints: old?.tracePoints, traced: old?.traced, told: late ? old?.told : undefined, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
